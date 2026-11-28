@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createHash } from "node:crypto";
+
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,24 +14,18 @@ function fixture(use: (root: string, run: (extra?: Record<string, string>) => Re
   try {
     mkdirSync(bin);
     mkdirSync(agentHome, { recursive: true });
-    writeFileSync(join(work, "versions.yaml"), readFileSync(new URL("../../versions/0.1.0.yaml", import.meta.url)));
+    writeFileSync(join(work, "versions.yaml"), readFileSync(new URL("../../versions/0.1.0.yaml", import.meta.url), "utf8").replace(/^omactl: .*\n/m, ""));
     const installer = readFileSync(new URL("../../oma-cli/scripts/install-stack.sh", import.meta.url), "utf8")
       .replace(/\[\[ \$\(uname -s\)[\s\S]+?^\[\[ \$EUID == 0 \]\].*$/m, "")
       .replace(/^oma_root=\/opt\/oma$/m, 'oma_root="$TEST_ROOT"')
+      .replaceAll("/usr/local/bin/oma", '$FIXTURE/oma-cli')
       .replace(process.getuid?.() === 0 ? /$^/ : / -o \d+ -g \d+|^    chown 0:10000 "\$key_stage"$/gm, "");
     const detectDocker = `command() {
       if [[ $* == '-v docker' && \${FIXTURE_NO_DOCKER:-0} == 1 && ! -f $FIXTURE/apt-installed ]]; then return 1; fi
       builtin command "$@"
     }\n`;
     writeFileSync(join(work, "install.sh"), installer.replace("set -euo pipefail\n", `set -euo pipefail\n${detectDocker}`));
-    mkdirSync(join(work, "asset", "bin"), { recursive: true });
-    mkdirSync(join(work, "asset", "catalog"));
-    writeFileSync(join(work, "asset", "bin", "omactl"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-    writeFileSync(join(work, "asset", "catalog", "catalog.json"), "{}\n");
-    writeFileSync(join(work, "asset", "LICENSE"), "fixture\n");
-    const archive = join(work, "omactl-linux-x64.tar.gz");
-    expect(Bun.spawnSync(["tar", "-czf", archive, "bin", "catalog", "LICENSE"], { cwd: join(work, "asset") }).exitCode).toBe(0);
-    writeFileSync(join(work, "SHA256SUMS"), `${createHash("sha256").update(readFileSync(archive)).digest("hex")}  omactl-linux-x64.tar.gz\n`);
+
     const scripts = {
       "dpkg-query": 'printf "install ok installed"',
       "apt-get": `printf '%s\\n' "$*" >> "$FIXTURE/apt-calls"
@@ -42,8 +36,7 @@ function fixture(use: (root: string, run: (extra?: Record<string, string>) => Re
       git: 'printf "%040d\t%s\\n" 1 "$4"',
       curl: `case "$*" in
         *githubusercontent.com*) cp "$FIXTURE/agent-install.sh" "\${@: -1}" ;;
-        *omactl-linux-x64.tar.gz*) cp "$FIXTURE/omactl-linux-x64.tar.gz" "\${@: -1}" ;;
-        *SHA256SUMS*) cp "$FIXTURE/SHA256SUMS" "\${@: -1}" ;;
+
         *127.0.0.1*) exit 0 ;;
         *) exit 1 ;;
       esac`,
@@ -78,7 +71,7 @@ function fixture(use: (root: string, run: (extra?: Record<string, string>) => Re
           '%a:%h') exec /usr/bin/stat -f '%Lp:%l' "$3" ;;
         esac
         exit 2`,
-        sha256sum: 'exec /usr/bin/shasum -a 256 -c',
+
       } : {}),
     };
     for (const [name, body] of Object.entries(scripts)) {

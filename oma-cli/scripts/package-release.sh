@@ -12,7 +12,7 @@ stage=$(mktemp -d "$output/.stage.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 printf '==> Packaging %s\n' "$package" >&2
 mkdir "$stage/$package"
-cp dist/oma LICENSE "$stage/$package/"
+cp dist/oma LICENSE LICENSE.omactl "$stage/$package/"
 tar -C "$stage" -czf "$output/$package.tar.gz" "$package"
 (cd "$output" && sha256sum "$package.tar.gz" > SHA256SUMS)
 printf '==> CLI archive and checksum are ready\n' >&2

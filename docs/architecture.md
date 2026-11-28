@@ -307,7 +307,7 @@ This flow requires an agent image that supports native publications. The private
 | Private workspace API | [Workspace service](../vm/workspace.py) | Workspace reads, Kanban summaries, config updates, sync, deployment, lifecycle, and publication approvals. Next.js connects through `/run/oma-console/workspace.sock`. |
 | Hermes gateway | [Agent chat client](../oma/lib/server/agent-chat.ts) | Run creation, status, events, clarification, and run-level tool approvals. The gateway key is distinct from the model API key. |
 | Composio | [Default agent MCP write](../vm/workspace.py) | Hosted MCP server for the default agent. Apps are connected in the Composio dashboard. |
-| Optional local apps | [VM startup](../vm/start.sh) | `omactl` and Traefik manage separate catalog apps. Optional Camofox supplies browser tooling to the agent. |
+| Optional local apps | [VM startup](../vm/start.sh) | `oma apps` and Traefik manage separate catalog apps. Optional Camofox supplies browser tooling to the agent. |
 
 | Data | Source of truth |
 | --- | --- |

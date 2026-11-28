@@ -8,10 +8,11 @@ const asset = `oma-setup-v${version}-linux-amd64.tar.gz`;
 const manifest = readFileSync(new URL("./versions.yaml", import.meta.url), "utf8");
 const respond = (body: unknown, status = 200) => (() => Promise.resolve(Response.json(body, { status }))) as unknown as typeof fetch;
 
-test("the stack manifest needs no CLI version and the console version can differ", () => {
-  const pins = parseManifest(manifest.replace(/^oma-console: .+$/m, "oma-console: 0.2.0"));
+test("new stack manifests need no CLI or app manager pin and the console version can differ", () => {
+  const pins = parseManifest(manifest.replace(/^omactl: .*\n/m, "").replace(/^oma-console: .+$/m, "oma-console: 0.2.0"));
   expect(pins.version).toBe(version);
   expect(pins).not.toHaveProperty("cliVersion");
+  expect(pins.pins).not.toHaveProperty("omactl");
   expect(pins.pins["oma-console"]).toBe("0.2.0");
   expect(() => parseManifest(`${manifest}\nversion: 0.1.1\n`)).toThrow("version");
 });

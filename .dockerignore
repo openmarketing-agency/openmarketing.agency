@@ -4,6 +4,16 @@
 !oma/**
 
 # Docker's legacy builder ignores vm/Dockerfile.dockerignore. Keep these VM inputs allowlisted here too.
+!oma-cli/
+!oma-cli/package.json
+!oma-cli/bun.lock
+!oma-cli/build.ts
+!oma-cli/LICENSE
+!oma-cli/LICENSE.omactl
+!oma-cli/src/
+!oma-cli/src/**
+!oma-cli/catalog/
+!oma-cli/catalog/**
 !vm/bootstrap.py
 !vm/campaign_activity.py
 !vm/custom_mcp.py

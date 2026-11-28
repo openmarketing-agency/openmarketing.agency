@@ -1,6 +1,6 @@
 # Open Marketing Agency
 
-OMA is a self-hosted workspace for marketing campaigns and tool connections. The full stack includes the Next.js console, OMA Agent (Hermes), and `omactl` with its app catalog and Traefik. The VM no longer preinstalls repository campaign templates or skills. Existing workspace records and profiles are kept, and OMA Agent still supplies its own starter profiles and skills.
+OMA is a self-hosted workspace for marketing campaigns and tool connections. The full stack includes the Next.js console and OMA Agent (Hermes). The `oma` CLI also manages optional catalog apps and their Traefik ingress. The VM no longer preinstalls repository campaign templates or skills. Existing workspace records and profiles are kept, and OMA Agent still supplies its own starter profiles and skills.
 
 New to the codebase? See the [architecture and workflow diagrams](docs/architecture.md).
 
@@ -20,7 +20,7 @@ The default OpenRouter model is [GPT-4.1 Mini](https://openrouter.ai/openai/gpt-
 Create the installation's single account at [http://localhost:3000/register](http://localhost:3000/register). On the first sign-in after setup is enabled, enter the provider, model, HTTPS base URL, and API key, and choose a shared reasoning effort. After both agents sync, enter your project website, GitHub repository, or both. The console saves the links in SQLite and sends the questions and answers to oma-agent. If the agent connection is unavailable, retry from project setup. You can skip setup and go straight to Campaigns. Existing accounts can open project setup from Campaigns. The signed-in [agent onboarding backup](http://localhost:3000/onboarding-backup) retains the previous conversation flow. Sign in again at [http://localhost:3000/login](http://localhost:3000/login). The Hermes dashboard is on port `9119`, its authenticated gateway is on `8642`, and optional catalog apps route through Traefik on `18080`. Compose initializes the catalog. Use these commands to verify it and start a local chat:
 
 ```sh
-docker compose -f compose.yaml -f compose.vm.yaml exec --user hermes vm omactl doctor
+docker compose -f compose.yaml -f compose.vm.yaml exec --user hermes vm oma apps doctor
 docker compose -f compose.yaml -f compose.vm.yaml exec --user hermes vm hermes chat
 ```
 
@@ -103,7 +103,7 @@ To use Chat with an existing Hermes gateway, set `OMA_AGENT_URL` to an address r
 
 ## Install on Debian or Ubuntu
 
-On x86-64 Debian or Ubuntu, download `oma-cli-v<cli-version>-linux-amd64.tar.gz` and `SHA256SUMS` from the same [`oma-cli-v*` release](https://github.com/openmarketing-agency/openmarketing.agency/releases). Run `sha256sum -c SHA256SUMS`, then extract the verified archive and run `sudo install -m 0755 oma /usr/local/bin/oma` from the extracted directory. The CLI requires neither Docker nor Node.js nor Bun. Use:
+On x86-64 Debian or Ubuntu, download `oma-cli-v<cli-version>-linux-amd64.tar.gz` and `SHA256SUMS` from the same [`oma-cli-v*` release](https://github.com/openmarketing-agency/openmarketing.agency/releases). Run `sha256sum -c SHA256SUMS`, then extract the verified archive and run `sudo ./oma cli install` from the extracted directory (CLI v0.2.0 or later). It installs `/usr/local/bin/oma`, normally on `PATH`, without Docker, Node.js, or Bun. To install the stack separately:
 
 ```sh
 sudo oma install
@@ -116,17 +116,16 @@ Open **http://localhost:3000** on the install host. Configure your model and pro
 
 `oma --version` and `oma cli status` report the CLI version. `oma cli versions`, `oma cli updates`, and `sudo oma cli upgrade [version]` manage the separately released binary. Stack installs and upgrades do not replace it.
 
-The installer resolves the OMA Agent release tag to a commit and runs that commit’s installer as root. It verifies the `omactl` archive against its published checksum. The layout is:
+The stack installer resolves the OMA Agent release tag to a commit and runs that commit’s installer as root. App management is built into `oma`; see the [CLI guide](oma-cli/README.md#catalog-apps). The layout is:
 
 | Path | Contents |
 | --- | --- |
 | `/opt/oma/oma-agent` | Native OMA Agent source checkout |
 | `/opt/oma/oma-agent-data` | Agent settings, credentials, profiles, and tools |
 | `/usr/local/bin/oma` | Standalone CLI, installed separately |
-| `/opt/oma/bin` | `oma-agent` and `omactl` commands |
+| `/opt/oma/bin` | `oma-agent` and an `omactl` compatibility launcher when the unified CLI is installed system-wide |
 | `/opt/oma/stack/versions.yaml` | Installed stack release manifest |
-| `/opt/oma/omactl/<tag>` | Versioned `omactl` binary, catalog, and license |
-| `/opt/oma/omactl-data` | Default location for omactl instance data when initialized |
+| `/opt/oma/omactl-data` | Catalog app state on native stack installs; unchanged from `omactl` |
 | `/opt/oma/oma-console-data` | Console SQLite database and signing key; mounted at `/app/data` |
 | `/opt/oma/keys.txt` | Root-only (`0600`) backup of the Hermes API key and console integration encryption key |
 
@@ -134,11 +133,11 @@ Install, setup, and start are safe to rerun. `oma install` is a no-op when the r
 
 | Command | What it does |
 | --- | --- |
-| `oma install [version]` | Verify the release, install Docker if missing, install OMA Agent and `omactl`, and pull the two pinned images. May start Docker to pull images; does not start OMA services. |
+| `oma install [version]` | Verify the release, install Docker if missing and install OMA Agent, then pull the two pinned images. May start Docker to pull images; does not start OMA services. |
 | `oma setup` | Generate or reuse service keys, configure the private gateway and workspace connection, and create stopped containers. Does not configure model providers. |
 | `oma status [--output text\|json]` | Show the lifecycle phase, service state, and readiness. |
 | `oma doctor [--output text\|json]` | Report the next command(s), for example `sudo oma setup` then `sudo oma start` after a fresh install. Exits nonzero until the services are ready; JSON includes `recommendedCommands`. Does not run inference. |
-| `oma start`, `oma stop`, `oma restart` | Control all services, or pass `agent`, `console`, or `camofox`. The `agent` target includes the Hermes gateway, its HTTP API, and the private workspace service. `omactl` is not a service. |
+| `oma start`, `oma stop`, `oma restart` | Control all stack services, or pass `agent`, `console`, or `camofox`. Catalog apps have their own lifecycle under `oma apps`. |
 | `oma logs <agent\|console\|camofox> [--follow]` | Read the latest logs or follow them. |
 | `oma versions [--output text\|json]` | List published, installable stable OMA releases from newest to oldest. No root access required. |
 | `oma updates [--output text\|json]` | Check for a newer OMA release and show its component pins. |
@@ -154,7 +153,7 @@ The console and Camofox bind to `127.0.0.1` on ports 3000 and 9377 by default. T
 
 The standalone CLI lives in [`oma-cli/`](oma-cli/) and has its own version in `oma-cli/package.json`. A matching `oma-cli-vX.Y.Z` tag publishes only the CLI archive and checksums; it does not publish the stack or the console image. A stack tag does not publish the CLI.
 
-Keep one stack manifest per release in [`versions/`](versions/), for example [`versions/0.1.0.yaml`](versions/0.1.0.yaml). Write component versions as bare `X.Y.Z`; keep Camofox as an exact image reference. A `vX.Y.Z` tag selects `versions/X.Y.Z.yaml`. Its `version` must match, and preflight checks that the release does not already exist and the pinned dependencies are available. The workflow pushes the console image, then publishes the stack archive, `SHA256SUMS`, and `versions.yaml`. The archive contains the installer, workspace service, and manifest, not the CLI. If the manifest points to a different console version, that image must already be pullable. Tag pushes do not publish the VM image.
+Keep one stack manifest per release in [`versions/`](versions/). New manifests pin `oma-agent` and `oma-console` as bare `X.Y.Z`, and `camofox_image` by digest. Don't add a CLI or `omactl` pin; historical releases such as [`0.1.0`](versions/0.1.0.yaml) retain their original installer and metadata. Upgrade the CLI before installing a stack release that omits the legacy `omactl` pin. A `vX.Y.Z` tag selects `versions/X.Y.Z.yaml`. Its `version` must match, and preflight checks that the release does not already exist and the pinned dependencies are available. The workflow pushes the console image, then publishes the stack archive, `SHA256SUMS`, and `versions.yaml`. The archive contains the installer, workspace service, and manifest, not the CLI. If the manifest points to a different console version, that image must already be pullable. Tag pushes do not publish the VM image.
 
 After the GitHub release succeeds, the stack workflow publishes the exact manifest to `s3://<R2_BUCKET>/versions/X.Y.Z.yaml` and adds that version to `versions/index.json`. The CLI workflow uses its own catalog at `oma-cli/versions/index.json`. The CLI reads both catalogs and stack pins from OMA R2 over HTTPS; GitHub Releases serves the download assets. Configure Actions secrets `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` (bucket-scoped read/write credentials), plus secret or variable `R2_ACCOUNT_ID`. Set the Actions variable `R2_PUBLIC_URL` in this repository to the public HTTPS base serving both catalogs. If a catalog update fails after the GitHub Release succeeds, rerun only the failed catalog job.
 

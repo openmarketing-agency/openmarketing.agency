@@ -7,9 +7,11 @@ import { agent, agentHome, gatewayLogs, gatewayState, seedWorkspace, startGatewa
 import { classifyStack, configuredHost, gatewayPort, installDecision, installer, stackDir, workspaceSocket } from "./lifecycle";
 import { components, readManifest } from "./release";
 import { availableVersions, latestRelease, newerVersion, releaseByVersion, releaseManifest, runtimeFiles, withStackBundle } from "./update";
-import { cliPath, replaceCli, requireManagedCli } from "./self-update";
+import { cliPath, installCli, replaceCli, requireManagedCli } from "./self-update";
+import { runApps } from "./app-manager/cli";
+import { omaHome } from "./app-manager/platform";
 
-const usage = `OMA CLI (x86-64 Debian and Ubuntu)
+const usage = `OMA CLI (stack installation: x86-64 Debian and Ubuntu)
 
   oma install [version]               Install Docker and native tools, and pull pinned images
   oma status [--output text|json]     Show all components and readiness
@@ -22,11 +24,13 @@ const usage = `OMA CLI (x86-64 Debian and Ubuntu)
   oma setup                           Prepare keys and create stopped containers
   oma --version                       Show the standalone CLI version
   oma cli status|updates|versions [--output text|json]
+  oma cli install                     Install this binary system-wide at /usr/local/bin/oma
   oma cli upgrade [version]           Upgrade just the CLI at /usr/local/bin/oma
+  oma apps --help                     Manage catalog apps, backups, and routing
 
 Run host management commands as root: oma install, oma setup, then oma start.
 Configure your model in the OMA Console after it starts.`;
-const omactl = join(root, "bin/omactl");
+const stackAppHome = join(root, "omactl-data");
 const installedManifest = join(stackDir, "versions.yaml");
 const legacyStackDir = join(root, "oma-cli");
 const installedRelease = () => existsSync(installedManifest) ? readManifest(stackDir)
@@ -37,7 +41,14 @@ function requireRoot(): void {
   if (process.platform !== "linux" || process.getuid?.() !== 0) throw new Error("Run this command as root on Linux.");
 }
 
-const nativeFilesPresent = () => [agent, omactl, ...runtimeFiles.map((file) => join(stackDir, file))].every(existsSync);
+const nativeFilesPresent = () => [agent, ...runtimeFiles.map((file) => join(stackDir, file))].every(existsSync);
+
+function appHome(): string | undefined {
+  if (process.env.OMA_HOME !== undefined) return undefined;
+  if (existsSync(join(stackAppHome, "omactl.yml"))) return stackAppHome;
+  if (existsSync(join(omaHome(), "omactl.yml"))) return undefined;
+  return existsSync(installedManifest) || existsSync(join(legacyStackDir, "versions.yaml")) ? stackAppHome : undefined;
+}
 const containersPresent = (states: Map<string, string>) => Object.values(containers).every((name) => states.has(name));
 
 function assertStopped(): void {
@@ -224,7 +235,6 @@ async function status(json: boolean, doctor = false): Promise<void> {
     workspace: { state: workspace ? "running" : "stopped", health: socket },
     console: consoleState,
     camofox,
-    omactl: { state: existsSync(omactl) ? "installed" : "not installed" },
   };
   if (doctor && !ready) process.exitCode = 1;
   if (json) { console.log(JSON.stringify(result, null, 2)); return; }
@@ -234,7 +244,6 @@ async function status(json: boolean, doctor = false): Promise<void> {
   console.log(`Workspace:       ${result.workspace.state}${workspace ? ` (${socket})` : ""}`);
   console.log(`OMA Console:     ${consoleState.state}${consoleState.state === "running" ? ` (${consoleState.health}${consoleState.url ? `; ${consoleState.url}` : ""})` : ""}`);
   console.log(`Camofox:         ${camofox.state}${camofox.state === "running" ? ` (${camofox.health}${camofox.url ? `; ${camofox.url}` : ""})` : ""}`);
-  console.log(`omactl:          ${result.omactl.state}`);
   if (doctor) {
     if (ready) console.log(`Doctor: services are ready. Open ${consoleState.url}. Model credentials are managed in the console.`);
     else if (advice.commands.length) console.log(`Doctor: run ${advice.commands.join(", then ")}.`);
@@ -313,6 +322,16 @@ function jsonOutput(args: string[]): boolean {
 
 async function cliCommand(args: string[]): Promise<void> {
   const [command, version] = args;
+  if (command === "install") {
+    if (args.length !== 1) throw new Error("oma cli install does not take arguments. Run sudo ./oma cli install.");
+    progress(`Installing the current CLI at ${cliPath}`);
+    const installed = await installCli();
+    console.log(installed ? `Installed oma ${cliVersion} at ${cliPath}.` : `oma ${cliVersion} is already installed at ${cliPath}.`);
+    if (!(process.env.PATH ?? "").split(":").includes("/usr/local/bin")) {
+      console.error(`Add /usr/local/bin to your PATH, or run ${cliPath} directly.`);
+    }
+    return;
+  }
   if (command === "status") {
     const json = jsonOutput(args.slice(1));
     const result = { version: cliVersion, executable: process.execPath, managedPath: cliPath };
@@ -350,7 +369,7 @@ async function cliCommand(args: string[]): Promise<void> {
     progress(`oma-cli ${release.version} installed`);
     return;
   }
-  throw new Error("Run oma cli status, versions, updates, or upgrade.");
+  throw new Error("Run oma cli install, status, versions, updates, or upgrade.");
 }
 
 async function main(args: string[]): Promise<void> {
@@ -358,6 +377,7 @@ async function main(args: string[]): Promise<void> {
   if (!command || command === "--help" || command === "-h") { console.log(usage); return; }
   if (command === "--version" && args.length === 1) { console.log(cliVersion); return; }
   if (command === "cli") { await cliCommand(args.slice(1)); return; }
+  if (command === "apps") { await runApps(args.slice(1), appHome()); return; }
   if (command === "status" || command === "doctor") {
     const json = jsonOutput(args.slice(1));
     requireRoot(); await status(json, command === "doctor"); return;

@@ -28,7 +28,7 @@ trap cleanup EXIT
     "$image"
 
 guest() { "$engine" exec --interactive --user hermes "$container" "$@"; }
-omactl_tag=$("$engine" image inspect "$image" --format '{{index .Config.Labels "agency.openmarketing.omactl.version"}}')
+
 guest /opt/hermes/.venv/bin/python - fresh < "$root/tests/smoke.py"
 guest /opt/hermes/.venv/bin/python - < "$root/tests/workspace.py"
 guest /opt/hermes/.venv/bin/python - < "$root/tests/custom_mcp.py"
@@ -45,13 +45,13 @@ guest /opt/hermes/.venv/bin/python - < "$root/tests/campaign_activity.py"
 guest /opt/hermes/.venv/bin/python - < "$root/tests/campaign_pause_recovery.py"
 guest bash -euo pipefail -c '
     test -x /usr/local/bin/omactl
-    omactl version --json | python -c "import json, sys; assert json.load(sys.stdin)[\"data\"][\"version\"] == sys.argv[1]" "$1"
+    test "$(oma --version)" = "$(omactl version --json | python -c "import json, sys; print(json.load(sys.stdin)[\"data\"][\"version\"])")"
     test -s /opt/omactl/catalog/catalog.json
-    omactl doctor --json
+    oma apps doctor --output json
     docker compose version
     test "$(docker info --format "{{.DockerRootDir}}")" = /opt/data/.docker-engine
     docker volume create oma-smoke-persist
-' _ "${omactl_tag#v}"
+'
 
 # Set a model and credential on the disposable profile after keyless startup.
 guest /opt/hermes/.venv/bin/python - <<'PY'

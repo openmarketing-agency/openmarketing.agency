@@ -42,21 +42,21 @@ read_version() {
 
 # The release build ships its selected versions/<release>.yaml as versions.yaml.
 console_version=$(read_version oma-console)
-omactl_version=$(read_version omactl)
+
 agent_version=$(read_version oma-agent)
 semver='^[0-9]+\.[0-9]+\.[0-9]+$'
 [[ $console_version =~ $semver ]] || fail 'oma-console must be a bare X.Y.Z version.'
-[[ $omactl_version =~ $semver ]] || fail 'omactl must be a bare X.Y.Z version.'
+
 [[ $agent_version =~ $semver ]] || fail 'oma-agent must be a bare X.Y.Z version.'
-omactl_tag="v$omactl_version"
+
 camofox_image=$(read_version camofox_image)
 agent_repo=https://github.com/openmarketing-agency/oma-agent.git
-omactl_release="https://github.com/openmarketing-agency/omactl/releases/download/$omactl_tag"
+
 oma_root=/opt/oma
 bin_dir="$oma_root/bin"
 agent_dir="$oma_root/oma-agent"
 agent_home="$oma_root/oma-agent-data"
-omactl_dir="$oma_root/omactl/$omactl_tag"
+
 console_data="$oma_root/oma-console-data"
 camofox_env="$agent_home/camofox.env"
 keys_file="$oma_root/keys.txt"
@@ -157,22 +157,12 @@ printf '#!/bin/sh\nif [ "$(id -u)" -ne 0 ]; then echo "Run oma-agent as root." >
 install -m 0755 "$tmp/oma-agent" "$bin_dir/oma-agent"
 "$bin_dir/oma-agent" --version
 
-log "Downloading omactl $omactl_tag"
-fetch "$omactl_release/omactl-linux-x64.tar.gz" omactl-linux-x64.tar.gz
-fetch "$omactl_release/SHA256SUMS" omactl.sha256
-(cd "$tmp" && awk '$2 == "omactl-linux-x64.tar.gz" { print; exit }' omactl.sha256 |
-    sha256sum --check --status) || fail "SHA-256 checksum verification failed for omactl $omactl_tag."
-tar -xzf "$tmp/omactl-linux-x64.tar.gz" --no-same-owner -C "$tmp"
-[[ -x "$tmp/bin/omactl" && -s "$tmp/catalog/catalog.json" && -f "$tmp/LICENSE" ]] \
-    || fail 'The omactl package is missing its executable, catalog, or license.'
-log "Installing omactl to $bin_dir"
-install -d "$omactl_dir/bin"
-cp -a "$tmp/catalog" "$tmp/LICENSE" "$omactl_dir/"
-install -m 0755 "$tmp/bin/omactl" "$omactl_dir/bin/omactl"
-printf '#!/bin/sh\nexport OMA_HOME="${OMA_HOME:-%s/omactl-data}"\nexec "%s/bin/omactl" "$@"\n' \
-    "$oma_root" "$omactl_dir" > "$tmp/omactl"
-install -m 0755 "$tmp/omactl" "$bin_dir/omactl"
-"$bin_dir/omactl" version
+# Keep the old command for stack scripts when the unified CLI is installed system-wide.
+if [[ -x /usr/local/bin/oma ]] && /usr/local/bin/oma apps --version >/dev/null 2>&1; then
+    printf '#!/bin/sh\nexport OMA_HOME="${OMA_HOME:-%s/omactl-data}"\nexec /usr/local/bin/oma apps "$@"\n' \
+        "$oma_root" > "$tmp/omactl"
+    install -m 0755 "$tmp/omactl" "$bin_dir/omactl"
+fi
 log 'Stack installed. Next: sudo oma setup, then sudo oma start.'
 }
 
@@ -258,7 +248,7 @@ prepare_keys() {
 }
 
 setup_stack() {
-[[ -x $bin_dir/oma-agent && -x $bin_dir/omactl ]] || fail 'OMA is not installed. Run sudo oma install first.'
+[[ -x $bin_dir/oma-agent ]] || fail 'OMA is not installed. Run sudo oma install first.'
 ensure_docker
 check_container oma-console
 check_container oma-camofox

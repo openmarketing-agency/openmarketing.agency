@@ -20,7 +20,7 @@ jobs:
       release_version: ${{ steps.check.outputs.release_version }}
 
       console_version: ${{ steps.check.outputs.console_version }}
-      omactl_tag: ${{ steps.check.outputs.omactl_tag }}
+
       agent_tag: ${{ steps.check.outputs.agent_tag }}
       camofox_image: ${{ steps.check.outputs.camofox_image }}
     steps:
@@ -53,19 +53,19 @@ jobs:
           RELEASE_VERSION: ${{ needs.preflight.outputs.release_version }}
 
           CONSOLE_VERSION: ${{ needs.preflight.outputs.console_version }}
-          OMACTL_TAG: ${{ needs.preflight.outputs.omactl_tag }}
+
           AGENT_TAG: ${{ needs.preflight.outputs.agent_tag }}
           CAMOFOX_IMAGE: ${{ needs.preflight.outputs.camofox_image }}
         run: |
           assets="$RUNNER_TEMP/release-assets"
           setup_package="oma-setup-$GITHUB_REF_NAME-linux-amd64.tar.gz"
           {
-            printf 'Install `oma` from an `oma-cli-v*` release on the [releases page](https://github.com/openmarketing-agency/openmarketing.agency/releases), then run `sudo oma install %s` on x86-64 Debian or Ubuntu.\n\n' "$RELEASE_VERSION"
+            printf 'Install the current `oma` CLI from the [releases page](https://github.com/openmarketing-agency/openmarketing.agency/releases), then run `sudo oma install %s` on x86-64 Debian or Ubuntu.\n\n' "$RELEASE_VERSION"
             printf 'OMA release version: `%s`\n\n' "$RELEASE_VERSION"
             printf 'Pinned versions from `versions/%s.yaml`:\n' "$RELEASE_VERSION"
 
             printf -- '- oma-console: `%s`\n' "$CONSOLE_VERSION"
-            printf -- '- omactl: `%s`\n' "$OMACTL_TAG"
+
             printf -- '- oma-agent: `%s`\n' "$AGENT_TAG"
             printf -- '- camofox image: `%s`\n' "$CAMOFOX_IMAGE"
           } > "$RUNNER_TEMP/oma-release.md"
