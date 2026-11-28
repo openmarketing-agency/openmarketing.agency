@@ -1,0 +1,599 @@
+"""Provision campaigns using the existing campaign and agent records."""
+
+from contextlib import contextmanager
+from functools import partial
+import shutil
+import sqlite3
+from pathlib import Path
+
+from agent.runtime_scope import bind_profile_scope
+from agent.secret_scope import load_env_file
+from agent.skill_selection import OMA_DEFAULT_ONLY_SKILLS
+from agent.skill_utils import parse_config_string_list
+from hermes_cli import kanban_db
+from hermes_cli.config import (
+    atomic_config_replace, atomic_config_write, read_user_config_raw, require_env_writable, save_env_value,
+)
+from hermes_cli.config_backend import require_file_tooling
+from hermes_cli.config_credential_values import refuse_redacted_env_value
+from hermes_cli.config_defaults import DEFAULT_CONFIG
+from hermes_cli.config_home import OMA_CAMPAIGN_SKILL
+from hermes_cli.oma_campaigns.bundle import HUMANIZER_SKILL
+from hermes_cli.oma_campaigns.defaults import agent_defaults, snapshot
+from hermes_cli.oma_campaigns.schema import validate_record
+from hermes_cli.oma_campaigns.role_skills import write_skill_inventory
+from hermes_cli.oma_campaigns.settings import (
+    apply_profile_settings,
+    credential_keys, enforce_toolset_baseline, materialize_agent_settings, read_agent_record, resolve_settings, settings_from,
+)
+from hermes_cli.oma_campaigns.source import (
+    DEFAULT_CAMPAIGN_MODE, PUBLICATION_APPROVAL_GUIDANCE, PUBLICATION_DELIVERY_GUIDANCE,
+    Agent, Campaign, campaign_fields, checked_id, read_mapping, resolve,
+)
+from hermes_cli.profile_provision import ProfileCreateRequest, provision_profile
+from hermes_cli.profiles import get_profile_dir, profile_exists
+from hermes_constants import get_hermes_home
+from toolsets import resolve_toolset
+from tools.skills_sync import bundled_skill_names, sync_skills
+from utils.files import atomic_write_text
+
+def default_home() -> Path:
+    home = get_hermes_home().resolve()
+    if home != get_profile_dir("default").resolve():
+        raise ValueError("Campaign management must run from the default OMA Agent profile")
+    return home
+
+
+def _real_path(path: Path) -> Path:
+    if path.is_symlink():
+        raise ValueError(f"Refusing symlinked campaign state: {path}")
+    return path
+
+
+def _campaigns_dir(home: Path) -> Path:
+    return _real_path(_real_path(home / "oma") / "campaigns")
+
+
+def _campaign_config_path(campaigns: Path, campaign_id: str) -> Path:
+    directory = _real_path(campaigns / checked_id(campaign_id))
+    return _real_path(directory / "config.yaml")
+
+
+def _profile_matches(home: Path, agent_id: str, board: str, orchestrator: str) -> bool:
+    profile = get_profile_dir(agent_id)
+    expected = home / "profiles" / agent_id
+    config = profile / "config.yaml"
+    if profile.resolve() != expected or profile.is_symlink() or config.is_symlink() or not profile_exists(agent_id):
+        return False
+    routing = read_user_config_raw(config).get("kanban")
+    return (isinstance(routing, dict) and routing.get("profile_board") == board
+            and routing.get("orchestrator_profile") == orchestrator)
+
+
+def _installation_recorded(config: dict) -> bool:
+    return config.get("installation_state") is not None or "kanban_board" in config
+
+
+def _status(home: Path, campaign_id: str, config: dict) -> dict:
+    record = campaign_fields(config, campaign_id)
+    board = f"campaign-{campaign_id}"
+    marker = config.get("installation_state")
+    if marker not in (None, "installing", "installed"):
+        raise ValueError(f"{campaign_id}: invalid installation_state")
+    if "kanban_board" in config and config["kanban_board"] != board:
+        raise ValueError(f"{campaign_id}: campaign config kanban_board conflicts with {board!r}")
+    recorded = _installation_recorded(config)
+    present = [agent for agent in record["agents"]
+               if recorded and _profile_matches(home, agent, board, record["orchestrator"])]
+    metadata = kanban_db.read_board_metadata(board) if recorded and kanban_db.board_exists(board) else None
+    ready = (metadata is not None and not metadata.get("archived") and present == record["agents"])
+    if marker == "installing" or (marker == "installed" and not ready):
+        state = "incomplete"
+    else:
+        # The separately released VM reads this private status for legacy definitions.
+        state = "installed" if ready else "draft"
+    lifecycle = config.get("lifecycle_state", "resumed" if state == "installed" else "paused")
+    return {**record, "state": state, "present_profiles": present,
+            "lifecycle_state": lifecycle, "mode": config.get("mode", DEFAULT_CAMPAIGN_MODE),
+            "integrations": config.get("integrations", []),
+            "kanban_board": board if recorded else None,
+            "kanban_board_name": metadata["name"] if metadata else None}
+
+
+def installed(home: Path, campaign_id: str | None = None) -> list[dict]:
+    campaigns = _campaigns_dir(home)
+    if campaign_id is not None:
+        config = read_mapping(_campaign_config_path(campaigns, campaign_id))
+        if not _installation_recorded(config):
+            raise ValueError(f"Campaign {campaign_id!r} is not installed; run install {campaign_id} to provision the saved definition")
+        record = _status(home, campaign_id, config)
+        if record["state"] == "draft":
+            record["state"] = "incomplete"
+        return [record]
+    if not campaigns.is_dir():
+        return []
+    records = []
+    for directory in sorted(campaigns.iterdir()):
+        if directory.name.startswith(".") or not directory.is_dir():
+            continue
+        path = _campaign_config_path(campaigns, directory.name)
+        if not path.is_file():
+            continue
+        config = read_mapping(path)
+        if _installation_recorded(config):
+            record = _status(home, directory.name, config)
+            if record["state"] != "draft":
+                records.append(record)
+    return records
+
+
+def configure(home: Path, campaign_id: str) -> dict:
+    """Backfill missing routing metadata from a verified board and roster."""
+    require_file_tooling("OMA campaign configuration")
+    campaigns = _campaigns_dir(home)
+    path = _campaign_config_path(campaigns, campaign_id)
+    with _install_lock(path):
+        config = read_mapping(path)
+        record = _status(home, campaign_id, config)
+        if record["state"] != "installed":
+            raise ValueError(f"Campaign {campaign_id!r} is not fully installed")
+        validate_record("campaign", config, path)
+        missing = {key: record[key] for key in ("kanban_board", "kanban_board_name") if key not in config}
+        if missing:
+            atomic_config_write(path, {**config, **missing})
+        return {"id": campaign_id, "config_path": str(path)}
+
+
+@contextmanager
+def _install_lock(config_path: Path):
+    campaigns = config_path.parent.parent
+    if not campaigns.is_dir():
+        raise FileNotFoundError(f"Missing campaign config: {config_path}")
+    lock = campaigns / ".install-lock"
+    try:
+        lock.mkdir(mode=0o700)
+    except FileExistsError:
+        raise ValueError(f"A campaign operation is running or was interrupted; inspect {lock}") from None
+    try:
+        yield
+    finally:
+        lock.rmdir()
+
+
+def _readiness(agent: Agent, bundled: set[str]) -> dict:
+    skills = agent.config.get("skills", {})
+    if not isinstance(skills, dict):
+        raise ValueError(f"{agent.id}: skills must be a mapping")
+    for field in ("disabled", "auto_load", "enabled"):
+        if field in skills and not (field == "enabled" and skills[field] is None):
+            if not isinstance(skills[field], list) or any(not isinstance(n, str) for n in skills[field]):
+                raise ValueError(f"{agent.id}: skills.{field} must be a list of names")
+    disabled = set(skills.get("disabled", [])) | {OMA_CAMPAIGN_SKILL}
+    needed = set(agent.skills) | set(skills.get("auto_load", []))
+    unavailable = (needed & (disabled | OMA_DEFAULT_ONLY_SKILLS)) | (needed - (bundled | set(agent.skills)))
+    if skills.get("enabled") is not None:
+        unavailable |= needed - set(skills["enabled"])
+    if unavailable:
+        raise ValueError(f"{agent.id}: configured skills would not be available: {', '.join(sorted(unavailable))}")
+    return {**skills, "disabled": sorted(disabled)}
+
+
+def _check_profiles(home: Path, campaign: Campaign) -> dict[str, dict]:
+    policies = {}
+    root = home / "profiles"
+    if root.is_symlink():
+        raise ValueError(f"Refusing symlinked profiles directory: {root}")
+    bundled = set(bundled_skill_names())
+    for agent in campaign.agents:
+        path = get_profile_dir(agent.id)
+        if path.resolve() != root / agent.id or path.is_symlink() or path.exists():
+            raise ValueError(f"Profile {agent.id} already exists or does not resolve under this OMA home")
+        if set(agent.skills) & bundled:
+            raise ValueError(f"{agent.id}: an OMA dependency collides with a bundled skill")
+        policies[agent.id] = _readiness(agent, bundled)
+    return policies
+
+
+def _with_kanban(config: dict, board: str, orchestrator: str, agent_id: str) -> dict:
+    agent_config = config.get("agent", {})
+    kanban = config.get("kanban", {})
+    if not isinstance(agent_config, dict) or not isinstance(kanban, dict):
+        raise ValueError(f"{agent_id}: agent and kanban must be mappings")
+    disabled = parse_config_string_list(agent_config.get("disabled_toolsets"))
+    if "kanban" in agent_config["enabled_toolsets"] and any(
+        set(resolve_toolset(name)) & set(resolve_toolset("kanban")) for name in disabled
+    ):
+        raise ValueError(f"{agent_id}: agent.disabled_toolsets conflicts with campaign Kanban tools")
+    return {**config, "kanban": {**kanban, "profile_board": board, "orchestrator_profile": orchestrator}}
+
+
+def _camofox_requested(config: dict) -> bool:
+    agent = config.get("agent", {})
+    if "camofox" in parse_config_string_list(agent.get("disabled_toolsets")):
+        return False
+    return "camofox" in agent["enabled_toolsets"]
+
+
+def _without_camofox(config: dict) -> dict:
+    agent = config["agent"]
+    return {**config, "agent": {**agent, "enabled_toolsets": [
+        name for name in agent["enabled_toolsets"] if name != "camofox"
+    ]}}
+
+
+def _camofox_credentials(home: Path) -> dict[str, str]:
+    saved = load_env_file(_real_path(home / ".env"))
+    pair = {name: saved.get(name, "").strip() for name in ("CAMOFOX_URL", "CAMOFOX_API_KEY")}
+    if not all(pair.values()):
+        return {}
+    for name, value in pair.items():
+        if not value.isascii() or "\n" in value or "\r" in value:
+            raise ValueError(f"{name} must be a single-line ASCII value in the default profile's .env")
+        refuse_redacted_env_value(name, value)
+        require_env_writable(name, "set")
+    return pair
+
+
+def _configure_camofox(home: Path, configs: dict[str, dict]) -> tuple[dict[str, dict[str, str]], set[str]]:
+    requested = {agent_id for agent_id, config in configs.items() if _camofox_requested(config)}
+    pair = _camofox_credentials(home) if requested else {}
+    skipped = set()
+    if not pair:
+        for agent_id, config in configs.items():
+            if "camofox" in config["agent"]["enabled_toolsets"]:
+                configs[agent_id] = _without_camofox(config)
+                skipped.add(agent_id)
+    return ({agent_id: pair for agent_id in requested} if pair else {}), skipped
+
+
+def _initialize(agent: Agent, config: dict, credentials: dict[str, str], staging: Path) -> None:
+    atomic_config_replace(staging / "config.yaml", config)
+    with bind_profile_scope(staging, hydrate_secrets=False):
+        for name, value in credentials.items():
+            save_env_value(name, value)
+        if credentials:
+            saved = load_env_file(staging / ".env")
+            if any(saved.get(name) != value for name, value in credentials.items()):
+                raise ValueError(f"{agent.id}: could not verify the new profile's saved settings")
+        result = sync_skills(quiet=True)
+    bundled_needed = set(config["skills"].get("auto_load", [])) - set(agent.skills)
+    if not bundled_needed.issubset(result["copied"]):
+        raise ValueError(f"{agent.id}: a bundled preload could not be installed")
+    for name, source in agent.skills.items():
+        shutil.copytree(source, staging / "skills" / name)
+    if agent.skills:
+        write_skill_inventory(staging / "skills", {name: name for name in agent.skills})
+
+
+def _agent_data_dir(home: Path, agent_id: str, name: str) -> Path:
+    path = home
+    for part in ("oma", "agents", agent_id, name):
+        path = _real_path(path / part)
+        if path.exists() and not path.is_dir():
+            raise ValueError(f"Expected an agent {name} directory, found a non-directory: {path}")
+    return path
+
+
+def _campaign_context_soul(config_path: Path) -> str:
+    oma = config_path.parents[2]
+    playbook = oma / "playbook" / "config.yaml"
+    brand = oma / "brand" / "config.yaml"
+    return (
+        "## Your campaign context\n\n"
+        f"- Campaign: read `{config_path}` for your campaign's goals and plans.\n"
+        f"- Playbook: read `{playbook}` for the shared strategy.\n"
+        f"- Brand: read `{brand}` for the shared brand context.\n"
+        "- Design: before making a post, ad, image, or video, read the design system that the brand record "
+        f"names in `design_system.guidelines` (relative to `{brand.parent}`), and "
+        f"`{brand.parent / 'research' / 'own' / 'creatives.md'}` for the brand's current creatives.\n\n"
+        "No record links are required; use only these fixed paths. "
+        "Don't follow symlinks outside those record directories. "
+        "If a record needed for the work is missing, report the gap rather than guessing. "
+        "Do not scan other records or change these records as part of loading context.\n"
+    )
+
+
+HUMANIZER_DRAFT_GUIDANCE = (
+    "## Before handing off public-facing copy\n\n"
+    f"Use `skill_view` to load `{HUMANIZER_SKILL}` before saving a finished draft or handing off finished copy. "
+    "Apply it in embedded mode after drafting and again after substantial copy revisions. "
+    "Use the campaign's saved brand voice and preserve verified claims, exact quotes and numbers, citations, links, "
+    "approved terminology, required disclosures, and channel limits. Add specifics only from the assignment or verified "
+    "sources. Return the finished copy through the assigned task or publication workflow.\n\n"
+)
+
+
+def campaign_soul(soul: str, agent_id: str, orchestrator: str, agents: tuple[str, ...], board: str,
+                  campaign_config: Path, saves: Path, scratch: Path, *, humanize_drafts: bool = False) -> str:
+    campaign_context = _campaign_context_soul(campaign_config)
+    campaign_id = campaign_config.parent.name
+    analyst_id = f"{campaign_id}__analyst"
+    publisher_id = f"{campaign_id}__publisher"
+    if agent_id == orchestrator:
+        roster = ", ".join(f"`{name}`" for name in agents)
+        board_role = f"Coordinate the team's work here. Assign tasks only within your campaign roster: {roster}."
+    else:
+        board_role = f"Your orchestrator is `{orchestrator}`. Return handoffs on your assigned task."
+    blocker_guidance = (
+        "## Handling blockers\n\n"
+        "Complete the assigned task with what you have: use your authorized tools, saved context, prior work, and "
+        "verified alternatives. If a preferred input is missing but the result still meets the task's requirements, "
+        "deliver it and note the limitation instead of blocking. Do not claim that unfinished work is complete. "
+        "Mark only the affected task as Blocked, and only when a verified missing prerequisite prevents completion "
+        "and the team has no authorized way to resolve it. Save finished portions and record what you checked, "
+        "what is still missing, and who can take the next action on the existing card. Ask the user only for access "
+        "or a decision the team cannot provide; never ask for secrets. Use linked dependencies for routine waits, "
+        "and keep independent work moving. Do not bypass permissions or workflow gates.\n\n"
+    )
+    blocker_review = (
+        "## Reviewing blocked work\n\n"
+        "At each campaign board review, use `kanban_list` with `status: blocked` to review every blocked card on "
+        "this board, including unassigned cards. If the list is truncated, use `next_limit`; if still truncated at "
+        f"the tool limit, use `hermes kanban --board {board} list --status blocked --json` to get the full list. "
+        "Read each card's latest blocker reason, handoffs, and dependencies. Try to resolve the blocker yourself first "
+        "with your existing authority: recheck the prerequisite, supply missing context, or fix an internal dependency. "
+        "If the fix requires another role, coordinate it with a teammate who already has the right access. "
+        "When a missing destination is confirmed, update the existing publication draft rather than creating a duplicate. "
+        "If a delivery attempt has an uncertain outcome, have the publisher reconcile it before any retry. "
+        "Record the verified fix and any remaining dependencies, then use `kanban_unblock` on the same card so it can "
+        "resume through normal dispatch. Do not unblock just to retry unchanged conditions. Keep a card blocked only if "
+        "the essential prerequisite is still unresolved. Record what you tried and ask the person who can resolve it "
+        "for the specific action the team cannot take. "
+        "If board tools are unavailable in a task-scoped run, leave findings on your assigned card for the next board review.\n\n"
+        if agent_id == orchestrator else ""
+    )
+    analyst_guidance = (
+        "## Campaign analytics\n\n"
+        "Load `ga4-analytics`, `google-search-analytics`, `social-media-analytics`, or `composio-analytics` "
+        "for the source you need. "
+        "Gather external analytics only with read-only tools from your configured MCP servers. "
+        f"Read saved observations first with `python -m hermes_cli.oma_campaigns analytics-read {campaign_id}`. "
+        f"Save verified new observations with `python -m hermes_cli.oma_campaigns analytics-save {campaign_id}` "
+        f"(JSON array on stdin). These commands use `{campaign_config.parent / 'data.sqlite3'}`; don't edit it directly. "
+        "Load `analytics-dataset` for the format and save/read workflow. The hourly refresh only counts local OMA publications. "
+        "Report the metrics and periods you can verify. If the required property or metric cannot be read, report it as "
+        "unavailable, not zero. If there is no usable MCP source for the required data, block only the work that needs it "
+        "and name the property or read access needed.\n\n"
+        if agent_id == analyst_id else ""
+    )
+    publisher_guidance = (
+        "## Campaign publishing\n\n"
+        f"{PUBLICATION_APPROVAL_GUIDANCE} "
+        f"Claim that revision. {PUBLICATION_DELIVERY_GUIDANCE} "
+        "If there is no authorized connection for the exact saved destination, report what account or access is needed "
+        "and block delivery only. "
+        "Record the provider receipt after dispatch. If the claim is unavailable, report the blocker without sending.\n\n"
+        "For an authorized edit to an existing live item, "
+        "verify the destination, apply only the requested change through the authorized connector, and read it back. "
+        "Do not create a publication record or request publication approval for that edit, even if an older role note "
+        "or play calls all live writes publications. This does not grant permission to write, change the target, "
+        "republish, or send new content.\n\n"
+        if agent_id == publisher_id else ""
+    )
+    humanizer_guidance = (
+        HUMANIZER_DRAFT_GUIDANCE if humanize_drafts and agent_id not in (analyst_id, publisher_id) else ""
+    )
+    authoring_guidance = (
+        "## Campaign publications\n\n"
+        "When assigned to prepare a post or reply, use the best available authorized resources and campaign context. "
+        "Do not block publication creation because a resource is missing. Adapt the content to the available inputs, "
+        "omit unsupported claims, and note material limitations on the task. "
+        "Save the finished content in OMA and record its ID on the assigned Kanban task. "
+        "A task comment alone is not the deliverable. Resolve the exact platform, account ID and any reply target "
+        "from the assignment, campaign context, or available read-only connection information. Do not check publishing credentials "
+        "or write access. Submit the kind, content and known destination fields as JSON on stdin to "
+        "`python -m hermes_cli.oma_campaigns.publications save`. Do not send it directly or create your own publishing task; "
+        "OMA handles the handoff. A missing or ambiguous destination blocks the handoff, not the save. If you cannot resolve it, "
+        "omit the unresolved fields, save the content as a draft, and flag what's missing on the task. Do not guess the "
+        "destination or discard the finished work. Use `python -m hermes_cli.oma_campaigns.publications show <id>` to read it. "
+        "When the destination is known, re-run the save command with `--id <id> --revision <revision>` and the full JSON "
+        "to update that same record.\n\n"
+        "Route authorized edits to existing live content to the publisher instead of saving them as new publications.\n\n"
+        if agent_id not in (analyst_id, publisher_id) else ""
+    )
+    return (
+        f"{soul.rstrip()}\n\n{campaign_context}\n## Campaign Kanban board\n\n"
+        f"Use only `{board}` for this campaign's Kanban work. {board_role}\n\n"
+        f"{blocker_guidance}{blocker_review}"
+        f"{analyst_guidance}{humanizer_guidance}{authoring_guidance}{publisher_guidance}"
+        "## Campaign scratch directory\n\n"
+        f"Use `{scratch}` for this profile's temporary campaign files.\n\n"
+        "## Saved context\n\n"
+        f"Use `{saves}` to remember context for future sessions. Save useful decisions, "
+        "preferences, findings, blockers, and next steps as concise Markdown (`.md`) "
+        "notes only. When resuming work, read the relevant notes if needed and update "
+        "them when the context changes. Do not store credentials or raw transcripts.\n"
+    )
+
+
+def _publish_profiles(campaign: Campaign, configs: dict[str, dict], paths: dict[str, tuple[Path, Path]],
+                      board: str, campaign_config: Path, credentials: dict[str, dict[str, str]]) -> None:
+    roster = tuple(agent.id for agent in campaign.agents)
+    for agent in campaign.agents:
+        saves, scratch = paths[agent.id]
+        scratch.mkdir(mode=0o700, parents=True, exist_ok=True)
+        saves.mkdir(mode=0o700, parents=True, exist_ok=True)
+        soul = campaign_soul(
+            agent.soul, agent.id, campaign.orchestrator, roster, board, campaign_config, saves, scratch,
+            humanize_drafts=HUMANIZER_SKILL in agent.skills,
+        )
+        request = ProfileCreateRequest(name=agent.id, alias=False, mirror_credentials=False,
+                                       description=agent.description, soul=soul)
+        provision_profile(request, initialize=partial(_initialize, agent, configs[agent.id], credentials[agent.id]))
+
+def ensure_analyst(home: Path, config_path: Path, config: dict) -> dict:
+    """Add a missing analyst without reinstalling the roster; caller owns the install lock."""
+    from hermes_cli.oma_campaigns.analytics_cron import ensure_job
+    from hermes_cli._startup_fast import project_root_str
+    from hermes_cli.oma_campaigns.bundle import seed_analytics_skills
+    from hermes_cli.oma_campaigns.credentials import remove_retired_analytics_keys, retired_analytics_keys
+
+    campaign_id = config["id"]
+    agent_id = f"{campaign_id}__analyst"
+    roster = config["agents"]
+    board, orchestrator = f"campaign-{campaign_id}", config["orchestrator"]
+    profile = _real_path(_real_path(home / "profiles") / agent_id)
+    root = _real_path(_real_path(_real_path(home / "oma") / "agents") / agent_id)
+    record_path, soul_path = _real_path(root / "config.yaml"), _real_path(root / "SOUL.md")
+    if profile.exists() and not _profile_matches(home, agent_id, board, orchestrator):
+        raise ValueError(f"{agent_id}: refusing to reuse an unrelated profile")
+    seed_analytics_skills(Path(project_root_str()) / "oma-bundle", home)
+    root.mkdir(parents=True, mode=0o700, exist_ok=True)
+    new_record = not record_path.is_file()  # config-reader: ok — authored OMA record existence only
+    if new_record:
+        authored = agent_defaults({
+            "id": agent_id, "name": "Analyst", "description": "Collect and report campaign analytics.",
+            "campaign_id": campaign_id, "agent": {"enabled_toolsets": ["camofox"]},
+        }, agent_id, orchestrator=False, campaign_id=campaign_id)
+    else:
+        _, authored = read_agent_record(home, campaign_id, agent_id)
+    write_record = new_record or "analytics_sources" in authored
+    authored.pop("analytics_sources", None)
+    if not soul_path.is_file():
+        atomic_write_text(soul_path, f"You are the analyst for {config['name']}. Report measured observations. "
+                          "Do not publish, message accounts, or guess missing metrics.\n",
+                          create_mode=0o600)
+    if not profile.exists():
+        saved, inherited = snapshot(home, config)
+        effective = resolve_settings(settings_from(saved, campaign_id), settings_from(authored, agent_id))
+        policy = enforce_toolset_baseline({**authored, **effective}, agent_id)
+        native = _with_kanban({**effective, "agent": policy["agent"], "tools": policy["tools"], "skills": {},
+                               "_config_version": DEFAULT_CONFIG["_config_version"]}, board, orchestrator, agent_id)
+        configs = {agent_id: native}
+        camofox, skipped = _configure_camofox(home, configs)
+        if new_record and agent_id in skipped:
+            authored = _without_camofox(authored)
+        credentials = {**inherited.for_agent(config, authored), **camofox.get(agent_id, {})}
+        saves, scratch = (_agent_data_dir(home, agent_id, part) for part in ("saves", "tmp"))
+        saves.mkdir(exist_ok=True)
+        scratch.mkdir(exist_ok=True)
+        members = tuple(dict.fromkeys([*roster, agent_id]))
+        soul = campaign_soul(soul_path.read_text(encoding="utf-8-sig"), agent_id, orchestrator, members, board,
+                             config_path, saves, scratch)
+        agent = Agent(agent_id, authored["description"], {}, soul, {})
+        provision_profile(ProfileCreateRequest(name=agent_id, alias=False, mirror_credentials=False,
+                                               description=agent.description, soul=soul),
+                          initialize=partial(_initialize, agent, configs[agent_id], credentials))
+        managed = materialize_agent_settings(authored, effective)
+        write_record |= managed != authored
+        authored = managed
+    remove_retired_analytics_keys(profile, retired_analytics_keys(load_env_file(_real_path(profile / ".env"))))
+    if write_record:
+        atomic_config_replace(record_path, authored)
+    if config.get("mode") == "control" and config.get("installation_state") == "installed":
+        from hermes_cli.oma_campaigns.lifecycle import _control_cron
+
+        _control_cron([profile], park=True)
+    ensure_job(profile)
+    if agent_id not in roster:
+        config = {**config, "agents": [*roster, agent_id]}
+        atomic_config_write(config_path, config)
+    return config
+
+
+def create(home: Path, definition: Path) -> dict:
+    """Create an installed, paused campaign from a definition outside the campaign registry."""
+    config = read_mapping(_real_path(definition))
+    validate_record("campaign", config, definition)
+    managed = {"installation_state", "lifecycle_state", "kanban_board", "kanban_board_name", "all-keys", "available-keys"}
+    if fields := managed & config.keys():
+        raise ValueError(f"Campaign creation manages these fields: {', '.join(sorted(fields))}")
+    return _install(home, config["id"], definition=config)
+
+
+def install(home: Path, campaign_id: str) -> dict:
+    """Provision a legacy saved definition without starting it."""
+    return _install(home, campaign_id)
+
+
+def _install(home: Path, campaign_id: str, *, definition: dict | None = None) -> dict:
+    require_file_tooling("OMA campaign installation")
+    campaigns = _campaigns_dir(home)
+    config_path = _campaign_config_path(campaigns, campaign_id)
+    if definition is not None:
+        campaigns.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with _install_lock(config_path):
+        if definition is not None:
+            if config_path.exists():  # config-reader: ok — existence check before a create-only write
+                raise ValueError(f"Campaign {campaign_id!r} already exists")
+            config = definition
+        else:
+            config = read_mapping(config_path)
+            record = _status(home, campaign_id, config)
+            if record["state"] == "installed":
+                return _status(home, campaign_id, ensure_analyst(home, config_path, config))
+            if record["state"] == "incomplete":
+                raise ValueError(f"Campaign {campaign_id!r} has an incomplete installation; no profiles were changed")
+            validate_record("campaign", config, config_path)
+        publisher = f"{campaign_id}__publisher"
+        if publisher not in config["agents"]:
+            raise ValueError(f"{campaign_id}: roster must contain the canonical publisher {publisher}")
+        campaign = resolve(home, campaign_id, config)
+        policies = _check_profiles(home, campaign)
+        paths = {agent.id: (_agent_data_dir(home, agent.id, "saves"), _agent_data_dir(home, agent.id, "tmp"))
+                 for agent in campaign.agents}
+        resolved_campaign, inherited = snapshot(home, config)
+        reports_keys = bool(inherited.mcp) or ("model" not in config and "model" in resolved_campaign)
+        defaults = settings_from(resolved_campaign, campaign_id)
+        effective = {agent.id: resolve_settings(defaults, settings_from(agent.config, agent.id))
+                     for agent in campaign.agents}
+        board = f"campaign-{campaign.id}"
+        authored = {
+            agent.id: agent_defaults(agent.config, agent.id, orchestrator=agent.id == campaign.orchestrator,
+                                     campaign_id=campaign.id)
+            for agent in campaign.agents
+        }
+        configs = {
+            agent.id: _with_kanban({**authored[agent.id], **effective[agent.id], "skills": policies[agent.id],
+                                   "_config_version": DEFAULT_CONFIG["_config_version"]},
+                                  board, campaign.orchestrator, agent.id)
+            for agent in campaign.agents
+        }
+        for agent in campaign.agents:
+            configs[agent.id], _ = apply_profile_settings(
+                configs[agent.id], authored[agent.id], resolved_campaign, agent.id,
+                orchestrator=agent.id == campaign.orchestrator, campaign=True,
+            )
+        camofox, skipped_camofox = _configure_camofox(home, configs)
+        credentials = {agent.id: {**inherited.for_agent(config, agent.config),
+                                  **camofox.get(agent.id, {})} for agent in campaign.agents}
+        for name in {name for values in credentials.values() for name in values}:
+            require_env_writable(name, "set")
+        if (board_dir := kanban_db.board_dir(board)).exists() or board_dir.is_symlink():
+            raise ValueError(f"Kanban board {board!r} already exists; refusing to reuse an unrelated board")
+        config.setdefault("integrations", [])
+        config_path.parent.mkdir(mode=0o700, exist_ok=True)
+        # Publish the paused admission latch before creating any runnable resources.
+        atomic_config_write(config_path, {**config, "kanban_board": board, "installation_state": "installing",
+                                          "lifecycle_state": "paused"})
+        try:
+            board_metadata = kanban_db.create_board(board, name=campaign.name, description=campaign.description)
+        except sqlite3.Error as exc:
+            raise ValueError(f"Could not initialize campaign Kanban board {board!r}: {exc}") from exc
+        _publish_profiles(campaign, configs, paths, board, config_path, credentials)
+        all_keys, missing_keys = set(), set()
+        for agent_id, settings in effective.items():
+            path, agent_record = read_agent_record(home, campaign_id, agent_id)
+            policy = {key: authored[agent_id][key] for key in ("agent", "tools")}
+            updated = materialize_agent_settings({**agent_record, **policy}, settings)
+            if agent_id in skipped_camofox:
+                updated = _without_camofox(updated)
+            if reports_keys:
+                required = credential_keys(settings)
+                available = required & credentials[agent_id].keys()
+                updated.update({"all-keys": sorted(required), "available-keys": sorted(available)})
+                all_keys.update(required)
+                missing_keys.update(required - available)
+            if updated != agent_record:
+                atomic_config_replace(path, updated)
+        current = read_mapping(config_path)
+        if reports_keys:
+            current.update({"all-keys": sorted(all_keys), "available-keys": sorted(all_keys - missing_keys)})
+        current.setdefault("kanban_board_name", board_metadata["name"])
+        current = ensure_analyst(home, config_path, current)
+        current["installation_state"] = "installed"
+        result = _status(home, campaign_id, current)
+        if result["state"] != "installed":
+            raise ValueError(f"Campaign {campaign_id!r} could not verify its installed board and roster")
+        atomic_config_write(config_path, current)
+        return result
