@@ -11,6 +11,17 @@
 !vm/sync_standalone.py
 !vm/workspace.py
 
+!oma-cli/
+!oma-cli/package.json
+!oma-cli/bun.lock
+!oma-cli/build.ts
+!oma-cli/LICENSE
+!oma-cli/LICENSE.omactl
+!oma-cli/src/
+!oma-cli/src/**
+!oma-cli/catalog/
+!oma-cli/catalog/**
+
 **/.env
 **/.env.*
 **/.git

@@ -35,7 +35,7 @@ dockerd --pidfile= --host=unix:///run/docker.sock --group=docker --data-root="$H
 /command/s6-setuidgid hermes timeout 45 bash -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
 
 if [[ "${OMA_INIT_CATALOG:-0}" == 1 ]]; then
-    /command/s6-setuidgid hermes omactl init --catalog /opt/omactl/catalog --channel pinned --http-port 9080
+    /command/s6-setuidgid hermes oma apps init --channel pinned --http-port 9080
 fi
 
 if [[ "$HERMES_DASHBOARD" == 1 ]]; then

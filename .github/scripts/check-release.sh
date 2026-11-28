@@ -38,12 +38,12 @@ status=$(awk 'NR == 1 && $1 ~ /^HTTP\// { print $2 }' <<< "$response")
     || fail "Could not check whether GitHub Release $GITHUB_REF_NAME exists (HTTP ${status:-unavailable})."
 
 console_version=$(read_version oma-console)
-omactl_version=$(read_version omactl)
+
 agent_version=$(read_version oma-agent)
 [[ $console_version =~ $semver ]] || fail "Invalid oma-console version ($console_version) in $manifest."
-[[ $omactl_version =~ $semver ]] || fail "Invalid omactl version ($omactl_version) in $manifest."
+
 [[ $agent_version =~ $semver ]] || fail "Invalid oma-agent version ($agent_version) in $manifest."
-omactl_tag="v$omactl_version"
+
 agent_tag="v$agent_version"
 camofox_image=$(read_version camofox_image)
 
@@ -52,11 +52,6 @@ check_asset() {
         --location --head --retry 2 --max-time 30 -o /dev/null "$1"
 }
 
-log "Checking omactl $omactl_tag archive and checksums"
-omactl_url="https://github.com/openmarketing-agency/omactl/releases/download/$omactl_tag"
-for asset in omactl-linux-x64.tar.gz SHA256SUMS; do
-    check_asset "$omactl_url/$asset" || fail "omactl $omactl_tag: $asset is not available."
-done
 
 log "Checking oma-agent $agent_tag source tag and installer"
 agent_ref="refs/tags/$agent_tag"
@@ -77,7 +72,7 @@ docker manifest inspect "$camofox_image" >/dev/null \
     printf 'release_version=%s\n' "$release_version"
 
     printf 'console_version=%s\n' "$console_version"
-    printf 'omactl_tag=%s\n' "$omactl_tag"
+
     printf 'agent_tag=%s\n' "$agent_tag"
     printf 'camofox_image=%s\n' "$camofox_image"
 } >> "$GITHUB_OUTPUT"

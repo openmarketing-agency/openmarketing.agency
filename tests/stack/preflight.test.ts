@@ -10,7 +10,7 @@ const bin = join(work, "bin");
 mkdirSync(bin);
 mkdirSync(join(work, "versions"));
 const manifest = readFileSync(new URL("../../versions/0.1.0.yaml", import.meta.url), "utf8")
-  .replace(/^version: .*$/m, "version: 0.1.0").replace(/^oma-console: .*$/m, "oma-console: 0.9.0");
+  .replace(/^omactl: .*\n/m, "").replace(/^oma-console: .*$/m, "oma-console: 0.9.0");
 const agentVersion = manifest.match(/^oma-agent: ([0-9]+\.[0-9]+\.[0-9]+)$/m)?.[1];
 if (!agentVersion) throw new Error("Test manifest must pin a bare OMA Agent version.");
 writeFileSync(join(work, "versions/0.1.0.yaml"), manifest);
@@ -45,7 +45,7 @@ test("preflight accepts the exact release tag even with another console version"
   expect(result.code).toBe(0);
   expect(result.output).not.toContain("cli_version=");
   expect(result.output).toContain("console_version=0.9.0\n");
-  expect(result.calls).toContain("/omactl/releases/download/v0.1.0/omactl-linux-x64.tar.gz");
+  expect(result.calls).not.toContain("/omactl/releases/");
   expect(result.calls).toContain(`refs/tags/v${agentVersion}\n`);
   expect(result.calls).toContain("2222222222222222222222222222222222222222/scripts/install.sh");
 });
@@ -65,7 +65,7 @@ test("preflight fails for a mismatched tag, duplicate release, or unavailable re
 
 test("preflight blocks publication when any one of the required assets is unavailable", () => {
   for (const [missing, message] of [
-    ["omactl-linux-x64.tar.gz", "omactl-linux-x64.tar.gz is not available"], ["SHA256SUMS", "SHA256SUMS is not available"],
+
     ["agent-tag", "release tag"], ["scripts/install.sh", "scripts/install.sh is not available"], ["camofox", "Camofox image"],
   ]) {
     const result = check("v0.1.0", "404", missing);
