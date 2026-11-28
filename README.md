@@ -4,6 +4,17 @@ OMA is a self-hosted workspace for marketing campaigns and tool connections. The
 
 New to the codebase? See the [architecture and workflow diagrams](docs/architecture.md).
 
+## Build OMA Agent from the monorepo
+
+[`oma-agent/`](oma-agent/) contains the agent source as regular files in this repository. Its Docker image ships the classic Hermes CLI, gateway, and headless Kanban API without the Ink TUI or browser dashboard.
+
+```sh
+docker build -f oma-agent/Dockerfile -t oma-agent:local oma-agent
+bash .github/scripts/smoke-oma-agent-docker.sh oma-agent:local
+```
+
+On GitHub, use **Actions → Build OMA Agent Docker image → Run workflow**. It builds and smoke-tests native Linux amd64 and arm64 images on demand; it does not push to a registry or deploy. Only workflows at the repository root run here. Existing stack releases and the native installer still use their published agent image or source pin; building this image does not switch those consumers.
+
 ## Run the full stack locally
 
 Use Docker Engine with Compose 2.24.4+ on a Linux host or VM that supports privileged containers and nested Docker. Source builds follow the Docker engine's native architecture (`linux/amd64` or `linux/arm64`); leave `DOCKER_DEFAULT_PLATFORM` unset to use that default. No model API key is needed to start. To supply OpenRouter credentials at startup, set `OPENROUTER_API_KEY` in a private `.env` using [`.env.example`](.env.example) as a reference. If you already have a private environment file elsewhere, set `COMPOSE_ENV_FILES` to its path, then start the stack from this checkout.
