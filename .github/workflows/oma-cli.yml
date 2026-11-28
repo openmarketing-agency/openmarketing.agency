@@ -44,13 +44,22 @@ jobs:
           bun run build
           test "$(dist/oma --version)" = "$version"
           dist/oma cli status --output json
-          sudo ./dist/oma cli install
-          test "$(command -v oma)" = /usr/local/bin/oma
-          test "$(stat -c '%u:%a' /usr/local/bin/oma)" = 0:755
-          sudo ./dist/oma cli install | grep -F 'already installed'
-          oma apps --home "$RUNNER_TEMP/oma-apps" init --plan --output json |
-            jq -e '.ok and any(.data.steps[]; startswith("Use bundled catalog "))'
-          test ! -e "$RUNNER_TEMP/oma-apps"
+          # The hosted runner's /usr/local/bin does not meet the installer's safety checks.
+          plan=$(docker run --rm --mount "type=bind,src=$PWD/dist/oma,dst=/tmp/oma,readonly" \
+            ubuntu:24.04 bash -euo pipefail -c '
+              chmod 0777 /usr/local/bin
+              if /tmp/oma cli install > /tmp/install.log 2>&1; then exit 1; fi
+              grep -F "/usr/local/bin must be a root-owned directory" /tmp/install.log >&2
+              test ! -e /usr/local/bin/oma
+              chmod 0755 /usr/local/bin
+              /tmp/oma cli install >&2
+              test "$(command -v oma)" = /usr/local/bin/oma
+              test "$(stat -c "%u:%a" /usr/local/bin/oma)" = 0:755
+              /tmp/oma cli install | grep -F "already installed" >&2
+              oma apps --home /tmp/oma-apps init --plan --output json
+              test ! -e /tmp/oma-apps
+            ')
+          jq -e '.ok and any(.data.steps[]; startswith("Use bundled catalog "))' <<< "$plan"
           assets="$RUNNER_TEMP/cli-assets"
           bash scripts/package-release.sh "$version" "$assets"
           (cd "$assets" && sha256sum -c SHA256SUMS)
