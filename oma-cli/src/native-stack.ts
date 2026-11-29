@@ -272,8 +272,10 @@ export function nativeStack(dir: string, project: string) {
       };
       // Release the multi-gigabyte private archives before stopping writers or taking a snapshot.
       if (args.bundle) return activate(await withNativeBundle(resolve(args.bundle), platform, runtimeDir, (m, files) => stage(m, files.agent, files.images)));
-      const version = args.requested ?? (await nativeVersions(platform))[0];
-      if (!version) throw new Error('No matching native OMA release. Use a verified local bundle or continue using the Docker release.');
+      const versions = await nativeVersions(platform);
+      if (args.requested && !versions.includes(args.requested)) throw new Error(`No native OMA release ${args.requested} in the R2 index.`);
+      const version = args.requested ?? versions[0];
+      if (!version) throw new Error('No matching native OMA release in R2. Use a verified local bundle.');
       if (current && !args.requested && compare(version, current.version) <= 0) return { version: current.version, changed: false };
       if (prior && compare(version, prior) <= 0) throw new Error(`Native upgrade must be newer than installed OMA ${prior}.`);
       const manifest = await nativeRegistryManifest(version);

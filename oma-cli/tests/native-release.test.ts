@@ -40,25 +40,35 @@ test('native manifests reject noncanonical assets and digests', () => {
   }
 });
 
-test('stack discovery skips Docker releases and CLI releases stay independent', async () => {
-  const release = (tag_name: string, names: string[], draft = false) => ({ tag_name, assets: names.map(name => ({ name })), draft });
+const r2Base = 'https://r2.example.test/downloads';
+
+test('discovers only the requested R2 release channel and sorts stable versions numerically', async () => {
   const request = (async (url: string) => {
-    if (url.includes('/releases/download/')) {
-      expect(url).toBe(releaseUrl('stack', version, 'oma-native-stack.json'));
-      return Response.json(registry());
-    }
-    return Response.json([
-      release(`v${version}`, ['oma-native-stack.json', agent(platform).asset]),
-      release('v90.1.1', ['oma-stack.json']),
-      release('v90.1.2', ['oma-native-stack.json', 'oma-agent-v90.1.2-linux-arm64.tar.gz']),
-      release('v90.1.3', ['oma-native-stack.json', 'oma-agent-v90.1.3-linux-amd64.tar.gz'], true),
-      release('oma-cli-v90.1.4', ['oma-cli-v90.1.4-linux-amd64.tar.gz', 'SHA256SUMS']),
-    ]);
+    if (url === `${r2Base}/versions/${version}/oma-native-stack.json`) return Response.json(registry());
+    if (url === `${r2Base}/versions/releases.json`) return Response.json({ versions: ['90.9.0', '90.10.0', '90.9.0'] });
+    expect(url).toBe(`${r2Base}/oma-cli/versions/releases.json`);
+    return Response.json({ versions: ['90.1.4'] });
   }) as typeof fetch;
-  expect(await nativeRegistryManifest(version, request)).toEqual(registry());
-  expect(await nativeVersions(platform, request)).toEqual([version]);
-  expect(await nativeVersions(other, request)).toEqual(['90.1.2']);
-  expect(await cliVersions('amd64', request)).toEqual(['90.1.4']);
+  expect(await nativeRegistryManifest(version, request, r2Base)).toEqual(registry());
+  expect(await nativeVersions(platform, request, r2Base)).toEqual(['90.10.0', '90.9.0']);
+  expect(await nativeVersions(other, request, r2Base)).toEqual(['90.10.0', '90.9.0']);
+  expect(await cliVersions('amd64', request, r2Base)).toEqual(['90.1.4']);
+  expect(releaseUrl('cli', version, `oma-cli-v${version}-linux-arm64.tar.gz`, r2Base)).toBe(
+    `${r2Base}/oma-cli/versions/${version}/oma-cli-v${version}-linux-arm64.tar.gz`);
+});
+
+test('R2 errors and malformed indexes fail closed without fallback', async () => {
+  const urls: string[] = [];
+  const request = (async (url: string) => {
+    urls.push(url);
+    return urls.length === 1 ? new Response(null, { status: 403 }) : Response.json({ versions: ['v90.1.0'] });
+  }) as typeof fetch;
+  await expect(nativeVersions(platform, request, r2Base)).rejects.toThrow(/R2 HTTP 403/);
+  await expect(nativeVersions(platform, request, r2Base)).rejects.toThrow(/invalid.*index/i);
+  expect(urls).toEqual(Array(2).fill(`${r2Base}/versions/releases.json`));
+  for (const base of ['http://r2.example.test', 'https://user@r2.example.test', `${r2Base}?a=1`, `${r2Base}#a`]) {
+    expect(() => releaseUrl('stack', version, 'oma-native-stack.json', base)).toThrow(/HTTPS/);
+  }
 });
 
 const hash = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
@@ -121,11 +131,11 @@ test('registry agent download checks the canonical URL and hides mismatched byte
   let calls = 0;
   const use = (file: string) => { calls++; expect(readFileSync(file, 'utf8')).toBe('registry agent'); return file; };
   const request = (async (url: string) => {
-    expect(url).toBe(releaseUrl('stack', version, agent(platform).asset));
+    expect(url).toBe(`${r2Base}/versions/${version}/${agent(platform).asset}`);
     return new Response('registry agent');
   }) as typeof fetch;
-  expect(existsSync(await withNativeAgentDownload(manifest, platform, runtimeDir, use, request))).toBe(false);
-  await expect(withNativeAgentDownload(parse(source), platform, runtimeDir, use, request)).rejects.toThrow(/SHA-256/);
+  expect(existsSync(await withNativeAgentDownload(manifest, platform, runtimeDir, use, request, r2Base))).toBe(false);
+  await expect(withNativeAgentDownload(parse(source), platform, runtimeDir, use, request, r2Base)).rejects.toThrow(/SHA-256/);
   expect(calls).toBe(1);
 }));
 

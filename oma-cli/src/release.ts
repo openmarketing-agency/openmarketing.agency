@@ -7,10 +7,8 @@ import { pipeline } from 'node:stream/promises';
 // @ts-ignore Bun text asset, embedded in the compiled binary.
 import extractor from '../runtime/extract_agent.py' with { type: 'text' };
 
-export const repository = 'openmarketing-agency/openmarketing.agency';
 export const imageRepository = 'ghcr.io/openmarketing-agency';
-const github = `https://github.com/${repository}/releases/download`;
-const api = `https://api.github.com/repos/${repository}/releases`;
+declare const OMA_BUILD_R2_PUBLIC_URL: string;
 const hash = /^sha256:[a-f0-9]{64}$/;
 const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 type Image = { ref: string; id?: string };
@@ -26,27 +24,37 @@ export function compare(a: string, b: string) {
 
 export type Channel = 'stack' | 'cli';
 export const cliAsset = (version: string, arch: string) => `oma-cli-v${version}-linux-${arch}.tar.gz`;
-export const releaseUrl = (channel: Channel, version: string, asset: string) => `${github}/${channel === 'cli' ? 'oma-cli-' : ''}v${version}/${asset}`;
-const options = () => ({ signal: AbortSignal.timeout(15_000), headers: { Accept: 'application/vnd.github+json' } });
-export async function cliVersions(arch: string, request: typeof fetch = fetch) {
-  const prefix = 'oma-cli-v';
-  const values = new Set<string>();
-  for (let page = 1; ; page++) {
-    const response = await request(`${api}?per_page=100&page=${page}`, options());
-    if (!response.ok) throw new Error(`Could not list OMA releases (GitHub HTTP ${response.status}).`);
-    const list: { tag_name: string; draft: boolean; prerelease: boolean; assets: { name: string }[] }[] = await response.json();
-    if (!Array.isArray(list)) throw new Error('Invalid GitHub release list.');
-    for (const release of list) {
-      const tag = release.tag_name;
-      if (release.draft || release.prerelease || !tag?.startsWith(prefix)) continue;
-      const version = tag.slice(prefix.length);
-      if (!stableVersion.test(version)) continue;
-      const names = release.assets?.map(item => item.name) ?? [];
-      if (names.includes(cliAsset(version, arch)) && names.includes('SHA256SUMS')) values.add(version);
-    }
-    if (!response.headers.get('link')?.includes('rel="next"')) break;
+const releasePrefix = { stack: 'versions', cli: 'oma-cli/versions' } as const;
+
+export function r2ReleaseBase(value = (typeof OMA_BUILD_R2_PUBLIC_URL !== 'undefined' && OMA_BUILD_R2_PUBLIC_URL) || process.env.OMA_R2_PUBLIC_URL) {
+  if (!value) throw new Error('Set OMA_R2_PUBLIC_URL to the public OMA R2 HTTPS base URL.');
+  const error = 'OMA_R2_PUBLIC_URL must be a public HTTPS base URL without credentials, a query, or a fragment.';
+  let url: URL;
+  try { url = new URL(value); } catch { throw new Error(error); }
+  if (url.protocol !== 'https:' || url.username || url.password || /[?#]/.test(value)) throw new Error(error);
+  return url.href.replace(/\/+$/, '');
+}
+
+export function releaseUrl(channel: Channel, version: string, asset: string, base?: string) {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(asset)) throw new Error('Invalid OMA release asset filename.');
+  return `${r2ReleaseBase(base)}/${releasePrefix[channel]}/${versionArg(version)}/${asset}`;
+}
+
+async function indexedVersions(channel: Channel, request: typeof fetch, base?: string) {
+  const response = await request(`${r2ReleaseBase(base)}/${releasePrefix[channel]}/releases.json`, {
+    signal: AbortSignal.timeout(15_000), redirect: 'error', headers: { 'Cache-Control': 'no-cache' },
+  });
+  if (!response.ok) throw new Error(`Could not list OMA ${channel} releases (R2 HTTP ${response.status}).`);
+  const index = await response.json();
+  if (!Array.isArray(index?.versions) || !index.versions.every((v: unknown) => typeof v === 'string' && stableVersion.test(v))) {
+    throw new Error(`Invalid OMA ${channel} release index in R2.`);
   }
-  return [...values].sort((a, b) => compare(b, a));
+  return [...new Set<string>(index.versions)].sort((a, b) => compare(b, a));
+}
+
+export async function cliVersions(arch: string, request: typeof fetch = fetch, base?: string) {
+  if (arch !== 'amd64' && arch !== 'arm64') throw new Error(`Unsupported OMA CLI architecture: ${arch}.`);
+  return indexedVersions('cli', request, base);
 }
 
 export async function sha256(path: string) {
@@ -124,29 +132,15 @@ export function parseNativeManifest(text: string, source: 'registry' | 'bundle' 
   return value;
 }
 
-export async function nativeRegistryManifest(version: string, request: typeof fetch = fetch) {
-  const response = await request(releaseUrl('stack', versionArg(version), nativeMetadata), { signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) throw new Error(`No native release manifest for OMA ${version} (GitHub HTTP ${response.status}).`);
+export async function nativeRegistryManifest(version: string, request: typeof fetch = fetch, base?: string) {
+  const response = await request(releaseUrl('stack', version, nativeMetadata, base), { signal: AbortSignal.timeout(15_000), redirect: 'error' });
+  if (!response.ok) throw new Error(`No native release manifest for OMA ${version} (R2 HTTP ${response.status}).`);
   return parseNativeManifest(await response.text(), 'registry', version);
 }
 
-export async function nativeVersions(platform: string, request: typeof fetch = fetch) {
-  const selected = nativePlatform(platform);
-  const values = new Set<string>();
-  for (let page = 1; ; page++) {
-    const response = await request(`${api}?per_page=100&page=${page}`, options());
-    if (!response.ok) throw new Error(`Could not list OMA releases (GitHub HTTP ${response.status}).`);
-    const list: { tag_name: string; draft: boolean; prerelease: boolean; assets: { name: string }[] }[] = await response.json();
-    if (!Array.isArray(list)) throw new Error('Invalid GitHub release list.');
-    for (const release of list) {
-      const version = release.tag_name?.startsWith('v') ? release.tag_name.slice(1) : '';
-      if (release.draft || release.prerelease || !stableVersion.test(version)) continue;
-      const names = release.assets?.map(item => item.name) ?? [];
-      if (names.includes(nativeMetadata) && names.includes(nativeAgentAsset(version, selected))) values.add(version);
-    }
-    if (!response.headers.get('link')?.includes('rel="next"')) break;
-  }
-  return [...values].sort((a, b) => compare(b, a));
+export async function nativeVersions(platform: string, request: typeof fetch = fetch, base?: string) {
+  nativePlatform(platform);
+  return indexedVersions('stack', request, base);
 }
 
 function bundleChecksum(archive: string) {
@@ -217,14 +211,14 @@ export async function withNativeBundle<T>(archive: string, platform: string, run
 }
 
 export async function withNativeAgentDownload<T>(manifest: NativeManifest, platform: string, runtimeDir: string,
-  use: (archive: string) => T | Promise<T>, request: typeof fetch = fetch): Promise<T> {
+  use: (archive: string) => T | Promise<T>, request: typeof fetch = fetch, base?: string): Promise<T> {
   if (manifest.platform !== undefined) throw new Error('Download requires a registry native release manifest.');
   const artifact = agentArtifact(manifest, nativePlatform(platform));
   const scratch = nativeScratch(runtimeDir);
   try {
     const archive = join(scratch, artifact.asset);
-    const response = await request(releaseUrl('stack', manifest.version, artifact.asset), { signal: AbortSignal.timeout(180_000) });
-    if (!response.ok || !response.body) throw new Error(`Could not download ${artifact.asset} (GitHub HTTP ${response.status}).`);
+    const response = await request(releaseUrl('stack', manifest.version, artifact.asset, base), { signal: AbortSignal.timeout(180_000), redirect: 'error' });
+    if (!response.ok || !response.body) throw new Error(`Could not download ${artifact.asset} (R2 HTTP ${response.status}).`);
     await pipeline(response.body, createWriteStream(archive, { flags: 'wx', mode: 0o600 }));
     await verifyHash(archive, artifact.sha256, artifact.asset);
     return await use(archive);

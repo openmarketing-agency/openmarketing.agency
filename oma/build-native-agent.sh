@@ -60,16 +60,17 @@ UV_CACHE_DIR=$(cd "$UV_CACHE_DIR" && pwd -P)
   export CARGO_HOME=${CARGO_HOME:-$HOME/.cargo} RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}
   export HOME="$stage/home" XDG_CACHE_HOME="$stage/home/cache" XDG_CONFIG_HOME="$stage/home/config"
   export HERMES_HOME="$stage/home/state" HERMES_RUNTIME_DIR="$stage/payload/tools" HERMES_PYTHON_SRC_ROOT="$agent"
-  python3 -B -m scripts.bundles.native --out "$stage/payload" --source "$agent" --ref "$ref" "${args[@]}"
+  python3 -B -m scripts.bundles.native --out "$stage/payload" --source "$agent" --ref "$ref" --repo-name oma-agent "${args[@]}"
 ) >&2
 
 python3 -I -c 'import json, sys
 from pathlib import Path
 m = json.loads(Path(sys.argv[1]).read_text())
-if m["target"] != sys.argv[2] or m["runtime"]["commands"].get("hermes") != "bin/hermes":
-    sys.exit("native agent build: unexpected payload target or launcher")' "$stage/payload/manifest.json" "$target"
+if (m["target"] != sys.argv[2] or m["repo"] != "oma-agent" or m["runtime"]["repoDir"] != "oma-agent"
+        or m["runtime"]["commands"].get("hermes") != "bin/hermes"):
+    sys.exit("native agent build: unexpected payload target, repo directory, or launcher")' "$stage/payload/manifest.json" "$target"
 test -x "$stage/payload/bin/hermes" || fail 'missing executable Hermes launcher'
-install -D -m 0644 "$stage/payload/hermes-agent/LICENSE" "$stage/payload/notices/HERMES-LICENSE"
+install -D -m 0644 "$stage/payload/oma-agent/LICENSE" "$stage/payload/notices/HERMES-LICENSE"
 printf '%s\n' "$provenance" > "$stage/payload/oma-source-revision"
 file=oma-agent-v${version}-linux-${arch}${suffix}.tar.gz
 tar -C "$stage/payload" -czf "$stage/$file" .

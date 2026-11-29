@@ -54,7 +54,7 @@ export async function upgradeCli(version: string) {
   try {
     const download = (name: string) => {
       const path = join(downloads, name);
-      run('curl', ['--proto', '=https', '--proto-redir', '=https', '-fsSL', '--retry', '2', '--max-time', '180', releaseUrl('cli', version, name), '-o', path]);
+      run('curl', ['-q', '--proto', '=https', '-fsS', '--retry', '2', '--max-time', '180', releaseUrl('cli', version, name), '-o', path]);
       return path;
     };
     console.error(`==> Downloading oma-cli ${version}`);

@@ -1,0 +1,169 @@
+# OMA environment variables
+
+This reference covers the native OMA stack: the host CLI, Gateway, Workspace API, Kanban, the Next.js console, optional Camofox, and the development and release tools. The blocks show who reads each variable and where its value comes from. **They are not a single `.env` file.** Blank entries are descriptions, not instructions to set an empty value.
+
+For an editable wiring diagram, see [OMA environment wiring](oma-environment-variables.excalidraw). For optional operator settings, start with [`.env.example`](../.env.example).
+
+## OMA CLI
+
+The CLI reads these settings on the host. Set `OMA_AGENT_USER` in the command environment on first install, for example `sudo OMA_AGENT_USER=oma-agent oma install`. The Agent account must already exist. Identity settings are saved at installation time; they are not changed by editing `./.oma/.env`.
+
+```yaml
+oma-cli:
+  # Command environment; not read from ./.oma/.env.
+  OMA_AGENT_USER:      # Existing non-root account for Gateway, Workspace API, and Kanban.
+  OMA_CONSOLE_UID:     # Console container UID and owner of its data and key copies; default 1000.
+  OMA_CONSOLE_GID:     # Console container GID; default 1000.
+  OMA_R2_PUBLIC_URL:   # Public HTTPS base for release indexes and downloads; tagged CLI builds embed it.
+
+  # ./.oma/.env or command environment; non-empty command values take precedence.
+  OMA_BIND_ADDRESS: "127.0.0.1"  # Only loopback is accepted by the native CLI; use a reverse proxy for public access.
+  OMA_CONSOLE_PORT: 3000          # Host port for Next.js.
+  OMA_GATEWAY_PORT: 8642          # Gateway listener port; also used in the console's Gateway URL.
+  OMA_WORKSPACE_PORT: 8643        # Workspace listener port; also used in the console's Workspace URL.
+  OMA_DASHBOARD_PORT: 9119        # Kanban listener port; passed to hermes serve as --port.
+  OMA_CAMOFOX_PORT: 9377          # Optional Camofox host port; maps to container port 9377.
+  OMA_APP_URL:                    # Public console URL; defaults to http://localhost:<OMA_CONSOLE_PORT>.
+  OMA_COOKIE_SECURE: false        # Set true to send Secure cookies when serving the console over HTTPS.
+  OMA_REGISTRATION_ENABLED: true # Enables console registration.
+  OMA_DOCS_ENABLED: true          # Enables console API documentation.
+  OMA_CORS_ORIGINS: "[]"          # JSON-encoded array of additional allowed console API origins.
+
+  # Host Docker client settings checked by oma, not forwarded to the services.
+  DOCKER_HOST:        # Leave unset or point to the local rootful Docker socket.
+  DOCKER_CONTEXT:     # Leave unset or set to default; remote and rootless contexts are not supported.
+```
+
+Ports must be distinct across enabled listeners and in the range 1024–65535. To apply operator file changes to an existing stack, run `sudo oma stop`, `sudo oma setup`, then `sudo oma start` from the installation directory. The released CLI uses its embedded R2 base; `OMA_R2_PUBLIC_URL` supplies the base for a local build without one. Offline bundles do not need it.
+
+## OMA Agent — native services
+
+`oma` launches Gateway, Workspace API, and Kanban through systemd. Paths shown relative to the installation directory are passed to the processes as absolute paths.
+
+```yaml
+oma-agent-shared:
+  HOME:                # oma sets the Linux home to ./.oma/agent.
+  HERMES_HOME:         # oma points Hermes at ./.oma/agent for profiles, configuration, and workspace state.
+  HERMES_INSTALL_ROOT: # Versioned Agent source: ./.oma/agent-runtime/releases/<version>/oma-agent/.
+  HERMES_RUNTIME_DIR:  # The release's tools/ directory, containing the bundled runtime tools.
+  XDG_CACHE_HOME:      # Writable cache at ./.oma/agent/.cache.
+  PYTHONPYCACHEPREFIX: # Writable bytecode cache at ./.oma/agent/.cache/hermes-pycache.
+  OMA_GATEWAY_PORT:    # The bootstrap uses this to write API_SERVER_PORT into the Agent's .env.
+  PYTHONPATH:          # The packaged launcher sets this to the bundled Agent source and site-packages.
+  HERMES_SITE:         # The packaged launcher uses this to load the bundled site-packages and .pth files.
+
+oma-agent-gateway:
+  API_SERVER_ENABLED: "true"  # Enables the Gateway HTTP API.
+  API_SERVER_HOST: "127.0.0.1" # Binds the Gateway to host loopback.
+  API_SERVER_PORT:             # Resolved from OMA_GATEWAY_PORT; default 8642.
+  API_SERVER_KEY:              # Gateway bearer key in ./.oma/agent/.env; generated at install if absent.
+
+oma-agent-workspace:
+  OMA_WORKSPACE_HOST: "127.0.0.1" # Workspace API bind address set by oma.
+  OMA_WORKSPACE_PORT:             # Resolved from the CLI's OMA_WORKSPACE_PORT; default 8643.
+  OMA_WORKSPACE_API_KEY_FILE:     # Host path to ./.oma/agent/.oma/workspace.key, the original bearer key.
+  HERMES_DASHBOARD_PORT:          # Resolved from OMA_DASHBOARD_PORT; Workspace uses it to call Kanban.
+
+oma-agent-kanban:
+  HERMES_DASHBOARD_SESSION_TOKEN: # file:<absolute path to ./.oma/agent/.oma-dashboard-token>.
+  # oma passes the bind address and port as --host and --port, not as service env vars.
+
+oma-agent-profiles:
+  CAMOFOX_URL:          # Loopback Camofox URL written to managed default and maintenance profiles when enabled.
+  CAMOFOX_API_KEY:      # Matching Camofox key written to those managed profile .env files.
+  HERMES_MODEL_API_KEY: # Profile credential for a custom model endpoint, set through Agent setup.
+  OPENROUTER_API_KEY:   # Profile credential when OpenRouter is selected.
+  COMPOSIO_API_KEY:     # Profile credential for the optional Composio MCP integration.
+```
+
+Provider and plugin credentials belong to Agent profiles, not the stack's `./.oma/.env`. The full range of provider and tool settings is documented in the [Agent environment reference](../oma-agent/website/docs/reference/environment-variables.md) and its [example env file](../oma-agent/.env.example).
+
+## OMA Console — Next.js container
+
+```yaml
+oma-console:
+  HOSTNAME: "127.0.0.1"           # Next.js listener address set by the native stack's Compose file.
+  PORT:                            # Next.js listener port, resolved from OMA_CONSOLE_PORT.
+  OMA_CONSOLE_PORT:                # Host port displayed by the console startup script.
+  OMA_ENVIRONMENT:                 # oma sets production for normal runs, development for full-stack dev.
+  NODE_ENV:                        # The production image sets production; next dev runs in development mode.
+  NEXT_TELEMETRY_DISABLED: "1"      # The image disables Next.js telemetry.
+  OMA_DATA_DIR: "/app/data"         # Console SQLite and keys; backed by a writable mount from ./.oma/console.
+  OMA_CONSOLE_DB_ROLLBACK: "1"      # Requires SQLite DELETE journal mode at startup; does not convert an existing WAL database.
+
+  OMA_APP_URL:                     # Public URL/origin forwarded by oma.
+  OMA_COOKIE_SECURE:               # Secure cookie setting forwarded by oma.
+  OMA_REGISTRATION_ENABLED:        # Sign-up setting forwarded by oma.
+  OMA_DOCS_ENABLED:                # API docs setting forwarded by oma.
+  OMA_CORS_ORIGINS:                 # Additional allowed origins forwarded by oma.
+
+  OMA_AGENT_URL:                   # oma sets http://127.0.0.1:<OMA_GATEWAY_PORT>.
+  OMA_AGENT_API_KEY_FILE:          # /run/oma-keys/gateway.key, mounted read-only from ./.oma/keys/gateway.key.
+  OMA_WORKSPACE_URL:               # oma sets http://127.0.0.1:<OMA_WORKSPACE_PORT>.
+  OMA_WORKSPACE_API_KEY_FILE:      # /run/oma-keys/workspace.key, mounted read-only from ./.oma/keys/workspace.key.
+  OMA_SECRET_KEY:                  # Startup loads or creates /app/data/.signing-key for session signing.
+  OMA_INTEGRATION_ENCRYPTION_KEY:  # With Workspace configured, startup loads or creates /app/data/.integration-key.
+
+  # Accepted by the console directly, not forwarded by the native CLI.
+  OMA_APP_NAME:                    # App name; defaults to Open Marketing Agency.
+  OMA_ACCESS_TOKEN_LIFETIME_SECONDS: # Session token lifetime in seconds; defaults to 30 days.
+  OMA_REQUIRE_EMAIL_VERIFICATION:  # Unsupported; setting true causes a configuration error.
+  OMA_BIND_ADDRESS:                # Used for Next.js development origin handling if set directly in the process.
+  OMA_AGENT_API_KEY:               # Direct Gateway key, takes precedence over OMA_AGENT_API_KEY_FILE if non-empty.
+  OMA_WORKSPACE_API_KEY:           # Direct Workspace key, used only when no key file is specified.
+  OMA_WORKSPACE_SOCKET:            # Legacy socket transport; considered only when no Workspace URL is set.
+```
+
+The console receives the Gateway and Workspace key **copies**, not the Agent's original files, profile credentials, or Kanban token. It does not receive the Docker socket or the R2 publishing credentials. The console's own signing and encryption keys stay with its data.
+
+## Camofox — optional Docker service
+
+Camofox is enabled with `oma camofox enable`. The port is controlled by the CLI's `OMA_CAMOFOX_PORT`; the key handoff is managed automatically.
+
+```yaml
+camofox:
+  OMA_CAMOFOX_API_KEY:  # Internal Compose interpolation input read by oma from ./.oma/camofox.key.
+  CAMOFOX_API_KEY:      # Compose injects the managed key into the Camofox container.
+  CAMOFOX_ACCESS_KEY:   # Compose injects the same key under this name too.
+  OMA_CAMOFOX_KEY_FILE: # Temporary key-file path passed only to Agent bootstrap, not to Camofox.
+```
+
+## Development and build
+
+```yaml
+make-dev:
+  OMA_BIN:          # Absolute path to the oma executable for make dev; otherwise resolved on PATH.
+  OMA_CONSOLE_DATA: # make dev-console only: host data mount; defaults to ./.oma/console-only.
+  OMA_BIND_ADDRESS: # make dev-console: host-side published bind address; defaults to 127.0.0.1.
+  OMA_CONSOLE_PORT: # make dev-console: host-side published port; container port stays 3000.
+
+oma-build:
+  OMA_BUILD_VERSION:    # Version for make build-agent.
+  OMA_BUILD_OUT:        # Output directory for the Agent archive and checksum.
+  OMA_BUILD_PLATFORM:   # Console image target, for example linux/arm64.
+  DOCKER_DEFAULT_PLATFORM: # Fallback before auto-detecting the Docker host architecture.
+  OMA_CONSOLE_IMAGE:    # Console image tag; make dev sets oma-console:dev.
+  OMA_IMAGE_OUTPUT:     # Buildx output; defaults to type=docker.
+  OMA_SOURCE_REVISION:  # Console image revision label; defaults to Git HEAD.
+  OMA_RELEASE_PUBLIC_KEYS: # Optional CLI build input for signed app-catalog updates, not stack downloads.
+  UV_CACHE_DIR:         # Optional reusable dependency cache for building the Agent archive.
+  CARGO_HOME:          # Cargo directory used by the Agent builder; defaults to $HOME/.cargo.
+  RUSTUP_HOME:         # Rust toolchain location used by the Agent builder; defaults to $HOME/.rustup.
+```
+
+## Release CI — R2 and GHCR
+
+These are publishing inputs, not deployment settings. The CLI only needs the public R2 URL; no bucket credentials are embedded in `oma` or required to download a release.
+
+R2 publishing does not use a GitHub token. For the separate console image push to GHCR, the login action uses GitHub Actions' built-in token; no operator secret or environment variable is needed for that login.
+
+```yaml
+release-ci:
+  R2_PUBLIC_URL:        # Public HTTPS base; the workflow passes it to the CLI build as OMA_R2_PUBLIC_URL.
+  R2_BUCKET:            # Bucket where stack and CLI release objects are published.
+  R2_ACCOUNT_ID:        # Cloudflare account ID used to build the authenticated R2 endpoint.
+  R2_ACCESS_KEY_ID:     # Actions secret mapped to AWS_ACCESS_KEY_ID for the R2 publisher.
+  R2_SECRET_ACCESS_KEY: # Actions secret mapped to AWS_SECRET_ACCESS_KEY for the R2 publisher.
+```
+
+See [OMA CLI development and publishing](../oma-cli/README.md#development-and-publishing) for the release object paths and publisher configuration.
