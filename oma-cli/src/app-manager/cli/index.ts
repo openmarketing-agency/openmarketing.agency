@@ -220,9 +220,6 @@ command(program, 'restore <app>', 'restore', (c) =>
 command(program, 'update [apps...]', 'update', (c) =>
   c.option('--check').option('--to <version>').option('--scheduled').option('--allow-local-images'),
 );
-command(program, 'self-update', 'self-update', (c) =>
-  c.option('--check').option('--channel <channel>').option('--to <version>').option('--rollback'),
-);
 const schedules = program.command('schedule');
 for (const cmd of ['install', 'remove', 'status'] as const)
   command(schedules, cmd, `schedule ${cmd}`);
@@ -303,7 +300,7 @@ try {
 }
 
 async function dispatch(name: CommandName, ctx: Context, args: any[], o: any): Promise<any> {
-  if (!['version', 'doctor', 'init', 'catalog lint', 'history', 'self-update'].includes(name)) await ctx.config();
+  if (!['version', 'doctor', 'init', 'catalog lint', 'history'].includes(name)) await ctx.config();
   const id = args[0];
   switch (name) {
     case 'version':
@@ -562,8 +559,6 @@ async function dispatch(name: CommandName, ctx: Context, args: any[], o: any): P
     }
     case 'update':
       return update(ctx, id, o);
-    case 'self-update':
-      throw new OmaError('CLI_UPDATE_MOVED', 'Use oma cli upgrade to update the unified binary.', 2);
     case 'schedule status':
       return schedule(ctx, 'status');
     case 'schedule install':

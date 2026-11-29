@@ -72,28 +72,26 @@ Both the default profile and named profiles use the `mono` skin unless they
 explicitly set `display.skin` to another skin.
 
 Fresh installs and non-cloned profiles start with an empty `.env` rather than
-copying `.env.example`. Docker still persists a generated `API_SERVER_KEY` for
-the gateway when no key is supplied. Existing `.env` contents and explicit
-profile cloning behavior are unchanged.
+copying `.env.example`. Existing `.env` contents and explicit profile cloning
+behavior are unchanged.
 
 The default agent uses `oma-campaigns` to design campaigns and roles from the
 saved brand and playbook. The helper provisions the saved OMA records. The
 `oma-bundle/skills/` directory contains reusable skill packages, not templates.
-Docker seeds a missing bundle at `/opt/data/oma-bundle`; on a native checkout
-the bundle can be copied to the default Hermes home. Existing bundles are
-preserved and old templates are ignored.
+Source install completion seeds a missing bundle at `$HERMES_HOME/oma-bundle`.
+Existing bundles are preserved and old templates are ignored.
 
-Docker also creates `oma/agents/default/` and `oma/agents/maintenance/` on the
-data volume. These are standalone records (`campaign_id: null`), not campaign
-members. Startup fills missing files from the corresponding native profile and
+Source install completion also creates `oma/agents/default/` and
+`oma/agents/maintenance/`. These are standalone records (`campaign_id: null`),
+not campaign members. Seeding fills missing files from the corresponding profile and
 preserves saved edits. A new record copies saved reasoning effort, toolsets, Tool Search, disabled
 skills, approvals, Kanban routing, the config version, and plugin selection and
 installation metadata when present. The Camofox installer runs separately: its
 installation marker is absent from the snapshot if installation hasn't finished
 when the record is created. The `default` profile gets `oma-agents`, `oma-brand`,
 `oma-campaigns`, `oma-onboarding`, and `oma-playbook`; `maintenance` gets `omactl`.
-These starter skills don't need `oma_skills` entries. Docker places their
-source packages under `oma-bundle/skills/oma/`. The general `open-webui`
+These starter skills don't need `oma_skills` entries. Their source packages are
+placed under `oma-bundle/skills/oma/`. The general `open-webui`
 integration is bundled separately under `skills/integrations/` and synced only
 to `default`.
 
@@ -136,12 +134,11 @@ rendering failures, not to retry a bot challenge or explicit access denial.
 
 Run from the default OMA home after saving your edits. Agent Sync accepts `default`,
 `maintenance`, or the full ID of a member of a fully installed campaign. Campaign Sync
-applies the same settings to the installed roster. The campaign command is on `PATH`
-in Docker; from a source checkout use `scripts/sync-campaign` with that installation's
-`hermes` on `PATH`.
+applies the same settings to the installed roster. From the source checkout use
+`scripts/sync-campaign` with that installation's `hermes` on `PATH`.
 
 ```sh
-sync-campaign my-campaign
+scripts/sync-campaign my-campaign
 python -m hermes_cli.oma_campaigns.standalone sync my-campaign__orchestrator
 ```
 
@@ -3502,8 +3499,8 @@ browser:
 
 **Executable resolution.** Hermes launches the first Chromium it finds:
 `browser.executable_path` → the Chromium installed by Hermes's package manager
-(`hermes pm install chromium`) → `/etc/hermes/chromium-executable-path` (official
-Docker image) → a system `chromium` / `chromium-browser` on `PATH` (Termux and
+(`hermes pm install chromium`) → `/etc/hermes/chromium-executable-path` (if
+supplied by an image) → a system `chromium` / `chromium-browser` on `PATH` (Termux and
 platforms without a packaged build). With none, the browser tool reports a hint
 instead of failing silently.
 
@@ -3837,9 +3834,9 @@ webapp:
 ```
 
 - `enabled` — the gateway reads it at start; restart the gateway after changing it (`hermes gateway restart`).
-- `host` — `127.0.0.1`, `::1` or `localhost` keeps the Webapp on this machine. `0.0.0.0` or `::` makes it reachable from other machines and requires a [dashboard sign-in provider](./features/web-dashboard.md#authentication-gated-mode); without one the gateway serves native clients only and `hermes webapp --status` says why. Restart the gateway after adding the provider. One IP address of this machine (a LAN or Tailscale address such as `192.168.1.20` or `100.101.102.103`, or an IPv6 address) makes it reachable at that address only, with the same sign-in as `0.0.0.0`; the gateway also listens on loopback (`127.0.0.1`, or `::1` for an IPv6 address) on the same port, behind the same sign-in, so the CLI, TUI and Desktop app on this machine keep connecting. When the address is not on any of this machine's network interfaces, or the loopback port is taken, the gateway listens on neither, serves native clients only and `hermes webapp --status` says why. Only a unicast address an interface can hold qualifies (IPv4 link-local `169.254.x.x` does). Any other value keeps the Webapp off: a hostname, another loopback address such as `127.0.0.2`, a broadcast, multicast or reserved address (`255.255.255.255`, `224.0.0.1`, `240.0.0.1`), `0.0.0.x`, an IPv6 link-local address with or without a zone (`fe80::1`, `fe80::1%eth0`) or an IPv4-mapped IPv6 address. `hermes webapp` opens that address to sign in. If **Web Access → Start** registered Nous sign-in for another address, it says Nous sign-in cannot finish there instead of opening that other address. In a container, use `0.0.0.0`: a published port or a proxy in another container cannot reach the container's loopback ([Docker → Running the Webapp](./docker.md#running-the-webapp)).
+- `host` — `127.0.0.1`, `::1` or `localhost` keeps the Webapp on this machine. `0.0.0.0` or `::` makes it reachable from other machines and requires a [dashboard sign-in provider](./features/web-dashboard.md#authentication-gated-mode); without one the gateway serves native clients only and `hermes webapp --status` says why. Restart the gateway after adding the provider. One IP address of this machine (a LAN or Tailscale address such as `192.168.1.20` or `100.101.102.103`, or an IPv6 address) makes it reachable at that address only, with the same sign-in as `0.0.0.0`; the gateway also listens on loopback (`127.0.0.1`, or `::1` for an IPv6 address) on the same port, behind the same sign-in, so the CLI, TUI and Desktop app on this machine keep connecting. When the address is not on any of this machine's network interfaces, or the loopback port is taken, the gateway listens on neither, serves native clients only and `hermes webapp --status` says why. Only a unicast address an interface can hold qualifies (IPv4 link-local `169.254.x.x` does). Any other value keeps the Webapp off: a hostname, another loopback address such as `127.0.0.2`, a broadcast, multicast or reserved address (`255.255.255.255`, `224.0.0.1`, `240.0.0.1`), `0.0.0.x`, an IPv6 link-local address with or without a zone (`fe80::1`, `fe80::1%eth0`) or an IPv4-mapped IPv6 address. `hermes webapp` opens that address to sign in. If **Web Access → Start** registered Nous sign-in for another address, it says Nous sign-in cannot finish there instead of opening that other address.
 - `port` — a standalone profile's gateway needs a port other than the default gateway's. **Settings → Web Access → Start** picks one for a standalone profile that sets none (the first free port above 9120 no other profile uses) and saves it here; it never replaces a port you set. When the port is taken, the gateway likewise serves native clients only and `hermes webapp --status` reports why. It also replaces the Webapp's browser sign-in, since another program may have received it, so open tabs need `hermes webapp` again once the port is free.
-- `public_url` — set it when a reverse proxy or tunnel you run serves the Webapp at its own address (forwarding to `host:port`). It turns on dashboard sign-in even on a loopback `host`, where it is also the one outside hostname the Webapp accepts requests for, and sign-in callbacks are built on it. Without a sign-in provider the gateway serves native clients only, as for `0.0.0.0`. It must be an `http://` or `https://` address with no credentials, query or fragment; anything else keeps the Webapp off. `dashboard.public_url` is for `hermes dashboard` and never applies to the Webapp. `dashboard.trusted_proxies` does: the Webapp takes a proxy's `X-Forwarded-*` headers only from loopback and the addresses listed there ([Docker → Behind a tunnel or reverse proxy](./docker.md#webapp-behind-a-proxy)).
+- `public_url` — set it when a reverse proxy or tunnel you run serves the Webapp at its own address (forwarding to `host:port`). It turns on dashboard sign-in even on a loopback `host`, where it is also the one outside hostname the Webapp accepts requests for, and sign-in callbacks are built on it. Without a sign-in provider the gateway serves native clients only, as for `0.0.0.0`. It must be an `http://` or `https://` address with no credentials, query or fragment; anything else keeps the Webapp off. `dashboard.public_url` is for `hermes dashboard` and never applies to the Webapp. `dashboard.trusted_proxies` does: the Webapp takes a proxy's `X-Forwarded-*` headers only from loopback and the addresses listed there.
 
 Sign-in turns on when `host` is `0.0.0.0`, `::` or an IP address of this machine, or when `public_url` is set, whatever the host. `hermes webapp` then opens the Webapp's address (`public_url` when set, where sign-in returns) for you to sign in with your dashboard account: its one-use links only open a Webapp that needs no sign-in. Native clients (the CLI, TUI and Desktop app) never sign in: the gateway's listener for them never asks for it, whatever the config says.
 

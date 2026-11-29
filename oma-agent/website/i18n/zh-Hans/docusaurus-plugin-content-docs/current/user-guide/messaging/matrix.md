@@ -562,33 +562,9 @@ hermes gateway
 curl http://<mac-ip>:8642/health
 ```
 
-### 第二步：配置 Docker 容器（Linux 虚拟机）
+### 第二步：配置 Matrix gateway（Linux 虚拟机）
 
-容器需要 Matrix 凭据和代理 URL。它**不需要** LLM API 密钥。
-
-**`docker-compose.yml`：**
-
-```yaml
-services:
-  hermes-matrix:
-    build: .
-    environment:
-      # Matrix 凭据
-      MATRIX_HOMESERVER: "https://matrix.example.org"
-      MATRIX_ACCESS_TOKEN: "syt_..."
-      MATRIX_ALLOWED_USERS: "@you:matrix.example.org"
-      MATRIX_ENCRYPTION: "true"
-      MATRIX_DEVICE_ID: "HERMES_BOT"
-
-      # 代理模式——转发到主机 agent
-      GATEWAY_PROXY_URL: "http://192.168.1.100:8642"
-      GATEWAY_PROXY_KEY: "your-secret-key-here"
-    volumes:
-      - ./matrix-store:/root/.hermes/platforms/matrix/store
-```
-
-使用仓库的 [Docker 构建](../docker.md)。它在兼容的 Linux 目标上包含 Matrix extra 和所需的本机库。
-不要在运行时向密封镜像安装依赖。容器需要 Matrix 凭据和代理访问，不需要推理提供商的 API 密钥。
+在 Linux 虚拟机中从源码安装 Hermes，并安装上文的 Matrix 依赖。为该 gateway 配置 Matrix 凭据、`GATEWAY_PROXY_URL` 和 `GATEWAY_PROXY_KEY`，并使用独立于主机 gateway 的 Hermes 数据目录。虚拟机不需要推理提供商的 API 密钥。
 
 ### 第三步：同时启动
 
@@ -597,16 +573,16 @@ services:
    hermes gateway
    ```
 
-2. 启动 Docker 容器：
+2. 在虚拟机中启动 Matrix gateway：
    ```bash
-   docker compose up -d
+   hermes gateway run
    ```
 
-3. 在加密的 Matrix 房间中发送消息。容器解密消息，转发给主机，并将响应流式返回。
+3. 在加密的 Matrix 房间中发送消息。虚拟机上的 gateway 解密消息，转发给主机，并将响应流式返回。
 
 ### 配置参考
 
-代理模式在**容器侧**（精简 gateway）配置：
+代理模式在**虚拟机侧**（精简 gateway）配置：
 
 | 设置 | 说明 |
 |---------|-------------|

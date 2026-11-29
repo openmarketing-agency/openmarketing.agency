@@ -56,15 +56,14 @@ def test_jobs_only_read_declared_dependencies():
     assert not violations, "workflow job graph:\n" + "\n".join(violations)
 
 
-def test_only_explicit_release_workflows_run_from_a_tag_push():
+def test_no_workflows_run_from_a_tag_push():
     violations = []
     for filename, workflow in _loaded().items():
         triggers = (workflow or {}).get("on") or {}
         if not isinstance(triggers, dict) or "push" not in triggers:
             continue
         push = triggers["push"]
-        if filename == "oma-docker-release.yml" and push == {"tags": ["v*"]}:
-            continue
+
         if not isinstance(push, dict) or not ({"branches", "branches-ignore"} & set(push)) or {"tags", "tags-ignore"} & set(push):
             violations.append(filename)
     assert not violations, "tag-triggered workflows: " + ", ".join(violations)

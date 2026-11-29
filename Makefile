@@ -1,20 +1,20 @@
 .PHONY: dev production dev-console
+compose = docker compose --project-directory .
+dev_compose = $(compose) -f oma/compose.yaml -f oma/compose.dev.yaml
 
 dev:
-	@mkdir -p -m 700 .oma-data
-	@if [ ! -f .env.camofox ]; then \
-		key=$$(openssl rand -hex 32) && \
-		(umask 077; set -C; printf 'CAMOFOX_API_KEY=%s\n' "$$key" > .env.camofox) || exit 1; \
+	bash oma/build.sh dev
+	@running=$$($(dev_compose) ps --status running -q oma) && \
+	if [ -n "$$running" ]; then \
+		printf '%s\n' '==> Recent logs from the running OMA container'; \
+		$(dev_compose) logs --tail 80 oma || printf '%s\n' '==> Could not replay previous logs; continuing with live logs' >&2; \
 	fi
-	@env_files=$${COMPOSE_ENV_FILES:-}; \
-	if [ -z "$$env_files" ] && [ -f .env ]; then env_files=.env; fi; \
-	COMPOSE_ENV_FILES=".env.camofox$${env_files:+,$$env_files}" \
-		docker compose -f compose.yaml -f compose.vm.yaml -f compose.dev.yaml -f compose.camofox.yaml up --build --watch
+	$(dev_compose) up --pull never
 
 production:
-	@mkdir -p -m 700 .oma-data
-	@docker compose -f compose.yaml -f compose.vm.yaml up --build --detach --wait
+	bash oma/build.sh production
+	$(compose) -f oma/compose.yaml up --pull never --detach --wait
 
 dev-console:
-	@mkdir -p -m 700 .oma-data
-	@docker compose -f compose.yaml -f compose.dev.yaml up --build --watch
+	@mkdir -p -m 700 "$${OMA_CONSOLE_DATA:-.oma/console-only}"
+	$(compose) -f oma-console/compose.dev.yaml up --build --watch

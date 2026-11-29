@@ -18,9 +18,10 @@ __pycache__/
 coverage/
 
 # Local data and OS files
+/.oma/
 /.oma-data/
 /data/
-/oma/data/
+/oma-console/data/
 *.sqlite*
 *.db
 *.sqlite

@@ -79,7 +79,8 @@ Tailscale address) to serve the Webapp at that address only; the gateway then re
 for a trusted LAN or VPN, OAuth/OIDC for anything internet-facing). Behind a reverse proxy or tunnel
 you run on the same machine, keep the loopback host and set `webapp.public_url` to the address it
 serves instead; that requires the same sign-in. A proxy in another container or on another machine
-cannot reach that loopback address: see [Docker → Behind a tunnel or reverse proxy](./docker.md#webapp-behind-a-proxy).
+cannot reach that loopback address. See [Webapp configuration](./configuration.md#webapp)
+for host binding and trusted proxies.
 `hermes webapp` then opens the Webapp's address, where you sign in with
 your dashboard account: `webapp.public_url` when set; on the LAN, the address **Web Access → Start**
 registered Nous sign-in for, while it is still this machine's address and the Webapp's port; on an

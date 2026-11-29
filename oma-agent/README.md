@@ -108,10 +108,14 @@ For more context, see the upstream Astral reports: [astral-sh/uv#13553](https://
 
 ## Getting Started
 
-This OMA Agent build ships the classic CLI, terminal UI, and Docker runtime.
-It does not include Electron Desktop, its browser Webapp, or the Hermes browser
-dashboard. `hermes serve` runs the headless API. Existing VM launches using
-`hermes dashboard --no-open` still run that API for OMA Console.
+OMA Agent ships the native Hermes CLI. This checkout does not build or publish a
+standalone OMA Agent container. Use the [source installer](scripts/install.sh)
+and run `hermes gateway run` for the messaging gateway or `hermes serve` for
+the headless API used by OMA Console. The optional Docker terminal backend runs
+tool commands in a sandbox; it does not install the agent.
+
+OMA Agent does not include Electron Desktop, its browser Webapp, or the
+Hermes browser dashboard.
 
 ```bash
 hermes              # Interactive CLI

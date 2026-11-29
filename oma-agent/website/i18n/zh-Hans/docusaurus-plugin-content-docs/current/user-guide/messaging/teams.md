@@ -96,14 +96,14 @@ TEAMS_ALLOWED_USERS=<your-aad-object-id>
 ## 第五步：启动 Gateway
 
 ```bash
-HERMES_UID=$(id -u) HERMES_GID=$(id -g) docker compose up -d gateway
+hermes gateway run
 ```
 
 此命令启动 gateway。默认 webhook 端口为 `3978`（可通过 `TEAMS_PORT` 覆盖）。检查运行状态：
 
 ```bash
 curl http://localhost:3978/health   # 应返回：ok
-docker logs -f hermes
+hermes gateway status -l
 ```
 
 查找以下日志：

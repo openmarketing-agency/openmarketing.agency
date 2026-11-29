@@ -143,4 +143,4 @@ The console returns `{ "error": "..." }`; the private VM socket returns `{ "mess
 - [Managed refresh and execution status](hermes_cli/oma_campaigns/analytics_cron.py#L52)
 - [Analyst analytics skills](oma-bundle/skills/analytics/)
 - Local sibling checkout: `openmarketing.agency/vm/workspace.py` (`campaign_analytics`, `WorkspaceHandler`)
-- Local sibling checkout: `openmarketing.agency/oma/app/api/campaigns/[id]/analytics/[[...action]]/route.ts`
+- [Console analytics route](<../oma-console/app/api/campaigns/[id]/analytics/[[...action]]/route.ts>)

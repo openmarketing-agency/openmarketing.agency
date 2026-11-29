@@ -1,126 +1,105 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { root, run } from "./docker";
-import { stackDir, workspaceSocket } from "./lifecycle";
+import { spawn } from 'node:child_process';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { run } from './docker';
 
-export const agentHome = join(root, "oma-agent-data");
-export const agent = join(root, "bin/oma-agent");
-type Service = "gateway" | "workspace";
-const pidFile = (service: Service) => join(agentHome, `oma-cli-${service}.json`);
-const logFile = (service: Service) => join(agentHome, `logs/oma-cli-${service}.log`);
-const variable = (service: Service) => `OMA_CLI_${service.toUpperCase()}`;
-const agentDir = join(root, "oma-agent");
-const agentEnv = () => ({ ...process.env, PATH: `${root}/bin:${process.env.PATH}`, HERMES_HOME: agentHome });
+export const agentHome = '/opt/data';
+export const runtime = '/opt/oma/runtime';
+export const agent = '/usr/local/bin/oma-agent';
+export const python = '/opt/hermes/.venv/bin/python';
+export const workspaceSocket = '/run/oma-console/workspace.sock';
+export const asHermes = '/usr/bin/setpriv';
+export const hermesArgs = ['--reuid=hermes', '--regid=hermes', '--init-groups'];
+export const services = ['gateway', 'kanban', 'workspace'] as const;
+export type Service = typeof services[number];
+const pidPath = (service: Service) => `/run/oma-stack/${service}.pid`;
+const logPath = (service: Service) => join(agentHome, `logs/oma-${service}.log`);
+const ports = { gateway: 8642, kanban: 9119 };
 
-type Identity = { pid: number; start: string };
-function readPid(file: string): Partial<Identity> {
-  try { return JSON.parse(readFileSync(file, "utf8")) ?? {}; } catch { return {}; }
-}
-function identity(pid: unknown, requiredEnv: string): Identity | undefined {
-  if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 1) return;
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-    if (!fields[19] || fields[0] === "Z") return;
-    const env = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
-    if (!env.includes(requiredEnv)) return;
-    return { pid, start: fields[19] };
-  } catch { return; }
-}
-function managedService(service: Service): Identity | undefined {
-  const saved = readPid(pidFile(service));
-  const running = identity(saved.pid, `${variable(service)}=${agentHome}`);
-  if (running && running.start === saved.start) return running;
-}
-function externalGateway(): Identity | undefined {
-  const { pid } = readPid(join(agentHome, "gateway.pid"));
-  const live = identity(pid, `HERMES_HOME=${agentHome}`);
-  if (!live) return;
-  try {
-    const args = readFileSync(`/proc/${live.pid}/cmdline`, "utf8").split("\0");
-    if (args.includes("gateway") && args.includes("run")) return live;
-  } catch { return; }
+export function agentEnv(extra: NodeJS.ProcessEnv = {}) {
+  const env = { ...process.env, HOME: agentHome, HERMES_HOME: agentHome, ...extra };
+  for (const key of ['OPENROUTER_API_KEY', 'OMA_LITELLM_URL', 'OMA_LITELLM_KEY', 'OMA_HERMES_GATEWAY_SEED', 'OMA_HERMES_MODEL', 'OMA_HERMES_CLARIFY_TIMEOUT', 'OMA_CUSTOM_MCP_URLS', 'CAMOFOX_URL', 'CAMOFOX_API_KEY', 'OMA_SECRET_KEY', 'OMA_INTEGRATION_ENCRYPTION_KEY', 'OMA_AGENT_API_KEY']) delete env[key as keyof typeof env];
+  return env;
 }
 
-export function gatewayState() {
-  const managed = managedService("gateway");
-  const live = managed ?? externalGateway();
-  return { state: live ? "running" : existsSync(agent) ? "stopped" : "not installed", managed: Boolean(managed), pid: live?.pid ?? null };
-}
-
-export const workspaceRunning = () => Boolean(managedService("workspace"));
-
-function runtimeCommand(module: string): string[] {
-  const args: unknown = JSON.parse(run(agent, ["--print-runtime-command", "--module", module], true, agentEnv()));
-  if (!Array.isArray(args) || !args.length || !args.every((value) => typeof value === "string") || !args[0].startsWith("/")) {
-    throw new Error("Could not resolve the installed Hermes Python runtime.");
+export function configureAgent() {
+  for (const directory of [agentHome, '/run/oma-console', process.env.XDG_RUNTIME_DIR || '/tmp/hermes-runtime']) {
+    if (existsSync(directory) && !lstatSync(directory).isDirectory()) throw new Error(`Expected a managed directory: ${directory}`);
   }
-  return args;
+  run('install', ['-d', '-m', '0700', '-o', 'hermes', '-g', 'hermes', process.env.XDG_RUNTIME_DIR || '/tmp/hermes-runtime']);
+  run('install', ['-d', '-m', '0750', '-o', 'hermes', '-g', 'hermes', '/run/oma-console']);
+  run('chown', ['-h', 'hermes:hermes', agentHome]);
+  run(asHermes, [...hermesArgs, python, join(runtime, 'bootstrap.py')], false, agentEnv());
+  run(asHermes, [...hermesArgs, python, '-m', 'hermes_cli.oma_campaigns.standalone', 'seed', '--install-dir', '/opt/hermes', '--ensure-maintenance'], false, agentEnv());
 }
 
-export function seedWorkspace(): void {
-  const [command, ...args] = runtimeCommand("hermes_cli.oma_campaigns.standalone");
-  run(command, [...args, "seed", "--install-dir", agentDir, "--ensure-maintenance"], false, agentEnv());
+export function readCamofoxSettings(): [string | null, string | null] {
+  return JSON.parse(run(asHermes, [...hermesArgs, python, join(runtime, 'bootstrap.py'), '--camofox-settings'], true, agentEnv()));
 }
 
-export async function startGateway(): Promise<void> {
-  if (!existsSync(agent)) throw new Error("OMA Agent is not installed. Run sudo oma install first.");
-  if (externalGateway() && !managedService("gateway")) throw new Error("Stop the externally managed Hermes gateway first.");
-  await startService("gateway", agent, ["gateway", "run"]);
+export function configureCamofox(key: string) {
+  run(asHermes, [...hermesArgs, python, join(runtime, 'bootstrap.py'), '--configure-camofox'], false,
+    { ...agentEnv(), CAMOFOX_URL: 'http://127.0.0.1:9377', CAMOFOX_API_KEY: key });
 }
 
-export async function startWorkspace(): Promise<void> {
-  if (workspaceRunning()) return;
-  const [python] = runtimeCommand("hermes_cli.oma_campaigns.standalone");
-  // Use the same runtime bootstrap as the pinned native launcher, without writing into its checkout.
-  const bootstrap = "import runpy, sys; sys.path.insert(0, sys.argv[1]); import hermes_bootstrap; " +
-    "sys.path.insert(0, sys.argv[2]); runpy.run_path(sys.argv[3], run_name='__main__')";
-  await startService("workspace", python, ["-BI", "-c", bootstrap, agentDir, stackDir, join(stackDir, "workspace.py")],
-    { ...agentEnv(), HERMES_DIR: agentDir, OMA_WORKSPACE_SOCKET: workspaceSocket });
-}
-
-async function startService(service: Service, executable: string, args: string[], env: NodeJS.ProcessEnv = agentEnv()): Promise<void> {
-  if (managedService(service)) return;
-  mkdirSync(join(agentHome, "logs"), { recursive: true, mode: 0o700 });
-  const log = openSync(logFile(service), "a", 0o600);
-  let child: ChildProcess;
+export function processIdentity(pid: number): string | undefined {
+  if (!Number.isSafeInteger(pid) || pid <= 1) return;
   try {
-    const spawned = spawn(executable, args, {
-      cwd: agentHome, detached: true, stdio: ["ignore", log, log],
-      env: { ...env, [variable(service)]: agentHome },
-    });
-    await new Promise<void>((resolve, reject) => {
-      spawned.once("spawn", resolve);
-      spawned.once("error", reject);
-    });
-    child = spawned;
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    return fields[0] === 'Z' ? undefined : fields[19];
+  } catch { return; }
+}
+
+export function nativePid(service: Service): number | undefined {
+  try {
+    const { pid, start } = JSON.parse(readFileSync(pidPath(service), 'utf8'));
+    if (start && processIdentity(pid) === start) return pid;
+  } catch { /* not started */ }
+}
+
+export async function startNative(service: Service) {
+  if (nativePid(service)) return;
+  const command = service === 'gateway' ? [agent, 'gateway', 'run'] : service === 'kanban'
+    ? [agent, 'serve', '--host', '0.0.0.0', '--port', String(ports.kanban)]
+    : [python, join(runtime, 'workspace.py')];
+  const env = agentEnv(service === 'kanban' ? { HERMES_DASHBOARD_SESSION_TOKEN: `file:${join(agentHome, '.oma-dashboard-token')}` } : {});
+  mkdirSync(join(agentHome, 'logs'), { recursive: true, mode: 0o700 });
+  const log = openSync(logPath(service), 'a', 0o600);
+  try {
+    const child = spawn(asHermes, [...hermesArgs, ...command], { cwd: agentHome, env, detached: true, stdio: ['ignore', log, log] });
+    await new Promise<void>((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
+    child.unref();
+    const start = processIdentity(child.pid!);
+    if (start) writeFileSync(pidPath(service), JSON.stringify({ pid: child.pid, start }), { mode: 0o600 });
   } finally { closeSync(log); }
-  child.unref();
-  const live = identity(child.pid, `${variable(service)}=${agentHome}`);
-  if (!live) throw new Error(`Hermes ${service} exited during startup. Run sudo oma logs agent.`);
-  writeFileSync(pidFile(service), `${JSON.stringify(live)}\n`, { mode: 0o600 });
 }
 
-export async function stopGateway(): Promise<void> {
-  if (!managedService("gateway") && externalGateway()) throw new Error("Hermes was started outside oma; stop it with its original launcher.");
-  await stopService("gateway");
-  await stopService("workspace");
-}
-
-async function stopService(service: Service): Promise<void> {
-  const live = managedService(service);
-  if (!live) return;
-  try { process.kill(live.pid, "SIGTERM"); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+export async function stopNative(service: Service) {
+  const pid = nativePid(service);
+  if (!pid) return;
+  try { process.kill(-pid, 'SIGTERM'); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
   }
-  for (let n = 0; managedService(service) && n < 300; n++) await Bun.sleep(100);
-  if (managedService(service)) throw new Error(`Hermes ${service} is still draining; check sudo oma logs agent.`);
-  if (existsSync(pidFile(service))) unlinkSync(pidFile(service));
+  for (let i = 0; i < 250 && nativePid(service); i++) await Bun.sleep(100);
+  if (nativePid(service)) throw new Error(`${service} did not stop; check oma logs ${service}.`);
 }
 
-export function gatewayLogs(follow: boolean): void {
-  const files = [logFile("gateway"), logFile("workspace")].filter(existsSync);
-  if (!files.length) throw new Error("No CLI-managed agent logs yet. Run sudo oma start first.");
-  run("tail", ["-n", "100", ...(follow ? ["-f"] : []), ...files]);
+export async function nativeHealth(service: Service): Promise<boolean> {
+  if (!nativePid(service)) return false;
+  try {
+    if (service === 'workspace') return (await fetch('http://localhost/health', { unix: workspaceSocket, signal: AbortSignal.timeout(1800) })).ok;
+    if (service === 'gateway') return (await fetch(`http://127.0.0.1:${ports.gateway}/health`, { signal: AbortSignal.timeout(1800) })).ok;
+    const token = readFileSync(join(agentHome, '.oma-dashboard-token'), 'utf8').trim();
+    const response = await fetch(`http://127.0.0.1:${ports.kanban}/api/plugins/kanban/boards`, {
+      headers: { 'X-Hermes-Session-Token': token }, signal: AbortSignal.timeout(1800),
+    });
+    return response.ok && Array.isArray((await response.json()).boards);
+  } catch { return false; }
+}
+
+export function nativeLogs(target: Service | 'agent', follow: boolean) {
+  const files = (target === 'agent' ? services : [target]).map(logPath).filter(existsSync);
+  if (!files.length) throw new Error('No native logs yet. Run oma start.');
+  run('tail', ['-n', '100', ...(follow ? ['-f'] : []), ...files]);
 }

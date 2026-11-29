@@ -14,18 +14,21 @@ Use this guide to trace a browser action to the Next.js handler, the oma-agent A
 
 ## 1. System map
 
+Both modes run one outer [Compose service](../oma/compose.yaml) named `oma`. One Linux-backed volume at `/opt/data` holds app state and the private Docker engine's `.docker-engine/` directory. The [optional bind override](../oma/compose.bind.yaml) can use a persistent directory on the Linux Docker host instead. The CLI starts the native gateway, the headless Kanban backend and the workspace service, and manages nested Docker children. Production embeds a loadable console image; the [dev overlay](../oma/compose.dev.yaml) binds the actual checkout through to a generic Node child. The nested console calls `http://oma:8642` for runs and uses the private workspace socket; the agent reaches an enabled Camofox child over loopback.
+
 ```mermaid
 flowchart TB
     Browser["Browser"]
     Client["External API client"]
 
-    subgraph App["Compose app · Next.js"]
+    subgraph Outer["Compose oma · private Docker daemon and native agent"]
+    subgraph App["Nested console · Next.js"]
         Next["Pages, server actions, and /api/v1"]
         DB[("Console SQLite")]
         Next --> DB
     end
 
-    subgraph VM["Compose vm · oma-agent"]
+    subgraph RuntimeService["Native OMA Agent"]
         WS["Private workspace service"]
         Runs["Hermes Runs API · 8642"]
         Runtime["Hermes profiles and Kanban"]
@@ -34,6 +37,7 @@ flowchart TB
         WS -->|"Read and write workspace records"| Data
         Runs -->|"Start and track runs"| Runtime
         Runtime --> Data
+    end
     end
 
     Browser -->|"Port 3000 and session cookie"| Next
@@ -44,7 +48,7 @@ flowchart TB
     Runtime -->|"Inference"| Provider["Model provider"]
 ```
 
-The port numbers are defaults for local Compose. The browser talks to the console. Next.js handles the workspace socket and Hermes gateway credentials server-side. The Hermes dashboard and its Kanban API run on port 9119. Optional catalog apps use Traefik on port 18080. Camofox is an optional browser sidecar on the private Compose network. [Compose base](../compose.yaml) · [Agent overlay](../compose.vm.yaml) · [VM startup](../vm/start.sh) · [Camofox overlay](../compose.camofox.yaml)
+The port numbers are defaults for local Compose. The browser talks to the console. Next.js handles the workspace socket and Hermes gateway credentials server-side. The headless Kanban API runs on port 9119. Optional catalog apps use Traefik on port 18080. Camofox is an optional browser sidecar inside the outer runtime. [Outer Compose](../oma/compose.yaml) · [CLI lifecycle](../oma-cli/src/stack.ts)
 
 ## 2. Sign-in and agent setup
 
@@ -96,7 +100,7 @@ Registration creates the installation’s single account and signs it in. The fu
 
 The shared model save stages credential references in the agent YAML. The submitted key travels in the two private sync requests and is stored in Hermes profile credentials. The required Composio MCP URL is saved only to the default agent’s record, with a `${COMPOSIO_API_KEY}` header reference. The header is `x-api-key` for an `ak_` key and `x-consumer-api-key` for a `ck_` key. The key travels only in the default agent’s sync request. The setup flag confirms both settings were applied and read back. A model call happens later when a run starts.
 
-**Code to read** · [Auth actions](../oma/app/actions/auth.ts) · [In-process API client](../oma/lib/backend.ts) · [Session gate](../oma/lib/dal.ts) · [Agent setup flag](../oma/lib/server/agent-setup.ts) · [Settings action](../oma/app/actions/workspace.ts) · [Sync orchestration](../oma/lib/server/agent-workspace.ts)
+**Code to read** · [Auth actions](../oma-console/app/actions/auth.ts) · [In-process API client](../oma-console/lib/backend.ts) · [Session gate](../oma-console/lib/dal.ts) · [Agent setup flag](../oma-console/lib/server/agent-setup.ts) · [Settings action](../oma-console/app/actions/workspace.ts) · [Sync orchestration](../oma-console/lib/server/agent-workspace.ts)
 
 ## 3. Project setup and dashboard refresh
 
@@ -159,7 +163,7 @@ The app treats a saved run handle as successful submission and opens Campaigns a
 
 **Retry setup** starts a new run with the saved links after a confirmed failure or cancellation. If a submission response is lost, retry reuses that attempt’s saved idempotency key. **Skip setup** records a skip and opens Campaigns without starting a run. The older interactive flow remains at **Onboarding backup**.
 
-**Code to read** · [Project setup action](../oma/app/actions/project-setup.ts) · [Saved links and retry logic](../oma/lib/server/project-setup.ts) · [Activity route](../oma/app/api/agent/activity/route.ts) · [Activity polling and refresh](../oma/components/agent-activity.tsx) · [Onboarding backup](../oma/app/onboarding-backup/page.tsx)
+**Code to read** · [Project setup action](../oma-console/app/actions/project-setup.ts) · [Saved links and retry logic](../oma-console/lib/server/project-setup.ts) · [Activity route](../oma-console/app/api/agent/activity/route.ts) · [Activity polling and refresh](../oma-console/components/agent-activity.tsx) · [Onboarding backup](../oma-console/app/onboarding-backup/page.tsx)
 
 ## 4. Campaign views and chat
 
@@ -187,7 +191,7 @@ The console layout renders the right-side chat panel through the `@conversation`
 
 `GET /api/chat/activity` reads the selected session's latest transcript and active run. It relays a signed-in account's Run event stream and reloads the transcript to pick up detached completions and wake replies. The bundled VM stores detached results in Hermes and queues a wake against the same OMA session, using the delegation ID to deduplicate retries. This works with no tab open and respects the same session queue and run controls as a user-started turn. No generic wake endpoint, browser push subscription, or second transcript store is needed. Wake and cross-tab live recovery require the bundled VM's chat extension; stock gateways still serve normal turns and transcript history. Both scopes use the default profile. The server appends the campaign ID to each message sent from a campaign. Chat polls `GET /v1/runs/{id}` and posts clarification answers or tool approval decisions to `POST /v1/runs/{id}/clarify` or `POST /v1/runs/{id}/approval`. These tool approvals belong to the current run. Follow-up messages during an active turn go to `POST /v1/runs/{id}/steer` through the same signed, account-scoped handle. Hermes supplies the display text for steering messages in the native transcript.
 
-**Code to read** · [Campaign route](<../oma/app/(console)/(workspace)/campaigns/[id]/page.tsx>) · [Campaign tabs](../oma/components/campaign-detail.tsx) · [Conversation route](<../oma/app/(console)/@conversation/conversation.tsx>) · [Chat UI](../oma/components/hermes-chat.tsx) · [Chat actions](../oma/app/actions/chat.ts) · [Hermes gateway client](../oma/lib/server/agent-chat.ts)
+**Code to read** · [Campaign route](<../oma-console/app/(console)/(workspace)/campaigns/[id]/page.tsx>) · [Campaign tabs](../oma-console/components/campaign-detail.tsx) · [Conversation route](<../oma-console/app/(console)/@conversation/conversation.tsx>) · [Chat UI](../oma-console/components/hermes-chat.tsx) · [Chat actions](../oma-console/app/actions/chat.ts) · [Hermes gateway client](../oma-console/lib/server/agent-chat.ts)
 
 The status strip above the chat composer uses the same run poll to show queueing, the current tool when reported, and waits for clarification or approval. The last-activity time comes from the gateway, not the poll time. This measures activity, not percentage complete, and is separate from the workspace-wide Agent activity panel.
 
@@ -195,7 +199,7 @@ The status strip above the chat composer uses the same run poll to show queueing
 
 The console has no Composio SDK, tool catalog, or OAuth callback. Agent setup and **Settings** require a Composio MCP URL and API key. The workspace service writes `mcp_servers.composio` to the default agent’s record, and the default agent’s sync applies it to the native profile. The console picks the header from the key prefix: `x-api-key` for `ak_` and `x-consumer-api-key` for `ck_`. The header holds `${COMPOSIO_API_KEY}`, and the key value lives in that profile’s credentials. Apps are connected in the Composio dashboard. The maintenance agent doesn’t get the server. A campaign’s **Tools** tab lists the `integrations` from its config: Composio apps, and tools that need a custom MCP endpoint. For each Composio app, the VM calls the read-only `COMPOSIO_SEARCH_TOOLS` tool on the default agent’s server and reports `has_active_connection`. The tab tells the user to connect any missing app in the Composio dashboard. The VM checks each endpoint before saving it, and a campaign can’t start until every custom MCP tool has one.
 
-**Code to read** · [Settings form](../oma/components/standalone-model-settings.tsx) · [Campaign Tools tab](../oma/components/campaign-tools.tsx) · [Shared model save](../oma/lib/server/agent-workspace.ts) · [Default agent MCP write and custom MCP check](../vm/workspace.py)
+**Code to read** · [Settings form](../oma-console/components/standalone-model-settings.tsx) · [Campaign Tools tab](../oma-console/components/campaign-tools.tsx) · [Shared model save](../oma-console/lib/server/agent-workspace.ts) · [Default agent MCP write and custom MCP check](../oma-cli/runtime/workspace.py)
 
 ## 6. Campaign save, sync, deploy, and start
 
@@ -250,7 +254,7 @@ sequenceDiagram
 - **Approve** is the default mode and requires review before publication. **Yolo** runs automation and auto-approves new drafts. **Control** keeps analytics collection available, pauses other scheduled work, and runs explicitly approved publications.
 - Each mutation uses the latest revision from the previous step. A stale revision gives `409` and requires a reload. A save can succeed before sync fails. If a running campaign was paused for the change, it remains paused until a successful sync and resume.
 
-**Code to read** · [Campaign settings UI](../oma/components/campaign-settings.tsx) · [Mode settings UI](../oma/components/campaign-mode-settings.tsx) · [Workspace actions](../oma/app/actions/workspace.ts) · [Pause, sync, deploy, and resume](../oma/lib/server/agent-workspace.ts) · [Private endpoint implementations](../vm/workspace.py)
+**Code to read** · [Campaign settings UI](../oma-console/components/campaign-settings.tsx) · [Mode settings UI](../oma-console/components/campaign-mode-settings.tsx) · [Workspace actions](../oma-console/app/actions/workspace.ts) · [Pause, sync, deploy, and resume](../oma-console/lib/server/agent-workspace.ts) · [Private endpoint implementations](../oma-cli/runtime/workspace.py)
 
 ## 7. Publication approval
 
@@ -295,23 +299,23 @@ sequenceDiagram
 
 This flow requires an agent image that supports native publications. The private API lists previews with `GET /workspace/campaigns/{id}/publications` and approves with `POST /workspace/campaigns/{id}/publications/{publication-id}/approve`. The browser submits the displayed revision. The Next.js server derives the operator ID from the session. The agent owns the publication record, queue, and result, so a queued approval can be tracked separately from provider publication success.
 
-**Code to read** · [Approvals route](<../oma/app/(console)/(workspace)/approvals/page.tsx>) · [Publication response validation](../oma/lib/server/agent-publications.ts) · [Approval action](../oma/app/actions/workspace.ts) · [Agent workspace routes](../vm/workspace.py)
+**Code to read** · [Approvals route](<../oma-console/app/(console)/(workspace)/approvals/page.tsx>) · [Publication response validation](../oma-console/lib/server/agent-publications.ts) · [Approval action](../oma-console/app/actions/workspace.ts) · [Agent workspace routes](../oma-cli/runtime/workspace.py)
 
 ## 8. API and storage reference
 
 | Surface | Entry point | What it owns |
 | --- | --- | --- |
-| Console routes and server actions | App Router under [oma/app](../oma/app) | Cookie sessions, rendering, browser forms, and server-side orchestration. |
-| Public versioned API | [Control-plane route](<../oma/app/api/v1/[...segments]/route.ts>) | Identity, current user profile, and generic MCP integration records. Sign-in uses `POST /api/v1/auth/jwt/login`. Protected endpoints use bearer tokens. Browse live [API docs](http://localhost:3000/docs) when the app is running. |
-| Console activity API | [Activity route](../oma/app/api/agent/activity/route.ts) | Authenticated, uncached activity snapshots and public message streaming. |
-| Private workspace API | [Workspace service](../vm/workspace.py) | Workspace reads, Kanban summaries, config updates, sync, deployment, lifecycle, and publication approvals. Next.js connects through `/run/oma-console/workspace.sock`. |
-| Hermes gateway | [Agent chat client](../oma/lib/server/agent-chat.ts) | Run creation, status, events, clarification, and run-level tool approvals. The gateway key is distinct from the model API key. |
-| Composio | [Default agent MCP write](../vm/workspace.py) | Hosted MCP server for the default agent. Apps are connected in the Composio dashboard. |
-| Optional local apps | [VM startup](../vm/start.sh) | `oma apps` and Traefik manage separate catalog apps. Optional Camofox supplies browser tooling to the agent. |
+| Console routes and server actions | App Router under [oma-console/app](../oma-console/app) | Cookie sessions, rendering, browser forms, and server-side orchestration. |
+| Public versioned API | [Control-plane route](<../oma-console/app/api/v1/[...segments]/route.ts>) | Identity, current user profile, and generic MCP integration records. Sign-in uses `POST /api/v1/auth/jwt/login`. Protected endpoints use bearer tokens. Browse live [API docs](http://localhost:3000/docs) when the app is running. |
+| Console activity API | [Activity route](../oma-console/app/api/agent/activity/route.ts) | Authenticated, uncached activity snapshots and public message streaming. |
+| Private workspace API | [Workspace service](../oma-cli/runtime/workspace.py) | Workspace reads, Kanban summaries, config updates, sync, deployment, lifecycle, and publication approvals. Next.js connects through `/run/oma-console/workspace.sock`. |
+| Hermes gateway | [Agent chat client](../oma-console/lib/server/agent-chat.ts) | Run creation, status, events, clarification, and run-level tool approvals. The gateway key is distinct from the model API key. |
+| Composio | [Default agent MCP write](../oma-cli/runtime/workspace.py) | Hosted MCP server for the default agent. Apps are connected in the Composio dashboard. |
+| Optional local apps | [CLI lifecycle](../oma-cli/src/stack.ts) | `oma apps` and Traefik manage separate catalog apps. Optional Camofox supplies browser tooling to the agent. |
 
 | Data | Source of truth |
 | --- | --- |
-| Account, refresh sessions, setup flag, project answers and run handle | Console SQLite at `/app/data/oma.sqlite`. Local Compose binds `.oma-data/` to `/app/data`. |
+| Account, refresh sessions, setup flag, project answers and run handle | Console SQLite at `/app/data/oma.sqlite`, backed by `/opt/data/.oma-stack/console/` in the outer container. Console-only dev uses `.oma/console-only/`. |
 | Workspace and campaign conversations | oma-agent’s native Hermes sessions, read through `GET /api/sessions` and `GET /api/sessions/{id}/messages`. |
 | Generic MCP integration records created with the versioned API | Console SQLite `mcp_integrations`. Submitted credentials are encrypted at rest and write-only. |
 | Brand, playbook, campaigns, and authored agent records | Agent volume under `$HERMES_HOME/oma/`. Key paths are `brand/config.yaml`, `playbook/config.yaml`, `campaigns/{id}/config.yaml`, and `agents/{id}/config.yaml`. |
@@ -321,13 +325,13 @@ This flow requires an agent image that supports native publications. The private
 
 ## 9. Local development and debugging
 
-Start the full stack with `make dev` and open [the console](http://localhost:3000). Use the [application development guide](../oma/README.md) for direct Next.js development and the [root README](../README.md) for environment, deployment, and VM smoke-test commands.
+Start the full stack with `make dev` and open [the console](http://localhost:3000). Use the [console development guide](../oma-console/README.md) for direct Next.js development and the [root README](../README.md) for environment, deployment, and runtime smoke-test commands.
 
 | Symptom or task | Start here |
 | --- | --- |
-| Login loops or missing session | [Auth actions](../oma/app/actions/auth.ts), [session validation](../oma/lib/dal.ts), and [identity sessions](../oma/lib/server/identity/sessions.ts). |
-| Agent setup asks for a reload | [Agent settings tests](../oma/tests/agent-setup.test.ts) and the [workspace service’s revision checks](../vm/workspace.py). Reload to obtain the latest saved revision. |
-| Dashboard shows setup failed or misses new campaigns | [Project setup tests](../oma/tests/project-setup.test.ts), [run status projection](../oma/lib/server/agent-chat.ts), and the [dashboard loader](<../oma/app/(console)/(workspace)/dashboard/page.tsx>). Check the run status and what oma-agent saved. |
-| Default agent can’t reach Composio | [Agent settings tests](../oma/tests/agent-setup.test.ts), [VM standalone sync test](../vm/tests/standalone_sync.py), and the default profile’s `mcp_servers.composio`. |
-| Settings saved but sync failed | [Campaign settings tests](../oma/tests/campaign-settings.test.ts) and [VM deployment tests](../vm/tests/campaign_deploy.py). Check the native profiles, board routing, and campaign schedules. |
-| Publication preview or approval fails | [Publication tests](../oma/tests/agent-publications.test.ts), the agent image’s native publication support, and the current publication revision. |
+| Login loops or missing session | [Auth actions](../oma-console/app/actions/auth.ts), [session validation](../oma-console/lib/dal.ts), and [identity sessions](../oma-console/lib/server/identity/sessions.ts). |
+| Agent setup asks for a reload | [Agent settings tests](../oma-console/tests/agent-setup.test.ts) and the [workspace service’s revision checks](../oma-cli/runtime/workspace.py). Reload to obtain the latest saved revision. |
+| Dashboard shows setup failed or misses new campaigns | [Project setup tests](../oma-console/tests/project-setup.test.ts), [run status projection](../oma-console/lib/server/agent-chat.ts), and the [dashboard loader](<../oma-console/app/(console)/(workspace)/dashboard/page.tsx>). Check the run status and what oma-agent saved. |
+| Default agent can’t reach Composio | [Agent settings tests](../oma-console/tests/agent-setup.test.ts), [runtime standalone sync test](../tests/runtime/standalone_sync.py), and the default profile’s `mcp_servers.composio`. |
+| Settings saved but sync failed | [Campaign settings tests](../oma-console/tests/campaign-settings.test.ts) and [runtime deployment tests](../tests/runtime/campaign_deploy.py). Check the native profiles, board routing, and campaign schedules. |
+| Publication preview or approval fails | [Publication tests](../oma-console/tests/agent-publications.test.ts), the agent image’s native publication support, and the current publication revision. |

@@ -5,8 +5,10 @@ description: "Segment Docker networks so the agent sandbox can only reach allowl
 
 # Network Egress Isolation for Docker Deployments
 
-When running Hermes inside Docker, the default `network_mode: host` gives the
-agent process unrestricted outbound network access. This guide shows how to
+This example is for upstream or custom Compose deployments, not the native
+OMA Agent install. This checkout does not provide a standalone Compose stack.
+In a Compose deployment, `network_mode: host` gives the agent process
+unrestricted outbound network access. This guide shows how to
 segment traffic so the agent core can only reach the services it needs, while
 blocking arbitrary outbound connections.
 
@@ -196,6 +198,6 @@ docker compose exec gateway \
 ## Related
 
 - [SECURITY.md](https://github.com/NousResearch/hermes-agent/blob/main/SECURITY.md) — Hermes trust model and vulnerability reporting
-- [Docker](../docker.md) — running Hermes in a container
+- [Docker terminal backend](../docker.md) — running tool commands in a sandbox
 - [Egress proxy](iron-proxy.md) — credential-injection firewall for the sandbox
 - [docker-compose.yml](https://github.com/NousResearch/hermes-agent/blob/main/docker-compose.yml) — default compose configuration

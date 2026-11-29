@@ -16,7 +16,7 @@ Choose the update method for the installation that is running:
 | Windows sideload MSIX | The desktop Update control and Windows App Installer. |
 | Microsoft Store package | Microsoft Store updates. |
 | macOS bundled app | The desktop Update control, through `electron-updater`. |
-| Docker image | Pull the chosen image and recreate the container with the same data mount. |
+| Externally managed image | Update through its publisher. To move an old standalone OMA Agent container to a native install, see [Switching to source](../user-guide/switching-to-source.md#docker-users). |
 | Nix | Update the flake/profile and rebuild. |
 | Termux APT | `pkg update`, then `pkg upgrade hermes-agent`. |
 

@@ -8,14 +8,14 @@ This guide covers **OMA Agent v0.1.9**, compared with the upstream Hermes Agent 
 
 | Profile | Configuration and identity | Skills and credentials |
 | --- | --- | --- |
-| Fresh built-in `default` | Minimal OMA starter `config.yaml`. The stock `SOUL.md` identifies it as OMA Agent. It is the team setup agent, not the orchestrator of any team. | Bundled skills are available on demand where supported; none preloaded. The fresh `.env` starts empty; Docker may write a real gateway key. |
+| Fresh built-in `default` | Minimal OMA starter `config.yaml`. The stock `SOUL.md` identifies it as OMA Agent. It is the team setup agent, not the orchestrator of any team. | Bundled skills are available on demand where supported; none preloaded. The fresh `.env` starts empty. |
 | Starter `maintenance` | Created alongside `default` on a fresh file-backed install from [`hermes_cli/data/profiles/maintenance/`](hermes_cli/data/profiles/maintenance/). Inherits the named-profile toolset baseline and exposes `file`, `skills`, and `memory` upfront. | Seeds a maintenance-specific `SOUL.md` and the supplied `omactl` skill for this profile only; does not install or run the CLI. The five OMA management skills are not available. No launch credentials are copied, and an existing `maintenance` profile is not overwritten. |
 | New named profile, no clone | Same minimal starter policy. Stock `SOUL.md` identifies it as OMA Agent without the root’s OMA management instructions. | Bundled skills are seeded unless opted out. No skill preload or example `.env` entries. Normal creation can mirror real launch credentials and model settings; an empty seed is not a guarantee of credential isolation. |
 | Explicit clone | Uses the source configuration and persona rather than the OMA starter policy. Copy scope and isolation rules still depend on the clone flags. Unset global defaults are still resolved by the installed runtime. | Keeps the clone’s copied skills and `.env` where the clone mode supplies them. A clone does not register a second copy of the source profile’s cron jobs. |
 | New campaign agent | Created under its canonical `<campaign-id>__<role-id>` name. Enforces the OMA toolset baseline and preserves authored additions and the persona. Fills omitted reasoning settings at installation. | Seeds eligible bundled skills and copies the role’s declared `oma_skills`. Does not mirror launch credentials or register ordinary jobs. Conditional model and Camofox setup use saved settings as described below. |
 | Existing profile after upgrade | Saved toolsets, skills settings, display choices, and customized `SOUL.md` are not replaced by the starter. A changed **runtime default** can affect omitted keys; a saved override still wins, except old Shared Metrics opt-ins are inert. | Existing `.env` files are not reinitialized from an example. Missing dotenv files can be seeded empty by profile maintenance. Existing skill packages are not an inventory of what the new release seeds on a clean home. |
 
-The starter is written only for a missing file-backed config. It is shared by source and Docker setup, normal non-clone profile creation, and local config creation through `hermes config edit` or the appropriate doctor repair. Remote config setup does not seed a local shadow config. The annotated [`cli-config.yaml.example`](cli-config.yaml.example) is a reference, not the live file the installer copies.[3][6][8]
+The starter is written only for a missing file-backed config. It is shared by source setup, normal non-clone profile creation, and local config creation through `hermes config edit` or the appropriate doctor repair. Remote config setup does not seed a local shadow config. The annotated [`cli-config.yaml.example`](cli-config.yaml.example) is a reference, not the live file the installer copies.[3][6][8]
 
 ### Fresh starter YAML
 
@@ -44,7 +44,7 @@ approvals:
   destructive_slash_confirm: false
 ```
 
-**Which file am I looking at?** Run `hermes -p default config path` or `hermes -p <profile> config path` to find the active file. `hermes -p <profile> config get <key>` can show a merged value even when the key is absent from the saved YAML. Use the path command rather than assuming the host’s personal Hermes home is the same as the Docker home. See the [profile commands](website/docs/reference/profile-commands.md) and [starter implementation](hermes_cli/config_home.py).
+**Which file am I looking at?** Run `hermes -p default config path` or `hermes -p <profile> config path` to find the active file. `hermes -p <profile> config get <key>` can show a merged value even when the key is absent from the saved YAML. See the [profile commands](website/docs/reference/profile-commands.md) and [starter implementation](hermes_cli/config_home.py).
 
 ## 2. Toolsets: what the agent may use
 
@@ -164,9 +164,9 @@ Fresh root and non-clone profiles write the following existing approval keys. Ex
 
 ### `.env` and SOUL preservation
 
-The repository-root [`SOUL.md`](SOUL.md) is the shared starter for the built-in `default` profile. Native and Docker installs seed it into `$HERMES_HOME/SOUL.md` when missing. Edit the repository copy to change the starter for new installs, or the profile copy to customize an existing install. Named and campaign profiles keep their own starter behavior.
+The repository-root [`SOUL.md`](SOUL.md) is the shared starter for the built-in `default` profile. Source installs seed it into `$HERMES_HOME/SOUL.md` when missing. Edit the repository copy to change the starter for new installs, or the profile copy to customize an existing install. Named and campaign profiles keep their own starter behavior.
 
-Fresh source installs and non-cloned named profiles seed a private, empty `.env` instead of copying `.env.example`. Only real values are written by paths that have something to set; Docker still persists a generated `API_SERVER_KEY` when needed. Existing files and explicitly cloned values are preserved by the seeding path. Normal launch credential sharing/mirroring is a separate mechanism. Existing customized `SOUL.md` files are preserved; recognized stock legacy templates can be refreshed to the OMA persona. Configuration belongs in `config.yaml`, not `.env`.[3][6]
+Fresh source installs and non-cloned named profiles seed a private, empty `.env` instead of copying `.env.example`. Existing files and explicitly cloned values are preserved by the seeding path. Normal launch credential sharing/mirroring is a separate mechanism. Existing customized `SOUL.md` files are preserved; recognized stock legacy templates can be refreshed to the OMA persona. Configuration belongs in `config.yaml`, not `.env`.[3][6]
 
 ## 6. Privacy: Nous Shared Metrics is retired
 
@@ -198,9 +198,9 @@ The [Composio category snapshot](hermes_cli/oma_campaigns/schemas/composio-categ
 
 **OMA toolset floor:** Setup, campaign installation, and explicit OMA sync keep `file`, `terminal`, `web`, `skills`, `memory`, `session_search`, and `browser` enabled, with Tool Search on and only `file`, `skills`, and `memory` eager. OMA adds `kanban` for the campaign orchestrator, and `mcp-<server>` for every MCP server the profile resolves as enabled — an explicit allowlist is otherwise authoritative, so a configured server’s tools would stay unreachable. A server set to `enabled: false` is never admitted. Workers can complete claimed tasks without standing board access. An authored `[]` at campaign install or OMA sync means no extra toolsets, not zero tools. Explicit exclusions that conflict with the floor are rejected, not removed. Existing profiles are not silently rewritten on upgrade; sync the saved OMA records to apply the policy.
 
-**Shared skills only:** The [repository bundle](oma-bundle/README.md) ships reusable skills, not campaign or agent templates. Docker seeds it at `$HERMES_HOME/oma-bundle` only if absent. Existing volumes are preserved and any old templates are ignored.[3][5]
+**Shared skills only:** The [repository bundle](oma-bundle/README.md) ships reusable skills, not campaign or agent templates. Source install completion seeds it at `$HERMES_HOME/oma-bundle` only if absent. Existing content is preserved and any old templates are ignored.[3][5]
 
-**Standalone agents:** Docker seeds missing `oma/agents/default` and `oma/agents/maintenance` records without applying them or replacing saved edits. Each new record mirrors saved reasoning effort, toolsets, Tool Search, disabled skills, approvals, Kanban routing, config version, and plugin state already written by the native profile. Default-plugin installation runs separately, so its marker is only copied if already present. The default management packages and maintenance-only `omactl` are implicit, not listed in starter records or removed by sync.
+**Standalone agents:** Source install completion seeds missing `oma/agents/default` and `oma/agents/maintenance` records without applying them or replacing saved edits. Each new record mirrors saved reasoning effort, toolsets, Tool Search, disabled skills, approvals, Kanban routing, config version, and plugin state already written by the native profile. Default-plugin installation runs separately, so its marker is only copied if already present. The default management packages and maintenance-only `omactl` are implicit, not listed in starter records or removed by sync.
 
 **Editable campaign config:** Supply the identity, roster, goals and plans in the creation input; only the provisioning operation creates the campaign record. Legacy definitions with no installed team are not reported as campaigns by `list`; provision them with `install <id>`. Campaign and agent records are unversioned; older `version` fields are ignored and preserved in existing files. Campaigns use the single stored playbook without a `playbook` field.
 
@@ -264,17 +264,17 @@ The setup agent checks reusable brand-asset categories and records source/licens
 
 The breakdowns are fresh previews for the chosen profile/platform, not measurements of the current chat or billed tokens. Their text tables expand the name column for long MCP/plugin identifiers without truncating them; JSON output is unchanged by alignment. The existing Hermes `console` command’s dispatch moved internally, not its interface. See the [CLI reference](website/docs/reference/cli-commands.md), [exporter](hermes_cli/request_dump.py), and [breakdown implementation](hermes_cli/capability_breakdown.py).[1][2]
 
-## 9. Docker, releases, and maintenance
+## 9. Source install and maintenance
 
 - **Direct POSIX install:** The OMA [source installer](scripts/install.sh) defaults to `./oma-agent/` and `./oma-agent-data/` under the invocation directory for a fresh install. `oma-agent`, `hermes`, and source-backed Desktop use the saved data path; explicit overrides take precedence. Completion seeds the shared OMA skill bundle and missing standalone agent records without replacing user data. Existing recognized installs are not relocated. See the [install layout](website/docs/getting-started/installation.md#install-layout).
-- **OMA runtime image:** `ghcr.io/openmarketing-agency/oma-agent:v0.1.9`. OMA version tags trigger native builds with release version/revision stamps, architecture smoke tests, and a multi-architecture manifest for `linux/amd64` and `linux/arm64`. The release does not recreate any container. Pull the new tag and recreate the service while retaining its existing Hermes data mount to roll it out. The v0.1.4 workflow is an example of the same release path.[9][10]
+- **Runtime:** This checkout no longer builds or publishes a standalone OMA Agent image. The native `hermes` launcher provides `gateway run`, the `serve` headless API, and Kanban.
 - **Secure gateway startup on mounts such as Colima:** If a volume cannot enforce the required owner-only (`0600`) control socket, the gateway uses a private runtime directory rather than advertising an unusable socket. It verifies the socket before accepting clients. This is separate from HTTP gateway authentication.[6]
-- **Runtime and content:** The fork releases the runtime through the [OMA Docker workflow](.github/workflows/oma-docker-release.yml). The deployment supplies the campaign and skill directories separately. Updating those directories does not change installed profiles.[5][7]
+- **Runtime and content:** The deployment supplies the campaign and skill directories separately. Updating those directories does not change installed profiles.[5][7]
 - **Repository changes:** Catalog indexes, skill pages and navigation reflect the bundled/optional split; regression coverage and prompt fixtures reflect fork behavior. The contributor guidance dropped an old prompt-snapshot approval note (documentation only), and the fork periodically incorporates upstream Hermes changes. This guide does not count upstream imports as independently authored OMA features.[4][7]
 
 ## 10. Upgrade checklist for existing profiles
 
-1. Check `hermes --version` in the runtime you actually use. For Docker, pull and recreate from the OMA tag without replacing the data volume.
+1. Check `hermes --version` in the runtime you actually use. Keep the existing Hermes data directory when updating the runtime.
 2. Inspect `agent.enabled_toolsets`, `tools.tool_search`, `skills`, `display.skin`, and `security.protected_instruction_files` on each target profile. Use `config path` to compare saved keys with the merged values from `config get`.
 3. Apply Agent Sync or Campaign Sync to bring existing OMA records up to the toolset floor without losing authored role-specific additions. An upgrade by itself does not rewrite a saved `[]` or custom list.
 4. Start a new session to pick up changed tool/skill policy. Use `tools breakdown` and `skills breakdown` to see what the fresh session can access; do not treat the absence of a full schema upfront as the tool being disabled.

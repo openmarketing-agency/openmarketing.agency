@@ -1,0 +1,17 @@
+**
+!oma-console/
+!oma-console/**
+**/.git
+**/.env
+**/.env.*
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/.npm
+**/*.tsbuildinfo
+**/*.db
+**/*.sqlite*
+oma-console/data
+oma-console/tests
+oma-console/next-env.d.ts
