@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { version } from "./package.json";
+import { r2ReleaseBase } from "./src/release";
 
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("package.json must declare a stable CLI version (X.Y.Z).");
 const args = process.argv.slice(2);
@@ -10,11 +11,13 @@ const catalog = Object.fromEntries([...files].sort().map((file) =>
   [file, readFileSync(join(import.meta.dir, "catalog", file)).toString("base64")]));
 const keys: unknown = JSON.parse(process.env.OMA_RELEASE_PUBLIC_KEYS || "[]");
 if (!Array.isArray(keys) || !keys.every((key) => typeof key === "string")) throw new Error("OMA_RELEASE_PUBLIC_KEYS must be a JSON array of PEM keys.");
+const r2Base = process.env.OMA_R2_PUBLIC_URL || process.env.GITHUB_REF_TYPE === "tag" ? r2ReleaseBase() : "";
 console.error(`==> Compiling oma-cli ${version}`);
 mkdirSync("dist", { recursive: true });
 const build = Bun.spawnSync([process.execPath, "build", "--compile", ...(args.length ? [] : ["--target=bun-linux-x64-baseline"]),
   "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig",
   "--define", "OMA_COMPILED=true", "--define", `OMA_BUNDLED_CATALOG=${JSON.stringify(catalog)}`, "--define", `OMA_RELEASE_KEYS=${JSON.stringify(keys)}`,
+  "--define", `OMA_BUILD_R2_PUBLIC_URL=${JSON.stringify(r2Base)}`,
   "./src/cli.ts", "--outfile", "./dist/oma"], {
   cwd: import.meta.dir, stdout: "inherit", stderr: "inherit",
 });

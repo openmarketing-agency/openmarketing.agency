@@ -22,11 +22,13 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe481612793e7ff4bf # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: '1.4.4'
       - name: Verify and package native binary
         working-directory: oma-cli
+        env:
+          OMA_R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL || secrets.R2_PUBLIC_URL }}
         run: |
           version=$(bun -p 'require("./package.json").version')
           test "$GITHUB_REF_NAME" = "oma-cli-v$version"
@@ -48,18 +50,22 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: cli-*
           merge-multiple: true
           path: assets
-      - name: Publish CLI separately from the stack release
+      - name: Publish CLI archives and update the R2 CLI index
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL || secrets.R2_PUBLIC_URL }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
-          cd assets
-          sha256sum "$GITHUB_REF_NAME-linux-amd64.tar.gz" "$GITHUB_REF_NAME-linux-arm64.tar.gz" > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --latest=false ./*.tar.gz SHA256SUMS
+          (cd assets && sha256sum "$GITHUB_REF_NAME-linux-amd64.tar.gz" "$GITHUB_REF_NAME-linux-arm64.tar.gz" > SHA256SUMS)
+          python3 oma/publish-release.py cli "${GITHUB_REF_NAME#oma-cli-v}" assets

@@ -34,7 +34,8 @@ function setup(dir: string) {
   const payload = join(dir, 'payload'), calls = join(dir, 'calls');
   for (const path of [bin, agents, payload, out]) mkdirSync(path);
   writeFileSync(calls, '');
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS: calls, AGENTS: agents };
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS: calls, AGENTS: agents,
+    OMA_R2_PUBLIC_URL: 'https://r2.example.test/downloads' };
   writeFileSync(join(bin, 'docker'), `#!/bin/sh
 printf 'docker %s\n' "$*" >> "$CALLS"
 case "$*" in
@@ -56,7 +57,7 @@ while [ "$#" -gt 1 ]; do
   shift
 done
 asset=\${1##*/}
-[ "$1" = "https://github.com/openmarketing-agency/openmarketing.agency/releases/download/v${version}/$asset" ] || exit 88
+[ "$1" = "https://r2.example.test/downloads/versions/${version}/$asset" ] || exit 88
 cp "$AGENTS/$asset" "$output"
 `, { mode: 0o755 });
   function archive(arch: 'amd64' | 'arm64', target = arch === 'amd64' ? 'linux-x64' : 'linux-arm64') {
@@ -122,14 +123,14 @@ test('native registry uses both verified archives and inspects only the console 
   expect(f.calls().trim()).toBe(`docker buildx imagetools inspect ${ref} --format {{json .Manifest}}`);
 }));
 
-test('native bundle downloads only the selected GitHub archive and sidecar from native JSON', () => fixture(f => {
+test('native bundle downloads only the selected R2 archive and sidecar from native JSON', () => fixture(f => {
   const arm = f.archive('arm64');
   const amd = { asset: assetName('amd64'), sha256: 'd'.repeat(64) };
   const registry = f.registry({ 'linux/amd64': amd, 'linux/arm64': arm });
   stdout(f.packageStack('bundle', registry));
   expect(f.calls()).toContain(`docker pull --platform linux/arm64 ${repo}@${index}`);
-  expect(f.calls()).toContain(`/v${version}/${arm.asset}\n`);
-  expect(f.calls()).toContain(`/v${version}/${arm.asset}.sha256\n`);
+  expect(f.calls()).toContain(`/versions/${version}/${arm.asset}\n`);
+  expect(f.calls()).toContain(`/versions/${version}/${arm.asset}.sha256\n`);
   expect(f.calls()).not.toContain(amd.asset);
 }));
 

@@ -75,7 +75,7 @@ async function verifyAgent(archive: string, sidecar: string, asset: string, plat
 }
 
 function download(version: string, asset: string, path: string) {
-  run('curl', ['-q', '--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--proto-redir', '=https',
+  run('curl', ['-q', '--fail', '--silent', '--show-error', '--proto', '=https',
     '--retry', '2', '--output', path, releaseUrl('stack', version, asset)]);
 }
 

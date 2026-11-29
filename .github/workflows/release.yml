@@ -32,6 +32,8 @@ jobs:
         with:
           bun-version: '1.4.4'
       - name: Build and verify native agent and console
+        env:
+          OMA_R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL || secrets.R2_PUBLIC_URL }}
         run: |
           bash oma/build.sh check "$GITHUB_REF_NAME"
           version=${GITHUB_REF_NAME#v}
@@ -69,7 +71,7 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
+      contents: read
       packages: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -83,16 +85,21 @@ jobs:
           pattern: oma-agent-*
           merge-multiple: true
           path: ${{ runner.temp }}/native-agents
-      - name: Publish the console index and native stack release
+      - name: Publish the multi-architecture console image and prepare the manifest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           agents="$RUNNER_TEMP/native-agents"
-          out="$RUNNER_TEMP/oma-release"
           (cd "$agents" && sha256sum --check --strict oma-agent-*.sha256)
           image="ghcr.io/openmarketing-agency/oma-console:$GITHUB_REF_NAME"
           docker buildx imagetools create -t "$image" "$image-amd64" "$image-arm64"
-          bun oma/package.ts registry "${GITHUB_REF_NAME#v}" "$out" --agent-dir "$agents"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
-            "$out/oma-native-stack.json" "$agents"/oma-agent-*.tar.gz "$agents"/oma-agent-*.tar.gz.sha256
+          bun oma/package.ts registry "${GITHUB_REF_NAME#v}" "$agents" --agent-dir "$agents"
+      - name: Publish agent archives and update the R2 stack index
+        env:
+          R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL || secrets.R2_PUBLIC_URL }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python3 oma/publish-release.py stack "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/native-agents"

@@ -4,7 +4,7 @@ The `oma` binary runs on the host. It installs the agent natively under Linux sy
 
 ## Install and manage
 
-Download `oma-cli-vX.Y.Z-linux-amd64.tar.gz` or `oma-cli-vX.Y.Z-linux-arm64.tar.gz` from an `oma-cli-vX.Y.Z` [release](https://github.com/openmarketing-agency/openmarketing.agency/releases), verify the matching entry in `SHA256SUMS`, extract it, and run `sudo ./oma cli install`. This installs only `/usr/local/bin/oma`; it doesn't need Docker. Run administrative stack commands with `sudo` from the installation directory.
+At the public OMA R2 base URL, use `oma-cli/versions/releases.json` to find a version. Download `oma-cli-vX.Y.Z-linux-amd64.tar.gz` or `oma-cli-vX.Y.Z-linux-arm64.tar.gz` and `SHA256SUMS` from `oma-cli/versions/X.Y.Z/`. Verify the matching checksum, extract the archive, and run `sudo ./oma cli install`. This installs only `/usr/local/bin/oma`; it doesn't need Docker. Run administrative stack commands with `sudo` from the installation directory.
 
 | Stack commands | CLI commands |
 | --- | --- |
@@ -17,7 +17,7 @@ Run `oma` from the installation directory every time. It stores Compose files, r
 
 ## Offline bundles
 
-On a connected build machine whose Docker server matches the deployment architecture, download the stack release's `oma-native-stack.json` and run `bun oma/package.ts bundle /path/to/oma-native-stack.json /path/to/output` from this checkout. The packager fetches the matching native agent archive and pinned console image and emits an architecture-specific `.tar.gz` and `.sha256` sidecar. Transfer the bundle and sidecar from a trusted source; the checksum is an integrity check, not a signature. Transfer the CLI binary separately.
+On a connected build machine whose Docker server matches the deployment architecture, download `versions/X.Y.Z/oma-native-stack.json` from the public R2 base URL. Set `OMA_R2_PUBLIC_URL` to that base URL and run `bun oma/package.ts bundle /path/to/oma-native-stack.json /path/to/output` from this checkout. The packager fetches the matching agent archive from R2 and the pinned console image from GHCR, then emits an architecture-specific `.tar.gz` and `.sha256` sidecar. Transfer the bundle and sidecar from a trusted source; the checksum is an integrity check, not a signature. Transfer the CLI binary separately.
 
 Run `sudo OMA_AGENT_USER=oma-agent oma install --bundle FILE` or `sudo oma upgrade --bundle FILE` on the offline host. The CLI checks the archive, CPU architecture, and loaded console image before applying it. The bundle does not contain Camofox or any catalog app. If Camofox is enabled, its pinned image must already be loaded before an offline upgrade.
 
@@ -27,7 +27,7 @@ Use Ubuntu 24.04 on Linux amd64 or arm64 with systemd, Python 3.12+, GNU tar, an
 
 - Install a release with `sudo OMA_AGENT_USER=oma-agent oma install [X.Y.Z]` and discover builds with `oma versions`. Docker-agent releases and installations are no longer accepted; their data is not changed.
 - `sudo oma start` starts and probes the agent workers, then starts the console. Run `sudo oma status`, `sudo oma doctor --output json`, `sudo oma logs agent`, and `sudo oma stop` from the same directory. After changing `./.oma/.env` stop the stack and run `sudo oma setup` to apply settings without starting it; setup also repairs missing console credential copies.
-- Host state is scoped to `./.oma`: versioned runtime under `agent-runtime/releases/`, mutable Hermes state under `agent/`, and console state under `console/`. Gateway and workspace credentials are copied to `keys/` for two read-only file mounts, not stored in `./.oma/.env` or a shared Docker volume. Console signing/encryption keys stay in console storage.
+- Host state is scoped to `./.oma`: the versioned Agent code is in `agent-runtime/releases/<version>/oma-agent/`, mutable agent state is under `agent/`, and console state is under `console/`. Gateway and workspace credentials are copied to `keys/` for two read-only file mounts, not stored in `./.oma/.env` or a shared Docker volume. Console signing/encryption keys stay in console storage.
 - `sudo oma upgrade --bundle FILE` upgrades an existing installation, restoring the private state snapshot on failed startup.
 
 The native console and agent listen on host loopback. Use a separate local reverse proxy for remote access. Set distinct ports in every installation; don't share the same project, key files, or account between development and production.
@@ -44,4 +44,13 @@ For full-stack development on Linux, prepare the checkout from its root with `su
 
 From that same root, run `make dev`. If `oma` isn't installed on your PATH, run `OMA_BIN="$PWD/oma-cli/dist/oma" make dev` after building the CLI, and use the same binary for `install --dev`. The runtime, agent state, console bind source, and service keys live under the checkout's `./.oma/`; Docker still stores its image layers separately. `make dev` builds the Next.js dev image and hands lifecycle and credential wiring to `oma dev`. Compose Watch syncs console source, not dotenv files or state. Upgrade the agent with a new bundle rather than hot-reloading it. `make dev-console` needs no agent credentials and remains available on macOS.
 
-A stack tag `vX.Y.Z` must match `oma/versions.yaml`. CI builds and verifies both native agent archives and the console images on Linux amd64 and arm64, publishes the console's GHCR index, and attaches the agent archives, checksum sidecars, and digest-pinned `oma-native-stack.json` to the stack release. A CLI tag `oma-cli-vX.Y.Z` must match `oma-cli/package.json` and publishes the CLI archives plus `SHA256SUMS` independently. The packager generates offline bundles on demand.
+A stack tag `vX.Y.Z` must match `oma/versions.yaml`; a CLI tag `oma-cli-vX.Y.Z` must match `oma-cli/package.json`. CI verifies both Linux architectures and publishes each channel independently:
+
+| Channel | R2 index | Version directory in `R2_BUCKET` |
+| --- | --- | --- |
+| Stack | `versions/releases.json` | `versions/X.Y.Z/` — Agent archives, checksum sidecars, and `oma-native-stack.json` |
+| CLI | `oma-cli/versions/releases.json` | `oma-cli/versions/X.Y.Z/` — CLI archives and `SHA256SUMS` |
+
+The console image stays in GHCR and the stack manifest pins its digest. The workflow verifies public access to all version objects before updating the corresponding R2 index. The old `index.json` objects are not updated, and there is no GitHub Releases fallback. Install the new binary manually if you're switching from a CLI that reads a legacy index or GitHub Releases.
+
+Configure Actions secrets `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` with bucket-scoped Object Read & Write credentials. Set `R2_ACCOUNT_ID` and `R2_PUBLIC_URL` as Actions variables or secrets. `R2_PUBLIC_URL` is the public HTTPS base for the object paths above, not the S3 API endpoint; allow index revalidation rather than forcing a CDN TTL. Tag builds embed that public base in `oma`. For a local build without an embedded base, set `OMA_R2_PUBLIC_URL` to opt into online updates. Offline bundles need no R2 configuration on the target host.

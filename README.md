@@ -107,6 +107,6 @@ sudo oma camofox status
 
 ## Release
 
-A `vX.Y.Z` stack tag must match [the build manifest](oma/versions.yaml). The release workflow builds native Linux amd64 and arm64 agent archives, verifies each with the console, publishes the multi-platform console image to GHCR, and attaches the checksummed agent archives and `oma-native-stack.json` to the GitHub release. `bash oma/build.sh check vX.Y.Z` validates the pins without building or publishing. CLI binaries have their own release tags.
+A `vX.Y.Z` stack tag must match [the build manifest](oma/versions.yaml). The release workflow verifies the Linux amd64 and arm64 builds, publishes the multi-platform console image to GHCR, and uploads the checksummed agent archives and `oma-native-stack.json` to Cloudflare R2. CLI binaries publish independently from `oma-cli-vX.Y.Z` tags. `oma` reads both release indexes from R2, not GitHub. See [release paths and publisher configuration](oma-cli/README.md#development-and-publishing). `bash oma/build.sh check vX.Y.Z` validates the build pins without publishing.
 
 OMA is distributed under the [Apache License 2.0](LICENSE). Individual skills may include their own license notices.
