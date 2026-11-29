@@ -44,7 +44,7 @@ function layout(create = false) {
   if (entry && (!entry.isFile() || entry.uid !== account.uid || entry.nlink !== 1 || (entry.mode & 0o777) !== 0o600)) {
     throw new Error('Unsafe local OMA dev marker.');
   }
-  if (!entry && !create) throw new Error('Run make install-dev first.');
+  if (!entry && !create) throw new Error('Run make dev-install first.');
   const project = `oma-dev-${createHash('sha256').update(dir).digest('hex').slice(0, 16)}`;
   return { dir, oma, marker, account, project, installed: Boolean(entry), image: consoleImage(account.uid, account.gid),
     composeFile: join(oma, 'compose.local-dev.yaml'), lock: join(oma, '.operation') };
@@ -90,18 +90,23 @@ export async function setupLocalDev() {
   await locked(paths, async () => {
     if (stat(paths.marker)) { progress('Local OMA development is already prepared.'); return; }
     const source = join(paths.dir, 'oma-agent');
-    if (!stat(join(source, 'scripts', 'bundles', 'native.py'))?.isFile()) throw new Error('Run make install-dev from the OMA source checkout.');
+    const tools = join(paths.dir, 'oma');
+    if (!stat(join(source, 'scripts', 'bundles', 'native.py'))?.isFile() || !stat(join(tools, 'pyproject.toml'))?.isFile()) {
+      throw new Error('Run make dev-install from the OMA source checkout.');
+    }
     for (const dir of ['agent', 'console', 'agent-runtime', 'agent-runtime/releases', 'dev-cache']) {
       localDirectory(join(paths.oma, dir), paths.account.uid, true);
     }
     const target = releaseDir(paths.oma);
     if (!stat(target)) {
+      if (!Bun.which('uv')) throw new Error('Install uv and make it available on PATH, then rerun make dev-install.');
       const stage = mkdtempSync(join(paths.oma, 'agent-runtime', 'releases', '.build-'));
       try {
-        const env = { ...process.env, HERMES_HOME: join(stage, 'home'), UV_CACHE_DIR: join(paths.oma, 'dev-cache') };
-        delete (env as NodeJS.ProcessEnv).HERMES_RUNTIME_DIR;
+        const env: NodeJS.ProcessEnv = { ...process.env, HERMES_HOME: join(stage, 'home'),
+          UV_CACHE_DIR: join(paths.oma, 'dev-cache'), UV_PROJECT_ENVIRONMENT: join(paths.oma, 'build-venv') };
+        delete env.HERMES_RUNTIME_DIR;
         progress('Building the native Agent for this host');
-        await command(['python3', '-B', '-m', 'scripts.bundles.native', '--out', join(stage, 'payload'),
+        await command(['uv', 'run', '--project', tools, '--locked', 'python', '-B', '-m', 'scripts.bundles.native', '--out', join(stage, 'payload'),
           '--source', source, '--repo-name', 'oma-agent', '--local-candidate'], { cwd: source, env });
         renameSync(join(stage, 'payload'), target);
       } finally { rmSync(stage, { recursive: true, force: true }); }

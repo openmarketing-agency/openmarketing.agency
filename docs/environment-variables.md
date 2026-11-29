@@ -132,7 +132,7 @@ camofox:
 
 ```yaml
 make-dev:
-  OMA_BIN:          # Optional absolute CLI path for install-dev, dev, dev-background, and dev-clean; skips rebuilding the checkout CLI.
+  OMA_BIN:          # Optional absolute CLI path for dev-install, dev, dev-background, and dev-clean; skips rebuilding the checkout CLI.
   OMA_CONSOLE_DATA: # make dev-console only: host data mount; defaults to ./.oma/console-only.
   OMA_BIND_ADDRESS: # make dev-console: host-side published bind address; defaults to 127.0.0.1.
   OMA_CONSOLE_PORT: # make dev-console: host-side published port; container port stays 3000.
