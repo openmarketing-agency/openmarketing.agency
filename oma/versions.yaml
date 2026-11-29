@@ -1,0 +1,25 @@
+# Build and runtime inventory for the outer OMA image.
+# Historical native releases keep their own manifests in ../versions/.
+
+# Current OMA stack release baseline; not a published outer image tag.
+version: "0.1.0"
+
+components:
+  oma-agent:
+    # The new outer image builds from this checkout; the Git revision identifies that build.
+    source: ../oma-agent
+
+  oma-console:
+    version: "0.1.0"
+  oma-cli:
+    version: "0.2.0"
+  camofox:
+    # Optional browser service; use the exact image digest rather than a mutable tag.
+    image: ghcr.io/jo-inc/camofox-browser@sha256:49f8e02f9fb0e191b406845482745efc72f835db06789e3a34e77a6ff1497046
+
+build_images:
+  node: node:24-slim
+  bun: oven/bun:1.4.4
+  agent_base: debian:trixie-20261020@sha256:4c25275446ca371766b8b093c696782eabce06263fccacb8d5d813b3dc44b308
+
+# Docker Engine and Compose currently come from Debian packages without exact version pins.

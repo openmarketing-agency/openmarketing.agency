@@ -246,12 +246,6 @@ export const dataSchemas = {
     results: z.array(Result).optional(),
     scheduled: z.boolean().optional(),
   }),
-  'self-update': z.object({
-    current: z.string(),
-    available: z.string(),
-    updated: z.boolean(),
-    rolled_back: z.boolean().optional(),
-  }),
   'schedule install': z.object({ jobs: z.array(z.record(z.string(), z.unknown())) }),
   'schedule remove': z.object({ jobs: z.array(z.record(z.string(), z.unknown())) }),
   'schedule status': z.object({ jobs: z.array(z.record(z.string(), z.unknown())) }),

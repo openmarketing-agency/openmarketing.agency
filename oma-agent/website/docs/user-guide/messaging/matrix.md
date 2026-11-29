@@ -778,35 +778,12 @@ You should see the API server start alongside any other platforms you have confi
 curl http://<mac-ip>:8642/health
 ```
 
-### Step 2: Configure the Docker Container (Linux VM)
+### Step 2: Configure the Matrix Gateway (Linux VM)
 
-The container needs Matrix credentials and the proxy URL. It does NOT need LLM API keys.
-
-**`docker-compose.yml`:**
-
-```yaml
-services:
-  hermes-matrix:
-    build: .
-    environment:
-      # Matrix credentials
-      MATRIX_HOMESERVER: "https://matrix.example.org"
-      MATRIX_ACCESS_TOKEN: "syt_..."
-      MATRIX_ALLOWED_USERS: "@you:matrix.example.org"
-      MATRIX_ENCRYPTION: "true"
-      MATRIX_DEVICE_ID: "HERMES_BOT"
-
-      # Proxy mode — forward to host agent
-      GATEWAY_PROXY_URL: "http://192.168.1.100:8642"
-      GATEWAY_PROXY_KEY: "your-secret-key-here"
-    volumes:
-      - ./matrix-store:/root/.hermes/platforms/matrix/store
-```
-
-Use the repository's [Docker build](../docker.md), which includes the
-Matrix extra on compatible Linux targets and the required native libraries.
-Do not install dependencies into the sealed image at runtime. The container
-needs Matrix credentials and proxy access, not inference-provider API keys.
+Install Hermes from source in the Linux VM with the Matrix dependencies
+described above. The VM gateway needs Matrix credentials and proxy access, not
+inference-provider API keys. Set `GATEWAY_PROXY_URL` and `GATEWAY_PROXY_KEY`
+for the VM gateway, and keep its Hermes home separate from the host gateway.
 
 ### Step 3: Start Both
 
@@ -815,16 +792,16 @@ needs Matrix credentials and proxy access, not inference-provider API keys.
    hermes gateway
    ```
 
-2. Start the Docker container:
+2. Start the Matrix gateway in the VM:
    ```bash
-   docker compose up -d
+   hermes gateway run
    ```
 
-3. Send a message in an encrypted Matrix room. The container decrypts it, forwards it to the host, and streams the response back.
+3. Send a message in an encrypted Matrix room. The VM gateway decrypts it, forwards it to the host, and streams the response back.
 
 ### Configuration Reference
 
-Proxy mode is configured on the **container side** (the thin gateway):
+Proxy mode is configured on the **VM side** (the thin gateway):
 
 | Setting | Description |
 |---------|-------------|
@@ -837,7 +814,7 @@ The host side needs:
 | Setting | Description |
 |---------|-------------|
 | `API_SERVER_ENABLED` | Set to `true` |
-| `API_SERVER_KEY` | Bearer token (shared with the container) |
+| `API_SERVER_KEY` | Bearer token (shared with the VM gateway) |
 | `API_SERVER_HOST` | Set to `0.0.0.0` for network access |
 | `API_SERVER_PORT` | Port number (default: `8642`) |
 

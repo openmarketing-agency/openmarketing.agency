@@ -33,8 +33,7 @@ DEFAULT = {
     "python": True,
     "python_prod": True,
     "frontend": True,
-    "docker": True,
-    "docker_meta": True,
+
     "nix": True,
     "e2e": True,
     "e2e_upgrade": True,
@@ -52,29 +51,26 @@ DEFAULT = {
     "catalog": True,
 }
 
-SLOW_LANES = {"docker", "nix", "e2e", "e2e_upgrade", "e2e_desktop_core", "e2e_desktop_update"}
+SLOW_LANES = {"nix", "e2e", "e2e_upgrade", "e2e_desktop_core", "e2e_desktop_update"}
 
 
-def _lanes(python=False, frontend=False, site=False, scan=False, deps=False, uv_lock=False, npm_lock=False, bootstrap=False, desktop_updater=False, rust=False, docker_meta=False, python_prod=None, nix=False, docker=None, e2e=False, e2e_upgrade=False, e2e_desktop_core=False, e2e_desktop_update=False, remote_backends=False, catalog=False) -> dict[str, bool]:
+def _lanes(python=False, frontend=False, site=False, scan=False, deps=False, uv_lock=False, npm_lock=False, bootstrap=False, desktop_updater=False, rust=False, python_prod=None, nix=False, e2e=False, e2e_upgrade=False, e2e_desktop_core=False, e2e_desktop_update=False, remote_backends=False, catalog=False) -> dict[str, bool]:
     # python_prod tracks python except for tests-only diffs; default it to
     # python so the majority of cases don't need to spell it out.
     #
-    # The slow lanes (docker, nix, the E2E suites) are off unless the case
-    # names them: an ordinary product change reaches them on main, not on
-    # the PR. Docker meta files are docker-lane paths, so docker follows
-    # docker_meta unless the case says otherwise.
+    # The slow lanes (nix and the E2E suites) are off unless the case names them.
     _python_prod = python if python_prod is None else python_prod
     return {
         "python": python,
         "python_prod": _python_prod,
-        "docker": docker_meta if docker is None else docker,
+
         "nix": nix,
         "e2e": e2e,
         "e2e_upgrade": e2e_upgrade,
         "e2e_desktop_core": e2e_desktop_core,
         "e2e_desktop_update": e2e_desktop_update,
         "frontend": frontend,
-        "docker_meta": docker_meta,
+
         "site": site,
         "scan": scan,
         "deps": deps,
@@ -93,12 +89,11 @@ CASES = {
     # through the same compilers (tests/ci/test_update_ci_routing.py).
     "shared JS builder → frontend + both update suites": (
         ["scripts/build/web.mjs"],
-        _lanes(python=True, frontend=True, e2e_upgrade=True, e2e_desktop_update=True, docker=True),
+        _lanes(python=True, frontend=True, e2e_upgrade=True, e2e_desktop_update=True),
     ),
-    # The image builds the Webapp through this recipe; Desktop sources do not route to docker.
-    "webapp build recipe → docker": (
+    "webapp build recipe → frontend and Desktop suites": (
         ["apps/desktop/scripts/build-webapp.mjs"],
-        _lanes(frontend=True, e2e_upgrade=True, e2e_desktop_core=True, e2e_desktop_update=True, docker=True),
+        _lanes(frontend=True, e2e_desktop_core=True, e2e_desktop_update=True),
     ),
     "root JS tests → frontend": (["tests-js/product-builders.test.mjs"], _lanes(python=True, frontend=True)),
     # The bridge's node --test suites run in the JS & TS job (js-tests.yml).
@@ -116,15 +111,15 @@ CASES = {
     # install, so they start those slow lanes on the PR itself.
     "dep manifest → python": (
         ["pyproject.toml"],
-        _lanes(python=True, scan=True, deps=True, uv_lock=True, desktop_updater=True, docker=True, nix=True, e2e_upgrade=True),
+        _lanes(python=True, scan=True, deps=True, uv_lock=True, desktop_updater=True, nix=True, e2e_upgrade=True),
     ),
-    "uv.lock → python": (["uv.lock"], _lanes(python=True, uv_lock=True, docker=True, nix=True, e2e_upgrade=True)),
+    "uv.lock → python": (["uv.lock"], _lanes(python=True, uv_lock=True, nix=True, e2e_upgrade=True)),
     "ts package → frontend": (["apps/desktop/src/app.tsx"], _lanes(frontend=True)),
     "ui-tui → frontend": (["ui-tui/src/entry.ts"], _lanes(frontend=True)),
     # Lockfile bump shifts every TS package's tree, but not the Python suite.
-    "root lockfile → frontend, not python": (["pnpm-lock.yaml"], _lanes(frontend=True, npm_lock=True, docker=True, nix=True)),
+    "root lockfile → frontend, not python": (["pnpm-lock.yaml"], _lanes(frontend=True, npm_lock=True, nix=True)),
     # The workspace config (overrides, release-age policy) shifts the same trees.
-    "workspace config → frontend, not python": (["pnpm-workspace.yaml"], _lanes(frontend=True, docker=True, nix=True)),
+    "workspace config → frontend, not python": (["pnpm-workspace.yaml"], _lanes(frontend=True, nix=True)),
     "nested lockfile → npm_lock": (["website/package-lock.json"], _lanes(site=True, npm_lock=True)),
     # A website file the Python suite cannot read stays site-only.
     "website config → site": (["website/docusaurus.config.ts"], _lanes(site=True)),
@@ -178,11 +173,6 @@ CASES = {
     # SKILL.md reads like docs, but the skill-doc tests read skills/, so a
     # skill edit must still run Python.
     "skill md → python + site": (["skills/github/SKILL.md"], _lanes(python=True, site=True)),
-    "dockerfile → docker meta": (["Dockerfile"], _lanes(docker_meta=True)),
-    # The hadolint step runs it, so editing it alone must still run that step.
-    "docker lint script → docker meta, no image build": (
-        ["scripts/ci/lint_docker.sh"], _lanes(python=True, docker_meta=True, docker=False),
-    ),
     # Only the flake reads these, so they run nix alone. No Python test opens
     # them, unlike pyproject.toml and uv.lock below.
     "nix module → nix only": (["nix/homeManagerModules.nix"], _lanes(nix=True)),
@@ -257,8 +247,7 @@ CASES = {
     "unknown toplevel → python": (["Makefile"], _lanes(python=True)),
     "mixed docs+python → python": (["README.md", "agent/x.py"], _lanes(python=True, scan=True)),
     "mixed docs+frontend → frontend": (["README.md", "apps/x.tsx"], _lanes(frontend=True)),
-    # tests-only diffs: pytest lanes stay ON, product jobs (Desktop E2E,
-    # Docker) gate on python_prod and skip.
+    # Tests-only diffs keep pytest on; product jobs gate on python_prod.
     "tests-only → python without python_prod": (
         ["tests/agent/test_foo.py"],
         _lanes(python=True, python_prod=False, scan=True),
@@ -296,7 +285,7 @@ CASES = {
     ),
     # Supply-chain lanes
     ".pth file → scan": (["evil.pth"], _lanes(python=True, scan=True)),
-    "setup.py → scan": (["setup.py"], _lanes(python=True, scan=True, docker=True, nix=True, e2e_upgrade=True)),
+    "setup.py → scan": (["setup.py"], _lanes(python=True, scan=True, nix=True, e2e_upgrade=True)),
     # Files CODEOWNERS owns carry no lane of their own: they only route as code.
     "mcp catalog manifest → python only": (
         ["optional-mcps/foo/manifest.yaml"],
@@ -395,7 +384,7 @@ CASES = {
         ["hermes_cli/update_cmd_git.py"],
         _lanes(python=True, scan=True, e2e_upgrade=True, e2e_desktop_update=True),
     ),
-    "PM → e2e_upgrade + docker": (["pm/environments.py"], _lanes(python=True, scan=True, e2e_upgrade=True, docker=True)),
+    "PM → e2e_upgrade": (["pm/environments.py"], _lanes(python=True, scan=True, e2e_upgrade=True)),
     # The update pipeline lives beyond the update_* family too: the entry
     # point, launch-time recovery, the gateway restart/pause surface.
     # main.py is also `hermes desktop --build-only`, the update's Desktop rebuild.
@@ -444,10 +433,7 @@ CASES = {
         ["apps/desktop/e2e/core/harness.ts"],
         _lanes(frontend=True, e2e_desktop_core=True, e2e_desktop_update=True),
     ),
-    "image tests → docker": (
-        ["tests/docker/test_image_smoke.py"],
-        _lanes(python=True, python_prod=False, scan=True, docker=True),
-    ),
+
     # Catalog entry data runs the catalog tests INSTEAD of the Python suite.
     "catalog entry → catalog only": (["plugin-catalog/foo.yaml"], _lanes(catalog=True)),
     "catalog entry + email map → catalog only": (
@@ -570,7 +556,7 @@ def _yaml(rel: str) -> dict:
 
 def test_every_lane_reaches_the_composite_action():
     """The action is the one surface every consumer reads, so it must carry all
-    of them — ci.yaml, nix.yml and docker.yml each re-export a different subset.
+    of them — the workflows re-export only the lanes they consume.
     """
     lanes = set(classify(["run_agent.py"]))
     action_outputs = set(_yaml(".github/actions/detect-changes/action.yml")["outputs"])
@@ -817,11 +803,11 @@ def test_catalog_lane_runs_every_test_that_reads_the_shipped_catalog():
 def test_a_rename_counts_under_its_old_path_too(monkeypatch, capsys):
     """Moving a file out of a slow lane's tree must still start that lane."""
     monkeypatch.setattr(_mod, "pull_request_labels", list)
-    monkeypatch.setattr(sys, "stdin", io.StringIO("docs/moved.md\tDockerfile\n"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("docs/moved.md\tflake.nix\n"))
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
 
     assert main() == 0
-    assert classify(["Dockerfile"])["docker"] and "docker=true" in capsys.readouterr().out
+    assert classify(["flake.nix"])["nix"] and "nix=true" in capsys.readouterr().out
 
 
 def test_a_list_at_the_compare_cap_runs_every_lane(monkeypatch, capsys):

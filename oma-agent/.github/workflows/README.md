@@ -1,10 +1,6 @@
 # GitHub Actions for OMA Agent
 
-## Docker releases
-
-[`oma-docker-release.yml`](oma-docker-release.yml) is the OMA release path. A pushed `v*` tag builds and smoke-tests the CLI and headless runtime image on native Linux amd64 and arm64 runners. The workflow publishes the tested digests as one versioned manifest at `ghcr.io/openmarketing-agency/oma-agent:<tag>` using `GITHUB_TOKEN`. It does not publish Docker Hub tags, a `latest` alias, GitHub Releases, or deployments.
-
-Tag the intended commit with a new version. Do not move an existing tag. Check the run and registry digest before using the image in a deployment. The image records the exact source commit in its install stamp and OCI labels.
+OMA Agent is installed from source with the native shell or PowerShell installer. These workflows do not build or publish a standalone Hermes image.
 
 ## Checks
 

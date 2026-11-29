@@ -15,7 +15,7 @@ User data normally lives outside the application:
 |---|---|
 | Linux, macOS, WSL, Termux | `~/.hermes/` |
 | Native Windows | `%LOCALAPPDATA%\hermes\` |
-| Official Docker container | `/opt/data/`, mapped to host storage |
+| Legacy standalone container | `/opt/data/`, mapped to host storage |
 
 `HERMES_HOME` and the selected profile can override these defaults. Record the
 actual source and destination homes before changing installations.
@@ -124,9 +124,9 @@ For a named volume or Docker Desktop VM storage, stop the old gateway first.
 Then export/import a backup or copy data through a controlled mount.
 Check ownership and permissions on the destination.
 
-A local `docker build -t hermes-agent .` produces another image-managed install.
-It does not turn the running container into a self-updating source checkout.
-Recreate the container to use that image. See [Docker](./docker.md).
+The OMA checkout no longer builds a standalone agent image. Use a separate
+source installation with the migrated data. Do not run the old gateway and the
+new gateway against the same data at the same time.
 
 ## Nix and Termux users
 

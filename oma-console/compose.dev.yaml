@@ -1,0 +1,38 @@
+# Standalone console convenience, separate from the dev/production stack.
+name: oma-console
+services:
+  console:
+    build:
+      context: .
+      dockerfile: oma/Dockerfile.console
+      target: oma-tooling
+    init: true
+    ports:
+      - "${OMA_BIND_ADDRESS:-127.0.0.1}:${OMA_CONSOLE_PORT:-3000}:3000"
+    volumes:
+      - type: bind
+        source: ${OMA_CONSOLE_DATA:-./.oma/console-only}
+        target: /app/data
+        bind:
+          create_host_path: false
+    command: [node, --require, ./scripts/compose-startup.cjs, node_modules/next/dist/bin/next, dev, --hostname, 0.0.0.0]
+    environment:
+      OMA_DATA_DIR: /app/data
+      OMA_CONSOLE_DB_ROLLBACK: '1'
+      OMA_ENVIRONMENT: development
+      OMA_APP_URL: ${OMA_APP_URL:-http://localhost:${OMA_CONSOLE_PORT:-3000}}
+      OMA_CONSOLE_PORT: ${OMA_CONSOLE_PORT:-3000}
+      OMA_COOKIE_SECURE: ${OMA_COOKIE_SECURE:-false}
+      OMA_REGISTRATION_ENABLED: ${OMA_REGISTRATION_ENABLED:-true}
+      OMA_CORS_ORIGINS: ${OMA_CORS_ORIGINS:-[]}
+      OMA_DOCS_ENABLED: ${OMA_DOCS_ENABLED:-true}
+    develop:
+      watch:
+        - action: sync
+          path: ./oma-console
+          target: /app
+          ignore: [package.json, package-lock.json, node_modules/, .next/, data/, .env*]
+        - action: rebuild
+          path: ./oma-console/package.json
+        - action: rebuild
+          path: ./oma-console/package-lock.json

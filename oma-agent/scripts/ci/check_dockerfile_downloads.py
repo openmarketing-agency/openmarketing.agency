@@ -2,11 +2,9 @@
 """Fail when a tracked Dockerfile pipes a download straight into an extractor or interpreter.
 
 ``curl URL | tar -x`` (or ``| sh``) turns whatever bytes the server returns into files or code
-with no point at which they can be checked. Every image the repo builds fetches to a file,
-verifies it against a committed digest (``sha256sum -c``), and only then extracts it; the root
-``Dockerfile`` does this for SQLite and s6-overlay. ``docker/sandbox-desktop.Dockerfile`` once
-streamed the cua-driver release asset into ``tar`` and published the result as the default
-terminal sandbox (#126942). This guard keeps that shape out of every tracked Dockerfile.
+with no point at which they can be checked. Fetch to a file, verify it against a committed
+digest (``sha256sum -c``), and only then extract it. This guard also covers Dockerfiles used
+for test infrastructure.
 
 Lines are joined the way BuildKit parses them (backslash continuations, dropping comment lines
 and blank lines inside a continuation), so a ``curl ... \\`` / ``| tar`` split over several
