@@ -32,3 +32,4 @@ coverage/
 *.key
 
 **/.DS_Store
+.hermes/
