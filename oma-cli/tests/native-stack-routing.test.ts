@@ -62,12 +62,15 @@ test.skipIf(process.getuid?.() === 0)('dev setup runs the bundler with the locke
   writeFileSync(join(tools, 'pyproject.toml'), '');
   mkdirSync(bin);
   writeFileSync(join(bin, 'python3'), '#!/bin/sh\nprintf "unexpected system Python\\n" >&2\nexit 46\n', { mode: 0o755 });
-  writeFileSync(join(bin, 'uv'), '#!/bin/sh\nprintf "%s\\n" "$(pwd -P)" "$UV_PROJECT_ENVIRONMENT" "$@" >&2\nexit 47\n', { mode: 0o755 });
-  const setup = () => Bun.spawnSync([process.execPath, cli, 'dev-setup'], { cwd, env: { ...process.env, PATH: bin } });
+  writeFileSync(join(bin, 'uv'), '#!/bin/sh\nprintf "store=%s\\n" "$HERMES_RUNTIME_DIR" >&2\nprintf "%s\\n" "$(pwd -P)" "$UV_PROJECT_ENVIRONMENT" "$@" >&2\nexit 47\n', { mode: 0o755 });
+  const setup = () => Bun.spawnSync([process.execPath, cli, 'dev-setup'], { cwd,
+    env: { ...process.env, PATH: bin, HERMES_RUNTIME_DIR: join(cwd, 'unrelated-store') } });
   const stderr = setup().stderr.toString();
   expect(stderr).not.toContain('unexpected system Python');
   expect(stderr).toContain([realpathSync(source), join(realpathSync(cwd), '.oma', 'build-venv'), 'run', '--project',
     realpathSync(tools), '--locked', 'python', '-B', '-m', 'scripts.bundles.native'].join('\n'));
+  const payload = stderr.split('\n--out\n')[1].split('\n')[0];
+  expect(stderr).toContain(`store=${join(payload, 'tools')}\n`);
   expect(stderr).toContain('uv exited with 47');
   expect(existsSync(join(cwd, '.oma', 'local-dev'))).toBe(false);
   rmSync(join(bin, 'uv'));

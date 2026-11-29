@@ -101,14 +101,16 @@ export async function setupLocalDev() {
     if (!stat(target)) {
       if (!Bun.which('uv')) throw new Error('Install uv and make it available on PATH, then rerun make dev-install.');
       const stage = mkdtempSync(join(paths.oma, 'agent-runtime', 'releases', '.build-'));
+      const payload = join(stage, 'payload');
       try {
+        // npm resolves its pinned Node dependency through the PM runtime store.
         const env: NodeJS.ProcessEnv = { ...process.env, HERMES_HOME: join(stage, 'home'),
+          HERMES_RUNTIME_DIR: join(payload, 'tools'),
           UV_CACHE_DIR: join(paths.oma, 'dev-cache'), UV_PROJECT_ENVIRONMENT: join(paths.oma, 'build-venv') };
-        delete env.HERMES_RUNTIME_DIR;
         progress('Building the native Agent for this host');
-        await command(['uv', 'run', '--project', tools, '--locked', 'python', '-B', '-m', 'scripts.bundles.native', '--out', join(stage, 'payload'),
+        await command(['uv', 'run', '--project', tools, '--locked', 'python', '-B', '-m', 'scripts.bundles.native', '--out', payload,
           '--source', source, '--repo-name', 'oma-agent', '--local-candidate'], { cwd: source, env });
-        renameSync(join(stage, 'payload'), target);
+        renameSync(payload, target);
       } finally { rmSync(stage, { recursive: true, force: true }); }
     }
     const env = join(paths.oma, '.env');
