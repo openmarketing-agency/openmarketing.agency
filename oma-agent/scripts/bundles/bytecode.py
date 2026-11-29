@@ -57,9 +57,9 @@ def _interpreter_stdlib(root: Path, python: Path) -> Path:
     return found[0]
 
 
-def _import_roots(root: Path, python: Path) -> list[Path]:
+def _import_roots(root: Path, python: Path, code: Path) -> list[Path]:
     """The payload's import roots, in launcher order (repo, venv site, PM), then the stdlib."""
-    roots = [root / "hermes-agent"]
+    roots = [code]
     for source_root in roots + [root / "venv", root / "pm-runtime"]:
         if not source_root.is_dir():
             raise FileNotFoundError(f"missing import root: {source_root}")
@@ -113,7 +113,7 @@ def _compile_and_check(root: Path, roots: list[Path]) -> None:
             raise SystemExit(f"{len(missing)} payload modules have no bytecode pyc ({sample}…)")
 
 
-def bake_bytecode(root: Path, python: Path) -> dict:
+def bake_bytecode(root: Path, python: Path, *, code: Path | None = None) -> dict:
     """Compile every payload module with the staged interpreter and seal the
     caches owner-writable. ``root`` is the payload root; ``python`` MUST be the
     payload's own staged interpreter binary."""
@@ -122,7 +122,7 @@ def bake_bytecode(root: Path, python: Path) -> dict:
     python = staged.resolve()
     if not python.is_file():
         raise FileNotFoundError(f"staged interpreter is missing: {python}")
-    roots = _import_roots(root, staged)
+    roots = _import_roots(root, staged, code or root / "hermes-agent")
     # Both operations must use the staged interpreter's cache tag and syntax.
     subprocess.run(
         [str(python), "-I", "-B", str(Path(__file__).resolve()), str(root), *map(str, roots)],

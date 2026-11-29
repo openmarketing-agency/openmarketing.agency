@@ -69,6 +69,8 @@ def validate_payload(root, target, local):
     manifest = json.loads((root / "manifest.json").read_text())
     require(manifest["target"] == target, f"expected {target}, got {manifest['target']}")
     runtime = manifest["runtime"]
+    require(manifest["repo"] == runtime["repoDir"] == "oma-agent" and not (root / "hermes-agent").exists(),
+            "expected the OMA source tree at oma-agent/")
     require(runtime["commands"].get("hermes") == "bin/hermes", "unexpected Hermes launcher")
     provenance = (root / "oma-source-revision").read_text().strip()
     sha = r"[0-9a-f]{40}"

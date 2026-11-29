@@ -18,6 +18,7 @@ from pm.lock import Facts
 from pm.registry import get_package, walk
 from pm.store import current_target
 from pm.testenv import DEVELOPER_TOOLS
+from scripts.bundles.native_prepared import NATIVE_REPO_NAMES
 
 # The browser tool installs it on first use; Squirrel.Mac before Electron 44.7 can't download a 1 GiB update ZIP.
 _FIRST_USE_ON_MACOS = frozenset({"chromium"})
@@ -211,7 +212,7 @@ def prune_staged_store(store_dir: Path, names: list[str]) -> None:
 
 def prepare_native(*, out: Path, ref: str, source: Path, cache: Path,
                    tools: Path | None = None, env: dict | None = None,
-                   local_candidate: bool = False) -> Path:
+                   local_candidate: bool = False, repo_name: str = "hermes-agent") -> Path:
     """Prepare final payload dependencies inside the caller's isolated PM process.
 
     The caller supplies its compiler environment; only the full standalone
@@ -219,6 +220,8 @@ def prepare_native(*, out: Path, ref: str, source: Path, cache: Path,
     """
     from scripts.bundles.native_prepared import preparation_lock, prepared_path
 
+    if repo_name not in NATIVE_REPO_NAMES:
+        raise ValueError(f"unsupported native repo directory: {repo_name}")
     out = Path(out).absolute()
     if out != out.resolve():
         raise ValueError("symlinked native output")
@@ -228,17 +231,17 @@ def prepare_native(*, out: Path, ref: str, source: Path, cache: Path,
         (out / "manifest.json").unlink(missing_ok=True)
         return _prepare_native(out=out, ref=ref, source=Path(source).resolve(),
                                cache=Path(cache).absolute(), tools=tools, env=env,
-                               local_candidate=local_candidate)
+                               local_candidate=local_candidate, repo_name=repo_name)
 
 
 def _prepare_native(*, out: Path, ref: str, source: Path, cache: Path,
-                    tools: Path | None, env: dict | None, local_candidate: bool) -> Path:
+                     tools: Path | None, env: dict | None, local_candidate: bool, repo_name: str) -> Path:
     from pm import paths
     from pm.package import InstallError
 
     store_dir = out / "tools"
     store_dir.mkdir(parents=True, exist_ok=True)
-    repo_dir = out / "hermes-agent"
+    repo_dir = out / repo_name
     from scripts.bundles.payload import INERT_SNAPSHOT_DIRS, snapshot, snapshot_local_candidate
     revision = subprocess.check_output(
         ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"], cwd=source,
@@ -364,10 +367,10 @@ def _prepare_native(*, out: Path, ref: str, source: Path, cache: Path,
     from scripts.bundles.payload import relativize_links
     relativize_links(out)
     from scripts.bundles.bytecode import bake_bytecode
-    baked = bake_bytecode(out, python_bin)
+    baked = bake_bytecode(out, python_bin, code=repo_dir)
     print(f"✓ baked bytecode ({baked['modules']} modules, unchecked-hash, owner-writable caches)")
     inputs = AgentInputs(
-        project=repo_dir / "pyproject.toml", code=repo_dir, repo="hermes-agent",
+        project=repo_dir / "pyproject.toml", code=repo_dir, repo=repo_name,
         placement="contained", target=current_target(), python=python_bin,
         site_packages=site, environment=venv_dir,
         tools=store_dir, pm_runtime=out / "pm-runtime", ref=source_ref,
@@ -410,6 +413,7 @@ def _stage_native(args) -> int:
             cache=Path(getattr(args, "cache", None) or os.environ["UV_CACHE_DIR"]),
             tools=getattr(args, "tools", None),
             local_candidate=getattr(args, "local_candidate", False),
+            repo_name=getattr(args, "repo_name", "hermes-agent"),
         )
         return finish_native(prepared, getattr(args, "frontends", {}))
     except (InstallError, FeatureProbeError) as exc:
@@ -424,6 +428,7 @@ def main() -> int:
     parser.add_argument("--out", required=True)
     parser.add_argument("--ref", default="HEAD")
     parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--repo-name", choices=NATIVE_REPO_NAMES, default="hermes-agent")
     parser.add_argument("--local-candidate", action="store_true",
                         help="snapshot worktree files for local build testing, not releases")
     parser.add_argument("--tui", type=Path)

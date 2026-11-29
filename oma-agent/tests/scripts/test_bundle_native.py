@@ -102,7 +102,8 @@ def test_bundle_bytecode_coverage_ignores_builder_cache_prefix(tmp_path, monkeyp
     assert list((agent / "__pycache__").glob("sample.*.pyc"))
 
 
-def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_path, monkeypatch):
+@pytest.mark.parametrize("repo_name", ["hermes-agent", "oma-agent"])
+def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_path, monkeypatch, repo_name):
     import importlib
     import inspect
 
@@ -116,6 +117,8 @@ def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_pat
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
     output = tmp_path / "payload"
     canonical = tmp_path / "canonical"
+    code = output / repo_name
+    repo_layout = {"repo_name": repo_name} if repo_name == "oma-agent" else {}
     lock, target = native._lockfile(), native.current_target()
     python_package = get_package("python")
     python_entry = python_package.store_entry(lock.version("python"), target)
@@ -222,7 +225,7 @@ def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_pat
     def stage(**kwargs):
         assert kwargs["cache"] == tmp_path / "cache"
         assert kwargs["python"] == target_python
-        assert kwargs["project"] == output / "hermes-agent/pm"
+        assert kwargs["project"] == code / "pm"
         return real_stage(**kwargs)
 
     monkeypatch.setattr(pm, "stage_manager_runtime", stage)
@@ -235,7 +238,7 @@ def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_pat
         assert "uv" not in kwargs
         assert kwargs["sealed"] is True
         assert kwargs["python"] == target_python
-        assert kwargs["source"] == output / "hermes-agent"
+        assert kwargs["source"] == code
         assert kwargs.get("timeout", install_timeout) > install_timeout
         calls.append(kwargs)
         assert not (output / "manifest.json").exists()
@@ -253,7 +256,8 @@ def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_pat
     monkeypatch.setattr(pm, "build_environment", build)
     monkeypatch.setenv("HERMES_RUNTIME_DIR", str(user_store))
     monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "cache"))
-    prepared = native.prepare_native(out=output, ref="HEAD", source=repo, cache=tmp_path / "cache", tools=canonical, env=env)
+    prepared = native.prepare_native(out=output, ref="HEAD", source=repo, cache=tmp_path / "cache", tools=canonical, env=env,
+                                     **repo_layout)
     assert {name: tree_digest(canonical / facts.get(name)["entry"]) for name in selected} == canonical_before
     assert (canonical / "facts.json").read_bytes() == canonical_facts
     assert not target_python.samefile(source_python)
@@ -278,7 +282,7 @@ def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_pat
     with pytest.raises(ValueError, match="run preparation again"):
         load_prepared(prepared)
     prepared.write_text(json.dumps(inventory), encoding="utf-8")
-    for relative in ("hermes-agent/entry.py", "hermes-agent/uv.lock",
+    for relative in (f"{repo_name}/entry.py", f"{repo_name}/uv.lock",
                      "venv/pyvenv.cfg", "pm-runtime/pm-runtime.json",
                      "enabled-features.json"):
         changed = output / relative
@@ -287,7 +291,7 @@ def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_pat
         with pytest.raises(ValueError, match="run preparation again"):
             load_prepared(prepared)
         changed.write_bytes(original)
-    moved = output / "hermes-agent"
+    moved = code
     outside = tmp_path / "substituted-source"
     moved.rename(outside)
     moved.symlink_to(outside, target_is_directory=True)
@@ -300,12 +304,12 @@ def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_pat
     linked = moved / "escape"
     linked.symlink_to(witness)
     from scripts.bundles.native_prepared import _source_digest
-    inventory["digests"]["hermes-agent"] = _source_digest(moved)
+    inventory["digests"][repo_name] = _source_digest(moved)
     prepared.write_text(json.dumps(inventory), encoding="utf-8")
     with pytest.raises(ValueError, match="run preparation again"):
         load_prepared(prepared)
     linked.unlink()
-    inventory["digests"]["hermes-agent"] = _source_digest(moved)
+    inventory["digests"][repo_name] = _source_digest(moved)
     prepared.write_text(json.dumps(inventory), encoding="utf-8")
     frontend = tmp_path / "web-product"
     frontend.mkdir()
@@ -322,22 +326,24 @@ def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_pat
         strict.setattr(pm, "stage_tools", forbidden)
         strict.setattr(subprocess, "run", forbidden)
         assert native.finish_native(prepared, {"web": frontend, "webapp": webapp}) == 0
-        (output / "hermes-agent/install-stamp.json").write_text('{"variant":"bundled"}', encoding="utf-8")
+        (code / "install-stamp.json").write_text('{"variant":"bundled"}', encoding="utf-8")
         (output / "manifest.json").write_text('{"variant":"bundled"}', encoding="utf-8")
         launcher = output / ("bin/probe.exe" if os.name == "nt" else "bin/probe")
         launcher.rename(launcher.with_name("renamed-launcher"))
         (frontend / "index.html").write_text("store web", encoding="utf-8")
         (webapp / "index.html").write_text("store webapp", encoding="utf-8")
         assert native.finish_native(prepared, {"web": frontend, "webapp": webapp}) == 0
-    assert (output / "hermes-agent/hermes_cli/web_dist/index.html").read_text() == "store web"
-    assert (output / "hermes-agent/apps/desktop/dist-webapp/index.html").read_text() == "store webapp"
+    assert (code / "hermes_cli/web_dist/index.html").read_text() == "store web"
+    assert (code / "apps/desktop/dist-webapp/index.html").read_text() == "store webapp"
     assert calls[0]["all_extras"] is True
     assert calls[0]["cache"] == tmp_path / "cache"
-    assert (output / "hermes-agent/pyproject.toml").is_file()
-    assert 'version="1.0.0"' in (output / "hermes-agent/pyproject.toml").read_text()
-    assert not (output / "hermes-agent/hermes_cli/_version.py").exists()
-    assert not (output / "hermes-agent/untracked").exists()
-    assert not (output / "hermes-agent/.git").exists()
+    assert (code / "pyproject.toml").is_file()
+    assert 'version="1.0.0"' in (code / "pyproject.toml").read_text()
+    assert not (code / "hermes_cli/_version.py").exists()
+    assert not (code / "untracked").exists()
+    assert not (code / ".git").exists()
+    other_name = "hermes-agent" if repo_name == "oma-agent" else "oma-agent"
+    assert not (output / other_name).exists()
     facts = Facts(output / "tools/facts.json")
     venv_fact = facts.get("venv")
     assert venv_fact is not None
@@ -347,8 +353,8 @@ def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_pat
     with monkeypatch.context() as patch:
         # The desktop app points the bundled backend's store at the payload's tools dir.
         patch.setenv("HERMES_RUNTIME_DIR", str(output / "tools"))
-        patch.setattr("pm.paths.repo_root", lambda: output / "hermes-agent")
-        assert venv_is_current(project_root=output / "hermes-agent")
+        patch.setattr("pm.paths.repo_root", lambda: code)
+        assert venv_is_current(project_root=code)
     for name in stale:
         assert facts.get(name) is None
         assert not (output / "tools" / f"cached-{name}").exists()
@@ -365,7 +371,7 @@ def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_pat
     assert user_before == {path.relative_to(user_store): path.read_bytes() if path.is_file() else None for path in user_store.rglob("*")}
 
     manifest = json.loads((output / "manifest.json").read_text())
-    assert manifest["repo"] == "hermes-agent"
+    assert manifest["repo"] == manifest["runtime"]["repoDir"] == repo_name
     command = "bin/probe.exe" if os.name == "nt" else "bin/probe"
     assert manifest["runtime"]["commands"] == {"probe": command}
     feature_file = output / "enabled-features.json"
@@ -379,8 +385,8 @@ def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_pat
         assert run.stdout.strip() == "1.0"
         from pm import runtime as runtime_api, paths
         with monkeypatch.context() as patch:
-            patch.setattr(paths, "repo_root", lambda: moved / "hermes-agent")
-            run = subprocess.run(runtime_api.runtime_command(moved / "hermes-agent/pm/launch.py", ["status"]),
+            patch.setattr(paths, "repo_root", lambda: moved / repo_name)
+            run = subprocess.run(runtime_api.runtime_command(moved / repo_name / "pm/launch.py", ["status"]),
                                  cwd=tmp_path, env=runtime_api.runtime_environment(), capture_output=True, text=True, timeout=30, check=False)
         assert run.returncode == 0, run.stderr
         assert "no pm sync receipt" in run.stdout
@@ -390,7 +396,8 @@ def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_pat
     assert Path(json.loads(witness.read_text(encoding="utf-8-sig"))) == target_python
     before = feature_file.read_bytes()
     fail_inventory = True
-    args = SimpleNamespace(out=str(output), ref="HEAD", source=repo, cache=tmp_path / "cache", tools=canonical)
+    args = SimpleNamespace(out=str(output), ref="HEAD", source=repo, cache=tmp_path / "cache", tools=canonical,
+                           **repo_layout)
     assert native._stage_native(args) == 1
     assert not (output / "manifest.json").exists()
     assert feature_file.read_bytes() == before
