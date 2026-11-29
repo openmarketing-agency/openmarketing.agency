@@ -51,6 +51,10 @@ jobs:
       - run: bun install --cwd oma-cli --frozen-lockfile
       - run: bun test tests/stack/outer.test.ts
       - run: bash oma/build.sh check v$(bun -p 'Bun.YAML.parse(await Bun.file("oma/versions.yaml").text()).version')
+      - name: Set up Buildx for the console image archive
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
       - run: bash oma/build.sh production
       - run: bash tests/runtime/smoke.sh oma
       - run: bash tests/runtime/smoke-migration.sh oma

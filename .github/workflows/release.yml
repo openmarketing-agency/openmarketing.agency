@@ -24,6 +24,10 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: '1.4.4'
+      - name: Set up Buildx for the console image archive
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
       - name: Build and verify the tagged outer image
         run: |
           export OMA_IMAGE="ghcr.io/openmarketing-agency/oma:$GITHUB_REF_NAME"
