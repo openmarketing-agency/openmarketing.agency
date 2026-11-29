@@ -105,7 +105,7 @@ export async function doctor(
     const ingress = ports ?? config?.ingress ?? { http_port: 80, https_port: 443, tls: 'off' };
     const own =
       parseDockerJson(
-        (await docker(ctx, ['ps', '--filter', 'label=oma.app=traefik', '--format', 'json'])).stdout,
+        (await docker(ctx, ['ps', '--filter', `label=com.docker.compose.project=${ctx.appProject('traefik')}`, '--format', 'json'])).stdout,
       ).length > 0;
     for (const port of [ingress.http_port, ...(ingress.tls === 'acme' ? [ingress.https_port] : [])])
       add(
@@ -115,14 +115,14 @@ export async function doctor(
         'Choose a free port with init --http-port / --https-port',
       );
     if (config) {
-      const network = await docker(ctx, ['network', 'inspect', 'oma_edge', '--format', 'json'], {
+      const network = await docker(ctx, ['network', 'inspect', ctx.edgeNetwork, '--format', 'json'], {
         allowFailure: true,
       });
       add(
         'network',
         network.exitCode === 0 ? 'ok' : 'fail',
-        'oma_edge network',
-        'Run oma apps init on a fresh instance or recreate oma_edge',
+        `${ctx.edgeNetwork} network`,
+        `Run oma apps init on a fresh instance or recreate ${ctx.edgeNetwork}`,
       );
     }
     if (config?.backup.repository) {

@@ -1,4 +1,4 @@
-/** Exposes the signed-in campaign's saved observations and managed collector over the private workspace socket. */
+/** Exposes the signed-in campaign's saved observations and managed collector through the private workspace API. */
 
 import { getSessionUser } from "@/lib/dal";
 import { readCampaignCollector, readCampaignObservations } from "@/lib/server/campaign-observations";

@@ -2,18 +2,16 @@
 from hashlib import sha256
 import json
 from pathlib import Path
-import sys
 from tempfile import TemporaryDirectory
 from threading import Lock
 from unittest.mock import patch
 import unittest
 
 import httpx2
+from hermes_cli.oma_workspace import server as workspace
+from hermes_cli.oma_workspace.custom_mcp import approved_url, check_tools, toolkit_connections
+from hermes_cli.oma_workspace.server import WorkspaceError, campaign_tool_connections, records, update_campaign_custom_mcp
 from hermes_yaml import safe_load
-
-sys.path.insert(0, "/opt/oma/runtime")
-from workspace import WorkspaceError, campaign_tool_connections, records, update_campaign_custom_mcp
-from custom_mcp import approved_url, check_tools, toolkit_connections
 
 URL = "https://tools.example.test/mcp"
 
@@ -30,11 +28,11 @@ class CustomMcpTest(unittest.TestCase):
         self.update = {"revision": sha256(self.original).hexdigest(), "integrationId": "hacker-news", "url": URL}
         self.methods = []
         self.addCleanup(patch.stopall)
-        patch("workspace.approved_url", side_effect=lambda value: approved_url(value, (URL,))).start()
+        patch.object(workspace, "approved_url", side_effect=lambda value: approved_url(value, (URL,))).start()
 
     def test_legacy_environment_cannot_approve_a_url(self):
-        with patch.dict("os.environ", {"OMA_CUSTOM_MCP_URLS": URL}), patch("workspace.approved_url", approved_url):
-            with patch("workspace.check_tools") as probe:
+        with patch.dict("os.environ", {"OMA_CUSTOM_MCP_URLS": URL}), patch.object(workspace, "approved_url", approved_url):
+            with patch.object(workspace, "check_tools") as probe:
                 with self.assertRaisesRegex(WorkspaceError, "requires an operator allowlist|require an operator allowlist"):
                     self.save()
                 probe.assert_not_called()
@@ -70,7 +68,7 @@ class CustomMcpTest(unittest.TestCase):
 
     def test_only_saves_after_discovery_and_preserves_managed_integration(self):
         self.assertEqual(self.campaign()["manualIntegrations"], [{"id": "hacker-news", "name": "hacker-news", "url": ""}])
-        with patch("workspace.check_tools", side_effect=self.probe):
+        with patch.object(workspace, "check_tools", side_effect=self.probe):
             self.assertEqual(self.save()["toolCount"], 1)
         self.assertEqual(self.methods, ["initialize", "notifications/initialized", "tools/list"])
         saved = safe_load(self.record.read_bytes())
@@ -83,7 +81,7 @@ class CustomMcpTest(unittest.TestCase):
         self.assertFalse(self.campaign()["integrationConfigInvalid"])
 
     def test_empty_tools_do_not_write(self):
-        with patch("workspace.check_tools", side_effect=lambda url: self.probe(url, healthy=False)):
+        with patch.object(workspace, "check_tools", side_effect=lambda url: self.probe(url, healthy=False)):
             with self.assertRaisesRegex(WorkspaceError, "didn’t expose any tools"):
                 self.save()
         self.assertEqual(self.record.read_bytes(), self.original)
@@ -97,18 +95,18 @@ class CustomMcpTest(unittest.TestCase):
                 requests.append(str(request.url))
                 return response
 
-            with patch("workspace.check_tools", side_effect=lambda url: check_tools(url, transport=httpx2.MockTransport(respond))):
+            with patch.object(workspace, "check_tools", side_effect=lambda url: check_tools(url, transport=httpx2.MockTransport(respond))):
                 with self.assertRaisesRegex(WorkspaceError, "health check failed"):
                     self.save()
             self.assertEqual(requests, [URL])
             self.assertEqual(self.record.read_bytes(), self.original)
 
     def test_streamable_http_event_stream(self):
-        with patch("workspace.check_tools", side_effect=lambda url: self.probe(url, content_type="text/event-stream")):
+        with patch.object(workspace, "check_tools", side_effect=lambda url: self.probe(url, content_type="text/event-stream")):
             self.assertEqual(self.save()["toolCount"], 1)
 
     def test_invalid_target_never_probed(self):
-        with patch("workspace.check_tools") as probe:
+        with patch.object(workspace, "check_tools") as probe:
             for changes in ({"url": "https://unapproved.example.test/mcp"}, {"url": URL + "?token=hidden"},
                             {"integrationId": "github"}, {"integrationId": "not-required"}, {"revision": "0" * 64}):
                 with self.assertRaises(WorkspaceError):
@@ -123,7 +121,7 @@ class CustomMcpTest(unittest.TestCase):
             self.record.write_bytes(changed)
             return 1
 
-        with patch("workspace.check_tools", side_effect=probe):
+        with patch.object(workspace, "check_tools", side_effect=probe):
             with self.assertRaisesRegex(WorkspaceError, "campaign changed"):
                 self.save()
         self.assertEqual(self.record.read_bytes(), changed)
@@ -194,11 +192,11 @@ class ComposioConnectionsTest(unittest.TestCase):
                          + "\n    headers:\n      x-api-key: ${COMPOSIO_API_KEY}\n", encoding="utf-8")
         self.assertEqual(campaign_tool_connections(root, "launch"), {"configured": False, "connections": {}})
         (home / ".env").write_text("COMPOSIO_API_KEY=ak_fixture\n", encoding="utf-8")
-        with patch("workspace.toolkit_connections", return_value={}) as check:
+        with patch.object(workspace, "toolkit_connections", return_value={}) as check:
             self.assertEqual(campaign_tool_connections(root, "launch"),
                              {"configured": True, "connections": {"github": False}})
         check.assert_called_once_with(COMPOSIO_URL, {"x-api-key": "ak_fixture"}, ["github"])
-        with patch("workspace.toolkit_connections", return_value={"github": True}):
+        with patch.object(workspace, "toolkit_connections", return_value={"github": True}):
             self.assertEqual(campaign_tool_connections(root, "launch")["connections"], {"github": True})
 
 

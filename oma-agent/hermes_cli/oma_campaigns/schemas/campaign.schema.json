@@ -22,6 +22,11 @@
       "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/text" },
       "description": "Suggested Composio toolkit category labels for tool discovery. Does not select or connect integrations."
     },
+    "tool_suggestions": {
+      "description": "Legacy suggestion metadata retained for older campaign records.",
+      "type": "array", "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,127}(?![\\s\\S])" }
+    },
     "mode": { "enum": ["yolo", "approve", "control"], "default": "approve", "description": "Campaign automation and publishing policy; separate from lifecycle." },
     "lifecycle_state": { "enum": ["paused", "pausing", "resumed"], "readOnly": true },
     "kanban_board": { "type": "string", "pattern": "^campaign-[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])" },

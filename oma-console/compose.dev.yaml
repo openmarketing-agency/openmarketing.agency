@@ -3,8 +3,8 @@ name: oma-console
 services:
   console:
     build:
-      context: .
-      dockerfile: oma/Dockerfile.console
+      context: ./oma-console
+      dockerfile: Dockerfile
       target: oma-tooling
     init: true
     ports:
@@ -31,7 +31,11 @@ services:
         - action: sync
           path: ./oma-console
           target: /app
-          ignore: [package.json, package-lock.json, node_modules/, .next/, data/, .env*]
+          ignore: [Dockerfile, .dockerignore, package.json, package-lock.json, node_modules/, .next/, data/, .env*]
+        - action: rebuild
+          path: ./oma-console/Dockerfile
+        - action: rebuild
+          path: ./oma-console/.dockerignore
         - action: rebuild
           path: ./oma-console/package.json
         - action: rebuild

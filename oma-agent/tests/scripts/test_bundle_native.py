@@ -17,6 +17,89 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.bundles import native
+from scripts.bundles.payload import snapshot
+
+
+def test_local_candidate_snapshot_is_agent_only_and_applies_runtime_exclusions(tmp_path):
+    from scripts.bundles.payload import snapshot_local_candidate
+
+    agent = tmp_path / "oma-agent"
+    (agent / "scripts/whatsapp-bridge").mkdir(parents=True)
+    (agent / ".gitignore").write_text("ignored\n", encoding="utf-8")
+    (agent / "changed").write_text("index bytes", encoding="utf-8")
+    (agent / "deleted").touch()
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "oma-agent"], cwd=tmp_path, check=True)
+    (agent / "changed").write_text("workspace bytes", encoding="utf-8")
+    (agent / "deleted").unlink()
+    (agent / "ignored").touch()
+    (agent / "new-module.py").touch()
+    (agent / "scripts/inert.py").touch()
+    (agent / "scripts/whatsapp-bridge/bridge.js").touch()
+    (tmp_path / "sentinel").touch()
+
+    out = tmp_path / "snapshot"
+    snapshot_local_candidate(agent, out, exclude=("scripts",))
+
+    assert (out / "changed").read_text(encoding="utf-8") == "workspace bytes"
+    assert (out / "new-module.py").is_file()
+    assert (out / "scripts/whatsapp-bridge/bridge.js").is_file()
+    assert not any((out / name).exists() for name in ("sentinel", "ignored", "deleted", "scripts/inert.py"))
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["git-root", "agent-subtree"])
+def test_snapshot_reincludes_runtime_tree_from_selected_revision(tmp_path, nested):
+    repo = tmp_path / "repo"
+    agent = repo / "oma-agent" if nested else repo
+    files = {"pm/lock.json": "committed pins", "scripts/whatsapp-bridge/bridge.js": "runtime",
+             "scripts/inert.py": "excluded"}
+    for name, content in files.items():
+        path = agent / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    if nested:
+        (repo / "sentinel").write_text("outside the agent", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                    "commit", "-qm", "fixture"], cwd=repo, check=True)
+    (agent / "pm/lock.json").write_text("dirty pins", encoding="utf-8")
+    (agent / "scripts/whatsapp-bridge/bridge.js").unlink()
+    (agent / "untracked").touch()
+
+    out = tmp_path / "snapshot"
+    snapshot(agent, "HEAD", out, exclude=("scripts",))
+
+    assert (out / "pm/lock.json").read_text(encoding="utf-8") == files["pm/lock.json"]
+    assert (out / "scripts/whatsapp-bridge/bridge.js").read_text(encoding="utf-8") == "runtime"
+    assert not (out / "scripts/inert.py").exists()
+    assert not (out / "sentinel").exists()
+    assert not (out / "untracked").exists()
+
+
+@pytest.mark.platforms("posix")
+def test_bundle_bytecode_coverage_ignores_builder_cache_prefix(tmp_path, monkeypatch):
+    from scripts.bundles.bytecode import bake_bytecode
+
+    agent = tmp_path / "hermes-agent"
+    lib = f"lib/python{sys.version_info.major}.{sys.version_info.minor}"
+    python_home = tmp_path / "tools/python"
+    stdlib = python_home / lib
+    (tmp_path / "venv" / lib / "site-packages").mkdir(parents=True)
+    (tmp_path / "pm-runtime" / lib / "site-packages").mkdir(parents=True)
+    stdlib.mkdir(parents=True)
+    (stdlib / "os.py").touch()
+    agent.mkdir()
+    (agent / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
+    # The fixture uses the real executable for baking; the staged path
+    # supplies the fixture's stdlib layout, just like a PM tool entry.
+    python = python_home / "bin" / Path(sys.executable).name
+    python.parent.mkdir()
+    python.symlink_to(sys.executable)
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "pycache_prefix", str(tmp_path / "host pycache"))
+        assert bake_bytecode(tmp_path, python)["modules"] == 2
+    assert list((agent / "__pycache__").glob("sample.*.pyc"))
 
 
 def test_bundle_stages_git_tree_and_runs_native_children_before_manifest(tmp_path, monkeypatch):

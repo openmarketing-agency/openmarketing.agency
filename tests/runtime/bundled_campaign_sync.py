@@ -4,19 +4,17 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
-import sys
 from tempfile import TemporaryDirectory
 
 
 def verify_sync(home):
-    sys.path.insert(0, "/opt/oma/runtime")
     from agent.secret_scope import load_env_file
     from hermes_cli import kanban_db
     from hermes_cli.config import atomic_config_replace
     from hermes_cli.config_home import OMA_BASE_TOOLSETS, OMA_EAGER_TOOLSETS
     from hermes_cli.oma_campaigns.install import _status
     from hermes_yaml import safe_load
-    from workspace import WorkspaceError, change_campaign_lifecycle, sync_campaign_configuration
+    from hermes_cli.oma_workspace.server import WorkspaceError, change_campaign_lifecycle, sync_campaign_configuration
 
     root = home / "oma"
     campaign_id = "fixture"

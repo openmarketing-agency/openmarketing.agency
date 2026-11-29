@@ -1,4 +1,4 @@
-name: Release OMA outer image
+name: Release native OMA stack
 
 on:
   push:
@@ -9,14 +9,21 @@ permissions:
   packages: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: stack-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  outer:
+  build:
     if: github.repository == 'openmarketing-agency/openmarketing.agency' && !github.event.deleted
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -24,23 +31,68 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: '1.4.4'
-      - name: Set up Buildx for the console image archive
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          driver: docker-container
-      - name: Build and verify the tagged outer image
+      - name: Build and verify native agent and console
         run: |
-          export OMA_IMAGE="ghcr.io/openmarketing-agency/oma:$GITHUB_REF_NAME"
-          bash oma/build.sh production "$GITHUB_REF_NAME"
-          test "$(docker run --rm "$OMA_IMAGE" --version)" = "$(bun -p 'require("./oma-cli/package.json").version')"
-          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$OMA_IMAGE")" = "${GITHUB_REF_NAME#v}"
-          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$OMA_IMAGE")" = "$GITHUB_SHA"
-          bash tests/runtime/smoke.sh "$OMA_IMAGE"
-      - name: Publish only the verified outer image
+          bash oma/build.sh check "$GITHUB_REF_NAME"
+          version=${GITHUB_REF_NAME#v}
+          agents="$RUNNER_TEMP/native-agents"
+          asset="oma-agent-v$version-linux-$ARCH.tar.gz"
+          bash oma/build-native-agent.sh "$version" "$agents"
+          (cd "$agents" && sha256sum --check --strict "$asset.sha256")
+          test "$(stat -c %s "$agents/$asset")" -lt 2147483648
+          bash tests/runtime/native-artifact.sh "$agents/$asset"
+          console="ghcr.io/openmarketing-agency/oma-console:$GITHUB_REF_NAME"
+          OMA_CONSOLE_IMAGE="$console" OMA_BUILD_PLATFORM="linux/$ARCH" bash oma/build.sh console
+          test "$(docker image inspect --format '{{.Architecture}}' "$console")" = "$ARCH"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$console")" = "$GITHUB_SHA"
+          bun oma/package.ts bundle-local "$version" "$RUNNER_TEMP/native-bundles" --agent-dir "$agents"
+          bun install --cwd oma-cli --frozen-lockfile
+          (cd oma-cli && bun run build --current)
+          sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin oma-smoke
+          sudo env OMA_TEST_AGENT_USER=oma-smoke bash tests/runtime/smoke-native.sh "$PWD/oma-cli/dist/oma" \
+            "$RUNNER_TEMP/native-bundles/oma-v$version-linux-$ARCH.tar.gz"
+          docker tag "$console" "$console-$ARCH"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: oma-agent-${{ matrix.arch }}
+          path: ${{ runner.temp }}/native-agents/
+          if-no-files-found: error
+          compression-level: 0
+      - name: Push the verified console image
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          image="ghcr.io/openmarketing-agency/oma:$GITHUB_REF_NAME"
-          docker push "$image"
-          docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" >> "$GITHUB_STEP_SUMMARY"
+          docker push "ghcr.io/openmarketing-agency/oma-console:$GITHUB_REF_NAME-$ARCH"
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.4'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: oma-agent-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/native-agents
+      - name: Publish the console index and native stack release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          agents="$RUNNER_TEMP/native-agents"
+          out="$RUNNER_TEMP/oma-release"
+          (cd "$agents" && sha256sum --check --strict oma-agent-*.sha256)
+          image="ghcr.io/openmarketing-agency/oma-console:$GITHUB_REF_NAME"
+          docker buildx imagetools create -t "$image" "$image-amd64" "$image-arm64"
+          bun oma/package.ts registry "${GITHUB_REF_NAME#v}" "$out" --agent-dir "$agents"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            "$out/oma-native-stack.json" "$agents"/oma-agent-*.tar.gz "$agents"/oma-agent-*.tar.gz.sha256

@@ -38,6 +38,7 @@ invalid test data) are counted and skipped, not failed.
 """
 
 import subprocess
+import sys
 from pathlib import Path
 
 MARKER = ".hermes-baked-pycache"
@@ -97,6 +98,21 @@ def _uncovered(root: Path) -> tuple[list[Path], int]:
     return missing, unparseable
 
 
+def _compile_and_check(root: Path, roots: list[Path]) -> None:
+    import compileall
+    from py_compile import PycInvalidationMode
+
+    for source_root in roots:
+        # Force replacement of timestamp pycs left by uv or build imports.
+        if not compileall.compile_dir(source_root, quiet=1, force=True,
+                                      invalidation_mode=PycInvalidationMode.UNCHECKED_HASH):
+            raise SystemExit(f"could not compile payload modules in {source_root}")
+        missing, _unparseable = _uncovered(source_root)
+        if missing:
+            sample = ", ".join(str(m.relative_to(root)) for m in missing[:5])
+            raise SystemExit(f"{len(missing)} payload modules have no bytecode pyc ({sample}…)")
+
+
 def bake_bytecode(root: Path, python: Path) -> dict:
     """Compile every payload module with the staged interpreter and seal the
     caches owner-writable. ``root`` is the payload root; ``python`` MUST be the
@@ -107,21 +123,11 @@ def bake_bytecode(root: Path, python: Path) -> dict:
     if not python.is_file():
         raise FileNotFoundError(f"staged interpreter is missing: {python}")
     roots = _import_roots(root, staged)
-    total = 0
-    for source_root in roots:
-        # -f: compileall keeps a timestamp pyc whose mtime still matches (uv's, the build's
-        # own imports'), and those ship stale once packaging moves the sources' mtimes.
-        subprocess.run(
-            [str(python), "-I", "-m", "compileall", "-q", "-f",
-             "--invalidation-mode", "unchecked-hash", str(source_root)],
-            check=True, timeout=30 * 60, stdin=subprocess.DEVNULL)
-        missing, _unparseable = _uncovered(source_root)
-        if missing:
-            sample = ", ".join(str(m.relative_to(root)) for m in missing[:5])
-            raise ValueError(f"{len(missing)} payload modules have no bytecode pyc "
-                             f"({sample}…): a fresh install would cold-compile them "
-                             "every launch")
-        total += sum(1 for _ in source_root.rglob("__pycache__/*.pyc"))
+    # Both operations must use the staged interpreter's cache tag and syntax.
+    subprocess.run(
+        [str(python), "-I", "-B", str(Path(__file__).resolve()), str(root), *map(str, roots)],
+        check=True, timeout=30 * 60, stdin=subprocess.DEVNULL)
+    total = sum(1 for source_root in roots for _ in source_root.rglob("__pycache__/*.pyc"))
     # Pycs get owner write BEFORE packaging: Squirrel.Mac's ShipIt clears
     # the quarantine attribute from every file in the .app and aborts the
     # whole update with EACCES on any file lacking it (#138659) — a
@@ -137,3 +143,8 @@ def bake_bytecode(root: Path, python: Path) -> dict:
                     pyc.chmod(0o644)
     (root / MARKER).write_text("unchecked-hash\n", encoding="utf-8")
     return {"modules": total, "marker": str(root / MARKER)}
+
+
+if __name__ == "__main__":
+    root, *roots = map(Path, sys.argv[1:])
+    _compile_and_check(root, roots)

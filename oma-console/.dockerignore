@@ -1,6 +1,3 @@
-**
-!oma-console/
-!oma-console/**
 **/.git
 **/.env
 **/.env.*
@@ -12,6 +9,7 @@
 **/*.tsbuildinfo
 **/*.db
 **/*.sqlite*
-oma-console/data
-oma-console/tests
-oma-console/next-env.d.ts
+.oma
+data
+tests
+next-env.d.ts

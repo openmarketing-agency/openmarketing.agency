@@ -29,7 +29,8 @@ export async function writeVolume(
 }
 
 export async function syncRouteVolume(ctx: Context, files: Record<string, string>) {
-  await ensureVolume(ctx, 'oma_traefik_dynamic');
+  const volume = ctx.volume('traefik', 'dynamic');
+  await ensureVolume(ctx, volume);
   await docker(
     ctx,
     [
@@ -39,7 +40,7 @@ export async function syncRouteVolume(ctx: Context, files: Record<string, string
       '--network',
       'none',
       '-v',
-      'oma_traefik_dynamic:/target',
+      `${volume}:/target`,
       HELPER_IMAGE,
       'sh',
       '-c',

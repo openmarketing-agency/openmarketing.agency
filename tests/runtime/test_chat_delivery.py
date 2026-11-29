@@ -1,13 +1,10 @@
-"""Regression coverage for the bundled console gateway extension."""
+"""Regression coverage for the agent's console chat integration."""
 
-from pathlib import Path
-import sys
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "oma" / "patches"))
-import oma_chat_delivery as delivery
+from gateway import oma_chat_delivery as delivery
 
 
 class ChatDeliveryTest(unittest.IsolatedAsyncioTestCase):

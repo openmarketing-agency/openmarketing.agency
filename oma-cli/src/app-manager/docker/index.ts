@@ -1,4 +1,4 @@
-import { exists, path } from '../core/fs';
+import { exists, fs, path } from '../core/fs';
 import { Context } from '../core/context';
 import { OmaError } from '../core/errors';
 export const MINIMUM = { engine: '24.0.0', compose: '2.24.0' };
@@ -91,7 +91,7 @@ export async function composeArgs(ctx: Context, app: string, override = true) {
   const args = [
     'compose',
     '-p',
-    `oma-${app}`,
+    ctx.appProject(app),
     '--env-file',
     '.env',
     '-f',
@@ -150,7 +150,18 @@ export async function containers(ctx: Context, app: string) {
   return parseDockerJson((await compose(ctx, app, ['ps', '--all', '--format', 'json'])).stdout);
 }
 export async function ensureVolume(ctx: Context, name: string) {
-  await docker(ctx, ['volume', 'create', '--label', 'oma.managed=true', name]);
+  const directory = ctx.volumeDirectory(name);
+  if (!directory) {
+    await docker(ctx, ['volume', 'create', '--label', 'oma.managed=true', name]);
+    return;
+  }
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  if (await fs.realpath(directory) !== directory) throw new Error(`Refusing symlinked catalog volume: ${directory}`);
+  await docker(ctx, ['volume', 'create', '--label', 'oma.managed=true', '--opt', 'type=none', '--opt', 'o=bind', '--opt', `device=${directory}`, name]);
+  const record = parseDockerJson((await docker(ctx, ['volume', 'inspect', name])).stdout)[0];
+  if (record?.Options?.device !== directory || record?.Options?.type !== 'none' || record?.Options?.o !== 'bind') {
+    throw new Error(`Catalog volume ${name} is not backed by ${directory}.`);
+  }
 }
 
 export async function followLogs(ctx: Context, app: string, args: string[]) {

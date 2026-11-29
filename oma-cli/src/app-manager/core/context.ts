@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { parse, stringify } from 'yaml';
 import { fs, path, json, write, writeJson, readEnv, exists, now } from './fs';
 import { Secrets } from './secrets';
@@ -25,6 +26,20 @@ export class Context {
   }
   p(...parts: string[]) {
     return path.join(this.home, ...parts);
+  }
+  get namespace() {
+    return path.basename(this.home) === 'catalog-apps' && path.basename(path.dirname(this.home)) === '.oma'
+      ? createHash('sha256').update(this.home).digest('hex').slice(0, 16) : null;
+  }
+  get edgeNetwork() { return this.namespace ? `oma_${this.namespace}_edge` : 'oma_edge'; }
+  get volumePrefix() { return this.namespace ? `oma_${this.namespace}_` : 'oma_'; }
+  volume(app: string, key: string) { return `${this.volumePrefix}${app}_${key}`; }
+  appProject(app: string) { return this.namespace ? `oma-${this.namespace}-${app}` : `oma-${app}`; }
+  volumeDirectory(name: string) {
+    if (!this.namespace || !name.startsWith(this.volumePrefix)) return null;
+    const key = name.slice(this.volumePrefix.length);
+    if (!/^[a-z0-9][a-z0-9_-]*$/.test(key)) throw new Error(`Invalid catalog volume name: ${name}`);
+    return this.p('volumes', key);
   }
   appDir(id: string) {
     AppId.parse(id);

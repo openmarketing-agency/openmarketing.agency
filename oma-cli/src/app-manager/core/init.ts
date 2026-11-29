@@ -49,7 +49,7 @@ export async function init(ctx: Context, options: any) {
       [
         'Check Docker and platform',
         'Create instance config and git history',
-        'Create oma_edge network',
+        `Create ${ctx.edgeNetwork} network`,
         useBundled ? `Use bundled catalog ${await bundledCatalogVersion()}` : 'Load and validate catalog',
         'Install and verify Traefik',
       ],
@@ -83,11 +83,11 @@ export async function init(ctx: Context, options: any) {
       });
       try {
         await initGit(ctx);
-        const network = await docker(ctx, ['network', 'inspect', 'oma_edge', '--format', 'json'], {
+        const network = await docker(ctx, ['network', 'inspect', ctx.edgeNetwork, '--format', 'json'], {
           allowFailure: true,
         });
         if (network.exitCode !== 0)
-          await docker(ctx, ['network', 'create', '--label', 'oma.managed=true', 'oma_edge']);
+          await docker(ctx, ['network', 'create', '--label', 'oma.managed=true', ctx.edgeNetwork]);
         if (options.catalog || useBundled) {
           const source = options.catalog ? path.resolve(options.catalog) : ctx.p('state', `catalog-new-${ctx.opId}`);
           try {

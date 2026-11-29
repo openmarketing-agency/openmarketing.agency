@@ -27,3 +27,8 @@ test("app commands use the selected existing home and preserve the legacy JSON e
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('CLI binary status is independent of the stack', () => {
+  expect(run('cli', '--help').stdout.toString()).toContain('oma cli upgrade');
+  expect(JSON.parse(run('cli', 'status', '--output', 'json').stdout.toString())).toHaveProperty('version');
+});

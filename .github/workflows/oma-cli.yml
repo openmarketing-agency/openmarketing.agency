@@ -2,10 +2,10 @@ name: OMA CLI
 
 on:
   pull_request:
-    paths: ['oma-cli/**', '.github/workflows/oma-cli.yml']
+    paths: ['oma-cli/**', '.github/workflows/oma-cli.yml', '.github/workflows/release-cli.yml']
   push:
     branches: [main]
-    paths: ['oma-cli/**', '.github/workflows/oma-cli.yml']
+    paths: ['oma-cli/**', '.github/workflows/oma-cli.yml', '.github/workflows/release-cli.yml']
 
 permissions:
   contents: read

@@ -11,7 +11,8 @@ from threading import Thread
 from hermes_cli import kanban_db
 from hermes_cli.kanban_db_connect import connect_closing
 
-from workspace import ThreadingUnixStreamServer, WorkspaceHandler
+from socketserver import ThreadingUnixStreamServer
+from hermes_cli.oma_workspace.server import WorkspaceHandler
 
 
 class WorkspaceConnection(HTTPConnection):

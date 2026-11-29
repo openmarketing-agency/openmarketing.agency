@@ -6,6 +6,7 @@ import { appPath, fingerprint } from '../catalog';
 import { render } from '../catalog/templates';
 import { templateContext, renderRoutes, configureTraefik } from '../routing';
 import { writeVolume } from '../docker/volumes';
+import { ensureVolume } from '../docker';
 import type { AppManifest, InstalledApp } from '../schemas';
 import { OmaError } from '../core/errors';
 export async function providerOutputs(ctx: Context, provider: string, capability: string) {
@@ -119,9 +120,15 @@ export async function renderApp(
       ...(config.ingress.tls === 'acme' ? [`${config.ingress.https_port}:443`] : []),
     ];
   }
+  const volumes: Record<string, { name: string; external: true }> = {};
+  if (ctx.namespace) for (const volume of m.volumes) {
+    const name = ctx.volume(m.id, volume.key);
+    await ensureVolume(ctx, name);
+    volumes[volume.key] = { name, external: true };
+  }
   await write(
     path.join(dir, 'compose.generated.yml'),
-    stringify({ services, networks: { oma_edge: { external: true, name: 'oma_edge' } } }),
+    stringify({ services, networks: { oma_edge: { external: true, name: ctx.edgeNetwork } }, ...(ctx.namespace ? { volumes } : {}) }),
   );
   await ctx.saveApp(app);
   await renderRoutes(ctx, app);
@@ -131,7 +138,7 @@ export async function renderApp(
       await fs.readFile(safePath(source, file.template), 'utf8'),
       await templateContext(ctx, m, env, link.templates),
     );
-    await writeVolume(ctx, `oma_${m.id}_${file.volume}`, { [file.path]: content });
+    await writeVolume(ctx, ctx.volume(m.id, file.volume), { [file.path]: content });
   }
   return app;
 }

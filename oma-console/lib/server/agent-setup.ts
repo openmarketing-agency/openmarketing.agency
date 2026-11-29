@@ -3,9 +3,10 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { getDb } from "@/lib/db";
+import { workspaceConfigured } from "./agent-workspace";
 
 export function needsAgentSetup(userId: string) {
-  return Boolean(process.env.OMA_WORKSPACE_SOCKET)
+  return workspaceConfigured()
     && getDb().prepare("SELECT agent_setup_complete FROM users WHERE id = ?").get(userId)?.agent_setup_complete !== 1;
 }
 

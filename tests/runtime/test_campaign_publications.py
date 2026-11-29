@@ -5,19 +5,14 @@ from http.client import HTTPConnection
 from pathlib import Path
 import json
 import socket
-import sys
 from socketserver import ThreadingUnixStreamServer
 from tempfile import TemporaryDirectory
 from threading import Lock, Thread
 import unittest
 from unittest.mock import patch
 
-if Path("/opt/oma/runtime/workspace.py").is_file():
-    sys.path.insert(0, "/opt/oma/runtime")
-else:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "oma-cli" / "runtime"))
-from workspace import WorkspaceHandler
 from hermes_cli.oma_campaigns import publications
+from hermes_cli.oma_workspace.server import WorkspaceHandler
 
 
 class UnixConnection(HTTPConnection):

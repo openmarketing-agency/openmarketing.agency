@@ -1,13 +1,47 @@
 # OMA CLI
 
-The outer OMA image includes `oma`, the stack lifecycle CLI. See [Run OMA](../README.md#run-oma) for Compose usage. Run `oma setup`, `start`, `stop`, `restart`, `status`, `doctor`, `logs`, and `camofox` in the outer container. `status` and `doctor` accept `--output text|json`; progress goes to stderr. `oma --version` reports the CLI version independently of the stack image tag. There is no native stack downloader or binary updater.
+The `oma` binary runs on the host. It installs the agent natively under Linux systemd and keeps the console in Docker. Neither gets the Docker socket. The stack and CLI have separate release tags and upgrade commands.
+
+## Install and manage
+
+Download `oma-cli-vX.Y.Z-linux-amd64.tar.gz` or `oma-cli-vX.Y.Z-linux-arm64.tar.gz` from an `oma-cli-vX.Y.Z` [release](https://github.com/openmarketing-agency/openmarketing.agency/releases), verify the matching entry in `SHA256SUMS`, extract it, and run `sudo ./oma cli install`. This installs only `/usr/local/bin/oma`; it doesn't need Docker. Run administrative stack commands with `sudo` from the installation directory.
+
+| Stack commands | CLI commands |
+| --- | --- |
+| `oma versions` lists stable stack releases. | `oma cli versions` lists matching Linux binary releases. |
+| `oma install [X.Y.Z]` verifies the native agent archive, pulls the pinned console image, and prepares stopped services. | `oma cli status` shows the running executable and CLI version. |
+| `oma updates` checks for a newer stack release. | `oma cli updates` checks for a newer binary. |
+| `oma upgrade [X.Y.Z]` preserves installation state, checks readiness when the stack was running, and restores the snapshot on failed startup. | `sudo oma cli upgrade [X.Y.Z]` verifies and atomically replaces the managed binary only. |
+
+Run `oma` from the installation directory every time. It stores Compose files, release metadata and settings in `./.oma`, agent data in `./.oma/agent`, and the console database and keys in `./.oma/console`. Edit `./.oma/.env` using [the example](../.env.example). Each directory has a separate Compose project; use distinct host ports when running more than one. The Docker daemon must have access to the directory for bind mounts. `status` and `doctor` support `--output text|json`; progress goes to stderr. Managed CLI releases and self-upgrade are Linux only; for macOS development, build a native binary with `bun run build --current`.
+
+## Offline bundles
+
+On a connected build machine whose Docker server matches the deployment architecture, download the stack release's `oma-native-stack.json` and run `bun oma/package.ts bundle /path/to/oma-native-stack.json /path/to/output` from this checkout. The packager fetches the matching native agent archive and pinned console image and emits an architecture-specific `.tar.gz` and `.sha256` sidecar. Transfer the bundle and sidecar from a trusted source; the checksum is an integrity check, not a signature. Transfer the CLI binary separately.
+
+Run `sudo OMA_AGENT_USER=oma-agent oma install --bundle FILE` or `sudo oma upgrade --bundle FILE` on the offline host. The CLI checks the archive, CPU architecture, and loaded console image before applying it. The bundle does not contain Camofox or any catalog app. If Camofox is enabled, its pinned image must already be loaded before an offline upgrade.
+
+## Host requirements and lifecycle
+
+Use Ubuntu 24.04 on Linux amd64 or arm64 with systemd, Python 3.12+, GNU tar, and local rootful Docker + Compose. Prepare a root-owned, traversable installation directory (for example under `/opt`) and a dedicated, non-root agent account without privileged group membership. Run administrative commands with `sudo` from that directory. Install does not create an account, touch your personal Hermes home, or start services automatically.
+
+- Install a release with `sudo OMA_AGENT_USER=oma-agent oma install [X.Y.Z]` and discover builds with `oma versions`. Docker-agent releases and installations are no longer accepted; their data is not changed.
+- `sudo oma start` starts and probes the agent workers, then starts the console. Run `sudo oma status`, `sudo oma doctor --output json`, `sudo oma logs agent`, and `sudo oma stop` from the same directory. After changing `./.oma/.env` stop the stack and run `sudo oma setup` to apply settings without starting it; setup also repairs missing console credential copies.
+- Host state is scoped to `./.oma`: versioned runtime under `agent-runtime/releases/`, mutable Hermes state under `agent/`, and console state under `console/`. Gateway and workspace credentials are copied to `keys/` for two read-only file mounts, not stored in `./.oma/.env` or a shared Docker volume. Console signing/encryption keys stay in console storage.
+- `sudo oma upgrade --bundle FILE` upgrades an existing installation, restoring the private state snapshot on failed startup.
+
+The native console and agent listen on host loopback. Use a separate local reverse proxy for remote access. Set distinct ports in every installation; don't share the same project, key files, or account between development and production.
 
 ## Catalog apps
 
-`oma apps init` initializes the bundled catalog and runs Traefik, independently of the built-in services. Use `oma apps catalog list`, `oma apps install wordpress`, `oma apps status`, and `oma apps backup --help`. Review changes with `--plan --output json`. On a pinned instance, `oma apps update --check` compares against the catalog embedded in the current CLI; `oma apps update` applies catalog and app changes. Signed remote app catalog channels are opt-in and require trusted `OMA_RELEASE_PUBLIC_KEYS` configured when building the CLI.
+Run `oma apps` from the same working directory. `oma apps init` initializes the bundled catalog and Traefik under `./.oma/catalog-apps`; its Docker volumes use bind-backed storage under `./.oma/catalog-apps/volumes`. Use `oma apps catalog list`, `oma apps install wordpress`, `oma apps status`, and `oma apps backup --help`. Preview changes with `--plan --output json`. The agent and console do not manage the host Docker engine. The app-only `--home` flag remains available for explicitly selecting a legacy installation.
 
-In the outer container, use `docker compose … exec --user hermes oma oma apps …` to keep state owned by the native agent user. The app manager reuses `$HERMES_HOME/.oma`, including the old VM's catalog, volumes and backups. Direct app-only use outside the outer container can still target an existing `/opt/oma/omactl-data`, `~/.oma`, or a custom `--home`/`OMA_HOME`. The `omactl` compatibility launcher accepts `--json`; prefer `--output json` for new scripts.
+## Development and publishing
 
-## Development
+From `oma-cli/`, run `bun install --frozen-lockfile`, `bun run typecheck`, `bun test`, and `bun run build --current`. The app manager and catalog were imported from `omactl` v0.1.0 (`cacffcfbc4562e3c0119bfcd57e03659ac984613`); compatibility schemas are in `schemas/`. `OMA_RELEASE_PUBLIC_KEYS` is optional and applies only to signed app catalog updates.
 
-From `oma-cli/`, run `bun install --frozen-lockfile`, `bun run typecheck`, `bun test`, and `bun run build --current` with Bun. The image packages the compiled CLI and its [native runtime assets](runtime/). The app manager and catalog were imported from `omactl` v0.1.0 (`cacffcfbc4562e3c0119bfcd57e03659ac984613`); compatibility schemas are in `schemas/`. `OMA_RELEASE_PUBLIC_KEYS` is an optional JSON array of PEM keys for signed app catalog updates only.
+For full-stack development on Linux, prepare the checkout from its root with `sudo OMA_AGENT_USER=oma-dev-agent oma install --dev --bundle /absolute/path/to/stack.tar.gz`. The checkout and its ancestors must be root-owned and not group- or other-writable, as for any native installation. Use a separate checkout from production.
+
+From that same root, run `make dev`. If `oma` isn't installed on your PATH, run `OMA_BIN="$PWD/oma-cli/dist/oma" make dev` after building the CLI, and use the same binary for `install --dev`. The runtime, agent state, console bind source, and service keys live under the checkout's `./.oma/`; Docker still stores its image layers separately. `make dev` builds the Next.js dev image and hands lifecycle and credential wiring to `oma dev`. Compose Watch syncs console source, not dotenv files or state. Upgrade the agent with a new bundle rather than hot-reloading it. `make dev-console` needs no agent credentials and remains available on macOS.
+
+A stack tag `vX.Y.Z` must match `oma/versions.yaml`. CI builds and verifies both native agent archives and the console images on Linux amd64 and arm64, publishes the console's GHCR index, and attaches the agent archives, checksum sidecars, and digest-pinned `oma-native-stack.json` to the stack release. A CLI tag `oma-cli-vX.Y.Z` must match `oma-cli/package.json` and publishes the CLI archives plus `SHA256SUMS` independently. The packager generates offline bundles on demand.

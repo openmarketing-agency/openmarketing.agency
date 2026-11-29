@@ -43,23 +43,33 @@ def _runtime_trees_hidden_by(exclude: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(hidden)
 
 
+def _git_location(repo: Path) -> tuple[Path, str]:
+    root, prefix = subprocess.check_output(
+        ["git", "rev-parse", "--show-toplevel", "--show-prefix"],
+        cwd=repo, text=True, encoding="utf-8", timeout=60).split("\n", 1)
+    return Path(root), prefix.removesuffix("\n")
+
+
 def _revision_has_path(repo: Path, ref: str, path: str) -> bool:
+    root, prefix = _git_location(repo)
     probe = subprocess.run(
-        ["git", "cat-file", "-e", f"{ref}:{path}"],
-        cwd=repo, check=False, timeout=60,
+        ["git", "cat-file", "-e", f"{ref}:{prefix}{path}"],
+        cwd=root, check=False, timeout=60,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return probe.returncode == 0
 
 
 def _write_git_archive(repo: Path, ref: str, archive: Path, paths: list[str]) -> None:
+    root, prefix = _git_location(repo)
+    tree = f"{ref}:{prefix.rstrip('/')}" if prefix else ref
     # git archive applies checkout eol conversion. Git for Windows sets
     # core.autocrlf=true system-wide, which would rewrite every text file
     # lacking an eol attribute to CRLF: the payload must carry the
     # revision's bytes (plus .gitattributes rules), not builder config.
     subprocess.run(
         ["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
-         "archive", "--format=tar", "--output", str(archive), ref, "--", *paths],
-        cwd=repo, check=True, timeout=600)
+         "archive", "--format=tar", "--output", str(archive), tree, "--", *paths],
+        cwd=root, check=True, timeout=600)
 
 
 def _extract_archive(archive: Path, destination: Path) -> None:
@@ -86,6 +96,36 @@ def snapshot(repo: Path, ref: str, destination: Path, exclude: tuple[str, ...] =
             runtime = temp_dir / f"runtime-{index}.tar"
             _write_git_archive(repo, ref, runtime, [tree])
             _extract_archive(runtime, destination)
+
+
+def snapshot_local_candidate(repo: Path, destination: Path, exclude: tuple[str, ...] = ()) -> None:
+    """Copy an explicitly requested worktree candidate without touching Git's index."""
+    repo, destination = repo.resolve(), destination.resolve()
+    if destination.is_relative_to(repo) or repo.is_relative_to(destination):
+        raise ValueError("the local snapshot must be outside the source checkout")
+    names = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"],
+        cwd=repo, timeout=60)
+    runtime = tuple(Path(tree) for tree in _runtime_trees_hidden_by(exclude))
+    excluded = tuple(map(Path, exclude))
+    if destination.exists():
+        shutil.rmtree(destination)
+    destination.mkdir(parents=True)
+    for relative in dict.fromkeys(Path(os.fsdecode(name)) for name in names.split(b"\0") if name):
+        if any(relative.is_relative_to(tree) for tree in excluded) and not any(
+            relative.is_relative_to(tree) for tree in runtime
+        ):
+            continue
+        source = repo / relative
+        if source.parent.resolve() != source.parent:
+            raise ValueError(f"symlinked parent in local candidate: {relative}")
+        if not source.exists() and not source.is_symlink():
+            continue  # Deleted tracked file.
+        if not source.is_file() and not source.is_symlink():
+            raise ValueError(f"not a regular file or symlink in local candidate: {relative}")
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target, follow_symlinks=False)
 
 
 def _payload_file(root: Path, relative: str) -> Path:

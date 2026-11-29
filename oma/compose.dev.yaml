@@ -1,9 +1,0 @@
-# Overlay for the outer dev image; the same real checkout reaches the nested console.
-services:
-  oma:
-    volumes:
-      - type: bind
-        source: ./oma-console
-        target: /work/oma-console
-        bind:
-          create_host_path: false

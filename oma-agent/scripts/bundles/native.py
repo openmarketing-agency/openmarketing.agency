@@ -210,7 +210,8 @@ def prune_staged_store(store_dir: Path, names: list[str]) -> None:
 
 
 def prepare_native(*, out: Path, ref: str, source: Path, cache: Path,
-                   tools: Path | None = None, env: dict | None = None) -> Path:
+                   tools: Path | None = None, env: dict | None = None,
+                   local_candidate: bool = False) -> Path:
     """Prepare final payload dependencies inside the caller's isolated PM process.
 
     The caller supplies its compiler environment; only the full standalone
@@ -226,23 +227,28 @@ def prepare_native(*, out: Path, ref: str, source: Path, cache: Path,
         prepared_path(out).unlink(missing_ok=True)
         (out / "manifest.json").unlink(missing_ok=True)
         return _prepare_native(out=out, ref=ref, source=Path(source).resolve(),
-                               cache=Path(cache).absolute(), tools=tools, env=env)
+                               cache=Path(cache).absolute(), tools=tools, env=env,
+                               local_candidate=local_candidate)
 
 
 def _prepare_native(*, out: Path, ref: str, source: Path, cache: Path,
-                    tools: Path | None, env: dict | None) -> Path:
+                    tools: Path | None, env: dict | None, local_candidate: bool) -> Path:
     from pm import paths
     from pm.package import InstallError
 
     store_dir = out / "tools"
     store_dir.mkdir(parents=True, exist_ok=True)
     repo_dir = out / "hermes-agent"
-    from scripts.bundles.payload import INERT_SNAPSHOT_DIRS, snapshot
+    from scripts.bundles.payload import INERT_SNAPSHOT_DIRS, snapshot, snapshot_local_candidate
     revision = subprocess.check_output(
         ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"], cwd=source,
         text=True, encoding="utf-8").strip()
-    with _phase(f"staging repo snapshot ({ref})"):
-        snapshot(source, revision, repo_dir, exclude=INERT_SNAPSHOT_DIRS)
+    source_ref = "local-candidate" if local_candidate else ref
+    with _phase(f"staging repo snapshot ({source_ref})"):
+        if local_candidate:
+            snapshot_local_candidate(source, repo_dir, exclude=INERT_SNAPSHOT_DIRS)
+        else:
+            snapshot(source, revision, repo_dir, exclude=INERT_SNAPSHOT_DIRS)
     # PM's provider code reads its adjacent lock. Never combine that tool graph
     # with a revision selecting different pins.
     if (repo_dir / "pm/lock.json").read_bytes() != paths.lockfile_path().read_bytes():
@@ -364,7 +370,7 @@ def _prepare_native(*, out: Path, ref: str, source: Path, cache: Path,
         project=repo_dir / "pyproject.toml", code=repo_dir, repo="hermes-agent",
         placement="contained", target=current_target(), python=python_bin,
         site_packages=site, environment=venv_dir,
-        tools=store_dir, pm_runtime=out / "pm-runtime", ref=ref,
+        tools=store_dir, pm_runtime=out / "pm-runtime", ref=source_ref,
         resources={name: repo_dir / name for name in RESOURCE_ENV},
         features=out / "enabled-features.json",
     )
@@ -403,6 +409,7 @@ def _stage_native(args) -> int:
             source=getattr(args, "source", None) or paths.repo_root(),
             cache=Path(getattr(args, "cache", None) or os.environ["UV_CACHE_DIR"]),
             tools=getattr(args, "tools", None),
+            local_candidate=getattr(args, "local_candidate", False),
         )
         return finish_native(prepared, getattr(args, "frontends", {}))
     except (InstallError, FeatureProbeError) as exc:
@@ -417,6 +424,8 @@ def main() -> int:
     parser.add_argument("--out", required=True)
     parser.add_argument("--ref", default="HEAD")
     parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--local-candidate", action="store_true",
+                        help="snapshot worktree files for local build testing, not releases")
     parser.add_argument("--tui", type=Path)
     parser.add_argument("--web", type=Path)
     parser.add_argument("--webapp", type=Path)

@@ -4,7 +4,9 @@ This directory contains the Next.js console and API, the SQLite database schema,
 
 ## Develop
 
-From the repository root, run `make dev` for the full local stack or `make dev-console` to work on the console alone. Both commands watch console source changes. Open [http://localhost:3000](http://localhost:3000).
+From the repository root, run `make dev-console` to work on the console alone or follow the [Linux full-stack development setup](../oma-cli/README.md#development-and-publishing) for `make dev`. Both modes watch console source changes. Open [http://localhost:3000](http://localhost:3000) unless you changed the port.
+
+Build just the console image with `make build-console` from the repository root, or `docker build -t oma-console:local .` from this directory. The [Dockerfile](Dockerfile) uses only `oma-console/` as its build context. `oma-cli` generates the Compose configuration for installed stacks; release pins are in [`oma/versions.yaml`](../oma/versions.yaml).
 
 For native development, use Node.js 24 and npm. Run these commands from `oma-console/`.
 
@@ -47,7 +49,7 @@ Brand knowledge and playbook strategy display saved Markdown as document section
 
 ## Campaign publishing and approvals
 
-Choose a publishing mode in the campaign’s **Settings**. **Approve** is the default and sends public posts and replies for review. **Control** keeps analytics collection available, pauses other scheduled work, and runs explicitly approved publications. **Yolo** runs automation and auto-approves new publication drafts. **Approvals** shows saved campaign publications with their account, content, media, and reply target. Approving a revision queues the campaign’s publisher agent on its Kanban board. The agent records the result against the reviewed revision. Publication reviews use the native workflow in oma-agent v0.1.20 through the private workspace socket.
+Choose a publishing mode in the campaign’s **Settings**. **Approve** is the default and sends public posts and replies for review. **Control** keeps analytics collection available, pauses other scheduled work, and runs explicitly approved publications. **Yolo** runs automation and auto-approves new publication drafts. **Approvals** shows saved campaign publications with their account, content, media, and reply target. Approving a revision queues the campaign’s publisher agent on its Kanban board. The agent records the result against the reviewed revision. Publication reviews use the native workflow in oma-agent v0.1.20 through the private workspace API.
 
 Mode changes save to the campaign’s `config.yaml` and sync with the saved revision. Model and MCP changes include their API keys in the private sync request when applicable. The console waits for running campaigns to stop before sync and restarts them after success. Campaigns already stopped stay stopped when syncing settings.
 
