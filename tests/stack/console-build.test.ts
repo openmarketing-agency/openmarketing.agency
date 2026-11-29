@@ -33,7 +33,7 @@ test.each([
   ['dev builds the checkout CLI on Linux', 'dev', false, 'Linux'],
   ['dev uses absolute OMA_BIN on macOS', 'dev', true, 'Darwin'],
   ['dev-background builds the checkout CLI on macOS', 'dev-background', false, 'Darwin'],
-  ['install-dev prepares a stopped stack without a bundle', 'install-dev', false, 'Darwin'],
+  ['dev-install prepares a stopped stack without a bundle', 'dev-install', false, 'Darwin'],
   ['dev-clean does not build an image or install an Agent', 'dev-clean', false, 'Linux'],
 ] as const)('make %s', (_case: string, target: string, override: boolean, platform: string) => {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'oma-dev-test-')));
@@ -61,7 +61,7 @@ test.each([
       ...(['dev', 'dev-background'].includes(target) ? ['build console-dev oma-console:dev-501-1000'] : []),
       scratch, binary,
       ...(target === 'dev' ? ['dev', join(scratch, 'oma-console')]
-        : target === 'dev-background' ? ['dev-start'] : target === 'install-dev' ? ['dev-setup'] : ['dev-clean']),
+        : target === 'dev-background' ? ['dev-start'] : target === 'dev-install' ? ['dev-setup'] : ['dev-clean']),
     ]);
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });

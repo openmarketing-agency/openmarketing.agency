@@ -1,4 +1,4 @@
-.PHONY: dev dev-native dev-background dev-console dev-clean install-dev _dev-cli _dev-image build-cli build-agent build-native-agent build-console
+.PHONY: dev dev-native dev-background dev-console dev-clean dev-install _dev-cli _dev-image build-cli build-agent build-native-agent build-console
 compose = docker compose --project-directory .
 dev_cli = $${OMA_BIN:-$$(pwd -P)/oma-cli/dist/oma}
 
@@ -24,7 +24,7 @@ _dev-cli:
 	@case "$(dev_cli)" in /*) ;; *) printf '%s\n' 'Set OMA_BIN to the absolute path to oma.' >&2; exit 1;; esac
 
 # Build the native Agent from the checkout and prepare the stopped dev stack.
-install-dev: _dev-cli
+dev-install: _dev-cli
 	"$(dev_cli)" dev-setup
 
 # Alias for foreground development on macOS and Linux.

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installedNative } from '../src/native-stack';
@@ -52,4 +52,24 @@ test('dev-clean leaves a fresh checkout unchanged and preserves console-only dat
   const consoleOnly = clean();
   expect(consoleOnly.exitCode, consoleOnly.stderr.toString()).toBe(0);
   expect(readFileSync(data, 'utf8')).toBe('fixture');
+}));
+
+test.skipIf(process.getuid?.() === 0)('dev setup runs the bundler with the locked OMA tooling project', () => fixture(cwd => {
+  const source = join(cwd, 'oma-agent'), tools = join(cwd, 'oma'), bin = join(cwd, 'bin');
+  mkdirSync(join(source, 'scripts', 'bundles'), { recursive: true });
+  writeFileSync(join(source, 'scripts', 'bundles', 'native.py'), '');
+  mkdirSync(tools);
+  writeFileSync(join(tools, 'pyproject.toml'), '');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'python3'), '#!/bin/sh\nprintf "unexpected system Python\\n" >&2\nexit 46\n', { mode: 0o755 });
+  writeFileSync(join(bin, 'uv'), '#!/bin/sh\nprintf "%s\\n" "$(pwd -P)" "$UV_PROJECT_ENVIRONMENT" "$@" >&2\nexit 47\n', { mode: 0o755 });
+  const setup = () => Bun.spawnSync([process.execPath, cli, 'dev-setup'], { cwd, env: { ...process.env, PATH: bin } });
+  const stderr = setup().stderr.toString();
+  expect(stderr).not.toContain('unexpected system Python');
+  expect(stderr).toContain([realpathSync(source), join(realpathSync(cwd), '.oma', 'build-venv'), 'run', '--project',
+    realpathSync(tools), '--locked', 'python', '-B', '-m', 'scripts.bundles.native'].join('\n'));
+  expect(stderr).toContain('uv exited with 47');
+  expect(existsSync(join(cwd, '.oma', 'local-dev'))).toBe(false);
+  rmSync(join(bin, 'uv'));
+  expect(setup().stderr.toString()).toContain('Install uv');
 }));
