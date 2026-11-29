@@ -60,12 +60,14 @@ jobs:
           path: ${{ runner.temp }}/native-agents/
           if-no-files-found: error
           compression-level: 0
+      - name: Sign in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       - name: Push the verified console image
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "ghcr.io/openmarketing-agency/oma-console:$GITHUB_REF_NAME-$ARCH"
+        run: docker push "ghcr.io/openmarketing-agency/oma-console:$GITHUB_REF_NAME-$ARCH"
 
   release:
     needs: build
@@ -85,11 +87,14 @@ jobs:
           pattern: oma-agent-*
           merge-multiple: true
           path: ${{ runner.temp }}/native-agents
+      - name: Sign in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       - name: Publish the multi-architecture console image and prepare the manifest
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           agents="$RUNNER_TEMP/native-agents"
           (cd "$agents" && sha256sum --check --strict oma-agent-*.sha256)
           image="ghcr.io/openmarketing-agency/oma-console:$GITHUB_REF_NAME"

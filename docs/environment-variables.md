@@ -155,6 +155,8 @@ oma-build:
 
 These are publishing inputs, not deployment settings. The CLI only needs the public R2 URL; no bucket credentials are embedded in `oma` or required to download a release.
 
+R2 publishing does not use a GitHub token. For the separate console image push to GHCR, the login action uses GitHub Actions' built-in token; no operator secret or environment variable is needed for that login.
+
 ```yaml
 release-ci:
   R2_PUBLIC_URL:        # Public HTTPS base; the workflow passes it to the CLI build as OMA_R2_PUBLIC_URL.
@@ -162,7 +164,6 @@ release-ci:
   R2_ACCOUNT_ID:        # Cloudflare account ID used to build the authenticated R2 endpoint.
   R2_ACCESS_KEY_ID:     # Actions secret mapped to AWS_ACCESS_KEY_ID for the R2 publisher.
   R2_SECRET_ACCESS_KEY: # Actions secret mapped to AWS_SECRET_ACCESS_KEY for the R2 publisher.
-  GH_TOKEN:             # Stack workflow maps the built-in GITHUB_TOKEN here to push the console to GHCR.
 ```
 
 See [OMA CLI development and publishing](../oma-cli/README.md#development-and-publishing) for the release object paths and publisher configuration.

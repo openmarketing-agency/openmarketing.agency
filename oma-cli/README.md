@@ -51,6 +51,6 @@ A stack tag `vX.Y.Z` must match `oma/versions.yaml`; a CLI tag `oma-cli-vX.Y.Z` 
 | Stack | `versions/releases.json` | `versions/X.Y.Z/` — Agent archives, checksum sidecars, and `oma-native-stack.json` |
 | CLI | `oma-cli/versions/releases.json` | `oma-cli/versions/X.Y.Z/` — CLI archives and `SHA256SUMS` |
 
-The console image stays in GHCR and the stack manifest pins its digest. The workflow verifies public access to all version objects before updating the corresponding R2 index. The old `index.json` objects are not updated, and there is no GitHub Releases fallback. Install the new binary manually if you're switching from a CLI that reads a legacy index or GitHub Releases.
+The console image stays in GHCR and the stack manifest pins its digest. The workflow verifies public access to all version objects before updating the corresponding R2 index. There is no GitHub Releases fallback.
 
 Configure Actions secrets `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` with bucket-scoped Object Read & Write credentials. Set `R2_ACCOUNT_ID` and `R2_PUBLIC_URL` as Actions variables or secrets. `R2_PUBLIC_URL` is the public HTTPS base for the object paths above, not the S3 API endpoint; allow index revalidation rather than forcing a CDN TTL. Tag builds embed that public base in `oma`. For a local build without an embedded base, set `OMA_R2_PUBLIC_URL` to opt into online updates. Offline bundles need no R2 configuration on the target host.
