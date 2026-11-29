@@ -58,3 +58,17 @@ test('dev Compose watches only console source and retains the same private conne
   expect(services.console.develop.watch[0]).toMatchObject({ path: '/checkout/oma-console', target: '/app' });
   expect(services.console.develop.watch[0].ignore).toContain('.env.*');
 }));
+
+test('Mac development publishes only the console on loopback and keeps both keys read-only', () => fixture(dir => {
+  const settings = nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '13000' });
+  const { services } = JSON.parse(nativeComposeSpec({ consoleImage, uid: 501, gid: 20, settings,
+    devSource: '/checkout/oma-console', bridgeDev: true }));
+  expect(Object.keys(services)).toEqual(['console']);
+  expect(services.console.network_mode).toBeUndefined();
+  expect(services.console.ports).toEqual(['127.0.0.1:13000:13000']);
+  expect(services.console.environment).toMatchObject({ OMA_AGENT_URL: 'http://host.docker.internal:8642',
+    OMA_WORKSPACE_URL: 'http://host.docker.internal:8643' });
+  expect(services.console.volumes.map((volume: { target: string; read_only?: boolean }) => [volume.target, volume.read_only])).toEqual([
+    ['/app/data', undefined], ['/run/oma-keys/gateway.key', true], ['/run/oma-keys/workspace.key', true],
+  ]);
+}));

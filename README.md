@@ -25,12 +25,18 @@ Run `oma` from the directory you want to own the installation. See [`.env.exampl
 
 ### Build from source
 
-From the repository root, use Docker with Compose, Buildx, and Bun for the console. The agent artifact builds on Linux. For the full stack, [prepare the checkout's `./.oma` with `oma install --dev`](oma-cli/README.md#development-and-publishing) first.
+For full-stack checkout development on macOS or Linux, use Bun, Python 3.14, Git, and local Docker with Compose and Buildx. Run these from the repository root as your normal user, not with `sudo`. The production Agent archive still builds on Linux.
 
 ```sh
+make build-cli     # Build the checkout CLI at oma-cli/dist/oma
 make build-console # Build only the console; no agent or CLI build
 OMA_BUILD_VERSION=X.Y.Z OMA_BUILD_OUT=/path/to/output make build-agent
-make dev           # Linux full stack with console hot reload
+make install-dev   # Build and prepare the local native Agent without starting it
+make dev           # Foreground stack with console hot reload; Ctrl+C to stop
+make dev-background # Same stack in the background; returns when ready
+./oma-cli/dist/oma status # Check the local supervisor
+./oma-cli/dist/oma stop   # Stop either dev mode
+make dev-clean     # Stop and remove dev containers; keep .oma data and images
 make dev-console   # Standalone console development, without the local agent
 ```
 

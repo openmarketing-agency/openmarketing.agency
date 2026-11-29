@@ -3,8 +3,9 @@ import { resolve } from 'node:path';
 import { runApps } from './app-manager/cli';
 import { cliVersions, compare, nativeVersions, versionArg, type Channel } from './release';
 import { cliArch, installCli, upgradeCli } from './self-update';
-import { applyStack, browserStatus, devStack, installed, lifecycle, logs, setBrowser, stackStatus } from './stack';
-import { nativeHostPlatform } from './native-stack';
+import { applyStack, browserStatus, cleanDevStack, devStack, installed, lifecycle, logs, setBrowser, stackStatus } from './stack';
+import { consoleProbe, nativeHostPlatform } from './native-stack';
+import { cleanLocalDev, isLocalDev, localDevStatus, runLocalDev, setupLocalDev, startLocalBackground, stopLocalDev } from './local-dev';
 
 const help = `OMA CLI
 
@@ -18,6 +19,9 @@ const help = `OMA CLI
   oma logs <target> [--follow]         Service logs (agent, gateway, kanban, workspace, console, camofox)
   oma camofox enable|disable|status    Manage the optional browser
   oma dev CONSOLE_SOURCE [IMAGE]       Watch console source in a native dev install
+  oma dev-clean                       Stop and remove dev containers; keep installation data
+  oma dev-setup                       Build and prepare a local dev stack from the checkout
+  oma dev-start                       Start only a local checkout's dev stack in the background
   oma apps --help                      Manage catalog apps from the host
   oma cli --help                       Manage the CLI binary independently
   oma --version                        Show the CLI version
@@ -45,6 +49,11 @@ function outputOptions(args: string[]) {
   return { positional, output: (output || 'text') === 'json' };
 }
 const emit = (json: boolean, data: unknown, text: string) => console.log(json ? JSON.stringify(data, null, 2) : text);
+const startDev = async () => {
+  const self = import.meta.path.startsWith('/$bunfs/') ? [process.execPath] : [process.execPath, import.meta.path];
+  await startLocalBackground(self);
+  console.log('Development stack ready.');
+};
 
 async function catalog(channel: Channel, command: 'versions' | 'updates', json: boolean) {
   const stack = channel === 'stack' ? installed() : null;
@@ -87,6 +96,15 @@ async function main([command, ...args]: string[]) {
   if (command === 'cli') return cliCommand(args);
   const { positional, output } = outputOptions(args);
   switch (command) {
+    case 'dev-setup':
+      if (output || positional.length) return invalid();
+      return setupLocalDev();
+    case 'dev-start':
+      if (output || positional.length) return invalid();
+      return startDev();
+    case '_dev-supervisor':
+      if (output || positional.length) return invalid();
+      return runLocalDev('oma-console', false, consoleProbe);
     case 'install': case 'upgrade': {
       const dev = command === 'install' && positional[0] === '--dev';
       if (dev) positional.shift();
@@ -106,14 +124,40 @@ async function main([command, ...args]: string[]) {
       return catalog('stack', command, output);
     case 'dev':
       if (output || positional.length < 1 || positional.length > 2 || positional.some(arg => arg.startsWith('--'))) return invalid();
+      if (isLocalDev()) {
+        if (positional.length !== 1) return invalid();
+        return runLocalDev(positional[0], true, consoleProbe);
+      }
       return devStack(positional[0], positional[1] ?? 'oma-console:dev');
+    case 'dev-clean':
+      if (output || positional.length) return invalid();
+      if (isLocalDev()) {
+        await cleanLocalDev();
+        console.log('Development containers removed; installation data and images kept.');
+        return;
+      }
+      console.log(await cleanDevStack() ? 'Development stack stopped; installation data and images kept.' : 'No native OMA development installation to clean.');
+      return;
     case 'setup': case 'start': case 'stop': case 'restart': {
+      if (command !== 'setup' && isLocalDev()) {
+        if (output || positional.length) return invalid();
+        if (command !== 'start') await stopLocalDev();
+        if (command !== 'stop') return startDev();
+        console.log('Development stack stopped.');
+        return;
+      }
       const target = targets.find(name => name === positional[0]);
       if (output || positional.length > (command === 'setup' ? 0 : 1) || (positional[0] && positional[0] !== 'all' && !target)) return invalid();
       return lifecycle(command, target);
     }
     case 'status': case 'doctor': {
       if (positional.length) return invalid();
+      if (isLocalDev()) {
+        const state = await localDevStatus();
+        emit(output, { mode: 'local-dev', state, ready: state === 'ready' }, `OMA development stack: ${state}`);
+        if (command === 'doctor' && state !== 'ready') process.exitCode = 1;
+        return;
+      }
       const s = await stackStatus(command === 'doctor');
       emit(output, s, !s.version ? 'OMA is not installed. Run oma install.' : [
         `OMA ${s.version}: ${s.ready ? 'ready' : 'not ready'}`, ...s.services.map(x => `${x.name}: ${x.state}${x.health ? ` (${x.health})` : ''}`),
