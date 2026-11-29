@@ -1,6 +1,8 @@
-/** Validates and transports console requests to oma-agent's private workspace socket. */
+/** Validates and transports console requests to oma-agent's private workspace API. */
 
+import { readFileSync } from "node:fs";
 import { request } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 
@@ -147,16 +149,41 @@ export class WorkspaceRequestError extends Error {
 
 const unavailable = () => new WorkspaceRequestError(503, "Couldn’t reach the agent workspace. Check that oma-agent is running.");
 
-/** Call a trusted workspace endpoint over the private Unix socket. */
+export function workspaceConfigured() {
+  return Boolean(process.env.OMA_WORKSPACE_URL?.trim() || process.env.OMA_WORKSPACE_SOCKET);
+}
+
+function workspaceTransport() {
+  const raw = process.env.OMA_WORKSPACE_URL?.trim();
+  if (!raw) {
+    // Compatibility for explicitly configured older agent deployments, never a fallback from HTTP.
+    const socketPath = process.env.OMA_WORKSPACE_SOCKET;
+    if (!socketPath) throw unavailable();
+    return { send: request, address: { socketPath }, authorization: {} };
+  }
+  let token: string | undefined;
+  try {
+    const file = process.env.OMA_WORKSPACE_API_KEY_FILE;
+    token = file ? readFileSync(file, "utf8").trim() : process.env.OMA_WORKSPACE_API_KEY?.trim();
+  } catch { throw unavailable(); }
+  const url = URL.parse(raw);
+  if (!token || !/^[a-f0-9]{64}$/.test(token) || !url || !["http:", "https:"].includes(url.protocol)
+    || url.username || url.password || url.pathname !== "/" || url.search || url.hash) throw unavailable();
+  return {
+    send: url.protocol === "https:" ? httpsRequest : request,
+    address: { hostname: url.hostname.replace(/^\[|\]$/g, ""), port: url.port, protocol: url.protocol },
+    authorization: { Authorization: `Bearer ${token}` },
+  };
+}
+
 /** Send a JSON request and pass each newline-delimited JSON event the workspace streams back to `onEvent`. */
 export async function workspaceStream(path: string, body: object, onEvent: (event: unknown) => void, timeout = 110_000): Promise<void> {
-  const socketPath = process.env.OMA_WORKSPACE_SOCKET;
-  if (!socketPath) throw unavailable();
+  const { send, address, authorization } = workspaceTransport();
   const payload = JSON.stringify(body);
   return new Promise((resolve, reject) => {
-    const req = request({
-      socketPath, path, method: "POST", signal: AbortSignal.timeout(timeout),
-      headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) },
+    const req = send({
+      ...address, path, method: "POST", signal: AbortSignal.timeout(timeout),
+      headers: { ...authorization, "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) },
     }, (response) => {
       const status = response.statusCode ?? 503;
       let buffered = "";
@@ -201,16 +228,15 @@ export async function workspaceStream(path: string, body: object, onEvent: (even
 export async function workspaceRequest(
   path: string, body?: object, method = body ? "PUT" : "GET", headers?: Record<string, string>,
 ): Promise<unknown> {
-  const socketPath = process.env.OMA_WORKSPACE_SOCKET;
-  if (!socketPath) throw unavailable();
+  const { send, address, authorization } = workspaceTransport();
   const payload = body ? JSON.stringify(body) : undefined;
   const timeout = path.endsWith("/deploy") ? 130_000 : method === "POST" || path.endsWith("/lifecycle") ? 70_000
     : path.endsWith("/custom-mcp") ? 15_000 : path.endsWith("/tool-connections") ? 25_000 : 6_000;
   return new Promise((resolve, reject) => {
-    const req = request({
-      socketPath, path, method,
+    const req = send({
+      ...address, path, method,
       signal: AbortSignal.timeout(timeout),
-      headers: { ...headers, ...(payload && { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) }) },
+      headers: { ...headers, ...authorization, ...(payload && { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) }) },
     }, (response) => {
       const chunks: Buffer[] = [];
       let size = 0;
@@ -243,9 +269,9 @@ export async function workspaceRequest(
   });
 }
 
-/** Read uncached workspace data. A console without the bundled agent has no socket. */
+/** Read uncached workspace data when the console is connected to an agent. */
 export async function loadAgentWorkspace(): Promise<{ records?: AgentWorkspace; error?: string }> {
-  if (!process.env.OMA_WORKSPACE_SOCKET) return {};
+  if (!workspaceConfigured()) return {};
   try {
     const result = inventory.safeParse(await workspaceRequest("/workspace"));
     return result.success ? { records: result.data } : { error: "The agent workspace returned invalid records." };

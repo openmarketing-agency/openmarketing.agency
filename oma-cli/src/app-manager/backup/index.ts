@@ -29,7 +29,8 @@ export async function restic(
     'BACKUP_NOT_CONFIGURED',
     'Run omactl backup init first',
   );
-  await ensureVolume(ctx, 'oma_restic_cache');
+  const cache = ctx.volume('restic', 'cache');
+  await ensureVolume(ctx, cache);
   return docker(
     ctx,
     [
@@ -38,7 +39,7 @@ export async function restic(
       '--env-file',
       ctx.p('secrets', 'backup.env'),
       '--mount',
-      'type=volume,source=oma_restic_cache,target=/cache',
+      `type=volume,source=${cache},target=/cache`,
       ...(await repositoryArgs(ctx)),
       ...mounts,
       RESTIC_IMAGE,
@@ -131,10 +132,11 @@ export async function backupApp(ctx: Context, id: string, reason: string, op: Op
     const paths = [`/config/${id}`];
     for (const v of app.manifest.volumes)
       if (v.backup === 'files') {
-        await ensureVolume(ctx, `oma_${id}_${v.key}`);
+        const name = ctx.volume(id, v.key);
+        await ensureVolume(ctx, name);
         mounts.push(
           '--mount',
-          `type=volume,source=oma_${id}_${v.key},target=/backup/${id}/${v.key},readonly`,
+          `type=volume,source=${name},target=/backup/${id}/${v.key},readonly`,
         );
         paths.push(`/backup/${id}/${v.key}`);
       }
@@ -245,7 +247,7 @@ export async function restoreData(
   const mounts: string[] = [];
   for (const v of app.manifest.volumes)
     if (v.backup === 'files') {
-      const name = `oma_${id}_${v.key}`;
+      const name = ctx.volume(id, v.key);
       await ensureVolume(ctx, name);
       await docker(ctx, [
         'run',

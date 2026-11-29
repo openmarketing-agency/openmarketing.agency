@@ -1,0 +1,167 @@
+import { expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const root = join(import.meta.dir, '../..');
+const version = '90.1.0';
+const repo = 'ghcr.io/openmarketing-agency/oma-console';
+const ref = `${repo}:v${version}`;
+const id = `sha256:${'a'.repeat(64)}`;
+const index = `sha256:${'b'.repeat(64)}`;
+const camofox = `ghcr.io/jo-inc/camofox-browser@sha256:${'c'.repeat(64)}`;
+const assetName = (arch: string) => `oma-agent-v${version}-linux-${arch}.tar.gz`;
+const bundleName = `oma-v${version}-linux-arm64.tar.gz`;
+const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
+
+function fixture(use: (f: ReturnType<typeof setup>) => void) {
+  const dir = mkdtempSync(join(tmpdir(), 'oma-native-packager-'));
+  try { use(setup(dir)); } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+function command(args: string[], options: { env?: typeof process.env } = {}) {
+  return Bun.spawnSync(args, { cwd: root, ...options });
+}
+
+function stdout(result: ReturnType<typeof command>) {
+  expect(result.exitCode, result.stderr.toString()).toBe(0);
+  return result.stdout;
+}
+
+function setup(dir: string) {
+  const bin = join(dir, 'bin'), agents = join(dir, 'agents'), out = join(dir, 'out');
+  const payload = join(dir, 'payload'), calls = join(dir, 'calls');
+  for (const path of [bin, agents, payload, out]) mkdirSync(path);
+  writeFileSync(calls, '');
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS: calls, AGENTS: agents };
+  writeFileSync(join(bin, 'docker'), `#!/bin/sh
+printf 'docker %s\n' "$*" >> "$CALLS"
+case "$*" in
+  'version --format {{.Server.Os}}/{{.Server.Arch}}') printf '%s\n' linux/arm64 ;;
+  'image inspect --platform linux/arm64 --format {{.Id}} {{.Os}}/{{.Architecture}} '${repo}*|'image inspect --format {{.Id}} {{.Os}}/{{.Architecture}} '${repo}*) printf '%s\n' '${id} linux/arm64' ;;
+  'image inspect --format {{.Id}} {{.Os}}/{{.Architecture}} ghcr.io/openmarketing-agency/oma-agent:v${version}') printf '%s\n' '${id} linux/arm64' ;;
+  'buildx imagetools inspect ${ref} --format {{json .Manifest}}'|'buildx imagetools inspect ghcr.io/openmarketing-agency/oma-agent:v${version} --format {{json .Manifest}}')
+    printf '%s\n' '{"digest":"${index}","manifests":[{"platform":{"os":"linux","architecture":"amd64"}},{"platform":{"os":"linux","architecture":"arm64"}}]}' ;;
+  'pull --platform linux/arm64 ${repo}@${index}'|'tag ${repo}@${index} ${ref}') ;;
+  'save --platform linux/arm64 -o '*) out=$5; shift 5; printf '%s\n' "$@" > "$out" ;;
+  'save -o '*) out=$3; shift 3; printf '%s\n' "$@" > "$out" ;;
+  *) exit 88 ;;
+esac
+`, { mode: 0o755 });
+  writeFileSync(join(bin, 'curl'), `#!/bin/sh
+printf 'curl %s\n' "$*" >> "$CALLS"
+while [ "$#" -gt 1 ]; do
+  if [ "$1" = --output ]; then output=$2; shift; fi
+  shift
+done
+asset=\${1##*/}
+[ "$1" = "https://github.com/openmarketing-agency/openmarketing.agency/releases/download/v${version}/$asset" ] || exit 88
+cp "$AGENTS/$asset" "$output"
+`, { mode: 0o755 });
+  function archive(arch: 'amd64' | 'arm64', target = arch === 'amd64' ? 'linux-x64' : 'linux-arm64') {
+    writeFileSync(join(payload, 'manifest.json'), JSON.stringify({ target, runtime: { commands: { hermes: 'bin/hermes' } } }));
+    const asset = assetName(arch), path = join(agents, asset);
+    stdout(command(['tar', '-czf', path, '-C', payload, '.']));
+    const digest = sha256(readFileSync(path));
+    writeFileSync(`${path}.sha256`, `${digest}  ${asset}\n`);
+    return { asset, sha256: digest };
+  }
+  function packageStack(mode: string, value = version, agentDir = false) {
+    return command([process.execPath, 'oma/package.ts', mode, value, out, ...(agentDir ? ['--agent-dir', agents] : [])], { env });
+  }
+  function registry(agent: Record<string, { asset: string; sha256: string }>, schema = 2) {
+    const file = join(dir, 'registry.json');
+    writeFileSync(file, JSON.stringify({ schema, version, images: { console: { ref: `${repo}@${index}` }, camofox }, agent }));
+    return file;
+  }
+  return { agents, out, archive, packageStack, registry, calls: () => readFileSync(calls, 'utf8') };
+}
+
+test('local native bundle uses exactly a checksummed native archive and the tagged console image', () => fixture(f => {
+  const arm = f.archive('arm64'); // No amd64 input is needed for this bundle.
+  stdout(f.packageStack('bundle-local', version, true));
+  const bundle = join(f.out, bundleName);
+  expect(readdirSync(f.out).sort()).toEqual([bundleName, `${bundleName}.sha256`]);
+  expect(readFileSync(`${bundle}.sha256`, 'utf8')).toBe(`${sha256(readFileSync(bundle))}  ${bundleName}\n`);
+  const tar = (...args: string[]) => stdout(command(['tar', ...args]));
+  expect(tar('-tzf', bundle).toString().trim().split('\n')).toEqual(['oma-native-stack.json', 'images.tar', 'agent.tar.gz']);
+  const manifest = JSON.parse(tar('-xOzf', bundle, 'oma-native-stack.json').toString());
+  expect(manifest).toEqual({ schema: 2, version, platform: 'linux/arm64', images: { console: { ref, id }, camofox: expect.any(String) }, agent: { 'linux/arm64': arm } });
+  expect(sha256(tar('-xOzf', bundle, 'agent.tar.gz'))).toBe(arm.sha256);
+  expect(tar('-xOzf', bundle, 'images.tar').toString()).toBe(`${ref}\n`);
+  expect(f.calls()).toContain('docker save --platform linux/arm64 -o ');
+  expect(f.calls()).not.toMatch(/docker (pull|tag)|curl /);
+}));
+
+test('local native bundle rejects tamper and correct-checksum wrong architecture before saving images', () => fixture(f => {
+  const { asset } = f.archive('arm64');
+  appendFileSync(join(f.agents, asset), 'tampered');
+  const tampered = f.packageStack('bundle-local', version, true);
+  expect(tampered.exitCode).not.toBe(0);
+  expect(tampered.stderr.toString()).toContain('SHA-256 mismatch');
+  f.archive('arm64', 'linux-x64');
+  const wrong = f.packageStack('bundle-local', version, true);
+  expect(wrong.exitCode).not.toBe(0);
+  expect(wrong.stderr.toString()).toContain('Wrong native agent architecture');
+  expect(f.calls()).not.toMatch(/docker (image|save|pull|tag)|curl /);
+  expect(readdirSync(f.out)).toEqual([]);
+}));
+
+test('native registry uses both verified archives and inspects only the console multi-arch index', () => fixture(f => {
+  const amd = f.archive('amd64');
+  expect(f.packageStack('registry', version, true).exitCode).not.toBe(0);
+  expect(f.calls()).toBe('');
+  const arm = f.archive('arm64');
+  stdout(f.packageStack('registry', version, true));
+  expect(readdirSync(f.out)).toEqual(['oma-native-stack.json']);
+  expect(JSON.parse(readFileSync(join(f.out, 'oma-native-stack.json'), 'utf8'))).toEqual({
+    schema: 2, version, images: { console: { ref: `${repo}@${index}` }, camofox: expect.any(String) },
+    agent: { 'linux/amd64': amd, 'linux/arm64': arm },
+  });
+  expect(f.calls().trim()).toBe(`docker buildx imagetools inspect ${ref} --format {{json .Manifest}}`);
+}));
+
+test('native bundle downloads only the selected GitHub archive and sidecar from native JSON', () => fixture(f => {
+  const arm = f.archive('arm64');
+  const amd = { asset: assetName('amd64'), sha256: 'd'.repeat(64) };
+  const registry = f.registry({ 'linux/amd64': amd, 'linux/arm64': arm });
+  stdout(f.packageStack('bundle', registry));
+  expect(f.calls()).toContain(`docker pull --platform linux/arm64 ${repo}@${index}`);
+  expect(f.calls()).toContain(`/v${version}/${arm.asset}\n`);
+  expect(f.calls()).toContain(`/v${version}/${arm.asset}.sha256\n`);
+  expect(f.calls()).not.toContain(amd.asset);
+}));
+
+test('native registry input rejects a mismatched archive hash or a renamed sidecar before pulling console', () => fixture(f => {
+  const arm = f.archive('arm64');
+  const amd = { asset: assetName('amd64'), sha256: 'd'.repeat(64) };
+  const agent = { 'linux/amd64': amd, 'linux/arm64': { ...arm, sha256: 'e'.repeat(64) } };
+  const wrong = f.packageStack('bundle', f.registry(agent), true);
+  expect(wrong.exitCode).not.toBe(0);
+  expect(wrong.stderr.toString()).toContain('SHA-256 mismatch');
+  agent['linux/arm64'] = arm;
+  writeFileSync(join(f.agents, `${arm.asset}.sha256`), `${arm.sha256}  not-the-archive.tar.gz\n`);
+  const renamed = f.packageStack('bundle', f.registry(agent), true);
+  expect(renamed.exitCode).not.toBe(0);
+  expect(renamed.stderr.toString()).toContain('Invalid SHA-256 sidecar');
+  expect(f.calls()).not.toMatch(/docker (pull|tag|save)|curl /);
+  expect(readdirSync(f.out)).toEqual([]);
+}));
+
+test('local and registry packaging require native assets before touching Docker', () => fixture(f => {
+  for (const mode of ['registry', 'bundle-local']) {
+    const result = f.packageStack(mode);
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr.toString()).toContain('--agent-dir');
+  }
+  expect(f.calls()).toBe('');
+  expect(readdirSync(f.out)).toEqual([]);
+}));
+
+test('--agent-dir cannot switch a legacy registry input to schema 2', () => fixture(f => {
+  const result = f.packageStack('bundle', f.registry({}, 1), true);
+  expect(result.exitCode).not.toBe(0);
+  expect(result.stderr.toString()).toContain('Invalid OMA native release version or schema');
+  expect(f.calls()).toBe('');
+}));

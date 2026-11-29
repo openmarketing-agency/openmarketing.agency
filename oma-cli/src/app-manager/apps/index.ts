@@ -84,7 +84,7 @@ export async function installOne(
         (await docker(ctx, ['volume', 'ls', '--format', 'json'])).stdout,
       );
       if (
-        m.volumes.some((v) => volumes.some((existing) => existing.Name === `oma_${m.id}_${v.key}`))
+        m.volumes.some((v) => volumes.some((existing) => existing.Name === ctx.volume(m.id, v.key)))
       ) {
         assert(
           (await ctx.config()).backup.repository,
@@ -332,8 +332,16 @@ export async function remove(ctx: Context, id: string, options: any) {
       if (app.tunnel) await removeTunnel(ctx, id);
       await compose(ctx, id, ['down', ...(options.purge ? ['--volumes'] : [])]);
       if (options.purge)
-        for (const v of app.manifest.volumes)
-          await docker(ctx, ['volume', 'rm', `oma_${id}_${v.key}`], { allowFailure: true });
+        for (const v of app.manifest.volumes) {
+          const name = ctx.volume(id, v.key);
+          const directory = ctx.volumeDirectory(name);
+          if (directory) {
+            const { writeVolume } = await import('../docker/volumes');
+            await writeVolume(ctx, name, {}, true);
+          }
+          await docker(ctx, ['volume', 'rm', name], { allowFailure: !directory });
+          if (directory) await fs.rmdir(directory);
+        }
       await fs.rm(ctx.p('system', 'traefik', 'dynamic', `${id}.yml`), { force: true });
       await syncRoutes(ctx);
       for (const consumer of consumers) {
@@ -349,7 +357,7 @@ export async function status(ctx: Context, id?: string) {
   await ctx.config();
   const apps = id ? [await ctx.app(id)] : await ctx.apps();
   const all = await ctx.apps();
-  const owned = new Set(all.flatMap((a) => a.manifest.volumes.map((v) => `oma_${a.id}_${v.key}`)));
+  const owned = new Set(all.flatMap((a) => a.manifest.volumes.map((v) => ctx.volume(a.id, v.key))));
   const volumes = parseDockerJson(
     (await docker(ctx, ['volume', 'ls', '--format', 'json'])).stdout,
   ).map((v) => v.Name as string);
@@ -363,9 +371,9 @@ export async function status(ctx: Context, id?: string) {
     ),
     orphaned_volumes: volumes.filter(
       (n) =>
-        n.startsWith('oma_') &&
+        n.startsWith(ctx.volumePrefix) && (ctx.namespace || !/^oma_[a-f0-9]{16}_/.test(n)) &&
         !owned.has(n) &&
-        !['oma_restic_cache'].includes(n) &&
+        n !== ctx.volume('restic', 'cache') &&
         !n.startsWith('oma_backup_stage_'),
     ),
   };

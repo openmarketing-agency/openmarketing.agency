@@ -4,7 +4,7 @@
 
 ## Routes
 
-`{id}` is the saved campaign ID. Use the console routes from a signed-in session. The VM routes are internal HTTP endpoints on the workspace Unix socket, not public URLs.
+`{id}` is the saved campaign ID. Use the console routes from a signed-in session. The agent routes are internal HTTP endpoints on the workspace API (`http://agent:8643` in Compose) and require its bearer token. They are not public URLs.
 
 | Operation | Console route | Private VM route | Success |
 | --- | --- | --- | --- |

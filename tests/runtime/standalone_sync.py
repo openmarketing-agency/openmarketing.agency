@@ -1,42 +1,38 @@
-"""Exercise the private workspace socket against a disposable native profile."""
+"""Exercise authenticated workspace HTTP against a disposable native profile."""
 
 from hashlib import sha256
 from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
-import socket
+from secrets import token_hex
 import sys
 from tempfile import TemporaryDirectory
-from threading import Lock, Thread
+from threading import Thread
 from unittest.mock import patch
 
 from agent.runtime_scope import bind_profile_scope
 from agent.secret_scope import load_env_file
 from hermes_cli.config import atomic_config_replace
 from hermes_cli.config_home import OMA_BASE_TOOLSETS, OMA_EAGER_TOOLSETS
+from hermes_cli.oma_workspace.server import WorkspaceHTTPServer
 from hermes_cli.runtime_provider import resolve_runtime_provider
 from hermes_yaml import safe_load
 
-if Path("/opt/oma/runtime/workspace.py").is_file():
-    sys.path.insert(0, "/opt/oma/runtime")
-else:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "oma-cli" / "runtime"))
-from workspace import ThreadingUnixStreamServer, WorkspaceHandler
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "oma-cli" / "runtime"))
 
 
-class Connection(HTTPConnection):
-    def connect(self):
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.settimeout(self.timeout)
-        self.sock.connect(self.host)
+WORKSPACE_KEY = token_hex(32)
 
 
-def request(address, method, path, body=None):
-    client = Connection(address, timeout=10)
+def request(address, method, path, body=None, token=WORKSPACE_KEY):
+    client = HTTPConnection(*address, timeout=10)
+    headers = {"Content-Type": "application/json"} if body is not None else {}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
     try:
         client.request(method, path, json.dumps(body) if body is not None else None,
-                       {"Content-Type": "application/json"} if body is not None else {})
+                       headers)
         reply = client.getresponse()
         return reply.status, json.loads(reply.read())
     finally:
@@ -59,8 +55,7 @@ def synced_profile(model, *toolsets):
 with TemporaryDirectory(prefix="oma-agent-sync-") as temporary:
     os.chdir(temporary)
     home = Path(temporary).resolve()
-    # Keep the Unix socket name short even on hosts with long temporary paths.
-    address = "workspace.sock"
+
     native = home / "config.yaml"
     atomic_config_replace(native, {"model": "before", "agent": {"enabled_toolsets": ["file"]}})
     root = home / "oma"
@@ -72,13 +67,14 @@ with TemporaryDirectory(prefix="oma-agent-sync-") as temporary:
     skill = home / "oma-bundle" / "skills" / "fixture" / "SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text("---\nname: fixture\ndescription: Test skill\n---\nFixture instructions\n", encoding="utf-8")
-    with ThreadingUnixStreamServer(address, WorkspaceHandler) as server:
-        server.edit_lock = Lock()
-        server.plan_chat_lock = Lock()
-        server.root = root
+    with WorkspaceHTTPServer(("127.0.0.1", 0), root, WORKSPACE_KEY) as server:
+        address = server.server_address
         worker = Thread(target=server.serve_forever)
         worker.start()
         try:
+            assert request(address, "GET", "/health", token=None)[0] == 401
+            assert request(address, "POST", "/workspace/agents/default/sync", {}, token=token_hex(32))[0] == 401
+            assert safe_load(native.read_bytes())["model"] == "before"
             stale = post(address, "default", {"revision": "0" * 64})
             assert stale[0] == 409, stale
             assert post(address, "default", {"model": "ignored"})[0] == 422
@@ -207,16 +203,7 @@ with TemporaryDirectory(prefix="oma-agent-sync-") as temporary:
                 assert load_env_file(profile_config.parent / ".env")["OPENROUTER_API_KEY"] == new_key
 
             import bootstrap
-            from unittest.mock import patch
-
-            atomic_write = bootstrap.atomic_write
-            def write_fixture(path, data, **kwargs):
-                if path == Path("/run/oma-console/gateway.key"):
-                    path = home / "fixture-gateway.key"
-                return atomic_write(path, data, **kwargs)
-
-            with patch.object(bootstrap, "atomic_write", write_fixture):
-                bootstrap.bootstrap(home)
+            bootstrap.bootstrap_native(home, "127.0.0.1", 8642, provision_missing=True)
             assert load_env_file(home / ".env")["OPENROUTER_API_KEY"] == new_key
             assert safe_load(native.read_bytes())["model"] == {**expected, "api_key": "${OPENROUTER_API_KEY}"}
 
@@ -389,4 +376,4 @@ with TemporaryDirectory(prefix="oma-agent-sync-") as temporary:
         finally:
             server.shutdown()
             worker.join()
-print("Standalone agent sync passed over the private Unix socket")
+print("Standalone agent sync passed over authenticated HTTP")

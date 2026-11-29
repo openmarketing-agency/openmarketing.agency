@@ -110,7 +110,7 @@ export async function syncRoutes(ctx: Context) {
   await syncRouteVolume(ctx, files);
   const running =
     parseDockerJson(
-      (await docker(ctx, ['ps', '--filter', 'label=oma.app=traefik', '--format', 'json'])).stdout,
+      (await docker(ctx, ['ps', '--filter', `label=com.docker.compose.project=${ctx.appProject('traefik')}`, '--format', 'json'])).stdout,
     ).length > 0;
   if (!running) return;
   const config = await ctx.config();
@@ -184,6 +184,6 @@ export async function configureTraefik(ctx: Context) {
   }
   const text = stringify(staticConfig);
   await write(ctx.p('system', 'traefik', 'traefik.yml'), text);
-  await writeVolume(ctx, 'oma_traefik_config', { 'traefik.yml': text, 'dynamic/.keep': '' });
+  await writeVolume(ctx, ctx.volume('traefik', 'config'), { 'traefik.yml': text, 'dynamic/.keep': '' });
   await syncRoutes(ctx);
 }

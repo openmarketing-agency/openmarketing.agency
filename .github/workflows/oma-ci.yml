@@ -5,12 +5,19 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      validate_native_artifacts:
+        description: Build and validate native packaging on Linux amd64 and arm64 (no release publication)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   verify:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -38,9 +45,10 @@ jobs:
       - run: node tests/console-routing.smoke.mjs
       - run: node tests/console-routing.smoke.mjs --dev
 
-  outer:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+  stack:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -49,13 +57,86 @@ jobs:
         with:
           bun-version: '1.4.4'
       - run: bun install --cwd oma-cli --frozen-lockfile
-      - run: bun test tests/stack/outer.test.ts
+      - run: bun test tests/stack/console-build.test.ts tests/stack/native-packager-fixture.test.ts
       - run: bash oma/build.sh check v$(bun -p 'Bun.YAML.parse(await Bun.file("oma/versions.yaml").text()).version')
-      - name: Set up Buildx for the console image archive
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+  native-artifacts:
+    # Manual native packaging and lifecycle validation, with no publication.
+    if: github.event_name == 'workflow_dispatch' && inputs.validate_native_artifacts && github.repository == 'openmarketing-agency/openmarketing.agency' && github.ref_type == 'branch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      ARCH: ${{ matrix.arch }}
+      FIXTURE_VERSION: '90.1.0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          driver: docker-container
-      - run: bash oma/build.sh production
-      - run: bash tests/runtime/smoke.sh oma
-      - run: bash tests/runtime/smoke-migration.sh oma
-      - run: bash tests/runtime/smoke-dev.sh
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.4'
+      - name: Build and check the relocatable agent archive
+        run: |
+          agents="$RUNNER_TEMP/native-agents"
+          asset="oma-agent-v$FIXTURE_VERSION-linux-$ARCH.tar.gz"
+          bash oma/build-native-agent.sh "$FIXTURE_VERSION" "$agents"
+          (cd "$agents" && sha256sum --check --strict "$asset.sha256")
+          bash tests/runtime/native-artifact.sh "$agents/$asset"
+      - name: Build console locally and validate native offline bundle
+        run: |
+          agents="$RUNNER_TEMP/native-agents"
+          bundles="$RUNNER_TEMP/native-bundles"
+          asset="oma-agent-v$FIXTURE_VERSION-linux-$ARCH.tar.gz"
+          bundle="oma-v$FIXTURE_VERSION-linux-$ARCH.tar.gz"
+          console="ghcr.io/openmarketing-agency/oma-console:v$FIXTURE_VERSION"
+          OMA_CONSOLE_IMAGE="$console" OMA_BUILD_PLATFORM="linux/$ARCH" bash oma/build.sh console
+          bun oma/package.ts bundle-local "$FIXTURE_VERSION" "$bundles" --agent-dir "$agents"
+          cd "$bundles"
+          sha256sum --check --strict "$bundle.sha256"
+          test "$(tar -tzf "$bundle")" = "$(printf '%s\n' oma-native-stack.json images.tar agent.tar.gz)"
+          read -r digest _ < "$agents/$asset.sha256"
+          tar -xOzf "$bundle" oma-native-stack.json | jq -e \
+            --arg platform "linux/$ARCH" --arg asset "$asset" --arg digest "$digest" --arg console "$console" \
+            '.schema == 2 and .platform == $platform and (.agent | keys) == [$platform]
+             and .agent[$platform] == {asset: $asset, sha256: $digest}
+             and (.images | keys) == ["camofox", "console"] and .images.console.ref == $console'
+          bundled_agent=$(tar -xOzf "$bundle" agent.tar.gz | sha256sum)
+          test "${bundled_agent%% *}" = "$digest"
+          tar -xzf "$bundle" images.tar
+          tar -xOf images.tar manifest.json | jq -e --arg console "$console" '[.[].RepoTags[]] == [$console]'
+        shell: bash
+      - name: Exercise the compiled CLI and native stack
+        run: |
+          bun install --cwd oma-cli --frozen-lockfile
+          (cd oma-cli && bun run build --current)
+          sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin oma-smoke
+          sudo env OMA_TEST_AGENT_USER=oma-smoke bash tests/runtime/smoke-native.sh "$PWD/oma-cli/dist/oma" \
+            "$RUNNER_TEMP/native-bundles/oma-v$FIXTURE_VERSION-linux-$ARCH.tar.gz"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: oma-native-validation-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/native-agents/oma-agent-v90.1.0-linux-${{ matrix.arch }}.tar.gz
+            ${{ runner.temp }}/native-agents/oma-agent-v90.1.0-linux-${{ matrix.arch }}.tar.gz.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  verify-native-artifacts:
+    needs: native-artifacts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: oma-native-validation-*
+          merge-multiple: true
+          path: assets
+      - name: Verify the downloaded pair of release candidates (no publication)
+        working-directory: assets
+        run: sha256sum --check --strict oma-agent-v90.1.0-linux-amd64.tar.gz.sha256 oma-agent-v90.1.0-linux-arm64.tar.gz.sha256

@@ -9,16 +9,17 @@ RUN apt-get update \
 
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
-COPY oma-console/package.json oma-console/package-lock.json ./
+COPY package.json package-lock.json ./
 RUN npm ci \
     && chown node:node /app \
     && install -d -m 0700 -o node -g node /app/data
-COPY --chown=node:node oma-console/ ./
+COPY --chown=node:node . ./
 USER node
 
 FROM oma-tooling AS oma-build
 ARG CONSOLE_VERSION
-RUN test "$(node -p 'require("./package.json").version')" = "$CONSOLE_VERSION" && npm run build
+RUN if [ -n "$CONSOLE_VERSION" ]; then test "$(node -p 'require("./package.json").version')" = "$CONSOLE_VERSION" || exit 1; fi \
+    && npm run build
 
 FROM ${NODE_IMAGE} AS oma-runtime
 

@@ -10,7 +10,8 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 
 from hermes_state import SessionDB
-from workspace import ThreadingUnixStreamServer, WorkspaceHandler
+from socketserver import ThreadingUnixStreamServer
+from hermes_cli.oma_workspace.server import WorkspaceHandler
 
 
 class WorkspaceConnection(HTTPConnection):

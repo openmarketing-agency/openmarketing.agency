@@ -1,0 +1,65 @@
+name: Release OMA CLI
+
+on:
+  push:
+    tags: ['oma-cli-v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'openmarketing-agency/openmarketing.agency' && !github.event.deleted
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe481612793e7ff4bf # v2
+        with:
+          bun-version: '1.4.4'
+      - name: Verify and package native binary
+        working-directory: oma-cli
+        run: |
+          version=$(bun -p 'require("./package.json").version')
+          test "$GITHUB_REF_NAME" = "oma-cli-v$version"
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun test
+          if [ "$ARCH" = amd64 ]; then bun run build; else bun run build --current; fi
+          mkdir -p "$RUNNER_TEMP/stage" "$RUNNER_TEMP/artifact"
+          install -m 0755 dist/oma "$RUNNER_TEMP/stage/oma"
+          cp LICENSE LICENSE.omactl "$RUNNER_TEMP/stage/"
+          test "$("$RUNNER_TEMP/stage/oma" --version)" = "$version"
+          tar -czf "$RUNNER_TEMP/artifact/$GITHUB_REF_NAME-linux-$ARCH.tar.gz" -C "$RUNNER_TEMP/stage" oma LICENSE LICENSE.omactl
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cli-${{ matrix.arch }}
+          path: ${{ runner.temp }}/artifact/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: cli-*
+          merge-multiple: true
+          path: assets
+      - name: Publish CLI separately from the stack release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd assets
+          sha256sum "$GITHUB_REF_NAME-linux-amd64.tar.gz" "$GITHUB_REF_NAME-linux-arm64.tar.gz" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --latest=false ./*.tar.gz SHA256SUMS

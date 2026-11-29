@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import socket
 from socketserver import ThreadingUnixStreamServer
-import sys
 from tempfile import TemporaryDirectory
 from threading import Lock, Thread
 from types import SimpleNamespace
@@ -121,8 +120,7 @@ def verify_document_layout(address, workspace):
 
 
 def verify(home):
-    sys.path.insert(0, "/opt/oma/runtime")
-    from workspace import WorkspaceHandler
+    from hermes_cli.oma_workspace.server import WorkspaceHandler
 
     result = 'root = Dashboard([Section("Campaign activity", [])])'
     # Match a full OpenUI schema prompt and exercise the workspace transport above the old 16 KiB limit.

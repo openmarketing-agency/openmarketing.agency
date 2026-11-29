@@ -11,7 +11,8 @@ from unittest.mock import patch
 from hermes_cli import kanban_db
 from hermes_cli.kanban_db_connect import connect_closing
 
-from workspace import WorkspaceError, campaign_lifecycle_status, pending_campaign_pauses, recover_campaign_pauses
+from hermes_cli.oma_workspace import server as workspace
+from hermes_cli.oma_workspace.server import WorkspaceError, campaign_lifecycle_status, pending_campaign_pauses, recover_campaign_pauses
 
 
 def save_campaign(root, campaign_id, state):
@@ -48,7 +49,7 @@ def verify_startup_recovery(root):
         save_campaign(root, campaign_id, "paused")
         return {"state": "paused"}
 
-    with patch("workspace.change_campaign_lifecycle", side_effect=pause), patch("workspace.sleep") as wait:
+    with patch.object(workspace, "change_campaign_lifecycle", side_effect=pause), patch.object(workspace, "sleep") as wait:
         recover_campaign_pauses(root, pending, lock)
         assert wait.call_count == 2
     assert len(requests) == 3 and requests[0][1]["revision"] == original_revision

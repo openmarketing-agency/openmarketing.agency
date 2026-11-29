@@ -1,0 +1,60 @@
+import { expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { nativeComposeSpec, nativeDeploymentSettings } from '../src/native-compose';
+
+const consoleImage = 'ghcr.io/openmarketing-agency/oma-console@sha256:' + '1'.repeat(64);
+const camofox = 'ghcr.io/jo-inc/camofox-browser@sha256:' + '2'.repeat(64);
+
+function fixture(use: (dir: string) => void) {
+  const dir = mkdtempSync(join(tmpdir(), 'oma-native-compose-'));
+  try { mkdirSync(join(dir, '.oma')); use(dir); }
+  finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('only selected operator inputs are resolved, including shell-over-file ports', () => fixture(dir => {
+  writeFileSync(join(dir, '.oma', '.env'), 'OMA_GATEWAY_PORT=18000\nOMA_WORKSPACE_PORT=18001\nOMA_COOKIE_SECURE=true\nCOMPOSE_FILE=/tmp/foreign\n');
+  expect(nativeDeploymentSettings(dir, { OMA_GATEWAY_PORT: '18002', OMA_WORKSPACE_PORT: '' })).toMatchObject({
+    ports: { gateway: 18002, workspace: 18001, dashboard: 9119, console: 3000, camofox: 9377 },
+    console: { OMA_COOKIE_SECURE: 'true', OMA_APP_URL: 'http://localhost:3000' },
+  });
+  expect(nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '3400' }).console.OMA_APP_URL).toBe('http://localhost:3400');
+}));
+
+test('bad/non-decimal, colliding or non-loopback listener inputs are refused', () => fixture(dir => {
+  for (const env of [{ OMA_CONSOLE_PORT: '0' }, { OMA_CONSOLE_PORT: '03000' }, { OMA_WORKSPACE_PORT: '8642' }, { OMA_BIND_ADDRESS: '0.0.0.0' }]) {
+    expect(() => nativeDeploymentSettings(dir, env)).toThrow();
+  }
+  expect(() => nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '9377' }, true)).toThrow(/distinct/);
+}));
+
+test('native Compose configuration is console and optional browser only, with separate read-only key binds', () => fixture(dir => {
+  const settings = nativeDeploymentSettings(dir, { OMA_WORKSPACE_PORT: '18643' });
+  const config = nativeComposeSpec({ consoleImage, camofox, uid: 1000, gid: 1000, settings });
+  const { services } = JSON.parse(config);
+  expect(Object.keys(services)).toEqual(['console', 'camofox']);
+  expect(services.camofox.profiles).toEqual(['browser']);
+  expect(services.console).toMatchObject({ network_mode: 'host', user: '1000:1000', environment: {
+    HOSTNAME: '127.0.0.1', PORT: '3000', OMA_WORKSPACE_URL: 'http://127.0.0.1:18643',
+    OMA_AGENT_API_KEY_FILE: '/run/oma-keys/gateway.key', OMA_WORKSPACE_API_KEY_FILE: '/run/oma-keys/workspace.key',
+  } });
+  expect(services.console.ports).toBeUndefined();
+  expect(services.console.volumes).toEqual([
+    { type: 'bind', source: './.oma/console', target: '/app/data', bind: { create_host_path: false } },
+    { type: 'bind', source: './.oma/keys/gateway.key', target: '/run/oma-keys/gateway.key', read_only: true, bind: { create_host_path: false } },
+    { type: 'bind', source: './.oma/keys/workspace.key', target: '/run/oma-keys/workspace.key', read_only: true, bind: { create_host_path: false } },
+  ]);
+  expect(services.camofox.ports).toEqual(['127.0.0.1:9377:9377']);
+  expect(config).not.toContain('console-bridge');
+  expect(config).not.toContain('.oma/agent');
+}));
+
+test('dev Compose watches only console source and retains the same private connections', () => fixture(dir => {
+  const settings = nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '13000' });
+  const { services } = JSON.parse(nativeComposeSpec({ consoleImage: 'oma-console:dev', camofox, uid: 1000, gid: 1000, settings, devSource: '/checkout/oma-console' }));
+  expect(services.console.command).toContain('127.0.0.1');
+  expect(services.console.environment).toMatchObject({ OMA_ENVIRONMENT: 'development', PORT: '13000', OMA_AGENT_URL: 'http://127.0.0.1:8642' });
+  expect(services.console.develop.watch[0]).toMatchObject({ path: '/checkout/oma-console', target: '/app' });
+  expect(services.console.develop.watch[0].ignore).toContain('.env.*');
+}));

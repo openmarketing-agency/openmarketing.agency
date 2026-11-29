@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import * as api from "@/lib/backend";
 import { clearToken, getAccessToken, setToken } from "@/lib/session";
+import { workspaceConfigured } from "@/lib/server/agent-workspace";
 
 /**
  * Authentication Server Actions.
@@ -30,7 +31,7 @@ export async function loginAction(
   }
 
   await setToken(result.data);
-  redirect(process.env.OMA_WORKSPACE_SOCKET ? "/agent-setup" : "/dashboard");
+  redirect(workspaceConfigured() ? "/agent-setup" : "/dashboard");
 }
 
 export async function registerAction(

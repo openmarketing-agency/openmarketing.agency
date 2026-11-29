@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 from hermes_yaml import safe_load
 
-sys.path.insert(0, "/opt/oma/runtime")
-from workspace import (
+from hermes_cli.oma_workspace import server as workspace
+from hermes_cli.oma_workspace.server import (
     WorkspaceError, agent_profile, brand_document, brand_logo, records, sync_campaign_configuration,
     update_campaign_configuration, update_knowledge, update_record,
 )
@@ -229,7 +229,7 @@ with TemporaryDirectory() as temporary:
     assert active["internalDocumentation"] == {"index": "docs/repo/architecture.md", "mode": "summarized"}
 
     from base64 import b64decode
-    from workspace import brand_asset
+    from hermes_cli.oma_workspace.server import brand_asset
     def fetch_asset(file):
         return brand_asset(root, "example", files[file]["id"])
 
@@ -300,7 +300,7 @@ with TemporaryDirectory() as temporary:
     })
     keys = {"HERMES_MODEL_API_KEY": "fixture-model-key", "COMPOSIO_API_KEY": "fixture-composio-key",
             "EXTRA_TOOL_TOKEN": "fixture-extra-key"}
-    with patch.dict(os.environ, {"UNRELATED_TOKEN": "fixture-unrelated"}), patch("workspace.ensure_bundled_campaign_routing"), patch("workspace.subprocess.Popen") as native:
+    with patch.dict(os.environ, {"UNRELATED_TOKEN": "fixture-unrelated"}), patch.object(workspace, "ensure_bundled_campaign_routing"), patch.object(workspace.subprocess, "Popen") as native:
         worker = native.return_value.__enter__.return_value
         worker.returncode = 0
         reject_call(422, sync_campaign_configuration, root, "seo", {
@@ -325,7 +325,7 @@ with TemporaryDirectory() as temporary:
     legacy["model"].update(api_key="${OMA_HERMES_API_KEY}", key_env="OMA_HERMES_API_KEY")
     campaign.write_text(json.dumps(legacy))
     legacy_revision = sha256(campaign.read_bytes()).hexdigest()
-    with patch("workspace.ensure_bundled_campaign_routing"), patch("workspace.subprocess.Popen") as native:
+    with patch.object(workspace, "ensure_bundled_campaign_routing"), patch.object(workspace.subprocess, "Popen") as native:
         native.return_value.__enter__.return_value.returncode = 0
         reject_call(422, sync_campaign_configuration, root, "seo", {
             "revision": legacy_revision, "env": {"OMA_HERMES_API_KEY": "retired-app-default"},

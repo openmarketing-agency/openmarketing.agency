@@ -1,6 +1,6 @@
 """Serve selected default-profile workspace records to the local OMA console.
 
-The Unix socket is shared with the console. All paths and editable fields are
+The HTTP listener authenticates the console. All paths and editable fields are
 fixed by the service, and runtime configuration and credentials stay private.
 """
 
@@ -9,8 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from errno import ELOOP
 from hashlib import sha256
+from hmac import compare_digest
 from http.client import HTTPConnection, HTTPException
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.util import find_spec
 from io import StringIO
 from itertools import chain
@@ -20,7 +21,6 @@ from pathlib import Path
 import re
 from secrets import token_hex
 from signal import SIGKILL
-from socketserver import ThreadingUnixStreamServer
 from tempfile import TemporaryFile
 from threading import Lock, Thread
 from time import sleep
@@ -36,7 +36,8 @@ from hermes_yaml import YAMLError, roundtrip_yaml, safe_load
 from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.scalarstring import LiteralScalarString
 
-from custom_mcp import MCPCheckError, approved_url, check_tools, toolkit_connections
+from .custom_mcp import MCPCheckError, approved_url, check_tools, toolkit_connections
+from .paths import managed_path
 
 
 COLLECTIONS = ("brands", "playbooks", "campaigns", "agents")
@@ -1205,7 +1206,6 @@ def read_legacy_install_registry(path):
 
 def ensure_bundled_campaign_routing(root, campaign_id, record, source, mode, *, allow_new=False):
     """Link legacy bundled profiles to their native campaign board before the first sync."""
-    from bootstrap import managed_path
     from hermes_cli import kanban_db
     from hermes_cli.oma_campaigns.install import _install_lock
     from hermes_cli.oma_campaigns.schema import validate_record
@@ -1552,7 +1552,7 @@ def sync_agent_configuration(root, agent_id, request):
         revision = sha256(source).hexdigest()
         if request.get("revision", revision) != revision:
             raise WorkspaceError(409, "This agent changed before sync. Reload its settings and try again.")
-        command = [sys.executable, str(Path(__file__).with_name("sync_standalone.py")), agent_id, revision]
+        command = [sys.executable, "-m", "hermes_cli.oma_workspace.sync_standalone", agent_id, revision]
         if COMPOSIO_KEY in env:
             composio = default_composio_server(parse_record(source, agent_id)) if agent_id == "default" else None
             if "revision" not in request or not (composio and composio["hasKey"]):
@@ -1961,7 +1961,7 @@ def campaign_progress(root, campaign_id):
 
 
 def campaign_agent_activity(root, campaign_id, request):
-    from campaign_activity import ActivityError, read_activity
+    from .campaign_activity import ActivityError, read_activity
 
     campaign = read_saved_campaign(root, campaign_id)
     profiles = ["default"]
@@ -2479,18 +2479,56 @@ def recover_campaign_pauses(root, pending, edit_lock):
             sleep(5)
 
 
-if __name__ == "__main__":
-    socket_path = Path(os.environ.get("OMA_WORKSPACE_SOCKET", "/run/oma-console/workspace.sock"))
-    socket_path.unlink(missing_ok=True)
+class WorkspaceHTTPServer(ThreadingHTTPServer):
+    def __init__(self, address, root: Path, workspace_key: str):
+        self.root = root
+        self.workspace_key = workspace_key
+        self.edit_lock = Lock()
+        self.plan_chat_lock = Lock()
+        self.analytics_lock = Lock()
+        self.layout_lock = Lock()
+        super().__init__(address, AuthenticatedWorkspaceHandler)
+
+
+class AuthenticatedWorkspaceHandler(WorkspaceHandler):
+    server: WorkspaceHTTPServer
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        values = self.headers.get_all("Authorization", [])
+        if len(values) == 1:
+            scheme, _, token = values[0].partition(" ")
+            if scheme.lower() == "bearer" and re.fullmatch(r"[0-9a-f]{64}", token) and compare_digest(token, self.server.workspace_key):
+                return True
+        self.close_connection = True
+        self.reply(401, {"message": "Workspace authentication required."})
+        return False
+
+
+def workspace_listener(env):
+    host = env.get("OMA_WORKSPACE_HOST", "127.0.0.1")
+    raw = env.get("OMA_WORKSPACE_PORT", "8643")
+    if host not in ("127.0.0.1", "0.0.0.0") or not re.fullmatch(r"[0-9]{4,5}", raw):
+        raise ValueError("Invalid workspace listener")
+    port = int(raw)
+    if not 1024 <= port <= 65535:
+        raise ValueError("Invalid workspace listener port")
+    return host, port, Path(env.get("OMA_WORKSPACE_API_KEY_FILE", "/run/oma-console/workspace.key"))
+
+
+def main():
+    host, port, key_path = workspace_listener(os.environ)
+    workspace_key = key_path.read_text().strip()
+    if not re.fullmatch(r"[0-9a-f]{64}", workspace_key):
+        raise SystemExit("Invalid workspace service credential.")
     os.umask(0o077)
-    with ThreadingUnixStreamServer(str(socket_path), WorkspaceHandler) as server:
-        server.edit_lock = Lock()
-        server.plan_chat_lock = Lock()
-        server.analytics_lock = Lock()
-        server.layout_lock = Lock()
-        server.root = Path(os.environ["HERMES_HOME"]) / "oma"
-        socket_path.chmod(0o660)
+    with WorkspaceHTTPServer((host, port), Path(os.environ["HERMES_HOME"]) / "oma", workspace_key) as server:
         pending = pending_campaign_pauses(server.root)
         if pending:
             Thread(target=recover_campaign_pauses, args=(server.root, pending, server.edit_lock), daemon=True).start()
         server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

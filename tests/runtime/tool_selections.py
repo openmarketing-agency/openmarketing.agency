@@ -8,16 +8,12 @@ import os
 from pathlib import Path
 import socket
 import stat
-import sys
+from socketserver import ThreadingUnixStreamServer
 from tempfile import TemporaryDirectory
 from threading import Lock, Thread
 from unittest.mock import patch
 
-if Path("/opt/oma/runtime/workspace.py").is_file():
-    sys.path.insert(0, "/opt/oma/runtime")
-else:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "oma-cli" / "runtime"))
-from workspace import ThreadingUnixStreamServer, WorkspaceHandler
+from hermes_cli.oma_workspace.server import WorkspaceHandler
 
 
 ENDPOINT = "/workspace/tool-selections"
@@ -127,7 +123,7 @@ with TemporaryDirectory(prefix="oma-tool-selections-") as temporary:
             original_fsync(descriptor)
 
         # A rename succeeds before directory fsync. A retry waits for durability too.
-        with patch("workspace.os.fsync", side_effect=fail_workspace_fsync):
+        with patch("hermes_cli.oma_workspace.server.os.fsync", side_effect=fail_workspace_fsync):
             assert import_rows(receipt)[0] == 503
             assert receipt["migrationId"] in json.loads(sidecar.read_bytes())["imports"]
             assert import_rows(receipt)[0] == 503

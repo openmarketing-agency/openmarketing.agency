@@ -7,20 +7,20 @@ const { join } = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { stripVTControlCharacters } = require("node:util");
 
-function ensureSigningKey() {
-  if (process.env.OMA_SECRET_KEY?.trim()) return;
+function ensureKey(variable, filename, generate) {
+  if (process.env[variable]?.trim()) return;
   const directory = process.env.OMA_DATA_DIR || "data";
-  const keyFile = join(directory, ".signing-key");
+  const keyFile = join(directory, filename);
   mkdirSync(directory, { mode: 0o700, recursive: true });
   try {
-    process.env.OMA_SECRET_KEY = readFileSync(keyFile, "utf8");
+    process.env[variable] = readFileSync(keyFile, "utf8");
     return;
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
 
-  const temporary = join(directory, `.signing-key-${randomUUID()}`);
-  writeFileSync(temporary, randomBytes(32).toString("hex"), { mode: 0o600, flag: "wx" });
+  const temporary = join(directory, `${filename}-${randomUUID()}`);
+  writeFileSync(temporary, generate(), { mode: 0o600, flag: "wx" });
   try {
     // A concurrent startup can only see a complete key, and the first one wins.
     linkSync(temporary, keyFile);
@@ -29,10 +29,13 @@ function ensureSigningKey() {
   } finally {
     unlinkSync(temporary);
   }
-  process.env.OMA_SECRET_KEY = readFileSync(keyFile, "utf8");
+  process.env[variable] = readFileSync(keyFile, "utf8");
 }
 
-ensureSigningKey();
+ensureKey("OMA_SECRET_KEY", ".signing-key", () => randomBytes(32).toString("hex"));
+if (process.env.OMA_WORKSPACE_URL?.trim() || process.env.OMA_WORKSPACE_SOCKET) {
+  ensureKey("OMA_INTEGRATION_ENCRYPTION_KEY", ".integration-key", () => randomBytes(32).toString("base64url") + "=");
+}
 
 const log = console.log;
 const nextAddressLine = /^- (?:Local|Network):\s+https?:\/\/\S+:\d+$/;

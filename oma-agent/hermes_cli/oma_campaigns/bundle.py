@@ -1,6 +1,8 @@
 """Locate the shared OMA skill bundle and seed packages during setup."""
 
+import os
 import shutil
+import stat
 import tempfile
 from pathlib import Path
 
@@ -28,13 +30,26 @@ def bundle_dir(home: Path) -> Path:
     return path
 
 
+def _copy_skill_state(source: Path, target: Path) -> None:
+    """Copy immutable templates into private state, keeping only file executability."""
+    shutil.copytree(source, target, symlinks=True)
+    for directory, _, files in os.walk(target):
+        path = Path(directory)
+        path.chmod(0o700)
+        for name in files:
+            item = path / name
+            mode = item.lstat().st_mode
+            if stat.S_ISREG(mode):
+                item.chmod(0o700 if mode & 0o111 else 0o600)
+
+
 def _seed_package(source: Path, package: Path) -> None:
     if package.exists() or package.is_symlink():
         return
     package.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".role-skill-", dir=package.parent) as staging:
         staged = Path(staging) / package.name
-        shutil.copytree(source, staged)
+        _copy_skill_state(source, staged)
         if not package.exists() and not package.is_symlink():
             staged.rename(package)
 
@@ -69,7 +84,7 @@ def seed_bundle(source: Path, home: Path) -> None:
     # Stage on the home filesystem so a failed copy never leaves a partial bundle.
     with tempfile.TemporaryDirectory(prefix=".oma-bundle-", dir=home) as staging:
         staged = Path(staging) / destination.name
-        shutil.copytree(source / "skills", staged / "skills", symlinks=True)
+        _copy_skill_state(source / "skills", staged / "skills")
         for filename in ("LICENSE", "README.md"):
             if (source / filename).is_file():
                 shutil.copy2(source / filename, staged / filename)

@@ -1,0 +1,222 @@
+import { expect, test } from 'bun:test';
+import { cliVersions, nativeAgentAsset, nativeRegistryManifest, nativeVersions, parseNativeManifest, releaseUrl, stageNativeAgent, withNativeAgentDownload, withNativeBundle } from '../src/release';
+import { existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+
+const version = '90.1.0';
+const platform = 'linux/amd64';
+const other = 'linux/arm64';
+const digest = 'ab'.repeat(32);
+const consoleImage = 'ghcr.io/openmarketing-agency/oma-console';
+const agent = (arch: string, sha256 = digest) => ({ asset: `oma-agent-v${version}-${arch.replace('/', '-')}.tar.gz`, sha256 });
+const camofox = `ghcr.io/jo-inc/camofox-browser@sha256:${digest}`;
+const registry = () => ({ schema: 2 as const, version, images: { console: { ref: `${consoleImage}@sha256:${digest}` }, camofox }, agent: { [platform]: agent(platform), [other]: agent(other) } });
+const offline = (sha256 = digest) => ({ schema: 2, version, platform, images: { console: { ref: `${consoleImage}:v${version}`, id: `sha256:${digest}` }, camofox }, agent: { [platform]: agent(platform, sha256) } } as const);
+const parse = (value: unknown, source: 'registry' | 'bundle' | 'installed' = 'registry', expected = version) => parseNativeManifest(JSON.stringify(value), source, expected);
+
+test('schema 2 separates digest-pinned online manifests from platform-specific offline manifests', () => {
+  expect(parse(registry())).toEqual(registry());
+  expect(parse(offline(), 'bundle')).toEqual(offline());
+  expect(parse(offline(), 'installed')).toEqual(offline());
+  expect(parse(registry(), 'installed')).toEqual(registry());
+  expect(nativeAgentAsset(version, platform)).toBe(agent(platform).asset);
+  expect(() => parse(registry(), 'bundle')).toThrow(/platform/);
+  expect(() => parse(offline())).toThrow(/platform/);
+  expect(() => parse({ ...registry(), schema: 1 })).toThrow(/schema/);
+  expect(() => parse(registry(), 'registry', '90.1.1')).toThrow(/version/);
+  expect(() => parse({ ...offline(), platform: 'linux/riscv64' }, 'bundle')).toThrow(/platform/);
+  expect(() => parse({ ...offline(), agent: registry().agent }, 'bundle')).toThrow(/platform/);
+  expect(() => parse({ ...registry(), agent: offline().agent })).toThrow(/platform/);
+  expect(() => parse({ ...registry(), images: { ...registry().images, agent: {} } })).toThrow(/image/i);
+});
+
+test('native manifests reject noncanonical assets and digests', () => {
+  for (const value of [{}, { asset: agent(platform).asset }, agent(platform, `sha256:${digest}`), agent(platform, digest.toUpperCase()),
+    { ...agent(platform), asset: '../agent.tar.gz' }, { ...agent(platform), asset: 'https://example.test/agent.tar.gz' }, agent(other)]) {
+    const manifest = registry();
+    expect(() => parse({ ...manifest, agent: { ...manifest.agent, [platform]: value } })).toThrow(/agent/i);
+  }
+});
+
+test('stack discovery skips Docker releases and CLI releases stay independent', async () => {
+  const release = (tag_name: string, names: string[], draft = false) => ({ tag_name, assets: names.map(name => ({ name })), draft });
+  const request = (async (url: string) => {
+    if (url.includes('/releases/download/')) {
+      expect(url).toBe(releaseUrl('stack', version, 'oma-native-stack.json'));
+      return Response.json(registry());
+    }
+    return Response.json([
+      release(`v${version}`, ['oma-native-stack.json', agent(platform).asset]),
+      release('v90.1.1', ['oma-stack.json']),
+      release('v90.1.2', ['oma-native-stack.json', 'oma-agent-v90.1.2-linux-arm64.tar.gz']),
+      release('v90.1.3', ['oma-native-stack.json', 'oma-agent-v90.1.3-linux-amd64.tar.gz'], true),
+      release('oma-cli-v90.1.4', ['oma-cli-v90.1.4-linux-amd64.tar.gz', 'SHA256SUMS']),
+    ]);
+  }) as typeof fetch;
+  expect(await nativeRegistryManifest(version, request)).toEqual(registry());
+  expect(await nativeVersions(platform, request)).toEqual([version]);
+  expect(await nativeVersions(other, request)).toEqual(['90.1.2']);
+  expect(await cliVersions('amd64', request)).toEqual(['90.1.4']);
+});
+
+const hash = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
+async function fixture(use: (runtimeDir: string, pack: (names: string[], metadata?: unknown, content?: Buffer | string) => string, dir: string) => Promise<void>) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'oma-native-release-')));
+  try {
+    const runtimeDir = join(dir, '.oma', 'agent-runtime');
+    mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
+    const pack = (names: string[], metadata: unknown = offline(hash('agent bytes')), content: Buffer | string = 'agent bytes') => {
+      const archive = join(dir, 'bundle.tar.gz');
+      for (const name of ['oma-native-stack.json', 'oma-stack.json']) writeFileSync(join(dir, name), JSON.stringify(metadata));
+      writeFileSync(join(dir, 'agent.tar.gz'), content);
+      writeFileSync(join(dir, 'images.tar'), 'console bytes');
+      expect(Bun.spawnSync(['tar', '-czf', archive, '-C', dir, ...names]).exitCode).toBe(0);
+      writeFileSync(`${archive}.sha256`, `${hash(readFileSync(archive))}\n`);
+      return archive;
+    };
+    await use(runtimeDir, pack, dir);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+const nativeMembers = ['oma-native-stack.json', 'images.tar', 'agent.tar.gz'];
+
+test('offline extraction rejects old and ambiguous bundles and checks the outer checksum', async () => fixture(async (runtimeDir, pack) => {
+  const reject = (archive: string) => withNativeBundle(archive, platform, runtimeDir, () => { throw new Error('Unexpected bundle callback'); });
+  await expect(reject(pack(['oma-stack.json', 'images.tar'], { schema: 1 }))).rejects.toThrow(/members/i);
+  await expect(reject(pack([...nativeMembers, 'oma-stack.json']))).rejects.toThrow(/members/i);
+  await expect(reject(pack([...nativeMembers, 'agent.tar.gz']))).rejects.toThrow(/members/i);
+  const archive = pack(nativeMembers, { schema: 1 });
+  await expect(reject(archive)).rejects.toThrow(/schema/i);
+  writeFileSync(`${archive}.sha256`, `${'0'.repeat(64)}\n`);
+  await expect(reject(archive)).rejects.toThrow(/SHA-256/);
+}));
+
+test('native bundle only exposes its fixed files after checking platform and both hashes', async () => fixture(async (runtimeDir, pack, dir) => {
+  let calls = 0;
+  const use = (_manifest: ReturnType<typeof parse>, files: { agent: string; images: string }) => {
+    calls++;
+    expect(readFileSync(files.agent, 'utf8')).toBe('agent bytes');
+    expect(readFileSync(files.images, 'utf8')).toBe('console bytes');
+    expect(existsSync(join(files.agent, '..', 'bundle.tar.gz'))).toBe(false);
+    return files.agent;
+  };
+  const archive = pack(nativeMembers);
+  const staged = await withNativeBundle(archive, platform, runtimeDir, use);
+  expect(() => readFileSync(staged)).toThrow(/ENOENT/);
+  await expect(withNativeBundle(archive, other, runtimeDir, use)).rejects.toThrow(/linux\/arm64/);
+  await expect(withNativeBundle(pack(nativeMembers, offline()), platform, runtimeDir, use)).rejects.toThrow(/SHA-256/);
+  await expect(withNativeBundle(pack([...nativeMembers, 'images.tar']), platform, runtimeDir, use)).rejects.toThrow(/members/i);
+  rmSync(join(dir, 'images.tar'));
+  symlinkSync('agent.tar.gz', join(dir, 'images.tar'));
+  expect(Bun.spawnSync(['tar', '-czf', archive, '-C', dir, ...nativeMembers]).exitCode).toBe(0);
+  writeFileSync(`${archive}.sha256`, `${hash(readFileSync(archive))}\n`);
+  await expect(withNativeBundle(archive, platform, runtimeDir, use)).rejects.toThrow(/members/i);
+  expect(calls).toBe(1);
+}));
+
+test('registry agent download checks the canonical URL and hides mismatched bytes', async () => fixture(async (runtimeDir) => {
+  const source = registry();
+  const manifest = parse({ ...source, agent: { ...source.agent, [platform]: agent(platform, hash('registry agent')) } });
+  let calls = 0;
+  const use = (file: string) => { calls++; expect(readFileSync(file, 'utf8')).toBe('registry agent'); return file; };
+  const request = (async (url: string) => {
+    expect(url).toBe(releaseUrl('stack', version, agent(platform).asset));
+    return new Response('registry agent');
+  }) as typeof fetch;
+  expect(existsSync(await withNativeAgentDownload(manifest, platform, runtimeDir, use, request))).toBe(false);
+  await expect(withNativeAgentDownload(parse(source), platform, runtimeDir, use, request)).rejects.toThrow(/SHA-256/);
+  expect(calls).toBe(1);
+}));
+
+const extractor = new URL('../runtime/extract_agent.py', import.meta.url).pathname;
+const buildPayload = `
+import io, json, tarfile, sys
+archive, kind, target = sys.argv[1:]
+with tarfile.open(archive, 'w:gz') as tar:
+    def add(name, data='', mode=0o644, type=tarfile.REGTYPE, link=''):
+        info = tarfile.TarInfo(name)
+        info.mode, info.type, info.linkname = mode, type, link
+        info.uid = info.gid = 0
+        payload = data.encode()
+        info.size = len(payload)
+        tar.addfile(info, io.BytesIO(payload))
+    add('.', type=tarfile.DIRTYPE)
+    add('./manifest.json', json.dumps({'schema': 1, 'target': target, 'runtime': {
+        'storePython': 'venv/bin/python', 'sitePackages': 'venv/lib/site-packages', 'repoDir': 'repo',
+        'commands': {'hermes': 'bin/hermes'}}}))
+    add('./bin/hermes', '#!/bin/sh\\nexit 17\\n', 0o4777)
+    add('./venv/lib/site-packages', type=tarfile.DIRTYPE)
+    add('./repo/sentinel', 'verified agent')
+    add('./tools/python', 'synthetic executable', 0o755)
+    add('./venv/bin/python', type=tarfile.SYMTYPE, link='../../tools/python')
+    if kind == 'device':
+        add('./not-a-file', type=tarfile.CHRTYPE)
+    if kind == 'escape':
+        add('./bad-link', type=tarfile.SYMTYPE, link='../outside')
+    if kind == 'directory-through-link':
+        add('./bad-link/child', 'cannot write')
+        add('./bad-link', type=tarfile.SYMTYPE, link='repo')
+    if kind == 'duplicate':
+        add('./manifest.json', 'duplicate')
+`;
+
+const isLinuxRoot = process.platform === 'linux' && process.geteuid?.() === 0;
+const hostPlatform = process.arch === 'arm64' ? other : platform;
+const hostTarget = hostPlatform === other ? 'linux-arm64' : 'linux-x64';
+
+test('payload extraction rejects devices, escaping links, duplicate paths, and mismatched targets', async () => fixture(async (runtimeDir, _pack, dir) => {
+  const outside = join(dir, 'outside');
+  writeFileSync(outside, 'keep');
+  for (const [kind, error] of [['escape', /link escapes/i], ['device', /unsupported.*member/i],
+    ['directory-through-link', /collid/i], ['duplicate', /duplicate/i], ['wrong-target', /target/i]] as const) {
+    const archive = join(dir, `${kind}.tar.gz`);
+    expect(Bun.spawnSync(['python3', '-I', '-c', buildPayload, archive, kind, kind === 'wrong-target' ? 'incorrect' : hostTarget]).exitCode).toBe(0);
+    if (isLinuxRoot) {
+      const manifest = parse({ ...registry(), agent: { ...registry().agent, [hostPlatform]: agent(hostPlatform, hash(readFileSync(archive))) } });
+      await expect(stageNativeAgent(manifest, hostPlatform, archive, runtimeDir, 65534, 65534)).rejects.toThrow(error);
+      expect(existsSync(join(runtimeDir, 'releases', version))).toBe(false);
+    } else {
+      const stage = join(dir, `stage-${kind}`);
+      mkdirSync(stage);
+      const result = Bun.spawnSync(['python3', '-I', extractor, 'unpack', archive, stage, hostTarget]);
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr.toString()).toMatch(error);
+    }
+  }
+  expect(readFileSync(outside, 'utf8')).toBe('keep');
+}));
+
+test('a valid agent retains internal links and its launcher is not executed during validation', async () => fixture(async (runtimeDir, pack, dir) => {
+  const archive = join(dir, 'runtime.tar.gz');
+  expect(Bun.spawnSync(['python3', '-I', '-c', buildPayload, archive, 'valid', hostTarget]).exitCode).toBe(0);
+  const source = registry();
+  const manifest = parse({ ...source, agent: { ...source.agent, [hostPlatform]: agent(hostPlatform, hash(readFileSync(archive))) } });
+  let release = join(dir, 'stage');
+  if (isLinuxRoot) {
+    const contents = readFileSync(archive);
+    const metadata = { ...offline(), platform: hostPlatform, agent: { [hostPlatform]: agent(hostPlatform, hash(contents)) } };
+    const bundle = pack(nativeMembers, metadata, contents);
+    release = await withNativeBundle(bundle, hostPlatform, runtimeDir, async (releaseManifest, files) => {
+      const path = await stageNativeAgent(releaseManifest, hostPlatform, files.agent, runtimeDir, 65534, 65534);
+      expect(readFileSync(files.images, 'utf8')).toBe('console bytes');
+      return path;
+    });
+    const initial = lstatSync(release);
+    expect(initial.uid).toBe(0);
+    expect(initial.mode & 0o222).toBe(0);
+    expect(lstatSync(join(runtimeDir, 'releases')).mode & 0o777).toBe(0o755);
+    expect(await stageNativeAgent(manifest, hostPlatform, archive, runtimeDir, 65534, 65534)).toBe(release);
+    expect(lstatSync(release).ino).toBe(initial.ino);
+    expect(lstatSync(join(release, 'bin/hermes')).mode & 0o777).toBe(0o555);
+    await expect(stageNativeAgent(parse(registry()), hostPlatform, archive, runtimeDir, 65534, 65534)).rejects.toThrow(/SHA-256/);
+  } else {
+    mkdirSync(release);
+    const result = Bun.spawnSync(['python3', '-I', extractor, 'unpack', archive, release, hostTarget]);
+    expect(result.stderr.toString()).toBe('');
+    expect(result.exitCode).toBe(0);
+  }
+  expect(readFileSync(join(release, 'venv/bin/python'), 'utf8')).toBe('synthetic executable');
+  expect(lstatSync(join(release, 'venv/bin/python')).isSymbolicLink()).toBe(true);
+  expect(lstatSync(join(release, 'bin/hermes')).mode & 0o4100).toBe(0o100);
+}));

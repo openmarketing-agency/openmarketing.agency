@@ -1,4 +1,4 @@
-/** Reads a campaign’s operational snapshots through the private oma-agent workspace socket. */
+/** Reads a campaign’s operational snapshots through the private oma-agent workspace API. */
 
 import { z } from "zod";
 import { listCampaignPublications } from "./agent-publications";

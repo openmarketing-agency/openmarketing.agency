@@ -5,7 +5,7 @@ import type { Context } from './context';
 export async function initGit(ctx: Context) {
   if (!(await exists(ctx.p('.git'))))
     await git.init({ fs: nodefs, dir: ctx.home, defaultBranch: 'main' });
-  await write(ctx.p('.gitignore'), '.env\n**/.env\nsecrets/\nstate/\nlogs/\ncatalog/\n');
+  await write(ctx.p('.gitignore'), '.env\n**/.env\nsecrets/\nstate/\nlogs/\ncatalog/\nvolumes/\n');
 }
 export async function commit(ctx: Context, message: string) {
   if (!(await exists(ctx.p('.git')))) return;

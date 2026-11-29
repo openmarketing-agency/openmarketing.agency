@@ -5,7 +5,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
-import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 from types import SimpleNamespace
@@ -62,14 +61,13 @@ def verify_model_request(home, ask, root, request, reply):
 
 
 def verify(home):
-    sys.path.insert(0, "/opt/oma/runtime")
     from agent.secret_scope import load_env_file
     from hermes_cli import kanban_db
     from hermes_cli.oma_campaigns.install import _status
     from hermes_cli.oma_campaigns.publications import save_publication
     from hermes_cli.oma_campaigns.schema import validate_record
     from hermes_yaml import safe_load
-    from workspace import (
+    from hermes_cli.oma_workspace.server import (
         WorkspaceError, approve_campaign_publication, ask_campaign_plan, campaign_configuration, campaign_publications,
         change_campaign_lifecycle, sync_campaign_configuration,
         update_campaign_configuration, update_campaign_mode, update_campaign_plan,

@@ -1,0 +1,630 @@
+import { spawn } from 'node:child_process';
+import { chmodSync, chownSync, closeSync, constants, fchmodSync, fchownSync, fstatSync, lstatSync, mkdirSync,
+  mkdtempSync, openSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createConnection, createServer } from 'node:net';
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
+// @ts-ignore Bun embeds the Python source; TypeScript only knows the YAML text declaration.
+import bootstrapSource from '../runtime/bootstrap.py' with { type: 'text' };
+
+export interface NativeAgentIdentity { uid: number; gid: number }
+interface CommandOptions { cwd?: string; env?: Record<string, string>; stdin?: string; timeout?: number }
+interface CommandResult { code: number; stdout: string; stderr?: string }
+export type NativeAgentRunner = (argv: readonly [string, ...string[]], options?: CommandOptions) => Promise<CommandResult>;
+
+const baseEnv = { PATH: '/usr/bin:/bin', LANG: 'C' };
+const run: NativeAgentRunner = (argv, options = {}) => new Promise(resolve => {
+  // Fixed executable, no shell, no parent environment or inherited output fds.
+  const child = spawn(argv[0], argv.slice(1), {
+    cwd: options.cwd, env: { ...baseEnv, ...options.env },
+    stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    timeout: options.timeout ?? 30_000, killSignal: 'SIGKILL',
+  });
+  const output = { stdout: '', stderr: '' };
+  let overflow = false;
+  for (const channel of ['stdout', 'stderr'] as const) {
+    child[channel]?.setEncoding('utf8').on('data', (chunk: string) => {
+      if (overflow) return;
+      if (Buffer.byteLength(output[channel]) + Buffer.byteLength(chunk) > 16_384) {
+        overflow = true;
+        child.kill('SIGKILL');
+      } else output[channel] += chunk;
+    });
+  }
+  child.on('error', () => resolve({ code: -1, stdout: '' }));
+  child.on('close', code => resolve(overflow ? { code: -1, stdout: '' } : { code: code ?? -1, ...output }));
+  child.stdin?.on('error', () => { /* early helper exit is reported by its status */ });
+  child.stdin?.end(options.stdin);
+});
+
+const validId = (id: number) => Number.isInteger(id) && id > 0 && id < 0xffffffff;
+const validPort = (port: number) => Number.isInteger(port) && port >= 1024 && port <= 65535;
+const validPath = (path: string) => isAbsolute(path) && normalize(path) === path && !/[\p{Cc}%]/u.test(path);
+const projectPattern = /^oma-[a-f0-9]{16}$/;
+const unitPattern = /^oma-[a-f0-9]{16}-(?:gateway|kanban|workspace)\.service$/;
+
+function requireLinuxAdmin() {
+  if (process.platform !== 'linux' || process.getuid?.() !== 0) {
+    throw new Error('Native OMA agent management requires a Linux systemd host and root (sudo).');
+  }
+}
+
+/** Resolve by account name or pinned numeric UID. Never creates/changes an account. */
+export async function resolveNativeAgentUser(user: string, consoleUid: number, pinned?: NativeAgentIdentity,
+  runner: NativeAgentRunner = run): Promise<NativeAgentIdentity> {
+  if (runner === run) requireLinuxAdmin();
+  if (!validId(consoleUid) || !/^(?:[a-zA-Z_][a-zA-Z0-9_.-]*\$?|[1-9][0-9]*)$/.test(user) || user === 'root') {
+    throw new Error('Select a dedicated non-root OMA agent account and a distinct non-root console UID.');
+  }
+  const result = await runner(['/usr/bin/getent', 'passwd', user]);
+  const fields = result.stdout.trimEnd().split(':');
+  const [name, , rawUid, rawGid] = fields;
+  const uid = Number(rawUid), gid = Number(rawGid);
+  if (result.code !== 0 || fields.length !== 7 || /[\r\n]/.test(result.stdout.trimEnd()) ||
+    !/^[a-zA-Z_][a-zA-Z0-9_.-]*\$?$/.test(name) || !/^[1-9][0-9]*$/.test(rawUid ?? '') ||
+    !/^[1-9][0-9]*$/.test(rawGid ?? '') || !validId(uid) || !validId(gid) || uid === consoleUid ||
+    (user !== name && user !== rawUid)) {
+    throw new Error('The OMA agent needs a dedicated non-root account distinct from the console UID.');
+  }
+  if (pinned && (uid !== pinned.uid || gid !== pinned.gid)) throw new Error('The pinned OMA agent UID/GID mapping changed.');
+  const canonical = await runner(['/usr/bin/getent', 'passwd', String(uid)]);
+  if (canonical.code !== 0 || canonical.stdout.trimEnd() !== result.stdout.trimEnd()) {
+    throw new Error('The OMA agent UID must resolve unambiguously to the dedicated account.');
+  }
+  const [groups, names] = await Promise.all([
+    runner(['/usr/bin/id', '-G', name]), runner(['/usr/bin/id', '-Gn', name]),
+  ]);
+  const groupIds = groups.stdout.trim().split(/\s+/);
+  if (groups.code !== 0 || names.code !== 0 || !groupIds.includes(rawGid) ||
+    groupIds.some(id => !/^[0-9]+$/.test(id) || Number(id) === 0) ||
+    names.stdout.trim().split(/\s+/).some(group => /^(root|sudo|wheel|docker)$/.test(group))) {
+    throw new Error('The dedicated OMA agent account must not belong to privileged groups (root, sudo, wheel, docker).');
+  }
+  return { uid, gid };
+}
+
+/** Build checked, literal argv for Ubuntu 24.04's system manager. */
+export function transientArgs(unit: string, uid: number, gid: number, cwd: string, log: string,
+  env: Record<string, string>, command: readonly [string, ...string[]]): string[] {
+  if (!unitPattern.test(unit)) throw new Error('Invalid OMA agent unit name.');
+  if (!validId(uid) || !validId(gid)) throw new Error('Invalid non-root OMA agent identity.');
+  if (![cwd, log, command[0]].every(validPath) || command.some(arg => /[\p{Cc}%]/u.test(arg))) {
+    throw new Error('Invalid path or argument for an OMA agent unit.');
+  }
+  const settings = Object.entries(env).map(([name, value]) => {
+    let allowed = false;
+    switch (name) {
+      case 'HOME': case 'HERMES_HOME': allowed = value === cwd; break;
+      case 'HERMES_INSTALL_ROOT': case 'HERMES_RUNTIME_DIR':
+      case 'XDG_CACHE_HOME': case 'PYTHONPYCACHEPREFIX':
+      case 'OMA_WORKSPACE_API_KEY_FILE': allowed = validPath(value); break;
+      case 'API_SERVER_HOST': case 'OMA_WORKSPACE_HOST': allowed = value === '127.0.0.1'; break;
+      case 'API_SERVER_ENABLED': allowed = value === 'true'; break;
+      case 'API_SERVER_PORT': case 'OMA_GATEWAY_PORT': case 'OMA_WORKSPACE_PORT': case 'HERMES_DASHBOARD_PORT':
+        allowed = /^[0-9]{4,5}$/.test(value) && validPort(Number(value)); break;
+      case 'HERMES_DASHBOARD_SESSION_TOKEN': allowed = value === `file:${cwd}/.oma-dashboard-token`; break;
+    }
+    if (!allowed) throw new Error('Invalid or unapproved OMA agent unit environment setting.');
+    return `--setenv=${name}=${value}`;
+  });
+  return ['--system', '--quiet', '--no-block', '--collect', '--expand-environment=no', '--service-type=exec',
+    `--unit=${unit}`, `--uid=${uid}`, `--gid=${gid}`, `--working-directory=${cwd}`,
+    '--property=Restart=on-failure', '--property=RestartSec=2s', '--property=StartLimitIntervalSec=60',
+    '--property=StartLimitBurst=3', '--property=TimeoutStartSec=10s', '--property=TimeoutStopSec=45s',
+    '--property=KillMode=control-group', '--property=UMask=0077', '--property=NoNewPrivileges=yes',
+    '--property=ProtectSystem=strict', '--property=ProtectHome=read-only', '--property=PrivateTmp=yes',
+    `--property=ReadWritePaths=${JSON.stringify(cwd)}`,
+    '--property=InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock',
+    `--property=StandardOutput=append:${log}`, '--property=StandardError=inherit',
+    ...settings, '--', ...command];
+}
+
+export interface NativeAgentOptions {
+  project: string;
+  omaDir: string;
+  releaseDir: string;
+  identity: NativeAgentIdentity;
+  consoleIdentity: NativeAgentIdentity;
+  ports: { gateway: number; workspace: number; dashboard: number; console: number; camofox?: number };
+}
+
+export const nativeAgentServices = ['gateway', 'kanban', 'workspace'] as const;
+export type NativeAgentService = typeof nativeAgentServices[number];
+export type NativeAgentUnitState = 'active' | 'inactive' | 'failed' | 'activating' | 'deactivating' | 'reloading' | 'maintenance' | 'refreshing';
+const credentialNames = ['gateway', 'workspace'] as const;
+type CredentialName = typeof credentialNames[number];
+type OriginalName = CredentialName | 'kanban';
+export type NativeCredentialState = 'ok' | 'unavailable' | 'missing-original' | 'invalid-original'
+  | 'missing-copy' | 'invalid-copy' | 'mismatched-copy';
+export type NativeCredentialDiagnostics = Record<OriginalName, NativeCredentialState>;
+
+const bootstrapLoader = [
+  'import os, site, stat, sys',
+  'home = os.lstat(os.environ["HERMES_HOME"])',
+  'if not stat.S_ISDIR(home.st_mode) or home.st_uid != os.getuid() or stat.S_IMODE(home.st_mode) != 0o700:',
+  '    raise SystemExit("Unsafe OMA agent home.")',
+  'os.umask(0o077)',
+  'site_dir, repo_dir = sys.argv[1:3]',
+  'del sys.argv[1:3]',
+  'site.addsitedir(site_dir)',
+  'sys.path.insert(0, repo_dir)',
+  'exec(compile(sys.stdin.read(), "<oma-cli bootstrap>", "exec"), {"__name__": "__main__"})',
+].join('\n');
+
+const keyLimit = 4096;
+const visibleToken = (value: unknown): value is string => typeof value === 'string' && /^[\x21-\x7e]{1,4096}$/.test(value);
+const workspaceToken = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const title = (name: OriginalName) => ({ gateway: 'Gateway', workspace: 'Workspace', kanban: 'Kanban' })[name];
+const isMissing = (error: unknown) => (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
+const metadata = (path: string) => lstatSync(path, { throwIfNoEntry: false });
+const mode = (stat: { mode: number | bigint }) => Number(stat.mode) & 0o7777;
+
+function readBounded(path: string, limit: number, check: (stat: ReturnType<typeof fstatSync>) => boolean): string {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > limit || !check(stat)) throw new Error('Unsafe OMA file.');
+    const data = Buffer.alloc(limit + 1);
+    let offset = 0;
+    for (;;) {
+      const count = readSync(fd, data, offset, data.length - offset, null);
+      if (!count) return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data.subarray(0, offset));
+      offset += count;
+      if (offset > limit) throw new Error('OMA file exceeds its size limit.');
+    }
+  } finally { closeSync(fd); }
+}
+
+function createOwnedFile(path: string, content: string, owner: NativeAgentIdentity, permissions: number) {
+  const fd = openSync(path, constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | constants.O_WRONLY, 0o600);
+  try {
+    writeFileSync(fd, content);
+    const stat = fstatSync(fd);
+    if (stat.uid !== owner.uid || stat.gid !== owner.gid) fchownSync(fd, owner.uid, owner.gid);
+    fchmodSync(fd, permissions);
+  } finally { closeSync(fd); }
+}
+
+function privateDirectory(path: string, adminUid: number, create: boolean) {
+  if (create && !metadata(path)) mkdirSync(path, { mode: 0o700 });
+  const stat = metadata(path);
+  if (!stat) return false;
+  if (!stat.isDirectory() || stat.uid !== adminUid || mode(stat) !== 0o700) {
+    throw new Error(`Unsafe OMA ${basename(path)} directory; expected an administrator-owned real directory (0700).`);
+  }
+  return true;
+}
+
+function resolveRelease(omaDir: string, releaseDir: string, adminUid: number) {
+  const runtimeDir = join(omaDir, 'agent-runtime');
+  const releases = join(runtimeDir, 'releases');
+  const immutable = (stat: { uid: number | bigint; mode: number | bigint }) => stat.uid === adminUid && !(Number(stat.mode) & 0o022);
+  if (dirname(releaseDir) !== releases) throw new Error('Native OMA release must be a direct child of .oma/agent-runtime/releases.');
+  for (const path of [runtimeDir, releases, releaseDir]) {
+    const stat = metadata(path);
+    if (!stat?.isDirectory() || !immutable(stat)) throw new Error('Unsafe or missing verified OMA release directory.');
+  }
+  let runtime: Record<string, unknown>;
+  try {
+    runtime = JSON.parse(readBounded(join(releaseDir, 'manifest.json'), 1_048_576,
+      stat => stat.nlink === 1 && immutable(stat)))?.runtime;
+    if (!runtime || typeof runtime !== 'object') throw new Error();
+  } catch { throw new Error('Invalid verified OMA release manifest.'); }
+
+  function resolveEntry(name: string, entry: unknown, executable: boolean) {
+    try {
+      if (typeof entry !== 'string' || !entry || isAbsolute(entry) || /[\\\p{Cc}%]/u.test(entry) ||
+        entry.split('/').some(piece => !piece || piece === '.' || piece === '..')) throw new Error();
+      const path = join(releaseDir, entry);
+      const target = realpathSync(path);
+      const inside = relative(releaseDir, target);
+      if (!inside || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) throw new Error();
+      const stat = lstatSync(target);
+      if (!immutable(stat) || (executable ? !stat.isFile() || !(stat.mode & 0o111) : !stat.isDirectory())) throw new Error();
+      // Preserve the verified launcher path, including legitimate internal relative links.
+      return path;
+    } catch { throw new Error(`Invalid ${name} in verified OMA release manifest.`); }
+  }
+
+  return { storePython: resolveEntry('runtime.storePython', runtime.storePython, true),
+    sitePackages: resolveEntry('runtime.sitePackages', runtime.sitePackages, false),
+    repoDir: resolveEntry('runtime.repoDir', runtime.repoDir, false),
+    hermes: resolveEntry('runtime.commands.hermes', (runtime.commands as { hermes?: unknown } | undefined)?.hermes, true),
+    tools: resolveEntry('runtime.toolsDir', runtime.toolsDir ?? 'tools', false) };
+}
+
+class OriginalCredentialError extends Error {
+  constructor(readonly credential?: OriginalName, readonly state: 'missing-original' | 'invalid-original' = 'invalid-original') {
+    super(credential ? `${title(credential)} original credential is ${state === 'missing-original' ? 'missing' : 'invalid'}.`
+      : 'Could not read the original gateway and workspace credentials as the OMA agent account.');
+  }
+}
+
+function originalError(code: number) {
+  // The bootstrap returns fixed statuses so no error has to inspect or quote credential bytes.
+  const name = (['gateway', 'workspace', 'kanban'] as const)[Math.floor((code - 10) / 2)];
+  return new OriginalCredentialError(name, code % 2 ? 'invalid-original' : 'missing-original');
+}
+
+function decodeOriginals(result: CommandResult): Record<CredentialName, string> {
+  if (result.code !== 0) throw originalError(result.code);
+  let data;
+  try { data = JSON.parse(result.stdout); }
+  catch { throw new OriginalCredentialError(); }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new OriginalCredentialError();
+  if (!visibleToken(data.gateway)) throw new OriginalCredentialError('gateway', data.gateway == null ? 'missing-original' : 'invalid-original');
+  if (!workspaceToken(data.workspace) || data.workspace === data.gateway) {
+    throw new OriginalCredentialError('workspace', data.workspace == null ? 'missing-original' : 'invalid-original');
+  }
+  return { gateway: data.gateway, workspace: data.workspace };
+}
+
+interface NativeAgentDependencies {
+  run?: NativeAgentRunner;
+  adminUid?: number;
+  request?: (url: string, options: RequestInit) => Promise<Response>;
+  portAvailable?: (port: number) => Promise<boolean>;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<unknown>;
+}
+
+export function freeLoopbackPort(port: number): Promise<boolean> {
+  return new Promise(resolve => {
+    const server = createServer();
+    server.once('error', () => resolve(false));
+    server.listen({ host: '127.0.0.1', port, exclusive: true }, () => server.close(() => resolve(true)));
+  });
+}
+
+// Bun implements both fetch and node:http via a proxy-aware client. Use a
+// direct loopback socket for these fixed, bounded JSON health endpoints.
+function loopbackRequest(url: string, { headers, signal }: RequestInit): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const request = [`GET ${target.pathname} HTTP/1.0`, `Host: ${target.host}`, 'Connection: close',
+      ...Array.from(new Headers(headers), ([name, value]) => `${name}: ${value}`), '', ''].join('\r\n');
+    const socket = createConnection({ host: '127.0.0.1', port: Number(target.port) }, () => socket.write(request));
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const abort = () => socket.destroy(new Error('Native OMA readiness request timed out.'));
+    socket.on('error', reject);
+    socket.once('close', () => {
+      signal?.removeEventListener('abort', abort);
+      reject(new Error('Native OMA readiness connection closed.'));
+    });
+    socket.on('data', chunk => {
+      const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+      size += bytes.length;
+      if (size > 2 * 1024 * 1024) socket.destroy(new Error('Native OMA readiness response exceeds its size limit.'));
+      else chunks.push(bytes);
+    });
+    socket.once('end', () => {
+      const data = Buffer.concat(chunks);
+      const separator = data.indexOf('\r\n\r\n');
+      const head = separator >= 0 && separator <= 16_384 ? data.subarray(0, separator).toString('latin1') : '';
+      const length = /^content-length: *([0-9]+)\r?$/im.exec(head)?.[1];
+      const body = data.subarray(separator + 4);
+      if (!/^HTTP\/1\.[01] 200(?: |\r\n)/.test(head) || /^transfer-encoding:/im.test(head) ||
+        (length !== undefined && Number(length) !== body.length)) resolve(new Response(null, { status: 502 }));
+      else resolve(new Response(body.toString('utf8')));
+    });
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
+const dashboardReader = [
+  'import os, re, stat, sys',
+  'with os.fdopen(os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:',
+  '    st = os.fstat(f.fileno())',
+  '    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1 or st.st_mode & 0o077:',
+  '        raise SystemExit(1)',
+  '    token = f.read(129)',
+  '    if len(token) > 128 or not re.fullmatch(rb"[0-9a-f]{64}", token.strip()):',
+  '        raise SystemExit(1)',
+  '    sys.stdout.buffer.write(token.strip())',
+].join('\n');
+
+function checkProjectParent(projectDir: string) {
+  if (!validPath(projectDir) || projectDir === '/') throw new Error('Select a canonical native OMA installation directory.');
+  for (let path = projectDir; ; path = dirname(path)) {
+    const stat = metadata(path);
+    if (!stat?.isDirectory() || stat.uid !== 0 || (mode(stat) & 0o022)) {
+      throw new Error('The OMA installation and all parents must be real root-owned directories, not group- or other-writable.');
+    }
+    if (path === '/') return;
+  }
+}
+
+/** Call before creating .oma, to avoid modifying an unsupported installation directory. */
+export async function validateNativeAgentProject(projectDir: string, identity: NativeAgentIdentity) {
+  requireLinuxAdmin();
+  if (![identity.uid, identity.gid].every(validId)) throw new Error('Invalid native OMA agent identity.');
+  checkProjectParent(projectDir);
+  const access = await run(['/usr/bin/setpriv', `--reuid=${identity.uid}`, `--regid=${identity.gid}`, '--clear-groups', '--no-new-privs',
+    '--', '/usr/bin/test', '-x', projectDir]);
+  if (access.code !== 0) throw new Error('The OMA installation directory must be traversable by the dedicated agent account.');
+}
+
+/** The stack layer serializes mutations and publishes only a verified, immutable release. */
+export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAgentDependencies = {}) {
+  const runner = dependencies.run ?? run;
+  const adminUid = dependencies.adminUid ?? 0;
+  const now = dependencies.now ?? (() => performance.now());
+  const sleep = dependencies.sleep ?? ((ms: number) => Bun.sleep(ms));
+  const request = dependencies.request ?? loopbackRequest;
+  const portAvailable = dependencies.portAvailable ?? freeLoopbackPort;
+  const { omaDir, releaseDir, project, identity, consoleIdentity, ports } = options;
+  if (!projectPattern.test(project) || !validPath(omaDir) || basename(omaDir) !== '.oma' || !validPath(releaseDir)) {
+    throw new Error('Invalid native OMA project or managed paths.');
+  }
+  if (![identity.uid, identity.gid, consoleIdentity.uid, consoleIdentity.gid].every(validId) || identity.uid === consoleIdentity.uid) {
+    throw new Error('Invalid native OMA identity; agent and console need distinct non-root UIDs.');
+  }
+  const usedPorts = [ports.gateway, ports.workspace, ports.dashboard, ports.console, ...(ports.camofox === undefined ? [] : [ports.camofox])];
+  if (!usedPorts.every(validPort) || new Set(usedPorts).size !== usedPorts.length) throw new Error('Native OMA ports must be valid and distinct.');
+  const home = join(omaDir, 'agent');
+  const keys = join(omaDir, 'keys');
+  const logs = join(omaDir, 'logs');
+  const dashboardKey = join(home, '.oma-dashboard-token');
+  const unit = (service: NativeAgentService) => `${project}-${service}.service`;
+  const agentPorts = { gateway: ports.gateway, kanban: ports.dashboard, workspace: ports.workspace };
+  const copyPath = (name: CredentialName) => join(keys, `${name}.key`);
+  const fileOwner = (stat: { uid: number | bigint; gid: number | bigint }, owner: NativeAgentIdentity) => stat.uid === owner.uid && stat.gid === owner.gid;
+
+  function checkInstallation() {
+    if (runner === run) {
+      requireLinuxAdmin();
+      checkProjectParent(dirname(omaDir));
+    }
+    const stat = metadata(omaDir);
+    if (!stat?.isDirectory() || realpathSync(omaDir) !== omaDir || !fileOwner(stat, { uid: adminUid, gid: identity.gid }) || mode(stat) !== 0o710) {
+      throw new Error('Unsafe .oma directory; expected an administrator-owned real directory with the agent GID (0710).');
+    }
+  }
+
+  function runtime() {
+    checkInstallation();
+    const state = metadata(home);
+    if (!state?.isDirectory() || mode(state) !== 0o700) throw new Error('Unsafe OMA agent home; expected a real directory (0700).');
+    return resolveRelease(omaDir, releaseDir, adminUid);
+  }
+
+  const env = (release: ReturnType<typeof runtime>) => ({ HOME: home, HERMES_HOME: home,
+    HERMES_INSTALL_ROOT: release.repoDir, HERMES_RUNTIME_DIR: release.tools, XDG_CACHE_HOME: join(home, '.cache'),
+    PYTHONPYCACHEPREFIX: join(home, '.cache', 'hermes-pycache'), OMA_GATEWAY_PORT: String(ports.gateway) });
+
+  const asAgent = (command: readonly [string, ...string[]], settings: CommandOptions) => runner([
+    '/usr/bin/setpriv', `--reuid=${identity.uid}`, `--regid=${identity.gid}`, '--clear-groups', '--no-new-privs', '--', ...command,
+  ], { cwd: home, ...settings });
+
+  const bootstrap = (release: ReturnType<typeof runtime>, args: string[], extra: Record<string, string> = {}) =>
+    asAgent([release.storePython, '-I', '-B', '-c', bootstrapLoader, release.sitePackages, release.repoDir, ...args],
+      { stdin: bootstrapSource, env: { ...env(release), ...extra } });
+
+  const originals = async (release: ReturnType<typeof runtime>) => decodeOriginals(await bootstrap(release, ['--read-native-credentials']));
+
+  function copyState(name: CredentialName, original: string): NativeCredentialState {
+    try {
+      if (!privateDirectory(keys, adminUid, false)) return 'missing-copy';
+      const bytes = readBounded(copyPath(name), keyLimit, stat => stat.nlink === 1 && fileOwner(stat, consoleIdentity) && mode(stat) === 0o400);
+      return bytes === original ? 'ok' : 'mismatched-copy';
+    } catch (error) { return isMissing(error) ? 'missing-copy' : 'invalid-copy'; }
+  }
+
+  function mirror(original: Record<CredentialName, string>): boolean {
+    privateDirectory(keys, adminUid, true);
+    const update = credentialNames.filter(name => {
+      const stat = metadata(copyPath(name));
+      if (stat && (!stat.isFile() || stat.nlink !== 1)) throw new Error(`Unsafe ${name} credential copy.`);
+      return copyState(name, original[name]) !== 'ok';
+    });
+    if (!update.length) return false;
+    const staging = mkdtempSync(join(keys, '.stage-'));
+    try {
+      for (const name of update) createOwnedFile(join(staging, name), original[name], consoleIdentity, 0o400);
+      for (const name of update) renameSync(join(staging, name), copyPath(name));
+    } finally { rmSync(staging, { recursive: true, force: true }); }
+    return true;
+  }
+
+  async function prepare(release: ReturnType<typeof runtime>, provisionMissing = false) {
+    // On repair/start, refuse a missing authoritative key before any state-changing helper runs.
+    if (!provisionMissing) await originals(release);
+    const result = await bootstrap(release, ['--native', ...(provisionMissing ? ['--provision-missing'] : [])]);
+    if (result.code >= 10 && result.code <= 15) throw originalError(result.code);
+    if (result.code !== 0) throw new Error('Could not configure the native OMA agent. Check its home permissions and managed credentials.');
+    const seed = await asAgent([release.hermes, '--run-module', 'hermes_cli.oma_campaigns.standalone', 'seed',
+      '--install-dir', release.repoDir, '--ensure-maintenance'], { env: env(release), timeout: 120_000 });
+    if (seed.code !== 0) throw new Error('Could not seed the native OMA agent workspace and maintenance profile.');
+    const credentials = await originals(release);
+    return { credentials, credentialsChanged: mirror(credentials) };
+  }
+
+  async function setup({ provisionMissing = false }: { provisionMissing?: boolean } = {}) {
+    const { credentialsChanged } = await prepare(runtime(), provisionMissing);
+    return { credentialsChanged };
+  }
+
+  async function credentialDiagnostics(): Promise<NativeCredentialDiagnostics> {
+    const release = runtime();
+    try {
+      const credential = await originals(release);
+      return { gateway: copyState('gateway', credential.gateway), workspace: copyState('workspace', credential.workspace), kanban: 'ok' };
+    } catch (error) {
+      const result: NativeCredentialDiagnostics = { gateway: 'unavailable', workspace: 'unavailable', kanban: 'unavailable' };
+      if (error instanceof OriginalCredentialError && error.credential) result[error.credential] = error.state;
+      return result;
+    }
+  }
+
+  async function configureCamofox(enabled: boolean) {
+    const release = runtime();
+    if (!enabled) {
+      if ((await bootstrap(release, ['--disable-native-camofox'])).code !== 0) throw new Error('Could not disable managed Camofox.');
+      return;
+    }
+    if (ports.camofox === undefined) throw new Error('Set the native Camofox port before configuring the agent.');
+    let key: string;
+    try {
+      key = readBounded(join(omaDir, 'camofox.key'), keyLimit, stat => stat.nlink === 1 && stat.uid === adminUid &&
+        (mode(stat) === 0o600 || mode(stat) === 0o400)).trim();
+      if (!visibleToken(key)) throw new Error();
+    } catch (error) { throw new Error(`The managed Camofox credential is ${isMissing(error) ? 'missing' : 'invalid'}.`); }
+    const stage = mkdtempSync(join(omaDir, '.camofox-handoff-'));
+    try {
+      if (lstatSync(stage).gid !== identity.gid) chownSync(stage, adminUid, identity.gid);
+      const path = join(stage, 'key');
+      createOwnedFile(path, key, identity, 0o400);
+      chmodSync(stage, 0o710);
+      if ((await bootstrap(release, ['--configure-native-camofox'], {
+        CAMOFOX_URL: `http://127.0.0.1:${ports.camofox}`, OMA_CAMOFOX_KEY_FILE: path,
+      })).code !== 0) throw new Error('Could not configure managed Camofox.');
+    } finally { rmSync(stage, { recursive: true, force: true }); }
+  }
+
+  const logFile = (service: NativeAgentService) => join(logs, `oma-${service}.log`);
+
+  function logPath(service: NativeAgentService) {
+    if (!nativeAgentServices.includes(service)) throw new Error('Unknown native OMA agent log.');
+    checkInstallation();
+    privateDirectory(logs, adminUid, false);
+    const path = logFile(service);
+    const stat = metadata(path);
+    if (stat && (!stat.isFile() || stat.nlink !== 1 || stat.uid !== adminUid || mode(stat) !== 0o600)) {
+      throw new Error(`Unsafe ${service} log; expected an administrator-owned regular file (0600).`);
+    }
+    return path;
+  }
+
+  async function unitState(service: NativeAgentService, timeout = 5_000): Promise<NativeAgentUnitState> {
+    const name = unit(service);
+    const result = await runner(['/usr/bin/systemctl', '--system', 'show', name, '--property=ActiveState', '--value'], { timeout });
+    const state = result.stdout.trim();
+    if (result.code === 0 && /^(active|inactive|failed|activating|deactivating|reloading|maintenance|refreshing)$/.test(state)) {
+      return state as NativeAgentUnitState;
+    }
+    if ((result.code === 1 || result.code === 4) && (state === 'inactive' ||
+      result.stderr?.trim() === `Unit ${name} could not be found.`)) return 'inactive';
+    throw new Error(`Could not query the systemd ${service} unit. Check the Linux system manager.`);
+  }
+
+  async function status(): Promise<Record<NativeAgentService, NativeAgentUnitState>> {
+    checkInstallation();
+    const [gateway, kanban, workspace] = await Promise.all(nativeAgentServices.map(service => unitState(service)));
+    return { gateway, kanban, workspace };
+  }
+
+  async function stopUnits(services: readonly NativeAgentService[]) {
+    const failed: NativeAgentService[] = [];
+    for (const service of [...services].reverse()) {
+      try {
+        const result = await runner(['/usr/bin/systemctl', '--system', 'stop', unit(service)], { timeout: 50_000 });
+        // --collect can remove an already-stopped unit before this request reaches PID 1.
+        if (result.code !== 0 && (await unitState(service)) !== 'inactive') failed.push(service);
+      } catch { failed.push(service); }
+    }
+    return failed;
+  }
+
+  async function stop() {
+    checkInstallation();
+    const failed = await stopUnits(nativeAgentServices);
+    if (failed.length) throw new Error(`Could not stop native OMA units: ${failed.join(', ')}.`);
+  }
+
+  async function dashboardToken(release: ReturnType<typeof runtime>) {
+    const result = await asAgent([release.storePython, '-I', '-B', '-c', dashboardReader, dashboardKey], { env: env(release) });
+    if (result.code !== 0 || !visibleToken(result.stdout)) throw new OriginalCredentialError('kanban');
+    return result.stdout;
+  }
+
+  async function probe(service: NativeAgentService, token: string, timeout = 1_800) {
+    const path = { gateway: '/v1/models', kanban: '/api/plugins/kanban/boards', workspace: '/health' }[service];
+    const headers: Record<string, string> = service === 'kanban' ? { 'X-Hermes-Session-Token': token } : { Authorization: `Bearer ${token}` };
+    try {
+      const response = await request(`http://127.0.0.1:${agentPorts[service]}${path}`, {
+        headers, redirect: 'error', signal: AbortSignal.timeout(timeout),
+      });
+      if (!response.ok) { await response.body?.cancel(); return false; }
+      const payload = await response.json();
+      return service === 'workspace' ? payload?.status === 'ok' : Array.isArray(payload?.[service === 'gateway' ? 'data' : 'boards']);
+    } catch { return false; }
+  }
+
+  async function readiness() {
+    const states = await status();
+    const services = { gateway: false, kanban: false, workspace: false };
+    if (nativeAgentServices.some(service => states[service] === 'active')) {
+      const release = runtime();
+      const tokens = await Promise.all([
+        states.gateway === 'active' || states.workspace === 'active' ? originals(release).catch(() => undefined) : undefined,
+        states.kanban === 'active' ? dashboardToken(release).catch(() => undefined) : undefined,
+      ]);
+      await Promise.all(nativeAgentServices.map(async service => {
+        const token = service === 'kanban' ? tokens[1] : tokens[0]?.[service];
+        if (states[service] === 'active' && token) services[service] = await probe(service, token);
+      }));
+    }
+    return { ready: nativeAgentServices.every(service => services[service]), services };
+  }
+
+  async function start() {
+    const release = runtime();
+    const before = await status();
+    for (const service of nativeAgentServices) {
+      if (before[service] === 'active') continue;
+      if (!['inactive', 'failed'].includes(before[service])) throw new Error(`Native OMA ${service} unit is ${before[service]}; try again once steady.`);
+      if (!(await portAvailable(agentPorts[service]))) throw new Error(`Native OMA ${service} port ${agentPorts[service]} is already in use.`);
+    }
+
+    privateDirectory(logs, adminUid, true);
+    const logFiles = nativeAgentServices.map(logPath);
+    for (const path of logFiles) {
+      if (!metadata(path)) createOwnedFile(path, '', { uid: adminUid, gid: lstatSync(logs).gid }, 0o600);
+    }
+    const { credentials, credentialsChanged } = await prepare(release);
+    const tokens = { ...credentials, kanban: await dashboardToken(release) };
+    const started: NativeAgentService[] = [];
+    const deadline = now() + 90_000;
+    const remaining = () => Math.max(0, Math.floor(deadline - now()));
+    const command = {
+      gateway: [release.hermes, 'gateway', 'run'],
+      kanban: [release.hermes, 'serve', '--host', '127.0.0.1', '--port', String(ports.dashboard)],
+      workspace: [release.hermes, '--run-module', 'hermes_cli.oma_workspace.server'],
+    } as const;
+    try {
+      for (const [i, service] of nativeAgentServices.entries()) {
+        if (before[service] !== 'active') {
+          if (!remaining()) throw new Error(`Timed out before starting native OMA ${service}.`);
+          const settings: Record<string, string> = env(release);
+          if (service === 'gateway') Object.assign(settings, { API_SERVER_ENABLED: 'true', API_SERVER_HOST: '127.0.0.1', API_SERVER_PORT: String(ports.gateway) });
+          if (service === 'kanban') settings.HERMES_DASHBOARD_SESSION_TOKEN = `file:${dashboardKey}`;
+          if (service === 'workspace') Object.assign(settings, { OMA_WORKSPACE_HOST: '127.0.0.1', OMA_WORKSPACE_PORT: String(ports.workspace),
+            OMA_WORKSPACE_API_KEY_FILE: join(home, '.oma', 'workspace.key'), HERMES_DASHBOARD_PORT: String(ports.dashboard) });
+          const args = transientArgs(unit(service), identity.uid, identity.gid, home, logFiles[i], settings, command[service]);
+          const result = await runner(['/usr/bin/systemd-run', ...args], { timeout: Math.min(15_000, remaining()) });
+          if (result.code !== 0) throw new Error(`Could not start native OMA ${service}; check oma logs ${service} and systemd access to the installation.`);
+          started.push(service);
+        }
+        let ready = false;
+        while (remaining() > 0) {
+          const state = await unitState(service, Math.min(5_000, remaining()));
+          if (state === 'active' && remaining() && await probe(service, tokens[service], Math.min(1_800, remaining()))) {
+            ready = true;
+            break;
+          }
+          if (state === 'failed') break;
+          await sleep(Math.min(250, remaining()));
+        }
+        if (!ready) throw new Error(`Native OMA ${service} did not become ready; check oma logs ${service}.`);
+      }
+      return { credentialsChanged };
+    } catch (error) {
+      const failed = await stopUnits(started);
+      if (failed.length) throw new Error(`Native OMA startup failed; could not clean up units: ${failed.join(', ')}.`, { cause: error });
+      throw error;
+    }
+  }
+
+  return { setup, start, stop, status, readiness, logPath, credentialDiagnostics, configureCamofox };
+}
