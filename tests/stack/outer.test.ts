@@ -103,7 +103,11 @@ test('the Linux host bind override replaces the named volume rather than adding 
   expect(result.stderr.toString()).toBe('');
   expect(result.exitCode).toBe(0);
   const config = JSON.parse(result.stdout.toString());
-  expect(config.services.oma.volumes).toEqual([{ type: 'bind', source: '/home/node/.oma', target: '/opt/data', bind: { create_host_path: false } }]);
+  expect(config.services.oma.volumes).toHaveLength(1);
+  const [mount] = config.services.oma.volumes;
+  expect(mount).toMatchObject({ type: 'bind', source: '/home/node/.oma', target: '/opt/data' });
+  // Older Compose versions omit false fields from the normalized JSON.
+  expect(mount.bind?.create_host_path ?? false).toBe(false);
   expect(Object.keys(config.volumes ?? {})).toEqual([]);
 
   const missing = Bun.spawnSync(args, { cwd: root, env: { ...env, OMA_STATE_DIR: '' } });
