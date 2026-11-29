@@ -29,21 +29,39 @@ test('standalone console builds from its own directory without moving its data',
   expect(services.console.volumes).toContainEqual(expect.objectContaining({ source: join(root, '.oma/console-only'), target: '/app/data' }));
 });
 
-test('make dev invokes the CLI from the checkout without a separate installation directory', () => {
+test.each([
+  ['dev builds the checkout CLI on Linux', 'dev', false, 'Linux'],
+  ['dev uses absolute OMA_BIN on macOS', 'dev', true, 'Darwin'],
+  ['dev-background builds the checkout CLI on macOS', 'dev-background', false, 'Darwin'],
+  ['install-dev prepares a stopped stack without a bundle', 'install-dev', false, 'Darwin'],
+  ['dev-clean does not build an image or install an Agent', 'dev-clean', false, 'Linux'],
+] as const)('make %s', (_case: string, target: string, override: boolean, platform: string) => {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'oma-dev-test-')));
   try {
-    for (const dir of ['bin', 'oma', 'oma-console']) mkdirSync(join(scratch, dir));
+    for (const dir of ['bin', 'oma', 'oma-cli', 'oma-console']) mkdirSync(join(scratch, dir));
     copyFileSync(join(root, 'Makefile'), join(scratch, 'Makefile'));
     const trace = join(scratch, 'trace');
-    writeFileSync(join(scratch, 'bin/uname'), '#!/bin/sh\nprintf "Linux\\n"\n', { mode: 0o755 });
+    writeFileSync(trace, '');
+    const pathBinary = join(scratch, 'bin/oma');
+    const cliFixture = join(scratch, 'cli-fixture');
+    writeFileSync(cliFixture, '#!/bin/sh\nprintf "%s\\n" "$(pwd -P)" "$0" "$@" >> "$TRACE"\n', { mode: 0o755 });
+    copyFileSync(cliFixture, pathBinary);
+    writeFileSync(join(scratch, 'bin/uname'), `#!/bin/sh\nprintf '${platform}\\n'\n`, { mode: 0o755 });
+    writeFileSync(join(scratch, 'bin/id'), '#!/bin/sh\ncase "$1" in -u) echo 501;; -g) echo 1000;; esac\n', { mode: 0o755 });
+    writeFileSync(join(scratch, 'bin/bun'), '#!/bin/sh\nprintf "bun %s: %s\\n" "$(pwd -P)" "$*" >> "$TRACE"\nif [ "$1" = run ]; then mkdir -p dist && cp "$CLI_FIXTURE" dist/oma; fi\n', { mode: 0o755 });
     writeFileSync(join(scratch, 'oma/build.sh'), 'printf "build %s %s\\n" "$1" "$OMA_CONSOLE_IMAGE" >> "$TRACE"\n');
-    writeFileSync(join(scratch, 'bin/sudo'), '#!/bin/sh\nprintf "%s\\n" "$(pwd -P)" "$@" >> "$TRACE"\n', { mode: 0o755 });
-    const env = { ...process.env, OMA_BIN: '/test/bin/oma', PATH: `${scratch}/bin:${process.env.PATH}`, TRACE: trace };
-    const { OMA_DEV_DIR: _retired, ...settings } = env as NodeJS.ProcessEnv;
-    const result = Bun.spawnSync(['make', 'dev'], { cwd: scratch, env: settings });
+    writeFileSync(join(scratch, 'bin/sudo'), '#!/bin/sh\nexit 125\n', { mode: 0o755 });
+    const env = { ...Bun.env, OMA_BIN: override ? pathBinary : '', PATH: `${scratch}/bin:${Bun.env.PATH}`, TRACE: trace, CLI_FIXTURE: cliFixture };
+    const result = Bun.spawnSync(['make', target], { cwd: scratch, env });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
+    const cliDir = join(scratch, 'oma-cli');
+    const binary = override ? pathBinary : join(cliDir, 'dist/oma');
     expect(readFileSync(trace, 'utf8').trim().split('\n')).toEqual([
-      'build console-dev oma-console:dev', scratch, '/test/bin/oma', 'dev', join(scratch, 'oma-console'),
+      ...(override ? [] : [`bun ${cliDir}: install --frozen-lockfile`, `bun ${cliDir}: run build --current`]),
+      ...(['dev', 'dev-background'].includes(target) ? ['build console-dev oma-console:dev-501-1000'] : []),
+      scratch, binary,
+      ...(target === 'dev' ? ['dev', join(scratch, 'oma-console')]
+        : target === 'dev-background' ? ['dev-start'] : target === 'install-dev' ? ['dev-setup'] : ['dev-clean']),
     ]);
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });

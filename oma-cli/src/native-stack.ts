@@ -31,6 +31,9 @@ export function installedNative(oma: string) {
   const root = lstatSync(oma, { throwIfNoEntry: false });
   if (!root) return null;
   if (!root.isDirectory()) throw new Error('Refusing a symlinked or non-directory .oma path.');
+  if (lstatSync(join(oma, 'local-dev'), { throwIfNoEntry: false })) {
+    throw new Error('This checkout has a local development install. Use a separate directory for a released stack.');
+  }
   const path = join(oma, nativeManifestName);
   if (!lstatSync(path, { throwIfNoEntry: false })) {
     if (lstatSync(join(oma, 'oma-stack.json'), { throwIfNoEntry: false })) {
@@ -108,7 +111,7 @@ function containerList(raw: string): Container[] {
   const text = raw.trim();
   return text ? text.startsWith('[') ? JSON.parse(text) : text.split('\n').map(line => JSON.parse(line)) : [];
 }
-const consoleProbe = `
+export const consoleProbe = `
 const fs = require('node:fs');
 async function test(base, key, route, valid) {
   const response = await fetch(base + route, {headers: {Authorization: 'Bearer ' + fs.readFileSync(key, 'utf8').trim()}, signal: AbortSignal.timeout(3000)});
@@ -282,10 +285,11 @@ export function nativeStack(dir: string, project: string) {
       return activate(await withNativeAgentDownload(manifest, platform, runtimeDir, archive => stage(manifest, archive)));
     });
   }
-  async function lifecycle(manifest: NativeManifest, command: 'setup' | 'start' | 'stop' | 'restart', target?: StackTarget) {
+  async function lifecycle(manifest: NativeManifest, command: 'setup' | 'start' | 'stop' | 'restart' | 'dev-clean', target?: StackTarget) {
     verifyNativeHost();
     await withLock(async () => {
       const pin = readPin(oma);
+      if (command === 'dev-clean' && pin.dev !== true) throw new Error('Dev cleanup requires an installation prepared with oma install --dev.');
       await verifyPin(pin);
       if (installedNative(oma)?.version !== manifest.version) throw new Error('The native release changed; retry the command.');
       if (target === 'camofox' && !browser()) throw new Error('Camofox is disabled. Run oma camofox enable.');
@@ -299,6 +303,12 @@ export function nativeStack(dir: string, project: string) {
         writeCompose(manifest, next);
         compose(['create', '--pull', 'never', ...(credentialsChanged ? ['--force-recreate'] : [])]);
         writePin(next);
+        return;
+      }
+      if (command === 'dev-clean') {
+        progress('Stopping the development stack and removing its containers');
+        await stop(manifest, pin, ['console', 'agent', 'camofox']);
+        compose(['down']);
         return;
       }
       const targets: StackTarget[] = target ? [target] : ['camofox', 'agent', 'console'];

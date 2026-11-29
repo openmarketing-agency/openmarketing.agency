@@ -47,3 +47,10 @@ export function devStack(source: string, image: string) {
   if (!manifest) throw new Error('Prepare a native development installation: oma install --dev --bundle FILE.');
   return native().dev(manifest, resolve(source), image);
 }
+
+export async function cleanDevStack() {
+  const manifest = installed();
+  if (!manifest) return false;
+  await native().lifecycle(manifest, 'dev-clean');
+  return true;
+}

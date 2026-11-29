@@ -3,6 +3,7 @@ import { chmodSync, chownSync, closeSync, constants, fchmodSync, fchownSync, fst
   mkdtempSync, openSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
+import type { createForegroundSupervisor } from './foreground-supervisor';
 // @ts-ignore Bun embeds the Python source; TypeScript only knows the YAML text declaration.
 import bootstrapSource from '../runtime/bootstrap.py' with { type: 'text' };
 
@@ -261,6 +262,9 @@ function decodeOriginals(result: CommandResult): Record<CredentialName, string> 
 interface NativeAgentDependencies {
   run?: NativeAgentRunner;
   adminUid?: number;
+  localDev?: boolean;
+  foreground?: ReturnType<typeof createForegroundSupervisor<NativeAgentService>>;
+  signal?: AbortSignal;
   request?: (url: string, options: RequestInit) => Promise<Response>;
   portAvailable?: (port: number) => Promise<boolean>;
   now?: () => number;
@@ -348,7 +352,8 @@ export async function validateNativeAgentProject(projectDir: string, identity: N
 /** The stack layer serializes mutations and publishes only a verified, immutable release. */
 export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAgentDependencies = {}) {
   const runner = dependencies.run ?? run;
-  const adminUid = dependencies.adminUid ?? 0;
+  const { localDev, foreground } = dependencies;
+  const adminUid = localDev ? process.geteuid?.() ?? 0 : dependencies.adminUid ?? 0;
   const now = dependencies.now ?? (() => performance.now());
   const sleep = dependencies.sleep ?? ((ms: number) => Bun.sleep(ms));
   const request = dependencies.request ?? loopbackRequest;
@@ -357,7 +362,10 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   if (!projectPattern.test(project) || !validPath(omaDir) || basename(omaDir) !== '.oma' || !validPath(releaseDir)) {
     throw new Error('Invalid native OMA project or managed paths.');
   }
-  if (![identity.uid, identity.gid, consoleIdentity.uid, consoleIdentity.gid].every(validId) || identity.uid === consoleIdentity.uid) {
+  if (localDev && (!foreground || adminUid === 0 || identity.uid !== adminUid || identity.gid !== process.getegid?.())) {
+    throw new Error('Run local OMA development as the non-root checkout owner.');
+  }
+  if (![identity.uid, identity.gid, consoleIdentity.uid, consoleIdentity.gid].every(validId) || (!localDev && identity.uid === consoleIdentity.uid)) {
     throw new Error('Invalid native OMA identity; agent and console need distinct non-root UIDs.');
   }
   const usedPorts = [ports.gateway, ports.workspace, ports.dashboard, ports.console, ...(ports.camofox === undefined ? [] : [ports.camofox])];
@@ -372,13 +380,14 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   const fileOwner = (stat: { uid: number | bigint; gid: number | bigint }, owner: NativeAgentIdentity) => stat.uid === owner.uid && stat.gid === owner.gid;
 
   function checkInstallation() {
-    if (runner === run) {
+    if (runner === run && !localDev) {
       requireLinuxAdmin();
       checkProjectParent(dirname(omaDir));
     }
     const stat = metadata(omaDir);
-    if (!stat?.isDirectory() || realpathSync(omaDir) !== omaDir || !fileOwner(stat, { uid: adminUid, gid: identity.gid }) || mode(stat) !== 0o710) {
-      throw new Error('Unsafe .oma directory; expected an administrator-owned real directory with the agent GID (0710).');
+    if (!stat?.isDirectory() || realpathSync(omaDir) !== omaDir || !fileOwner(stat, { uid: adminUid, gid: identity.gid }) || mode(stat) !== (localDev ? 0o700 : 0o710)) {
+      throw new Error(localDev ? 'Local development requires a private, user-owned real .oma directory (0700).' :
+        'Unsafe .oma directory; expected an administrator-owned real directory with the agent GID (0710).');
     }
   }
 
@@ -393,9 +402,10 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     HERMES_INSTALL_ROOT: release.repoDir, HERMES_RUNTIME_DIR: release.tools, XDG_CACHE_HOME: join(home, '.cache'),
     PYTHONPYCACHEPREFIX: join(home, '.cache', 'hermes-pycache'), OMA_GATEWAY_PORT: String(ports.gateway) });
 
-  const asAgent = (command: readonly [string, ...string[]], settings: CommandOptions) => runner([
+  const agentArgv = (command: readonly [string, ...string[]]): readonly [string, ...string[]] => localDev ? command : [
     '/usr/bin/setpriv', `--reuid=${identity.uid}`, `--regid=${identity.gid}`, '--clear-groups', '--no-new-privs', '--', ...command,
-  ], { cwd: home, ...settings });
+  ];
+  const asAgent = (command: readonly [string, ...string[]], settings: CommandOptions) => runner(agentArgv(command), { cwd: home, ...settings });
 
   const bootstrap = (release: ReturnType<typeof runtime>, args: string[], extra: Record<string, string> = {}) =>
     asAgent([release.storePython, '-I', '-B', '-c', bootstrapLoader, release.sitePackages, release.repoDir, ...args],
@@ -497,6 +507,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   }
 
   async function unitState(service: NativeAgentService, timeout = 5_000): Promise<NativeAgentUnitState> {
+    if (foreground) return foreground.state(service);
     const name = unit(service);
     const result = await runner(['/usr/bin/systemctl', '--system', 'show', name, '--property=ActiveState', '--value'], { timeout });
     const state = result.stdout.trim();
@@ -518,6 +529,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     const failed: NativeAgentService[] = [];
     for (const service of [...services].reverse()) {
       try {
+        if (foreground) { await foreground.stop(service); continue; }
         const result = await runner(['/usr/bin/systemctl', '--system', 'stop', unit(service)], { timeout: 50_000 });
         // --collect can remove an already-stopped unit before this request reaches PID 1.
         if (result.code !== 0 && (await unitState(service)) !== 'inactive') failed.push(service);
@@ -594,6 +606,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     } as const;
     try {
       for (const [i, service] of nativeAgentServices.entries()) {
+        dependencies.signal?.throwIfAborted();
         if (before[service] !== 'active') {
           if (!remaining()) throw new Error(`Timed out before starting native OMA ${service}.`);
           const settings: Record<string, string> = env(release);
@@ -601,13 +614,18 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
           if (service === 'kanban') settings.HERMES_DASHBOARD_SESSION_TOKEN = `file:${dashboardKey}`;
           if (service === 'workspace') Object.assign(settings, { OMA_WORKSPACE_HOST: '127.0.0.1', OMA_WORKSPACE_PORT: String(ports.workspace),
             OMA_WORKSPACE_API_KEY_FILE: join(home, '.oma', 'workspace.key'), HERMES_DASHBOARD_PORT: String(ports.dashboard) });
-          const args = transientArgs(unit(service), identity.uid, identity.gid, home, logFiles[i], settings, command[service]);
-          const result = await runner(['/usr/bin/systemd-run', ...args], { timeout: Math.min(15_000, remaining()) });
-          if (result.code !== 0) throw new Error(`Could not start native OMA ${service}; check oma logs ${service} and systemd access to the installation.`);
+          if (foreground) {
+            foreground.start(service, { argv: agentArgv(command[service]), cwd: home, env: { ...baseEnv, ...settings }, log: logFiles[i] });
+          } else {
+            const args = transientArgs(unit(service), identity.uid, identity.gid, home, logFiles[i], settings, command[service]);
+            const result = await runner(['/usr/bin/systemd-run', ...args], { timeout: Math.min(15_000, remaining()) });
+            if (result.code !== 0) throw new Error(`Could not start native OMA ${service}; check oma logs ${service} and systemd access to the installation.`);
+          }
           started.push(service);
         }
         let ready = false;
         while (remaining() > 0) {
+          dependencies.signal?.throwIfAborted();
           const state = await unitState(service, Math.min(5_000, remaining()));
           if (state === 'active' && remaining() && await probe(service, tokens[service], Math.min(1_800, remaining()))) {
             ready = true;

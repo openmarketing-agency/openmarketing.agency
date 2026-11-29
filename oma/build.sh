@@ -30,7 +30,9 @@ export OMA_IMAGE_OUTPUT=${OMA_IMAGE_OUTPUT:-type=docker}
 
 build_console() {
     printf '%s\n' '==> Building independent console image' >&2
-    docker buildx build --platform "$OMA_BUILD_PLATFORM" --target "$1" \
+    local target=$1
+    shift
+    docker buildx build --platform "$OMA_BUILD_PLATFORM" --target "$target" "$@" \
         --build-arg "NODE_IMAGE=$OMA_NODE_IMAGE" --build-arg "CONSOLE_VERSION=$OMA_CONSOLE_VERSION" \
         --label "org.opencontainers.image.version=$OMA_CONSOLE_VERSION" \
         --label "org.opencontainers.image.revision=$OMA_SOURCE_REVISION" \
@@ -38,5 +40,5 @@ build_console() {
 }
 case "$mode" in
     console) build_console oma-runtime ;;
-    console-dev) build_console oma-tooling ;;
+    console-dev) build_console oma-dev --build-arg "OMA_DEV_UID=${OMA_DEV_UID:-1000}" --build-arg "OMA_DEV_GID=${OMA_DEV_GID:-1000}" ;;
 esac
