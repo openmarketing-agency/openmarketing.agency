@@ -16,6 +16,14 @@ RUN npm ci \
 COPY --chown=node:node . ./
 USER node
 
+FROM oma-tooling AS oma-dev
+USER root
+ARG OMA_DEV_UID=1000
+ARG OMA_DEV_GID=1000
+RUN chown "$OMA_DEV_UID:$OMA_DEV_GID" /app \
+    && find /app -mindepth 1 -maxdepth 1 ! -name node_modules -exec chown -R "$OMA_DEV_UID:$OMA_DEV_GID" {} +
+USER ${OMA_DEV_UID}:${OMA_DEV_GID}
+
 FROM oma-tooling AS oma-build
 ARG CONSOLE_VERSION
 RUN if [ -n "$CONSOLE_VERSION" ]; then test "$(node -p 'require("./package.json").version')" = "$CONSOLE_VERSION" || exit 1; fi \

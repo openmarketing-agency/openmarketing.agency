@@ -30,10 +30,26 @@ test('a retired installation is refused without touching its metadata', () => fi
   mkdirSync(join(cwd, '.oma'));
   const marker = join(cwd, '.oma', 'oma-stack.json');
   writeFileSync(marker, '{"schema":1}');
-  for (const command of ['install', 'start', 'status']) {
+  for (const command of ['install', 'start', 'status', 'dev-clean']) {
     const out = Bun.spawnSync([process.execPath, cli, command], { cwd });
     expect(out.exitCode).not.toBe(0);
     expect(out.stderr.toString()).toMatch(/Docker-agent installations are no longer supported/);
   }
   expect(readFileSync(marker, 'utf8')).toBe('{"schema":1}');
+}));
+
+test('dev-clean leaves a fresh checkout unchanged and preserves console-only data', () => fixture(cwd => {
+  const oma = join(cwd, '.oma');
+  const clean = () => Bun.spawnSync([process.execPath, cli, 'dev-clean'], { cwd });
+  const empty = clean();
+  expect(empty.exitCode, empty.stderr.toString()).toBe(0);
+  expect(empty.stdout.toString()).toContain('No native OMA development installation');
+  expect(existsSync(oma)).toBe(false);
+
+  const data = join(oma, 'console-only', 'keep');
+  mkdirSync(join(oma, 'console-only'), { recursive: true });
+  writeFileSync(data, 'fixture');
+  const consoleOnly = clean();
+  expect(consoleOnly.exitCode, consoleOnly.stderr.toString()).toBe(0);
+  expect(readFileSync(data, 'utf8')).toBe('fixture');
 }));

@@ -1,21 +1,52 @@
-.PHONY: dev dev-native dev-console build-agent build-native-agent build-console
+.PHONY: dev dev-native dev-background dev-console dev-clean install-dev _dev-cli _dev-image build-cli build-agent build-native-agent build-console
 compose = docker compose --project-directory .
+dev_cli = $${OMA_BIN:-$$(pwd -P)/oma-cli/dist/oma}
 
+# Alias for building the native Agent archive.
 build-agent: build-native-agent
 
+# Build a checksummed native Agent archive for OMA_BUILD_VERSION in OMA_BUILD_OUT.
 build-native-agent:
 	bash oma/build-native-agent.sh "$${OMA_BUILD_VERSION:?Set OMA_BUILD_VERSION}" "$${OMA_BUILD_OUT:?Set OMA_BUILD_OUT}"
 
+# Build the standalone console production image.
 build-console:
 	bash oma/build.sh console
 
+# Install locked CLI dependencies and compile oma-cli/dist/oma for this machine.
+build-cli:
+	cd oma-cli && bun install --frozen-lockfile && bun run build --current
+
+# Build the checkout CLI unless an absolute OMA_BIN is supplied.
+_dev-cli:
+	@case "$$(uname -s)" in Darwin|Linux) ;; *) printf '%s\n' 'Local development requires macOS or Linux.' >&2; exit 1;; esac
+	@if [ -z "$${OMA_BIN:-}" ]; then $(MAKE) build-cli; fi
+	@case "$(dev_cli)" in /*) ;; *) printf '%s\n' 'Set OMA_BIN to the absolute path to oma.' >&2; exit 1;; esac
+
+# Build the native Agent from the checkout and prepare the stopped dev stack.
+install-dev: _dev-cli
+	"$(dev_cli)" dev-setup
+
+# Alias for foreground development on macOS and Linux.
 dev: dev-native
 
-dev-native:
-	@test "$$(uname -s)" = Linux || { printf '%s\n' 'Full-stack development requires Linux systemd. For console only, use make dev-console.' >&2; exit 1; }
-	OMA_CONSOLE_IMAGE=oma-console:dev bash oma/build.sh console-dev
-	@source="$$(pwd -P)/oma-console"; oma="$${OMA_BIN:-$$(command -v oma)}"; case "$$oma" in /*) ;; *) printf '%s\n' 'Set OMA_BIN to the absolute path to oma.' >&2; exit 1;; esac; sudo "$$oma" dev "$$source"
+# Build the non-root console dev image for this checkout owner's UID and GID.
+_dev-image:
+	OMA_DEV_UID=$$(id -u) OMA_DEV_GID=$$(id -g) OMA_CONSOLE_IMAGE=oma-console:dev-$$(id -u)-$$(id -g) bash oma/build.sh console-dev
 
+# Start the full stack in the foreground with console source Watch.
+dev-native: _dev-cli _dev-image
+	"$(dev_cli)" dev "$$(pwd -P)/oma-console"
+
+# Start the same supervised dev stack in the background without source Watch.
+dev-background: _dev-cli _dev-image
+	"$(dev_cli)" dev-start
+
+# Stop the installed dev stack and remove its containers without deleting images or .oma data.
+dev-clean: _dev-cli
+	"$(dev_cli)" dev-clean
+
+# Start only the console with live reload and data in OMA_CONSOLE_DATA (default: .oma/console-only).
 dev-console:
 	@mkdir -p -m 700 "$${OMA_CONSOLE_DATA:-.oma/console-only}"
 	$(compose) -f oma-console/compose.dev.yaml up --build --watch
