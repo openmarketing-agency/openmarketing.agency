@@ -976,9 +976,8 @@ def test_an_unreadable_named_profile_config_keeps_its_platforms(tmp_path):
         stop(proc, expect=None)
 
 
-def test_a_home_channel_change_is_live_without_a_reconnect(tmp_path, monkeypatch):
-    """``home_channel`` is read by the runner (deliveries, notices), not the adapter: changing it is no
-    rebuild, yet the running gateway must deliver to the new destination, not keep the old one."""
+def test_runner_channel_settings_change_without_a_reconnect(tmp_path, monkeypatch):
+    """Home channels and profile routes belong to the runner and apply without rebuilding adapters."""
     from gateway.config import load_gateway_config
     from gateway.run import GatewayRunner
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
@@ -992,13 +991,17 @@ def test_a_home_channel_change_is_live_without_a_reconnect(tmp_path, monkeypatch
     from gateway.run_platform_reconcile import _credential_print
     runner._primary_credential_print = _credential_print(tmp_path)  # no credential change: no plugin recovery
     runner._running = True
-    config.write_text(_webhook_yaml(runner.config.platforms[Platform.WEBHOOK].extra["port"], home_chat="new"),
-                      encoding="utf-8")
+    config.write_text(
+        _webhook_yaml(runner.config.platforms[Platform.WEBHOOK].extra["port"], home_chat="new")
+        + "\nprofile_routes:\n  - {platform: telegram, chat_id: '123', profile: ops}\n",
+        encoding="utf-8",
+    )
     answer = asyncio.run(runner.reconcile_profile_platforms(None, reason="test"))
     assert answer["applied"] is True and answer["changed"] is False, answer
     assert runner.adapters[Platform.WEBHOOK] is live  # not rebuilt
     assert runner.delivery_router.config.get_home_channel(Platform.WEBHOOK).chat_id == "new"
     assert live.config.home_channel.chat_id == "new"
+    assert runner.config.profile_routes[0].profile == "ops"
 
 
 def test_explicit_gateway_config_is_not_reconciled_from_home_files(tmp_path, monkeypatch):
