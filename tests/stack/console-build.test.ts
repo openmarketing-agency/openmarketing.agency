@@ -19,13 +19,11 @@ esac
     writeFileSync(join(bin, 'docker'), `#!/bin/sh
 case "$*" in 'buildx version'|'compose version') printf '%s\n' "$*" >> "$TRACE" ;; *) exit 125 ;; esac
 `, { mode: 0o755 });
-    writeFileSync(join(bin, 'dpkg-query'), '#!/bin/sh\n[ "$PROVIDER" != moby ] || printf installed\n', { mode: 0o755 });
-    for (const [provider, client, server] of [['docker-ce', '1.49', '1.52'], ['moby', '1.52', '1.52'],
-      ['moby', '1.48', '1.52'], ['docker-ce', '1.52', '1.48']]) {
+    for (const [client, server] of [['1.49', '1.52'], ['1.48', '1.52'], ['1.52', '1.48']]) {
       const trace = join(bin, 'trace');
       writeFileSync(trace, '');
       const result = Bun.spawnSync(['bash', 'tests/runtime/setup-native-docker.sh'], { cwd: root, env: {
-        ...process.env, PATH: `${bin}:${process.env.PATH}`, TRACE: trace, CLIENT_API: client, SERVER_API: server, PROVIDER: provider,
+        ...process.env, PATH: `${bin}:${process.env.PATH}`, TRACE: trace, CLIENT_API: client, SERVER_API: server,
       } });
       const calls = readFileSync(trace, 'utf8');
       if (client === '1.48' || server === '1.48') {
@@ -34,10 +32,10 @@ case "$*" in 'buildx version'|'compose version') printf '%s\n' "$*" >> "$TRACE" 
         expect(calls).not.toMatch(/buildx version|compose version/);
       } else {
         expect(result.exitCode, result.stderr.toString()).toBe(0);
-        const pattern = provider === 'moby' ? /moby-engine=([^ ]+) moby-cli=([^\s]+)/ : /docker-ce=([^ ]+) docker-ce-cli=([^\s]+)/;
-        const packages = calls.match(pattern);
-        expect(packages?.[1]).toContain('29.9.3');
+        const packages = calls.match(/moby-engine=([^ ]+) moby-cli=([^\s]+)/);
+        expect(packages?.[1]).toMatch(/^29\./);
         expect(packages?.[1]).toBe(packages?.[2]);
+        expect(calls).toMatch(/moby-buildx=\S+ moby-compose=\S+/);
         expect(calls).toContain('systemctl restart docker\n/usr/bin/docker --host unix:///var/run/docker.sock version');
         expect(calls).toContain('buildx version\ncompose version');
       }

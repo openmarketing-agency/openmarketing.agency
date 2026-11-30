@@ -1,17 +1,12 @@
 #!/usr/bin/env bash
-# Keep the runner's package family: Ubuntu ARM64 ships Microsoft Moby, while
-# Ubuntu AMD64 may ship Docker CE. Both use the same rootful socket for smoke tests.
+# Both hosted Ubuntu 24.04 runner images expose Microsoft's signed Moby packages.
+# Install the rootful daemon and its matching CLI without changing the smoke socket.
 set -euo pipefail
 
-if [[ $(dpkg-query -W -f='${db:Status-Status}' moby-engine 2>/dev/null) == installed ]]; then
-  version='29.9.3-ubuntu24.04u2'
-  packages=("moby-engine=$version" "moby-cli=$version")
-else
-  version='5:29.9.3-1~ubuntu.24.04~noble'
-  packages=("docker-ce=$version" "docker-ce-cli=$version")
-fi
+version='29.9.3-ubuntu24.04u2'
 sudo apt-get update -qq
-sudo apt-get install -y --no-install-recommends --allow-downgrades "${packages[@]}"
+sudo apt-get install -y --no-install-recommends --allow-downgrades \
+  "moby-engine=$version" "moby-cli=$version" moby-buildx=0.39.1-ubuntu24.04u1 moby-compose=5.8.0-ubuntu24.04u1
 sudo systemctl restart docker
 
 # The bundle packager uses platform-specific inspect (API 1.49) and save.
