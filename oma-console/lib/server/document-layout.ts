@@ -82,6 +82,42 @@ function visitMarkdown(text: string, visit: (node: Nodes) => void) {
   }
 }
 
+/** Compare links by host and path, so a model's harmless rewrite (scheme, `www.`, trailing slash) still matches its source. */
+function linkKey(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return;
+    const host = url.hostname.replace(/^www\./, "") + (url.port ? ":" + url.port : "");
+    return host + url.pathname.replace(/\/+$/, "") + url.search + url.hash;
+  } catch {
+    return;
+  }
+}
+
+const bareAddress = /(?:https?:\/\/)?(?:www\.)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s`<>()[\]"']*)?/gi;
+
+/** Collect the links a layout may use: Markdown links plus addresses written as text or code, such as `cal.com/demo`. */
+function markdownLinkKeys(markdown: string) {
+  const keys = new Set<string>();
+  const add = (value: string) => {
+    const key = safeLink(value) && linkKey(value);
+    if (key) keys.add(key);
+  };
+  visitMarkdown(markdown, (node) => {
+    if (node.type === "link" || node.type === "definition") add(node.url);
+    else if (node.type === "text" || node.type === "inlineCode") {
+      for (const [match] of node.value.matchAll(bareAddress)) {
+        const address = match.replace(/[.,;:!?]+$/, "");
+        // A dotted word with no path, like "Presenton.ai" in a sentence, is only an address if it says so.
+        if (/^https?:\/\//i.test(address) || address.includes("/") || /^www\./i.test(address)) {
+          add(/^https?:\/\//i.test(address) ? address : "https://" + address);
+        }
+      }
+    }
+  });
+  return keys;
+}
+
 /** Accept a complete read-only component tree and allow only links and palette colors from its source. */
 export function validateDocumentLayout(value: string, markdown: string, mode: "generate" | "read" = "generate") {
   const fenced = /^\s*```(?:openui(?:-lang)?)?\s*\n([\s\S]*?)\n```\s*$/i.exec(value);
@@ -123,13 +159,12 @@ export function validateDocumentLayout(value: string, markdown: string, mode: "g
         visitMarkdown(node.v, (part) => {
           if (["html", "image", "imageReference"].includes(part.type)) throw new Error("Leave out images and raw HTML.");
           if (part.type !== "link" && part.type !== "definition") return;
-          if (!sourceLinks) {
-            sourceLinks = new Set<string>();
-            visitMarkdown(markdown, (original) => {
-              if ((original.type === "link" || original.type === "definition") && safeLink(original.url)) sourceLinks!.add(original.url);
-            });
+          sourceLinks ??= markdownLinkKeys(markdown);
+          const key = safeLink(part.url) && linkKey(part.url);
+          if (!key || !sourceLinks.has(key)) {
+            const shown = part.url.length > 160 ? part.url.slice(0, 157) + "…" : part.url;
+            throw new DocumentLayoutValidationError("evidence", `Use only HTTP or HTTPS links found in the Markdown. Copy each link exactly; ${JSON.stringify(shown)} is not one of them.`);
           }
-          if (!sourceLinks.has(part.url)) throw new DocumentLayoutValidationError("evidence", "Use only HTTP or HTTPS links found in the Markdown.");
         });
       } else if (!["Str", "Num", "Bool", "Null", "Arr", "Ref"].includes(node.k)) {
         throw new Error("Use only literal document values and references to layout statements.");
