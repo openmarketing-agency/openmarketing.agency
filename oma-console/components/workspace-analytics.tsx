@@ -19,12 +19,37 @@ import "./workspace-analytics.css";
 import { Button, buttonVariants } from "@/components/ui/button";
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const chartTint = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, var(--surface))`;
+
 const theme: ThemeProviderProps["lightTheme"] = {
   page: "var(--ground)", surface: "var(--surface)", surfaceSubtle: "var(--raised)",
   border: "var(--border)", borderStrong: "var(--control)", grid: "var(--border)",
   ink: "var(--text)", inkSecondary: "var(--muted)", inkMuted: "var(--muted)",
-  accent: "var(--accent)", accentInk: "var(--surface)", series1: "var(--accent)",
-  good: "var(--positive)", bad: "var(--negative)", warning: "var(--warning)",
+  accent: "var(--accent)", accentInk: "var(--surface)",
+  series1: "var(--brand-harbor-blue)",
+  series2: "var(--brand-amber)",
+  series3: "color-mix(in srgb, var(--brand-sky-blue) 70%, var(--brand-ink))",
+  series4: "var(--brand-ink)",
+  series5: "var(--positive)",
+  series6: "color-mix(in srgb, var(--brand-amber) 55%, var(--negative))",
+  series7: "var(--muted)",
+  series8: "color-mix(in srgb, var(--brand-harbor-blue) 70%, var(--negative))",
+  mutedMark: "var(--control)",
+  // The last two steps have white labels. Keep the earlier tints light enough for dark labels.
+  seq1: chartTint("var(--accent)", 5), seq2: chartTint("var(--accent)", 15),
+  seq3: chartTint("var(--accent)", 26), seq4: chartTint("var(--accent)", 38),
+  seq5: chartTint("var(--accent)", 52), seq6: chartTint("var(--accent)", 66),
+  seq7: chartTint("var(--accent)", 80), seq8: chartTint("var(--accent)", 90),
+  seq9: "var(--accent)", seqInk7: "var(--text)", seqInk8: "var(--surface)", seqInk9: "var(--surface)",
+  div1: "var(--negative)", div2: chartTint("var(--negative)", 65),
+  div3: chartTint("var(--negative)", 45), div4: chartTint("var(--negative)", 22),
+  div5: "var(--raised)", div6: chartTint("var(--accent)", 22),
+  div7: chartTint("var(--accent)", 45), div8: chartTint("var(--accent)", 65),
+  div9: "var(--accent)", divInk1: "var(--surface)", divInk9: "var(--surface)",
+  good: "var(--positive)", goodMark: "var(--brand-green)",
+  bad: "var(--negative)", badMark: "var(--negative)",
+  warning: "var(--warning)", warningSoft: "var(--warning-soft)", warningMark: "var(--brand-amber)",
+  info: "var(--accent)", neutralSoft: "var(--raised)", mapLand: "var(--raised)",
   radius: "var(--radius)", radiusMd: "var(--radius)", shadow: "none",
 };
 

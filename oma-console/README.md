@@ -36,8 +36,15 @@ The right-side chat panel appears across the signed-in workspace. It shows live 
 
 Use the Radix-based shadcn/ui components in [`components/ui/`](components/ui/)
 for console controls and surfaces. [`components.json`](components.json) configures
-the registry aliases, and [`app/globals.css`](app/globals.css) maps the OMA palette
-to Tailwind's component tokens. The registry components retain their
+the registry aliases. [`public/oma-brand.css`](public/oma-brand.css) defines the
+OMA palette and self-hosted Figtree for the console and the `/docs` API
+reference. [`app/globals.css`](app/globals.css) maps the palette to Tailwind's
+component tokens. Use Harbor Blue for primary actions, green for progress,
+and amber for decisions that need attention. The variable Figtree webfonts
+come from [Google Fonts](https://fonts.google.com/specimen/Figtree) and include
+their [SIL Open Font License](public/fonts/OFL.txt).
+
+The registry components retain their
 [upstream MIT license](components/ui/LICENSE). OpenUI campaign dashboards share
 these colors through their existing dashboard theme.
 

@@ -39,6 +39,7 @@ export function RecordCover({ kind, name, description, artwork, mark, palette = 
         {specimen ? <div className="record-cover-specimen"><Image src={mark!} alt="" width={120} height={120} unoptimized
           onError={() => setFailedMark(mark)} /></div> :
           <Image src={cover} alt="" fill sizes="(max-width: 600px) 40vw, 400px" unoptimized
+            data-fallback-art={cover !== artwork ? "" : undefined}
             onError={cover === artwork ? () => setFailedImage(artwork) : undefined} />}
         {assetsHref && colors.length > 0 && <Link className="record-cover-palette" href={assetsHref + "#brand-palette"}
           title="View brand palette" aria-label={"View brand palette: " + colors.map(([label, hex]) => label + " " + hex).join(", ")}>

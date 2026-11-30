@@ -247,7 +247,7 @@
   overflow: hidden;
   text-align: center;
 }
-.record-asset-image { background: #fff; }
+.record-asset-image { background: var(--surface); }
 .record-asset-image img { object-fit: contain; }
 .record-asset-grid[data-category="screenshots"] .record-asset-image img { object-fit: cover; object-position: top; }
 .record-asset-grid[data-category="logos"] .record-asset-image img,

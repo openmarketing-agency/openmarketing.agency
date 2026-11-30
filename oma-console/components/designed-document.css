@@ -3,8 +3,7 @@
 @import "./document-visuals.css";
 
 .designed-document { --document-tint: var(--accent); display: grid; gap: 12px; min-width: 0; }
-.designed-document[data-kind="brand"] { --document-tint: var(--guide-brand, #7654a5); }
-.designed-document[data-kind="playbook"] { --document-tint: #b66525; }
+.designed-document[data-kind="brand"] { --document-tint: var(--guide-brand, var(--accent)); }
 .designed-document-bar {
   display: flex;
   flex-wrap: wrap;
@@ -61,7 +60,7 @@
   .designed-document-bar button { min-height: 44px; }
 }
 
-/* OpenUI's design tokens follow the console's colors, so designed pages match both themes from the first paint. */
+/* OpenUI uses the console's typography and semantic colors from the first paint. */
 .openui-document {
   container: document-design / inline-size;
   min-width: 0;
@@ -95,10 +94,10 @@
   --openui-danger-background: var(--negative-soft);
   --openui-text-info-primary: var(--accent);
   --openui-info-background: var(--active);
-  --openui-font-body: inherit;
-  --openui-font-heading: inherit;
-  --openui-font-label: inherit;
-  --openui-font-numbers: inherit;
+  --openui-font-body: var(--font);
+  --openui-font-heading: var(--font);
+  --openui-font-label: var(--font);
+  --openui-font-numbers: var(--font);
   --openui-radius-s: 6px;
   --openui-radius-m: var(--radius);
   --openui-radius-l: var(--radius);
@@ -134,7 +133,7 @@
 }
 .openui-doc-swatches li > :not(span) { padding-inline-end: .6rem; }
 .openui-doc-swatches strong { font-size: .95rem; font-weight: 600; line-height: 1.3; }
-.openui-doc-swatches code { color: var(--muted); font-family: var(--font-mono), monospace; font-size: 12px; }
+.openui-doc-swatches code { color: var(--muted); font-family: var(--font); font-size: 12px; }
 .openui-doc-swatches small { color: var(--muted); font-size: 12px; line-height: 1.4; }
 
 /* OpenUI's default card variant is bare outside its chat shell, so give designed sections a quiet panel. */
@@ -246,7 +245,7 @@
   padding: 10px 12px;
   border-radius: var(--radius);
   background: var(--raised);
-  font-family: var(--font-mono), monospace;
+  font-family: var(--font);
   font-size: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -34,7 +34,13 @@ def test_create_campaign_provisions_a_paused_team_and_empty_board(bundle, capsys
     result = json.loads(capsys.readouterr().out)
     assert result["lifecycle_state"] == "paused"
     assert result["present_profiles"] == list(DEMO_ROSTER)
+    assert result["required_roles"] == {
+        "orchestrator": {"profile": "demo__orchestrator", "state": "ready"},
+        "publisher": {"profile": "demo__publisher", "state": "ready"},
+        "analyst": {"profile": "demo__analyst", "state": "ready"},
+    }
     assert read_mapping(record)["installation_state"] == "installed"
+    assert read_mapping(record)["agents"] == list(DEMO_ROSTER)
     with connect_closing(board="campaign-demo") as conn:
         assert kanban_db.list_tasks(conn) == []
         assert board_work_paused(conn)
@@ -66,7 +72,14 @@ def test_create_campaign_rejects_missing_persona_without_saving_campaign(bundle,
     assert not (home / "profiles/demo__orchestrator").exists()
 
 
-def test_install_requires_campaign_publisher_before_provisioning(bundle, capsys):
+@pytest.mark.parametrize(("invalid", "message"), [
+    ("missing publisher", "roster must contain the canonical publisher demo__publisher"),
+    ("missing orchestrator", "roster must contain the canonical orchestrator demo__orchestrator"),
+    ("orchestrator field", "roster must contain the canonical orchestrator demo__orchestrator"),
+    ("publisher owner", "demo__publisher: campaign_id must match demo"),
+    ("orchestrator owner", "demo__orchestrator: campaign_id must match demo"),
+])
+def test_install_validates_authored_roles_before_provisioning(bundle, capsys, invalid, message):
     from hermes_cli import kanban_db
     from hermes_cli.config import atomic_config_write
     from hermes_cli.oma_campaigns.source import read_mapping
@@ -74,18 +87,28 @@ def test_install_requires_campaign_publisher_before_provisioning(bundle, capsys)
     home, source, main = bundle
     path = source / "campaigns/demo/config.yaml"
     config = read_mapping(path)
-    atomic_config_write(path, {**config, "agents": [agent for agent in config["agents"] if agent != "demo__publisher"]})
+    if invalid.startswith("missing "):
+        excluded = f"demo__{invalid.removeprefix('missing ')}"
+        atomic_config_write(path, {**config, "agents": [agent for agent in config["agents"] if agent != excluded]})
+    elif invalid == "orchestrator field":
+        atomic_config_write(path, {**config, "orchestrator": "other__orchestrator"})
+    else:
+        role_path = source / "agents" / f"demo__{invalid.removesuffix(' owner')}" / "config.yaml"
+        atomic_config_write(role_path, {**read_mapping(role_path), "campaign_id": "other"})
     before = path.read_bytes()
 
     assert main(["install", "demo"]) == 1
-    assert "roster must contain the canonical publisher demo__publisher" in capsys.readouterr().err
+    assert message in capsys.readouterr().err
     assert path.read_bytes() == before
     assert not kanban_db.board_exists("campaign-demo")
-    assert not (home / "profiles/demo__orchestrator").exists()
+    assert not any((home / "profiles" / profile).exists() for profile in DEMO_ROSTER)
 
 
 def test_already_installed_campaign_without_publisher_is_left_unchanged(bundle, capsys):
+    from hermes_cli import kanban_db
     from hermes_cli.config import atomic_config_write
+    from hermes_cli.kanban_db_connect import connect_closing
+    from hermes_cli.oma_campaigns.publications import PublicationError, approve_publication, save_publication
     from hermes_cli.oma_campaigns.source import read_mapping
 
     home, source, main = bundle
@@ -93,7 +116,7 @@ def test_already_installed_campaign_without_publisher_is_left_unchanged(bundle, 
     capsys.readouterr()
     path = source / "campaigns/demo/config.yaml"
     remaining = [*DEMO_AGENTS[:2], "demo__analyst"]
-    atomic_config_write(path, {**read_mapping(path), "agents": remaining})
+    atomic_config_write(path, {**read_mapping(path), "agents": remaining, "lifecycle_state": "resumed"})
     publisher = home / "profiles/demo__publisher"
     publisher.rename(home / "previous-publisher")
     before = path.read_bytes()
@@ -101,8 +124,69 @@ def test_already_installed_campaign_without_publisher_is_left_unchanged(bundle, 
     assert main(["install", "demo"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["state"] == "installed" and result["present_profiles"] == remaining
+    assert main(["status", "demo"]) == 0
+    assert json.loads(capsys.readouterr().out) == result
+    assert result["lifecycle_state"] == "resumed"
+    assert result["required_roles"]["publisher"] == {"profile": "demo__publisher", "state": "missing_from_roster"}
     assert path.read_bytes() == before
     assert not publisher.exists()
+
+    draft = save_publication(home, "demo", "demo__worker", {
+        "kind": "post", "content": {"text": "A saved post."}, "platform": "linkedin", "account": {"id": "company-123"},
+    })
+    assert draft["status"] == "pending_approval"
+    with pytest.raises(PublicationError, match="Install the campaign's publisher"):
+        approve_publication(home, "demo", draft["id"], draft["revision"], "operator")
+    with connect_closing(board="campaign-demo") as conn:
+        assert not kanban_db.list_tasks(conn)
+
+
+@pytest.mark.parametrize("role_state", ["missing_from_roster", "missing_or_miswired_profile"])
+def test_install_verifies_saved_required_roles_before_marking_installed(bundle, capsys, monkeypatch, role_state):
+    from hermes_cli.config import atomic_config_write
+    from hermes_cli.oma_campaigns import install as provisioning
+    from hermes_cli.oma_campaigns.source import read_mapping
+
+    _, source, main = bundle
+    ensure = provisioning.ensure_analyst
+
+    def install_analyst_then_damage(home, path, config):
+        result = ensure(home, path, config)
+        if role_state == "missing_from_roster":
+            atomic_config_write(path, {**result, "agents": config["agents"]})
+        else:
+            native = home / "profiles/demo__analyst/config.yaml"
+            profile = read_mapping(native)
+            profile["kanban"]["profile_board"] = "another-board"
+            atomic_config_write(native, profile)
+        return result
+
+    monkeypatch.setattr(provisioning, "ensure_analyst", install_analyst_then_damage)
+    assert main(["install", "demo"]) == 1
+    assert "demo__analyst" in capsys.readouterr().err
+
+    config = read_mapping(source / "campaigns/demo/config.yaml")
+    assert config["installation_state"] == "installing"
+    assert main(["status", "demo"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["state"] == "incomplete"
+    assert status["lifecycle_state"] == "paused"
+    assert "demo__analyst" not in status["present_profiles"]
+    assert status["required_roles"]["analyst"] == {"profile": "demo__analyst", "state": role_state}
+
+
+def test_status_keeps_install_incomplete_if_a_listed_role_is_missing(bundle, capsys):
+    home, _, main = bundle
+    assert main(["install", "demo"]) == 0
+    capsys.readouterr()
+    (home / "profiles/demo__publisher").rename(home / "previous-publisher")
+
+    assert main(["status", "demo"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["state"] == "incomplete"
+    assert status["required_roles"]["publisher"] == {
+        "profile": "demo__publisher", "state": "missing_or_miswired_profile",
+    }
 
 
 def test_campaign_integration_candidates_use_brand_evidence(bundle, capsys):

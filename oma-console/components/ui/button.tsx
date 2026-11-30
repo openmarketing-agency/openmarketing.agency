@@ -19,7 +19,7 @@ const buttonVariants = cva(
           "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         ghost:
           "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-        inverse: "border border-transparent bg-[var(--palette-aqua)] text-[var(--inverse-surface)] hover:bg-white",
+        inverse: "border border-transparent bg-[var(--inverse-accent)] text-[var(--text)] hover:bg-[var(--surface)]",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {

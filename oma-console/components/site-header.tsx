@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { Brand } from "@/components/brand";
 import { SessionNav } from "@/components/session-nav";
 
 /**
@@ -9,11 +10,9 @@ import { SessionNav } from "@/components/session-nav";
  */
 export function SiteHeader() {
   return (
-    <header className="border-b border-black/10 dark:border-white/15">
+    <header className="border-b border-border bg-card">
       <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-4 px-6 py-4">
-        <Link href="/" className="text-sm font-semibold tracking-tight">
-          OMA
-        </Link>
+        <Brand href="/" />
         <nav className="flex items-center gap-4 text-sm">
           <Link href="/dashboard" className="opacity-70 transition hover:opacity-100">
             Dashboard
