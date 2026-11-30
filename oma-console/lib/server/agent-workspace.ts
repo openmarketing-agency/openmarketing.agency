@@ -494,7 +494,7 @@ const integrationBinding = z.discriminatedUnion("source", [
 ]);
 export type IntegrationBinding = z.infer<typeof integrationBinding>;
 const deployment = localIdentity.extend({
-  deployment_name: z.string().min(1), state: z.string(),
+  state: z.string(),
   url: z.string().nullish().transform((value) => {
     if (!value) return value;
     const url = URL.parse(value);
@@ -507,7 +507,7 @@ const toolIntegration = z.object({
   external_endpoints: z.array(z.object({ id: connectionId, name: z.string() })), applied: z.boolean(),
   explicit: z.boolean().optional(), effective_source: z.enum(["oma-managed", "composio", "external-mcp"]).nullish(),
   composio_status: z.string().optional(),
-});
+}).transform((row) => row.id === "wordpress" && row.name.toLowerCase() === "wordpress" ? { ...row, name: "WordPress" } : row);
 export type ToolIntegration = z.infer<typeof toolIntegration>;
 const toolConnections = z.object({
   configured: z.boolean(), connections: z.record(toolkitSlug, z.boolean().nullable()),
@@ -552,13 +552,9 @@ async function campaignToolReadiness(campaign: SavedCampaign, start: boolean) {
   }
 }
 
-const integrationConnectionUpdate = z.object({
+const integrationConnectionUpdate = z.strictObject({
   revision, integration_id: workspaceId, binding: integrationBinding.nullable(),
-  credentials: z.object({
-    username: z.string().trim().min(1).max(128).regex(/^[^:\p{Cc}]+$/u),
-    application_password: keyValue.refine((value) => value.length <= 256 && Boolean(value.trim())),
-  }).optional(),
-}).refine(({ binding, credentials }) => !credentials || binding?.source === "oma-managed");
+});
 const scopedComposioError = "This campaign needs a scoped Composio router before it can combine Composio with another source or an explicit disconnect.";
 
 /** Stage the desired connection only. The agent verifies the target and the expected revision. */
@@ -572,13 +568,13 @@ export async function saveCampaignIntegrationConnection(id: string, input: unkno
       z.object({ revision }).parse(await workspaceRequest(`/workspace/campaigns/${id}/integration-connection`, parsed.data, "POST"));
       return { staged: true };
     } catch (error) {
-      // Never relay upstream bodies from an endpoint that handles credentials.
+      // Show approved operator guidance, not raw upstream error bodies.
       const status = error instanceof WorkspaceRequestError ? error.status : 502;
       const message = status === 422 && error instanceof WorkspaceRequestError && error.message === scopedComposioError ? scopedComposioError
         : status === 409 ? "This campaign changed. Reload it and try again."
         : status === 429 ? "Another connection check is running. Try again in a moment."
         : [404, 405, 501].includes(status) ? "This connection couldn’t be found or is no longer supported. Refresh the list and retry."
-        : [400, 401, 403, 412, 422].includes(status) ? "Couldn’t verify the selected connection. Check its status and credentials, then retry."
+        : [400, 401, 403, 412, 422].includes(status) ? "Couldn’t verify the selected connection. Check its setup and status, then retry."
         : "Couldn’t confirm the connection change. Refresh before retrying.";
       throw new WorkspaceRequestError(status, message);
     }

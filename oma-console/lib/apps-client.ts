@@ -24,7 +24,7 @@ async function request<T>(path: string, body?: object, signal?: AbortSignal): Pr
 
 export const appsClient = {
   inventory: (signal?: AbortSignal) => request<AppInventory>("", undefined, signal),
-  preview: (action: import("zod").infer<typeof hostPlanRequest>) => request<AppPreview>("/plan", action),
+  preview: (action: import("zod").infer<typeof hostPlanRequest>, signal?: AbortSignal) => request<AppPreview>("/plan", action, signal),
   execute: (plan_id: string) => request<AppOperation>("/operations", { plan_id }),
   status: (id: string, signal: AbortSignal) => request<AppOperation>(`/operations/${encodeURIComponent(id)}`, undefined, signal),
   camofox: (signal?: AbortSignal) => request<CamofoxStatus>("/camofox", undefined, signal),

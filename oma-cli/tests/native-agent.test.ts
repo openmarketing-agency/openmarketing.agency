@@ -272,7 +272,7 @@ describe('native lifecycle', () => {
     } finally { rmSync(f.root, { recursive: true, force: true }); }
   });
 
-  test('only workspace receives connector paths and inventory key; operator key is distinct', async () => {
+  test('only sandboxed Workspace receives the provision key; same-user mode never creates it', async () => {
     const f = lifecycleFixture([], true, true);
     try {
       await f.agent.start();
@@ -280,6 +280,9 @@ describe('native lifecycle', () => {
       const privateDir = join(f.options.omaDir, 'connector-private');
       const readerDir = join(f.options.omaDir, 'app-inventory-private');
       const inventoryKey = join(readerDir, 'inventory.key');
+      const provisionDir = join(f.options.omaDir, 'app-provision-private');
+      const provisionPath = join(provisionDir, 'provision.key');
+      const credentials = await f.agent.appManagerCredentials();
       const endpointRegistry = join(f.options.omaDir, 'external-mcp-endpoints.json');
       expect(f.launches.map(({ env }) => env.OMA_EXTERNAL_MCP_ENDPOINTS_FILE)).toEqual([
         endpointRegistry, endpointRegistry, endpointRegistry,
@@ -288,9 +291,25 @@ describe('native lifecycle', () => {
         expect(workspace.env.OMA_CONNECTOR_PRIVATE_DIR).toBe(privateDir);
         expect(lstatSync(privateDir).mode & 0o777).toBe(0o700);
         expect(lstatSync(privateDir).uid).toBe(f.options.identity.uid);
+        expect(workspace.env.OMA_APP_MANAGER_PROVISION_KEY_FILE).toBe('/proc/self/fd/0');
+        expect(workspace.privateInput).toEqual({ path: provisionPath, uid: f.options.identity.uid });
+        expect(lstatSync(provisionDir).mode & 0o777).toBe(0o700);
+        expect(lstatSync(provisionDir).uid).toBe(0);
+        expect(lstatSync(provisionPath).mode & 0o777).toBe(0o400);
+        expect(lstatSync(provisionPath).uid).toBe(f.options.identity.uid);
+        const provisionValue = readFileSync(provisionPath, 'utf8');
+        expect(provisionValue).toMatch(/^[a-f0-9]{64}$/);
+        expect(credentials.provisionKey).toBe(provisionValue);
+        expect(new Set([credentials.provisionKey, credentials.inventoryKey, credentials.operatorKey, credentials.workspaceKey]).size).toBe(4);
+        expect(JSON.stringify(f.launches)).not.toContain(provisionValue);
+        expect(workspace.argv.join('\n')).toContain(`--perms\n0000\n--tmpfs\n${provisionDir}`);
       } else {
         expect(workspace.env.OMA_CONNECTOR_PRIVATE_DIR).toBeUndefined();
         expect(existsSync(privateDir)).toBe(false);
+        expect(workspace.env.OMA_APP_MANAGER_PROVISION_KEY_FILE).toBeUndefined();
+        expect(workspace.privateInput).toBeUndefined();
+        expect(credentials.provisionKey).toBeUndefined();
+        expect(existsSync(provisionDir)).toBe(false);
       }
       expect(workspace.env.OMA_APP_MANAGER_URL).toBe('http://127.0.0.1:8644');
       expect(workspace.env.OMA_APP_MANAGER_INVENTORY_KEY_FILE).toBe(inventoryKey);
@@ -305,7 +324,11 @@ describe('native lifecycle', () => {
 
       for (const worker of f.launches.slice(0, 2)) {
         expect(Object.keys(worker.env).some(key => /^OMA_(CONNECTOR|APP_MANAGER)/.test(key))).toBe(false);
-        if (f.administrator === 0) expect(worker.argv).toContain(privateDir);
+        expect(worker.privateInput).toBeUndefined();
+        if (f.administrator === 0) {
+          expect(worker.argv).toContain(privateDir);
+          expect(worker.argv.join('\n')).toContain(`--perms\n0000\n--tmpfs\n${provisionDir}`);
+        }
       }
       expect(JSON.stringify(f.launches)).not.toContain(operatorPath);
       expect(JSON.stringify(f.launches)).not.toContain(operatorValue);

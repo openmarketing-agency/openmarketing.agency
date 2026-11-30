@@ -14,7 +14,7 @@ const BRIDGE_ERRORS: Record<number, string> = {
   400: "The app manager rejected this request. Refresh Apps and check your settings.",
   404: "This app or operation is no longer available. Refresh Apps and try again.",
   409: "The app or plan has changed, or another operation is in progress. Refresh Apps and preview the change again.",
-  422: "The app manager rejected these settings. Check the deployment name or install settings and try again.",
+  422: "The app manager rejected the request. Check the app settings or refresh Apps and try again.",
   429: "The app manager is busy. Try again shortly.",
 };
 const bridgePlan = z.object({ plan_id: appResourceId, steps: z.array(z.string()) });
@@ -111,8 +111,8 @@ function originAllowed(request: Request, url: URL) {
 }
 
 function publicOperation({ operation_id, status, error, progress }: z.infer<typeof appOperation>) {
-  const receipt = { operation_id, status, ...(progress?.length && { progress }) };
   // Host errors may include command output, paths, and settings. Use a correlation ID instead.
+  const receipt = { operation_id, status, ...(progress?.length && { progress }) };
   if (status !== "failed") return receipt;
   switch (error) {
     case "Camofox could not be changed. Check the OMA supervisor log.":
@@ -126,7 +126,7 @@ function publicOperation({ operation_id, status, error, progress }: z.infer<type
     case "Could not verify campaign bindings. The deployment was not removed.":
       return { ...receipt, error: BINDING_ERROR };
     default:
-      return { ...receipt, error: "The host app manager could not complete this change. Check the host logs for this operation." };
+      return { ...receipt, error: "The host app manager could not complete this change. Check the host app manager history for details." };
   }
 }
 
@@ -161,7 +161,7 @@ export async function appsResponse(request: Request, path: string[], session: ()
       const body = await readJson(request, 16 * 1024);
       if (route === "plan") {
         const parsed = hostPlanRequest.safeParse(body);
-        if (!parsed.success) return json({ error: "Invalid app action, settings or deployment name." }, 422);
+        if (!parsed.success) return json({ error: "Invalid app action, target or settings." }, 422);
         const removed = parsed.data.action === "remove" ? parsed.data.deployment_id : undefined;
         if (removed) {
           const campaigns = await requireUnused(removed);

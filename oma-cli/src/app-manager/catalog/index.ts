@@ -12,15 +12,21 @@ export async function appPath(root: string, id: string) {
   throw new OmaError('CATALOG_APP_NOT_FOUND', `App ${id} not in catalog`, 9);
 }
 export async function loadManifest(root: string, id: string) {
-  return Manifest.parse(
+  const manifest = Manifest.parse(
     parse(await fs.readFile(path.join(await appPath(root, id), 'manifest.yml'), 'utf8')),
   );
+  assert(manifest.id === id, 'CATALOG_APP_MISMATCH', `Catalog definition does not match app slot ${id}`);
+  return manifest;
 }
 export async function listManifests(root: string) {
   const list: AppManifest[] = [];
+  const seen = new Set<string>();
   for (const category of ['system', 'apps'])
-    for (const id of await fs.readdir(path.join(root, category)).catch(() => []))
+    for (const id of await fs.readdir(path.join(root, category)).catch(() => [])) {
+      assert(!seen.has(id), 'DUPLICATE_CATALOG_APP', `Catalog defines app slot ${id} more than once`);
+      seen.add(id);
       list.push(await loadManifest(root, id));
+    }
   return list.sort((a, b) => a.id.localeCompare(b.id));
 }
 export async function fingerprint(root: string, id: string) {

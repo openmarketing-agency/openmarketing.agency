@@ -1,35 +1,66 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
 import type { AppProgress, ReportAppProgress } from './app-manager/core/progress';
+import { DeploymentId } from './app-manager/schemas';
 
-export type AppAction = 'init' | 'install' | 'start' | 'stop' | 'restart' | 'rename' | 'remove';
+export type AppAction = 'init' | 'install' | 'start' | 'stop' | 'restart' | 'remove';
 export type AppRequest = { action: 'init' }
   | { action: 'install'; app_id: string; settings?: Record<string, string> }
-  | { action: 'start' | 'stop' | 'restart' | 'remove'; app_id: string; deployment_id: string }
-  | { action: 'rename'; app_id: string; deployment_id: string; deployment_name: string };
+  | { action: 'start' | 'stop' | 'restart' | 'remove'; app_id: string; deployment_id: string };
 export type AppInventory = {
   instance_id: string | null; initialized: boolean; apps: {
     app_id: string; name: string; description: string; version: string; installable: boolean;
     settings: { name: string; required: boolean; description?: string; default?: string; secret?: boolean }[];
-    deployment: null | { deployment_id: string; deployment_name: string; version: string; state: string; url: string | null };
+    deployment: null | { deployment_id: string; version: string; state: string; url: string | null };
   }[];
 };
 export type AppPreview = { steps: string[]; revision: string };
-
 export type CamofoxControl = {
   status(): Promise<{ enabled: boolean; running: boolean; healthy: boolean }>;
   set(enabled: boolean, expected: boolean, report: ReportAppProgress): Promise<void>;
 };
 type BridgeRequest = AppRequest | { action: 'camofox'; enabled: boolean };
+export type AppCredentialApplication = 'wordpress' | 'ghost' | 'listmonk' | 'umami';
+export type AppCredentialTarget<App extends string = string> = { instance_id: string; app_id: App; deployment_id: string };
+export type WordPressTarget = AppCredentialTarget<'wordpress'>;
+export const wordpressCredentialSchema = z.strictObject({
+  username: z.string().regex(/^[A-Za-z0-9_]{1,60}$/),
+  application_password: z.string().regex(/^[A-Za-z0-9]{24}$/),
+});
+export type WordPressCredentials = z.infer<typeof wordpressCredentialSchema>;
+type AppCredentialAdapter<App extends AppCredentialApplication> = {
+  appId: App;
+  issue(target: AppCredentialTarget): Promise<Record<string, string>>;
+};
+export type AppCredentialAdapters = { [App in AppCredentialApplication]?: AppCredentialAdapter<App> };
+
+/** Registration is host-only. Each adapter defines its exact reply and rechecks its target under the manager lock. */
+export function defineCredentialAdapter<App extends AppCredentialApplication, Credentials extends Record<string, string>>(
+  appId: App, credentials: z.ZodType<Credentials>, provision: (target: AppCredentialTarget<App>) => Promise<Credentials>,
+): AppCredentialAdapter<App> {
+  return {
+    appId,
+    async issue(target) {
+      if (target.app_id !== appId) throw new AppBridgeError('invalid');
+      const result = credentials.safeParse(await provision({ ...target, app_id: appId }));
+      if (!result.success) throw new AppBridgeError('unavailable');
+      return result.data;
+    },
+  };
+}
 export interface AppManagerBackend {
   inventory(): Promise<AppInventory>;
   preview(request: AppRequest): Promise<AppPreview>;
   // The production backend also verifies the expected revision/deployment under the CLI mutation lock.
-  execute(request: AppRequest, preview: AppPreview): Promise<void>;
+  execute(request: AppRequest, preview: AppPreview, report?: ReportAppProgress): Promise<void>;
+  credentialAdapters?: AppCredentialAdapters;
 }
 
 const errors = {
   invalid: [400, 'Invalid app-manager request.'], unauthorized: [401, 'App-manager authentication required.'],
   forbidden: [403, 'This credential can only read app inventory.'], missing: [404, 'App-manager request not found or expired.'],
+  provisionForbidden: [403, 'This credential cannot access that app-manager capability.'],
+  appSetup: [422, 'Open the app and complete owner setup before connecting.'],
   stale: [409, 'The app plan is stale. Review a new plan.'], bound: [409, 'Disconnect this deployment from campaigns before removing it.'],
   settings: [422, 'Check the app and its required settings.'], tooLarge: [413, 'App-manager request is too large.'],
   busy: [429, 'App manager is busy. Try again shortly.'], unavailable: [503, 'App manager is unavailable.'],
@@ -50,19 +81,19 @@ const record = (data: unknown): data is Record<string, unknown> => !!data && typ
 const matches = (data: unknown, pattern: RegExp): data is string => typeof data === 'string' && pattern.test(data);
 const only = (data: Record<string, unknown>, names: string[]) => Object.keys(data).every(key => names.includes(key));
 
-async function parseJson(request: Request) {
+async function parseJson(request: Request, limit = bodyLimit) {
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json' || !request.body) {
     throw new AppBridgeError('invalid');
   }
-  if (Number(request.headers.get('content-length')) > bodyLimit) throw new AppBridgeError('tooLarge');
+  if (Number(request.headers.get('content-length')) > limit) throw new AppBridgeError('tooLarge');
   const reader = request.body.getReader();
-  const data = Buffer.alloc(bodyLimit);
+  const data = Buffer.alloc(limit);
   let size = 0;
   try {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
-      if (size + value.length > bodyLimit) {
+      if (size + value.length > limit) {
         void reader.cancel().catch(() => {});
         throw new AppBridgeError('tooLarge');
       }
@@ -77,7 +108,7 @@ async function parseJson(request: Request) {
 }
 
 function appRequest(data: Record<string, unknown>): BridgeRequest {
-  const { action, app_id, deployment_id, deployment_name } = data;
+  const { action, app_id, deployment_id } = data;
   if (action === 'init' && only(data, ['action'])) return { action };
   if (action === 'camofox' && typeof data.enabled === 'boolean' && only(data, ['action', 'enabled'])) return { action, enabled: data.enabled };
   if (matches(app_id, appPattern)) {
@@ -91,13 +122,8 @@ function appRequest(data: Record<string, unknown>): BridgeRequest {
         }
       }
     }
-    if (matches(deployment_id, deploymentPattern)) {
-      if ((action === 'start' || action === 'stop' || action === 'restart' || action === 'remove') &&
-          only(data, ['action', 'app_id', 'deployment_id'])) return { action, app_id, deployment_id };
-      if (action === 'rename' && only(data, ['action', 'app_id', 'deployment_id', 'deployment_name']) &&
-          typeof deployment_name === 'string' && deployment_name.trim().length > 0 && deployment_name.trim().length <= 80 &&
-          !/[\p{Cc}\p{Cf}]/u.test(deployment_name)) return { action, app_id, deployment_id, deployment_name: deployment_name.trim() };
-    }
+    if (matches(deployment_id, deploymentPattern) && (action === 'start' || action === 'stop' || action === 'restart' || action === 'remove') &&
+        only(data, ['action', 'app_id', 'deployment_id'])) return { action, app_id, deployment_id };
   }
   throw new AppBridgeError('invalid');
 }
@@ -109,17 +135,20 @@ const PLAN_TTL = 5 * 60_000, RECEIPT_TTL = 60 * 60_000, MAX_PLANS = 64, MAX_QUEU
 const opaqueId = () => randomBytes(16).toString('hex');
 
 /** Capabilities are process-local and belong to this listener's single configured backend. */
-export function serveHostAppManager({ port, operatorKey, inventoryKey, adapter, camofox, now = () => performance.now() }: {
-  port: number; operatorKey: string; inventoryKey: string; adapter: AppManagerBackend; now?: () => number;
+export function serveHostAppManager({ port, operatorKey, inventoryKey, provisionKey, adapter, camofox, now = () => performance.now() }: {
+  port: number; operatorKey: string; inventoryKey: string; provisionKey?: string; adapter: AppManagerBackend; now?: () => number;
   camofox?: CamofoxControl;
 }) {
-  if (!tokenPattern.test(operatorKey) || !tokenPattern.test(inventoryKey) || operatorKey === inventoryKey) {
+  const keys = [operatorKey, inventoryKey, ...(provisionKey === undefined ? [] : [provisionKey])];
+  if (keys.some(key => !tokenPattern.test(key)) || new Set(keys).size !== keys.length) {
     throw new Error('Invalid app-manager bridge credentials.');
   }
   const operator = Buffer.from(operatorKey), inventory = Buffer.from(inventoryKey);
+  const provisioner = provisionKey === undefined ? undefined : Buffer.from(provisionKey);
   const plans = new Map<string, Plan>(), operations = new Map<string, Operation>();
   const queue: Plan[] = [];
   let active: Promise<void> | undefined, scheduled = false, closing = false, reads = 0;
+  const provisioning = new Set<Promise<Response>>();
 
   async function preview(request: BridgeRequest): Promise<AppPreview> {
     if (request.action !== 'camofox') return adapter.preview(request);
@@ -164,7 +193,7 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, adapter, 
             }
           };
           if (request.action === 'camofox') await camofox!.set(request.enabled, current.revision === 'true', report);
-          else await adapter.execute(request, plan.preview!);
+          else await adapter.execute(request, plan.preview!, report);
           op.status = 'succeeded';
         } catch (error) {
           op.status = 'failed';
@@ -184,19 +213,46 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, adapter, 
     reads++;
     try { return await fn(); } finally { reads--; }
   }
-  async function fetch(request: Request) {
+  async function fetch(request: Request, server: Pick<Bun.Server<unknown>, 'timeout'>) {
     const match = /^Bearer ([a-f0-9]{64})$/i.exec(request.headers.get('authorization') ?? '');
     if (!match) return errorReply(new AppBridgeError('unauthorized'));
     const supplied = Buffer.from(match[1]);
     const canWrite = timingSafeEqual(supplied, operator);
-    if (!canWrite && !timingSafeEqual(supplied, inventory)) return errorReply(new AppBridgeError('unauthorized'));
+    const canProvision = !!provisioner && timingSafeEqual(supplied, provisioner);
+    if (!canWrite && !canProvision && !timingSafeEqual(supplied, inventory)) return errorReply(new AppBridgeError('unauthorized'));
     const { pathname, search } = new URL(request.url);
+    const wordpressAlias = pathname === '/apps/wordpress/credentials';
+    const provisioningPath = wordpressAlias || pathname === '/apps/credentials';
+    if (provisioningPath !== canProvision) return errorReply(new AppBridgeError('provisionForbidden'));
     const isInventory = request.method === 'GET' && pathname === '/apps' && !search;
-    if (!canWrite && !isInventory) return errorReply(new AppBridgeError('forbidden'));
+    if (!canWrite && !canProvision && !isInventory) return errorReply(new AppBridgeError('forbidden'));
     try {
       if (closing) throw new AppBridgeError('unavailable');
-      if (isInventory) return reply(await bounded(() => adapter.inventory()));
       if (search) throw new AppBridgeError('missing');
+      if (canProvision) {
+        if (request.method !== 'POST') throw new AppBridgeError('missing');
+        if (provisioning.size >= 2) throw new AppBridgeError('busy');
+        const work = (async () => {
+          const data = await parseJson(request, 1024);
+          const { instance_id, app_id, deployment_id } = data;
+          if (!only(data, ['instance_id', 'app_id', 'deployment_id']) || !matches(app_id, appPattern) ||
+            (wordpressAlias && app_id !== 'wordpress') ||
+            !matches(instance_id, /^[A-Za-z0-9_-]{1,128}$/) || typeof deployment_id !== 'string' ||
+            !DeploymentId.safeParse(deployment_id).success) throw new AppBridgeError('invalid');
+          const adapters = adapter.credentialAdapters;
+          const issuer = adapters && Object.hasOwn(adapters, app_id) ? adapters[app_id as AppCredentialApplication] : undefined;
+          if (!issuer || issuer.appId !== app_id) throw new AppBridgeError('missing');
+          // Keep the short body/idle timeout above; reserve a bounded reply window for the installed service only.
+          server.timeout(request, app_id === 'listmonk' ? 65 : 30);
+          const issued = await issuer.issue({ instance_id, app_id, deployment_id });
+          const body = JSON.stringify(issued);
+          if (Buffer.byteLength(body) > 4096) throw new AppBridgeError('unavailable');
+          return new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+        })();
+        provisioning.add(work);
+        try { return await work; } finally { provisioning.delete(work); }
+      }
+      if (isInventory) return reply(await bounded(() => adapter.inventory()));
       if (request.method === 'GET' && pathname === '/apps/camofox') {
         if (!camofox) throw new AppBridgeError('missing');
         return reply(await bounded(async () => {
@@ -245,6 +301,7 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, adapter, 
     queue.length = 0;
     await server.stop(true);
     await active;
+    await Promise.allSettled(provisioning);
     plans.clear();
     operations.clear();
   } };

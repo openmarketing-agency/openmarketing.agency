@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { serveHostAppManager, type CamofoxControl } from '../src/host-app-manager';
 
-const operator = 'a'.repeat(64), inventory = 'b'.repeat(64);
+const operator = 'a'.repeat(64), inventory = 'b'.repeat(64), provisioner = 'c'.repeat(64);
 const unwanted = async () => { throw new Error('Camofox does not require an initialized app catalog'); };
 
 async function fixture(camofox: CamofoxControl | undefined, check: (request: (path: string, key?: string, body?: object) => Promise<Response>) => Promise<void>) {
-  const bridge = serveHostAppManager({ port: 0, operatorKey: operator, inventoryKey: inventory,
+  const bridge = serveHostAppManager({ port: 0, operatorKey: operator, inventoryKey: inventory, provisionKey: provisioner,
     adapter: { inventory: unwanted, preview: unwanted, execute: unwanted }, camofox });
   try {
     await check((path, key, body) => fetch(`http://127.0.0.1:${bridge.port}/apps${path}`, {
@@ -53,8 +53,10 @@ test('operator can enable and disable Camofox with observable progress and idemp
     }
     const receipt = async (id: string) => (await request(`/operations/${id}`, operator)).json();
     expect((await request('/camofox')).status).toBe(401);
-    expect((await request('/camofox', inventory)).status).toBe(403);
-    expect((await request('/plan', inventory, { action: 'camofox', enabled: true })).status).toBe(403);
+    for (const key of [inventory, provisioner]) {
+      expect((await request('/camofox', key)).status).toBe(403);
+      expect((await request('/plan', key, { action: 'camofox', enabled: true })).status).toBe(403);
+    }
     expect((await request('/plan', operator, { action: 'camofox', enabled: 'true' })).status).toBe(400);
     expect(await status()).toEqual({ enabled: false, running: false, healthy: false });
     const first = await plan(true);

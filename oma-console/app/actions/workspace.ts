@@ -77,13 +77,10 @@ export async function saveCampaignPlanAction(id: string, _previous: CampaignConf
 }
 
 export async function saveCampaignIntegrationConnectionAction(
-  id: string, integrationId: string, binding: IntegrationBinding | null, form: FormData,
+  id: string, integrationId: string, binding: IntegrationBinding | null, revision: string,
 ) {
   return runCampaignAction(id, () => saveCampaignIntegrationConnection(id, {
-    revision: form.get("revision"), integration_id: integrationId, binding,
-    ...(binding?.source === "oma-managed" && (form.has("username") || form.has("application_password")) && {
-      credentials: { username: form.get("username"), application_password: form.get("application_password") },
-    }),
+    revision, integration_id: integrationId, binding,
   }));
 }
 

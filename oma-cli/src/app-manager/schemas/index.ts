@@ -1,8 +1,6 @@
 import { z } from 'zod';
 export const AppId = z.string().regex(/^[a-z][a-z0-9-]{1,30}$/);
 export const DeploymentId = z.uuidv4();
-export const DeploymentName = z.string().refine((name) => !/[\p{Cc}\p{Cf}]/u.test(name))
-  .trim().min(1).max(80);
 const Hook = z.object({
   service: AppId,
   script: z.string().regex(/^hooks\/[a-zA-Z0-9._/-]+\.sh$/),
@@ -115,10 +113,10 @@ export const Config = z.object({
   heartbeat: z.object({ url: z.url().nullable() }),
 });
 export type InstanceConfig = z.infer<typeof Config>;
+// Strip unknown fields, including historical deployment aliases, from locks and snapshots.
 export const AppLock = z.object({
   id: AppId,
   deployment_id: DeploymentId.nullish(),
-  deployment_name: DeploymentName.nullish(),
   version: z.string(),
   catalog: z.string(),
   fingerprint: z.string(),

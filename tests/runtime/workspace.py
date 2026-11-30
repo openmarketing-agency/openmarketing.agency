@@ -62,7 +62,7 @@ with TemporaryDirectory() as temporary:
     assert saved["campaigns"][0]["goals"] == ["Qualified leads"]
     assert "toolSuggestions" not in saved["campaigns"][0]
     assert saved["campaigns"][0]["integrationConfigInvalid"] is False
-    wordpress = {"id": "wordpress", "name": "Wordpress", "slug": "wordpress_com", "local": True}
+    wordpress = {"id": "wordpress", "name": "WordPress", "slug": "wordpress_com", "local": True}
     assert [row for row in workspace.campaign_integration_catalog() if row["slug"] == "wordpress_com"] == [wordpress]
     assert saved["campaigns"][0]["requiredIntegrations"] == [
         {"id": "discord", "name": "Discord", "slug": "discord"},

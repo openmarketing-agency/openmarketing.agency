@@ -6,7 +6,7 @@ fixed by the service, and runtime configuration and credentials stay private.
 
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from errno import ELOOP
 from hashlib import sha256
 from hmac import compare_digest
@@ -1784,16 +1784,19 @@ def query_campaign_composio(root, slugs):
     return True, {slug: found.get(slug.lower(), False) for slug in slugs}, None
 
 
-def preflight_integration_binding(root, campaign, key, binding, credentials):
+def preflight_integration_binding(root, campaign, key, binding, check_current):
     if not binding:
-        return None
+        return None, None
     source = binding["source"]
     catalog = integration_catalog().get(key, {})
     try:
         if source == "oma-managed":
             if key not in connection_state.CONNECTORS or not catalog.get("local") or binding["app_id"] != key:
                 raise ValueError("This integration does not have an OMA-managed connector for that app.")
-            return bindings.preflight_wordpress(root.parent, binding, credentials)
+            preflight = {"wordpress": bindings.preflight_wordpress, "listmonk": bindings.preflight_listmonk}.get(key)
+            if not preflight:
+                raise ValueError("This integration does not have an OMA-managed connector for that app.")
+            return preflight(root.parent, binding, check_current)
         if source == "composio":
             slug = catalog.get("composio")
             if not slug:
@@ -1808,22 +1811,17 @@ def preflight_integration_binding(root, campaign, key, binding, credentials):
             check_tools(endpoint.url, endpoint_id=binding["endpoint_id"], endpoint=endpoint)
     except (ValueError, ConnectionError, MCPCheckError) as error:
         raise WorkspaceError(422, str(error)) from None
-    return None
+    return None, None
 
 
 def update_campaign_integration_connection(root, campaign_id, request, edit_lock):
-    if (not isinstance(request, dict) or request.keys() - {"credentials"} != {"revision", "integration_id", "binding"}
+    if (not isinstance(request, dict) or request.keys() != {"revision", "integration_id", "binding"}
             or not valid_migration_id(request["revision"])
             or not connection_state.matches(INTEGRATION_ID, request["integration_id"])):
         raise WorkspaceError(422, "Reload the campaign and choose an integration and source.")
     key = canonical_integration_id(request["integration_id"])
     try:
         binding = connection_state.parse_binding(request["binding"])
-        credentials = None
-        if "credentials" in request:
-            if not binding or binding["source"] != "oma-managed":
-                raise ValueError("Credentials are accepted only for an OMA-managed WordPress connection.")
-            credentials = bindings.parse_wordpress_credentials(request["credentials"])
     except ValueError as error:
         raise WorkspaceError(422, str(error)) from None
 
@@ -1842,21 +1840,25 @@ def update_campaign_integration_connection(root, campaign_id, request, edit_lock
             raise WorkspaceError(422, str(error)) from None
         return proposed
 
-    with editable_record(root, "campaigns", campaign_id) as (_, source, _):
-        proposed = revised(source)
+    def check_current():
+        with editable_record(root, "campaigns", campaign_id) as (_, source, _):
+            return revised(source)
+
+    proposed = check_current()
     if binding and not CUSTOM_MCP_PROBE.acquire(blocking=False):
         raise WorkspaceError(429, "Another integration check is running. Try again in a moment.")
     try:
-        url = preflight_integration_binding(root, proposed, key, binding, credentials)
+        url, credentials = preflight_integration_binding(root, proposed, key, binding, check_current)
+        # Keep the check slot until the shared deployment credential is committed, without an edit or file lock over HTTP.
+        return persist_integration_connection(root, campaign_id, edit_lock, revised, key, binding, url, credentials)
     finally:
         if binding:
             CUSTOM_MCP_PROBE.release()
-    return persist_integration_connection(root, campaign_id, edit_lock, revised, key, binding, url, credentials)
 
 
 def persist_integration_connection(root, campaign_id, edit_lock, revised, key, binding, url, credentials):
     from hermes_cli.oma_campaigns.install import _install_lock
-    from .wordpress_journal import record_wordpress_binding
+    from .wordpress_journal import wordpress_binding_transaction
 
     with edit_lock, editable_record(root, "campaigns", campaign_id) as (record, source, mode):
         proposed = revised(source)
@@ -1865,7 +1867,7 @@ def persist_integration_connection(root, campaign_id, edit_lock, revised, key, b
         prior = connection_state.saved_bindings(document)
         document["integrations"] = proposed["integrations"]
         document[connection_state.CONNECTIONS] = proposed[connection_state.CONNECTIONS]
-        if key == "wordpress" and (credentials or key not in prior or prior[key] != binding):
+        if key == "wordpress" and (key not in prior or prior[key] != binding):
             document["integration_connections_edit"] = token_hex(16)
         text = StringIO()
         yaml.dump(document, text)
@@ -1875,19 +1877,25 @@ def persist_integration_connection(root, campaign_id, edit_lock, revised, key, b
                 if read_file(record)[0] != source:
                     raise WorkspaceError(409, "This campaign changed. Reload its tools and try again.")
                 rollback = bindings.save_credentials(root.parent, binding, url, credentials) if credentials else None
+                journal = (wordpress_binding_transaction(root.parent, campaign_id, binding, document.get("integration_connections_edit"))
+                           if key == "wordpress" else nullcontext())
+                replaced = False
                 try:
-                    if key == "wordpress":
-                        # A changed destination is not authorized until both records agree on its revision.
-                        record_wordpress_binding(root.parent, campaign_id, binding, document.get("integration_connections_edit"))
-                    replace_file(record, "config.yaml", mode, updated, lambda: read_file(record)[0] == source)
+                    with journal:
+                        replace_file(record, "config.yaml", mode, updated, lambda: read_file(record)[0] == source)
+                        replaced = True
                 except (OSError, sqlite3.Error, WorkspaceError):
-                    if rollback:
-                        rollback()
+                    try:
+                        if replaced and read_file(record)[0] == updated:
+                            replace_file(record, "config.yaml", mode, source, lambda: read_file(record)[0] == updated)
+                    finally:
+                        if rollback:
+                            rollback()
                     raise
         except ConnectionError as error:
             raise WorkspaceError(503, str(error)) from None
         except (OSError, sqlite3.Error):
-            raise WorkspaceError(503, "Could not save the private WordPress connection. Reload the campaign and retry.") from None
+            raise WorkspaceError(503, "Could not save the private app connection. Reload the campaign and retry.") from None
         except ValueError:
             raise WorkspaceError(409, "Another campaign operation is running. Try again.") from None
         return {"revision": sha256(updated).hexdigest()}

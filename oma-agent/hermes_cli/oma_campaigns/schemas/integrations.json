@@ -1790,7 +1790,7 @@
   "wolfram-alpha-api": {"name": "Wolfram alpha api", "composio": "wolfram_alpha_api"},
   "woodpecker-co": {"name": "Woodpecker co", "composio": "woodpecker_co"},
   "woop-social": {"name": "WoopSocial", "composio": "woop_social"},
-  "wordpress": {"name": "Wordpress", "composio": "wordpress_com", "local": true, "aliases": ["wordpress-com"]},
+  "wordpress": {"name": "WordPress", "composio": "wordpress_com", "local": true, "aliases": ["wordpress-com"]},
   "words-into-music": {"name": "Words into Music (Savuko)", "composio": "words_into_music"},
   "workable": {"name": "Workable", "composio": "workable"},
   "workday": {"name": "Workday", "composio": "workday"},
