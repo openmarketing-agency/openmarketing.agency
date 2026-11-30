@@ -21,6 +21,16 @@ def _drive(scrubber: StreamingThinkScrubber, deltas: list[str]) -> str:
     return "".join(out)
 
 
+@pytest.mark.parametrize("truncated", [False, True])
+def test_deepseek_tool_markup_never_reaches_stream_consumers(truncated):
+    leak = '<｜DSML｜ calls><｜DSML｜ invoke name="terminal">payload</｜DSML｜ invoke>'
+    if not truncated:
+        leak += "</｜DSML｜ calls>Done."
+    scrubber = StreamingThinkScrubber()
+    assert _drive(scrubber, list("Checking. " + leak)) == ("Checking. " if truncated else "Checking. Done.")
+    assert scrubber.last_hidden == ""
+
+
 class TestClosedPairs:
     """Closed <tag>...</tag> pairs are always stripped, regardless of boundary."""
 

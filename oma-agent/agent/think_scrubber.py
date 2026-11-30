@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from typing import Tuple
 
+from agent.tool_call_markup import StreamingDSMLScrubber
+
 __all__ = ["THINK_CLOSE_TAGS", "THINK_OPEN_TAGS", "THINK_TAG_NAMES", "StreamingThinkScrubber"]
 
 # The one list of model reasoning tag names. Every surface that hides reasoning (this scrubber,
@@ -48,6 +50,7 @@ class StreamingThinkScrubber:
     )
 
     def __init__(self) -> None:
+        self._dsml = StreamingDSMLScrubber()
         self.reset()
 
     def reset(self) -> None:
@@ -55,6 +58,7 @@ class StreamingThinkScrubber:
         self._in_block: bool = False
         self._buf: str = ""
         self._last_emitted_ended_newline: bool = True
+        self._dsml.reset()
         # Reasoning text the most recent feed() stripped from inside think blocks (tags excluded).
         self.last_hidden: str = ""
 
@@ -110,7 +114,7 @@ class StreamingThinkScrubber:
             break
 
         self.last_hidden = "".join(hidden)
-        return "".join(out)
+        return self._dsml.feed("".join(out))
 
     def _hold_partial(self, buf: str, tags: tuple[str, ...]) -> str:
         """Move a trailing partial-tag prefix of *buf* into ``_buf``; return the remainder."""
@@ -127,7 +131,8 @@ class StreamingThinkScrubber:
         self._buf = ""
         self._in_block = False
         self._last_emitted_ended_newline = True
-        return self._strip_orphan_close_tags(tail) if tail else ""
+        tail = self._dsml.feed(self._strip_orphan_close_tags(tail))
+        return tail + self._dsml.flush()
 
     # ── internal helpers ───────────────────────────────────────────────
 

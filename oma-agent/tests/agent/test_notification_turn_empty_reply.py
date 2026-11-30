@@ -179,6 +179,24 @@ class TestNotificationTurnLoop:
 
         assert loop_agent.client.chat.completions.create.call_count > 1
 
+    def test_human_turn_dsml_only_reply_retries_instead_of_delivering_markup(self, loop_agent):
+        """A reply that is only DeepSeek DSML is a failed tool call: it takes the empty-reply ladder,
+        so the follow-up is the final answer and the markup never reaches the user."""
+        dsml = "｜DSML｜"
+        leaked = (f'<{dsml} calls>\n<{dsml} invoke name="terminal">\n<{dsml} parameter name="command" '
+                  f'string="true">ls</{dsml} parameter>\n</{dsml} invoke>\n</{dsml} calls>')
+
+        def respond(**_kwargs):
+            if loop_agent.client.chat.completions.create.call_count == 1:
+                return _text_response(leaked)
+            return _text_response("Research summary.")
+
+        loop_agent.client.chat.completions.create.side_effect = respond
+        result = loop_agent.run_conversation("Research the brand.", conversation_history=_completed_tool_round())
+
+        assert loop_agent.client.chat.completions.create.call_count == 2
+        assert result["final_response"] == "Research summary."
+
     def test_next_human_turn_is_not_merged_into_the_quiet_notice(self, loop_agent):
         notice = "[process completed] Background task finished."
         first = loop_agent.run_conversation(

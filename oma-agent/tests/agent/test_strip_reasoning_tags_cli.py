@@ -25,6 +25,8 @@ _COMPLETE_WITH_PROSE = (
     "<tool_call>x<arg_key>a</arg_key><arg_value>1</arg_value></tool_call>\nDone."
 )
 
+_DSML = "｜DSML｜"  # DeepSeek's tool-call markup prefix, full-width bars
+
 _STRIPPERS = [
     pytest.param(_strip_reasoning_tags, id="display"),
     pytest.param(partial(strip_think_blocks, None), id="storage"),
@@ -93,6 +95,28 @@ class TestToolCallStripping:
             "Third line must survive."
         )
         assert stripper(text) == text
+
+    @pytest.mark.parametrize("stripper", _STRIPPERS)
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            # deepseek-v4.1-flash via OpenRouter: spaced tags, " calls" for "function_calls", and
+            # JSON missing a brace, so the upstream parser returned it as the whole final reply.
+            (f'<{_DSML} calls>\n<{_DSML} invoke name="tool_call">\n'
+             f'<{_DSML} parameter name="calls" string="false">[{{"arguments": {{"command": '
+             f'"echo hi", "name": "terminal"}}]</{_DSML} parameter>\n</{_DSML} invoke>\n'
+             f'</{_DSML} calls>', ""),
+            (f'Checking.\n<{_DSML}function_calls>\n<{_DSML}invoke name="terminal">\n'
+             f'<{_DSML}parameter name="command" string="true">ls</{_DSML}parameter>\n'
+             f'</{_DSML}invoke>\n</{_DSML}function_calls>', "Checking."),
+            (f'Waiting.\n<{_DSML}function_calls>\n<{_DSML}invoke name="terminal">', "Waiting."),
+            (f'<{_DSML}invoke name="terminal"></{_DSML}invoke>\nDone.', "Done."),
+        ],
+        ids=["degenerate-sample", "canonical-after-prose", "cut-mid-call", "prose-after-block"],
+    )
+    def test_deepseek_dsml_markup_never_visible(self, stripper, text, expected):
+        """DSML is DeepSeek's native tool-call syntax; as text it is a failed call, never an answer."""
+        assert stripper(text).strip() == expected
 
     def test_complete_block_and_inline_prose_mentions_untouched(self):
         for out in (_strip_reasoning_tags(_COMPLETE_WITH_PROSE),
