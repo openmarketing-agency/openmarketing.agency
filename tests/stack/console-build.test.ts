@@ -32,9 +32,10 @@ case "$*" in 'buildx version'|'compose version') printf '%s\n' "$*" >> "$TRACE" 
         expect(calls).not.toMatch(/buildx version|compose version/);
       } else {
         expect(result.exitCode, result.stderr.toString()).toBe(0);
-        const packages = calls.match(/docker-ce=([^ ]+) docker-ce-cli=([^\s]+)/);
-        expect(packages?.[1]).toMatch(/^5:/);
+        const packages = calls.match(/moby-engine=([^ ]+) moby-cli=([^\s]+)/);
+        expect(packages?.[1]).toMatch(/^29\./);
         expect(packages?.[1]).toBe(packages?.[2]);
+        expect(calls).toMatch(/moby-buildx=\S+ moby-compose=\S+/);
         expect(calls).toContain('systemctl restart docker\n/usr/bin/docker --host unix:///var/run/docker.sock version');
         expect(calls).toContain('buildx version\ncompose version');
       }
@@ -64,7 +65,7 @@ test('standalone console builds from its own directory without moving its data',
   expect(Object.keys(services)).toEqual(['console']);
   expect(services.console.build).toMatchObject({ context: join(root, 'oma-console'), dockerfile: 'Dockerfile', target: 'oma-tooling' });
   expect(services.console.volumes).toContainEqual(expect.objectContaining({ source: join(root, '.oma/console-only'), target: '/app/data' }));
-});
+}, 20_000); // Allow the first Docker Compose plugin invocation on a cold hosted runner.
 
 test.each([
   ['dev builds the checkout CLI on Linux', 'dev', false, 'Linux'],

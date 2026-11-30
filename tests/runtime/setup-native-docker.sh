@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# GitHub's Ubuntu 24.04 images configure Docker's signed apt repository.
-# Upgrade the runner's rootful daemon in place for the native CLI smoke test.
+# Both hosted Ubuntu 24.04 runner images expose Microsoft's signed Moby packages.
+# Install the rootful daemon and its matching CLI without changing the smoke socket.
 set -euo pipefail
 
-version='5:29.9.3-1~ubuntu.24.04~noble'
+version='29.9.3-ubuntu24.04u2'
 sudo apt-get update -qq
-sudo apt-get install -y --no-install-recommends --allow-downgrades "docker-ce=$version" "docker-ce-cli=$version"
+sudo apt-get install -y --no-install-recommends --allow-downgrades \
+  "moby-engine=$version" "moby-cli=$version" moby-buildx=0.39.1-ubuntu24.04u1 moby-compose=5.8.0-ubuntu24.04u1
 sudo systemctl restart docker
 
 # The bundle packager uses platform-specific inspect (API 1.49) and save.
