@@ -107,7 +107,6 @@ def test_already_installed_campaign_without_publisher_is_left_unchanged(bundle, 
 
 def test_campaign_integration_candidates_use_brand_evidence(bundle, capsys):
     from hermes_cli.config import atomic_config_write
-    from hermes_cli.oma_campaigns.integrations import integration_catalog
 
     _, source, main = bundle
     brand = source / "brand" / "config.yaml"
@@ -115,16 +114,15 @@ def test_campaign_integration_candidates_use_brand_evidence(bundle, capsys):
     atomic_config_write(brand, {
         "id": "demo", "name": "Demo", "description": "Example brand",
         "integrations": {"google_analytics": {"status": "observed", "evidence": "research/analytics.md"},
-                         "wordpress_com": {"status": "observed", "evidence": "research/cms.md"}},
+                         "wordpress_com": {"status": "observed", "evidence": "research/cms.md"},
+                         "wordpress-com": {"status": "observed", "evidence": "research/cms.md"}},
         "channels": {"social": [{"platform": "twitter", "status": "verified", "url": "https://x.com/demo"},
                                 {"platform": "youtube", "status": "not_checked"}]},
     })
     assert main(["integrations"]) == 0
     assert json.loads(capsys.readouterr().out) == {
-        "candidates": ["google-analytics", "wordpress-com", "x"], "unmapped": [],
+        "candidates": ["google-analytics", "wordpress", "x"], "unmapped": [],
     }
-    assert integration_catalog()["wordpress-com"]["composio"] == "wordpress_com"
-    assert "wordpress" not in integration_catalog()
 
 
 @pytest.mark.parametrize("model", ["provider/test-model", {"default": "test-model", "provider": "openrouter"}])
@@ -1346,7 +1344,7 @@ def test_play_accepts_connector_writes_without_a_channel_allowlist(bundle, run_c
 
 def test_bundled_plays_show_valid_existing_campaign_records():
     import hermes_yaml as yaml
-    from hermes_cli.oma_campaigns.integrations import integration_catalog
+    from hermes_cli.oma_campaigns.integrations import canonical_integration_id, integration_catalog
     from hermes_cli.oma_campaigns.schema import validate_record
 
     skill = Path(__file__).resolve().parents[2] / "skills/oma/oma-campaigns"
@@ -1359,7 +1357,9 @@ def test_bundled_plays_show_valid_existing_campaign_records():
         raw = path.read_text(encoding="utf-8").split("```yaml\n", 1)[1].split("```", 1)[0]
         record = yaml.safe_load(raw)
         validate_record("campaign", record, path)
-        assert set(record["integrations"]) <= integrations.keys(), path
+        ids = [canonical_integration_id(key) for key in record["integrations"]]
+        assert set(ids) <= integrations.keys(), path
+        assert len(set(ids)) == len(ids), path
         assert record["integration_categories"], path
         assert set(record["integration_categories"]) <= categories.keys(), path
 

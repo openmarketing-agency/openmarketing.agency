@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { appsResponse } from "../lib/server/apps-http";
+
+const user = async () => ({ id: "operator" });
+const origin = "http://console.test";
+const key = "a".repeat(64);
+const remove = { action: "remove", app_id: "wordpress", deployment_id: "dep-1" };
+
+function call(path = "", body?: unknown, options?: { origin?: string; who?: () => Promise<{ id: string } | null> }) {
+  const [pathname] = path.split("?");
+  return appsResponse(new Request(`${origin}/api/apps${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: body !== undefined ? { origin: options?.origin ?? origin, "content-type": "application/json" } : {},
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }), pathname.split("/").filter(Boolean), options?.who ?? user);
+}
+
+async function fixture(t: import("node:test").TestContext) {
+  const calls: Array<{ path: string; auth?: string; body?: unknown }> = [];
+  let campaigns: unknown = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const path = req.url!;
+    calls.push({ path, auth: req.headers.authorization, body: chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined });
+    res.setHeader("Content-Type", "application/json");
+    const result: Record<string, unknown> = {
+      "/apps": { instance_id: "local", initialized: true, apps: [{
+        app_id: "wordpress", name: "WordPress", description: "CMS", version: "1.0", installable: true,
+        settings: [{ name: "SECRET", required: true, secret: true, default: "default-secret", injected: key }],
+        deployment: { deployment_id: "dep-1", deployment_name: "Test Site", version: "1.0", state: "healthy", url: "https://user:password@site.test/" },
+      }] },
+      "/apps/plan": { plan_id: "plan-1", steps: ["Prepare dependencies", "echo install-secret"] },
+      "/apps/operations": { operation_id: "op-1", status: "queued" },
+      "/apps/operations/op-1": { operation_id: "op-1", status: "failed", error: key },
+      "/workspace/app-deployments/dep-1/usage": { campaigns },
+    };
+    if (!(path in result)) res.statusCode = 404;
+    res.end(JSON.stringify(result[path] ?? {}));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.close(); });
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  const dir = await mkdtemp(join(tmpdir(), "oma-apps-test-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "key");
+  await writeFile(file, `${key}\n`, { mode: 0o600 });
+  for (const [name, value] of Object.entries({
+    OMA_APP_MANAGER_URL: `http://127.0.0.1:${address.port}`, OMA_APP_MANAGER_API_KEY_FILE: file,
+    OMA_WORKSPACE_URL: `http://127.0.0.1:${address.port}`, OMA_WORKSPACE_API_KEY_FILE: file,
+  })) {
+    const old = process.env[name];
+    process.env[name] = value;
+    t.after(() => { if (old === undefined) delete process.env[name]; else process.env[name] = old; });
+  }
+  return { calls, setCampaigns: (value: unknown) => { campaigns = value; } };
+}
+
+test("guards session, origin, query, payload, and direct execution before contacting services", async (t) => {
+  const { calls } = await fixture(t);
+  assert.equal((await call("", undefined, { who: async () => null })).status, 401);
+  assert.equal((await call("/plan", remove, { origin: "https://other.test" })).status, 403);
+  assert.equal((await call("?unexpected=1")).status, 422);
+  assert.equal((await call("/plan", { ...remove, purge: true })).status, 422);
+  assert.equal((await call("/plan", { ...remove, deployment_id: "../dep-1" })).status, 422);
+  assert.equal((await call("/operations", { plan_id: "plan-1" })).status, 422);
+  assert.deepEqual(calls, []);
+});
+
+test("inventory, preview, confirmation and operation reads have a secret-free browser contract", async (t) => {
+  const { calls } = await fixture(t);
+  const get = await call();
+  assert.equal(get.status, 200);
+  assert.equal(get.headers.get("cache-control"), "private, no-store");
+  const inventory = await get.json();
+  assert.equal(inventory.apps[0].deployment.deployment_name, "Test Site");
+  assert.equal(inventory.apps[0].deployment.url, null);
+  assert.deepEqual(inventory.apps[0].settings, [{ name: "SECRET", required: true, secret: true }]);
+  const plan = await call("/plan", { action: "install", app_id: "wordpress", settings: { SECRET: "install-secret" } });
+  assert.equal(plan.status, 200);
+  const preview = await plan.json();
+  assert.match(preview.steps.join(" "), /Prepare dependencies/);
+  assert.doesNotMatch(preview.steps.join(" "), /install-secret/);
+  assert.equal((await call("/operations", { plan_id: preview.plan_id }, { who: async () => ({ id: "another-user" }) })).status, 422);
+  const started = await call("/operations", { plan_id: preview.plan_id });
+  assert.deepEqual(await started.json(), { operation_id: "op-1", status: "queued" });
+  const status = await (await call("/operations/op-1")).json();
+  assert.equal(status.status, "failed");
+  assert.doesNotMatch(JSON.stringify(status), new RegExp(key));
+  assert.deepEqual(calls.map(({ path }) => path), ["/apps", "/apps/plan", "/apps/operations", "/apps/operations/op-1"]);
+  assert(calls.every(({ auth }) => auth === `Bearer ${key}`));
+  assert.deepEqual(calls[2].body, { plan_id: "plan-1" });
+});
+
+test("remove is blocked during preview and again during confirmation if bindings appear or checks fail", async (t) => {
+  const { calls, setCampaigns } = await fixture(t);
+  setCampaigns([{ id: "campaign-1", name: "Campaign One" }]);
+  const blocked = await call("/plan", remove);
+  assert.equal(blocked.status, 409);
+  assert.deepEqual((await blocked.json()).campaigns, [{ id: "campaign-1", name: "Campaign One" }]);
+  setCampaigns(null);
+  assert.equal((await call("/plan", remove)).status, 503);
+  assert(calls.every(({ path }) => path === "/workspace/app-deployments/dep-1/usage"));
+  setCampaigns([]);
+  const { plan_id } = await (await call("/plan", remove)).json();
+  setCampaigns([{ id: "new", name: "New campaign" }]);
+  assert.equal((await call("/operations", { plan_id })).status, 409);
+  setCampaigns(null);
+  assert.equal((await call("/operations", { plan_id })).status, 503);
+  assert(!calls.some(({ path }) => path === "/apps/operations"));
+  setCampaigns([]);
+  assert.equal((await call("/operations", { plan_id })).status, 202);
+  assert.deepEqual(calls.at(-2)?.path, "/workspace/app-deployments/dep-1/usage");
+  assert.deepEqual(calls.at(-1)?.body, { plan_id: "plan-1" });
+});

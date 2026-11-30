@@ -1,6 +1,6 @@
 # OMA environment variables
 
-This reference covers the native OMA stack: the host CLI, Gateway, Workspace API, Kanban, the Next.js console, optional Camofox, and the development and release tools. The blocks show who reads each variable and where its value comes from. **They are not a single `.env` file.** Blank entries are descriptions, not instructions to set an empty value.
+This reference covers the native OMA stack: the host CLI, app manager, Gateway, Workspace API, Kanban, the Next.js console, optional Camofox, and the development and release tools. The blocks show who reads each variable and where its value comes from. **They are not a single `.env` file.** Blank entries are descriptions, not instructions to set an empty value.
 
 For an editable wiring diagram, see [OMA environment wiring](oma-environment-variables.excalidraw). For optional operator settings, start with [`.env.example`](../.env.example).
 
@@ -21,6 +21,7 @@ oma-cli:
   OMA_CONSOLE_PORT: 3000          # Host port for Next.js.
   OMA_GATEWAY_PORT: 8642          # Gateway listener port; also used in the console's Gateway URL.
   OMA_WORKSPACE_PORT: 8643        # Workspace listener port; also used in the console's Workspace URL.
+  OMA_APP_MANAGER_PORT: 8644      # Private host app-manager listener port, distinct from the Workspace API.
   OMA_DASHBOARD_PORT: 9119        # Kanban listener port; passed to hermes serve as --port.
   OMA_CAMOFOX_PORT: 9377          # Optional Camofox host port; maps to container port 9377.
   OMA_APP_URL:                    # Public console URL; defaults to http://localhost:<OMA_CONSOLE_PORT>.
@@ -49,6 +50,7 @@ oma-agent-shared:
   XDG_CACHE_HOME:      # Writable cache at ./.oma/agent/.cache.
   PYTHONPYCACHEPREFIX: # Writable bytecode cache at ./.oma/agent/.cache/hermes-pycache.
   OMA_GATEWAY_PORT:    # The bootstrap uses this to write API_SERVER_PORT into the Agent's .env.
+  OMA_EXTERNAL_MCP_ENDPOINTS_FILE: # Optional administrator-owned endpoint registry at ./.oma/external-mcp-endpoints.json; shared by Workspace and MCP runtimes.
   PYTHONPATH:          # The packaged launcher sets this to the bundled Agent source and site-packages.
   HERMES_SITE:         # The packaged launcher uses this to load the bundled site-packages and .pth files.
 
@@ -62,6 +64,10 @@ oma-agent-workspace:
   OMA_WORKSPACE_HOST: "127.0.0.1" # Workspace API bind address set by oma.
   OMA_WORKSPACE_PORT:             # Resolved from the CLI's OMA_WORKSPACE_PORT; default 8643.
   OMA_WORKSPACE_API_KEY_FILE:     # Host path to ./.oma/agent/.oma/workspace.key, the original bearer key.
+  OMA_APP_MANAGER_URL:           # oma sets http://127.0.0.1:<OMA_APP_MANAGER_PORT> for inventory reads.
+  OMA_APP_MANAGER_INVENTORY_KEY_FILE: # Read-only audience; oma supplies ./.oma/app-inventory-private/inventory.key.
+  OMA_CONNECTOR_PRIVATE_DIR:     # Workspace-only connector state at ./.oma/connector-private, outside HERMES_HOME.
+  OMA_EXTERNAL_MCP_ENDPOINTS_FILE: # Optional absolute path to the operator-owned external MCP registry, also readable by MCP runtimes.
   HERMES_DASHBOARD_PORT:          # Resolved from OMA_DASHBOARD_PORT; Workspace uses it to call Kanban.
 
 oma-agent-kanban:
@@ -77,6 +83,12 @@ oma-agent-profiles:
 ```
 
 Provider and plugin credentials belong to Agent profiles, not the stack's `./.oma/.env`. The full range of provider and tool settings is documented in the [Agent environment reference](../oma-agent/website/docs/reference/environment-variables.md) and its [example env file](../oma-agent/.env.example).
+
+To enable **External MCP** for campaigns, the host administrator can place `./.oma/external-mcp-endpoints.json` in the installation directory. The file maps each endpoint ID to an object with the fields `name` (display label), `url` (exact HTTPS Streamable HTTP endpoint), and `ip` (approved public IPv4 address for that hostname). Use a regular file readable by the Agent account and writable only by the administrator, for example mode `0644` in the administered `.oma` directory. A missing file means no approved endpoints. The first release supports endpoints that do not require credentials; do not put tokens or headers in this file. The connector pins the IP, verifies TLS for the hostname, and does not follow redirects.
+
+Keep endpoint IDs stable; don’t reuse an ID for a different service. Native OMA passes the registry path to Workspace, Gateway, and Kanban. Standalone launches must configure the same `OMA_EXTERNAL_MCP_ENDPOINTS_FILE` in all processes that validate or open the connection. Only port 443 is supported; the pinned transport doesn’t use a proxy or runtime DNS lookup.
+
+Managed WordPress publishing is available on sandboxed native installations, not in same-user checkout development. It uses a dedicated application password. Connect through a verified HTTPS site, or the app manager's explicitly configured private localhost mode with a `localhost` or `*.localhost` URL. Existing HTTP deployments must use HTTPS or be deliberately upgraded and rerendered to private localhost; Workspace does not change or restart them. Never place application passwords in profile env files or campaign YAML.
 
 ## OMA Console — Next.js container
 
@@ -101,6 +113,8 @@ oma-console:
   OMA_AGENT_API_KEY_FILE:          # /run/oma-keys/gateway.key, mounted read-only from ./.oma/keys/gateway.key.
   OMA_WORKSPACE_URL:               # oma sets http://127.0.0.1:<OMA_WORKSPACE_PORT>.
   OMA_WORKSPACE_API_KEY_FILE:      # /run/oma-keys/workspace.key, mounted read-only from ./.oma/keys/workspace.key.
+  OMA_APP_MANAGER_URL:            # Host app-manager URL for the server-side Console Apps handlers.
+  OMA_APP_MANAGER_API_KEY_FILE:   # /run/oma-keys/app-manager.key, mounted read-only; authorizes app operations.
   OMA_SECRET_KEY:                  # Startup loads or creates /app/data/.signing-key for session signing.
   OMA_INTEGRATION_ENCRYPTION_KEY:  # With Workspace configured, startup loads or creates /app/data/.integration-key.
 
@@ -114,7 +128,7 @@ oma-console:
   OMA_WORKSPACE_SOCKET:            # Legacy socket transport; considered only when no Workspace URL is set.
 ```
 
-The console receives the Gateway and Workspace key **copies**, not the Agent's original files, profile credentials, or Kanban token. It does not receive the Docker socket or the R2 publishing credentials. The console's own signing and encryption keys stay with its data.
+The console receives the Gateway and Workspace key **copies** and its app-manager client key, not the Agent's original files, the app inventory key, profile credentials, or Kanban token. It does not receive the Docker socket or the R2 publishing credentials. The console's own signing and encryption keys stay with its data.
 
 ## Camofox — optional Docker service
 

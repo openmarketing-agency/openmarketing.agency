@@ -2,9 +2,11 @@ import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { parseEnv } from './app-manager/core/fs';
 
+export const defaultAppManagerPort = 8644;
 const portKeys = {
   gateway: ['OMA_GATEWAY_PORT', 8642], workspace: ['OMA_WORKSPACE_PORT', 8643],
   dashboard: ['OMA_DASHBOARD_PORT', 9119], console: ['OMA_CONSOLE_PORT', 3000], camofox: ['OMA_CAMOFOX_PORT', 9377],
+  appManager: ['OMA_APP_MANAGER_PORT', defaultAppManagerPort],
 } as const;
 export type NativePorts = Record<keyof typeof portKeys, number>;
 export type NativeSettings = { ports: NativePorts; console: Record<string, string> };
@@ -84,8 +86,10 @@ export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, d
         HOSTNAME: consoleHost, PORT: String(ports.console), OMA_CONSOLE_PORT: String(ports.console), OMA_DATA_DIR: '/app/data',
         OMA_AGENT_URL: `http://${agentHost}:${ports.gateway}`, OMA_WORKSPACE_URL: `http://${agentHost}:${ports.workspace}`,
         OMA_AGENT_API_KEY_FILE: '/run/oma-keys/gateway.key', OMA_WORKSPACE_API_KEY_FILE: '/run/oma-keys/workspace.key',
+        OMA_APP_MANAGER_URL: `http://${agentHost}:${ports.appManager}`, OMA_APP_MANAGER_API_KEY_FILE: '/run/oma-keys/app-manager.key',
       },
-      volumes: [{ type: 'bind', source: './.oma/console', target: '/app/data', bind: noChown }, serviceKey('gateway'), serviceKey('workspace')],
+      volumes: [{ type: 'bind', source: './.oma/console', target: '/app/data', bind: noChown },
+        serviceKey('gateway'), serviceKey('workspace'), serviceKey('app-manager')],
       healthcheck: { test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:' + process.env.PORT + '/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"], interval: '5s', timeout: '4s', retries: 12, start_period: '60s' },
       ...(devSource ? {
         command: ['node', '--require', './scripts/compose-startup.cjs', 'node_modules/next/dist/bin/next', 'dev', '--hostname', consoleHost],

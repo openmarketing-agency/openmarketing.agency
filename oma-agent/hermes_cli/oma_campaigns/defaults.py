@@ -9,6 +9,7 @@ from hermes_cli.auth import PROVIDER_REGISTRY, _IMPLICIT_ENV_VARS, _usable_decla
 from hermes_cli.config import read_user_config_raw, validate_env_var_name_for_write
 from hermes_cli.config_credential_values import refuse_redacted_env_value
 from hermes_cli.models import normalize_provider
+from hermes_cli.oma_campaigns.connection_state import CONNECTIONS, routed_servers
 from hermes_cli.oma_campaigns.credentials import retired_analytics_keys
 from hermes_cli.oma_campaigns.settings import (
     ENV_REFERENCE, credential_keys, enforce_toolset_baseline, resolve_settings, settings_from,
@@ -104,9 +105,12 @@ def snapshot(home: Path, campaign: dict) -> tuple[dict, InheritedCredentials]:
     mcp = {}
     if "mcp_servers" in saved:
         defaults = settings_from({"mcp_servers": saved["mcp_servers"]}, "default profile")
+        defaults["mcp_servers"] = routed_servers(campaign, defaults["mcp_servers"], managed=False)
         mcp = {name: credential_keys({"mcp_servers": {name: server}})
                for name, server in defaults["mcp_servers"].items() if name not in campaign.get("mcp_servers", {})}
         campaign = resolve_settings(defaults, campaign)
+    if CONNECTIONS in campaign:
+        campaign = {**campaign, "mcp_servers": routed_servers(campaign, campaign.get("mcp_servers", {}))}
     agent = saved.get("agent")
     campaign_agent = campaign.get("agent", {})
     if isinstance(agent, dict) and agent.get("reasoning_effort") is not None and "reasoning_effort" not in campaign_agent:

@@ -1,4 +1,4 @@
-/** Collects the shared model, its credential, and the default agent’s required Composio MCP server, then reports whether both built-in agents synced. */
+/** Configures the shared model and optional Composio router for the built-in agents. */
 
 "use client";
 
@@ -60,7 +60,7 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
   const [reasoningEffort, setReasoningEffort] = useState<string>(models.default.reasoningEffort);
   const [composioUrl, setComposioUrl] = useState(models.composioUrl);
   // A saved key stays in the profile; ask again only for a new or changed URL.
-  const composioKeyRequired = !(current.hasComposioKey && composioUrl.trim() === current.composioUrl);
+  const composioKeyRequired = Boolean(composioUrl.trim()) && !(current.hasComposioKey && composioUrl.trim() === current.composioUrl);
   return (
     <section aria-labelledby={setup ? undefined : "standalone-model-heading"} aria-label={setup ? "Agent settings" : undefined}>
       {/* In setup the page heading already names this form, and its sections are titled. */}
@@ -121,15 +121,15 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
           </div>
         </fieldset>
         <fieldset className="standalone-model-section" disabled={pending}>
-          <legend>Composio tools</legend>
+          <legend>Composio tools (optional)</legend>
           <p className="standalone-model-intro">
-            Connect your apps in your Composio dashboard, then paste its MCP URL and API key. Only the default agent uses them.
+            Skip this for local apps or approved external MCP endpoints. Leaving both fields blank keeps any saved router.
           </p>
           <div className="standalone-model-grid">
             <Field id="composio-url" label="MCP URL" wide={!setup}>
               <Input id="composio-url" name="composioUrl" type="url" value={composioUrl}
                 onChange={(event) => setComposioUrl(event.target.value)} placeholder="https://connect.composio.dev/mcp"
-                maxLength={2048} spellCheck={false} required />
+                maxLength={2048} spellCheck={false} />
             </Field>
             <Field id="composio-key" label="API key" wide={!setup}
               hint={current.hasComposioKey ? "A key is saved. Leave blank to keep it." : "Add your Composio consumer API key."}>

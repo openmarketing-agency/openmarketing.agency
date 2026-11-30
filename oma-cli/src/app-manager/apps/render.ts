@@ -6,9 +6,27 @@ import { appPath, fingerprint } from '../catalog';
 import { render } from '../catalog/templates';
 import { templateContext, renderRoutes, configureTraefik } from '../routing';
 import { writeVolume } from '../docker/volumes';
-import { ensureVolume } from '../docker';
+import { containers, ensureVolume } from '../docker';
 import type { AppManifest, InstalledApp } from '../schemas';
 import { OmaError } from '../core/errors';
+import { deploymentIdentity } from './deployments';
+import type { InstanceConfig } from '../schemas';
+
+function localHttp(config: InstanceConfig) {
+  return config.base_domain === 'localhost' && config.ingress.tls === 'off';
+}
+
+async function privateIngress(ctx: Context, config: InstanceConfig) {
+  if (!localHttp(config) || !await ctx.appOrNull('traefik')) return false;
+  // A legacy localhost instance may still publish on all interfaces. Trust the
+  // actual Compose port bindings, not just the desired config on disk.
+  const rows = await containers(ctx, 'traefik').catch(() => []);
+  const ports = rows.filter((row) => row.Service === 'traefik' && row.State === 'running')
+    .flatMap((row) => Array.isArray(row.Publishers) ? row.Publishers : [])
+    .filter((port) => port.TargetPort === 80 && port.PublishedPort > 0);
+  return ports.some((port) => port.PublishedPort === config.ingress.http_port && port.URL === '127.0.0.1') &&
+    ports.every((port) => port.URL === '127.0.0.1' || port.URL === '::1');
+}
 export async function providerOutputs(ctx: Context, provider: string, capability: string) {
   const app = await ctx.app(provider),
     p = app.manifest.provides.find((p) => p.capability === capability);
@@ -44,13 +62,15 @@ export async function renderApp(
     links?: Record<string, string>;
     domains?: string[];
     root?: string;
+    restoredConfig?: InstalledApp;
   } = {},
 ) {
   const dir = ctx.appDir(m.id),
     root = options.root ?? ctx.p('catalog'),
     source = await appPath(root, m.id);
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-  const previous = await ctx.app(m.id).catch(() => null),
+  const target = await ctx.appOrNull(m.id),
+    previous = target ?? options.restoredConfig,
     version = (await ctx.catalogLock()).version;
   await fs.copyFile(path.join(source, 'compose.yml'), path.join(dir, 'compose.yml'));
   await fs.chmod(path.join(dir, 'compose.yml'), 0o644);
@@ -58,6 +78,7 @@ export async function renderApp(
   await fs.cp(path.join(source, 'hooks'), path.join(dir, 'hooks'), { recursive: true });
   const app: InstalledApp = {
     id: m.id,
+    ...deploymentIdentity(await ctx.apps(), target ?? undefined),
     version: m.version,
     catalog: version,
     fingerprint: await fingerprint(root, m.id),
@@ -116,9 +137,14 @@ export async function renderApp(
   if (m.id === 'traefik') {
     const config = await ctx.config();
     services.traefik.ports = [
-      `${config.ingress.http_port}:80`,
+      `${localHttp(config) ? '127.0.0.1:' : ''}${config.ingress.http_port}:80`,
       ...(config.ingress.tls === 'acme' ? [`${config.ingress.https_port}:443`] : []),
     ];
+  }
+  if (m.id === 'wordpress' && !app.tunnel && !Object.values(app.domains).some((hosts) => hosts.length) &&
+      await privateIngress(ctx, await ctx.config())) {
+    for (const name of ['wordpress', 'wpcli'])
+      if (services[name]) services[name].environment = { OMA_WORDPRESS_LOCAL_ONLY: '1' };
   }
   const volumes: Record<string, { name: string; external: true }> = {};
   if (ctx.namespace) for (const volume of m.volumes) {

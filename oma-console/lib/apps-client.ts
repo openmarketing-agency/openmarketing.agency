@@ -1,0 +1,34 @@
+import type { AppInventory, AppOperation, AppPlanRequest } from "./apps";
+
+export type AppPreview = { plan_id: string; steps: string[] };
+type Campaign = { id: string; name: string };
+
+export class AppsApiError extends Error {
+  constructor(message: string, readonly campaigns?: Campaign[]) { super(message); }
+}
+
+async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`/api/apps${path}`, {
+    method: body ? "POST" : "GET",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+    cache: "no-store",
+    mode: "same-origin",
+    redirect: "error",
+    signal,
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new AppsApiError(payload.error ?? "Local apps are unavailable.", payload.campaigns);
+  return payload;
+}
+
+export const appsClient = {
+  inventory: (signal?: AbortSignal) => request<AppInventory>("", undefined, signal),
+  preview: (action: AppPlanRequest) => request<AppPreview>("/plan", action),
+  execute: (plan_id: string) => request<AppOperation>("/operations", { plan_id }),
+  status: (id: string, signal: AbortSignal) => request<AppOperation>(`/operations/${encodeURIComponent(id)}`, undefined, signal),
+};
+
+export function appsError(error: unknown, fallback: string) {
+  return error instanceof AppsApiError ? error.message : fallback;
+}

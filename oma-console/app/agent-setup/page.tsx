@@ -1,4 +1,4 @@
-/** Collects the shared provider, model, API key, and Composio MCP server before the account opens its agent workspace. */
+/** Collects the shared provider, model and API key before the account opens its agent workspace. */
 
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
@@ -43,7 +43,7 @@ export default function AgentSetupPage() {
       <main id="main-content" tabIndex={-1} className="agent-setup-layout">
         <header className="agent-setup-heading">
           <h1>Set up your agents</h1>
-          <p>Choose a shared model and connect Composio tools before setting up your project.</p>
+          <p>Choose a shared model before setting up your project. You can add Composio now or later in Settings.</p>
         </header>
         <div className="agent-setup-panel">
           <Suspense fallback={<p className="agent-setup-message" role="status">Loading agent settings…</p>}>

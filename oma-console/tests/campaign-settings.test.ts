@@ -41,6 +41,10 @@ test("saves a campaign's YAML settings, then POSTs only the requested credential
   const changes = { revision: "e".repeat(64), integrations: "f".repeat(64) };
   const requests: Array<{ method?: string; path?: string; body: unknown }> = [];
   const server = createServer(async (request, response) => {
+    if (request.method === "GET" && request.url === "/workspace/campaigns/seo/tool-connections") {
+      response.end(JSON.stringify({ configured: false, connections: {} }));
+      return;
+    }
     if (request.method === "GET" && request.url === "/workspace/campaigns/seo/changes") {
       response.end(JSON.stringify(changes));
       return;

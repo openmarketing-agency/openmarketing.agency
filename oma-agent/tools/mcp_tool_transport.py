@@ -610,6 +610,22 @@ class MCPServerTransportMixin:
                     yield streams
         return _owned_client_streams()
 
+    async def _run_approved_http(self, endpoint_id):
+        from tools.mcp_approved_http import MAX_BODY, approved_http_client, load_endpoints
+
+        endpoint = load_endpoints().get(endpoint_id) if isinstance(endpoint_id, str) else None
+        if not endpoint or not _core._MCP_NEW_HTTP:
+            raise ValueError("External MCP endpoint is not approved or Streamable HTTP is unavailable.")
+        self._resolved_identity = _registration._identity_digest([endpoint_id, endpoint.url, endpoint.ip])
+
+        @asynccontextmanager
+        async def streams():
+            async with approved_http_client(_core.sdk_httpx(), endpoint_id, endpoint) as client:
+                async with _core.streamable_http_client(endpoint.url, http_client=client, max_sse_event_size=MAX_BODY) as active:
+                    yield active
+
+        return await self._serve_transport(streams(), "OMA-approved Streamable HTTP", 8)
+
     async def _run_http(self, config: dict):
         """Run the server using HTTP/StreamableHTTP (or SSE) transport."""
         if not _core._ensure_mcp_sdk():
@@ -620,6 +636,10 @@ class MCPServerTransportMixin:
                               "mcp.client.streamable_http is not available"
                               + (f" ({cause})" if cause else "") + ". "
                               "Upgrade the mcp package to get HTTP support.")
+        from tools.mcp_approved_http import POLICY_KEY
+
+        if POLICY_KEY in config:
+            return await self._run_approved_http(config[POLICY_KEY])
         # Agent Plugins v1 strict_redirect_headers: configured headers MUST NOT follow a cross-origin
         # redirect — their names are captured BEFORE client-generated headers are merged in.
         inputs, configured_header_names = _connect_inputs(self.name, config)

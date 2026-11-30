@@ -63,8 +63,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   let response: NextResponse;
   if (onAuthPage && authenticated) {
     response = NextResponse.redirect(new URL("/dashboard", request.url));
-  } else if (!authenticated && !isPublic(pathname) && pathname !== "/api/agent/activity") {
-    // The activity endpoint returns its own JSON 401 after checking the session.
+  } else if (!authenticated && !isPublic(pathname) && pathname !== "/api/agent/activity"
+      && pathname !== "/api/apps" && !pathname.startsWith("/api/apps/")) {
+    // The activity and Apps endpoints return their own JSON 401 after checking the session.
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", pathname);
     response = NextResponse.redirect(loginUrl);

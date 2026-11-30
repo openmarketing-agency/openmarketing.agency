@@ -11,6 +11,7 @@ import {
 } from '../catalog';
 import { lintCatalog } from '../catalog/lint';
 import { renderApp } from '../apps/render';
+import { deploymentIdentity, saveDeployment } from '../apps/deployments';
 import { compose, pull, up } from '../docker';
 import { hook, verifyApp } from '../apps/hooks';
 import { backupBeforeChange, restoreData } from '../backup';
@@ -66,12 +67,17 @@ export async function swapCatalog(ctx: Context, dir: string, release: Pick<Chann
 }
 export async function updateOne(ctx: Context, id: string, op: Operation) {
   const previous = await ctx.app(id);
+  if (!previous.deployment_id || !previous.deployment_name) {
+    const identity = deploymentIdentity(await ctx.apps(), previous);
+    await saveDeployment(ctx, id, identity);
+    Object.assign(previous, identity);
+  }
   const backup = await backupBeforeChange(ctx, id, op, 'pre-update', true);
   previous.last_backup = (await ctx.app(id)).last_backup;
   const committed = await definitionFromGit(ctx, id);
   const saved: Record<string, Buffer> = {};
   for (const file of await walk(ctx.appDir(id)))
-    if (file !== 'compose.override.yml')
+    if (file !== 'compose.override.yml' && file !== 'app.lock.json')
       saved[file] = await fs.readFile(path.join(ctx.appDir(id), file));
   for (const [file, bytes] of Object.entries(committed))
     if (file !== 'app.lock.json') saved[file] = Buffer.from(bytes);
@@ -101,7 +107,7 @@ export async function updateOne(ctx: Context, id: string, op: Operation) {
       await op.step(`Roll back ${id}`, async () => {
         await compose(ctx, id, ['down'], { allowFailure: true });
         for (const file of await walk(ctx.appDir(id)))
-          if (file !== 'compose.override.yml')
+          if (file !== 'compose.override.yml' && file !== 'app.lock.json')
             await fs.rm(path.join(ctx.appDir(id), file), { force: true });
         for (const [file, bytes] of Object.entries(saved))
           await write(path.join(ctx.appDir(id), file), bytes, file === '.env' ? 0o600 : 0o644);

@@ -65,15 +65,33 @@ export class Context {
     );
   }
   async app(id: string): Promise<InstalledApp> {
+    const app = await this.appOrNull(id);
+    if (!app) throw new OmaError('APP_NOT_FOUND', `App ${id} is not installed`, 9);
+    return app;
+  }
+  async appOrNull(id: string): Promise<InstalledApp | null> {
     const file = path.join(this.appDir(id), 'app.lock.json');
-    if (!(await exists(file))) throw new OmaError('APP_NOT_FOUND', `App ${id} is not installed`, 9);
-    return AppLock.parse(await json(file));
+    const text = await fs.readFile(file, 'utf8').catch((error) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (text === null) return null;
+    const app = AppLock.parse(JSON.parse(text));
+    if (app.id !== id || app.manifest.id !== id)
+      throw new OmaError('APP_LOCK_MISMATCH', `Installed definition does not match app slot ${id}`, 3);
+    return app;
   }
   async apps(): Promise<InstalledApp[]> {
-    const ids = await fs.readdir(this.p('apps')).catch(() => []);
+    const entries = await fs.readdir(this.p('apps'), { withFileTypes: true }).catch((error) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
     const apps = [];
-    for (const id of ids)
-      if (await exists(this.p('apps', id, 'app.lock.json'))) apps.push(await this.app(id));
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !AppId.safeParse(entry.name).success) continue;
+      const app = await this.appOrNull(entry.name);
+      if (app) apps.push(app);
+    }
     return apps;
   }
   async saveApp(app: InstalledApp) {
