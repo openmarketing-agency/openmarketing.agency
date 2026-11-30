@@ -15,7 +15,7 @@ async function readCounts(): Promise<AgentActivity["gateway"]> {
 
 async function readSetupProgress(userId: string): Promise<AgentActivity["setup"]> {
   const project = readProjectSetup(userId);
-  if (project?.setup.status !== "done") return null;
+  if (project?.setup.status !== "done" || project.delivery?.boardStarted) return null;
   const handle = project.delivery?.runHandle;
   if (!handle) return { status: "not_sent" };
 

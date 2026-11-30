@@ -137,6 +137,23 @@ test("rejects incomplete, interactive, or ungrounded layouts and allows source r
   ]) assert.throws(() => validateDocumentLayout(source, markdown), Error, source);
 });
 
+test("matches source links through harmless rewrites and names a link that is not in the source", () => {
+  const source = "# Presenton\n\nSite: https://presenton.ai/ · [repo](https://github.com/presenton/presenton)\n\n- **Book a Demo** → `cal.com/presenton/30min`. Presenton.ai is the brand.\n";
+  const page = (text: string) => `root = Stack([intro, links], "column", "l")\nintro = TextContent("Presenton", "large-heavy")\nlinks = MarkDownRenderer(${JSON.stringify(text)})`;
+  for (const text of [
+    "[Site](https://presenton.ai)", "https://www.presenton.ai/", "www.presenton.ai", "[Repo](https://github.com/presenton/presenton/)",
+    "[Book a Demo](https://cal.com/presenton/30min)",
+  ]) assert.doesNotThrow(() => validateDocumentLayout(page(text), source), text);
+  for (const text of ["[Pricing](https://presenton.ai/pricing)", "[Site](https://presenton.ai.example/)", "[Book](https://cal.com/presenton)", "[x](ftp://presenton.ai/)"]) {
+    assert.throws(() => validateDocumentLayout(page(text), source), (error: DocumentLayoutValidationError) => {
+      assert.equal(error.retryHint, "evidence");
+      assert.match(error.message, /is not one of them/);
+      return true;
+    }, text);
+  }
+  assert.throws(() => validateDocumentLayout(page("[Pricing](https://presenton.ai/pricing)"), source), /"https:\/\/presenton\.ai\/pricing"/);
+});
+
 test("restores an unambiguous omitted Card variant without changing nesting, source text, or explicit variants", () => {
   const firstTry = 'root = Stack([Card([Card([TextContent("The writer said Card([x], \\"row\\").")], "row", "m")], "column", "s")])';
   const expected = firstTry.replace('], "row", "m")', '], "card", "row", "m")').replace('], "column", "s")', '], "card", "column", "s")');

@@ -18,6 +18,7 @@ import time
 from contextlib import contextmanager, suppress
 from agent.i18n import t
 from agent.think_scrubber import THINK_TAG_NAMES
+from agent.tool_call_markup import DSML_PATTERNS, STRAY_TOOL_CALL_CLOSER_PATTERN, UNTERMINATED_TOOL_CALL_PATTERN
 from hermes_cli.banner import format_banner_version_label
 from rich.console import Console
 from rich.text import Text as _RichText
@@ -61,10 +62,10 @@ def _strip_reasoning_tags(text: str) -> str:
         r'(?:(?<=^)|(?<=[\n\r.!?:]))[ \t]*<function\b[^>]*\bname\s*=[^>]*>(?:(?:(?!</function>).)*)</function>\s*',
         '', cleaned, flags=re.DOTALL | re.IGNORECASE,
     )
-    # Stray closers and cut tool-call fragments share storage's compiled patterns (#101899, #102303).
-    from agent.agent_runtime_helpers import _STRAY_TOOL_CALL_CLOSER_PATTERN, _UNTERMINATED_TOOL_CALL_PATTERN
-    cleaned = _STRAY_TOOL_CALL_CLOSER_PATTERN.sub('', cleaned)
-    cleaned = _UNTERMINATED_TOOL_CALL_PATTERN.sub('', cleaned)
+    # DeepSeek DSML, stray closers and cut tool-call fragments share storage's compiled patterns
+    # (#101899, #102303).
+    for pattern in (*DSML_PATTERNS, STRAY_TOOL_CALL_CLOSER_PATTERN, UNTERMINATED_TOOL_CALL_PATTERN):
+        cleaned = pattern.sub('', cleaned)
     return cleaned.strip()
 
 

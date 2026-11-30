@@ -28,9 +28,9 @@ npm run typecheck
 npm run build
 ```
 
-The database tests create isolated SQLite files in a temporary directory. First sign-in on the full stack opens agent setup, where the user provides a provider API key, an HTTPS base URL, and a shared reasoning effort for the built-in agents. The console forwards the key in both private agent sync requests. Hermes stores it with the profiles. Project setup at `/onboarding` accepts a website, a GitHub repository, or both. It saves the supplied links and forwards the questions and answers through the configured oma-agent gateway. Failed deliveries can be retried with the saved links. In development, loading `/onboarding-backup` directly or refreshing it resets the backed-up agent conversation so it can be tested again.
+The database tests create isolated SQLite files in a temporary directory. First sign-in on the full stack opens agent setup, where the user provides a provider API key, an HTTPS base URL, and a shared reasoning effort for the built-in agents. The console forwards the key in both private agent sync requests. Hermes stores it with the profiles. Project setup at `/onboarding` accepts a website or GitHub repository link. The console saves it and starts the Kanban board through the private workspace API. Setup can retry with the saved link. In development, loading `/onboarding-backup` directly or refreshing it resets the backed-up agent conversation so it can be tested again.
 
-The right-side chat panel appears across the signed-in workspace. It shows live project setup progress and the gateway’s public updates, reported usage, and errors. The panel accepts responses to setup prompts and can retry failed or cancelled runs using the saved links. Chat history is loaded from Hermes and scoped to the workspace or current campaign.
+The progress screen follows research cards until the plan is ready to review. Confirmation starts visuals, design, and campaign preparation. The Campaigns dashboard shows launch progress. The right-side chat panel shows the gateway’s public updates, reported usage, errors, and messages from earlier setup conversations. Chat history is scoped to the workspace or current campaign.
 
 ## Console design system
 

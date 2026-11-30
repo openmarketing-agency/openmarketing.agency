@@ -120,52 +120,33 @@ sequenceDiagram
     actor User
     participant Next as Next.js
     participant DB as SQLite
-    participant Runs as Hermes Runs API
-    participant Agent as oma-agent
-    participant Disk as Host agent state
     participant WS as Private workspace
+    participant Agent as Kanban and cron
 
-    User->>Next: Submit website URL, GitHub URL, or both at /onboarding
-    Next->>DB: Save links and delivery IDs
-    Next->>Runs: POST /v1/runs with session ID and idempotency key
-    Runs-->>Next: Accepted run ID
-    Next->>DB: Save signed run handle in users.onboarding_state
-    Next-->>User: Redirect to /dashboard
-    Runs->>Agent: Run setup with the saved links
-    User->>Next: Open /dashboard
-    Next->>WS: Initial GET /workspace for saved records
-    WS->>Disk: Read current inventory
-    loop While a workspace page is visible
-        User->>Next: GET /api/agent/activity
-        Next->>Runs: GET /v1/runs/{id} and GET /health/detailed
-        Runs-->>Next: Run status, reported usage, and gateway activity
-        Next-->>User: Update Agent activity in the right-side chat
+    User->>Next: Submit a website or GitHub link at /onboarding
+    Next->>DB: Save the link before starting work
+    Next->>WS: POST /workspace/onboarding/start
+    WS->>Agent: Create the onboarding research cards
+    Next->>DB: Record successful board creation
+    Next-->>User: Open /onboarding/progress
+    loop Until the research cards are complete
+        User->>Next: GET /api/onboarding
+        Next->>WS: Read the board
+        Agent->>WS: Save the brand, market, posts, playbook, and drafts
+        Next-->>User: Show current cards and blockers
     end
-    opt While setup is active
-        User->>Next: Open activity event stream
-        Next->>Runs: GET /v1/runs/{id}/events
-        Next-->>User: Stream public agent messages
-    end
-    opt When setup waits for a response
-        User->>Next: Respond to the prompt in chat
-        Next->>Runs: POST /v1/runs/{id}/clarify or /approval
-    end
-    Agent->>Disk: Save brand, playbook, campaigns, and agent records
-    User->>Next: Next activity poll
-    Next->>Runs: GET /v1/runs/{id}
-    Runs-->>Next: Completed, failed, or cancelled
-    Next-->>User: Return terminal status
-    User->>Next: Chat refreshes the active workspace view
-    Next->>WS: Reload workspace inventory and campaign Kanban summaries
-    WS->>Disk: Read updated inventory
-    Next-->>User: Render the saved records and run status
+    Next-->>User: Review the saved plan and campaign teams
+    User->>Next: Confirm the plan
+    Next->>WS: POST /workspace/onboarding/confirm
+    WS->>Agent: Add design and campaign cards, then schedule provisioning
+    Next-->>User: Show launch progress on Campaigns
 ```
 
-The app treats a saved run handle as successful submission and opens Campaigns at the **Project setup** activity in Chat. It tracks execution separately with Hermes. Agent activity polls about every 2.5 seconds during active work and every 12 seconds when idle. The shared chat panel gets live messages from `GET /api/agent/activity?stream=1`. It refreshes the active workspace view after it sees an active run reach a terminal state. Opening or reloading the dashboard also reads the current workspace. The dashboard can show partial records if the run saved them before a failure.
+The console uses the Kanban card keys to report research stages. The playbook card saves the playbook and the draft campaign IDs together. The user reviews those drafts before the deferred cards are created. Cron installs and resumes the campaigns after their agent briefs are complete.
 
-**Retry setup** starts a new run with the saved links after a confirmed failure or cancellation. If a submission response is lost, retry reuses that attempt’s saved idempotency key. **Skip setup** records a skip and opens Campaigns without starting a run. The older interactive flow remains at **Onboarding backup**.
+**Try again** uses the saved link and reuses existing cards. **Skip setup** records a skip and opens Campaigns. The older interactive flow remains at **Onboarding backup**.
 
-**Code to read** · [Project setup action](../oma-console/app/actions/project-setup.ts) · [Saved links and retry logic](../oma-console/lib/server/project-setup.ts) · [Activity route](../oma-console/app/api/agent/activity/route.ts) · [Activity polling and refresh](../oma-console/components/agent-activity.tsx) · [Onboarding backup](../oma-console/app/onboarding-backup/page.tsx)
+**Code to read** · [Project setup](../oma-console/lib/server/project-setup.ts) · [Progress route](../oma-console/app/api/onboarding/route.ts) · [Private workspace service](../oma-agent/hermes_cli/oma_workspace/onboarding.py) · [Onboarding board script](../oma-agent/skills/oma/oma-onboarding/scripts/board.py)
 
 ## 4. Campaign views and chat
 

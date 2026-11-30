@@ -1,58 +1,49 @@
-/** Renders the two project questions and keeps entered URLs available when validation fails. */
+/** Takes the one link onboarding starts from, a website or a GitHub repository, and keeps it when sending fails. */
 
 "use client";
 
-import { ArrowRight, GitFork, Globe } from "lucide-react";
+import { ArrowRight, GitFork, Globe, LoaderCircle } from "lucide-react";
 import { useActionState, useState } from "react";
 
 import { skipProjectSetup, submitProjectSetup, type ProjectSetupFormState } from "@/app/actions/project-setup";
-import type { ProjectLinks } from "@/lib/server/project-setup";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 
 const emptyState: ProjectSetupFormState = {};
 
-export function ProjectForm({ initialLinks, needsRetry }: { initialLinks?: ProjectLinks; needsRetry: boolean }) {
+function isGitHub(value: string) {
+  return /^(?:https?:\/\/)?(?:www\.)?github\.com(?:\/|$)/i.test(value.trim());
+}
+
+export function ProjectForm({ initialLink, needsRetry }: { initialLink: string; needsRetry: boolean }) {
   const [state, action, pending] = useActionState(submitProjectSetup, emptyState);
-  const [website, setWebsite] = useState(initialLinks?.websiteUrl ?? "");
-  const [github, setGithub] = useState(initialLinks?.githubUrl ?? "");
-  const { errors } = state;
-  const readOnly = pending || needsRetry || Boolean(state.saved);
-  const saved = needsRetry ? initialLinks : undefined;
+  const [link, setLink] = useState(initialLink);
+  const locked = pending || needsRetry || Boolean(state.saved);
+  const value = needsRetry ? initialLink : link;
+  const error = state.error ?? state.message;
+  const Icon = isGitHub(value) ? GitFork : Globe;
 
   return (
-    <form className="project-setup-form" action={action} aria-label="Project links" aria-busy={pending}>
-      <div className="project-setup-field">
-        <label htmlFor="project-website">Website URL</label>
-        <div className="project-setup-input">
-          <Globe size={18} aria-hidden="true" />
-          <Input id="project-website" name="websiteUrl" inputMode="url" autoComplete="url"
-            autoCapitalize="none" spellCheck={false} maxLength={2048} placeholder="https://example.com"
-            readOnly={readOnly} value={saved ? saved.websiteUrl ?? "" : website} onChange={(event) => setWebsite(event.target.value)}
-            aria-invalid={Boolean(errors?.websiteUrl)} aria-describedby={errors?.websiteUrl ? "project-website-error" : undefined} />
-        </div>
-        {errors?.websiteUrl && <p className="project-setup-error" id="project-website-error" role="alert">{errors.websiteUrl}</p>}
+    <form className="flow-start-form flow-rise flow-rise-2" action={action} aria-label="Start onboarding" aria-busy={pending}>
+      <label htmlFor="project-link" className="sr-only">Website or GitHub link</label>
+      <div className="flow-link" data-invalid={Boolean(state.error) || undefined}>
+        <Icon className="flow-link-icon" size={20} aria-hidden="true" key={Icon === GitFork ? "repository" : "website"} />
+        <input id="project-link" name="projectUrl" inputMode="url" autoComplete="url" autoCapitalize="none"
+          spellCheck={false} maxLength={2048} placeholder="yourbrand.com or github.com/owner/project" autoFocus={!locked}
+          readOnly={locked} value={value} onChange={(event) => setLink(event.target.value)}
+          aria-invalid={Boolean(state.error)} aria-describedby={error ? "project-link-error" : "project-link-hint"} />
+        <button type="submit" className="flow-link-go" disabled={pending} aria-label={needsRetry || state.saved ? "Try again" : "Start"}>
+          {pending ? <LoaderCircle className="flow-spin" size={20} aria-hidden="true" /> : <ArrowRight size={20} aria-hidden="true" />}
+        </button>
       </div>
-      <div className="project-setup-field">
-        <label htmlFor="project-github">GitHub repository URL</label>
-        <div className="project-setup-input">
-          <GitFork size={18} aria-hidden="true" />
-          <Input id="project-github" name="githubUrl" inputMode="url" autoComplete="off"
-            autoCapitalize="none" spellCheck={false} maxLength={2048} placeholder="https://github.com/owner/repository"
-            readOnly={readOnly} value={saved ? saved.githubUrl ?? "" : github} onChange={(event) => setGithub(event.target.value)}
-            aria-invalid={Boolean(errors?.githubUrl)} aria-describedby={errors?.githubUrl ? "project-github-error" : undefined} />
-        </div>
-        {errors?.githubUrl && <p className="project-setup-error" id="project-github-error" role="alert">{errors.githubUrl}</p>}
-      </div>
-      {state.message && <p className="project-setup-error" role="alert">{state.message}</p>}
-      {pending && <p role="status">Saving your links and starting project setup. Progress will appear in Chat.</p>}
-      <div className="project-setup-actions">
-        <Button type="submit" disabled={pending}>
-          {pending ? "Sending to oma-agent…" : needsRetry || state.saved ? "Retry setup" : "Start setup"}
-          <ArrowRight size={16} aria-hidden="true" />
-        </Button>
-        <Button type="submit" variant="ghost" formAction={skipProjectSetup} formNoValidate disabled={pending}>Skip setup</Button>
-      </div>
+      {error
+        ? <p className="flow-start-error" id="project-link-error" role="alert">{error}</p>
+        : <p className="flow-start-hint" id="project-link-hint" role={pending ? "status" : undefined}>
+          {pending ? "Handing your link to oma-agent…"
+            : needsRetry ? "Your link is saved. Press the arrow to send it to oma-agent again."
+            : "Takes about 15 minutes. Nothing is posted until you approve it."}
+        </p>}
+      <button type="submit" className="flow-skip" formAction={skipProjectSetup} formNoValidate disabled={pending}>
+        Skip for now and go to the dashboard
+      </button>
     </form>
   );
 }

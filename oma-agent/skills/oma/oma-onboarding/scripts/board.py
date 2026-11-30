@@ -35,19 +35,23 @@ stage's check; cards carry idempotency keys, so each command is safe to run agai
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 import datetime as dt
 import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 import time
 
+from hermes_cli._startup_fast import project_root_str
+from hermes_platform.resolver import locate_command
+from pm.environments import payload_command_dir
 from ruamel.yaml import YAML
+from tools.skill_usage import skill_file_lock
 
 BOARD = "oma-onboarding"
 SKILLS = Path(__file__).resolve().parents[2]
@@ -193,27 +197,33 @@ def requested(state: dict) -> list[Spec]:
 
 
 def _hermes() -> str:
-    found = shutil.which("hermes")
-    if not found:
+    commands = payload_command_dir(Path(project_root_str()))
+    bundled = locate_command(str(commands / ("hermes.exe" if os.name == "nt" else "hermes"))).command if commands else ()
+    command = bundled or locate_command("hermes").command
+    if not command:
         raise SystemExit("ERROR: the hermes command is not on PATH; run this with the Hermes environment active")
-    return found
+    return command[0]
 
 
-def kanban(*args: str) -> str:
-    done = subprocess.run([_hermes(), "kanban", "--board", BOARD, *args], capture_output=True, text=True, check=False,
-                          timeout=120)
+def _run_hermes(graph: Graph, *args: str) -> str:
+    done = subprocess.run([_hermes(), *args], capture_output=True, text=True, check=False, timeout=60,
+                          env={**os.environ, "HERMES_HOME": str(graph.home)})
     if done.returncode != 0:
-        raise RuntimeError(f"hermes kanban {' '.join(args[:2])} failed: {(done.stderr or done.stdout).strip()[:400]}")
+        raise SystemExit(f"ERROR: hermes {' '.join(args)} failed: {(done.stderr or done.stdout).strip()[:400]}")
     return done.stdout
 
 
-def ensure_board() -> None:
-    listing = subprocess.run([_hermes(), "kanban", "boards", "list"], capture_output=True, text=True, check=False,
-                             timeout=60).stdout
-    if f" {BOARD} " not in f" {listing} ":
-        subprocess.run([_hermes(), "kanban", "boards", "create", BOARD, "--name", "Onboarding",
-                        "--description", "Brand research, strategy and campaign setup, one stage per card"],
-                       capture_output=True, text=True, check=True, timeout=60)
+def _board_exists(graph: Graph) -> bool:
+    boards = json.loads(_run_hermes(graph, "kanban", "boards", "list", "--json"))
+    return any(board["slug"] == BOARD for board in boards)
+
+
+def _ours(graph: Graph) -> dict[str, dict]:
+    if not _board_exists(graph):
+        return {}
+    tasks = json.loads(_run_hermes(graph, "kanban", "--board", BOARD, "list", "--json"))
+    return {key.removeprefix("onboarding:"): task for task in tasks
+            if task.get("created_by") == CREATOR and (key := task.get("idempotency_key") or "").startswith("onboarding:")}
 
 
 def render(template: str, values: dict, *, rules: bool = True) -> str:
@@ -245,57 +255,94 @@ def create(graph: Graph, spec: Spec, ids: dict[str, str]) -> str:
     if graph.model and spec.template in JUDGMENT:
         args += ["--model", graph.model]
     try:
-        created = json.loads(kanban(*args))
+        created = json.loads(_run_hermes(graph, "kanban", "--board", BOARD, *args))
     finally:
         os.unlink(handle.name)
     graph.created.append({"key": spec.key, "id": created["id"], "title": spec.title})
     return created["id"]
 
 
-def _create_all(graph: Graph, specs: list[Spec], ids: dict[str, str]) -> dict[str, str]:
+def _create_all(graph: Graph, specs: list[Spec], existing: dict[str, dict]) -> None:
+    ids = {key: card["id"] for key, card in existing.items()}
     for spec in specs:
-        ids[spec.key] = create(graph, spec, ids)
-    return ids
+        if spec.key in ids:
+            graph.created.append({"key": spec.key, "id": ids[spec.key], "title": existing[spec.key]["title"]})
+        else:
+            ids[spec.key] = create(graph, spec, ids)
 
 
 def start(graph: Graph, url: str) -> dict:
+    existing = _ours(graph)
     state = _load(graph.state_path)
+    if not state.get("url") and _first_done(existing):
+        state = _recover_review(graph)
+    if state.get("url", url) != url:
+        raise SystemExit("ERROR: this board already belongs to another onboarding URL")
+    graph.model = state.get("synthesis_model") or graph.model
     _dump(graph.state_path, {**state, "url": url, **({"synthesis_model": graph.model} if graph.model else {})})
-    ensure_board()
-    _create_all(graph, first_stage(url), {})
+    _run_hermes(graph, "kanban", "boards", "create", BOARD, "--name", "Onboarding",
+                "--description", "Brand research, strategy and campaign setup, one stage per card")
+    _create_all(graph, first_stage(url), existing)
     return {"board": BOARD, "cards": graph.created, "next": "waits for the user's confirmation (board.py confirm)"}
 
 
-def _extend(graph: Graph, *flags: str) -> list[dict]:
-    """Request later stages; returns the cards they add. Cards already on the board are found by their keys."""
-    state = _load(graph.state_path)
+def _extend(graph: Graph, state: dict, existing: dict[str, dict], *flags: str) -> list[dict]:
+    """Request later stages and return the newly created cards, including on a retry after partial creation."""
     if not state.get("url"):
         raise SystemExit("ERROR: onboarding has not started; run board.py start first")
-    before = {spec.key for spec in requested(state)}
     now = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
     state = {**state, **{flag: state.get(flag) or now for flag in flags}}
     _dump(graph.state_path, state)
     graph.model = graph.model or state.get("synthesis_model")
-    ensure_board()
-    _create_all(graph, requested(state), {})
-    return [card for card in graph.created if card["key"] not in before]
+    _create_all(graph, requested(state), existing)
+    return [card for card in graph.created if card["key"] not in existing]
+
+
+def _first_done(cards: dict[str, dict]) -> bool:
+    return all(cards.get(spec.key, {}).get("status") == "done" for spec in first_stage(""))
+
+
+def _recover_review(graph: Graph) -> dict:
+    """Recover saved plans created before board.py when the first stage was already recorded as done."""
+    website = _load(graph.brand / "config.yaml").get("website") or {}
+    url = website.get("url") if isinstance(website, dict) else None
+    playbook = graph.home / "oma" / "playbook" / "config.yaml"
+    records = sorted((graph.home / "oma" / "campaigns").glob("*/config.yaml"))
+    ids = [path.parent.name for path in records]
+    if not (isinstance(url, str) and url.strip() and 1 <= len(ids) <= CAMPAIGN_SLOTS
+            and all(CAMPAIGN_ID.fullmatch(cid) for cid in ids)):
+        raise SystemExit("ERROR: cannot recover the review without the saved brand URL and its campaign records")
+    for kind, path in [("playbook", playbook), *(("campaign", path) for path in records)]:
+        result = _campaign(graph.home, "validate", kind, str(path))
+        if "error" in result:
+            raise SystemExit(f"ERROR: cannot recover {path}: {result['error']}")
+    return {"url": url, "campaigns": ids}
 
 
 def confirm(graph: Graph) -> dict:
     """On the user's confirmation: the deferred stage joins the board, and provisioning is scheduled."""
-    cards = _extend(graph, "confirmed_at")
+    existing = _ours(graph)
+    if not _first_done(existing):
+        raise SystemExit("ERROR: wait for all first stage cards to finish before confirming")
+    state = _load(graph.state_path)
+    if not state.get("url"):
+        state = _recover_review(graph)
+    if not state.get("campaigns"):
+        raise SystemExit("ERROR: the playbook card has not saved the campaign plan")
+    cards = _extend(graph, state, existing, "confirmed_at")
     return {"board": BOARD, "cards": cards, "provisioning_job": _schedule_provisioning(graph)}
 
 
 def competitors(graph: Graph) -> dict:
     """On request: competitor research joins the board. It never collects ads."""
-    return {"board": BOARD, "cards": _extend(graph, "competitors_at")}
+    return {"board": BOARD, "cards": _extend(graph, _load(graph.state_path), _ours(graph), "competitors_at")}
 
 
 def ads(graph: Graph) -> dict:
     """On request: the brand's ads, and the researched competitors' ads, join the board."""
-    researched = _load(graph.state_path).get("competitors_at")
-    return {"board": BOARD, "cards": _extend(graph, "ads_at", *(["competitor_ads_at"] if researched else []))}
+    state = _load(graph.state_path)
+    flags = ("ads_at", "competitor_ads_at") if state.get("competitors_at") else ("ads_at",)
+    return {"board": BOARD, "cards": _extend(graph, state, _ours(graph), *flags)}
 
 
 def _schedule_provisioning(graph: Graph) -> str:
@@ -307,12 +354,11 @@ def _schedule_provisioning(graph: Graph) -> str:
     scripts.mkdir(parents=True, exist_ok=True)
     (scripts / CRON_SCRIPT).write_text(CRON_WRAPPER.format(board=str(Path(__file__).resolve()), home=str(graph.home)),
                                        encoding="utf-8")
-    done = subprocess.run([_hermes(), "cron", "create", "every 10m", "--name", CRON_NAME, "--script", CRON_SCRIPT,
-                           "--no-agent", "--deliver", "local", "--catch-up", "off"],
-                          capture_output=True, text=True, check=False, timeout=60)
-    found = re.search(r"Created job:\s*(?:\x1b\[[0-9;]*m)?([\w-]+)", done.stdout or "")
-    if done.returncode != 0 or not found:
-        raise RuntimeError(f"hermes cron create failed: {(done.stderr or done.stdout).strip()[:400]}")
+    output = _run_hermes(graph, "cron", "create", "every 10m", "--name", CRON_NAME, "--script", CRON_SCRIPT,
+                         "--no-agent", "--deliver", "local", "--catch-up", "off")
+    found = re.search(r"Created job:\s*(?:\x1b\[[0-9;]*m)?([\w-]+)", output)
+    if not found:
+        raise SystemExit("ERROR: hermes cron create did not return a job ID")
     _dump(graph.state_path, {**_load(graph.state_path), "provisioning_job": found.group(1)})
     return found.group(1)
 
@@ -378,6 +424,10 @@ def _resolve_creatives(graph: Graph, n: int) -> tuple[dict | None, str]:
 
 def _resolve_campaign(graph: Graph, n: int) -> tuple[dict | None, str]:
     entry, why = _nth(list(_load(graph.state_path).get("campaigns") or []), n, "playbook's campaign")
+    if entry:
+        saved = _load(graph.home / "oma" / "campaigns" / entry / "config.yaml")
+        if saved.get("installation_state") == "installed":
+            return None, f"`{entry}` already has an installed campaign definition and team"
     return ({"campaign": entry} if entry else None), why
 
 
@@ -439,7 +489,7 @@ def campaigns(graph: Graph, plan_path: Path) -> dict:
 
 def _campaign(home: Path, *args: str) -> dict:
     """The campaign helper against this onboarding's home: a cron script's environment carries no HERMES_HOME."""
-    done = subprocess.run([sys.executable, str(CAMPAIGN_HELPER), *args], capture_output=True, text=True, check=False,
+    done = subprocess.run([sys.executable, "-m", "hermes_cli.oma_campaigns", *args], capture_output=True, text=True, check=False,
                           timeout=900, env={**os.environ, "HERMES_HOME": str(home)})
     if done.returncode != 0:
         return {"error": (done.stderr or done.stdout).strip()[-600:]}
@@ -476,9 +526,9 @@ def provision(graph: Graph, when_ready: bool) -> dict:
     if when_ready and "provisioned" in state:
         _end_job(graph)
         return {"provisioned": state["provisioned"]}
-    statuses = {t.get("title"): t.get("status") for t in _ours()}
+    statuses = {key: card["status"] for key, card in _ours(graph).items()}
     open_designs = sorted(spec.title for spec in confirmed_stage()
-                          if spec.template == "campaign" and statuses.get(spec.title) != "done")
+                          if spec.template == "campaign" and statuses.get(spec.key) != "done")
     ids = list(state.get("campaigns") or [])
     if open_designs or not ids:
         waiting = open_designs or ["the playbook card's campaigns (board.py campaigns)"]
@@ -486,9 +536,11 @@ def provision(graph: Graph, when_ready: bool) -> dict:
             return {"waiting": waiting}
         raise SystemExit(f"ERROR: not ready to provision; waiting for {', '.join(waiting)}")
     results = [_install(graph, cid) for cid in ids]
-    _dump(graph.state_path, {**_load(graph.state_path), "provisioned": {r["id"]: r["state"] for r in results}})
+    provisioned = {r["id"]: r["state"] if r["state"] != "installed" or r["lifecycle"] == "resumed" else "paused"
+                   for r in results}
+    _dump(graph.state_path, {**_load(graph.state_path), "provisioned": provisioned})
     _end_job(graph)
-    return {"campaigns": results, "complete": all(r["state"] == "installed" for r in results)}
+    return {"campaigns": results, "complete": all(state == "installed" for state in provisioned.values())}
 
 
 def _end_job(graph: Graph) -> None:
@@ -496,7 +548,7 @@ def _end_job(graph: Graph) -> None:
     state = _load(graph.state_path)
     job = state.pop("provisioning_job", None)
     if job:
-        subprocess.run([_hermes(), "cron", "remove", job], capture_output=True, text=True, check=False, timeout=60)
+        _run_hermes(graph, "cron", "remove", job)
         _dump(graph.state_path, state)
 
 
@@ -528,23 +580,19 @@ def merge_config(home: Path, fragment: Path) -> dict:
         lock.unlink(missing_ok=True)
 
 
-def _ours() -> list[dict]:
-    return [task for task in json.loads(kanban("list", "--json") or "[]") if task.get("created_by") == CREATOR]
-
-
 def status(graph: Graph) -> dict:
-    cards = [{"id": t["id"], "status": t.get("status"), "title": t.get("title"),
-              "failure": t.get("last_failure_error")} for t in _ours()]
+    existing = _ours(graph)
+    cards = [{"key": key, "id": t["id"], "status": t["status"], "title": t["title"],
+              "failure": t.get("last_failure_error")} for key, t in existing.items()]
     counts: dict[str, int] = {}
     for item in cards:
         counts[item["status"]] = counts.get(item["status"], 0) + 1
     state = _load(graph.state_path)
-    first = {spec.title for spec in first_stage(state.get("url", ""))}
-    first_done = bool(cards) and all(c["status"] == "done" for c in cards if c["title"] in first)
     return {"board": BOARD, "counts": counts, "cards": cards,
+            "first_stage_created": all(spec.key in existing for spec in first_stage("")),
             "stage": "confirmed" if state.get("confirmed_at") else "first",
             "requested": [name for name, flag in (("competitors", "competitors_at"), ("ads", "ads_at")) if state.get(flag)],
-            "awaiting_confirmation": first_done and not state.get("confirmed_at"),
+            "awaiting_confirmation": _first_done(existing) and not state.get("confirmed_at"),
             "campaigns": state.get("campaigns", []), "provisioned": state.get("provisioned", {})}
 
 
@@ -573,7 +621,10 @@ def main(argv=None) -> int:
             command.add_argument(flag, **options)
     args = parser.parse_args(argv)
     graph = Graph(args.home.resolve(), getattr(args, "synthesis_model", None))
-    result = COMMANDS[args.command][1](graph, args)
+    lock = (nullcontext() if args.command in {"brief", "merge-config", "status"}
+            else skill_file_lock(graph.state_path.with_suffix(".lock")))
+    with lock:
+        result = COMMANDS[args.command][1](graph, args)
     print(result if isinstance(result, str) else json.dumps(result, indent=1))
     return 0
 

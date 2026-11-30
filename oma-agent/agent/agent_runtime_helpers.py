@@ -24,6 +24,10 @@ from agent.prompt_builder import steer_user_row
 from agent.tool_dispatch_helpers import _trajectory_normalize_msg, make_tool_result_message
 from agent.route_verdicts import ROUTE_VERDICT_FIELDS, reset_route_verdicts, reset_route_verdicts_if_moved
 from agent.think_scrubber import THINK_TAG_NAMES
+from agent.tool_call_markup import (
+    DSML_PATTERNS, NAMED_FUNCTION_BLOCK_PATTERN, STRAY_TOOL_CALL_CLOSER_PATTERN, TOOL_CALL_BLOCK_PATTERNS,
+    UNTERMINATED_TOOL_CALL_PATTERN,
+)
 from agent.trajectory import convert_scratchpad_to_think
 from agent.credential_pool import (
     STATUS_EXHAUSTED, _parse_absolute_timestamp, credential_pool_entry_serves_endpoint,
@@ -38,43 +42,14 @@ from utils import base_url_host_matches, base_url_hostname, env_var_enabled, ato
 from session_rules.turns import _msg_has_payload, repair_message_sequence
 logger = logging.getLogger(__name__)
 
-_TOOL_CALL_TAG_NAMES = ("tool_call", "tool_calls", "tool_result", "function_call", "function_calls", "toolcall")
-# Optional XML namespace prefix: some models serialize native tool calls as <ns:function_calls>.
-_NS_PREFIX = r"(?:[\w.-]+:)?"
 _REASONING_BLOCK_PATTERNS = tuple(
     re.compile(rf"<{name}>.*?</{name}>", re.DOTALL | re.IGNORECASE) for name in THINK_TAG_NAMES
-)
-_TOOL_CALL_BLOCK_PATTERNS = tuple(
-    re.compile(rf"<{_NS_PREFIX}{name}\b[^>]*>.*?</{_NS_PREFIX}{name}>", re.DOTALL | re.IGNORECASE)
-    for name in _TOOL_CALL_TAG_NAMES
-)
-
-# Named <function name=...> blocks; boundary- and name-gated (see _THINK_STRIP_PATTERNS note).
-_NAMED_FUNCTION_BLOCK_PATTERN = re.compile(
-    r'(?:(?<=^)|(?<=[\n\r.!?:]))[ \t]*'
-    r'<function\b[^>]*\bname\s*=[^>]*>'
-    r'(?:(?:(?!</function>).)*)</function>', re.DOTALL | re.IGNORECASE,
 )
 _UNTERMINATED_REASONING_BLOCK_PATTERN = re.compile(
     rf'(?:^|\n)[ \t]*<(?:{"|".join(THINK_TAG_NAMES)})\b[^>]*>.*$', re.DOTALL | re.IGNORECASE
 )
 _ORPHAN_REASONING_TAG_PATTERN = re.compile(
     rf'</?(?:{"|".join(THINK_TAG_NAMES)})>\s*', re.IGNORECASE
-)
-_STRAY_TOOL_CALL_CLOSER_PATTERN = re.compile(
-    rf'</(?:{_NS_PREFIX}(?:{"|".join(_TOOL_CALL_TAG_NAMES)}|function))>\s*', re.IGNORECASE
-)
-
-# An unclosed tool call is unrecoverable (#101899), so drop its remaining block.
-# Stray argument tags only identify fragment lines, not the rest of the text
-# (#102303). Require a line-start tag (optionally glued to a bare tool name,
-# process_manage<arg_key>) or a line-ending closer (wait</arg_value>) so inline
-# prose mentions and subsequent prose survive.
-_UNTERMINATED_TOOL_CALL_PATTERN = re.compile(
-    rf'(?:^|\n)[ \t]*<{_NS_PREFIX}(?:{"|".join(_TOOL_CALL_TAG_NAMES)})\b[^>]*>.*$'
-    r'|(?:^|\n)[ \t]*[\w.:-]*</?arg_(?:key|value)\b[^\n]*'
-    r'|(?:^|\n)[^\n<]*</arg_(?:key|value)>[ \t\r]*(?=\n|$)',
-    re.DOTALL | re.IGNORECASE,
 )
 
 
@@ -421,14 +396,14 @@ def _flatten_content_text(content: Any) -> str:
 
 
 # Order matters: closed pairs first (case-insensitive so mixed-case tags don't fall through to the
-# unterminated pass and eat trailing content), then tool-call XML blocks, the boundary+name-gated
-# <function> block, the unterminated reasoning block, stray orphan reasoning tags, and finally stray
-# tool-call CLOSERS only (bare/unterminated <function> is kept: a truncated streaming tail may still
-# be valuable, matching OpenClaw's asymmetry).
+# unterminated pass and eat trailing content), then DeepSeek DSML, tool-call XML blocks, the
+# boundary+name-gated <function> block, the unterminated reasoning block, stray orphan reasoning tags,
+# and finally stray tool-call CLOSERS only (bare/unterminated <function> is kept: a truncated
+# streaming tail may still be valuable, matching OpenClaw's asymmetry).
 _THINK_STRIP_PATTERNS = (
-    *_REASONING_BLOCK_PATTERNS, *_TOOL_CALL_BLOCK_PATTERNS, _NAMED_FUNCTION_BLOCK_PATTERN,
+    *_REASONING_BLOCK_PATTERNS, *DSML_PATTERNS, *TOOL_CALL_BLOCK_PATTERNS, NAMED_FUNCTION_BLOCK_PATTERN,
     _UNTERMINATED_REASONING_BLOCK_PATTERN, _ORPHAN_REASONING_TAG_PATTERN,
-    _STRAY_TOOL_CALL_CLOSER_PATTERN, _UNTERMINATED_TOOL_CALL_PATTERN,
+    STRAY_TOOL_CALL_CLOSER_PATTERN, UNTERMINATED_TOOL_CALL_PATTERN,
 )
 
 

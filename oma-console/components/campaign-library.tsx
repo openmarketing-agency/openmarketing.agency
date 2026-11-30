@@ -25,8 +25,9 @@ type SavedCampaignSummary = {
   brand?: { id: string; name: string };
 };
 
-export function CampaignLibrary({ setup, sidebar, error, saved }: {
+export function CampaignLibrary({ setup, onboarding, sidebar, error, saved }: {
   setup?: { needsRetry: boolean };
+  onboarding?: ReactNode;
   sidebar?: ReactNode;
   error?: string;
   saved?: SavedCampaignSummary[];
@@ -44,6 +45,7 @@ export function CampaignLibrary({ setup, sidebar, error, saved }: {
         <h1>Campaigns</h1>
         <p>Plan work, configure your agents, and review what’s ready to deploy.</p>
       </header>
+      {onboarding}
       {setup && (
         <section className="campaign-setup" aria-labelledby="campaign-setup-heading">
           <div>
