@@ -11,7 +11,7 @@ _ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 def _blocked(home: Path, campaign: str, *, profile: str | None = None,
-             cron: bool = False, task_id: str | None = None) -> bool:
+             cron: bool = False, task_id: str | None = None, publication_task: bool = False) -> bool:
     if not _ID.fullmatch(campaign):
         return False
     path = home / "oma" / "campaigns" / campaign / "config.yaml"
@@ -37,9 +37,9 @@ def _blocked(home: Path, campaign: str, *, profile: str | None = None,
     if run.get("installation_state") == "installing" or run.get(
         "lifecycle_state", "resumed" if installed else "paused") != "resumed":
         return True
-    if task_id is not None and mode == "control":
-        from hermes_cli.oma_campaigns.publications import human_approved_task
-        return not human_approved_task(path.parent, task_id)
+    if task_id is not None and (mode == "control" or publication_task):
+        from hermes_cli.oma_campaigns.publications import linked_publication_task
+        return not linked_publication_task(path.parent, task_id, require_human=mode == "control")
     return False
 
 
@@ -84,5 +84,9 @@ def board_work_paused(conn: sqlite3.Connection, *, task_id: str | None = None) -
             continue
         path = Path(filename)
         if path.parent.parent.name == "boards" and path.parent.name.startswith("campaign-"):
-            return _blocked(get_default_hermes_root(), path.parent.name.removeprefix("campaign-"), task_id=task_id)
+            publication_task = task_id is not None and conn.execute(
+                "SELECT 1 FROM tasks WHERE id = ? AND created_by = 'oma-publications'", (task_id,),
+            ).fetchone() is not None
+            return _blocked(get_default_hermes_root(), path.parent.name.removeprefix("campaign-"),
+                            task_id=task_id, publication_task=publication_task)
     return False

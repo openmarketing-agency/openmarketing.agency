@@ -19,8 +19,8 @@ export function PublicationApproval({ campaignId, publicationId, revision }: {
     <form action={action} className="publication-approval">
       <input type="hidden" name="revision" value={revision} />
       {result.error && <p role="alert" className="form-error">{result.error}</p>}
-      {result.queued && <p role="status">Publisher queued.</p>}
-      <Button type="submit" disabled={pending || result.queued}>
+      {result.approved && <p role="status">{result.queued ? "Publisher queued." : "Approved · waiting for publisher"}</p>}
+      <Button type="submit" disabled={pending || result.approved}>
         {pending ? "Approving…" : "Approve and queue"}
       </Button>
     </form>

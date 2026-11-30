@@ -570,6 +570,79 @@ def test_resaving_ready_publication_in_yolo_auto_approves_and_assigns_latest_rev
         assert f"Publication ID: {updated['id']}; revision: 2." in (task.body or "")
 
 
+@pytest.mark.parametrize("mode", ["approve", "control", "yolo"])
+@pytest.mark.parametrize("created_before_failure", [False, True])
+def test_interrupted_publication_handoff_recovers_one_publisher_card(bundle, monkeypatch, mode, created_before_failure):
+    import sqlite3
+    from hermes_cli import kanban_db
+    from hermes_cli.config import atomic_config_write
+    from hermes_cli.kanban_db_connect import connect_closing
+    from hermes_cli.oma_campaigns import publications
+    from hermes_cli.oma_campaigns.source import read_mapping
+    from hermes_cli.oma_workspace.publication_recovery import recover_publication_handoffs
+
+    home, source, main = bundle
+    path = source / "campaigns/demo/config.yaml"
+    atomic_config_write(path, {**read_mapping(path), "model": "provider/test-model"})
+    assert main(["install", "demo"]) == 0
+    assert main(["mode", "demo", mode]) == 0
+    assert main(["lifecycle", "demo", "resumed"]) == 0
+    draft = {"kind": "post", "platform": "x", "account": {"id": "connected"}, "content": {"text": "Original copy"}}
+    saved = publications.save_publication(home, "demo", "demo__worker", draft) if mode != "yolo" else None
+    if saved:
+        assert saved["status"] == "pending_approval" and saved["task_id"] is None
+        recover_publication_handoffs(home)
+        assert publications.list_publications(home, "demo")["publications"] == [saved]
+        with connect_closing(board="campaign-demo") as conn:
+            assert kanban_db.list_tasks(conn) == []
+    create = kanban_db.create_task
+
+    def interrupted(*args, **kwargs):
+        if created_before_failure:
+            create(*args, **kwargs)
+        raise sqlite3.OperationalError("injected interruption")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(kanban_db, "create_task", interrupted)
+        if saved:
+            response = publications.approve_publication(home, "demo", saved["id"], saved["revision"], "operator")
+        else:
+            response = publications.save_publication(home, "demo", "demo__worker", draft)
+    [stranded] = publications.list_publications(home, "demo")["publications"]
+    assert response == stranded
+    assert stranded["status"] == "approved" and stranded["task_id"] is None
+    with connect_closing(board="campaign-demo") as conn:
+        before = kanban_db.list_tasks(conn)
+        if before:
+            assert kanban_db.claim_task(conn, before[0].id) is None
+    assert bool(before) is created_before_failure
+
+    assert main(["lifecycle", "demo", "paused"]) == 0
+    recover_publication_handoffs(home)
+    assert publications.list_publications(home, "demo")["publications"] == [stranded]
+    if mode == "yolo":
+        assert main(["mode", "demo", "approve"]) == 0
+        assert main(["lifecycle", "demo", "resumed"]) == 0
+        recover_publication_handoffs(home)
+        assert publications.list_publications(home, "demo")["publications"] == [stranded]
+        assert main(["lifecycle", "demo", "paused"]) == 0
+        assert main(["mode", "demo", "yolo"]) == 0
+    assert main(["lifecycle", "demo", "resumed"]) == 0
+
+    recover_publication_handoffs(home)
+    recover_publication_handoffs(home)
+    [recovered] = publications.list_publications(home, "demo")["publications"]
+    assert recovered["approval"] == stranded["approval"]
+    assert recovered["revision"] == stranded["revision"]
+    assert recovered["content"] == draft["content"]
+    with connect_closing(board="campaign-demo") as conn:
+        [task] = kanban_db.list_tasks(conn)
+        assert kanban_db.claim_task(conn, task.id, expect_assignee="demo__publisher") is not None
+    assert task.id == recovered["task_id"] and task.assignee == "demo__publisher"
+    if before:
+        assert task.id == before[0].id
+
+
 def test_campaign_sync_removes_only_retired_analyst_options(bundle):
     from agent.secret_scope import load_env_file
     from hermes_cli.config import atomic_config_write
