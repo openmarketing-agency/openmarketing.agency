@@ -15,7 +15,7 @@ from hermes_cli.config import (
 )
 from hermes_cli.config_backend import config_version, require_file_tooling
 from hermes_cli.oma_campaigns.bundle import HUMANIZER_SKILL
-from hermes_cli.oma_campaigns.connection_state import APPLIED, CONNECTIONS, role_routing, route_digest, routing_applied
+from hermes_cli.oma_campaigns.connection_state import APPLIED, CONNECTIONS, MANAGED_MCP, role_routing, route_digest, routing_applied
 from hermes_cli.oma_campaigns.credentials import (
     apply_credential_updates, key_status, plan_credential_updates, read_sync_env, validate_sync_env,
     remove_retired_analytics_keys, retired_analytics_keys,
@@ -30,8 +30,8 @@ from hermes_cli.oma_campaigns.role_jobs import apply_role_jobs, plan_role_jobs
 from hermes_cli.oma_campaigns.role_skills import apply_role_skills, plan_role_skills
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.settings import (
-    apply_profile_settings, credential_keys, enforce_toolset_baseline, materialize_agent_settings,
-    mcp_toolset_names, resolve_settings, settings_from,
+    apply_profile_settings, credential_keys, enforce_toolset_baseline,
+    mcp_toolset_names, settings_from,
 )
 from hermes_cli.oma_campaigns.source import _member, campaign_role_id, read_mapping
 from hermes_constants import PROFILE_ID_RE, named_profile_is_live
@@ -154,10 +154,8 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
         if skills is not None:
             rendered = _legacy_writer_soul(native_soul, agent_id, campaign.status["id"], skills)
     defaults = campaign.resolved if campaign else {}
-    resolved = resolve_settings(settings_from(defaults, campaign_id or agent_id), settings_from(record, agent_id))
-    effective_record = resolved
-    if campaign:
-        resolved, effective_record = role_routing(campaign.saved, resolved, record, native)
+    resolved = {**settings_from(defaults, campaign_id or agent_id), **settings_from(record, agent_id)}
+    resolved.update(role_routing(campaign.saved if campaign else None, defaults.get("mcp_servers", {}), record, native))
     next_native = {**native, **resolved}
     updated = [key for key, value in resolved.items() if native.get(key) != value]
     # The campaign and agent records own the native model. Clear a stale model
@@ -165,20 +163,13 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
     if campaign and "model" not in resolved and "model" in next_native:
         del next_native["model"]
         updated.append("model")
-    if (campaign and "mcp_servers" in record.get("effective", {}) and "mcp_servers" not in resolved
-            and "mcp_servers" in next_native):
-        del next_native["mcp_servers"]
-        updated.append("mcp_servers")
+
     next_native, profile_changes = apply_profile_settings(
         next_native, record, defaults, agent_id, campaign=campaign is not None,
         orchestrator=bool(campaign and agent_id == campaign.status["orchestrator"]),
     )
-    if campaign and CONNECTIONS in campaign.saved:
-        obsolete = set(mcp_toolset_names(native)) - set(mcp_toolset_names(next_native))
-        if obsolete:
-            agent = next_native["agent"]
-            next_native["agent"] = {**agent, "enabled_toolsets": [name for name in agent["enabled_toolsets"] if name not in obsolete]}
-            updated.append("agent.enabled_toolsets")
+    if _remove_obsolete_toolsets(native, next_native):
+        updated.append("agent.enabled_toolsets")
     stored = load_env_file(_member(profile, ".env"))
     retired = retired_analytics_keys(stored) if is_analyst else set()
     if campaign:
@@ -188,7 +179,7 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
     required = credential_keys(settings_from(next_native, agent_id))
     names, available = key_status(required, {key: value for key, value in {**stored, **credentials}.items()
                                               if key not in retired})
-    next_record = materialize_agent_settings(record, effective_record) if campaign else dict(record)
+    next_record = dict(record)
     if is_analyst:
         next_record.pop("analytics_sources", None)
     next_record["all-keys"] = sorted(names)
@@ -200,29 +191,14 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
                         if defaults.get("mode") != "control" and not is_analyst else None)
 
 
-def _inherited_mcp_settings(native: dict, record: dict, campaign: _Campaign, agent_id: str) -> tuple[dict, dict]:
-    """Reconcile inherited names, leaving overrides to an explicit role or campaign sync."""
-    overrides = campaign.saved.get("mcp_servers", {}).keys() | record.get("mcp_servers", {}).keys()
-    previous = record.get("effective", {}).get("mcp_servers", {})
-    inherited = {name: server for name, server in campaign.resolved.get("mcp_servers", {}).items()
-                 if name not in overrides}
-    current = settings_from({"mcp_servers": native.get("mcp_servers", {})}, agent_id)["mcp_servers"]
-    removed = previous.keys() - inherited.keys() - overrides
-    servers = {**{name: server for name, server in current.items() if name not in removed}, **inherited}
-    updated = dict(native)
-    if servers != current:
-        if servers:
-            updated["mcp_servers"] = servers
-        else:
-            updated.pop("mcp_servers", None)
-        # Reconcile admitted MCP toolsets without applying pending role policy.
-        obsolete = set(mcp_toolset_names(native)) - set(mcp_toolset_names(updated))
-        agent = updated.get("agent", {})
-        policy = enforce_toolset_baseline(updated, agent_id)
-        updated["agent"] = {**agent, "enabled_toolsets": [name for name in policy["agent"]["enabled_toolsets"]
-                                                           if name not in obsolete]}
-    managed = {**{name: current[name] for name in overrides if name in current}, **inherited}
-    return updated, {"mcp_servers": managed} if managed else {}
+
+def _remove_obsolete_toolsets(native: dict, updated: dict) -> bool:
+    obsolete = set(mcp_toolset_names(native)) - set(mcp_toolset_names(updated))
+    if not obsolete:
+        return False
+    agent = updated["agent"]
+    updated["agent"] = {**agent, "enabled_toolsets": [name for name in agent["enabled_toolsets"] if name not in obsolete]}
+    return True
 
 
 def _plan_inheritance(home: Path, agent_id: str, campaign: _Campaign) -> _AgentUpdate:
@@ -233,7 +209,13 @@ def _plan_inheritance(home: Path, agent_id: str, campaign: _Campaign) -> _AgentU
     native_path = _member(profile, "config.yaml")
     before = config_version(native_path)
     native = require_readable_config_before_write(native_path)
-    next_native, managed_mcp = _inherited_mcp_settings(native, record, campaign, agent_id)
+    next_native = dict(native)
+    if CONNECTIONS not in record:
+        next_native.update(role_routing(campaign.saved, campaign.resolved.get("mcp_servers", {}), record, native))
+        if native.get("mcp_servers") != next_native.get("mcp_servers"):
+            policy = enforce_toolset_baseline(next_native, agent_id)
+            next_native["agent"] = {**next_native.get("agent", {}), "enabled_toolsets": policy["agent"]["enabled_toolsets"]}
+            _remove_obsolete_toolsets(native, next_native)
     stored = load_env_file(_member(profile, ".env"))
     if "model" not in record and "model" not in campaign.saved:
         if "model" in campaign.resolved:
@@ -243,9 +225,8 @@ def _plan_inheritance(home: Path, agent_id: str, campaign: _Campaign) -> _AgentU
     inherited = campaign.inherited_credentials.for_agent(campaign.saved, record, native=next_native)
     credentials = plan_credential_updates(profile, set(inherited), stored, inherited)
     names, available = key_status(credential_keys(settings_from(next_native, agent_id)), {**stored, **credentials})
-    next_record = materialize_agent_settings(record, managed_mcp)
-    next_record.update({"all-keys": sorted(names), "available-keys": sorted(available)})
-    updated = tuple(key for key in ("model", "mcp_servers", "agent") if native.get(key) != next_native.get(key))
+    next_record = {**record, "all-keys": sorted(names), "available-keys": sorted(available)}
+    updated = tuple(key for key in ("model", "mcp_servers", MANAGED_MCP, "agent") if native.get(key) != next_native.get(key))
     return _AgentUpdate(
         agent_id, record_path, digest, native_path, before, next_record if next_record != record else None,
         next_native, _read_soul(_member(directory, "SOUL.md")), _read_soul(_member(profile, "SOUL.md")),

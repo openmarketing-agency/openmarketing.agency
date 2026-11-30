@@ -9,10 +9,10 @@ from hermes_cli.auth import PROVIDER_REGISTRY, _IMPLICIT_ENV_VARS, _usable_decla
 from hermes_cli.config import read_user_config_raw, validate_env_var_name_for_write
 from hermes_cli.config_credential_values import refuse_redacted_env_value
 from hermes_cli.models import normalize_provider
-from hermes_cli.oma_campaigns.connection_state import CONNECTIONS, routed_servers
+from hermes_cli.oma_campaigns.connection_state import EXTERNAL_PREFIX
 from hermes_cli.oma_campaigns.credentials import retired_analytics_keys
 from hermes_cli.oma_campaigns.settings import (
-    ENV_REFERENCE, credential_keys, enforce_toolset_baseline, resolve_settings, settings_from,
+    ENV_REFERENCE, credential_keys, enforce_toolset_baseline, settings_from,
 )
 from hermes_cli.oma_campaigns.source import _member
 
@@ -77,19 +77,16 @@ class InheritedCredentials:
     model: dict[str, str] = field(repr=False)
     mcp: dict[str, dict[str, str]] = field(repr=False)
 
-    def for_agent(self, campaign: dict, agent: dict, *, native: dict | None = None) -> dict[str, str]:
-        overrides = resolve_settings(campaign, agent)
-        servers = overrides.get("mcp_servers", {})
-        native = native or {}
+    def for_agent(self, campaign: dict, agent: dict, *, native: dict) -> dict[str, str]:
+        servers = native.get("mcp_servers", {})
         # A profile has one .env value per name. Don't change the value for a live
         # local definition or an authored override that uses the same name.
-        native_servers = {name: server for name, server in native.get("mcp_servers", {}).items()
-                          if name in servers or name not in self.mcp}
-        protected = credential_keys({"mcp_servers": servers}) | credential_keys({"mcp_servers": native_servers})
-        values = {key: value for name, keys in self.mcp.items() if name not in servers for key, value in keys.items()}
-        if "model" in overrides:
+        native_servers = {name: server for name, server in servers.items() if name not in self.mcp}
+        protected = credential_keys({"mcp_servers": native_servers})
+        values = {key: value for name, keys in self.mcp.items() if name in servers for key, value in keys.items()}
+        if "model" in campaign or "model" in agent:
             protected.update(self.model)
-            for model in (overrides["model"], native.get("model")):
+            for model in (agent.get("model", campaign.get("model")), native.get("model")):
                 protected.update(credential_keys({"model": model}))
                 if isinstance(model, dict):
                     protected.update(_model_key_names(model))
@@ -105,12 +102,10 @@ def snapshot(home: Path, campaign: dict) -> tuple[dict, InheritedCredentials]:
     mcp = {}
     if "mcp_servers" in saved:
         defaults = settings_from({"mcp_servers": saved["mcp_servers"]}, "default profile")
-        defaults["mcp_servers"] = routed_servers(campaign, defaults["mcp_servers"], managed=False)
-        mcp = {name: credential_keys({"mcp_servers": {name: server}})
-               for name, server in defaults["mcp_servers"].items() if name not in campaign.get("mcp_servers", {})}
-        campaign = resolve_settings(defaults, campaign)
-    if CONNECTIONS in campaign:
-        campaign = {**campaign, "mcp_servers": routed_servers(campaign, campaign.get("mcp_servers", {}))}
+        servers = {name: server for name, server in defaults["mcp_servers"].items()
+                   if not name.startswith((EXTERNAL_PREFIX, "oma-custom-"))}
+        mcp = {name: credential_keys({"mcp_servers": {name: server}}) for name, server in servers.items()}
+        campaign = {**campaign, "mcp_servers": servers}
     agent = saved.get("agent")
     campaign_agent = campaign.get("agent", {})
     if isinstance(agent, dict) and agent.get("reasoning_effort") is not None and "reasoning_effort" not in campaign_agent:

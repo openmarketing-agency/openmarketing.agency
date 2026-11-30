@@ -7,13 +7,14 @@ from pathlib import Path
 import hermes_yaml as yaml
 import pytest
 from jsonschema import Draft202012Validator
+from hermes_cli.oma_campaigns.schema import _validator
 
 
 def validator(kind):
     resource = files("hermes_cli.oma_campaigns").joinpath("schemas", f"{kind}.schema.json")
     schema = json.loads(resource.read_text(encoding="utf-8-sig"))
     Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema)
+    return _validator(kind)
 
 
 @pytest.mark.parametrize("kind", ["brand", "playbook", "campaign", "agent"])
@@ -48,7 +49,9 @@ def test_oma_record_fixture(kind):
     ("campaign", {"lifecycle_state": "running"}),
     ("campaign", {"model": 1}),
     ("agent", {"jobs": [{"id": "review", "schedule": "1d"}]}),
-    ("agent", {"mcp_servers": {"docs": "not a mapping"}}),
+    ("campaign", {"mcp_servers": {"docs": {"url": "https://docs.example.invalid/mcp"}}}),
+    ("agent", {"mcp_servers": {"docs": {"url": "https://docs.example.invalid/mcp"}}}),
+    ("agent", {"integration_connections": {"docs": {"source": "external-mcp", "url": "https://docs.example.invalid/mcp"}}}),
     ("agent", {"available-keys": ["not a variable name"]}),
     ("agent", {"effective": {"model": "legacy-model"}}),
 ])
@@ -70,5 +73,4 @@ def test_legacy_fields_still_validate():
     validator("campaign").validate({**identity, "version": "0.1.0", "playbook": "old-playbook",
                                     "orchestrator": "demo__orchestrator", "agents": ["demo__orchestrator"]})
     validator("agent").validate({**identity, "campaign_id": None, "version": "0.1.0",
-                                 "effective": {"mcp_servers": {}},
                                  "future_hermes_section": {"new_option": True}})
