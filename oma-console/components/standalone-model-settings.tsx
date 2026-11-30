@@ -2,7 +2,8 @@
 
 "use client";
 
-import { useActionState, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useActionState, useCallback, useState, useTransition, type ReactNode } from "react";
 import { saveStandaloneModelAction } from "@/app/actions/workspace";
 import type { StandaloneModels } from "@/lib/server/agent-workspace";
 
@@ -10,6 +11,7 @@ import "./standalone-model-settings.css";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { CamofoxSettings } from "@/components/camofox-settings";
 
 const providers = [
   ["openrouter", "OpenRouter"],
@@ -53,7 +55,17 @@ function Field({ id, label, hint, wide = false, children }: {
 
 export function StandaloneModelSettings({ models, setup = false }: { models: StandaloneModels; setup?: boolean }) {
   const [result, action, pending] = useActionState(saveStandaloneModelAction.bind(null, setup), {});
-  const current = result.models ?? models;
+  const router = useRouter();
+  const [refreshing, startTransition] = useTransition();
+  const [camofoxBusy, setCamofoxBusy] = useState(false);
+  const [supersededRevision, setSupersededRevision] = useState<string>();
+  const actionRevision = result.models?.revision;
+  const reloadModels = useCallback(() => {
+    // Camofox changes the same profile files, so the previous model action's revision is stale.
+    setSupersededRevision(actionRevision);
+    startTransition(() => router.refresh());
+  }, [actionRevision, router]);
+  const current = actionRevision !== supersededRevision ? result.models ?? models : models;
   const [provider, setProvider] = useState(models.default.provider || models.maintenance.provider);
   const [modelId, setModelId] = useState(models.default.modelId || models.maintenance.modelId);
   const [baseUrl, setBaseUrl] = useState(models.default.baseUrl || models.maintenance.baseUrl);
@@ -138,8 +150,9 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
             </Field>
           </div>
         </fieldset>
+        <CamofoxSettings blocked={pending || refreshing} onBusy={setCamofoxBusy} onSettled={reloadModels} />
         <div className="standalone-model-footer">
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" disabled={pending || camofoxBusy || refreshing}>
             {pending ? "Syncing both agents…" : setup ? "Sync and continue" : "Save and sync"}
           </Button>
           {result.error && <p className="form-error" role="alert">{result.error}</p>}

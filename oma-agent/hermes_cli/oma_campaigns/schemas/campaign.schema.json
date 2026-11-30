@@ -18,11 +18,7 @@
     "goals": { "$ref": "#/$defs/text_list" },
     "plans": { "$ref": "#/$defs/text_list" },
     "integrations": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/properties/id" }, "description": "Integration IDs declared for workspace setup." },
-    "integration_connections": {
-      "type": "object", "description": "Explicit source per integration; null disconnects without legacy fallback.",
-      "propertyNames": { "$ref": "#/properties/id", "maxLength": 64 },
-      "additionalProperties": { "$ref": "#/$defs/integration_connection" }
-    },
+    "integration_connections": { "$ref": "#/$defs/integration_connections" },
     "integration_connections_applied": { "type": "string", "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "readOnly": true },
     "integration_connections_edit": { "type": "string", "pattern": "^[a-f0-9]{32}(?![\\s\\S])", "readOnly": true },
     "integration_categories": {
@@ -44,13 +40,18 @@
       "type": "object", "additionalProperties": false,
       "properties": { "reasoning_effort": { "enum": [null, false, "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] } }
     },
-    "mcp_servers": { "type": "object", "propertyNames": { "minLength": 1 }, "additionalProperties": { "type": "object" } },
+
     "all-keys": { "$ref": "#/$defs/key_names", "readOnly": true },
     "available-keys": { "$ref": "#/$defs/key_names", "readOnly": true },
     "version": { "description": "Legacy template metadata. Not required or authored on new records." },
     "playbook": { "description": "Legacy field; ignored. New records use the singleton playbook." }
   },
   "$defs": {
+    "integration_connections": {
+      "type": "object", "description": "Explicit source per integration; null disconnects without fallback.",
+      "propertyNames": { "$ref": "#/properties/id", "maxLength": 64 },
+      "additionalProperties": { "$ref": "#/$defs/integration_connection" }
+    },
     "integration_connection": {
       "oneOf": [
         { "type": "null" },

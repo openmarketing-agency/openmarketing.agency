@@ -27,15 +27,11 @@ def verify_sync(home):
     data = {
         "id": campaign_id, "name": "Bundled campaign", "description": "Legacy fixture.",
         "orchestrator": coordinator, "agents": agents,
-        "integrations": ["github", "hacker-news"],
+        "integrations": ["hacker-news"],
         "model": {"default": "fixture-model", "provider": "openai-api",
                   "base_url": "https://provider.example.test/v1", "key_env": "HERMES_MODEL_API_KEY",
                   "api_key": "${HERMES_MODEL_API_KEY}"},
-        "mcp_servers": {
-            "composio": {"url": "https://backend.composio.dev/tool_router/trs_fixture/mcp",
-                         "headers": {"x-api-key": "${COMPOSIO_API_KEY}"}},
-            "oma-custom-hacker-news": {"url": "https://mcp.example.test/mcp"},
-        },
+        "integration_connections": {"hacker-news": {"source": "external-mcp", "endpoint_id": "news"}},
     }
     atomic_config_replace(record, data)
     registry = home / ".oma" / "installed.json"
@@ -64,7 +60,7 @@ def verify_sync(home):
     })
     assert _status(home, campaign_id, data)["state"] == "draft"
     request = {"revision": sha256(record.read_bytes()).hexdigest(), "env": {
-        "HERMES_MODEL_API_KEY": "fixture-model-key", "COMPOSIO_API_KEY": "fixture-composio-key",
+        "HERMES_MODEL_API_KEY": "fixture-model-key",
     }}
     try:
         sync_campaign_configuration(root, campaign_id, request)
@@ -100,10 +96,11 @@ def verify_sync(home):
         required_tools = ["file", *OMA_BASE_TOOLSETS]
         if name == coordinator:
             required_tools.append("kanban")
-        required_tools.extend(["mcp-composio", "mcp-oma-custom-hacker-news"])
+        required_tools.append("mcp-oma-external-hacker-news")
         assert native["agent"]["enabled_toolsets"] == list(dict.fromkeys(required_tools))
         assert native["tools"]["tool_search"] == {"enabled": "on", "eager_toolsets": list(OMA_EAGER_TOOLSETS)}
-        assert native["model"] == data["model"] and native["mcp_servers"] == data["mcp_servers"]
+        assert native["model"] == data["model"]
+        assert native["mcp_servers"] == {"oma-external-hacker-news": {"oma_approved_endpoint": "news"}}
         assert (profile / "cron" / "jobs.json").read_text() == '{"jobs":[]}'
         env = load_env_file(profile / ".env")
         assert env["EXISTING_FIXTURE_KEY"] == "keep"

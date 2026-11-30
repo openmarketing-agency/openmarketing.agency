@@ -11,12 +11,7 @@ jobs:
     timezone: UTC
     prompt: Review new evidence and report material changes on the campaign board.
 model: fixture-research-model
-mcp_servers:
-  docs:
-    enabled: false
-effective:
-  mcp_servers:
-    docs:
-      enabled: false
+integration_connections:
+  docs: null
 all-keys: []
 available-keys: []

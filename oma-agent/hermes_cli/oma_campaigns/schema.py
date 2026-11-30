@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
+from referencing import Registry, Resource
 
 KINDS = ("brand", "playbook", "campaign", "agent", "publication")
 
@@ -14,14 +15,22 @@ KINDS = ("brand", "playbook", "campaign", "agent", "publication")
 def _validator(kind: str) -> Draft202012Validator:
     if kind not in KINDS:
         raise ValueError(f"Expected one of: {', '.join(KINDS)}")
-    path = files("hermes_cli.oma_campaigns").joinpath("schemas", f"{kind}.schema.json")
-    return Draft202012Validator(json.loads(path.read_text(encoding="utf-8-sig")))
+    schemas = files("hermes_cli.oma_campaigns").joinpath("schemas")
+    schema = json.loads(schemas.joinpath(f"{kind}.schema.json").read_text(encoding="utf-8-sig"))
+    if kind != "agent":
+        return Draft202012Validator(schema)
+    campaign = json.loads(schemas.joinpath("campaign.schema.json").read_text(encoding="utf-8-sig"))
+    return Draft202012Validator(schema, registry=Registry().with_resource("urn:oma:campaign", Resource.from_contents(campaign)))
 
 
 def validate_record(kind: str, record: dict, context: str | Path) -> None:
     if kind == "campaign" and record.get("installation_state") == "installed" and "analytics_datasets" in record:
         # Keep installed PR #55 records usable without reading or rewriting the retired setting.
         record = {key: value for key, value in record.items() if key != "analytics_datasets"}
+    if kind in ("agent", "campaign") and "mcp_servers" in record:
+        raise ValueError(f"{context}: use integration_connections instead of mcp_servers in an OMA {kind} record")
+    if kind == "agent" and "effective" in record:
+        raise ValueError(f"{context}: invalid OMA agent effective; remove this retired generated section")
     error = next(_validator(kind).iter_errors(record), None)
     if error is not None:
         # Validator messages can include entire sections, including credential values.

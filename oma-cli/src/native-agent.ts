@@ -405,9 +405,9 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   ];
   const asAgent = (command: readonly [string, ...string[]], settings: CommandOptions) => runner(agentArgv(command), { cwd: home, ...settings });
 
-  const bootstrap = (release: ReturnType<typeof runtime>, args: string[], extra: Record<string, string> = {}) =>
+  const bootstrap = (release: ReturnType<typeof runtime>, args: string[], extra: Record<string, string> = {}, timeout?: number) =>
     asAgent([release.storePython, '-I', '-B', '-c', bootstrapLoader, release.sitePackages, release.repoDir, ...args],
-      { stdin: bootstrapSource, env: { ...env(release), ...extra } });
+      { stdin: bootstrapSource, env: { ...env(release), ...extra }, timeout });
 
   const originals = async (release: ReturnType<typeof runtime>) => decodeOriginals(await bootstrap(release, ['--read-native-credentials']));
 
@@ -532,7 +532,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
       chmodSync(stage, 0o710);
       if ((await bootstrap(release, ['--configure-native-camofox'], {
         CAMOFOX_URL: `http://127.0.0.1:${ports.camofox}`, OMA_CAMOFOX_KEY_FILE: path,
-      })).code !== 0) throw new Error('Could not configure managed Camofox.');
+      }, 300_000)).code !== 0) throw new Error('Could not configure managed Camofox.');
     } finally { rmSync(stage, { recursive: true, force: true }); }
   }
 

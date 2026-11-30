@@ -1,36 +1,21 @@
-"""Check MCP endpoints: an operator-approved custom server, and the default agent's Composio connections."""
+"""Check approved External MCP endpoints and the shared Composio router."""
 
-from tools.mcp_approved_http import MAX_BODY, approved_http_client, approved_https_url
+from tools.mcp_approved_http import MAX_BODY, approved_http_client
 
 
 class MCPCheckError(Exception):
     pass
 
 
-def approved_url(value, allowed_urls=()):
-    return approved_https_url(value, allowed_urls)
-
-
-def check_tools(url, *, endpoint_id=None, endpoint=None, transport=None):
+def check_tools(url, *, endpoint_id, endpoint, transport=None):
     import anyio
     import httpx2
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
-    from tools.mcp_tool_errors import _make_mcp_body_cap_transport
 
     async def check():
-        async def check_response(response):
-            if response.has_redirect_location or response.headers.get("content-encoding", "identity").lower() != "identity":
-                raise httpx2.RequestError("Custom MCP redirects and compressed responses are not supported.")
-
-        client_context = approved_http_client(httpx2, endpoint_id, endpoint, transport=transport) if endpoint else (
-            httpx2.AsyncClient(
-                timeout=4, follow_redirects=False, trust_env=False,
-                headers={"Accept-Encoding": "identity"}, event_hooks={"response": [check_response]},
-                transport=_make_mcp_body_cap_transport(httpx2, transport or httpx2.AsyncHTTPTransport(), MAX_BODY),
-            ))
         with anyio.fail_after(8):
-            async with client_context as client:
+            async with approved_http_client(httpx2, endpoint_id, endpoint, transport=transport) as client:
                 async with streamable_http_client(url, http_client=client, max_sse_event_size=MAX_BODY) as streams:
                     async with ClientSession(*streams[:2]) as session:
                         await session.initialize()

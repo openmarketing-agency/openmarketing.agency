@@ -213,7 +213,7 @@ def verify(home):
 
     override = {
         "revision": synced["revision"], "provider": "custom", "modelId": "campaign-model",
-        "baseUrl": "https://campaign.example.test/v1", "setModelKey": True, "composioUrl": "",
+        "baseUrl": "https://campaign.example.test/v1", "setModelKey": True,
     }
     staged = update_campaign_configuration(root, campaign_id, override)
     synced = sync_campaign_configuration(root, campaign_id, {

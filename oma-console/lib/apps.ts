@@ -48,8 +48,12 @@ export const appPlanRequest = z.discriminatedUnion("action", [
   z.strictObject({ action: z.enum(["start", "stop", "restart", "remove"]), ...target }),
 ]);
 const stepStatus = z.enum(["running", "succeeded", "failed"]);
+export const camofoxStatus = z.object({ enabled: z.boolean(), running: z.boolean(), healthy: z.boolean() });
+export type CamofoxStatus = z.infer<typeof camofoxStatus>;
+const camofoxPlan = z.strictObject({ action: z.literal("camofox"), enabled: z.boolean() });
+export const hostPlanRequest = z.union([appPlanRequest, camofoxPlan]);
 const appProgress = z.union([
-  z.object({ stage: z.enum(["checking_host", "preparing_runtime", "creating_network", "loading_catalog", "checking_ingress", "checking_capacity"]), status: stepStatus }),
+  z.object({ stage: z.enum(["checking_host", "preparing_runtime", "creating_network", "loading_catalog", "checking_ingress", "checking_capacity", "pausing_agents", "syncing_agent_profiles", "resuming_agents"]), status: stepStatus }),
   z.object({ stage: z.enum(["configuring_app", "pulling_images", "starting_app", "setting_up_app", "verifying_app", "stopping_app", "restarting_app"]), status: stepStatus, app_id: appId }),
 ]);
 export const appOperation = z.object({

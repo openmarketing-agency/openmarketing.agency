@@ -10,7 +10,7 @@ import type { CampaignPublication } from "../lib/server/agent-publications";
 
 function publication(id: string, status: CampaignPublication["status"], text: string): CampaignPublication {
   return {
-    id, revision: 2, status, platform: "linkedin", kind: "post",
+    id, revision: 2, status, platform: "linkedin", kind: "post", awaitingPublisher: false,
     account: { id: "acct-1", displayName: "Retail Co", handle: "", avatar: "" },
     content: { text, media: [] }, target: null, approval: null, result: null,
   };
@@ -61,4 +61,10 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.match(review, /href="http:\/\/blog\.local\/\?p=42"/);
   assert.match(review, /Published ID 42/);
   assert.doesNotMatch(review, /Replying to|Approve and queue/);
+
+  const waiting = renderToStaticMarkup(createElement(PublicationReview, {
+    campaignId: "seo", publication: { ...publication("waiting", "approved", "Approved copy"), awaitingPublisher: true },
+  }));
+  assert.match(waiting, /Approved · waiting for publisher/);
+  assert.doesNotMatch(waiting, /Approve and queue|Publisher queued/);
 });

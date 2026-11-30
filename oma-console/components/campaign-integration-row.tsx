@@ -32,8 +32,8 @@ function composioStatus(status: CampaignToolConnections, toolkit: string | null,
   return connected === true ? "Connected" : connected === false ? "Authorize this app in Composio" : "Couldn’t check Composio";
 }
 
-export function CampaignIntegrationRow({ row, status, campaignId, revision, legacyMcp, disabled, refresh }: {
-  row: ToolIntegration; status: CampaignToolConnections; campaignId: string; revision?: string; legacyMcp?: boolean;
+export function CampaignIntegrationRow({ row, status, campaignId, revision, disabled, refresh }: {
+  row: ToolIntegration; status: CampaignToolConnections; campaignId: string; revision?: string;
   disabled: boolean; refresh: () => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -49,8 +49,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, lega
   const current = row.binding;
   const currentExternal = current?.source === "external-mcp" ? row.external_endpoints.find(({ id }) => id === current.endpoint_id) : undefined;
   const legacyComposio = !current && !row.explicit && (row.effective_source === "composio" || Boolean(row.composio));
-  const currentSource = current ? labels[current.source] : legacyComposio ? "Composio (legacy)"
-    : !row.explicit && legacyMcp ? "Custom MCP (legacy)" : "Not connected";
+  const currentSource = current ? labels[current.source] : legacyComposio ? "Composio (default)" : "Not connected";
   const composioState = composioStatus(status, row.composio, row.composio_status);
   const activeState = current?.source === "oma-managed" ? localReadiness[local.replaced ? "replaced" : local.state]
     : current?.source === "external-mcp" ? (currentExternal ? `${currentExternal.name} · Approved endpoint` : "Saved endpoint is no longer approved")
@@ -109,7 +108,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, lega
             {toolSourceOptions(row).map(({ source: option, enabled }) => <option key={option} value={option} disabled={!enabled}>
               {labels[option]}{!enabled && (option === "oma-managed" ? " — no connector yet" : " — no toolkit mapping")}
             </option>)}
-            {(current || legacyComposio || legacyMcp) && <option value="disconnect">Disconnect</option>}
+            {(current || legacyComposio) && <option value="disconnect">Disconnect</option>}
           </NativeSelect>
         </label>
         {source === "oma-managed" && <div className="campaign-integration-preview">

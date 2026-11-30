@@ -570,6 +570,79 @@ def test_resaving_ready_publication_in_yolo_auto_approves_and_assigns_latest_rev
         assert f"Publication ID: {updated['id']}; revision: 2." in (task.body or "")
 
 
+@pytest.mark.parametrize("mode", ["approve", "control", "yolo"])
+@pytest.mark.parametrize("created_before_failure", [False, True])
+def test_interrupted_publication_handoff_recovers_one_publisher_card(bundle, monkeypatch, mode, created_before_failure):
+    import sqlite3
+    from hermes_cli import kanban_db
+    from hermes_cli.config import atomic_config_write
+    from hermes_cli.kanban_db_connect import connect_closing
+    from hermes_cli.oma_campaigns import publications
+    from hermes_cli.oma_campaigns.source import read_mapping
+    from hermes_cli.oma_workspace.publication_recovery import recover_publication_handoffs
+
+    home, source, main = bundle
+    path = source / "campaigns/demo/config.yaml"
+    atomic_config_write(path, {**read_mapping(path), "model": "provider/test-model"})
+    assert main(["install", "demo"]) == 0
+    assert main(["mode", "demo", mode]) == 0
+    assert main(["lifecycle", "demo", "resumed"]) == 0
+    draft = {"kind": "post", "platform": "x", "account": {"id": "connected"}, "content": {"text": "Original copy"}}
+    saved = publications.save_publication(home, "demo", "demo__worker", draft) if mode != "yolo" else None
+    if saved:
+        assert saved["status"] == "pending_approval" and saved["task_id"] is None
+        recover_publication_handoffs(home)
+        assert publications.list_publications(home, "demo")["publications"] == [saved]
+        with connect_closing(board="campaign-demo") as conn:
+            assert kanban_db.list_tasks(conn) == []
+    create = kanban_db.create_task
+
+    def interrupted(*args, **kwargs):
+        if created_before_failure:
+            create(*args, **kwargs)
+        raise sqlite3.OperationalError("injected interruption")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(kanban_db, "create_task", interrupted)
+        if saved:
+            response = publications.approve_publication(home, "demo", saved["id"], saved["revision"], "operator")
+        else:
+            response = publications.save_publication(home, "demo", "demo__worker", draft)
+    [stranded] = publications.list_publications(home, "demo")["publications"]
+    assert response == stranded
+    assert stranded["status"] == "approved" and stranded["task_id"] is None
+    with connect_closing(board="campaign-demo") as conn:
+        before = kanban_db.list_tasks(conn)
+        if before:
+            assert kanban_db.claim_task(conn, before[0].id) is None
+    assert bool(before) is created_before_failure
+
+    assert main(["lifecycle", "demo", "paused"]) == 0
+    recover_publication_handoffs(home)
+    assert publications.list_publications(home, "demo")["publications"] == [stranded]
+    if mode == "yolo":
+        assert main(["mode", "demo", "approve"]) == 0
+        assert main(["lifecycle", "demo", "resumed"]) == 0
+        recover_publication_handoffs(home)
+        assert publications.list_publications(home, "demo")["publications"] == [stranded]
+        assert main(["lifecycle", "demo", "paused"]) == 0
+        assert main(["mode", "demo", "yolo"]) == 0
+    assert main(["lifecycle", "demo", "resumed"]) == 0
+
+    recover_publication_handoffs(home)
+    recover_publication_handoffs(home)
+    [recovered] = publications.list_publications(home, "demo")["publications"]
+    assert recovered["approval"] == stranded["approval"]
+    assert recovered["revision"] == stranded["revision"]
+    assert recovered["content"] == draft["content"]
+    with connect_closing(board="campaign-demo") as conn:
+        [task] = kanban_db.list_tasks(conn)
+        assert kanban_db.claim_task(conn, task.id, expect_assignee="demo__publisher") is not None
+    assert task.id == recovered["task_id"] and task.assignee == "demo__publisher"
+    if before:
+        assert task.id == before[0].id
+
+
 def test_campaign_sync_removes_only_retired_analyst_options(bundle):
     from agent.secret_scope import load_env_file
     from hermes_cli.config import atomic_config_write
@@ -913,12 +986,8 @@ def test_sync_materializes_defaults_and_agent_overrides(bundle, capsys):
     orchestrator = source / "agents" / "demo__orchestrator" / "config.yaml"
     campaign_defaults = {
         "model": {"default": "team-model", "provider": "custom", "base_url": "https://model.invalid/v1"},
-        "mcp_servers": {
-            "docs": {"url": "https://docs.invalid/mcp", "headers": {"X-Test": "shared"}},
-            "reports": {"url": "https://reports.invalid/mcp", "timeout": 12},
-        },
     }
-    override = {"model": "worker-model", "mcp_servers": {"docs": {"enabled": False}}}
+    override = {"model": "worker-model"}
     atomic_config_write(campaign, {**read_mapping(campaign), **campaign_defaults})
     atomic_config_write(worker, {**read_mapping(worker), **override})
 
@@ -926,18 +995,16 @@ def test_sync_materializes_defaults_and_agent_overrides(bundle, capsys):
     assert json.loads(capsys.readouterr().out)["updated_agents"] == list(DEMO_ROSTER)
     for path, expected in (
         (orchestrator, campaign_defaults),
-        (worker, {**override, "mcp_servers": {**campaign_defaults["mcp_servers"], **override["mcp_servers"]}}),
+        (worker, override),
         (source / "agents/demo__publisher/config.yaml", campaign_defaults),
     ):
         authored = read_mapping(path)
         assert authored.get("model") == (override["model"] if path == worker else None)
-        assert authored["effective"] == {"mcp_servers": expected["mcp_servers"]}
-        assert authored.get("mcp_servers") == (override["mcp_servers"] if path == worker else None)
+        assert "effective" not in authored and "mcp_servers" not in authored
         native = read_user_config_raw(home / "profiles" / path.parent.name / "config.yaml")
         assert {key: native[key] for key in expected} == expected
         extras = set() if path.parent.name == "demo__publisher" else {"kanban"}
-        mcp = {"mcp-reports"} if path.parent.name == "demo__worker" else {"mcp-docs", "mcp-reports"}
-        assert set(native["agent"]["enabled_toolsets"]) == BASE_TOOLSETS | mcp | extras
+        assert set(native["agent"]["enabled_toolsets"]) == BASE_TOOLSETS | extras
         assert "effective" not in native and "jobs" not in native
 
     assert sync(["demo"]) == 0
@@ -953,12 +1020,14 @@ def test_campaign_mcp_servers_are_admitted_to_enabled_toolsets(bundle, capsys):
     home, source, main = bundle
     campaign = source / "campaigns/demo/config.yaml"
     worker = source / "agents/demo__worker/config.yaml"
-    atomic_config_write(campaign, {**read_mapping(campaign), "mcp_servers": {
+    atomic_config_write(campaign, {**read_mapping(campaign), "integrations": ["github"],
+                                   "integration_connections": {"github": {"source": "composio"}}})
+    atomic_config_write(home / "config.yaml", {"mcp_servers": {
         "composio": {"url": "https://backend.composio.dev/tool_router/v3/fixture/mcp"},
         "retired": {"url": "https://retired.invalid/mcp", "enabled": False},
     }})
     authored = read_mapping(worker)
-    atomic_config_write(worker, {**authored, "mcp_servers": {"composio": {"enabled": False}}})
+    atomic_config_write(worker, {**authored, "integration_connections": {"github": None}})
 
     def selected(role):
         return set(read_user_config_raw(home / "profiles" / role / "config.yaml")["agent"]["enabled_toolsets"])
@@ -1451,7 +1520,7 @@ def test_bundled_plays_show_valid_existing_campaign_records():
 def test_sync_campaign_script_accepts_explicit_env_but_never_imports_ambient_values(bundle, capsys, run_campaign_script):
     from agent.runtime_scope import bind_profile_scope
     from agent.secret_scope import load_env_file
-    from hermes_cli.config import atomic_config_write, load_config, save_env_value
+    from hermes_cli.config import atomic_config_write, load_config, read_user_config_raw, save_env_value
     from hermes_cli.oma_campaigns.source import read_mapping
 
     home, source, main = bundle
@@ -1465,7 +1534,8 @@ def test_sync_campaign_script_accepts_explicit_env_but_never_imports_ambient_val
     atomic_config_write(campaign, {**read_mapping(campaign), "model": {
         "provider": "custom", "default": "test-model", "api_key": "${TEAM_SYNC_TOKEN}",
     }})
-    atomic_config_write(record, {**read_mapping(record), "mcp_servers": {"worker": {
+    native = worker / "config.yaml"
+    atomic_config_write(native, {**read_user_config_raw(native), "mcp_servers": {"worker": {
         "url": "https://worker.invalid/mcp", "headers": {"Authorization": "Bearer ${env:WORKER_SYNC_TOKEN}"},
         "client_cert": ["${HOME}/test-cert", "test-key"],
     }}})
@@ -1530,7 +1600,7 @@ def test_sync_campaign_saves_explicit_env_without_model_or_mcp_reference(bundle,
 
 def test_sync_records_available_keys_in_campaign_and_agent_configs(bundle, capsys, run_campaign_script):
     from agent.runtime_scope import bind_profile_scope
-    from hermes_cli.config import atomic_config_replace, atomic_config_write, remove_env_value, save_env_value
+    from hermes_cli.config import atomic_config_replace, atomic_config_write, read_user_config_raw, remove_env_value, save_env_value
     from hermes_cli.oma_campaigns.source import read_mapping
 
     home, source, main = bundle
@@ -1539,11 +1609,12 @@ def test_sync_records_available_keys_in_campaign_and_agent_configs(bundle, capsy
     atomic_config_write(campaign, {**read_mapping(campaign), "model": {
         "default": "fixture", "api_key": "${TEAM_STATUS_TOKEN}",
     }})
-    atomic_config_write(worker_record, {**read_mapping(worker_record), "mcp_servers": {
+    assert main(["install", "demo"]) == 0
+    native = home / "profiles" / "demo__worker" / "config.yaml"
+    atomic_config_write(native, {**read_user_config_raw(native), "mcp_servers": {
         "worker": {"url": "https://docs.invalid/mcp", "args": ["${HOME}/cert", "${env:WORKER_STATUS_TOKEN}"]},
         "disabled": {"enabled": False, "headers": {"Authorization": "${DISABLED_STATUS_TOKEN}"}},
     }})
-    assert main(["install", "demo"]) == 0
     capsys.readouterr()
     owner_record = source / "agents" / "demo__orchestrator" / "config.yaml"
     profile = home / "profiles" / "demo__orchestrator"
@@ -1580,9 +1651,9 @@ def test_sync_records_available_keys_in_campaign_and_agent_configs(bundle, capsy
     # An omitted reference still counts while its value is saved in the profile.
     with bind_profile_scope(profile, hydrate_secrets=False):
         remove_env_value("TEAM_STATUS_TOKEN")
-    config = read_mapping(worker_record)
+    config = read_user_config_raw(native)
     config.pop("mcp_servers")
-    atomic_config_replace(worker_record, config)
+    atomic_config_replace(native, config)
     check(extras, owner_names - {"TEAM_STATUS_TOKEN"}, worker_names)
 
     # A model override introduces a campaign-visible key even before the value is supplied.
@@ -1676,14 +1747,14 @@ def test_saved_agent_model_persists_and_can_be_edited_independently_of_campaign(
 
     home, source, main = bundle
     campaign = source / "campaigns" / "demo" / "config.yaml"
-    defaults = {"model": "team-model", "mcp_servers": {"docs": {"url": "https://docs.invalid/mcp"}}}
+    defaults = {"model": "team-model"}
     atomic_config_write(campaign, {**read_mapping(campaign), **defaults})
     assert main(["install", "demo"]) == 0
     capsys.readouterr()
     native = home / "profiles" / "demo__worker" / "config.yaml"
     agent = source / "agents" / "demo__worker" / "config.yaml"
     assert "model" not in read_mapping(agent)
-    assert read_mapping(agent)["effective"] == {"mcp_servers": defaults["mcp_servers"]}
+    assert "effective" not in read_mapping(agent)
     assert {key: read_user_config_raw(native)[key] for key in defaults} == defaults
 
     current = read_mapping(campaign)
@@ -1807,6 +1878,8 @@ def test_new_campaign_camofox_requires_complete_saved_pair(bundle, capsys, monke
         assert ("camofox" in read_mapping(path)["agent"]["enabled_toolsets"]) == configured
         assert pair["CAMOFOX_API_KEY"] not in path.read_text(encoding="utf-8")
     assert load_env_file(orchestrator / ".env") == (pair if configured else {})
+    plugins = read_mapping(orchestrator / "config.yaml").get("plugins", {})
+    assert ("camofox" in plugins.get("disabled", [])) == (not configured)
     assert set(read_mapping(worker / "config.yaml")["agent"]["enabled_toolsets"]) == BASE_TOOLSETS | {"kanban"}
     assert load_env_file(worker / ".env") == {}
     (home / ".env").write_text("", encoding="utf-8")
@@ -1845,6 +1918,7 @@ def test_new_campaign_camofox_respects_opt_out_and_rejects_legacy_selection(bund
     worker_policy = read_mapping(profiles / "demo__worker/config.yaml")["agent"]
     assert set(worker_policy["enabled_toolsets"]) == BASE_TOOLSETS
     assert worker_policy["disabled_toolsets"] == ["camofox"]
+    assert "camofox" in read_mapping(profiles / "demo__worker/config.yaml")["plugins"]["disabled"]
 
 
 def test_generated_cron_belongs_to_the_verified_owner(bundle, capsys):

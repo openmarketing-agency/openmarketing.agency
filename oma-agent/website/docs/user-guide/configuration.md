@@ -158,16 +158,13 @@ Both apply these settings from the saved OMA records:
   If none of these sources supplies a campaign member's model, sync removes the
   stale native model. Standalone sync still leaves omitted settings alone.
   `effective.model` is not supported.
-- **MCP:** `mcp_servers` resolves by name: agent overrides campaign, which
-  overrides the saved `default` profile. Each entry replaces the entire named
-  server; `enabled: false` opts out at that level, and `{}` adds no overrides.
-  A standalone agent's explicit map replaces its native MCP map.
-  `effective.mcp_servers` records what sync managed; don't edit it. Install and
-  both sync paths add `mcp-<server-name>` to the profile's `agent.enabled_toolsets`
-  for every enabled server, because an explicit allowlist is otherwise
-  authoritative. A server set to `enabled: false` is never admitted, and asking
-  `agent.disabled_toolsets` to exclude an admitted server is refused rather than
-  applied.
+- **Connections:** `integration_connections` in an OMA agent record overrides
+  the campaign by integration ID. An omitted entry inherits; `null` disconnects
+  an MCP integration for that agent. OMA-managed app destinations are set on the
+  campaign, not per role. External MCP entries reference operator-approved
+  endpoint IDs; Composio selections use the shared router. Install and sync
+  generate `mcp_servers` and admit their toolsets only in the native Hermes
+  profile. Authored `mcp_servers` and `effective` in OMA records are not supported.
 - **Tool and skill settings:** Sync enforces the same baseline, including
   `kanban` for the campaign orchestrator, and refuses exclusions that conflict
   with it. An explicitly saved toolset list supplies the role-specific additions;

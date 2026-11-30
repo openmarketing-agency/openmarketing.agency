@@ -32,6 +32,7 @@ const stageLabels = {
   checking_host: "Checking Docker and the host", preparing_runtime: "Preparing runtime configuration",
   creating_network: "Preparing the Docker network", loading_catalog: "Loading the app catalog",
   checking_ingress: "Checking app routing", checking_capacity: "Checking Docker memory and disk space",
+  pausing_agents: "Pausing agent services", syncing_agent_profiles: "Syncing agent profiles", resuming_agents: "Restarting agent services",
   configuring_app: "Preparing configuration", pulling_images: "Downloading images", starting_app: "Starting services",
   setting_up_app: "Running setup", verifying_app: "Checking health", stopping_app: "Stopping services", restarting_app: "Restarting services",
 } satisfies Record<AppProgress["stage"], string>;

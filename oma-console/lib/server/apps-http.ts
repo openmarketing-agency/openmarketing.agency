@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 
-import { appInventory, appOperation, appPlanRequest, appResourceId, campaignId } from "../apps";
+import { appInventory, appOperation, appResourceId, campaignId, camofoxStatus, hostPlanRequest } from "../apps";
 import { workspaceRequest } from "./agent-workspace";
 import { ApiError } from "./common/api-error";
 import { json, readJson } from "./http";
@@ -115,6 +115,10 @@ function publicOperation({ operation_id, status, error, progress }: z.infer<type
   const receipt = { operation_id, status, ...(progress?.length && { progress }) };
   if (status !== "failed") return receipt;
   switch (error) {
+    case "Camofox could not be changed. Check the OMA supervisor log.":
+      return { ...receipt, error };
+    case "App manager is busy. Try again shortly.":
+      return { ...receipt, error };
     case "The app plan is stale. Review a new plan.":
       return { ...receipt, error: "The app changed while this action was queued. Refresh and preview the change again." };
     case "Disconnect this deployment from campaigns before removing it.":
@@ -136,6 +140,15 @@ export async function appsResponse(request: Request, path: string[], session: ()
     const [route, operationId] = path;
     if (request.method === "GET" || request.method === "HEAD") {
       if (!path.length) return json(await managerRequest(await appManager(), "/apps", appInventory));
+      if (route === "camofox" && path.length === 1) {
+        try { return json(await managerRequest(await appManager(), "/apps/camofox", camofoxStatus)); }
+        catch (error) {
+          if (error instanceof ApiError && error.status === 404) {
+            return json({ error: "Camofox management isn’t available on this host." }, 404);
+          }
+          throw error;
+        }
+      }
       if (route === "operations" && path.length === 2 && appResourceId.safeParse(operationId).success) {
         const operation = await managerRequest(await appManager(), `/apps/operations/${operationId}`, appOperation);
         if (operation.operation_id !== operationId) throw new ApiError(503, CONFIG_ERROR);
@@ -147,7 +160,7 @@ export async function appsResponse(request: Request, path: string[], session: ()
       }
       const body = await readJson(request, 16 * 1024);
       if (route === "plan") {
-        const parsed = appPlanRequest.safeParse(body);
+        const parsed = hostPlanRequest.safeParse(body);
         if (!parsed.success) return json({ error: "Invalid app action, target or settings." }, 422);
         const removed = parsed.data.action === "remove" ? parsed.data.deployment_id : undefined;
         if (removed) {

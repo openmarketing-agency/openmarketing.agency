@@ -43,7 +43,7 @@ export function setBrowser(enable: boolean) {
 
 export async function browserStatus() {
   const current = installed();
-  return current ? native().browserStatus(current) : { enabled: false, running: false, healthy: false };
+  return current ? native().browserStatus() : { enabled: false, running: false, healthy: false };
 }
 
 export function devStack(source: string, image: string) {

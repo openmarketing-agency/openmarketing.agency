@@ -17,6 +17,7 @@ test("agent setup leaves submission available for browser validation before hydr
   const dependencies = [
     [require.resolve("../app/actions/workspace.ts"), { saveStandaloneModelAction: async () => ({}) }],
     [require.resolve("../components/standalone-model-settings.css"), {}],
+    [require.resolve("next/navigation"), { useRouter: () => ({ refresh() {} }) }],
   ] as const;
   const original = new Map(dependencies.map(([path]) => [path, require.cache[path]]));
   for (const [path, exports] of dependencies) {
@@ -49,6 +50,10 @@ test("agent setup leaves submission available for browser validation before hydr
 
   // Only first-run setup can pair the two Composio fields in a desktop row.
   const settings = renderToStaticMarkup(createElement(StandaloneModelSettings, { models }));
+  for (const rendered of [html, settings]) {
+    assert.match(rendered, /Camofox browser \(optional\)/);
+    assert.match(rendered, /Improve research coverage/);
+  }
   for (const id of ["composio-url", "composio-key"]) {
     assert.ok(html.includes(`class="standalone-model-field"><label for="${id}"`));
     assert.ok(settings.includes(`class="standalone-model-field" data-wide="true"><label for="${id}"`));

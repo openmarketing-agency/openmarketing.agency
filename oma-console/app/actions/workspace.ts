@@ -10,7 +10,7 @@ import { approveCampaignPublication } from "@/lib/server/agent-publications";
 import { completeAgentSetup, needsAgentSetup, requireAgentSetup } from "@/lib/server/agent-setup";
 import { saveCampaignIntegrationConnection, type IntegrationBinding } from "@/lib/server/agent-workspace";
 import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-setup";
-import { changeCampaignRunState, saveCampaignCustomMcp, saveCampaignPlan, syncCampaignAgents, workspaceId, approveWorkspacePublication, listWorkspacePublications, publicationRevision, brandUpdate, knowledgeUpdate, playbookUpdate, saveCampaignConfiguration, saveCampaignMode, saveStandaloneModel, saveWorkspaceRecord, WorkspaceRequestError, type CampaignConfigurationResult, type StandaloneModelResult, type WorkspaceEdit } from "@/lib/server/agent-workspace";
+import { changeCampaignRunState, saveCampaignPlan, syncCampaignAgents, workspaceId, approveWorkspacePublication, listWorkspacePublications, publicationRevision, brandUpdate, knowledgeUpdate, playbookUpdate, saveCampaignConfiguration, saveCampaignMode, saveStandaloneModel, saveWorkspaceRecord, WorkspaceRequestError, type CampaignConfigurationResult, type StandaloneModelResult, type WorkspaceEdit } from "@/lib/server/agent-workspace";
 
 export async function saveWorkspaceEdit(
   collection: WorkspaceEdit,
@@ -76,12 +76,6 @@ export async function saveCampaignPlanAction(id: string, _previous: CampaignConf
   }));
 }
 
-export async function saveCampaignCustomMcpAction(id: string, integrationId: string, _previous: CampaignConfigurationResult, form: FormData) {
-  return runCampaignAction(id, () => saveCampaignCustomMcp(id, {
-    integrationId, revision: form.get("revision"), url: form.get("url"),
-  }));
-}
-
 export async function saveCampaignIntegrationConnectionAction(
   id: string, integrationId: string, binding: IntegrationBinding | null, revision: string,
 ) {
@@ -117,19 +111,21 @@ export async function saveCampaignModeAction(
   }
 }
 
+type PublicationApprovalResult = { error?: string; approved?: boolean; queued?: boolean };
+
 export async function approveCampaignPublicationAction(
-  campaignId: string, publicationId: string, _previous: { error?: string; queued?: boolean }, form: FormData,
-): Promise<{ error?: string; queued?: boolean }> {
+  campaignId: string, publicationId: string, _previous: PublicationApprovalResult, form: FormData,
+): Promise<PublicationApprovalResult> {
   const user = await requireUser();
   requireAgentSetup(user.id);
   const revision = form.get("revision");
   try {
-    await approveCampaignPublication(campaignId, publicationId, {
+    const publication = await approveCampaignPublication(campaignId, publicationId, {
       revision: typeof revision === "string" && /^[0-9]+$/.test(revision) ? Number(revision) : undefined,
       approver: user.id,
     });
     revalidatePath("/approvals");
-    return { queued: true };
+    return { approved: true, queued: publication.task_id !== null };
   } catch (error) {
     revalidatePath("/approvals");
     return { error: error instanceof WorkspaceRequestError ? error.message : "Couldn’t queue the publisher." };

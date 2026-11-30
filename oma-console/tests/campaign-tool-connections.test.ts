@@ -38,7 +38,7 @@ test("reads tool sources without leaking unknown properties and stages only a ty
       res.end(JSON.stringify({ brands: [], playbooks: [], agents: [], skipped: 0, campaigns: [{
         id: "demo", name: "Demo", description: "", playbookId: "", version: "", orchestrator: "",
         agentIds: [], goals: [], plans: [], board: "", configuration,
-        manualIntegrations: [{ id: "wordpress", name: "WordPress", url: "" }],
+
       }] }));
       return;
     }

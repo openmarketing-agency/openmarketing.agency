@@ -174,10 +174,17 @@ class NativeBootstrapTests(unittest.TestCase):
         maintenance = self.home / "profiles" / "maintenance"
         maintenance.mkdir(parents=True)
         (maintenance / "config.yaml").write_text("{}\n")
+        self.seed_camofox_plugin(maintenance)
         return maintenance / ".env"
+
+    def seed_camofox_plugin(self, profile):
+        plugin = profile / "plugins" / "camofox"
+        plugin.mkdir(parents=True)
+        (plugin / "plugin.yaml").write_text("name: camofox\nversion: '1.2.0'\n")
 
     def test_native_camofox_enable_disable_only_manages_browser_entries(self):
         maintenance = self.camofox_profile()
+        self.seed_camofox_plugin(self.home)
         maintenance.write_text("PROVIDER_API_KEY='fixture-provider'\n")
         key_file = self.home / "staged-browser-key"
         key_file.write_text("fixture-browser-key\n")
@@ -213,6 +220,76 @@ class NativeBootstrapTests(unittest.TestCase):
         ))
         self.assertEqual(self.env.read_bytes(), manual)
         self.assertIn("CAMOFOX_API_KEY", dotenv_values(maintenance))
+
+    def test_native_camofox_syncs_installed_campaign_agents_across_a_toggle(self):
+        self.camofox_profile()
+        self.seed_camofox_plugin(self.home)
+        writer = self.home / "profiles" / "summer__writer"
+        self.seed_camofox_plugin(writer)
+        native = writer / "config.yaml"
+        native.write_text("agent: {enabled_toolsets: [browser, file]}\nplugins: {enabled: [another-plugin]}\n")
+        records = self.home / "oma" / "agents"
+        record = records / writer.name / "config.yaml"
+        record.parent.mkdir(parents=True)
+        record.write_text("id: summer__writer\nagent: {enabled_toolsets: [browser, web]}\nmodel: pending-edit\n")
+        opted_out = self.home / "profiles" / "summer__analyst"
+        opted_out.mkdir()
+        (opted_out / "config.yaml").write_text("agent: {disabled_toolsets: [camofox]}\n")
+        (records / opted_out.name).mkdir()
+        (records / opted_out.name / "config.yaml").write_text("id: summer__analyst\n")
+        independent = self.home / "profiles" / "independent"
+        independent.mkdir()
+        (independent / "config.yaml").write_text("{}\n")
+        env = writer / ".env"
+        env.write_text("OTHER_KEY=fixture-unrelated\n")
+        key_file = self.home / "staged-browser-key"
+        url = "http://127.0.0.1:19377"
+
+        def enable(key):
+            key_file.write_text(key)
+            self.assert_silent_success(self.run_helper(
+                "--configure-native-camofox", CAMOFOX_URL=url, OMA_CAMOFOX_KEY_FILE=str(key_file),
+            ))
+
+        enable("first-fixture-key")
+        runtime = safe_load(native.read_text())
+        self.assertEqual(runtime["agent"]["enabled_toolsets"], ["browser", "file", "camofox"])
+        self.assertEqual(runtime["plugins"]["enabled"], ["another-plugin", "camofox"])
+        self.assertNotIn("model", runtime)
+        saved = safe_load(record.read_text())
+        self.assertEqual(saved["agent"]["enabled_toolsets"], ["browser", "web", "camofox"])
+        self.assertEqual(saved["model"], "pending-edit")
+        self.assertFalse((opted_out / ".env").exists())
+        self.assertEqual(safe_load((opted_out / "config.yaml").read_text())["plugins"]["disabled"], ["camofox"])
+        self.assertEqual((independent / "config.yaml").read_text(), "{}\n")
+
+        self.assert_silent_success(self.run_helper("--disable-native-camofox"))
+        for config_path in (native, record):
+            config = safe_load(config_path.read_text())
+            self.assertNotIn("camofox", config["agent"]["enabled_toolsets"])
+            self.assertNotIn("camofox", config["plugins"]["enabled"])
+            self.assertIn("camofox", config["plugins"]["disabled"])
+        self.assertEqual(dotenv_values(env), {"OTHER_KEY": "fixture-unrelated"})
+        self.assertTrue((writer / "plugins" / "camofox" / "plugin.yaml").is_file())
+        enable("second-fixture-key")
+        enable("second-fixture-key")
+        self.assertEqual(dotenv_values(env)["CAMOFOX_API_KEY"], "second-fixture-key")
+        runtime = safe_load(native.read_text())
+        self.assertEqual(runtime["agent"]["enabled_toolsets"].count("camofox"), 1)
+        self.assertNotIn("camofox", runtime["plugins"]["disabled"])
+
+    def test_native_camofox_refuses_missing_plugin_when_install_policy_is_off(self):
+        maintenance = self.camofox_profile()
+        config = self.home / "config.yaml"
+        config.write_text("security: {allow_lazy_installs: false}\n")
+        key_file = self.home / "staged-browser-key"
+        key_file.write_text("fixture-browser-key")
+        self.assert_silent_failure(self.run_helper(
+            "--configure-native-camofox", CAMOFOX_URL="http://127.0.0.1:19377", OMA_CAMOFOX_KEY_FILE=str(key_file),
+        ), 1)
+        self.assertFalse(self.env.exists())
+        self.assertFalse(maintenance.exists())
+        self.assertEqual(config.read_text(), "security: {allow_lazy_installs: false}\n")
 
     def test_native_camofox_refuses_unsafe_key_file_without_writing(self):
         maintenance = self.camofox_profile()

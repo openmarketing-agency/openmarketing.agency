@@ -76,8 +76,8 @@ oma-agent-kanban:
   # oma passes the bind address and port as --host and --port, not as service env vars.
 
 oma-agent-profiles:
-  CAMOFOX_URL:          # Loopback Camofox URL written to managed default and maintenance profiles when enabled.
-  CAMOFOX_API_KEY:      # Matching Camofox key written to those managed profile .env files.
+  CAMOFOX_URL:          # Loopback Camofox URL written to eligible OMA profile .env files on enable.
+  CAMOFOX_API_KEY:      # Matching Camofox key written to those profiles on enable and removed on disable.
   HERMES_MODEL_API_KEY: # Profile credential for a custom model endpoint, set through Agent setup.
   OPENROUTER_API_KEY:   # Profile credential when OpenRouter is selected.
   COMPOSIO_API_KEY:     # Profile credential for the optional Composio MCP integration.
@@ -135,7 +135,7 @@ The console receives the Gateway and Workspace key **copies** and its app-manage
 
 ## Camofox — optional Docker service
 
-Camofox is enabled with `oma camofox enable`. The port is controlled by the CLI's `OMA_CAMOFOX_PORT`; the key handoff is managed automatically.
+Camofox is enabled with `oma camofox enable`. The CLI's `OMA_CAMOFOX_PORT` controls the loopback port. The managed URL and API key are provisioned in eligible OMA agent profiles' `.env` files on enable and removed on disable; they are never saved in OMA agent records or passed to the Console.
 
 ```yaml
 camofox:

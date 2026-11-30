@@ -197,18 +197,3 @@ def apply_profile_settings(native: dict, record: dict, defaults: dict, context: 
         native, record, context, orchestrator=orchestrator, campaign_id=record.get("campaign_id") if campaign else None,
     )
     return native, changed + toolsets
-
-
-def resolve_settings(defaults: dict, overrides: dict) -> dict:
-    effective = {**defaults, **overrides}
-    if "mcp_servers" in effective:
-        effective["mcp_servers"] = {**defaults.get("mcp_servers", {}), **overrides.get("mcp_servers", {})}
-    return effective
-
-
-def materialize_agent_settings(record: dict, resolved: dict) -> dict:
-    """Keep model overrides authored; never turn an inherited model into an override."""
-    new = {key: value for key, value in record.items() if key != "effective"}
-    if "mcp_servers" in resolved:
-        new["effective"] = {"mcp_servers": resolved["mcp_servers"]}
-    return new

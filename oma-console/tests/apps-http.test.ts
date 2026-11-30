@@ -40,6 +40,7 @@ async function fixture(t: import("node:test").TestContext) {
         deployment: { deployment_id: "dep-2", version: "2.0", state: "running", url: "https://blog.test/" },
       }] },
       "/apps/plan": { plan_id: "plan-1", steps: ["Prepare dependencies", "echo install-secret"] },
+      "/apps/camofox": { enabled: false, running: false, healthy: false, privateKey: key },
       "/apps/operations": { operation_id: "op-1", status: "queued" },
       "/apps/operations/op-1": { operation_id: "op-1", status: "failed", error: key, progress: [
         { stage: "checking_capacity", status: "succeeded", output: key },
@@ -81,6 +82,22 @@ test("guards session, origin, query, payload, and direct execution before contac
   assert.equal((await call("/plan", { ...remove, action: "rename", deployment_name: "New Site" })).status, 422);
   assert.equal((await call("/operations", { plan_id: "plan-1" })).status, 422);
   assert.deepEqual(calls, []);
+});
+
+test("Camofox uses the authenticated, same-origin host plan flow and exposes only status", async (t) => {
+  const { calls } = await fixture(t);
+  const enable = { action: "camofox", enabled: true };
+  assert.equal((await call("/camofox", undefined, { who: async () => null })).status, 401);
+  assert.equal((await call("/plan", enable, { origin: "https://other.test" })).status, 403);
+  assert.equal((await call("/plan", { ...enable, api_key: "untrusted" })).status, 422);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await (await call("/camofox")).json(), { enabled: false, running: false, healthy: false });
+  const { plan_id } = await (await call("/plan", enable)).json();
+  assert.equal((await call("/operations", { plan_id }, { who: async () => ({ id: "other" }) })).status, 422);
+  assert.equal((await call("/operations", { plan_id })).status, 202);
+  assert.deepEqual(calls.map(({ path, body }) => [path, body]), [
+    ["/apps/camofox", undefined], ["/apps/plan", enable], ["/apps/operations", { plan_id: "plan-1" }],
+  ]);
 });
 
 test("inventory, preview, confirmation and operation reads have a secret-free browser contract", async (t) => {
