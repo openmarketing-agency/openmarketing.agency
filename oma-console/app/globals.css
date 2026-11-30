@@ -1,47 +1,17 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "../public/oma-brand.css";
 
 /* The console has a light palette, so dark variants need an explicit theme class. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  color-scheme: light;
-  --palette-charcoal: #182a24;
-  --palette-stone: #dbe4de;
-  --palette-aqua: #b4e5c6;
-  --palette-cyan: #80b99e;
-  --palette-teal: #37775e;
-  --ground: #f7f9f7;
-  --surface: #fff;
-  --raised: #eff4f0;
-  --active: #e5f1e9;
-  --accent-soft: var(--active);
   --workspace-ground: var(--ground);
-  --border: var(--palette-stone);
-  --control: #819187;
-  --text: var(--palette-charcoal);
-  --muted: #52645a;
-  --accent: #165c43;
-  --accent-hover: #104331;
-  --inverse-surface: #112c24;
-  --inverse-text: #f7fbf8;
-  --inverse-muted: #bad2c4;
-  --inverse-border: #4b6d60;
-  --inverse-raised: #1a382e;
-  --inverse-active: #244a3c;
-  --positive: #1c6342;
-  --positive-soft: #e6f3e9;
-  --negative: #a12c3b;
-  --negative-soft: #fbefef;
-  --negative-border: #eac9cd;
-  --warning: #795318;
-  --warning-soft: #faf1db;
-  --font: var(--font-geist-sans), sans-serif;
   --radius: 0.625rem;
   --gap: 24px;
   --page-width: 1280px;
   --page-gutter: clamp(18px, 4vw, 52px);
-  --panel-shadow: 0 1px 2px #182a240a, 0 4px 14px #182a2406;
+  --panel-shadow: 0 1px 2px #0000000a, 0 4px 14px #00000006;
 }
 
 /* Maps the console palette to the shadcn/ui token roles. */
@@ -68,8 +38,8 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font);
+  --font-mono: var(--font);
 }
 @layer base {
   *, ::before, ::after { border-color: var(--border); }
@@ -88,8 +58,8 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 ::selection {
-  background: var(--palette-aqua);
-  color: var(--palette-charcoal);
+  background: var(--brand-sky-blue);
+  color: var(--text);
 }
 button,
 a,
@@ -144,21 +114,6 @@ p {
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 26px;
-  font-weight: 600;
-  letter-spacing: -1.2px;
-  white-space: nowrap;
-}
-.brand > svg {
-  color: var(--accent);
-}
-.brand-cloud {
-  margin-left: 5px;
-  color: var(--muted);
-  font-weight: 400;
-  font-size: 21px;
-  letter-spacing: -0.8px;
 }
 .skip-link {
   position: fixed;
@@ -405,7 +360,7 @@ p {
 }
 .playbook-number {
   font-size: 11px;
-  font-family: var(--font-geist-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 .playbook-card h2 {
@@ -757,7 +712,7 @@ input::placeholder, textarea::placeholder {
   border: 0;
   background: transparent;
   padding: 10px;
-  font-family: var(--font-geist-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   outline: none;
 }
@@ -791,7 +746,7 @@ input::placeholder, textarea::placeholder {
 pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-family: var(--font-geist-mono);
+  font-family: var(--font);
   font-size: 11px;
   line-height: 1.8;
   background: var(--raised);

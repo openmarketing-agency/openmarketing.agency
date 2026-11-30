@@ -11,18 +11,24 @@ function httpsLink(value: string | undefined) {
   return url?.protocol === "https:" && !url.username && !url.password ? value ?? "" : "";
 }
 
+function wordpressLink(value: string | undefined) {
+  const url = URL.parse(value ?? "");
+  return url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url.href : "";
+}
+
 const publication = nativeCampaignPublication
   .refine((value) => (value.content.text.trim() || value.content.media?.length) && (value.kind !== "reply" || value.target))
   .transform(({ account, content, target, approval, result, ...value }) => ({
     id: value.id, revision: value.revision, status: value.status, platform: value.platform, kind: value.kind,
     account: { id: account.id, displayName: account.name ?? "", handle: account.handle ?? "", avatar: httpsLink(account.avatar_url) },
-    content: { text: content.text, media: (content.media ?? []).map(({ asset_id, kind, url, alt_text }) => ({
+    content: { text: content.text, ...(content.title && { title: content.title }), media: (content.media ?? []).map(({ asset_id, kind, url, alt_text }) => ({
       assetId: asset_id, kind, url: httpsLink(url), alt: alt_text ?? "",
     })) },
-    target: target ? { providerId: target.id, url: httpsLink(target.url), text: target.text ?? "",
-      author: target.author_name || target.author_handle || "" } : null,
+    target: target ? { providerId: target.id, url: value.platform === "wordpress" ? wordpressLink(target.url) : httpsLink(target.url),
+      text: target.text ?? "", author: target.name || target.author_name || target.author_handle || "" } : null,
     approval: approval ? { approvedBy: approval.by ?? "", approvedAt: approval.at, source: approval.source } : null,
-    result: result && "provider_id" in result ? { providerId: result.provider_id, url: httpsLink(result.url) } : null,
+    result: result && "provider_id" in result ? { providerId: result.provider_id,
+      url: value.platform === "wordpress" ? wordpressLink(result.url) : httpsLink(result.url) } : null,
   }));
 
 const cursor = z.number().int().positive();

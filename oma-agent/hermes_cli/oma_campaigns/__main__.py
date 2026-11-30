@@ -11,7 +11,7 @@ from hermes_cli.oma_campaigns.install import configure, create, default_home, in
 from hermes_cli.oma_campaigns.integrations import brand_candidates
 from hermes_cli.oma_campaigns.lifecycle import set_lifecycle, set_mode
 from hermes_cli.oma_campaigns.schema import KINDS, validate_record
-from hermes_cli.oma_campaigns.source import read_mapping
+from hermes_cli.oma_campaigns.source import campaign_role_id, read_mapping
 from hermes_constants import get_default_hermes_root, get_hermes_home
 
 
@@ -20,7 +20,8 @@ def _analytics_home(campaign_id: str, *, write: bool) -> Path:
     home = get_default_hermes_root(home=profile).resolve()
     if not write and profile == home:
         return default_home()
-    if profile.name != f"{campaign_id}__analyst" or profile.parent != home / "profiles" or not analyst_profile(profile):
+    if (profile.name != campaign_role_id(campaign_id, "analyst") or profile.parent != home / "profiles"
+            or not analyst_profile(profile)):
         raise ValueError("Use the installed Analyst profile for this campaign.")
     return home
 

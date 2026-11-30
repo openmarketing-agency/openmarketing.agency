@@ -187,14 +187,19 @@ class ComposioConnectionsTest(unittest.TestCase):
         agent = root / "agents" / "default" / "config.yaml"
         agent.parent.mkdir(parents=True)
         agent.write_text("id: default\nname: Default\n", encoding="utf-8")
-        self.assertEqual(campaign_tool_connections(root, "launch"), {"configured": False, "connections": {}})
+
+        def status():
+            result = campaign_tool_connections(root, "launch")
+            self.assertEqual([row["id"] for row in result["integrations"]], ["github", "hacker-news"])
+            return {key: result[key] for key in ("configured", "connections")}
+
+        self.assertEqual(status(), {"configured": False, "connections": {}})
         agent.write_text("id: default\nname: Default\nmcp_servers:\n  composio:\n    url: " + COMPOSIO_URL
                          + "\n    headers:\n      x-api-key: ${COMPOSIO_API_KEY}\n", encoding="utf-8")
-        self.assertEqual(campaign_tool_connections(root, "launch"), {"configured": False, "connections": {}})
+        self.assertEqual(status(), {"configured": False, "connections": {}})
         (home / ".env").write_text("COMPOSIO_API_KEY=ak_fixture\n", encoding="utf-8")
         with patch.object(workspace, "toolkit_connections", return_value={}) as check:
-            self.assertEqual(campaign_tool_connections(root, "launch"),
-                             {"configured": True, "connections": {"github": False}})
+            self.assertEqual(status(), {"configured": True, "connections": {"github": False}})
         check.assert_called_once_with(COMPOSIO_URL, {"x-api-key": "ak_fixture"}, ["github"])
         with patch.object(workspace, "toolkit_connections", return_value={"github": True}):
             self.assertEqual(campaign_tool_connections(root, "launch")["connections"], {"github": True})

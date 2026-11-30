@@ -105,6 +105,15 @@ Available profiles (assignees you may pick from):
 Default assignee (used when no profile fits a task): {default_assignee}
 """
 
+_CAMPAIGN_RULES = """
+On this OMA campaign board, the deliverable for a new public post or reply is
+a saved publication, not a send. Ask the writer to save the exact content and
+destination and record the publication ID on the card. If the destination is
+unknown, save a draft and flag what is missing. Preserve any prerequisite owner
+decision; do not treat it as publication approval. Do not create a delivery card
+or ask the writer to branch on campaign mode. OMA owns approval and delivery.
+"""
+
 
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 
@@ -199,6 +208,34 @@ class _Routing:
     auto_promote: bool
     roster: list[dict]
     valid_names: set[str]
+    campaign: bool = False
+
+
+def _campaign_assignees() -> tuple[str, set[str]] | None:
+    """Resolve role and roster from the board actually opened, including worker DB pins."""
+    board_dir = kb.kanban_db_path().resolve().parent
+    if board_dir.parent != kb.boards_root().resolve() or not board_dir.name.startswith("campaign-"):
+        return None
+    from agent.runtime_scope import bind_profile_scope
+    from hermes_constants import get_default_hermes_root
+    from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _status
+    from hermes_cli.oma_campaigns.source import campaign_role_id, checked_id, read_mapping
+
+    home = get_default_hermes_root()
+    try:
+        campaign_id = checked_id(board_dir.name.removeprefix("campaign-"))
+    except ValueError:
+        return None  # Kanban board slugs may contain underscores; campaign IDs cannot.
+    path = _campaign_config_path(_campaigns_dir(home), campaign_id)
+    try:
+        config = read_mapping(path)
+    except FileNotFoundError:
+        return None
+    with bind_profile_scope(home, hydrate_secrets=False):
+        status = _status(home, campaign_id, config)
+    if status["kanban_board"] != board_dir.name:
+        raise ValueError(f"{campaign_id}: campaign has no recorded routing for this board")
+    return status["orchestrator"], set(status["present_profiles"]) - {campaign_role_id(campaign_id, "publisher")}
 
 
 def _load_routing(*, root_assignee: Optional[str] = None) -> _Routing:
@@ -209,10 +246,22 @@ def _load_routing(*, root_assignee: Optional[str] = None) -> _Routing:
         cfg = {}
     kanban_cfg = cfg.get("kanban", {}) if isinstance(cfg, dict) else {}
     roster, valid_names = _build_roster()
+    auto_promote = bool(kanban_cfg.get("auto_promote_children", True))
+    if campaign := _campaign_assignees():
+        orchestrator, eligible = campaign
+        eligible &= valid_names
+        if orchestrator not in eligible:
+            raise ValueError(f"Campaign orchestrator {orchestrator} is not installed with the correct board routing")
+        default_assignee = next((
+            choice for choice in (kanban_cfg.get("default_assignee"), root_assignee)
+            if isinstance(choice, str) and choice in eligible
+        ), orchestrator)
+        return _Routing(orchestrator, default_assignee, auto_promote,
+                        [entry for entry in roster if entry["name"] in eligible], eligible, campaign=True)
     return _Routing(
         orchestrator=_resolve_profile_from_cfg(cfg, "orchestrator_profile", fallback=root_assignee),
         default_assignee=_resolve_profile_from_cfg(cfg, "default_assignee", fallback=root_assignee),
-        auto_promote=bool(kanban_cfg.get("auto_promote_children", True)),
+        auto_promote=auto_promote,
         roster=roster,
         valid_names=valid_names,
     )
@@ -222,7 +271,11 @@ def _apply_single(task: kb.Task, parsed: dict, routing: _Routing, author: str) -
     """``fanout=false``: single-task spec promotion (same effect as specify)."""
     title_val, body_val = _title_body(parsed)
     assignee_val = None
-    if not task.assignee:
+    if routing.campaign and task.assignee in routing.valid_names:
+        # Write even a preserved choice so a concurrent reassignment during the model call
+        # cannot leave an ineligible assignee on the card we promote.
+        assignee_val = task.assignee
+    elif not task.assignee or routing.campaign:
         assignee_val = _normalize_assignee_choice(
             parsed.get("assignee"), default_assignee=routing.default_assignee, valid_names=routing.valid_names,
         )
@@ -313,9 +366,13 @@ def decompose_task(
     if task is None:
         return DecomposeOutcome(task_id, False, reason)
 
-    routing = _load_routing(root_assignee=task.assignee)
+    try:
+        routing = _load_routing(root_assignee=task.assignee)
+    except (OSError, ValueError) as exc:
+        return DecomposeOutcome(task_id, False, f"Campaign routing unavailable: {exc}")
     raw, reason = _call_aux(
-        "decompose", task_id, aux_task="kanban_decomposer", system=_SYSTEM_PROMPT,
+        "decompose", task_id, aux_task="kanban_decomposer",
+        system=_SYSTEM_PROMPT + (_CAMPAIGN_RULES if routing.campaign else ""),
         user=_USER_TEMPLATE.format(
             **_task_prompt_fields(task),
             roster=_format_roster(routing.roster),

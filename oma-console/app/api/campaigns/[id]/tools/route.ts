@@ -1,4 +1,4 @@
-/** Returns whether each of a campaign’s Composio tools is connected, checked over the default agent’s MCP server. */
+/** Returns the signed-in user’s campaign tool sources and connection status. */
 
 import { getSessionUser } from "@/lib/dal";
 import { readCampaignToolConnections, workspaceId, WorkspaceRequestError } from "@/lib/server/agent-workspace";
@@ -12,7 +12,7 @@ export async function GET(_request: Request, context: RouteContext<"/api/campaig
   try {
     return Response.json(await readCampaignToolConnections(id), { headers });
   } catch (error) {
-    const known = error instanceof WorkspaceRequestError && [404, 429, 502].includes(error.status);
+    const known = error instanceof WorkspaceRequestError && [404, 405, 429, 501, 502].includes(error.status);
     return Response.json({ error: known ? error.message
       : "Couldn’t check tool connections. Check that oma-agent is running with the updated workspace service." },
     { status: known ? error.status : 503, headers });

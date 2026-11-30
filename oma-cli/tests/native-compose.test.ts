@@ -16,7 +16,7 @@ function fixture(use: (dir: string) => void) {
 test('only selected operator inputs are resolved, including shell-over-file ports', () => fixture(dir => {
   writeFileSync(join(dir, '.oma', '.env'), 'OMA_GATEWAY_PORT=18000\nOMA_WORKSPACE_PORT=18001\nOMA_COOKIE_SECURE=true\nCOMPOSE_FILE=/tmp/foreign\n');
   expect(nativeDeploymentSettings(dir, { OMA_GATEWAY_PORT: '18002', OMA_WORKSPACE_PORT: '' })).toMatchObject({
-    ports: { gateway: 18002, workspace: 18001, dashboard: 9119, console: 3000, camofox: 9377 },
+    ports: { gateway: 18002, workspace: 18001, dashboard: 9119, console: 3000, camofox: 9377, appManager: 8644 },
     console: { OMA_COOKIE_SECURE: 'true', OMA_APP_URL: 'http://localhost:3000' },
   });
   expect(nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '3400' }).console.OMA_APP_URL).toBe('http://localhost:3400');
@@ -27,6 +27,7 @@ test('bad/non-decimal, colliding or non-loopback listener inputs are refused', (
     expect(() => nativeDeploymentSettings(dir, env)).toThrow();
   }
   expect(() => nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '9377' }, true)).toThrow(/distinct/);
+  expect(() => nativeDeploymentSettings(dir, { OMA_APP_MANAGER_PORT: '8643' })).toThrow(/distinct/);
 }));
 
 test('native Compose configuration is console and optional browser only, with separate read-only key binds', () => fixture(dir => {
@@ -38,16 +39,21 @@ test('native Compose configuration is console and optional browser only, with se
   expect(services.console).toMatchObject({ network_mode: 'host', user: '1000:1000', environment: {
     HOSTNAME: '127.0.0.1', PORT: '3000', OMA_WORKSPACE_URL: 'http://127.0.0.1:18643',
     OMA_AGENT_API_KEY_FILE: '/run/oma-keys/gateway.key', OMA_WORKSPACE_API_KEY_FILE: '/run/oma-keys/workspace.key',
+    OMA_APP_MANAGER_URL: 'http://127.0.0.1:8644', OMA_APP_MANAGER_API_KEY_FILE: '/run/oma-keys/app-manager.key',
   } });
   expect(services.console.ports).toBeUndefined();
   expect(services.console.volumes).toEqual([
     { type: 'bind', source: './.oma/console', target: '/app/data', bind: { create_host_path: false } },
     { type: 'bind', source: './.oma/keys/gateway.key', target: '/run/oma-keys/gateway.key', read_only: true, bind: { create_host_path: false } },
     { type: 'bind', source: './.oma/keys/workspace.key', target: '/run/oma-keys/workspace.key', read_only: true, bind: { create_host_path: false } },
+    { type: 'bind', source: './.oma/keys/app-manager.key', target: '/run/oma-keys/app-manager.key', read_only: true, bind: { create_host_path: false } },
   ]);
   expect(services.camofox.ports).toEqual(['127.0.0.1:9377:9377']);
   expect(config).not.toContain('console-bridge');
   expect(config).not.toContain('.oma/agent');
+  expect(config).not.toContain('inventory.key');
+  expect(config).not.toContain('connector-private');
+  expect(config).not.toContain('docker.sock');
 }));
 
 test('dev Compose watches only console source and retains the same private connections', () => fixture(dir => {
@@ -70,8 +76,8 @@ test('Mac development publishes only the console on loopback and keeps both keys
   expect(services.console.network_mode).toBeUndefined();
   expect(services.console.ports).toEqual(['127.0.0.1:13000:13000']);
   expect(services.console.environment).toMatchObject({ OMA_AGENT_URL: 'http://host.docker.internal:8642',
-    OMA_WORKSPACE_URL: 'http://host.docker.internal:8643' });
+    OMA_WORKSPACE_URL: 'http://host.docker.internal:8643', OMA_APP_MANAGER_URL: 'http://host.docker.internal:8644' });
   expect(services.console.volumes.map((volume: { target: string; read_only?: boolean }) => [volume.target, volume.read_only])).toEqual([
-    ['/app/data', undefined], ['/run/oma-keys/gateway.key', true], ['/run/oma-keys/workspace.key', true],
+    ['/app/data', undefined], ['/run/oma-keys/gateway.key', true], ['/run/oma-keys/workspace.key', true], ['/run/oma-keys/app-manager.key', true],
   ]);
 }));

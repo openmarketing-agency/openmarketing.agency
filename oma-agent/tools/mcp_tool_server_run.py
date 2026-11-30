@@ -267,9 +267,12 @@ class MCPServerRunMixin:
         """Bind config, build sampling/elicitation handlers, validate HTTP. False when the server
         must not start (bad remote URL / non-MCP endpoint: fail fast with ``_error`` set and
         ``_ready`` fired instead of burning the reconnect ladder inside the SDK's httpx layer)."""
+        from tools.mcp_approved_http import POLICY_KEY
+
         self._config = config
         self.tool_timeout = _resolve_tool_timeout(config)
-        self._auth_type = (config.get("auth") or "").lower().strip()
+        managed = POLICY_KEY in config
+        self._auth_type = "" if managed else (config.get("auth") or "").lower().strip()
         # single_instance: exactly one live child system-wide (single-writer datastore). A stdio
         # server whose child dies before the handshake after the initial ladder is a duplicate that
         # found the resource taken — park quietly instead of self-probing a doomed spawn forever.
@@ -280,18 +283,18 @@ class MCPServerRunMixin:
         _core._ensure_mcp_sdk()
         sampling_config = config.get("sampling", {})
         self._sampling = (_sampling.SamplingHandler(self.name, sampling_config)
-                          if sampling_config.get("enabled", True) and _core._MCP_SAMPLING_TYPES else None)
+                          if not managed and sampling_config.get("enabled", True) and _core._MCP_SAMPLING_TYPES else None)
         # elicitation/create lets a server ask for structured input mid-call; the handler
         # routes it through Hermes' approval system.
         elicitation_config = config.get("elicitation", {})
         self._elicitation = (_sampling.ElicitationHandler(self.name, elicitation_config,
                                                        call_context=lambda: self._pending_call_context,
                                                        call_callbacks=lambda: self._pending_call_callbacks)
-                             if elicitation_config.get("enabled", True) and _core._MCP_ELICITATION_TYPES else None)
+                             if not managed and elicitation_config.get("enabled", True) and _core._MCP_ELICITATION_TYPES else None)
         if "url" in config and "command" in config:
             logger.warning("MCP server '%s' has both 'url' and 'command' in config. Using HTTP transport "
                            "('url'). Remove 'command' to silence this warning.", self.name)
-        if not self._is_http():
+        if managed or not self._is_http():
             return True
         try:
             _errors._validate_remote_mcp_url(self.name, config.get("url"))
@@ -318,7 +321,7 @@ class MCPServerRunMixin:
         self._error = exc
         self._ready.set()
 
-    _REMOTE_REBIND_KEYS = ("url", "auth", "oauth", "headers", "transport")
+    _REMOTE_REBIND_KEYS = ("url", "auth", "oauth", "headers", "transport", "oma_approved_endpoint")
 
     def _refresh_remote_config(self, config: dict) -> dict:
         """Before rebuilding a remote transport, re-read this server's definition from config.yaml and
@@ -330,7 +333,11 @@ class MCPServerRunMixin:
             return config
         from tools import mcp_tool_config as _config
         fresh = (_config._load_mcp_config() or {}).get(self.name)
-        if not isinstance(fresh, dict) or "url" not in fresh or all(
+        if "oma_approved_endpoint" in config:
+            # A task opened by the managed route must never reconnect via a generic HTTP
+            # route. Retain the gated transport; new sessions refresh tool configuration.
+            return config
+        if not isinstance(fresh, dict) or not ("url" in fresh or "oma_approved_endpoint" in fresh) or all(
                 fresh.get(k) == config.get(k) for k in self._REMOTE_REBIND_KEYS):
             return config
         logger.info("MCP server '%s': definition changed in config.yaml (%s -> %s); rebuilding with the new one",

@@ -80,7 +80,7 @@ sequenceDiagram
     Note over Next,DB: Protected pages validate the session through requireUser
     alt Full stack and agent setup pending
         Next->>WS: GET /workspace for current settings and revision
-        User->>Next: Provider, model ID, HTTPS base URL, API key, shared reasoning effort, Composio MCP URL and key
+        User->>Next: Provider, model ID, HTTPS base URL, API key, shared reasoning effort, optional Composio settings
         Next->>WS: POST /workspace/agents/model with settings and current revision
         WS-->>Next: Staged revisions for default and maintenance
         loop One request for each agent
@@ -100,7 +100,7 @@ sequenceDiagram
 
 Registration creates the installation’s single account and signs it in. The full-stack setup gates run when entering onboarding or a protected console route. With only the console, the login action opens the dashboard and the agent setup gate is disabled. Settings uses the same shared model save and sync path later.
 
-The shared model save stages credential references in the agent YAML. The submitted key travels in the two private sync requests and is stored in Hermes profile credentials. The required Composio MCP URL is saved only to the default agent’s record, with a `${COMPOSIO_API_KEY}` header reference. The header is `x-api-key` for an `ak_` key and `x-consumer-api-key` for a `ck_` key. The key travels only in the default agent’s sync request. The setup flag confirms both settings were applied and read back. A model call happens later when a run starts.
+The shared model save stages credential references in the agent YAML. The submitted model key travels in the two private sync requests and is stored in Hermes profile credentials. If configured, the Composio MCP URL is saved only to the default agent’s record, with a `${COMPOSIO_API_KEY}` header reference. The header is `x-api-key` for an `ak_` key and `x-consumer-api-key` for a `ck_` key. The Composio key travels only in the default agent’s sync request. The setup flag confirms the requested settings were applied and read back. A model call happens later when a run starts.
 
 **Code to read** · [Auth actions](../oma-console/app/actions/auth.ts) · [In-process API client](../oma-console/lib/backend.ts) · [Session gate](../oma-console/lib/dal.ts) · [Agent setup flag](../oma-console/lib/server/agent-setup.ts) · [Settings action](../oma-console/app/actions/workspace.ts) · [Sync orchestration](../oma-console/lib/server/agent-workspace.ts)
 
@@ -180,11 +180,13 @@ The status strip above the chat composer uses the same run poll to show queueing
 
 OMA chat activity and background completion delivery are implemented in [the agent gateway](../oma-agent/gateway/oma_chat_delivery.py). The [campaign schema](../oma-agent/hermes_cli/oma_campaigns/schemas/campaign.schema.json) accepts legacy `tool_suggestions` records directly. The image builds both from `oma-agent/` without rewriting source files.
 
-## 5. Composio tools
+## 5. Apps and campaign tool connections
 
-The console has no Composio SDK, tool catalog, or OAuth callback. Agent setup and **Settings** require a Composio MCP URL and API key. The workspace service writes `mcp_servers.composio` to the default agent’s record, and the default agent’s sync applies it to the native profile. The console picks the header from the key prefix: `x-api-key` for `ak_` and `x-consumer-api-key` for `ck_`. The header holds `${COMPOSIO_API_KEY}`, and the key value lives in that profile’s credentials. Apps are connected in the Composio dashboard. The maintenance agent doesn’t get the server. A campaign’s **Tools** tab lists the `integrations` from its config: Composio apps, and tools that need a custom MCP endpoint. For each Composio app, the VM calls the read-only `COMPOSIO_SEARCH_TOOLS` tool on the default agent’s server and reports `has_active_connection`. The tab tells the user to connect any missing app in the Composio dashboard. The VM checks each endpoint before saving it, and a campaign can’t start until every custom MCP tool has one.
+**Apps** manages the same catalog and installations as `oma apps`. The Console server uses an authenticated loopback bridge owned by the host supervisor, while the Workspace API gets a separate read-only inventory credential. Neither the Console nor the agent needs the Docker socket. Install, start, stop, restart, rename, and non-purging remove are app-manager operations; they do not connect an app to a campaign. An editable deployment name is a label, not an identifier or DNS name.
 
-**Code to read** · [Settings form](../oma-console/components/standalone-model-settings.tsx) · [Campaign Tools tab](../oma-console/components/campaign-tools.tsx) · [Shared model save](../oma-console/lib/server/agent-workspace.ts) · [Default agent MCP write and custom MCP check](../oma-agent/hermes_cli/oma_workspace/server.py)
+**Campaign → Tools** shows OMA-managed, Composio, and External MCP sources. OMA-managed bindings pin the app-manager instance, catalog app, and deployment ID. Installing a replacement with the same name or URL cannot redirect a saved binding. WordPress uses a deployment-scoped application password held by the trusted workspace, not a general-purpose MCP write tool. Composio uses the optional default-agent router and its read-only tool search for toolkit status; operators connect accounts in the Composio dashboard. External MCP uses operator-approved endpoints verified before use. Changing one source does not fall back to another on failure.
+
+**Code to read** · [Host app-manager bridge](../oma-cli/src/host-app-manager.ts) · [Console Apps API](../oma-console/lib/server/apps-http.ts) · [Campaign Tools tab](../oma-console/components/campaign-tools.tsx) · [Workspace bindings](../oma-agent/hermes_cli/oma_workspace/integration_bindings.py)
 
 ## 6. Campaign save, sync, deploy, and start
 
@@ -284,6 +286,8 @@ sequenceDiagram
 
 This flow requires an agent image that supports native publications. The private API lists previews with `GET /workspace/campaigns/{id}/publications` and approves with `POST /workspace/campaigns/{id}/publications/{publication-id}/approve`. The browser submits the displayed revision. The Next.js server derives the operator ID from the session. The agent owns the publication record, queue, and result, so a queued approval can be tracked separately from provider publication success.
 
+Managed WordPress delivery is handled by the trusted Workspace worker. The publisher requests delivery of the approved revision, without receiving a WordPress credential. The worker checks the pinned deployment before a write, reuses the remote post ID for the delivery attempt, and records the verified post ID and permalink. An ambiguous delivery is reconciled rather than sent as a new post.
+
 **Code to read** · [Approvals route](<../oma-console/app/(console)/(workspace)/approvals/page.tsx>) · [Publication response validation](../oma-console/lib/server/agent-publications.ts) · [Approval action](../oma-console/app/actions/workspace.ts) · [Agent workspace routes](../oma-agent/hermes_cli/oma_workspace/server.py)
 
 ## 8. API and storage reference
@@ -296,7 +300,7 @@ This flow requires an agent image that supports native publications. The private
 | Private workspace API | [Workspace service](../oma-agent/hermes_cli/oma_workspace/server.py) | Workspace reads, Kanban summaries, config updates, sync, deployment, lifecycle, and publication approvals. Next.js uses `OMA_WORKSPACE_URL` and authenticates using `OMA_WORKSPACE_API_KEY_FILE`. |
 | Hermes gateway | [Agent chat client](../oma-console/lib/server/agent-chat.ts) | Run creation, status, events, clarification, and run-level tool approvals. The gateway key is distinct from the model API key. |
 | Composio | [Default agent MCP write](../oma-agent/hermes_cli/oma_workspace/server.py) | Hosted MCP server for the default agent. Apps are connected in the Composio dashboard. |
-| Optional local apps | [CLI lifecycle](../oma-cli/src/stack.ts) | `oma apps` and Traefik manage separate catalog apps. Optional Camofox supplies browser tooling to the agent. |
+| OMA-managed apps | [Host app-manager bridge](../oma-cli/src/host-app-manager.ts) | The Console and `oma apps` manage the same catalog installs through the host app manager. Only the host accesses Docker. |
 
 | Data | Source of truth |
 | --- | --- |

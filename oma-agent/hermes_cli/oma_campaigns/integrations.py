@@ -15,6 +15,17 @@ def integration_catalog() -> dict:
     return json.loads(resource.read_text(encoding="utf-8-sig"))
 
 
+@lru_cache(maxsize=1)
+def _integration_aliases() -> dict[str, str]:
+    return {alias: key for key, row in integration_catalog().items() for alias in row.get("aliases", ())}
+
+
+def canonical_integration_id(key: str) -> str:
+    if key in integration_catalog():
+        return key
+    return _integration_aliases().get(key, key)
+
+
 def brand_candidates(home: Path) -> dict:
     path = _member(_member(_member(home, "oma"), "brand"), "config.yaml")
     try:

@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { logoutAction } from "@/app/actions/auth";
+import { Button } from "@/components/ui/button";
 import { getSessionUser } from "@/lib/dal";
 
 /**
@@ -13,31 +14,23 @@ export async function SessionNav() {
   if (!user) {
     return (
       <>
-        <Link href="/login" className="opacity-70 transition hover:opacity-100">
+        <Link href="/login" className="text-muted-foreground hover:text-foreground">
           Sign in
         </Link>
-        <Link
-          href="/register"
-          className="rounded-md border border-black/15 px-3 py-1.5 transition hover:bg-black/5 dark:border-white/25 dark:hover:bg-white/10"
-        >
-          Create account
-        </Link>
+        <Button asChild size="sm"><Link href="/register">Create account</Link></Button>
       </>
     );
   }
 
   return (
     <>
-      <span className="hidden max-w-[16rem] truncate opacity-70 sm:inline" title={user.email}>
+      <span className="hidden max-w-[16rem] truncate text-muted-foreground sm:inline" title={user.email}>
         {user.email}
       </span>
       <form action={logoutAction}>
-        <button
-          type="submit"
-          className="rounded-md border border-black/15 px-3 py-1.5 transition hover:bg-black/5 dark:border-white/25 dark:hover:bg-white/10"
-        >
+        <Button type="submit" variant="outline" size="sm">
           Sign out
-        </button>
+        </Button>
       </form>
     </>
   );

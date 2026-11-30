@@ -45,4 +45,20 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.match(html, /<li>Free shipping<\/li>/);
   assert.match(html, /Approve and queue/);
   assert.match(html, /aria-pressed="false">Exact text/);
+
+  const { PublicationReview } = require(queuePath) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
+  const wordpress = publication("wp", "published", "Exact body");
+  const review = renderToStaticMarkup(createElement(PublicationReview, {
+    campaignId: "seo", publication: { ...wordpress, platform: "wordpress",
+      content: { ...wordpress.content, title: "Our new launch" },
+      target: { providerId: "deployment-id", url: "http://blog.local/", author: "", text: "" },
+      result: { providerId: "42", url: "http://blog.local/?p=42" },
+    },
+  }));
+  assert.match(review, /WordPress · Post/);
+  assert.match(review, /Our new launch/);
+  assert.match(review, /Destination.*http:\/\/blog\.local\//);
+  assert.match(review, /href="http:\/\/blog\.local\/\?p=42"/);
+  assert.match(review, /Published ID 42/);
+  assert.doesNotMatch(review, /Replying to|Approve and queue/);
 });

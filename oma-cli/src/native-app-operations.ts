@@ -1,0 +1,88 @@
+import { createHash } from 'node:crypto';
+import { lstatSync } from 'node:fs';
+import { Context } from './app-manager/core/context';
+import { OmaError } from './app-manager/core/errors';
+import { init } from './app-manager/core/init';
+import { catalogMetadata } from './app-manager/catalog';
+import { perform, planInstall, rename, type DeploymentTarget } from './app-manager/workspace-apps';
+import { DeploymentId, DeploymentName } from './app-manager/schemas';
+import { AppBridgeError, type AppPreview, type AppRequest } from './host-app-manager';
+
+const revision = (state: unknown) => createHash('sha256').update(JSON.stringify(state)).digest('hex');
+function check(ok: unknown, kind: AppBridgeError['kind']): asserts ok {
+  if (!ok) throw new AppBridgeError(kind);
+}
+const configOrNull = (ctx: Context) => ctx.config().catch(error => {
+  if (error instanceof OmaError && error.code === 'NOT_INITIALIZED') return null;
+  throw error;
+});
+
+type Prepared = AppPreview & { instance?: string };
+export function checkManagerHome(ctx: Context) {
+  const entry = lstatSync(ctx.home, { throwIfNoEntry: false });
+  if (entry && (!entry.isDirectory() || entry.uid !== process.geteuid?.() || (entry.mode & 0o022))) {
+    throw new AppBridgeError('unavailable');
+  }
+}
+function safeError(error: unknown): unknown {
+  if (error instanceof OmaError) {
+    if (['INSTALL_PLAN_STALE', 'DEPLOYMENT_MISMATCH', 'INSTANCE_MISMATCH', 'DEPLOYMENT_NAME_TAKEN'].includes(error.code)) return new AppBridgeError('stale');
+    if (['INVALID_INSTALL_SETTINGS', 'DEPENDENCY_SETUP_REQUIRED', 'CATALOG_APP_NOT_FOUND'].includes(error.code)) return new AppBridgeError('settings');
+    if (error.code === 'PROVIDER_IN_USE') return new AppBridgeError('bound');
+    if (error.code === 'LOCK_HELD') return new AppBridgeError('busy');
+  }
+  return error;
+}
+async function prepare(ctx: Context, input: AppRequest): Promise<Prepared> {
+  checkManagerHome(ctx);
+  const config = await configOrNull(ctx);
+  if (input.action === 'init') {
+    if (config) return { steps: ['App manager is already initialized'], revision: revision(config.instance_id) };
+    const plan = await init(new Context({ ...ctx.opts, plan: true }), {});
+    check('steps' in plan, 'stale');
+    return { steps: plan.steps, revision: revision(plan) };
+  }
+  check(config, 'unavailable');
+  const { instance_id } = config, { app_id } = input;
+  check(app_id !== 'traefik', 'invalid');
+  if (input.action === 'install') {
+    await ctx.catalogLock();
+    await catalogMetadata(ctx.p('catalog'));
+    const plan = await planInstall(ctx, { instance_id, app_id, settings: input.settings });
+    return { steps: plan.steps, revision: plan.revision, instance: instance_id };
+  }
+  check(DeploymentId.safeParse(input.deployment_id).success, 'invalid');
+  const app = await ctx.appOrNull(app_id);
+  check(app?.deployment_id === input.deployment_id && app.deployment_name, 'stale');
+  if (input.action === 'rename') check(DeploymentName.safeParse(input.deployment_name).success, 'invalid');
+  if (input.action === 'remove') check(!(await ctx.apps()).some(other => Object.values(other.links).includes(app_id)), 'bound');
+  const steps = input.action === 'remove' ? ['Verify no active campaign bindings', 'Remove app containers and routes', 'Keep app data volumes']
+    : input.action === 'rename' ? ['Update the deployment display name without changing its identity or routes']
+    : [`${input.action[0].toUpperCase()}${input.action.slice(1)} app services`];
+  return { steps, instance: instance_id, revision: revision([instance_id, input]) };
+}
+
+export function createAppOperations(context: () => Context, guard: (target: DeploymentTarget) => Promise<void>) {
+  return {
+    async preview(input: AppRequest): Promise<AppPreview> {
+      try { const { steps, revision } = await prepare(context(), input); return { steps, revision }; }
+      catch (error) { throw safeError(error); }
+    },
+    async execute(input: AppRequest, expected: AppPreview) {
+      const ctx = context();
+      try {
+        const fresh = await prepare(ctx, input);
+        check(fresh.revision === expected.revision, 'stale');
+        if (input.action === 'init') { await init(ctx, {}); return; }
+        const instance_id = fresh.instance!;
+        if (input.action === 'rename') {
+          const { app_id, deployment_id, deployment_name } = input;
+          await rename(ctx, { instance_id, app_id, deployment_id, deployment_name });
+          return;
+        }
+        await perform(ctx, input.action === 'install' ? { ...input, instance_id, revision: expected.revision }
+          : { ...input, instance_id }, { beforeRemove: guard });
+      } catch (error) { throw safeError(error); }
+    },
+  };
+}

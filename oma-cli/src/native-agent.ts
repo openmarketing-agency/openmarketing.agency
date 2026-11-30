@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { chmodSync, chownSync, closeSync, constants, fchmodSync, fchownSync, fstatSync, lstatSync, mkdirSync,
   mkdtempSync, openSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
@@ -87,10 +88,12 @@ export async function resolveNativeAgentUser(user: string, consoleUid: number, p
 // The read-only host view still supplies the verified release and system libraries.
 export const installedAgentSandbox = '/usr/bin/bwrap';
 export function installedWorkerArgv(home: string, argv: readonly [string, ...string[]],
-  dockerSocket = '/run/docker.sock'): readonly [string, ...string[]] {
+  dockerSocket = '/run/docker.sock', maskedDirectories: readonly string[] = [], writablePrivate?: string): readonly [string, ...string[]] {
   return [installedAgentSandbox, '--die-with-parent', '--unshare-pid', '--ro-bind', '/', '/', '--proc', '/proc',
     '--dev', '/dev', '--perms', '01777', '--tmpfs', '/tmp', '--perms', '01777', '--tmpfs', '/var/tmp',
     '--bind', home, home, '--ro-bind', '/dev/null', dockerSocket, '--chdir', home,
+    ...maskedDirectories.flatMap(path => ['--perms', '0000', '--tmpfs', path]),
+    ...(writablePrivate ? ['--bind', writablePrivate, writablePrivate] : []),
     '--cap-add', 'CAP_SETUID', '--cap-add', 'CAP_SETGID', '--', ...argv];
 }
 
@@ -100,7 +103,7 @@ export interface NativeAgentOptions {
   releaseDir: string;
   identity: NativeAgentIdentity;
   consoleIdentity: NativeAgentIdentity;
-  ports: { gateway: number; workspace: number; dashboard: number; console: number; camofox?: number };
+  ports: { gateway: number; workspace: number; dashboard: number; console: number; camofox?: number; appManager?: number };
 }
 
 export const nativeAgentServices = ['gateway', 'kanban', 'workspace'] as const;
@@ -257,7 +260,7 @@ export function freeLoopbackPort(port: number): Promise<boolean> {
 
 // Bun implements both fetch and node:http via a proxy-aware client. Use a
 // direct loopback socket for these fixed, bounded JSON health endpoints.
-function loopbackRequest(url: string, { headers, signal }: RequestInit): Promise<Response> {
+export function loopbackRequest(url: string, { headers, signal }: RequestInit): Promise<Response> {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     const request = [`GET ${target.pathname} HTTP/1.0`, `Host: ${target.host}`, 'Connection: close',
@@ -344,10 +347,14 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   if (![identity.uid, identity.gid, consoleIdentity.uid, consoleIdentity.gid].every(validId) || (!localDev && identity.uid === consoleIdentity.uid)) {
     throw new Error('Invalid native OMA identity; agent and console need distinct non-root UIDs.');
   }
-  const usedPorts = [ports.gateway, ports.workspace, ports.dashboard, ports.console, ...(ports.camofox === undefined ? [] : [ports.camofox])];
+  const usedPorts = [ports.gateway, ports.workspace, ports.dashboard, ports.console,
+    ...[ports.camofox, ports.appManager].filter(port => port !== undefined)];
   if (!usedPorts.every(validPort) || new Set(usedPorts).size !== usedPorts.length) throw new Error('Native OMA ports must be valid and distinct.');
   const home = join(omaDir, 'agent');
   const keys = join(omaDir, 'keys');
+  const connectorPrivate = join(omaDir, 'connector-private');
+  const inventoryPrivate = join(omaDir, 'app-inventory-private');
+  const inventoryPath = join(inventoryPrivate, 'inventory.key');
   const logs = join(omaDir, 'logs');
   const dashboardKey = join(home, '.oma-dashboard-token');
   const agentPorts = { gateway: ports.gateway, kanban: ports.dashboard, workspace: ports.workspace };
@@ -412,6 +419,41 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     return true;
   }
 
+  function bridgeCredentials(provision = false) {
+    checkInstallation();
+    const adminGroup = { uid: adminUid, gid: identity.gid };
+    const directory = (path: string, owner: NativeAgentIdentity, permissions: number) => {
+      if (provision && !metadata(path)) {
+        mkdirSync(path, { mode: 0o700 });
+        if (!fileOwner(lstatSync(path), owner)) chownSync(path, owner.uid, owner.gid);
+        chmodSync(path, permissions);
+      }
+      const stat = metadata(path);
+      if (!stat?.isDirectory() || !fileOwner(stat, owner) || mode(stat) !== permissions) {
+        throw new Error('Unsafe OMA workspace private directory.');
+      }
+    };
+    if (!localDev) directory(connectorPrivate, identity, 0o700);
+    directory(inventoryPrivate, adminGroup, localDev ? 0o700 : 0o710);
+    if (!privateDirectory(keys, adminUid, provision)) throw new Error('Missing OMA service credentials.');
+    let credentialsChanged = false;
+    const key = (path: string, owner: NativeAgentIdentity) => {
+      if (provision && !metadata(path)) {
+        createOwnedFile(path, randomBytes(32).toString('hex'), owner, 0o400);
+        credentialsChanged = true;
+      }
+      try {
+        const token = readBounded(path, 64, info => info.nlink === 1 && fileOwner(info, owner) && mode(info) === 0o400);
+        if (workspaceToken(token)) return token;
+      } catch { /* never expose filesystem or credential details */ }
+      throw new Error('Missing or invalid app-manager bridge credential.');
+    };
+    const operatorKey = key(join(keys, 'app-manager.key'), consoleIdentity);
+    const inventoryKey = key(inventoryPath, identity);
+    if (operatorKey === inventoryKey) throw new Error('App-manager credential audiences must use different keys.');
+    return { operatorKey, inventoryKey, credentialsChanged };
+  }
+
   async function prepare(release: ReturnType<typeof runtime>, provisionMissing = false) {
     // On repair/start, refuse a missing authoritative key before any state-changing helper runs.
     if (!provisionMissing) await originals(release);
@@ -422,7 +464,9 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
       '--install-dir', release.repoDir, '--ensure-maintenance'], { env: env(release), timeout: 120_000 });
     if (seed.code !== 0) throw new Error('Could not seed the native OMA agent workspace and maintenance profile.');
     const credentials = await originals(release);
-    return { credentials, credentialsChanged: mirror(credentials) };
+    const credentialsChanged = mirror(credentials);
+    const bridge = ports.appManager === undefined ? undefined : bridgeCredentials(true);
+    return { credentials, credentialsChanged: credentialsChanged || Boolean(bridge?.credentialsChanged) };
   }
 
   async function setup({ provisionMissing = false }: { provisionMissing?: boolean } = {}) {
@@ -564,12 +608,22 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
         if (before[service] !== 'active') {
           if (!remaining()) throw new Error(`Timed out before starting native OMA ${service}.`);
           const settings: Record<string, string> = env(release);
+          settings.OMA_EXTERNAL_MCP_ENDPOINTS_FILE = join(omaDir, 'external-mcp-endpoints.json');
           if (service === 'gateway') Object.assign(settings, { API_SERVER_ENABLED: 'true', API_SERVER_HOST: '127.0.0.1', API_SERVER_PORT: String(ports.gateway) });
           if (service === 'kanban') settings.HERMES_DASHBOARD_SESSION_TOKEN = `file:${dashboardKey}`;
           if (service === 'workspace') Object.assign(settings, { OMA_WORKSPACE_HOST: '127.0.0.1', OMA_WORKSPACE_PORT: String(ports.workspace),
             OMA_WORKSPACE_API_KEY_FILE: join(home, '.oma', 'workspace.key'), HERMES_DASHBOARD_PORT: String(ports.dashboard) });
+          if (service === 'workspace' && ports.appManager !== undefined) Object.assign(settings, {
+            OMA_APP_MANAGER_URL: `http://127.0.0.1:${ports.appManager}`,
+            OMA_APP_MANAGER_INVENTORY_KEY_FILE: inventoryPath,
+          });
+          // Same-UID checkout workers cannot protect publishing credentials from agent shell code.
+          if (!localDev && service === 'workspace' && ports.appManager !== undefined) settings.OMA_CONNECTOR_PRIVATE_DIR = connectorPrivate;
           const argv = agentArgv(command[service]);
-          const worker = localDev ? argv : installedWorkerArgv(home, argv, runner === run ? realpathSync('/var/run/docker.sock') : undefined);
+          const masked = ports.appManager !== undefined && service !== 'workspace' ? [connectorPrivate, inventoryPrivate] : [];
+          const worker = localDev ? argv : installedWorkerArgv(home, argv,
+            runner === run ? realpathSync('/var/run/docker.sock') : undefined, masked,
+            ports.appManager !== undefined && service === 'workspace' ? connectorPrivate : undefined);
           foreground.start(service, { argv: worker, cwd: home, env: { ...baseEnv, ...settings }, log: logFiles[i] });
           started.push(service);
         }
@@ -594,5 +648,6 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     }
   }
 
-  return { setup, start, status, readiness, logPath, credentialDiagnostics, configureCamofox };
+  return { setup, start, status, readiness, logPath, credentialDiagnostics, configureCamofox,
+    appManagerCredentials: async () => ({ ...bridgeCredentials(), workspaceKey: (await originals(runtime())).workspace }) };
 }

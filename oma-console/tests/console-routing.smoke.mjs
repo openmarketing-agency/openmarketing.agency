@@ -4,15 +4,22 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
-const data = await mkdtemp(join(tmpdir(), "oma-routing-"));
 const port = "3217";
 const origin = "http://127.0.0.1:" + port;
 const development = process.argv.includes("--dev");
+if (!development) {
+  // Match the production image's static assets without loading workstation environment files.
+  await Promise.all([
+    cp("public", ".next/standalone/public", { recursive: true }),
+    cp(".next/static", ".next/standalone/.next/static", { recursive: true }),
+  ]);
+}
+const data = await mkdtemp(join(tmpdir(), "oma-routing-"));
 // The first request to a dev route also waits for Turbopack to compile it.
 const requestTimeoutMs = development ? 30_000 : 5_000;
 const command = development
@@ -58,8 +65,8 @@ async function assertPage(path, text, headers) {
   return html;
 }
 
-async function assertControlStyles(html) {
-  // The login form uses the same button and input components as agent setup.
+async function assertConsoleStyles(html) {
+  // Check the styles the browser receives, including the console's Tailwind mappings.
   const stylesheets = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((match) => match[1]);
   assert.ok(stylesheets.length, "Login must link to compiled stylesheets");
   const css = (await Promise.all(stylesheets.map(async (path) => {
@@ -67,8 +74,10 @@ async function assertControlStyles(html) {
     assert.equal(response.status, 200, path);
     return response.text();
   }))).join("\n");
-  assert.ok(/\.bg-primary\s*\{/.test(css), "Missing Tailwind button styles");
-  assert.ok(/\.border-input\s*\{/.test(css), "Missing Tailwind input styles");
+  assert.match(css, /\.bg-primary\s*\{/, "Missing Tailwind button styles");
+  assert.match(css, /\.border-input\s*\{/, "Missing Tailwind input styles");
+  assert.match(css, /--brand-harbor-blue:\s*#276392/i);
+  assert.match(css, /font-family:\s*Figtree\b/);
 }
 
 try {
@@ -87,8 +96,19 @@ try {
   await assertRedirect("/tasks", "/login?next=%2Ftasks");
   await assertRedirect("/settings/channels", "/login?next=%2Fsettings%2Fchannels");
   const loginPage = await assertPage("/login?next=%2Fdashboard", "Sign in");
-  if (development) await assertControlStyles(loginPage);
+  assert.match(loginPage, /src="\/oma-wordmark\.svg"/);
+  await assertConsoleStyles(loginPage);
   await assertPage("/register", "Create account");
+  await assertPage("/docs", 'href="/oma-brand.css"');
+  for (const path of ["/oma-wordmark.svg", "/favicon.ico", "/oma-brand.css"]) {
+    assert.equal((await request(path)).status, 200, path);
+  }
+  for (const suffix of ["", "-ext", "-italic", "-ext-italic"]) {
+    const path = `/fonts/figtree-latin${suffix}.woff2`;
+    const response = await request(path);
+    assert.equal(response.status, 200, path);
+    assert.equal(response.headers.get("content-type"), "font/woff2", path);
+  }
 
   const email = "routing@example.test";
   const password = randomUUID();
@@ -113,7 +133,8 @@ try {
   assert.ok([307, 401].includes((await request(channelsPath)).status));
   assert.equal((await request(channelsPath, { headers })).status, 503);
   assert.equal((await request(channelsPath, { method: "PUT", headers })).status, 415);
-  await assertPage("/dashboard", 'href="/tasks"', headers);
+  const dashboardPage = await assertPage("/dashboard", 'href="/tasks"', headers);
+  assert.match(dashboardPage, /src="\/oma-wordmark\.svg"/);
   await assertPage("/dashboard", 'aria-label="Open navigation"', headers);
   await assertPage("/dashboard", 'aria-controls="workspace-conversation" aria-expanded="false"', headers);
   await assertPage("/dashboard", 'aria-controls="workspace-conversation"', headers);

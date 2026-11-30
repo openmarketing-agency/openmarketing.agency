@@ -35,8 +35,13 @@ from hermes_yaml import YAMLError, roundtrip_yaml, safe_load
 from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.scalarstring import LiteralScalarString
 
+from hermes_cli.oma_campaigns import connection_state
+from hermes_cli.oma_campaigns.integrations import canonical_integration_id, integration_catalog
+from tools.mcp_approved_http import load_endpoints
+
 from .channels import ChannelSettingsError, read_channel_settings, update_channel_settings
 from .custom_mcp import MCPCheckError, approved_url, check_tools, toolkit_connections
+from . import integration_bindings as bindings
 from .errors import WorkspaceError
 from .onboarding import confirm_onboarding, onboarding_progress, start_onboarding
 from .paths import MAX_FILE_SIZE, managed_path, open_directory, read_file
@@ -323,27 +328,43 @@ def model_name(value):
     return string(value) or string(mapping(value).get("default"))
 
 
-def campaign_integrations(data):
-    from hermes_cli.oma_campaigns.integrations import integration_catalog
+def _catalog_tool(key, item):
+    tool = {"id": key, "name": item["name"], "slug": item.get("composio")}
+    if item.get("local") is True:
+        tool["local"] = True
+    return tool
 
+
+def campaign_integrations(data):
     catalog = integration_catalog()
     entries = data.get("integrations", [])
     required, manual, seen = [], [], set()
     invalid = not isinstance(entries, list)
     servers = mapping(data.get("mcp_servers"))
+    try:
+        explicit = connection_state.saved_bindings(data)
+    except ValueError:
+        explicit, invalid = {}, True
     for key in entries if isinstance(entries, list) else []:
-        if not isinstance(key, str) or len(key) > 64 or not INTEGRATION_ID.fullmatch(key) or key in seen:
+        if not isinstance(key, str) or len(key) > 64 or not INTEGRATION_ID.fullmatch(key):
+            invalid = True
+            continue
+        key = canonical_integration_id(key)
+        if key in seen:
             invalid = True
             continue
         seen.add(key)
         item = catalog.get(key, {})
-        name, slug = item.get("name", key), item.get("composio")
-        if slug:
-            required.append({"id": key, "name": name, "slug": slug})
+        if key in explicit:
+            if explicit[key] and explicit[key]["source"] == "composio" and item.get("composio"):
+                required.append(_catalog_tool(key, item))
+            continue
+        if item.get("composio"):
+            required.append(_catalog_tool(key, item))
         else:
             config = mapping(servers.get(CUSTOM_MCP_PREFIX + key))
             url = approved_url(config["url"]) if config.keys() == {"url"} else ""
-            manual.append({"id": key, "name": name, "url": url})
+            manual.append({"id": key, "name": item.get("name", key), "url": url})
     return {
         "requiredIntegrations": required,
         "manualIntegrations": manual,
@@ -354,8 +375,7 @@ def campaign_integrations(data):
 def campaign_integration_catalog():
     from hermes_cli.oma_campaigns.integrations import integration_catalog
 
-    return [{"id": key, "name": item["name"], "slug": item["composio"]}
-            for key, item in integration_catalog().items() if item["composio"]]
+    return [_catalog_tool(key, item) for key, item in integration_catalog().items() if item.get("composio")]
 
 
 def campaign_change_snapshot(root, campaign_id):
@@ -1053,6 +1073,8 @@ def update_campaign_custom_mcp(root, campaign_id, update, edit_lock):
 
 
 def update_campaign_mode(root, campaign_id, update):
+    from .wordpress_journal import record_wordpress_mode
+
     if (not isinstance(update, dict) or update.keys() != {"revision", "mode"}
             or not MIGRATION_ID.fullmatch(string(update["revision"])) or update["mode"] not in CAMPAIGN_MODES):
         raise WorkspaceError(422, "Choose an available campaign mode.")
@@ -1061,11 +1083,18 @@ def update_campaign_mode(root, campaign_id, update):
             raise WorkspaceError(409, "This campaign changed. Reload its settings and try again.")
         command = [sys.executable, "-m", "hermes_cli.oma_campaigns", "mode", campaign_id, update["mode"]]
         try:
+            # Revoke automatic authority before changing shared config; grant it only after success.
+            if update["mode"] != "yolo":
+                record_wordpress_mode(root.parent, campaign_id, update["mode"])
             run_campaign_command(root, command, {})
+            if update["mode"] == "yolo":
+                record_wordpress_mode(root.parent, campaign_id, "yolo")
         except subprocess.CalledProcessError:
             raise WorkspaceError(412, "Could not change the campaign mode. Check that the campaign is stopped.") from None
         except subprocess.TimeoutExpired:
             raise WorkspaceError(503, "Could not confirm the campaign mode. Reload its settings.") from None
+        except (OSError, sqlite3.Error):
+            raise WorkspaceError(503, "Could not save the private publication policy. Reload the campaign and retry.") from None
         return campaign_configuration(read_file(record)[0])
 
 
@@ -1082,17 +1111,22 @@ def validate_campaign_settings(update):
         or (update["setModelKey"] and not update["baseUrl"])
     ):
         raise WorkspaceError(422, "Check the campaign model and Composio URL fields.")
-    if "integrations" in update:
-        from hermes_cli.oma_campaigns.integrations import integration_catalog
+    if "integrations" not in update:
+        return None
+    from hermes_cli.oma_campaigns.integrations import canonical_integration_id, integration_catalog
 
-        if campaign_integrations(update)["integrationConfigInvalid"] or any(
-            key not in integration_catalog() for key in update["integrations"]
-        ):
-            raise WorkspaceError(422, "Choose unique integrations from the campaign catalog.")
+    if campaign_integrations(update)["integrationConfigInvalid"]:
+        raise WorkspaceError(422, "Choose unique integrations from the campaign catalog.")
+    ids = [canonical_integration_id(key) for key in update["integrations"]]
+    if any(key not in integration_catalog() for key in ids):
+        raise WorkspaceError(422, "Choose unique integrations from the campaign catalog.")
+    return ids
 
 
 def update_campaign_configuration(root, campaign_id, update):
-    validate_campaign_settings(update)
+    from .wordpress_journal import record_wordpress_binding
+
+    integrations = validate_campaign_settings(update)
     if update["provider"] == "litellm-proxy":
         # Hermes calls an OpenAI-compatible proxy without a registered provider name "custom".
         update = {**update, "provider": "custom"}
@@ -1102,8 +1136,19 @@ def update_campaign_configuration(root, campaign_id, update):
             raise WorkspaceError(409, "This campaign changed. Reload its settings and try again.")
         yaml = roundtrip_yaml()
         document = yaml.load(source)
-        if "integrations" in update:
-            document["integrations"] = update["integrations"]
+        removed_wordpress = False
+        if integrations is not None:
+            document["integrations"] = integrations
+            if connection_state.CONNECTIONS in document:
+                try:
+                    saved = connection_state.saved_bindings(document)
+                    document[connection_state.CONNECTIONS] = {key: value for key, value in saved.items() if key in integrations}
+                    if (saved.get("wordpress") or {}).get("source") == "oma-managed" and "wordpress" not in integrations:
+                        document["integration_connections_edit"] = token_hex(16)
+                        removed_wordpress = True
+                    connection_state.validate_routing(document)
+                except ValueError as error:
+                    raise WorkspaceError(422, str(error)) from None
         fields = {"provider": "provider", "modelId": "default", "baseUrl": "base_url"}
         if not update["modelId"]:
             document.pop("model", None)
@@ -1141,6 +1186,11 @@ def update_campaign_configuration(root, campaign_id, update):
         text = StringIO()
         yaml.dump(document, text)
         updated = text.getvalue().encode()
+        if removed_wordpress:
+            try:
+                record_wordpress_binding(root.parent, campaign_id, None, document["integration_connections_edit"])
+            except (OSError, sqlite3.Error):
+                raise WorkspaceError(503, "Could not revoke the private WordPress connection. Retry the settings change.") from None
         replace_file(record, "config.yaml", mode, updated, lambda: read_file(record)[0] == source)
         return campaign_configuration(updated)
 
@@ -1560,6 +1610,10 @@ def sync_campaign_configuration(root, campaign_id, request, *, deploy=False):
         state = data.get("lifecycle_state", "resumed" if data.get("installation_state") == "installed" else "paused")
         if state in ("resumed", "pausing"):
             raise WorkspaceError(409, "Stop the campaign before syncing its settings.")
+        try:
+            connection_state.validate_routing(data)
+        except ValueError as error:
+            raise WorkspaceError(422, str(error)) from None
         model = mapping(data.get("model"))
         server = mapping(mapping(data.get("mcp_servers")).get("composio"))
         if MODEL_KEY in env and (
@@ -1748,28 +1802,217 @@ def read_saved_campaign(root, campaign_id):
 
 
 def campaign_tool_connections(root, campaign_id):
-    """Report which of a campaign's Composio toolkits have an active connection, using the default agent's server."""
+    with editable_record(root, "campaigns", campaign_id) as (_, source, _):
+        data = parse_record(source, campaign_id)
+    try:
+        saved = connection_state.saved_bindings(data)
+        effective = connection_state.effective_sources(data)
+        applied = connection_state.routing_applied(data)
+    except ValueError as error:
+        raise WorkspaceError(422, str(error)) from None
+    endpoints = _external_endpoint_choices()
+    inventory = None
+    catalog = integration_catalog()
+    if any(catalog.get(key, {}).get("local") for key in effective):
+        try:
+            inventory = bindings.load_inventory()
+        except ConnectionError:
+            pass
+    slugs = [catalog[key]["composio"] for key, selected in effective.items()
+             if selected == "composio" and catalog.get(key, {}).get("composio")]
+    configured, connections, error = query_campaign_composio(root, data, slugs)
+    rows = []
+    for key, selected in effective.items():
+        item = catalog.get(key, {})
+        binding, slug = saved.get(key), item.get("composio")
+        local_status, deployments = bindings.local_status(root.parent, key, item, binding, inventory)
+        status = _composio_status(slug, selected, configured, connections, error)
+        rows.append({"id": key, "name": item.get("name", key), "composio": slug, "local": bool(item.get("local")),
+                     "binding": binding, "explicit": key in saved, "effective_source": selected, "composio_status": status,
+                     "deployments": deployments, "local_status": local_status, "applied": applied,
+                     "external_endpoints": [{"id": name, "name": endpoint.name} for name, endpoint in sorted(endpoints.items())]})
+    return {"revision": sha256(source).hexdigest(), "configured": configured, "connections": connections, "integrations": rows}
+
+
+def _external_endpoint_choices():
+    try:
+        return load_endpoints()
+    except ValueError:
+        return {}
+
+
+def _composio_status(slug, selected, configured, connections, error):
+    if not slug:
+        return "unsupported"
+    if not configured:
+        return "needs-setup"
+    if selected != "composio":
+        return "not-selected"
+    if error:
+        return "unavailable"
+    return "connected" if connections.get(slug) else "needs-setup"
+
+
+def query_campaign_composio(root, data, slugs):
     from agent.secret_scope import load_env_file
 
-    slugs = [item["slug"] for item in campaign_integrations(read_saved_campaign(root, campaign_id))["requiredIntegrations"]]
-    with editable_record(root, "agents", "default") as (_, source, _):
-        composio = default_composio_server(parse_record(source, "default"))
-    key = load_env_file(root.parent / ".env").get(COMPOSIO_KEY, "").strip() if composio and composio["hasKey"] else ""
+    try:
+        if connection_state.CONNECTIONS in data and COMPOSIO_SERVER in mapping(data.get("mcp_servers")):
+            composio = default_composio_server(data)
+            path = root.parent / "profiles" / f"{data['id']}__publisher" / ".env"
+        else:
+            with editable_record(root, "agents", "default") as (_, source, _):
+                composio = default_composio_server(parse_record(source, "default"))
+            path = root.parent / ".env"
+        key = load_env_file(path).get(COMPOSIO_KEY, "").strip() if composio and composio["hasKey"] else ""
+    except (OSError, WorkspaceError):
+        return False, {}, None
     if not key:
-        return {"configured": False, "connections": {}}
+        return False, {}, None
     if not slugs:
-        return {"configured": True, "connections": {}}
+        return True, {}, None
     # Don't hold the workspace edit lock over remote I/O, and run one check at a time.
     if not COMPOSIO_STATUS_PROBE.acquire(blocking=False):
-        raise WorkspaceError(429, "Another Composio connection check is running. Try again in a moment.")
+        return True, {}, "Another Composio connection check is running. Try again in a moment."
     try:
         found = toolkit_connections(composio["url"], {composio["header"]: key}, [slug.lower() for slug in slugs])
     except MCPCheckError as error:
-        raise WorkspaceError(502, str(error)) from None
+        return True, {}, str(error)
     finally:
         COMPOSIO_STATUS_PROBE.release()
     # A toolkit Composio didn't report on has no active connection.
-    return {"configured": True, "connections": {slug: found.get(slug.lower(), False) for slug in slugs}}
+    return True, {slug: found.get(slug.lower(), False) for slug in slugs}, None
+
+
+def preflight_integration_binding(root, campaign, key, binding, credentials):
+    if not binding:
+        return None
+    source = binding["source"]
+    catalog = integration_catalog().get(key, {})
+    try:
+        if source == "oma-managed":
+            if key not in connection_state.CONNECTORS or not catalog.get("local") or binding["app_id"] != key:
+                raise ValueError("This integration does not have an OMA-managed connector for that app.")
+            return bindings.preflight_wordpress(root.parent, binding, credentials)
+        if source == "composio":
+            slug = catalog.get("composio")
+            if not slug:
+                raise ValueError("This integration does not have a Composio toolkit.")
+            configured, statuses, error = query_campaign_composio(root, campaign, [slug])
+            if not configured or error or statuses.get(slug) is not True:
+                raise ValueError(error or "Connect the selected toolkit in Composio before choosing it here.")
+        if source == "external-mcp":
+            endpoint = load_endpoints().get(binding["endpoint_id"])
+            if not endpoint:
+                raise ValueError("Choose an operator-approved external MCP endpoint.")
+            check_tools(endpoint.url, endpoint_id=binding["endpoint_id"], endpoint=endpoint)
+    except (ValueError, ConnectionError, MCPCheckError) as error:
+        raise WorkspaceError(422, str(error)) from None
+    return None
+
+
+def update_campaign_integration_connection(root, campaign_id, request, edit_lock):
+    if (not isinstance(request, dict) or request.keys() - {"credentials"} != {"revision", "integration_id", "binding"}
+            or not valid_migration_id(request["revision"])
+            or not connection_state.matches(INTEGRATION_ID, request["integration_id"])):
+        raise WorkspaceError(422, "Reload the campaign and choose an integration and source.")
+    key = canonical_integration_id(request["integration_id"])
+    try:
+        binding = connection_state.parse_binding(request["binding"])
+        credentials = None
+        if "credentials" in request:
+            if not binding or binding["source"] != "oma-managed":
+                raise ValueError("Credentials are accepted only for an OMA-managed WordPress connection.")
+            credentials = bindings.parse_wordpress_credentials(request["credentials"])
+    except ValueError as error:
+        raise WorkspaceError(422, str(error)) from None
+
+    def revised(source):
+        if sha256(source).hexdigest() != request["revision"]:
+            raise WorkspaceError(409, "This campaign changed. Reload its tools and try again.")
+        current = parse_record(source, campaign_id)
+        selected = connection_state.selected_ids(current)
+        if key not in selected:
+            raise WorkspaceError(422, "Choose an integration required by this campaign.")
+        try:
+            saved = connection_state.saved_bindings(current)
+            proposed = {**current, "integrations": selected, connection_state.CONNECTIONS: {**saved, key: binding}}
+            connection_state.validate_routing(proposed)
+        except ValueError as error:
+            raise WorkspaceError(422, str(error)) from None
+        return proposed
+
+    with editable_record(root, "campaigns", campaign_id) as (_, source, _):
+        proposed = revised(source)
+    if binding and not CUSTOM_MCP_PROBE.acquire(blocking=False):
+        raise WorkspaceError(429, "Another integration check is running. Try again in a moment.")
+    try:
+        url = preflight_integration_binding(root, proposed, key, binding, credentials)
+    finally:
+        if binding:
+            CUSTOM_MCP_PROBE.release()
+    return persist_integration_connection(root, campaign_id, edit_lock, revised, key, binding, url, credentials)
+
+
+def persist_integration_connection(root, campaign_id, edit_lock, revised, key, binding, url, credentials):
+    from hermes_cli.oma_campaigns.install import _install_lock
+    from .wordpress_journal import record_wordpress_binding
+
+    with edit_lock, editable_record(root, "campaigns", campaign_id) as (record, source, mode):
+        proposed = revised(source)
+        yaml = roundtrip_yaml()
+        document = yaml.load(source)
+        prior = connection_state.saved_bindings(document)
+        document["integrations"] = proposed["integrations"]
+        document[connection_state.CONNECTIONS] = proposed[connection_state.CONNECTIONS]
+        if key == "wordpress" and (credentials or key not in prior or prior[key] != binding):
+            document["integration_connections_edit"] = token_hex(16)
+        text = StringIO()
+        yaml.dump(document, text)
+        updated = text.getvalue().encode()
+        try:
+            with _install_lock(root / "campaigns" / campaign_id / "config.yaml"):
+                if read_file(record)[0] != source:
+                    raise WorkspaceError(409, "This campaign changed. Reload its tools and try again.")
+                rollback = bindings.save_credentials(root.parent, binding, url, credentials) if credentials else None
+                try:
+                    if key == "wordpress":
+                        # A changed destination is not authorized until both records agree on its revision.
+                        record_wordpress_binding(root.parent, campaign_id, binding, document.get("integration_connections_edit"))
+                    replace_file(record, "config.yaml", mode, updated, lambda: read_file(record)[0] == source)
+                except (OSError, sqlite3.Error, WorkspaceError):
+                    if rollback:
+                        rollback()
+                    raise
+        except ConnectionError as error:
+            raise WorkspaceError(503, str(error)) from None
+        except (OSError, sqlite3.Error):
+            raise WorkspaceError(503, "Could not save the private WordPress connection. Reload the campaign and retry.") from None
+        except ValueError:
+            raise WorkspaceError(409, "Another campaign operation is running. Try again.") from None
+        return {"revision": sha256(updated).hexdigest()}
+
+
+def app_deployment_usage(root, deployment_id):
+    if not connection_state.matches(connection_state.DEPLOYMENT, deployment_id):
+        raise WorkspaceError(422, "Choose a canonical deployment ID.")
+    campaigns = []
+    try:
+        with open_directory(root) as workspace, open_directory("campaigns", workspace) as directory:
+            for campaign_id in sorted(os.listdir(directory)):
+                if not valid_id(campaign_id):
+                    continue
+                data = read_saved_campaign(root, campaign_id)
+                active = connection_state.saved_bindings(data)
+                keys = connection_state.selected_ids(data)
+                if any(active.get(key) and active[key]["source"] == "oma-managed"
+                       and active[key]["deployment_id"] == deployment_id for key in keys):
+                    campaigns.append({"id": campaign_id, "name": string(data.get("name")) or campaign_id})
+    except FileNotFoundError:
+        pass
+    except ValueError:
+        raise WorkspaceError(422, "A campaign has invalid saved integration settings; deployment usage could not be checked.") from None
+    return {"campaigns": campaigns}
 
 
 def campaign_kanban_status(root, campaign_id):
@@ -2141,6 +2384,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         profile = re.fullmatch(r"/workspace/agents/([^/]+)/profile", self.path)
         kanban = re.fullmatch(r"/workspace/campaigns/([^/]+)/kanban", self.path)
         tool_connections = re.fullmatch(r"/workspace/campaigns/([^/]+)/tool-connections", self.path)
+        deployment_usage = re.fullmatch(r"/workspace/app-deployments/([^/]+)/usage", self.path)
         lifecycle = re.fullmatch(r"/workspace/campaigns/([^/]+)/lifecycle", self.path)
         changes = re.fullmatch(r"/workspace/campaigns/([^/]+)/changes", self.path)
         analytics = re.fullmatch(r"/workspace/campaigns/([^/?]+)/analytics(/status)?(?:\?(.*))?", self.path)
@@ -2176,6 +2420,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = campaign_kanban_status(self.server.root, kanban[1])
             elif tool_connections:
                 result = campaign_tool_connections(self.server.root, tool_connections[1])
+            elif deployment_usage:
+                result = app_deployment_usage(self.server.root, deployment_usage[1])
             elif lifecycle:
                 result = campaign_lifecycle_status(self.server.root, lifecycle[1])
             elif analytics:
@@ -2299,21 +2545,24 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 self.reply(202, result)
             return
         approval = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/approve", self.path)
+        connection = re.fullmatch(r"/workspace/campaigns/([^/]+)/integration-connection", self.path)
         activity = re.fullmatch(r"/workspace/campaigns/([^/]+)/activity", self.path)
         path = re.fullmatch(r"/workspace/(campaigns|agents)/([^/]+)/(sync|deploy|plan-chat)", self.path)
         shared_model = self.path == "/workspace/agents/model"
         selection_import = self.path == "/workspace/tool-selections/import"
         task = self.task_path.fullmatch(self.path)
-        if not (shared_model or selection_import or approval or task or activity) and (not path or (path[1] == "agents" and path[3] != "sync")):
+        if not (shared_model or selection_import or approval or connection or task or activity) and (not path or (path[1] == "agents" and path[3] != "sync")):
             self.reply(404, {"message": "Unknown workspace request."})
             return
         try:
-            if approval and self.headers.get_content_type() != "application/json":
-                raise WorkspaceError(415, "Publication approval requires a JSON request.")
+            if (approval or connection) and self.headers.get_content_type() != "application/json":
+                raise WorkspaceError(415, "This update requires a JSON request.")
             if task and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "Task updates require a JSON request.")
-            request = self.read_update(1024 if approval else 32 * 1024 if task else MAX_FILE_SIZE)
-            if activity:
+            request = self.read_update(1024 if approval else 4096 if connection else 32 * 1024 if task else MAX_FILE_SIZE)
+            if connection:
+                result = update_campaign_integration_connection(self.server.root, connection[1], request, self.server.edit_lock)
+            elif activity:
                 result = campaign_agent_activity(self.server.root, activity[1], request)
             elif task:
                 result = update_workspace_task(*task.groups(), request)
@@ -2536,7 +2785,16 @@ def main():
         pending = pending_campaign_pauses(server.root)
         if pending:
             Thread(target=recover_campaign_pauses, args=(server.root, pending, server.edit_lock), daemon=True).start()
-        server.serve_forever()
+        worker = None
+        if os.environ.get("OMA_CONNECTOR_PRIVATE_DIR"):
+            from .wordpress_worker import start_wordpress_worker
+
+            worker = start_wordpress_worker(server.root, edit_lock=server.edit_lock)
+        try:
+            server.serve_forever()
+        finally:
+            if worker is not None:
+                worker.stop()
 
 
 if __name__ == "__main__":

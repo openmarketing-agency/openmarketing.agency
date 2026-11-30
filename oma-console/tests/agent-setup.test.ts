@@ -43,7 +43,7 @@ test("agent setup leaves submission available for browser validation before hydr
   for (const field of ["provider", "modelId", "baseUrl", "modelKey", "composioUrl", "composioKey"]) {
     const input = html.match(new RegExp(`<input(?=[^>]*name="${field}")[^>]*>`))?.[0];
     assert.ok(input, `Missing input for ${field}`);
-    assert.match(input, /\brequired\b/);
+    assert.equal(/\brequired\b/.test(input), !field.startsWith("composio"), field);
   }
   assert.match(html, /<input(?=[^>]*name="modelId")[^>]*placeholder="deepseek\/deepseek-v4\.1-flash"/);
 
@@ -84,7 +84,10 @@ test("requires a base URL and confirms the same reasoning effort on both agents"
     for await (const chunk of request) body += chunk;
     calls.push({ path: request.url, body: JSON.parse(body) });
     if (request.url === "/workspace/agents/model") {
-      response.end(JSON.stringify({ revisions }));
+      const update = JSON.parse(body);
+      if (update.composioUrl && !update.setComposioKey && !native.hasComposioKey) {
+        response.writeHead(422).end(JSON.stringify({ message: "Enter the Composio API key for this MCP URL." }));
+      } else response.end(JSON.stringify({ revisions }));
     } else if (request.url?.endsWith("/maintenance/sync") && failMaintenance) {
       response.writeHead(409).end(JSON.stringify({ message: "The maintenance record changed." }));
     } else {
@@ -107,14 +110,18 @@ test("requires a base URL and confirms the same reasoning effort on both agents"
     assert.match((await saveStandaloneModel({ ...input, baseUrl })).error ?? "", /valid HTTPS provider base URL/);
   }
   assert.ok((await saveStandaloneModel({ ...input, modelKey: "invalid\nkey" })).error);
-  // Setup requires the provider key and the Composio MCP URL and key.
+  // Setup requires the provider key, but can skip Composio entirely.
   assert.match((await saveStandaloneModel(input, { requireKey: true })).error ?? "", /Enter your provider API key/);
-  assert.match((await saveStandaloneModel({ ...input, modelKey }, { requireKey: true })).error ?? "", /Composio API key/);
-  for (const url of ["", undefined, "https://connect.composio.dev/mcp?key=1"]) {
+
+  for (const url of ["https://connect.composio.dev/mcp?key=1"]) {
     assert.match((await saveStandaloneModel({ ...input, composioUrl: url })).error ?? "", /Composio MCP URL/);
   }
   assert.match((await saveStandaloneModel({ ...input, composioKey: "uak_fixture" })).error ?? "", /ak_ or ck_/);
-  assert.deepEqual(calls, []);
+  assert.equal(calls.length, 0);
+  native.hasComposioKey = false;
+  assert.match((await saveStandaloneModel({ ...input, modelKey }, { requireKey: true })).error ?? "", /Composio API key/);
+  native.hasComposioKey = true;
+  calls.length = 0;
   assert.deepEqual(await saveStandaloneModel({ ...input, modelKey, composioKey }, { requireKey: true }), { models: synced });
   assert.deepEqual(calls, [
     { path: "/workspace/agents/model", body: { ...input, setModelKey: true, setComposioKey: "x-consumer-api-key" } },
@@ -143,6 +150,18 @@ test("requires a base URL and confirms the same reasoning effort on both agents"
   native.composioUrl = "https://other.example.com/mcp";
   assert.match((await saveStandaloneModel(input)).error ?? "", /confirm the saved settings on both agents/);
   native.composioUrl = composioUrl;
+
+  calls.length = 0;
+  const modelOnly = { ...selection, reasoningEffort, revision: input.revision };
+  assert.deepEqual(await saveStandaloneModel({ ...modelOnly, composioUrl: "" }), { models: synced });
+  assert.deepEqual(calls[0]?.body, modelOnly, "do not send a deletion when the field is blank");
+  calls.length = 0;
+  native.composioUrl = "";
+  native.hasComposioKey = false;
+  assert.deepEqual(await saveStandaloneModel({ ...modelOnly, modelKey }, { requireKey: true }), { models: native });
+  assert.deepEqual(calls[0]?.body, { ...modelOnly, setModelKey: true });
+  native.composioUrl = composioUrl;
+  native.hasComposioKey = true;
 
   failMaintenance = true;
   const failed = await saveStandaloneModel(input);

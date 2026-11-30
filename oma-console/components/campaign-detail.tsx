@@ -90,9 +90,8 @@ export function CampaignDetail({
   const running = deploymentState === "Running";
   const pausing = deploymentState === "Pausing…";
   const { configuration, name, description } = campaign;
-  // Custom MCP tools need a saved endpoint before the campaign can start.
-  const needsManualSetup = (campaign.manualIntegrations ?? []).some(({ url }) => !url);
-  const blocked = Boolean(campaign.integrationConfigInvalid || needsManualSetup);
+  // The server checks the selected sources at start; a legacy MCP record may no longer be active.
+  const blocked = Boolean(campaign.integrationConfigInvalid);
   const runLabel = running ? "Pause campaign" : installed ? "Resume campaign" : "Start campaign";
 
   function viewLink(nextView: View) {
@@ -138,7 +137,6 @@ export function CampaignDetail({
       {!running && !pausing && configuration && (
         <p className="campaign-run-guide">
           {campaign.integrationConfigInvalid ? "Fix the tool IDs before starting."
-            : blocked ? (installed ? "Set up the custom MCP tools before resuming." : "Set up the custom MCP tools before starting.")
             : installed ? "Resume when you’re ready for the agents to continue."
             : "Starting sets up the agents and their Kanban board."}
         </p>
@@ -163,7 +161,7 @@ export function CampaignDetail({
         {configuration && <CampaignAgentSync campaignId={campaign.id} revision={configuration.revision} />}
         {agents}
       </>}
-      {view === "tools" && <CampaignTools campaign={campaign} disabled={pausing || runPending || blocked} />}
+      {view === "tools" && <CampaignTools key={campaign.id} campaign={campaign} disabled={pausing || runPending || blocked} />}
       {view === "settings" && (configuration ? (
         <>
           {running && <p className="campaign-settings-notice" role="note">

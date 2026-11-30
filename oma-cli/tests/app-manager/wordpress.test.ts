@@ -27,3 +27,11 @@ test('WordPress catalog pins images, isolates MariaDB, and declares complete bac
   for (const h of Object.values(m.hooks))
     if (h) expect(await Bun.file('catalog/apps/wordpress/' + h.script).exists()).toBe(true);
 });
+
+test('WordPress HTTPS exception requires the manager-selected loopback-only environment', async () => {
+  const { services } = parse(await fs.readFile('catalog/apps/wordpress/compose.yml', 'utf8'));
+  const { WORDPRESS_CONFIG_EXTRA: config } = services.wordpress.environment;
+  expect(services.wpcli.environment.WORDPRESS_CONFIG_EXTRA).toBe(config);
+  expect(config).toContain("if (getenv('OMA_WORDPRESS_LOCAL_ONLY') === '1')");
+  expect(config).toContain("define('WP_ENVIRONMENT_TYPE', 'local');");
+});

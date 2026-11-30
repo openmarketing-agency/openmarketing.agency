@@ -18,7 +18,7 @@ from hermes_cli.config_backend import require_file_tooling
 from hermes_cli.kanban_db_connect import _dispatch_tick_lock, connect_closing
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _install_lock, _status, ensure_analyst
 from hermes_cli.oma_campaigns.schema import validate_record
-from hermes_cli.oma_campaigns.source import DEFAULT_CAMPAIGN_MODE, _member, read_mapping
+from hermes_cli.oma_campaigns.source import DEFAULT_CAMPAIGN_MODE, _member, campaign_role_id, read_mapping
 from utils.files import atomic_json_write
 
 
@@ -148,7 +148,7 @@ def set_mode(home: Path, campaign_id: str, mode: str) -> dict:
             if config.get("mode") == "control" and status["state"] == "installed":
                 from hermes_cli.oma_campaigns.analytics_cron import ensure_job
 
-                analyst = home / "profiles" / f"{campaign_id}__analyst"
+                analyst = home / "profiles" / campaign_role_id(campaign_id, "analyst")
                 if analyst in profiles:
                     ensure_job(analyst)
             atomic_config_write(path, updated)
@@ -199,7 +199,7 @@ def set_lifecycle(home: Path, campaign_id: str, target: str) -> dict:
         model_id = model.get("default") if isinstance(model, dict) else model
         if not isinstance(model_id, str) or not model_id.strip():
             return {**result, "state": "paused", "missing_model": True}
-        analyst = home / "profiles" / f"{campaign_id}__analyst"
+        analyst = home / "profiles" / campaign_role_id(campaign_id, "analyst")
         if analyst.name not in config["agents"]:
             config = ensure_analyst(home, path, config)
             profiles.append(analyst)

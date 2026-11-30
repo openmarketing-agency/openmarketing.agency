@@ -5,7 +5,7 @@
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { ChevronRight, ClipboardCheck, ListTodo, LogOut, Menu, MessageSquare, Megaphone, PanelLeft, Settings } from "lucide-react";
+import { ChevronRight, ClipboardCheck, LayoutGrid, ListTodo, LogOut, Menu, MessageSquare, Megaphone, PanelLeft, Settings } from "lucide-react";
 
 import { logoutAction } from "@/app/actions/auth";
 import { Brand } from "@/components/brand";
@@ -17,6 +17,7 @@ const destinations = [
   { href: "/dashboard", label: "Campaigns", icon: Megaphone },
   { href: "/tasks", label: "Tasks", icon: ListTodo },
   { href: "/approvals", label: "Approvals", icon: ClipboardCheck },
+  { href: "/apps", label: "Apps", icon: LayoutGrid },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -78,7 +79,7 @@ function ConsoleFrame({ email, children, conversation, pathname, selectedChat, c
         <nav className="workbench-links" aria-label="Workspace">
           <span>Workspace</span>
           {destinations.map(({ href, label, icon: Icon }) => (
-            <Link key={href} href={selectedChat ? { pathname: href, query: { chat: selectedChat } } : href}
+            <Link key={href} href={selectedChat && href !== "/apps" ? { pathname: href, query: { chat: selectedChat } } : href}
               onNavigate={close && (() => close(href))}
               aria-current={href === active?.href ? (pathname === href ? "page" : "location") : undefined}>
               <Icon size={18} strokeWidth={1.8} aria-hidden="true" />

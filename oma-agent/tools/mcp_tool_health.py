@@ -11,6 +11,7 @@ from tools.mcp_tool_errors import _is_method_not_found_error
 from tools.mcp_tool_schema import mcp_prefixed_tool_name
 from tools.mcp_tool_common import _core
 from tools import mcp_tool_registration as _registration
+from tools.mcp_approved_http import POLICY_KEY
 
 logger = logging.getLogger("tools.mcp_tool")
 
@@ -21,7 +22,7 @@ class MCPServerHealthMixin:
     """Methods of :class:`tools.mcp_tool.MCPServerTask` (mixed in; relies on its attributes)."""
 
     def _is_http(self) -> bool:
-        return "url" in self._config
+        return "url" in self._config or POLICY_KEY in self._config
 
     def _is_recycled_stdio(self) -> bool:
         """True when a stdio server was intentionally recycled."""

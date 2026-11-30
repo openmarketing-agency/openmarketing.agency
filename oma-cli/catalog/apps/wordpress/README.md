@@ -35,7 +35,9 @@ The default site is `http://wordpress.localhost:18080` for the example above; si
 
 Setup installs WordPress only when it is not installed, then applies database upgrades. Repeated setup does not reset administrator passwords, change site URLs, or overwrite content. Changing a password in WordPress does not update the original bootstrap password recorded in `.env`.
 
-WordPress's normal web login is available after setup. This catalog does not create an application password or automatically connect a preinstalled Hermes agent. Authenticated REST integrations need their own WordPress application password and endpoint configuration; use HTTPS for remote administration.
+WordPress's normal web login is available after setup. To connect it to a campaign, create a dedicated WordPress **Author** account, sign in as that account, and create an **Application Password** from its profile. In **Campaign → Tools → Wordpress → OMA-managed**, select the deployment by name and supply that username and application password. Do not use the bootstrap administrator password. Installing the app does not connect it to a campaign.
+
+For a new app-manager installation with base domain `localhost` and TLS off, Traefik publishes its HTTP port on host loopback only. WordPress enables application passwords for this local mode only when the app manager verifies the live ingress is loopback-only. Existing installations are not restarted when their identity is backfilled, so older WordPress deployments may still require a verified HTTPS URL. Use HTTPS for sites with a non-loopback hostname; OMA does not send the application password over remote plain HTTP.
 
 ## Verify
 

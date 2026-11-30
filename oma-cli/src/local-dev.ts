@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, ope
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { nativeAgent, type NativeAgentService } from './native-agent';
+import { startNativeAppManager } from './native-app-manager';
 import { nativeComposeSpec, nativeDeploymentSettings } from './native-compose';
 import { createForegroundSupervisor } from './foreground-supervisor';
 import { devSocket, listenForDevControl, queryDevSupervisor, type DevState } from './dev-control';
@@ -132,8 +133,8 @@ async function composeCommand(paths: Layout) {
   // Pin this daemon for every command, including cleanup. Never send bind mounts to a remote context.
   const env = { ...process.env, DOCKER_HOST: endpoint };
   delete (env as NodeJS.ProcessEnv).DOCKER_CONTEXT;
-  return (args: string[], signal?: AbortSignal) => command(['docker', 'compose', '--project-name', paths.project,
-    '--project-directory', paths.dir, '--env-file', '/dev/null', '-f', paths.composeFile, ...args], { cwd: paths.dir, env, signal });
+  return Object.assign((args: string[], signal?: AbortSignal) => command(['docker', 'compose', '--project-name', paths.project,
+    '--project-directory', paths.dir, '--env-file', '/dev/null', '-f', paths.composeFile, ...args], { cwd: paths.dir, env, signal }), { endpoint });
 }
 
 export async function runLocalDev(source: string, watch: boolean, consoleProbe: string) {
@@ -153,6 +154,7 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
     let consoleStarted = false;
+    let bridge: ReturnType<typeof startNativeAppManager> | undefined;
     try {
       const spec = nativeComposeSpec({ consoleImage: paths.image, uid: paths.account.uid, gid: paths.account.gid,
         settings, devSource, bridgeDev: process.platform === 'darwin' });
@@ -161,8 +163,12 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
         throw new Error('Unsafe local OMA dev Compose file.');
       }
       writeFileSync(paths.composeFile, spec, { mode: 0o600 });
-      progress('Starting native Gateway, Kanban, and Workspace API in the OMA supervisor');
+      progress('Starting native Gateway, Kanban, Workspace API, and host app manager');
       await agent.start();
+      abort.signal.throwIfAborted();
+      process.env.DOCKER_HOST = compose.endpoint;
+      delete process.env.DOCKER_CONTEXT;
+      bridge = startNativeAppManager({ oma: paths.oma, ports: settings.ports, credentials: await agent.appManagerCredentials() });
       abort.signal.throwIfAborted();
       consoleStarted = true;
       progress('Starting the Docker console and checking its authenticated Agent connections');
@@ -177,13 +183,16 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
       if (!(abort.signal.aborted && abort.signal.reason?.name === 'AbortError')) throw error;
     } finally {
       state = 'stopping';
-      try { if (consoleStarted) await compose(['stop', 'console']); }
+      try { await bridge?.close(); }
       finally {
-        try { await supervisor.shutdown(); }
+        try { if (consoleStarted) await compose(['stop', 'console']); }
         finally {
-          process.off('SIGINT', stop);
-          process.off('SIGTERM', stop);
-          await close();
+          try { await supervisor.shutdown(); }
+          finally {
+            process.off('SIGINT', stop);
+            process.off('SIGTERM', stop);
+            await close();
+          }
         }
       }
     }

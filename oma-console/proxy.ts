@@ -38,6 +38,11 @@ function isPublic(pathname: string): boolean {
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
+  // Sign-in, registration, and the API reference use these assets before a session exists.
+  if (pathname === "/oma-brand.css" || /^\/fonts\/figtree-latin(?:-ext)?(?:-italic)?\.woff2$/.test(pathname)) {
+    return NextResponse.next();
+  }
+
   // The bearer API, probes, and Swagger have their own authorization rules.
   if (pathname.startsWith("/api/v1/") || pathname === "/api/v1" ||
       pathname === "/health" || pathname === "/health/ready" ||
@@ -63,8 +68,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   let response: NextResponse;
   if (onAuthPage && authenticated) {
     response = NextResponse.redirect(new URL("/dashboard", request.url));
-  } else if (!authenticated && !isPublic(pathname) && pathname !== "/api/agent/activity") {
-    // The activity endpoint returns its own JSON 401 after checking the session.
+  } else if (!authenticated && !isPublic(pathname) && pathname !== "/api/agent/activity"
+      && pathname !== "/api/apps" && !pathname.startsWith("/api/apps/")) {
+    // The activity and Apps endpoints return their own JSON 401 after checking the session.
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", pathname);
     response = NextResponse.redirect(loginUrl);

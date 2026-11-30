@@ -1,0 +1,109 @@
+"""OMA's narrow external MCP transport: exact HTTPS endpoint, pinned public IPv4, no auth."""
+
+from dataclasses import dataclass
+from ipaddress import IPv4Address
+import json
+import os
+from pathlib import Path
+import re
+import stat
+from urllib.parse import urlsplit
+
+from tools.mcp_tool_errors import _make_mcp_body_cap_transport
+
+POLICY_KEY = "oma_approved_endpoint"
+MAX_BODY = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class ApprovedEndpoint:
+    name: str
+    url: str
+    ip: str
+
+
+def approved_https_url(value, allowed_urls=()):
+    if not isinstance(value, str) or len(value) > 2048 or value not in allowed_urls:
+        return ""
+    match = re.fullmatch(r"https://([a-z0-9.-]+)(/[A-Za-z0-9._~/-]*)?", value)
+    if not match:
+        return ""
+    hostname, path = match.groups()
+    labels = hostname.split(".")
+    if (len(labels) < 2 or labels[-1] == "localhost" or not labels[-1].isalpha()
+            or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)
+            or (path and any(piece in (".", "..") for piece in path.split("/")))):
+        return ""
+    return value
+
+
+def load_endpoints() -> dict[str, ApprovedEndpoint]:
+    configured = os.environ.get("OMA_EXTERNAL_MCP_ENDPOINTS_FILE", "")
+    if not configured:
+        return {}
+    try:
+        path = Path(configured)
+        if not path.is_absolute():
+            raise ValueError
+        try:
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        except FileNotFoundError:
+            return {}
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o022:
+                raise ValueError
+            raw = stream.read(65_537)
+        if len(raw) > 65_536:
+            raise ValueError
+        document = json.loads(raw)
+        if not isinstance(document, dict) or len(document) > 128:
+            raise ValueError
+        result = {}
+        for key, endpoint in document.items():
+            if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", key) or len(key) > 64 or not isinstance(endpoint, dict):
+                raise ValueError
+            if set(endpoint) != {"name", "url", "ip"} or not isinstance(endpoint["ip"], str):
+                raise ValueError
+            ip = IPv4Address(endpoint["ip"])
+            url, name = endpoint["url"], endpoint["name"]
+            if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 120 or not name.isprintable()
+                    or not approved_https_url(url, (url,)) or not ip.is_global or ip.is_multicast or ip.is_reserved):
+                raise ValueError
+            result[key] = ApprovedEndpoint(name.strip(), url, str(ip))
+        return result
+    except (OSError, ValueError, RecursionError):
+        raise ValueError("The operator's external MCP registry is unavailable or invalid.") from None
+
+
+def approved_http_client(httpx, endpoint_id: str, endpoint: ApprovedEndpoint, *, transport=None):
+    """Pin socket routing while retaining normal hostname TLS verification and HTTP Host."""
+    url = httpx.URL(endpoint.url)
+    hostname = urlsplit(endpoint.url).hostname
+    inner = _make_mcp_body_cap_transport(httpx, transport or httpx.AsyncHTTPTransport(trust_env=False), MAX_BODY)
+
+    class PinnedTransport(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            # Re-read policy on every HTTP request, including reused sessions. Registry changes
+            # require a fresh policy check/session; never send to a replacement from a stale client.
+            try:
+                current = load_endpoints().get(endpoint_id)
+            except ValueError:
+                current = None
+            if request.url != url or current != endpoint:
+                raise httpx.RequestError("External MCP destination is no longer approved.")
+            request.headers["host"] = url.netloc.decode("ascii")
+            request.extensions["sni_hostname"] = hostname
+            request.url = url.copy_with(host=endpoint.ip)
+            response = await inner.handle_async_request(request)
+            if (300 <= response.status_code < 400
+                    or response.headers.get("content-encoding", "identity").lower() != "identity"):
+                await response.aclose()
+                raise httpx.RequestError("External MCP redirects and compressed responses are not supported.")
+            return response
+
+        async def aclose(self):
+            await inner.aclose()
+
+    return httpx.AsyncClient(timeout=4, follow_redirects=False, trust_env=False,
+                             headers={"Accept-Encoding": "identity"}, transport=PinnedTransport())
