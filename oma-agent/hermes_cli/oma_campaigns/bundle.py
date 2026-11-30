@@ -11,6 +11,9 @@ from hermes_constants import get_default_hermes_root, get_hermes_home
 from tools.skill_usage import read_skill_name
 
 HUMANIZER_SKILL = "humanizer"
+CINETIC_SKILL = "cinetic"
+# Packages added to existing bundles on upgrade, by path under skills/.
+SHARED_PACKAGES = (Path("writing") / HUMANIZER_SKILL, Path("video") / CINETIC_SKILL)
 
 
 def shared_skill_dir() -> Path | None:
@@ -54,9 +57,10 @@ def _seed_package(source: Path, package: Path) -> None:
             staged.rename(package)
 
 
-def _seed_humanizer(source: Path, bundle: Path) -> None:
-    relative = Path("writing") / HUMANIZER_SKILL
+def _seed_shared_package(source: Path, bundle: Path, relative: Path) -> None:
+    """Add one shared package unless any skill with its name already exists."""
     package = source / "skills" / relative
+    name = relative.name
     if not (package / "SKILL.md").is_file():
         return
     skills = bundle / "skills"
@@ -69,16 +73,21 @@ def _seed_humanizer(source: Path, bundle: Path) -> None:
     for skill in skills.rglob("SKILL.md"):
         if skill.is_symlink() or any(part.startswith(".") for part in skill.relative_to(skills).parts):
             continue
-        if read_skill_name(skill, "") == HUMANIZER_SKILL:
+        if read_skill_name(skill, "") == name:
             return
     _seed_package(package, destination)
+
+
+def _seed_shared_packages(source: Path, bundle: Path) -> None:
+    for relative in SHARED_PACKAGES:
+        _seed_shared_package(source, bundle, relative)
 
 
 def seed_bundle(source: Path, home: Path) -> None:
     """Publish shared skill packages without replacing operator-owned data."""
     destination = bundle_dir(home)
     if destination.exists():
-        _seed_humanizer(source, destination)
+        _seed_shared_packages(source, destination)
         seed_analytics_skills(source, home)
         return
     # Stage on the home filesystem so a failed copy never leaves a partial bundle.
@@ -91,7 +100,7 @@ def seed_bundle(source: Path, home: Path) -> None:
         if not bundle_dir(home).exists():
             staged.rename(destination)
         else:
-            _seed_humanizer(source, destination)
+            _seed_shared_packages(source, destination)
             seed_analytics_skills(source, home)
 
 

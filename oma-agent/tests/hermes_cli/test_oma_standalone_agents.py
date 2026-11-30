@@ -123,6 +123,49 @@ def test_startup_seeds_missing_humanizer_without_replacing_shared_skills(tmp_pat
         assert custom.read_text(encoding="utf-8") == custom_text
 
 
+@pytest.mark.parametrize("existing_bundle", [False, True], ids=["fresh", "existing"])
+def test_startup_seeds_missing_cinetic_without_replacing_local_copies(tmp_path, monkeypatch, existing_bundle):
+    import json
+
+    from hermes_cli.oma_campaigns.standalone import seed_standalone_agents
+    from tools.skills_tool import skill_view
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    shared = tmp_path / "oma-bundle" / "skills"
+    package = shared / "video" / "cinetic"
+    if existing_bundle:
+        (shared / "writing").mkdir(parents=True)
+
+    seed_standalone_agents(tmp_path, install_dir=Path(__file__).resolve().parents[2])
+
+    loaded = json.loads(skill_view("cinetic", preprocess=False))
+    assert loaded["success"], loaded
+    assert Path(loaded["skill_dir"]) == package
+    assert (package / "LICENSE.txt").is_file()
+    assert (package / "kit" / "scripts" / "new-film.mjs").is_file()
+    assert not any(path.is_symlink() for path in package.rglob("*"))
+
+    edited = package / "SKILL.md"
+    edited_text = edited.read_text(encoding="utf-8") + "\nUse the team's house style.\n"
+    edited.write_text(edited_text, encoding="utf-8")
+    seed_standalone_agents(tmp_path, install_dir=Path(__file__).resolve().parents[2])
+    assert edited.read_text(encoding="utf-8") == edited_text
+
+
+def test_startup_preserves_an_existing_cinetic_in_another_category(tmp_path, monkeypatch):
+    from hermes_cli.oma_campaigns.standalone import seed_standalone_agents
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    shared = tmp_path / "oma-bundle" / "skills"
+    custom = shared / "custom" / "cinetic"
+    custom.mkdir(parents=True)
+    (custom / "SKILL.md").write_text("---\nname: cinetic\n---\nTeam copy.\n", encoding="utf-8")
+
+    seed_standalone_agents(tmp_path, install_dir=Path(__file__).resolve().parents[2])
+
+    assert not (shared / "video" / "cinetic").exists()
+
+
 @pytest.mark.parametrize("relative", ["write/humanizer", "custom/team-editor"], ids=["legacy", "custom"])
 def test_startup_preserves_an_existing_humanizer_in_another_category(tmp_path, monkeypatch, relative):
     import json
