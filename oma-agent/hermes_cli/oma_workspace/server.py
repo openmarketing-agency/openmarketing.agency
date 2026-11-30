@@ -928,11 +928,20 @@ def default_agent_completion(root, system, user_message, *, max_tokens, timeout,
 
 
 def document_layout_messages(request):
-    if (not isinstance(request, dict) or request.keys() != {"prompt", "message"}
+    if (not isinstance(request, dict) or set(request) not in ({"prompt", "message"}, {"prompt", "message", "previous"})
             or not isinstance(request["prompt"], str) or not 0 < len(request["prompt"]) <= 32_768
-            or not isinstance(request["message"], str) or not 0 < len(request["message"]) <= 50_000):
+            or not isinstance(request["message"], str) or not 0 < len(request["message"]) <= 50_000
+            or ("previous" in request and (not isinstance(request["previous"], str)
+                                           or not 0 < len(request["previous"]) <= 24_000))):
         raise WorkspaceError(422, "Check the document layout request.")
-    return [{"role": "system", "content": request["prompt"]}, {"role": "user", "content": request["message"]}]
+    messages = [{"role": "system", "content": request["prompt"]}, {"role": "user", "content": request["message"]}]
+    if "previous" in request:
+        # Let the model fix its own component tree while keeping the saved Markdown in its original user turn.
+        messages.extend([
+            {"role": "assistant", "content": request["previous"]},
+            {"role": "user", "content": "Repair that draft using the validation feedback. Return the complete OpenUI program."},
+        ])
+    return messages
 
 
 def stream_document_layout(root, messages):
@@ -2278,7 +2287,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         try:
             if self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "Page design requires a JSON request.")
-            messages = document_layout_messages(self.read_update(131_072))
+            # The source, prompt, and optional repair draft are bounded in characters, not encoded JSON bytes.
+            messages = document_layout_messages(self.read_update(768 * 1024))
             if not self.server.layout_lock.acquire(blocking=False):
                 raise WorkspaceError(429, "oma-agent is designing another page. Try again in a moment.")
         except (ValueError, RecursionError):
