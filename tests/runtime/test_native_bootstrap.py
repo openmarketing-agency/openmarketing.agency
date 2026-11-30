@@ -13,6 +13,7 @@ import unittest
 
 import bootstrap
 from dotenv import dotenv_values
+from hermes_yaml import safe_load
 
 
 BOOTSTRAP = Path(bootstrap.__file__).read_bytes()
@@ -58,21 +59,31 @@ class NativeBootstrapTests(unittest.TestCase):
         self.assertRegex(self.dashboard.read_text().strip(), r"^[0-9a-f]{64}$")
         self.assertEqual(len({values["API_SERVER_KEY"], self.workspace.read_text(), self.dashboard.read_text().strip()}), 3)
         paths = (self.env, self.workspace, self.dashboard, self.home / "config.yaml")
+        self.assertEqual(safe_load(paths[-1].read_text())["model"], {
+            "provider": "openrouter",
+            "default": "deepseek/deepseek-v4.1-flash",
+        })
         for path in paths[:3]:
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         before = [(path.stat().st_ino, path.read_bytes()) for path in paths]
         self.assert_silent_success(self.run_helper("--native"))
         self.assertEqual([(path.stat().st_ino, path.read_bytes()) for path in paths], before)
 
-    def test_install_preserves_preimported_gateway_workspace_and_dashboard(self):
+    def test_install_preserves_preimported_credentials_and_model(self):
         self.env.write_text("API_SERVER_KEY='fixture-existing_gateway'\n")
         self.workspace.parent.mkdir()
         self.workspace.write_text("a" * 64 + "\n")
         self.dashboard.write_text("b" * 64 + "\n")
+        config = self.home / "config.yaml"
+        config.write_text("model: {provider: openrouter, default: openai/gpt-4.1-mini}\n")
         self.assert_silent_success(self.run_helper("--native", "--provision-missing"))
         self.assertEqual(dotenv_values(self.env)["API_SERVER_KEY"], "fixture-existing_gateway")
         self.assertEqual(self.workspace.read_text(), "a" * 64 + "\n")
         self.assertEqual(self.dashboard.read_text(), "b" * 64 + "\n")
+        self.assertEqual(safe_load(config.read_text())["model"], {
+            "provider": "openrouter",
+            "default": "openai/gpt-4.1-mini",
+        })
 
     def test_non_install_never_replaces_missing_originals(self):
         for index, missing in enumerate((self.env, self.workspace, self.dashboard)):

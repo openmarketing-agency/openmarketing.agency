@@ -100,7 +100,7 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
             </Field>
             <Field id="standalone-model" label="Model ID">
               <Input id="standalone-model" name="modelId" value={modelId} onChange={(event) => setModelId(event.target.value)}
-                maxLength={200} placeholder="openai/gpt-4.1-mini" required spellCheck={false} />
+                maxLength={200} placeholder="deepseek/deepseek-v4.1-flash" required spellCheck={false} />
             </Field>
             <Field id="standalone-base-url" label="Provider base URL" wide>
               <Input id="standalone-base-url" name="baseUrl" type="url" value={baseUrl}

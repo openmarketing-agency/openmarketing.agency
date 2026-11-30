@@ -45,6 +45,7 @@ test("agent setup leaves submission available for browser validation before hydr
     assert.ok(input, `Missing input for ${field}`);
     assert.match(input, /\brequired\b/);
   }
+  assert.match(html, /<input(?=[^>]*name="modelId")[^>]*placeholder="deepseek\/deepseek-v4\.1-flash"/);
 
   // Only first-run setup can pair the two Composio fields in a desktop row.
   const settings = renderToStaticMarkup(createElement(StandaloneModelSettings, { models }));
@@ -58,7 +59,7 @@ test("requires a base URL and confirms the same reasoning effort on both agents"
   const directory = await mkdtemp(join(tmpdir(), "oma-agent-setup-"));
   const socketPath = join(directory, "workspace.sock");
   const previous = process.env.OMA_WORKSPACE_SOCKET;
-  const selection = { provider: "openrouter", modelId: "openai/gpt-4.1-mini", baseUrl: "https://openrouter.ai/api/v1" };
+  const selection = { provider: "openrouter", modelId: "deepseek/deepseek-v4.1-flash", baseUrl: "https://openrouter.ai/api/v1" };
   const reasoningEffort = "high";
   const modelKey = "sk-or-v1-fixture-agent-setup";
   const composioUrl = "https://connect.composio.dev/mcp";

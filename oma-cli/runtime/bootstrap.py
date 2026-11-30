@@ -145,7 +145,7 @@ def configure_native_camofox(root):
 def configure_gateway(path):
     config = require_readable_config_before_write(path)
     previous = deepcopy(config)
-    config.setdefault("model", {"provider": "openrouter", "default": "openai/gpt-4.1-mini"})
+    config.setdefault("model", {"provider": "openrouter", "default": "deepseek/deepseek-v4.1-flash"})
     config.setdefault("gateway", {})["multiplex_profiles"] = True
     selected = config.get("agent", {}).get("enabled_toolsets")
     if selected is None:
