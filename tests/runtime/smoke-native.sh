@@ -8,7 +8,10 @@ first=$(realpath "$2")
 second=
 if [[ $# == 3 ]]; then second=$(realpath "$3"); fi
 export OMA_AGENT_USER=${OMA_TEST_AGENT_USER:?Use a dedicated test account outside production}
-project=$(mktemp -d "${OMA_TEST_ROOT:-/opt}/oma-native-smoke.XXXXXX")
+# Ubuntu runners may make /opt writable by non-root users. Use a direct child
+# of / so the fixture meets OMA's production ownership and traversal checks.
+test_root=${OMA_TEST_ROOT:-/}
+project=$(mktemp -d "${test_root%/}/oma-native-smoke.XXXXXX")
 chmod 0755 "$project"
 cd "$project"
 mkdir -m 0700 .oma
