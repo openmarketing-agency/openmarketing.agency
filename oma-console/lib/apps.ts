@@ -50,10 +50,23 @@ export const appPlanRequest = z.discriminatedUnion("action", [
   z.strictObject({ action: z.enum(["start", "stop", "restart", "remove"]), ...target }),
   z.strictObject({ action: z.literal("rename"), ...target, deployment_name: deploymentName }),
 ]);
+const stepStatus = z.enum(["running", "succeeded", "failed"]);
+export const camofoxStatus = z.object({ enabled: z.boolean(), running: z.boolean(), healthy: z.boolean() });
+export type CamofoxStatus = z.infer<typeof camofoxStatus>;
+const camofoxPlan = z.strictObject({ action: z.literal("camofox"), enabled: z.boolean() });
+export const hostPlanRequest = z.union([appPlanRequest, camofoxPlan]);
+const appProgress = z.union([
+  z.object({ stage: z.enum(["pausing_agents", "syncing_agent_profiles", "resuming_agents"]), status: stepStatus }),
+  z.object({ stage: z.enum(["pulling_images", "starting_app", "stopping_app"]), status: stepStatus, app_id: z.literal("camofox") }),
+]);
 export const appOperation = z.object({
   operation_id: appResourceId,
   status: z.enum(["queued", "running", "succeeded", "failed"]),
   error: z.string().optional(),
+  progress: z.array(z.unknown()).transform((steps) => steps.slice(-64).flatMap((step) => {
+    const parsed = appProgress.safeParse(step);
+    return parsed.success ? [parsed.data] : [];
+  })).optional(),
 });
 export type AppInventory = z.infer<typeof appInventory>;
 export type LocalApp = AppInventory["apps"][number];

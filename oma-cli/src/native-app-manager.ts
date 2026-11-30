@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { Context } from './app-manager/core/context';
 import { inventory, migrateDeployments, type DeploymentTarget } from './app-manager/workspace-apps';
-import { AppBridgeError, serveHostAppManager, type AppManagerBackend } from './host-app-manager';
+import { AppBridgeError, serveHostAppManager, type AppManagerBackend, type CamofoxControl } from './host-app-manager';
 import { loopbackRequest } from './native-agent';
 import { checkManagerHome, createAppOperations } from './native-app-operations';
 import { catalogMetadata } from './app-manager/catalog';
@@ -52,12 +52,13 @@ export function createNativeAppBackend(home: string, guard: (target: DeploymentT
   };
 }
 
-export function startNativeAppManager({ oma, ports, credentials }: {
+export function startNativeAppManager({ oma, ports, credentials, camofox }: {
   oma: string; ports: { appManager: number; workspace: number };
   credentials: { operatorKey: string; inventoryKey: string; workspaceKey: string };
+  camofox?: CamofoxControl;
 }) {
   const { operatorKey, inventoryKey, workspaceKey } = credentials;
   const adapter = createNativeAppBackend(join(oma, 'catalog-apps'), workspaceRemovalGuard(ports.workspace, workspaceKey));
-  try { return serveHostAppManager({ port: ports.appManager, operatorKey, inventoryKey, adapter }); }
+  try { return serveHostAppManager({ port: ports.appManager, operatorKey, inventoryKey, adapter, camofox }); }
   catch { throw new Error(`Could not start the host app manager on loopback port ${ports.appManager}.`); }
 }

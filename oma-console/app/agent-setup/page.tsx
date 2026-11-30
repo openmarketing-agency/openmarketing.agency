@@ -43,7 +43,7 @@ export default function AgentSetupPage() {
       <main id="main-content" tabIndex={-1} className="agent-setup-layout">
         <header className="agent-setup-heading">
           <h1>Set up your agents</h1>
-          <p>Choose a shared model before setting up your project. You can add Composio now or later in Settings.</p>
+          <p>Choose a shared model before setting up your project. Composio and the Camofox research browser are optional and can be configured here or later in Settings.</p>
         </header>
         <div className="agent-setup-panel">
           <Suspense fallback={<p className="agent-setup-message" role="status">Loading agent settings…</p>}>

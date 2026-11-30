@@ -120,19 +120,21 @@ export async function saveCampaignModeAction(
   }
 }
 
+type PublicationApprovalResult = { error?: string; approved?: boolean; queued?: boolean };
+
 export async function approveCampaignPublicationAction(
-  campaignId: string, publicationId: string, _previous: { error?: string; queued?: boolean }, form: FormData,
-): Promise<{ error?: string; queued?: boolean }> {
+  campaignId: string, publicationId: string, _previous: PublicationApprovalResult, form: FormData,
+): Promise<PublicationApprovalResult> {
   const user = await requireUser();
   requireAgentSetup(user.id);
   const revision = form.get("revision");
   try {
-    await approveCampaignPublication(campaignId, publicationId, {
+    const publication = await approveCampaignPublication(campaignId, publicationId, {
       revision: typeof revision === "string" && /^[0-9]+$/.test(revision) ? Number(revision) : undefined,
       approver: user.id,
     });
     revalidatePath("/approvals");
-    return { queued: true };
+    return { approved: true, queued: publication.task_id !== null };
   } catch (error) {
     revalidatePath("/approvals");
     return { error: error instanceof WorkspaceRequestError ? error.message : "Couldn’t queue the publisher." };

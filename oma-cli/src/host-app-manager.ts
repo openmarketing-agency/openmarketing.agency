@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import type { AppProgress, ReportAppProgress } from './app-manager/core/progress';
 
 export type AppAction = 'init' | 'install' | 'start' | 'stop' | 'restart' | 'rename' | 'remove';
 export type AppRequest = { action: 'init' }
@@ -13,6 +14,12 @@ export type AppInventory = {
   }[];
 };
 export type AppPreview = { steps: string[]; revision: string };
+
+export type CamofoxControl = {
+  status(): Promise<{ enabled: boolean; running: boolean; healthy: boolean }>;
+  set(enabled: boolean, expected: boolean, report: ReportAppProgress): Promise<void>;
+};
+type BridgeRequest = AppRequest | { action: 'camofox'; enabled: boolean };
 export interface AppManagerBackend {
   inventory(): Promise<AppInventory>;
   preview(request: AppRequest): Promise<AppPreview>;
@@ -69,9 +76,10 @@ async function parseJson(request: Request) {
   finally { reader.releaseLock(); }
 }
 
-function appRequest(data: Record<string, unknown>): AppRequest {
+function appRequest(data: Record<string, unknown>): BridgeRequest {
   const { action, app_id, deployment_id, deployment_name } = data;
   if (action === 'init' && only(data, ['action'])) return { action };
+  if (action === 'camofox' && typeof data.enabled === 'boolean' && only(data, ['action', 'enabled'])) return { action, enabled: data.enabled };
   if (matches(app_id, appPattern)) {
     if (action === 'install' && only(data, ['action', 'app_id', 'settings'])) {
       if (data.settings === undefined) return { action, app_id };
@@ -94,14 +102,16 @@ function appRequest(data: Record<string, unknown>): AppRequest {
   throw new AppBridgeError('invalid');
 }
 
-type Operation = { operation_id: string; status: 'queued' | 'running' | 'succeeded' | 'failed'; error?: string };
-type Plan = { request?: AppRequest; preview?: AppPreview; expires: number; operation?: Operation };
+type Operation = { operation_id: string; status: 'queued' | 'running' | 'succeeded' | 'failed'; error?: string; progress?: AppProgress[] };
+const MAX_PROGRESS = 64;
+type Plan = { request?: BridgeRequest; preview?: AppPreview; expires: number; operation?: Operation };
 const PLAN_TTL = 5 * 60_000, RECEIPT_TTL = 60 * 60_000, MAX_PLANS = 64, MAX_QUEUE = 8, MAX_READS = 8;
 const opaqueId = () => randomBytes(16).toString('hex');
 
 /** Capabilities are process-local and belong to this listener's single configured backend. */
-export function serveHostAppManager({ port, operatorKey, inventoryKey, adapter, now = () => performance.now() }: {
+export function serveHostAppManager({ port, operatorKey, inventoryKey, adapter, camofox, now = () => performance.now() }: {
   port: number; operatorKey: string; inventoryKey: string; adapter: AppManagerBackend; now?: () => number;
+  camofox?: CamofoxControl;
 }) {
   if (!tokenPattern.test(operatorKey) || !tokenPattern.test(inventoryKey) || operatorKey === inventoryKey) {
     throw new Error('Invalid app-manager bridge credentials.');
@@ -110,6 +120,16 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, adapter, 
   const plans = new Map<string, Plan>(), operations = new Map<string, Operation>();
   const queue: Plan[] = [];
   let active: Promise<void> | undefined, scheduled = false, closing = false, reads = 0;
+
+  async function preview(request: BridgeRequest): Promise<AppPreview> {
+    if (request.action !== 'camofox') return adapter.preview(request);
+    if (!camofox) throw new AppBridgeError('missing');
+    const current = await camofox.status();
+    return { revision: String(current.enabled), steps: [request.enabled
+      ? 'Start Camofox and enable browser access for eligible agents.'
+      : 'Stop Camofox and remove its managed credentials and tool access from agents.',
+    'Restart the agent services to apply the change.'] };
+  }
 
   function prune() {
     for (const [id, plan] of plans) {
@@ -126,17 +146,30 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, adapter, 
       if (closing || queue.length === 0) return;
       const plan = queue.shift()!;
       const op = plan.operation!;
+      const request = plan.request!;
       op.status = 'running';
       active = (async () => {
         try {
           if (plan.expires <= now()) throw new AppBridgeError('stale');
-          const current = await adapter.preview(plan.request!);
+          const current = await preview(request);
           if (plan.expires <= now() || current.revision !== plan.preview!.revision) throw new AppBridgeError('stale');
-          await adapter.execute(plan.request!, plan.preview!);
+          const report: ReportAppProgress = (update) => {
+            const progress = op.progress ??= [];
+            if (update.status === 'running') {
+              if (progress.length === MAX_PROGRESS) progress.shift();
+              progress.push(update);
+            } else {
+              const last = progress.at(-1);
+              if (last?.status === 'running') progress[progress.length - 1] = update;
+            }
+          };
+          if (request.action === 'camofox') await camofox!.set(request.enabled, current.revision === 'true', report);
+          else await adapter.execute(request, plan.preview!);
           op.status = 'succeeded';
         } catch (error) {
           op.status = 'failed';
-          op.error = error instanceof AppBridgeError ? error.message : errors.failed[1];
+          op.error = error instanceof AppBridgeError ? error.message : request.action === 'camofox'
+            ? 'Camofox could not be changed. Check the OMA supervisor log.' : errors.failed[1];
         } finally {
           // Don't retain settings (possibly secrets) in operation receipts.
           delete plan.request;
@@ -164,16 +197,23 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, adapter, 
       if (closing) throw new AppBridgeError('unavailable');
       if (isInventory) return reply(await bounded(() => adapter.inventory()));
       if (search) throw new AppBridgeError('missing');
+      if (request.method === 'GET' && pathname === '/apps/camofox') {
+        if (!camofox) throw new AppBridgeError('missing');
+        return reply(await bounded(async () => {
+          const { enabled, running, healthy } = await camofox.status();
+          return { enabled, running, healthy };
+        }));
+      }
       prune();
       if (request.method === 'POST' && pathname === '/apps/plan') {
         return await bounded(async () => {
           if (plans.size >= MAX_PLANS) throw new AppBridgeError('busy');
           const parsed = appRequest(await parseJson(request));
-          const preview = await adapter.preview(parsed);
+          const planned = await preview(parsed);
           if (plans.size >= MAX_PLANS) throw new AppBridgeError('busy');
           const plan_id = opaqueId();
-          plans.set(plan_id, { request: parsed, preview, expires: now() + PLAN_TTL });
-          return reply({ plan_id, steps: preview.steps });
+          plans.set(plan_id, { request: parsed, preview: planned, expires: now() + PLAN_TTL });
+          return reply({ plan_id, steps: planned.steps });
         });
       }
       if (request.method === 'POST' && pathname === '/apps/operations') {

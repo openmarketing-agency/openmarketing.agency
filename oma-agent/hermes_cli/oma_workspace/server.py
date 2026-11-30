@@ -2782,6 +2782,8 @@ def main():
         raise SystemExit("Invalid workspace service credential.")
     os.umask(0o077)
     with WorkspaceHTTPServer((host, port), Path(os.environ["HERMES_HOME"]) / "oma", workspace_key) as server:
+        from .publication_recovery import PublicationRecoveryWorker
+
         pending = pending_campaign_pauses(server.root)
         if pending:
             Thread(target=recover_campaign_pauses, args=(server.root, pending, server.edit_lock), daemon=True).start()
@@ -2790,9 +2792,11 @@ def main():
             from .wordpress_worker import start_wordpress_worker
 
             worker = start_wordpress_worker(server.root, edit_lock=server.edit_lock)
+        recovery = PublicationRecoveryWorker(server.root.parent, edit_lock=server.edit_lock)
         try:
             server.serve_forever()
         finally:
+            recovery.stop()
             if worker is not None:
                 worker.stop()
 

@@ -20,6 +20,7 @@ const publication = nativeCampaignPublication
   .refine((value) => (value.content.text.trim() || value.content.media?.length) && (value.kind !== "reply" || value.target))
   .transform(({ account, content, target, approval, result, ...value }) => ({
     id: value.id, revision: value.revision, status: value.status, platform: value.platform, kind: value.kind,
+    awaitingPublisher: value.status === "approved" && value.task_id === null,
     account: { id: account.id, displayName: account.name ?? "", handle: account.handle ?? "", avatar: httpsLink(account.avatar_url) },
     content: { text: content.text, ...(content.title && { title: content.title }), media: (content.media ?? []).map(({ asset_id, kind, url, alt_text }) => ({
       assetId: asset_id, kind, url: httpsLink(url), alt: alt_text ?? "",
@@ -73,5 +74,5 @@ export async function approveCampaignPublication(campaignId: string, id: string,
   }
   const reviewed = z.object({ revision: publicationRevision, approver: z.string().min(1).max(128) }).safeParse(input);
   if (!reviewed.success) throw new WorkspaceRequestError(422, "Review the current publication before approving.");
-  await approveWorkspacePublication(campaignId, id, reviewed.data.revision, reviewed.data.approver);
+  return approveWorkspacePublication(campaignId, id, reviewed.data.revision, reviewed.data.approver);
 }
