@@ -14,7 +14,7 @@ oma-cli:
   OMA_AGENT_USER:      # Existing non-root account for Gateway, Workspace API, and Kanban.
   OMA_CONSOLE_UID:     # Console container UID and owner of its data and key copies; default 1000.
   OMA_CONSOLE_GID:     # Console container GID; default 1000.
-  OMA_R2_PUBLIC_URL:   # Public HTTPS base for release indexes and downloads; tagged CLI builds embed it.
+  OMA_R2_PUBLIC_URL:   # Optional HTTPS release base for source tools or builds without an embedded URL; default https://release.openmarketing.agency.
 
   # ./.oma/.env or command environment; non-empty command values take precedence.
   OMA_BIND_ADDRESS: "127.0.0.1"  # Only loopback is accepted by the native CLI; use a reverse proxy for public access.
@@ -34,7 +34,7 @@ oma-cli:
   DOCKER_CONTEXT:     # Leave unset or set to default; remote and rootless contexts are not supported.
 ```
 
-Ports must be distinct across enabled listeners and in the range 1024–65535. To apply operator file changes to an existing stack, run `sudo oma stop`, `sudo oma setup`, then `sudo oma start` from the installation directory. The released CLI uses its embedded R2 base; `OMA_R2_PUBLIC_URL` supplies the base for a local build without one. Offline bundles do not need it.
+Ports must be distinct across enabled listeners and in the range 1024–65535. To apply operator file changes to an existing stack, run `sudo oma stop`, `sudo oma setup`, then `sudo oma start` from the installation directory. The released CLI uses its embedded release base. Without an embedded base or `OMA_R2_PUBLIC_URL`, the CLI uses `https://release.openmarketing.agency`. Offline bundles do not need this setting.
 
 ## OMA Agent — native services
 
@@ -159,7 +159,7 @@ R2 publishing does not use a GitHub token. For the separate console image push t
 
 ```yaml
 release-ci:
-  R2_PUBLIC_URL:        # Public HTTPS base; the workflow passes it to the CLI build as OMA_R2_PUBLIC_URL.
+  R2_PUBLIC_URL:        # Set to https://release.openmarketing.agency for official releases; passed to the CLI build as OMA_R2_PUBLIC_URL.
   R2_BUCKET:            # Bucket where stack and CLI release objects are published.
   R2_ACCOUNT_ID:        # Cloudflare account ID used to build the authenticated R2 endpoint.
   R2_ACCESS_KEY_ID:     # Actions secret mapped to AWS_ACCESS_KEY_ID for the R2 publisher.

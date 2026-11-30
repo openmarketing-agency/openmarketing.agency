@@ -13,7 +13,7 @@ New to the codebase? See the [architecture and workflow diagrams](docs/architect
 
 ### Released stack
 
-Install the standalone [OMA CLI](oma-cli/README.md) on Linux amd64 or arm64 with Bubblewrap (`bubblewrap`), Python 3.12+, GNU tar, and local rootful Docker with Compose. Prepare a root-owned installation directory and a dedicated non-root agent account. The Agent supervisor does not require systemd and is not registered to start at boot.
+Install the standalone [OMA CLI](oma-cli/README.md) on Linux amd64 or arm64 with Bubblewrap (`bubblewrap`), Python 3.12+, GNU tar, and local rootful Docker with Compose. The CLI uses `https://release.openmarketing.agency` for online installs, update checks, and upgrades. Prepare a root-owned installation directory and a dedicated non-root agent account. The Agent supervisor does not require systemd and is not registered to start at boot.
 
 ```sh
 sudo OMA_AGENT_USER=oma-agent oma install

@@ -42,6 +42,27 @@ test('native manifests reject noncanonical assets and digests', () => {
 
 const r2Base = 'https://r2.example.test/downloads';
 
+test('stack and CLI releases use the public release domain without configuration', async () => {
+  const previous = process.env.OMA_R2_PUBLIC_URL;
+  delete process.env.OMA_R2_PUBLIC_URL;
+  try {
+    const base = 'https://release.openmarketing.agency';
+    const urls: string[] = [];
+    const request = (async (url: string) => {
+      urls.push(url);
+      return Response.json({ versions: [version] });
+    }) as typeof fetch;
+    expect(await nativeVersions(platform, request)).toEqual([version]);
+    expect(await cliVersions('amd64', request)).toEqual([version]);
+    expect(urls).toEqual([`${base}/versions/releases.json`, `${base}/oma-cli/versions/releases.json`]);
+    expect(releaseUrl('stack', version, 'oma-native-stack.json')).toBe(`${base}/versions/${version}/oma-native-stack.json`);
+    expect(releaseUrl('cli', version, 'SHA256SUMS')).toBe(`${base}/oma-cli/versions/${version}/SHA256SUMS`);
+  } finally {
+    if (previous === undefined) delete process.env.OMA_R2_PUBLIC_URL;
+    else process.env.OMA_R2_PUBLIC_URL = previous;
+  }
+});
+
 test('discovers only the requested R2 release channel and sorts stable versions numerically', async () => {
   const request = (async (url: string) => {
     if (url === `${r2Base}/versions/${version}/oma-native-stack.json`) return Response.json(registry());
