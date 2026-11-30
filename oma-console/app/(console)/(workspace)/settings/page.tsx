@@ -3,6 +3,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { SettingsNavigation } from "@/components/settings-navigation";
 import { StandaloneModelSettings } from "@/components/standalone-model-settings";
 import { Loading } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
@@ -30,6 +31,7 @@ export default function SettingsPage() {
         <h1>Settings</h1>
         <p>Choose the provider and model shared by your default and maintenance agents.</p>
       </header>
+      <SettingsNavigation current="agents" />
       <div className="workspace-settings-panel">
         <Suspense fallback={<Loading label="Loading agent settings…" />}>
           <AgentSettings />

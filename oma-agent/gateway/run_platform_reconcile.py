@@ -636,7 +636,8 @@ class GatewayPlatformReconcileMixin:
         plan = plan_platform_changes({p: bp for p, (_c, bp) in wanted.items()}, built, live)
         for platform in plan.forget:
             built.pop(platform, None)
-        # Runner-read settings (the home channel) are live at once, whatever the adapter plan says.
+        # Chat routes and home channels are read by the runner, so edits need no adapter rebuild.
+        self.config.profile_routes = fresh.profile_routes
         publish_runner_owned_settings(self.config.platforms, fresh.platforms)
         if not plan:
             return plan, installed, own_write

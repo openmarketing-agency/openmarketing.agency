@@ -36,6 +36,7 @@ from hermes_yaml import YAMLError, roundtrip_yaml, safe_load
 from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.scalarstring import LiteralScalarString
 
+from .channels import ChannelSettingsError, read_channel_settings, update_channel_settings
 from .custom_mcp import MCPCheckError, approved_url, check_tools, toolkit_connections
 from .paths import managed_path
 
@@ -2198,6 +2199,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     result["standaloneModels"] = models
             elif self.path == "/workspace/campaign-integrations":
                 result = campaign_integration_catalog()
+            elif self.path == "/workspace/channels":
+                with self.server.edit_lock:
+                    try:
+                        result = read_channel_settings(self.server.root.parent)
+                    except (ValueError, RecursionError):
+                        raise ChannelSettingsError(422, "The gateway's channel settings could not be read.") from None
             elif changes:
                 result = campaign_change_snapshot(self.server.root, changes[1])
             elif self.path == "/workspace/tool-selections":
@@ -2231,7 +2238,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             else:
                 self.reply(404, {"message": "Unknown workspace request."})
                 return
-        except WorkspaceError as error:
+        except (WorkspaceError, ChannelSettingsError) as error:
             self.reply(error.status, {"message": str(error)})
             return
         except OSError:
@@ -2384,6 +2391,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.reply(200, result)
 
     def do_PUT(self):
+        if self.path == "/workspace/channels":
+            return self.put_channels()
         path = re.fullmatch(r"/workspace/([^/]+)/([^/]+)(/knowledge|/config|/plan|/lifecycle|/mode|/custom-mcp)?", self.path)
         selection = self.path == "/workspace/tool-selections"
         if not selection and (not path or (path[3] == "/knowledge" and path[1] != "brands") or (
@@ -2411,6 +2420,22 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         else:
             status = 409 if lifecycle and result.get("missing_model") else 202 if lifecycle and result["state"] == "pausing" else 200
             self.reply(status, result)
+
+    def put_channels(self):
+        try:
+            if self.headers.get_content_type() != "application/json":
+                raise WorkspaceError(415, "Channel settings require a JSON request.")
+            request = self.read_update(16 * 1024)
+            with self.server.edit_lock:
+                result = update_channel_settings(self.server.root.parent, request)
+        except (WorkspaceError, ChannelSettingsError) as error:
+            self.reply(error.status, {"message": str(error)})
+        except (ValueError, RecursionError):
+            self.reply(400, {"message": "Invalid channel settings."})
+        except OSError:
+            self.reply(503, {"message": "Could not save channel settings."})
+        else:
+            self.reply(200, result)
 
     def update_with_lock(self, selection, path, request):
         with self.server.edit_lock:
