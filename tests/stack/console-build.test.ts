@@ -65,7 +65,7 @@ test('standalone console builds from its own directory without moving its data',
   expect(Object.keys(services)).toEqual(['console']);
   expect(services.console.build).toMatchObject({ context: join(root, 'oma-console'), dockerfile: 'Dockerfile', target: 'oma-tooling' });
   expect(services.console.volumes).toContainEqual(expect.objectContaining({ source: join(root, '.oma/console-only'), target: '/app/data' }));
-});
+}, 20_000); // Allow the first Docker Compose plugin invocation on a cold hosted runner.
 
 test.each([
   ['dev builds the checkout CLI on Linux', 'dev', false, 'Linux'],
