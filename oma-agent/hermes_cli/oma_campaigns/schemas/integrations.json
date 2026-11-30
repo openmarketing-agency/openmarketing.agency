@@ -1634,8 +1634,6 @@
   "temporal": {"name": "Temporal", "composio": "temporal"},
   "tenderlead": {"name": "TenderLead", "composio": "tenderlead"},
   "test-app": {"name": "Test app", "composio": "test_app"},
-  "testapp": {"name": "Test App", "composio": null, "local": true},
-  "testclient": {"name": "Test Client", "composio": null, "local": true},
   "text-to-pdf": {"name": "Text to pdf", "composio": "text_to_pdf"},
   "textcortex": {"name": "Textcortex", "composio": "textcortex"},
   "textit": {"name": "Textit", "composio": "textit"},
