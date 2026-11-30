@@ -53,7 +53,10 @@ test('native Compose configuration is console and optional browser only, with se
 test('dev Compose watches only console source and retains the same private connections', () => fixture(dir => {
   const settings = nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '13000' });
   const { services } = JSON.parse(nativeComposeSpec({ consoleImage: 'oma-console:dev', camofox, uid: 1000, gid: 1000, settings, devSource: '/checkout/oma-console' }));
-  expect(services.console.command).toContain('127.0.0.1');
+  // Next's default Turbopack build compiles the console's Tailwind utilities.
+  expect(services.console.command).toEqual([
+    'node', '--require', './scripts/compose-startup.cjs', 'node_modules/next/dist/bin/next', 'dev', '--hostname', '127.0.0.1',
+  ]);
   expect(services.console.environment).toMatchObject({ OMA_ENVIRONMENT: 'development', PORT: '13000', OMA_AGENT_URL: 'http://127.0.0.1:8642' });
   expect(services.console.develop.watch[0]).toMatchObject({ path: '/checkout/oma-console', target: '/app' });
   expect(services.console.develop.watch[0].ignore).toContain('.env.*');

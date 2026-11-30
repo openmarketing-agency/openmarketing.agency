@@ -126,12 +126,12 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
             Connect your apps in your Composio dashboard, then paste its MCP URL and API key. Only the default agent uses them.
           </p>
           <div className="standalone-model-grid">
-            <Field id="composio-url" label="MCP URL" wide>
+            <Field id="composio-url" label="MCP URL" wide={!setup}>
               <Input id="composio-url" name="composioUrl" type="url" value={composioUrl}
                 onChange={(event) => setComposioUrl(event.target.value)} placeholder="https://connect.composio.dev/mcp"
                 maxLength={2048} spellCheck={false} required />
             </Field>
-            <Field id="composio-key" label="API key" wide
+            <Field id="composio-key" label="API key" wide={!setup}
               hint={current.hasComposioKey ? "A key is saved. Leave blank to keep it." : "Add your Composio consumer API key."}>
               <Input id="composio-key" name="composioKey" type="password" autoComplete="new-password"
                 maxLength={4096} required={composioKeyRequired} aria-describedby="composio-key-hint" />

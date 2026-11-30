@@ -1,4 +1,4 @@
-/** Verifies that onboarding sends credentials only to sync, gives Composio only to the default agent, and confirms both native settings. */
+/** Verifies the agent setup form and the private sync of settings and credentials to both built-in agents. */
 
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -35,10 +35,8 @@ test("agent setup leaves submission available for browser validation before hydr
 
   const { StandaloneModelSettings } = require(view) as typeof import("../components/standalone-model-settings");
   const selection = { provider: "", modelId: "", baseUrl: "", reasoningEffort: "" } as const;
-  const html = renderToStaticMarkup(createElement(StandaloneModelSettings, {
-    setup: true,
-    models: { revision: "a".repeat(64), default: selection, maintenance: selection, composioUrl: "", hasComposioKey: false },
-  }));
+  const models = { revision: "a".repeat(64), default: selection, maintenance: selection, composioUrl: "", hasComposioKey: false };
+  const html = renderToStaticMarkup(createElement(StandaloneModelSettings, { setup: true, models }));
   const button = html.match(/<button[^>]*>Sync and continue<\/button>/)?.[0];
   assert.ok(button);
   assert.doesNotMatch(button, /(?:^|\s)disabled(?:=""|(?=\s|>))/);
@@ -46,6 +44,13 @@ test("agent setup leaves submission available for browser validation before hydr
     const input = html.match(new RegExp(`<input(?=[^>]*name="${field}")[^>]*>`))?.[0];
     assert.ok(input, `Missing input for ${field}`);
     assert.match(input, /\brequired\b/);
+  }
+
+  // Only first-run setup can pair the two Composio fields in a desktop row.
+  const settings = renderToStaticMarkup(createElement(StandaloneModelSettings, { models }));
+  for (const id of ["composio-url", "composio-key"]) {
+    assert.ok(html.includes(`class="standalone-model-field"><label for="${id}"`));
+    assert.ok(settings.includes(`class="standalone-model-field" data-wide="true"><label for="${id}"`));
   }
 });
 

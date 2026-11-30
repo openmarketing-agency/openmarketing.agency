@@ -1,4 +1,4 @@
-/** Checks public auth routes and signed-in chat routing with a disposable database in production or development. */
+/** Checks public auth, compiled development styles, and signed-in chat routing with a disposable database. */
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -53,7 +53,22 @@ async function assertRedirect(path, destination) {
 async function assertPage(path, text, headers) {
   const response = await request(path, { headers });
   assert.equal(response.status, 200, path);
-  assert.ok((await response.text()).includes(text), path + " did not render " + text);
+  const html = await response.text();
+  assert.ok(html.includes(text), path + " did not render " + text);
+  return html;
+}
+
+async function assertControlStyles(html) {
+  // The login form uses the same button and input components as agent setup.
+  const stylesheets = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((match) => match[1]);
+  assert.ok(stylesheets.length, "Login must link to compiled stylesheets");
+  const css = (await Promise.all(stylesheets.map(async (path) => {
+    const response = await request(path);
+    assert.equal(response.status, 200, path);
+    return response.text();
+  }))).join("\n");
+  assert.ok(/\.bg-primary\s*\{/.test(css), "Missing Tailwind button styles");
+  assert.ok(/\.border-input\s*\{/.test(css), "Missing Tailwind input styles");
 }
 
 try {
@@ -70,7 +85,8 @@ try {
   await assertRedirect("/", "/dashboard");
   await assertRedirect("/dashboard", "/login?next=%2Fdashboard");
   await assertRedirect("/tasks", "/login?next=%2Ftasks");
-  await assertPage("/login?next=%2Fdashboard", "Sign in");
+  const loginPage = await assertPage("/login?next=%2Fdashboard", "Sign in");
+  if (development) await assertControlStyles(loginPage);
   await assertPage("/register", "Create account");
 
   const email = "routing@example.test";

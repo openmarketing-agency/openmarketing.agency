@@ -7,12 +7,13 @@ import { Suspense } from "react";
 import { logoutAction } from "@/app/actions/auth";
 import { Brand } from "@/components/brand";
 import { StandaloneModelSettings } from "@/components/standalone-model-settings";
+import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/dal";
 import { needsAgentSetup } from "@/lib/server/agent-setup";
 import { loadAgentWorkspace } from "@/lib/server/agent-workspace";
 import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-setup";
-import "@/app/onboarding/onboarding.css";
-import { Button } from "@/components/ui/button";
+
+import "./agent-setup.css";
 
 export const metadata: Metadata = { title: "Set up your agents" };
 
@@ -23,7 +24,11 @@ async function AgentSetup() {
   }
   const { records, error } = await loadAgentWorkspace();
   if (!records?.standaloneModels) {
-    return <p className="form-error" role="alert">{error ?? "Both agents must be available. Check that oma-agent is running and reload this page."}</p>;
+    return (
+      <div className="agent-setup-message">
+        <p className="form-error" role="alert">{error ?? "Both agents must be available. Check that oma-agent is running and reload this page."}</p>
+      </div>
+    );
   }
   return <StandaloneModelSettings setup models={records.standaloneModels} />;
 }
@@ -35,13 +40,13 @@ export default function AgentSetupPage() {
         <Brand href="/dashboard" />
         <form action={logoutAction}><Button type="submit" variant="ghost">Sign out</Button></form>
       </header>
-      <main id="main-content" tabIndex={-1} className="project-setup-layout">
-        <header className="project-setup-heading">
+      <main id="main-content" tabIndex={-1} className="agent-setup-layout">
+        <header className="agent-setup-heading">
           <h1>Set up your agents</h1>
-          <p>Configure the provider, model, and shared reasoning effort for your agents, and connect Composio tools, before starting project setup.</p>
+          <p>Choose a shared model and connect Composio tools before setting up your project.</p>
         </header>
-        <div className="project-setup-panel is-wide">
-          <Suspense fallback={<p className="project-setup-loading" role="status">Loading agent settings…</p>}>
+        <div className="agent-setup-panel">
+          <Suspense fallback={<p className="agent-setup-message" role="status">Loading agent settings…</p>}>
             <AgentSetup />
           </Suspense>
         </div>
