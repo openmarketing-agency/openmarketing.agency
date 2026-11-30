@@ -42,6 +42,7 @@ from tools.mcp_approved_http import load_endpoints
 from .channels import ChannelSettingsError, read_channel_settings, update_channel_settings
 from .custom_mcp import MCPCheckError, check_tools, toolkit_connections
 from . import integration_bindings as bindings
+from . import managed_mcp
 from .errors import WorkspaceError
 from .onboarding import confirm_onboarding, onboarding_progress, start_onboarding
 from .paths import MAX_FILE_SIZE, managed_path, open_directory, read_file
@@ -1242,7 +1243,10 @@ def checked_sync_env(value):
     from hermes_cli.oma_campaigns.credentials import validate_sync_env
 
     try:
-        return validate_sync_env(value)
+        env = validate_sync_env(value)
+        if managed_mcp.KEY_NAME in env:
+            raise ValueError("OMA manages the MCP key")
+        return env
     except ValueError:
         raise WorkspaceError(422, "Invalid profile API keys.") from None
 
@@ -1553,6 +1557,9 @@ def sync_campaign_configuration(root, campaign_id, request, *, deploy=False):
         command = [sys.executable, "-m", "hermes_cli.oma_campaigns.sync", campaign_id, "--env-stdin"]
         payload = json.dumps(env).encode()
         command_env = {"HERMES_HOME": str(root.parent)}
+        if managed_mcp.configured(root.parent):
+            command_env.update({name: os.environ[name] for name in ("OMA_CONNECTOR_PRIVATE_DIR", "OMA_WORKSPACE_PORT")
+                                if name in os.environ})
         try:
             run_campaign_command(root, command, command_env, payload=payload)
             updated, _ = read_file(record)
@@ -1794,8 +1801,17 @@ def preflight_integration_binding(root, campaign, key, binding, check_current):
             if key not in connection_state.CONNECTORS or not catalog.get("local") or binding["app_id"] != key:
                 raise ValueError("This integration does not have an OMA-managed connector for that app.")
             preflight = {"wordpress": bindings.preflight_wordpress, "listmonk": bindings.preflight_listmonk}.get(key)
+            mcp_endpoint = managed_mcp.upstream(root.parent, binding) if managed_mcp.configured(root.parent) else None
+            if mcp_endpoint:
+                from .managed_mcp_protocol import probe
+
+                _, row = bindings._managed_target(binding, key, key)
+                probe(mcp_endpoint)
+                check_current()
+                if not preflight:
+                    return row["url"], None
             if not preflight:
-                raise ValueError("This integration does not have an OMA-managed connector for that app.")
+                raise ValueError("Ask the host administrator to configure the managed MCP endpoint for this app deployment.")
             return preflight(root.parent, binding, check_current)
         if source == "composio":
             slug = catalog.get("composio")
@@ -1884,7 +1900,9 @@ def persist_integration_connection(root, campaign_id, edit_lock, revised, key, b
                     with journal:
                         replace_file(record, "config.yaml", mode, updated, lambda: read_file(record)[0] == source)
                         replaced = True
-                except (OSError, sqlite3.Error, WorkspaceError):
+                        if prior.get(key) != binding:
+                            managed_mcp.invalidate_binding(root.parent, campaign_id, key)
+                except (OSError, sqlite3.Error, WorkspaceError, ValueError):
                     try:
                         if replaced and read_file(record)[0] == updated:
                             replace_file(record, "config.yaml", mode, source, lambda: read_file(record)[0] == updated)
@@ -2661,6 +2679,12 @@ class AuthenticatedWorkspaceHandler(WorkspaceHandler):
         values = self.headers.get_all("Authorization", [])
         if len(values) == 1:
             scheme, _, token = values[0].partition(" ")
+            route = managed_mcp.PATH.fullmatch(self.path)
+            if route and scheme.lower() == "bearer" and managed_mcp.KEY.fullmatch(token):
+                from .managed_mcp_protocol import serve
+
+                serve(self, route[1], route[2], token)
+                return False
             if scheme.lower() == "bearer" and re.fullmatch(r"[0-9a-f]{64}", token) and compare_digest(token, self.server.workspace_key):
                 return True
         self.close_connection = True
