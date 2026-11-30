@@ -29,7 +29,7 @@ export default function SettingsPage() {
     <div className="workspace-settings">
       <header>
         <h1>Settings</h1>
-        <p>Choose the provider and model shared by your default and maintenance agents.</p>
+        <p>Configure your shared agent model, Composio tools, and the optional Camofox research browser.</p>
       </header>
       <SettingsNavigation current="agents" />
       <div className="workspace-settings-panel">

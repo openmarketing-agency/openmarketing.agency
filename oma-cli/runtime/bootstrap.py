@@ -1,4 +1,5 @@
 from copy import deepcopy
+from dataclasses import dataclass
 
 from io import StringIO
 import json
@@ -14,9 +15,10 @@ from urllib.parse import urlsplit
 
 
 from dotenv.parser import parse_stream
+from agent.skill_utils import parse_config_string_list
 from hermes_cli.config import atomic_config_replace, require_readable_config_before_write
 from hermes_cli.oma_workspace.paths import managed_path
-from hermes_constants import named_profile_is_live
+from hermes_constants import PROFILE_ID_RE, named_profile_is_live
 
 
 MAX_ENV_BYTES = 256 * 1024
@@ -25,6 +27,7 @@ HEX_TOKEN = re.compile(r"[0-9a-f]{64}")
 VISIBLE_TOKEN = re.compile(r"[\x21-\x7e]+")
 
 CAMOFOX_VALUES = {"CAMOFOX_URL": None, "CAMOFOX_API_KEY": None}
+CAMOFOX = "camofox"
 
 
 class NativeCredentialError(Exception):
@@ -94,39 +97,140 @@ class NativeEnv:
         atomic_write(self.path, text.encode())
 
 
-def configure_camofox(root, url, key):
-    maintenance = managed_path(root, "profiles", "maintenance")
-    if not (url and key and named_profile_is_live(maintenance)):
-        raise SystemExit("Camofox requires a URL, an API key, and an installed maintenance profile")
-    values = {"CAMOFOX_URL": url, "CAMOFOX_API_KEY": key}
+def camofox_profiles(root):
+    profiles = managed_path(root, "profiles")
+    yield "default", root
+    maintenance = managed_path(profiles, "maintenance")
+    if named_profile_is_live(maintenance):
+        yield "maintenance", maintenance
+    records = managed_path(root, "oma", "agents")
+    if records.is_dir():
+        for record in sorted(records.iterdir()):
+            agent_id = record.name
+            if "__" in agent_id and PROFILE_ID_RE.fullmatch(agent_id) and not record.is_symlink():
+                profile = profiles / agent_id
+                if not profile.is_symlink() and named_profile_is_live(profile):
+                    if managed_path(record, "config.yaml").is_file():
+                        yield agent_id, profile
 
+
+def camofox_list(node, field, enabled, *, default=(), names=(CAMOFOX,)):
+    current = node.get(field)
+    if current is not None and not isinstance(current, list):
+        raise ValueError("Invalid Camofox selection list")
+    if enabled:
+        selected = current if current is not None else list(default)
+        if CAMOFOX not in selected:
+            selected = [*selected, CAMOFOX]
+        if selected != current:
+            node[field] = selected
+    elif current is not None and any(name in names for name in current):
+        node[field] = [name for name in current if name not in names]
+
+
+def camofox_configuration(config, enabled, *, fallback=None, plugin_names=(CAMOFOX,)):
+    updated = deepcopy(config)
+    agent = updated.setdefault("agent", {}) if enabled else updated.get("agent", {})
+    if enabled and fallback is None:
+        fallback = config.get("platform_toolsets", {}).get("api_server", ["hermes-api-server"])
+    camofox_list(agent, "enabled_toolsets", enabled, default=fallback or ())
+    plugins = updated.setdefault("plugins", {})
+    camofox_list(plugins, "enabled", enabled, names=plugin_names)
+    camofox_list(plugins, "disabled", not enabled, names=plugin_names)
+    return updated
+
+
+def camofox_install(profile):
+    # Use the released Hermes catalog's own install, dependency and recall checks.
+    from agent.runtime_scope import bind_profile_scope
+    from hermes_cli.default_plugins import fetch_allowed
+    from hermes_cli.plugin_catalog import load_catalog
+    from hermes_cli.plugins_cmd_catalog import install_catalog_entry
+
+    if not fetch_allowed(profile):
+        raise ValueError("Camofox plugin installation is not allowed for this profile")
+    entry = next(entry for entry in load_catalog() if entry.name == CAMOFOX and entry.tier == "official")
+    with bind_profile_scope(profile, hydrate_secrets=False):
+        install_catalog_entry(entry, force=False, assume_deps_consent=True)
+
+
+@dataclass
+class CamofoxProfile:
+    profile: Path
+    env: NativeEnv
+    enabled: bool
+    installed: bool
+    configs: tuple
+
+
+def plan_camofox_profile(root, agent_id, profile, url, previous):
+    from hermes_cli.plugin_identity import installed_trees, plugin_identity
+    from hermes_cli.plugins_cmd_catalog import refuse_if_installed_removed
+
+    env = NativeEnv(profile / ".env")
+    # A different endpoint belongs to the operator, not this stack's sidecar.
+    if env.values.get("CAMOFOX_URL") not in (None, "", previous, url):
+        return None
+    path = managed_path(profile, "config.yaml")
+    config = require_readable_config_before_write(path)
+    saved_path = managed_path(root, "oma", "agents", agent_id, "config.yaml")
+    saved = require_readable_config_before_write(saved_path) if saved_path.is_file() else None
+    enabled = bool(url) and not any(CAMOFOX in parse_config_string_list(item.get("agent", {}).get("disabled_toolsets"))
+                                    for item in (config, saved or {}))
+    names = set(plugin_identity(CAMOFOX))
+    installed = False
+    for tree, identity in installed_trees(managed_path(profile, "plugins")).items():
+        if names.intersection(identity):
+            if enabled:
+                refuse_if_installed_removed(CAMOFOX, tree)
+            installed = True
+            names.update(identity)
+    next_config = camofox_configuration(config, enabled, plugin_names=names)
+    configs = [(path, config, next_config)]
+    if saved is not None:
+        fallback = next_config.get("agent", {}).get("enabled_toolsets")
+        configs.append((saved_path, saved, camofox_configuration(saved, enabled, fallback=fallback, plugin_names=names)))
+    return CamofoxProfile(profile, env, enabled, installed, tuple(configs))
+
+
+def configure_camofox(root, url=None, key=None):
     marker, previous = camofox_marker(root)
-    envs = [NativeEnv(profile / ".env") for profile in (root, maintenance)]
-    managed = [env for env in envs if env.values.get("CAMOFOX_URL") in (None, "", previous)]
-    if managed:
+    profiles = list(camofox_profiles(root))
+    if url and (not key or not any(agent_id == "maintenance" for agent_id, _ in profiles)):
+        raise ValueError("Camofox requires an API key and an installed maintenance profile")
+    def plan_profiles():
+        return [plan for agent_id, profile in profiles
+                if (plan := plan_camofox_profile(root, agent_id, profile, url, previous)) is not None]
+
+    plans = plan_profiles()
+    # Do not publish credentials or selections if a required plugin cannot be installed.
+    missing = [plan.profile for plan in plans if plan.enabled and not plan.installed]
+    if missing:
+        for profile in missing:
+            camofox_install(profile)
+        # Downloads can take time; preserve edits to the profile or record made meanwhile.
+        plans = plan_profiles()
+        if any(plan.enabled and not plan.installed for plan in plans):
+            raise ValueError("Some OMA agents are still missing the Camofox plugin")
+    if url and previous != url:
         marker.parent.mkdir(mode=0o700, exist_ok=True)
-        for env in managed:
-            env.update(values)
-        if previous != url:
-            atomic_write(marker, (url + "\n").encode())
+        atomic_write(marker, (url + "\n").encode())
+    for plan in plans:
+        plan.env.update({"CAMOFOX_URL": url, "CAMOFOX_API_KEY": key} if plan.enabled else CAMOFOX_VALUES)
+        for path, before, after in plan.configs:
+            if before != after:
+                atomic_config_replace(path, after)
+    if not url:
+        marker.unlink(missing_ok=True)
 
 
 def camofox_marker(root):
-    marker = root / ".oma" / "camofox-url"
+    marker = managed_path(root, ".oma", "camofox-url")
     try:
         return marker, read_private_text(marker, MAX_TOKEN_BYTES).strip()
     except FileNotFoundError:
         return marker, None
 
-
-def disable_native_camofox(root):
-    marker, previous = camofox_marker(root)
-    maintenance = managed_path(root, "profiles", "maintenance")
-    for env in [NativeEnv(profile / ".env") for profile in (root, maintenance)]:
-        url = env.values.get("CAMOFOX_URL")
-        if url and url == previous:
-            env.update(CAMOFOX_VALUES)
-    marker.unlink(missing_ok=True)
 
 
 def configure_native_camofox(root):
@@ -254,7 +358,7 @@ def native_main(args):
         if args == ["--configure-native-camofox"]:
             return configure_native_camofox(home)
         if args == ["--disable-native-camofox"]:
-            disable_native_camofox(home)
+            configure_camofox(home)
             return 0
         if args not in (["--native"], ["--native", "--provision-missing"]):
             return 2

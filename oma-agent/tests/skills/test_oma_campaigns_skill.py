@@ -1880,6 +1880,8 @@ def test_new_campaign_camofox_requires_complete_saved_pair(bundle, capsys, monke
         assert ("camofox" in read_mapping(path)["agent"]["enabled_toolsets"]) == configured
         assert pair["CAMOFOX_API_KEY"] not in path.read_text(encoding="utf-8")
     assert load_env_file(orchestrator / ".env") == (pair if configured else {})
+    plugins = read_mapping(orchestrator / "config.yaml").get("plugins", {})
+    assert ("camofox" in plugins.get("disabled", [])) == (not configured)
     assert set(read_mapping(worker / "config.yaml")["agent"]["enabled_toolsets"]) == BASE_TOOLSETS | {"kanban"}
     assert load_env_file(worker / ".env") == {}
     (home / ".env").write_text("", encoding="utf-8")
@@ -1918,6 +1920,7 @@ def test_new_campaign_camofox_respects_opt_out_and_rejects_legacy_selection(bund
     worker_policy = read_mapping(profiles / "demo__worker/config.yaml")["agent"]
     assert set(worker_policy["enabled_toolsets"]) == BASE_TOOLSETS
     assert worker_policy["disabled_toolsets"] == ["camofox"]
+    assert "camofox" in read_mapping(profiles / "demo__worker/config.yaml")["plugins"]["disabled"]
 
 
 def test_generated_cron_belongs_to_the_verified_owner(bundle, capsys):

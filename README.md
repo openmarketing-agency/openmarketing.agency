@@ -105,7 +105,9 @@ Press Ctrl+C to stop `make dev`. For installed stacks use `sudo oma stop` from t
 
 ### Optional Camofox
 
-Camofox is off by default. The CLI uses a digest-pinned image, manages its API key privately for the `default` and `maintenance` profiles, and never puts that key in the console environment. Its port is published on host loopback only (default `9377`).
+You can enable or disable Camofox from **Settings → Agents** or the first **Set up your agents** screen in a native installation. The Console shows host progress while the agent profiles are synced. The CLI commands below manage the same setting.
+
+Camofox is off by default. The CLI uses a digest-pinned image and publishes its port on host loopback only (default `9377`). Enabling it installs the Hermes Camofox plugin where missing, enables the toolset, and writes the managed endpoint and key privately for eligible `default`, `maintenance`, and installed campaign agents. It also updates the saved OMA agent records so a later sync keeps the tool setting. Agents can opt out via `agent.disabled_toolsets: [camofox]`. The Console never receives the key.
 
 ```sh
 sudo oma camofox enable
@@ -113,7 +115,7 @@ sudo oma start camofox
 sudo oma camofox status
 ```
 
-`oma camofox disable` stops it, removes its CLI-managed credential wiring, and keeps it off across setup and restart. It leaves manually configured browser settings alone. `oma stop camofox` is temporary. Browser service health does not prove that a profile is permitted to call browser tools.
+`oma camofox disable` stops the service, removes the managed URL and key from agent profiles, removes `camofox` from their enabled toolsets, and disables the plugin without uninstalling it. Both commands leave separately configured endpoints and the built-in `browser` toolset alone. Re-running either command reconciles installed agents without applying unrelated saved edits. `oma stop camofox` is temporary and does not change agent settings.
 
 ## Release
 

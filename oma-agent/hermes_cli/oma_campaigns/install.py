@@ -260,6 +260,12 @@ def _configure_camofox(home: Path, configs: dict[str, dict]) -> tuple[dict[str, 
 
 
 def _initialize(agent: Agent, config: dict, credentials: dict[str, str], staging: Path) -> None:
+    if "CAMOFOX_API_KEY" not in credentials:
+        # The default-plugin installer must not turn Camofox on for an unconfigured role.
+        plugins = config.get("plugins", {})
+        config = {**config, "plugins": {**plugins,
+                                        "enabled": [name for name in plugins.get("enabled", []) if name != "camofox"],
+                                        "disabled": list(dict.fromkeys([*plugins.get("disabled", []), "camofox"]))}}
     atomic_config_replace(staging / "config.yaml", config)
     with bind_profile_scope(staging, hydrate_secrets=False):
         for name, value in credentials.items():
