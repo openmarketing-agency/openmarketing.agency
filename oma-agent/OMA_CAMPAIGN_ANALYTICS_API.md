@@ -76,7 +76,7 @@ Every managed Analyst has access to the OMA analytics skills. They guide the Ana
 
 - [`google-search-analytics`](oma-bundle/skills/analytics/google-search-analytics/SKILL.md) and [`ga4-analytics`](oma-bundle/skills/analytics/ga4-analytics/SKILL.md) explain which metrics to request, how to match the verified website to its property, and how to handle reporting limits. Either can use a native MCP connection or Composio.
 - [`composio-analytics`](oma-bundle/skills/analytics/composio-analytics/SKILL.md) explains how to discover read-only tools and schemas from connected integrations.
-- [`social-media-analytics`](oma-bundle/skills/analytics/social-media-analytics/SKILL.md) covers post counts, per-post performance, and replied, unreplied, and unknown audience-comment counts.
+- [`social-media-analytics`](oma-bundle/skills/analytics/social-media-analytics/SKILL.md) covers post counts, per-post metrics and separate engagement totals by platform/account, and replied, unreplied, and unknown audience-comment counts. Totals distinguish activity during the reporting period from lifetime counters on posts published in that period.
 
 The [`analytics-dataset` skill](oma-bundle/skills/analytics/analytics-dataset/SKILL.md) gives Analysts the observation format and save/read workflow. The Analyst's CLI reads and writes its own campaign's `data.sqlite3`. The default profile can also read saved observations. These commands do not contact providers.
 
