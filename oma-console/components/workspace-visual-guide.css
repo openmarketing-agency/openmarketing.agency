@@ -16,17 +16,16 @@
   min-width: 0;
   overflow: hidden;
   border-radius: 14px;
-  background: #eee9fa;
-  color: #251d39;
+  background: var(--raised);
+  color: var(--text);
 }
-.record-cover[data-kind="playbook"] { background: #fff0d9; color: #39271b; }
+.record-cover[data-kind="playbook"] { background: var(--accent-soft); }
 .record-document-detail[data-brand-color] .record-cover[data-kind="brand"] {
-  background: color-mix(in srgb, var(--guide-brand) 9%, #fff);
-  color: color-mix(in srgb, var(--guide-brand) 23%, #17191a);
+  background: color-mix(in srgb, var(--guide-brand) 9%, var(--surface));
+  color: color-mix(in srgb, var(--guide-brand) 23%, var(--text));
 }
 .record-cover[data-specimen] {
-  background: color-mix(in srgb, var(--cover-swatch) 9%, #fff);
-  color: #182a24;
+  background: color-mix(in srgb, var(--cover-swatch) 9%, var(--surface));
 }
 .record-cover-copy {
   display: flex;
@@ -59,7 +58,7 @@
   padding: .25rem;
   margin-bottom: .875rem;
   border-radius: 8px;
-  background: #fff;
+  background: var(--surface);
   object-fit: contain;
 }
 .record-cover-link {
@@ -76,12 +75,13 @@
 }
 .record-cover-art { position: relative; display: grid; place-items: center; min-width: 0; isolation: isolate; }
 .record-cover-art > img { object-fit: cover; }
+.record-cover-art > img[data-fallback-art] { filter: grayscale(1); }
 .record-cover-palette { position: absolute; display: flex; inset: auto 0 0; height: 1.75rem; border-top: 1px solid #0001; }
 .record-cover-palette i { flex: 1; }
-.record-cover-palette span { display: grid; place-items: center; width: 1.75rem; color: #182a24; background: #fff; }
+.record-cover-palette span { display: grid; place-items: center; width: 1.75rem; color: var(--text); background: var(--surface); }
 .record-cover-palette:focus-visible { outline-offset: -2px; }
 #brand-palette { scroll-margin-top: calc(var(--workbench-header, 0px) + 1rem); }
-.record-cover[data-specimen] .record-cover-art { background: color-mix(in srgb, var(--cover-swatch) 64%, #fff); }
+.record-cover[data-specimen] .record-cover-art { background: color-mix(in srgb, var(--cover-swatch) 64%, var(--surface)); }
 .record-cover-specimen {
   position: relative;
   display: grid;
@@ -103,7 +103,7 @@
   box-shadow: 0 8px 12px #1112;
   transform: translate(7%, 9%) rotate(15deg);
 }
-.record-cover-specimen::after { background: #fff; box-shadow: 0 4px 8px #1112; }
+.record-cover-specimen::after { background: var(--surface); box-shadow: 0 4px 8px #1112; }
 .record-cover-specimen img { width: 54%; height: 75%; object-fit: contain; }
 
 .guide-heading { display: flex; align-items: center; gap: .25rem; }

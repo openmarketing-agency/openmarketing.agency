@@ -21,7 +21,7 @@
 
 :is(.workspace-document, .doc-prose) p { margin: 0; max-width: 70ch; }
 :is(.workspace-document, .doc-prose) a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
-:is(.workspace-document, .doc-prose) code { padding: 1px 5px; border-radius: 4px; background: var(--raised); font-family: var(--font-mono), monospace; font-size: 0.88em; }
+:is(.workspace-document, .doc-prose) code { padding: 1px 5px; border-radius: 4px; background: var(--raised); font-family: var(--font); font-size: 0.88em; }
 :is(.workspace-document, .doc-prose) hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
 .doc-empty { color: var(--muted); }
 
@@ -36,9 +36,12 @@
 }
 .doc-hero-title { font-size: 0.75rem; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--inverse-muted); }
 .doc-hero blockquote { margin: 0; font-size: clamp(1.2rem, 2.3vw, 1.5rem); font-weight: 550; line-height: 1.35; letter-spacing: -0.015em; text-wrap: balance; }
-.doc-hero blockquote p { max-width: 46ch; }
+.doc-hero blockquote p { max-width: 46ch; color: inherit; }
 .doc-hero-lede { display: grid; gap: 8px; color: var(--inverse-muted); }
+.doc-hero-lede p { color: inherit; }
+.doc-hero code { color: var(--text); }
 .workspace-document .doc-hero a { color: inherit; }
+.workspace-document .doc-hero a:focus-visible { outline-color: var(--inverse-accent); }
 
 /* Section cards */
 .doc-card {
@@ -93,7 +96,7 @@
   border-radius: 50%;
   background: var(--surface);
   color: var(--accent);
-  font: 550 0.75rem/1 var(--font-mono), monospace;
+  font: 550 0.75rem/1 var(--font);
 }
 
 .doc-tasks > li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 9px; }
@@ -125,7 +128,7 @@
 .doc-callout { position: relative; margin: 0; padding: 14px 16px 14px 44px; border-radius: 8px; background: var(--raised); font-weight: 550; }
 .doc-callout::before { content: "\201C"; position: absolute; top: 4px; left: 14px; color: var(--accent); font-size: 2.2rem; font-weight: 700; line-height: 1; }
 .doc-callout > * + * { margin-top: 8px; }
-.doc-code { margin: 0; padding: 12px 14px; overflow-x: auto; border-radius: 8px; background: var(--raised); font: 0.85rem/1.6 var(--font-mono), monospace; white-space: pre; overflow-wrap: normal; }
+.doc-code { margin: 0; padding: 12px 14px; overflow-x: auto; border-radius: 8px; background: var(--raised); font: 0.85rem/1.6 var(--font); white-space: pre; overflow-wrap: normal; }
 :is(.workspace-document, .doc-prose) .doc-code code { padding: 0; background: none; }
 .doc-footnote { display: flex; gap: 6px; color: var(--muted); font-size: 0.85rem; }
 
@@ -152,7 +155,7 @@
   padding: 0 6px 0 3px;
   border-radius: 999px;
   background: var(--raised);
-  font-family: var(--font-mono), monospace;
+  font-family: var(--font);
   font-size: 0.8em;
   line-height: 1.5;
   vertical-align: 0.05em;
@@ -176,7 +179,7 @@
 .doc-palette-text { display: grid; gap: 1px; padding: 8px 10px 9px; line-height: 1.35; }
 .doc-palette-name { overflow: hidden; font-size: 0.85rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .doc-palette-name::first-letter { text-transform: uppercase; }
-.doc-palette-text code { padding: 0; background: none; color: var(--muted); font-family: var(--font-mono), monospace; font-size: 0.75rem; letter-spacing: 0.02em; }
+.doc-palette-text code { padding: 0; background: none; color: var(--muted); font-family: var(--font); font-size: 0.75rem; letter-spacing: 0.02em; }
 .doc-palette-note { color: var(--muted); font-size: 0.75rem; }
 .doc-points > li:has(> .doc-palette) { padding-top: 0; }
 .doc-chat .doc-palette-grid li { background: var(--surface); }
@@ -217,7 +220,7 @@
 .doc-timeline > li:not(:last-child)::after { content: ""; position: absolute; top: 24px; bottom: 2px; left: 10px; width: 2px; background: var(--border); }
 .doc-phase-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
 .record-detail .doc-phase-heading h4 { margin: 0; font-size: 0.98rem; font-weight: 650; }
-.doc-phase-heading span { padding: 1px 9px; border-radius: 999px; background: var(--raised); color: var(--muted); font: 0.75rem/1.6 var(--font-mono), monospace; font-variant-numeric: tabular-nums; }
+.doc-phase-heading span { padding: 1px 9px; border-radius: 999px; background: var(--raised); color: var(--muted); font: 0.75rem/1.6 var(--font); font-variant-numeric: tabular-nums; }
 
 /* Side column contents */
 .record-related:has(.doc-contents) { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }

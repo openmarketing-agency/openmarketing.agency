@@ -60,7 +60,7 @@
   background: var(--ground);
 }
 
-.analytics-canvas .openui-dashboard-root { background: transparent; }
+.analytics-canvas .openui-dashboard-root { background: transparent; font-family: var(--font); }
 .analytics-canvas .openui-dashboard-kpi-value,
 .analytics-canvas .openui-dashboard-card-headline { font-variant-numeric: tabular-nums; }
 

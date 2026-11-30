@@ -48,7 +48,7 @@
 }
 .workbench-links a:focus-visible { outline-offset: -2px; }
 .workbench-links a:hover { background: var(--raised); color: var(--text); }
-.workbench-links a[aria-current] { border-color: #d1e5d8; background: var(--active); color: var(--accent-hover); font-weight: 600; }
+.workbench-links a[aria-current] { border-color: var(--border); background: var(--active); color: var(--accent-hover); font-weight: 600; }
 
 .workbench-account {
   display: grid;

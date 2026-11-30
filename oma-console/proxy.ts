@@ -38,6 +38,11 @@ function isPublic(pathname: string): boolean {
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
+  // Sign-in, registration, and the API reference use these assets before a session exists.
+  if (pathname === "/oma-brand.css" || /^\/fonts\/figtree-latin(?:-ext)?(?:-italic)?\.woff2$/.test(pathname)) {
+    return NextResponse.next();
+  }
+
   // The bearer API, probes, and Swagger have their own authorization rules.
   if (pathname.startsWith("/api/v1/") || pathname === "/api/v1" ||
       pathname === "/health" || pathname === "/health/ready" ||

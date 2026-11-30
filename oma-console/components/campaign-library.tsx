@@ -51,7 +51,7 @@ export function CampaignLibrary({ setup, sidebar, error, saved }: {
             <p>{setup.needsRetry
               ? "Your project links are saved. Reopen setup to send them to oma-agent."
               : "Share a website or GitHub repository so oma-agent has context to plan your campaigns."}</p>
-            <Button asChild variant="inverse" size="lg"><Link href="/onboarding">
+            <Button asChild size="lg"><Link href="/onboarding">
               {setup.needsRetry ? "Finish project setup" : "Set up your project"}<ArrowRight size={16} aria-hidden="true" />
             </Link></Button>
           </div>
