@@ -4,14 +4,17 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import { getDb } from "@/lib/db";
-import { AgentChatError, getAgentRunProgress, startAgentRun } from "./agent-chat";
+import { AgentChatError, getAgentRunProgress } from "./agent-chat";
+import { workspaceRequest, WorkspaceRequestError } from "./agent-workspace";
 
 const projectLinks = z.object({ websiteUrl: z.string().nullable(), githubUrl: z.string().nullable() });
 const setupSchema = z.discriminatedUnion("status", [
   projectLinks.extend({ status: z.literal("done") }),
   z.object({ status: z.literal("skipped") }),
 ]);
-const deliverySchema = z.object({ sessionId: z.uuid(), turnId: z.uuid(), runHandle: z.string().optional() });
+const deliverySchema = z.object({
+  sessionId: z.uuid().optional(), turnId: z.uuid(), runHandle: z.string().optional(), boardStarted: z.literal(true).optional(),
+});
 const envelopeSchema = z.object({
   kind: z.literal("project-setup"),
   setup: setupSchema,
@@ -35,7 +38,7 @@ export function readProjectSetup(userId: string) {
 }
 
 export function isProjectSetupComplete(project: ProjectSetupEnvelope | undefined) {
-  return project?.setup.status === "skipped" || Boolean(project?.delivery?.runHandle);
+  return project?.setup.status === "skipped" || Boolean(project?.delivery?.boardStarted || project?.delivery?.runHandle);
 }
 
 export function skipSavedProjectSetup(userId: string) {
@@ -48,15 +51,15 @@ export function skipSavedProjectSetup(userId: string) {
 }
 
 export async function sendProjectSetup(userId: string, answers: CompletedAnswers):
-  Promise<{ ok: boolean }> {
+  Promise<{ ok: true } | { ok: false; error: string }> {
   const db = getDb();
   const existing = readProjectSetup(userId);
   if (isProjectSetupComplete(existing)) return { ok: true };
 
   if (!existing?.delivery) {
-    const delivery = { sessionId: randomUUID(), turnId: randomUUID() };
+    const delivery = { turnId: randomUUID() };
 
-    // Store the payload and gateway idempotency key together before any network request.
+    // Store the original link before contacting the runtime. It is also the board's retry key.
     db.prepare(`
       UPDATE users SET onboarding_state = json_set(
         CASE WHEN json_extract(onboarding_state, '$.kind') = 'project-setup' THEN onboarding_state
@@ -71,69 +74,51 @@ export async function sendProjectSetup(userId: string, answers: CompletedAnswers
   const project = readProjectSetup(userId);
   if (isProjectSetupComplete(project)) return { ok: true };
   if (project?.setup.status !== "done" || !project.delivery) throw new Error("Project setup could not be prepared.");
-  const { websiteUrl, githubUrl } = project.setup;
-  const { sessionId, turnId } = project.delivery;
-  const questions = [
-    { question: "What is your website URL?", answer: websiteUrl },
-    { question: "What is your GitHub URL?", answer: githubUrl },
-  ];
+  return deliverBoard(userId, project.setup, project.delivery.turnId);
+}
 
-  // A queued run reuses its original message with the same gateway idempotency key.
-  const missingLink = websiteUrl === null ? "a website link" : "a GitHub link";
-  const message = projectSetupIntro + " Use the links as project context. "
-    + `A null answer means the user did not provide ${missingLink}.\n\n`
-    + JSON.stringify(questions, null, 2);
-
-  let handle: string;
+async function deliverBoard(userId: string, setup: CompletedAnswers, turnId: string):
+  Promise<{ ok: true } | { ok: false; error: string }> {
+  const url = setup.websiteUrl ?? setup.githubUrl;
+  if (!url) return { ok: false, error: "Add your project link before starting setup." };
   try {
-    ({ handle } = await startAgentRun(userId, {
-      sessionId,
-      turnId,
-      message,
-    }, "default"));
+    const board = z.object({ state: z.literal("ready") }).safeParse(
+      await workspaceRequest("/workspace/onboarding/start", { url }, "POST"),
+    );
+    if (!board.success) return { ok: false, error: "Your link is saved. oma-agent returned an invalid onboarding board." };
   } catch (error) {
-    if (!(error instanceof AgentChatError)) throw error;
-    if (isProjectSetupComplete(readProjectSetup(userId))) return { ok: true };
-    return { ok: false };
+    if (!(error instanceof WorkspaceRequestError)) throw error;
+    return { ok: false, error: error.status === 409 ? error.message : "Your link is saved. Check oma-agent and try again." };
   }
 
-  db.prepare(`
-    UPDATE users SET onboarding_state = json_set(onboarding_state, '$.delivery.runHandle', ?)
+  getDb().prepare(`
+    UPDATE users SET onboarding_state = json_set(onboarding_state, '$.delivery.boardStarted', json('true'))
     WHERE id = ? AND json_extract(onboarding_state, '$.delivery.turnId') = ?
-      AND json_extract(onboarding_state, '$.delivery.runHandle') IS NULL
-  `).run(handle, userId, turnId);
+  `).run(userId, turnId);
   return { ok: true };
 }
 
-/** Retry delivery or replace a confirmed terminal run, keeping the saved answers and backup transcript. */
+/** Retry the same link. Let an older setup turn finish before starting its replacement board. */
 export async function retrySavedProjectSetup(userId: string): Promise<{ error?: string }> {
   const project = readProjectSetup(userId);
   if (project?.setup.status !== "done") return { error: "Add your project links before retrying setup." };
 
   const previous = project.delivery;
-  if (previous?.runHandle) {
+  if (previous?.runHandle && !previous.boardStarted) {
     try {
       const { status } = await getAgentRunProgress(userId, previous.runHandle, "default");
-      if (status !== "failed" && status !== "cancelled") {
-        return { error: "Project setup can be restarted after a failed or cancelled run." };
+      if (!["completed", "failed", "cancelled", "unavailable"].includes(status)) {
+        return { error: "Project setup is still running. Wait for that attempt to finish." };
       }
     } catch (error) {
       if (!(error instanceof AgentChatError)) throw error;
-      return { error: "Couldn’t verify the last setup run. Check the oma-agent connection." };
+      if (error.status !== 404) return { error: "Couldn’t verify the last setup run. Check the oma-agent connection." };
     }
-
-    const delivery = { sessionId: randomUUID(), turnId: randomUUID() };
-    // A concurrent retry must not replace the attempt that already took over.
-    const result = getDb().prepare(`
-      UPDATE users SET onboarding_state = json_set(onboarding_state, '$.delivery', json(?))
-      WHERE id = ? AND json_extract(onboarding_state, '$.delivery.turnId') = ?
-        AND json_extract(onboarding_state, '$.delivery.runHandle') = ?
-    `).run(JSON.stringify(delivery), userId, previous.turnId, previous.runHandle);
-    if (!result.changes) return {};
   }
 
-  const delivery = await sendProjectSetup(userId, project.setup);
-  return delivery.ok ? {} : { error: "Your links are saved. Check the oma-agent connection and retry setup." };
+  const delivery = previous ? await deliverBoard(userId, project.setup, previous.turnId)
+    : await sendProjectSetup(userId, project.setup);
+  return delivery.ok ? {} : { error: delivery.error };
 }
 
 export type ProjectFields = "websiteUrl" | "githubUrl";
@@ -144,6 +129,16 @@ function parseHttpLink(value: string) {
   if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) return;
   if (url.hostname !== "localhost" && !url.hostname.includes(".") && !url.hostname.startsWith("[")) return;
   return url;
+}
+
+/** Route the single input to the saved website or GitHub field. */
+export function splitProjectLink(value: unknown): Record<ProjectFields, unknown> {
+  if (typeof value !== "string") return { websiteUrl: value, githubUrl: null };
+  const link = value.trim();
+  const url = parseHttpLink(link);
+  return url && ["github.com", "www.github.com"].includes(url.hostname)
+    ? { websiteUrl: null, githubUrl: link }
+    : { websiteUrl: link, githubUrl: null };
 }
 
 export function validateProjectLinks(values: Record<ProjectFields, unknown>) {

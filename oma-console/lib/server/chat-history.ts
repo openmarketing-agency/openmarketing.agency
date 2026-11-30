@@ -63,7 +63,7 @@ export function campaignChatScope(userId: string, campaignId: string) {
 function projectChat(userId: string, campaignId?: string) {
   if (campaignId) return;
   const project = readProjectSetup(userId);
-  if (project?.setup.status !== "done" || !project.delivery?.runHandle) return;
+  if (project?.setup.status !== "done" || !project.delivery?.runHandle || !project.delivery.sessionId) return;
   const { sessionId, runHandle } = project.delivery;
   const { websiteUrl, githubUrl } = project.setup;
   const links = [websiteUrl && `Website: ${websiteUrl}`, githubUrl && `GitHub: ${githubUrl}`].filter(Boolean).join("\n");

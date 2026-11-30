@@ -1,0 +1,39 @@
+/** Second setup screen: the five research steps and a live feed while oma-agent works through the first stage. */
+
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { Suspense } from "react";
+
+import { requireUser } from "@/lib/dal";
+import { phaseHome } from "@/lib/onboarding-progress";
+import { requireAgentSetup } from "@/lib/server/agent-setup";
+import { WorkspaceRequestError } from "@/lib/server/agent-workspace";
+import { onboardingSite, readOnboardingProgress, type OnboardingProgress } from "@/lib/server/onboarding-progress";
+import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-setup";
+
+import { ProgressView } from "./progress-view";
+
+export const metadata: Metadata = { title: "Researching your brand" };
+
+async function Progress() {
+  const user = await requireUser();
+  requireAgentSetup(user.id);
+  const project = readProjectSetup(user.id);
+  if (!isProjectSetupComplete(project) || project?.setup.status !== "done") redirect("/onboarding");
+  let initial: OnboardingProgress | undefined;
+  try {
+    initial = await readOnboardingProgress(user.id);
+  } catch (error) {
+    if (!(error instanceof WorkspaceRequestError)) throw error;
+  }
+  if (initial && initial.phase !== "starting" && initial.phase !== "researching") redirect(phaseHome[initial.phase]);
+  return <ProgressView initial={initial} site={onboardingSite(user.id)} />;
+}
+
+export default function ProgressPage() {
+  return (
+    <Suspense fallback={<main className="flow-progress" aria-busy="true"><div className="flow-skeleton flow-skeleton-tall" /></main>}>
+      <Progress />
+    </Suspense>
+  );
+}

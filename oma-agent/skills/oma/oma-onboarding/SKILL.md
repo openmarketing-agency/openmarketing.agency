@@ -24,7 +24,7 @@ Set up OMA from a website, public brand profile, or GitHub repository URL in sta
 
 ## Prerequisites
 
-Work from the default OMA profile. The Kanban dispatcher runs inside the gateway (always on in the Docker image) and starts each card as a worker of the default profile. Run the board script with `terminal` and the Hermes environment's Python: `python3 <skill_dir>/scripts/board.py`, using the `skill_dir` from `skill_view`. The stage skills (`oma-brand`, `oma-creatives`, `oma-competitors`, `oma-playbook`, `oma-campaigns`, `oma-agents`) are loaded by the cards, not here.
+Work from the default OMA profile. The native gateway dispatches cards to workers on that profile. The Console starts and confirms the board through the private workspace API. In chat, run the board script with `terminal` and the Hermes environment's Python using `python3 <skill_dir>/scripts/board.py` and the `skill_dir` returned by `skill_view`. Card workers load the stage skills `oma-brand`, `oma-creatives`, `oma-competitors`, `oma-playbook`, `oma-campaigns`, and `oma-agents`.
 
 ## How to Run
 
@@ -32,8 +32,8 @@ If no URL was provided and none is saved for this setup, ask only: **“What's y
 
 ## Procedure
 
-1. **Check for a board in progress.** Run `board.py status <home>`. If onboarding cards exist, report progress (step 4) instead of starting over; if `awaiting_confirmation` is true, also say that the rest runs once they confirm.
-2. **Start the board.** Run `board.py start <home> --url <url>`. Add `--synthesis-model <model>` only when the user or operator asked for a different model for the strategy and campaign cards. The command is idempotent: on a rerun it returns the existing cards.
+1. **Check for a board in progress.** Run `board.py status <home>`. If `first_stage_created` is true, report progress (step 4). If `awaiting_confirmation` is true, say that the rest runs once they confirm.
+2. **Start the board.** Run `board.py start <home> --url <url>` if the first stage is missing or partially created. Add `--synthesis-model <model>` only when the user or operator asked for a different model for the strategy and campaign cards. On a rerun for the same URL, the command reuses existing cards and creates any missing cards.
 3. **Report and end the turn.** Tell the user the board is running in the background, list its stages, and say that it ends with the strategy and the campaigns created as drafts, and that their agents are written and the campaigns started once they confirm. Do not do any card's work in this session, and do not wait in a loop.
 4. **On a status request,** run `board.py status <home>` and summarize: the stage, cards done, running, and waiting; for a `blocked` card, its failure reason and what would unblock it (a missing access, a source to retry later). Unblock a card with `hermes kanban --board oma-onboarding unblock <id>` only after the cause is fixed.
 5. **When the first stage is done,** report as in Verification, and say that onboarding is waiting for their confirmation.

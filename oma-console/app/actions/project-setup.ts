@@ -8,14 +8,23 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/dal";
 import { AgentChatError, answerAgentPrompt } from "@/lib/server/agent-chat";
 import { requireAgentSetup } from "@/lib/server/agent-setup";
-import { readProjectSetup, retrySavedProjectSetup, sendProjectSetup, skipSavedProjectSetup, validateProjectLinks, type ProjectFields } from "@/lib/server/project-setup";
+import {
+  readProjectSetup, retrySavedProjectSetup, sendProjectSetup, skipSavedProjectSetup, splitProjectLink, validateProjectLinks,
+} from "@/lib/server/project-setup";
 
-export type ProjectSetupFormState = { errors?: Partial<Record<ProjectFields, string>>; message?: string; saved?: boolean };
+export type ProjectSetupFormState = { error?: string; message?: string; saved?: boolean };
 
 function goToWorkspace(showProgress = false): never {
   revalidatePath("/dashboard");
   revalidatePath("/onboarding");
-  redirect(showProgress ? "/dashboard?setup=1&chat=setup#project-setup-activity" : "/dashboard", "replace");
+  redirect(showProgress ? "/onboarding/progress" : "/dashboard", "replace");
+}
+
+/** One message for the single link field, written for the way the link was entered. */
+function linkError(value: unknown, errors: { websiteUrl?: string; githubUrl?: string }) {
+  if (typeof value !== "string" || !value.trim()) return "Add your website or GitHub link to begin.";
+  if (errors.githubUrl) return "Use a GitHub repository link, such as github.com/owner/project.";
+  return "That doesn’t look like a web address. Try something like yourbrand.com.";
 }
 
 export async function submitProjectSetup(
@@ -24,17 +33,18 @@ export async function submitProjectSetup(
 ): Promise<ProjectSetupFormState> {
   const user = await requireUser();
   requireAgentSetup(user.id);
-  const result = validateProjectLinks({ websiteUrl: form.get("websiteUrl"), githubUrl: form.get("githubUrl") });
-  if (!result.ok) return { errors: result.errors };
+  const link = form.get("projectUrl");
+  const result = validateProjectLinks(splitProjectLink(link));
+  if (!result.ok) return { error: linkError(link, result.errors) };
   try {
     const delivery = await sendProjectSetup(user.id, result.setup);
     if (!delivery.ok) {
       revalidatePath("/onboarding");
-      return { saved: true, message: "Your links are saved. Check the oma-agent connection and try again." };
+      return { saved: true, message: delivery.error };
     }
   } catch (error) {
     console.error("Project setup failed", error instanceof Error ? error.name : "Unknown error");
-    return { message: "Couldn’t finish project setup. Try again." };
+    return { message: "Something went wrong while starting. Try again." };
   }
   goToWorkspace(true);
 }

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { CampaignLibrary } from "@/components/campaign-library";
+import { OnboardingBanner } from "@/components/onboarding-banner";
 import { Loading } from "@/components/ui";
 import { campaignAgentIds, campaignLifecycleLabel, WorkspaceIndex } from "@/components/workspace-records";
 import { requireUser } from "@/lib/dal";
@@ -39,6 +40,7 @@ async function Dashboard() {
     <CampaignLibrary
       saved={saved}
       setup={isProjectSetupComplete(project) ? undefined : { needsRetry: project?.setup.status === "done" }}
+      onboarding={project?.setup.status === "done" && isProjectSetupComplete(project) ? <OnboardingBanner /> : undefined}
       error={error}
       sidebar={records && <WorkspaceIndex workspace={records} />}
     />

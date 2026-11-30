@@ -1,15 +1,18 @@
 /** Verifies project link validation, retry-safe agent delivery, and isolation from the backed-up conversation. */
 
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, beforeEach, test } from "node:test";
+import { after, before, beforeEach, test } from "node:test";
 
 import { getDb } from "../lib/db";
+import { startAgentRun } from "../lib/server/agent-chat";
 import { readDashboardAgentActivity } from "../lib/server/agent-activity";
 import { beginOnboarding, readOnboarding, resetOnboarding, skipOnboarding } from "../lib/server/onboarding";
-import { isProjectSetupComplete, readProjectSetup, retrySavedProjectSetup, sendProjectSetup, skipSavedProjectSetup, validateProjectLinks } from "../lib/server/project-setup";
+import { isProjectSetupComplete, readProjectSetup, retrySavedProjectSetup, sendProjectSetup, skipSavedProjectSetup, splitProjectLink, validateProjectLinks } from "../lib/server/project-setup";
 
 const folder = mkdtempSync(join(tmpdir(), "oma-project-setup-"));
 process.env.OMA_DATA_DIR = folder;
@@ -17,9 +20,38 @@ process.env.OMA_AGENT_URL = "http://vm:8642";
 process.env.OMA_AGENT_API_KEY = "fixture-agent-key";
 const db = getDb();
 
-beforeEach(() => db.exec("DELETE FROM users"));
+const requests: { path: string | undefined; method: string | undefined; url: string; saved: boolean }[] = [];
+let responseStatus = 200;
+const server = createServer(async (request, response) => {
+  const parts: Buffer[] = [];
+  for await (const part of request) parts.push(part);
+  const { url } = JSON.parse(Buffer.concat(parts).toString());
+  requests.push({
+    path: request.url, method: request.method, url,
+    saved: Boolean(db.prepare("SELECT 1 FROM users WHERE json_extract(onboarding_state, '$.delivery.turnId') IS NOT NULL").get()),
+  });
+  response.writeHead(responseStatus, { "Content-Type": "application/json" });
+  response.end(JSON.stringify(responseStatus === 200 ? { state: "ready" } : { message: "Workspace unavailable" }));
+});
 
-after(() => {
+before(async () => {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  process.env.OMA_WORKSPACE_URL = "http://127.0.0.1:" + address.port;
+  process.env.OMA_WORKSPACE_API_KEY = "a".repeat(64);
+  delete process.env.OMA_WORKSPACE_API_KEY_FILE;
+});
+
+beforeEach(() => {
+  db.exec("DELETE FROM users");
+  requests.length = 0;
+  responseStatus = 200;
+});
+
+after(async () => {
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   db.close();
   rmSync(folder, { recursive: true, force: true });
 });
@@ -62,41 +94,26 @@ test("requires a valid source and validates both links when supplied", () => {
   });
 });
 
-test("saves before delivery, retries the same questions and answers, and leaves the agent backup independent", async (t) => {
+test("saves the project first and retries the same board after a lost delivery", async () => {
   const id = "fixture-project-owner";
-  const oldAgent = { status: "ready", message: "Previous run", history: [] };
+  const backup = { status: "ready", message: "Previous run", history: [] };
   db.prepare("INSERT INTO users (id, email, hashed_password, onboarding_state) VALUES (?, ?, ?, ?)")
-    .run(id, "project@example.test", "fixture-hash", JSON.stringify(oldAgent));
+    .run(id, "project@example.test", "fixture-hash", JSON.stringify(backup));
 
   const setup = { status: "done" as const, websiteUrl: "https://example.com/", githubUrl: null };
-  const changedSetup = { ...setup, websiteUrl: "https://different.example.test/" };
-  const requests: { key: string | null; sessionId: string; input: string }[] = [];
-  t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
-    assert.equal(url, "http://vm:8642/v1/runs");
-    const body = JSON.parse(String(options.body));
-    const { setup: queued, delivery } = readProjectSetup(id)!;
-    assert.deepEqual(queued, setup);
-    const key = new Headers(options.headers).get("Idempotency-Key");
-    assert.equal(key, delivery?.turnId);
-    assert.equal(body.session_id, delivery?.sessionId);
-    const [intro, answers] = body.input.split("\n\n");
-    assert.equal(intro, "The user submitted these project setup questions and answers. Use the links as project context. A null answer means the user did not provide a GitHub link.");
-    assert.deepEqual(JSON.parse(answers), [
-      { question: "What is your website URL?", answer: "https://example.com/" },
-      { question: "What is your GitHub URL?", answer: null },
-    ]);
-    requests.push({ key, sessionId: body.session_id, input: body.input });
-    if (requests.length === 1) throw new TypeError("agent response lost");
-    return Response.json({ run_id: "run_project" }, { status: 202 });
-  });
+  responseStatus = 503;
+  const first = await sendProjectSetup(id, setup);
+  assert.equal(first.ok, false);
+  const queued = readProjectSetup(id)!;
+  assert.deepEqual(queued.setup, setup);
+  assert.equal(isProjectSetupComplete(queued), false);
 
-  assert.equal(isProjectSetupComplete(readProjectSetup(id)), false);
-  assert.deepEqual(await sendProjectSetup(id, setup), { ok: false });
-  assert.deepEqual(readProjectSetup(id)?.setup, setup);
-  assert.equal(isProjectSetupComplete(readProjectSetup(id)), false);
-  assert.deepEqual(await sendProjectSetup(id, changedSetup), { ok: true });
-  assert.equal(requests.length, 2);
-  assert.deepEqual(requests[0], requests[1]);
+  responseStatus = 200;
+  assert.deepEqual(await sendProjectSetup(id, { ...setup, websiteUrl: "https://different.example.test/" }), { ok: true });
+  assert.deepEqual(requests, Array.from({ length: 2 }, () => ({
+    path: "/workspace/onboarding/start", method: "POST", url: setup.websiteUrl, saved: true,
+  })));
+  assert.deepEqual(readProjectSetup(id)?.delivery, { ...queued.delivery, boardStarted: true });
   assert.equal(isProjectSetupComplete(readProjectSetup(id)), true);
   assert.equal(skipSavedProjectSetup(id), false);
   assert.deepEqual(await sendProjectSetup(id, setup), { ok: true });
@@ -107,134 +124,62 @@ test("saves before delivery, retries the same questions and answers, and leaves 
   beginOnboarding(id);
   assert.equal(readOnboarding(id).step.status, "running");
   skipOnboarding(id);
-  const current = readProjectSetup(id)!;
-  assert.deepEqual(current.setup, setup);
-  assert.deepEqual(current.agent, { status: "skipped", history: [] });
-  assert.match(current.delivery?.runHandle ?? "", /^run_project[.]/);
+  assert.deepEqual(readProjectSetup(id)?.agent, { status: "skipped", history: [] });
+  assert.equal(readProjectSetup(id)?.delivery?.boardStarted, true);
 });
 
-test("existing local answers wait for an explicit send", async (t) => {
-  const setup = { status: "done" as const, websiteUrl: "https://example.com/", githubUrl: "https://github.com/oma/repo" };
-  db.prepare("INSERT INTO users (id, email, hashed_password, onboarding_state) VALUES (?, ?, ?, ?)")
-    .run("saved", "saved@example.test", "fixture-hash", JSON.stringify({ kind: "project-setup", setup, agent: null }));
-  const fetch = t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
-    assert.ok(JSON.parse(String(options.body)).input.includes("https://github.com/oma/repo"));
-    return Response.json({ run_id: "run_existing" }, { status: 202 });
-  });
-
-  assert.deepEqual(readProjectSetup("saved")?.setup, setup);
-  assert.equal(isProjectSetupComplete(readProjectSetup("saved")), false);
-  assert.equal(fetch.mock.callCount(), 0);
-  assert.deepEqual(await sendProjectSetup("saved", setup), { ok: true });
-  assert.equal(fetch.mock.callCount(), 1);
-  assert.equal(isProjectSetupComplete(readProjectSetup("saved")), true);
-});
-
-test("forwards GitHub-only setup with a blank website answer", async (t) => {
-  const result = validateProjectLinks({ websiteUrl: "", githubUrl: "github.com/oma/repo" });
-  if (!result.ok) assert.fail("A repository URL can be the only project source");
+test("the one-link form starts a board directly for a GitHub repository", async () => {
+  const result = validateProjectLinks(splitProjectLink(" github.com/oma/repo/ "));
+  if (!result.ok) assert.fail("A repository URL can be the only source");
   db.prepare("INSERT INTO users (id, email, hashed_password) VALUES (?, ?, ?)")
     .run("repo", "repo@example.test", "fixture-hash");
-  const fetch = t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
-    assert.equal(url, "http://vm:8642/v1/runs");
-    const [intro, answers] = JSON.parse(String(options.body)).input.split("\n\n");
-    assert.ok(intro.includes("A null answer means the user did not provide a website link."));
-    assert.deepEqual(JSON.parse(answers), [
-      { question: "What is your website URL?", answer: null },
-      { question: "What is your GitHub URL?", answer: "https://github.com/oma/repo" },
-    ]);
-    return Response.json({ run_id: "run_repo" }, { status: 202 });
-  });
-
   assert.deepEqual(await sendProjectSetup("repo", result.setup), { ok: true });
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(requests[0]?.url, "https://github.com/oma/repo");
   assert.equal(isProjectSetupComplete(readProjectSetup("repo")), true);
 });
 
-test("skipping setup starts no agent run", async (t) => {
+test("skipping setup creates no board", async () => {
   db.prepare("INSERT INTO users (id, email, hashed_password) VALUES (?, ?, ?)")
     .run("skipped", "skipped@example.test", "fixture-hash");
-  const fetch = t.mock.method(globalThis, "fetch");
-
   assert.equal(skipSavedProjectSetup("skipped"), true);
   assert.equal(isProjectSetupComplete(readProjectSetup("skipped")), true);
   assert.deepEqual(await sendProjectSetup("skipped", {
     status: "done", websiteUrl: "https://example.com/", githubUrl: null,
   }), { ok: true });
-  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(requests.length, 0);
 });
 
-test("reads the saved setup run independently of aggregate gateway metrics", async (t) => {
-  const id = "progress-owner";
-  const setup = { status: "done" as const, websiteUrl: "https://example.com/", githubUrl: null };
-  db.prepare("INSERT INTO users (id, email, hashed_password, onboarding_state) VALUES (?, ?, ?, ?)")
-    .run(id, "progress@example.test", "fixture-hash", JSON.stringify({ kind: "project-setup", setup, agent: null }));
+test("a missing legacy run can resume on the board and keep its chat transcript", async (t) => {
+  const id = "retry-owner";
+  const setup = { status: "done", websiteUrl: "https://example.com/", githubUrl: null };
+  const sessionId = "7dc3f6bb-9078-4b20-8778-70c5f444ec7a";
+  const turnId = "f0443a71-3cd0-4326-a474-14ecd9215ba8";
+  const backup = { status: "skipped", history: [] };
   let runStatus = 200;
-  let healthStatus = 200;
-  const checks = t.mock.method(globalThis, "fetch", async (url: string) => {
-    if (url.endsWith("/v1/runs")) return Response.json({ run_id: "run_setup" }, { status: 202 });
-    if (url.endsWith("/health/detailed")) {
-      return Response.json({ active_agents: 0, api_server: { active_runs: 1 } }, { status: healthStatus });
-    }
-    assert.equal(url, "http://vm:8642/v1/runs/run_setup");
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url.endsWith("/v1/runs")) return Response.json({ run_id: "run_legacy" }, { status: 202 });
+    if (url.endsWith("/health/detailed")) return Response.json({ active_agents: 0, api_server: { active_runs: 1 } });
+    assert.equal(url, "http://vm:8642/v1/runs/run_legacy");
     return Response.json({ status: "running", tool: "web_search" }, { status: runStatus });
   });
-
-  assert.deepEqual(await readDashboardAgentActivity(id), {
-    gateway: { activeRuns: 1, activeAgents: 0 }, setup: { status: "not_sent" },
-  });
-  assert.equal(checks.mock.callCount(), 1);
-  assert.deepEqual(await sendProjectSetup(id, setup), { ok: true });
-  healthStatus = 503;
-  assert.deepEqual(await readDashboardAgentActivity(id), { gateway: null, setup: { status: "running", tool: "web_search" } });
-  runStatus = 404;
-  assert.deepEqual(await readDashboardAgentActivity(id), { gateway: null, setup: { status: "unavailable" } });
-  runStatus = 503;
-  assert.deepEqual(await readDashboardAgentActivity(id), { gateway: null, setup: { status: "connection_lost" } });
-  assert.deepEqual(await readDashboardAgentActivity("other-account"), { gateway: null, setup: null });
-});
-
-test("restarts a failed setup once, preserving its links and retrying a lost delivery with the same turn", async (t) => {
-  const id = "retry-owner";
-  const setup = { status: "done" as const, websiteUrl: "https://example.com/", githubUrl: null };
-  const backup = { status: "skipped", history: [] };
+  const { handle } = await startAgentRun(id, { sessionId, turnId, message: "Research example.com." }, "default");
+  const delivery = { sessionId, turnId, runHandle: handle };
   db.prepare("INSERT INTO users (id, email, hashed_password, onboarding_state) VALUES (?, ?, ?, ?)")
-    .run(id, "retry@example.test", "fixture-hash", JSON.stringify({ kind: "project-setup", setup, agent: backup }));
+    .run(id, "retry@example.test", "fixture-hash", JSON.stringify({ kind: "project-setup", setup, agent: backup, delivery }));
 
-  let oldStatus = "running";
-  let statusCode = 200;
-  const submissions: { key: string | null; input: string; session: string }[] = [];
-  t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
-    if (url.endsWith("/runs/run_original")) return Response.json({ status: oldStatus }, { status: statusCode });
-    assert.equal(url, "http://vm:8642/v1/runs");
-    const body = JSON.parse(String(options.body));
-    submissions.push({ key: new Headers(options.headers).get("idempotency-key"), input: body.input, session: body.session_id });
-    if (submissions.length === 2) throw new TypeError("Lost setup response");
-    return Response.json({ run_id: submissions.length === 1 ? "run_original" : "run_retry" }, { status: 202 });
-  });
-
-  assert.deepEqual(await sendProjectSetup(id, setup), { ok: true });
-  assert.match((await retrySavedProjectSetup(id)).error ?? "", /after a failed or cancelled run/);
-  oldStatus = "completed";
-  assert.match((await retrySavedProjectSetup(id)).error ?? "", /after a failed or cancelled run/);
-  statusCode = 503;
+  assert.deepEqual((await readDashboardAgentActivity(id)).setup, { status: "running", tool: "web_search" });
+  assert.match((await retrySavedProjectSetup(id)).error ?? "", /still running/);
+  assert.equal(requests.length, 0);
+  runStatus = 503;
   assert.match((await retrySavedProjectSetup(id)).error ?? "", /verify the last setup run/);
-  assert.equal(submissions.length, 1);
-
-  statusCode = 200;
-  oldStatus = "failed";
-  const results = await Promise.all([retrySavedProjectSetup(id), retrySavedProjectSetup(id)]);
-  assert.equal(results.filter(({ error }) => error?.includes("Your links are saved")).length, 1);
-  assert.equal(submissions.length, 2);
-  assert.notEqual(submissions[0].key, submissions[1].key);
-  assert.notEqual(submissions[0].session, submissions[1].session);
-  assert.equal(submissions[0].input, submissions[1].input);
-  assert.equal(readProjectSetup(id)?.delivery?.runHandle, undefined);
-
+  assert.equal(requests.length, 0);
+  runStatus = 404;
   assert.deepEqual(await retrySavedProjectSetup(id), {});
-  assert.deepEqual(submissions[2], submissions[1]);
-  const saved = readProjectSetup(id);
-  assert.deepEqual(saved?.setup, setup);
-  assert.deepEqual(saved?.agent, backup);
-  assert.match(saved?.delivery?.runHandle ?? "", /^run_retry[.]/);
+  assert.deepEqual(readProjectSetup(id)?.delivery, { ...delivery, boardStarted: true });
+  assert.deepEqual(readProjectSetup(id)?.agent, backup);
+  assert.deepEqual(readProjectSetup(id)?.setup, setup);
+
+  responseStatus = 503;
+  assert.match((await retrySavedProjectSetup(id)).error ?? "", /link is saved/);
+  assert.equal(requests[1]?.url, setup.websiteUrl);
 });

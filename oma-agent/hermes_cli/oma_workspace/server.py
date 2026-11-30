@@ -20,7 +20,6 @@ import os
 from pathlib import Path
 import re
 from secrets import token_hex
-from signal import SIGKILL
 from tempfile import TemporaryFile
 from threading import Lock, Thread
 from time import sleep
@@ -38,7 +37,10 @@ from ruamel.yaml.scalarstring import LiteralScalarString
 
 from .channels import ChannelSettingsError, read_channel_settings, update_channel_settings
 from .custom_mcp import MCPCheckError, approved_url, check_tools, toolkit_connections
-from .paths import managed_path
+from .errors import WorkspaceError
+from .onboarding import confirm_onboarding, onboarding_progress, start_onboarding
+from .paths import MAX_FILE_SIZE, managed_path, open_directory, read_file
+from .process import run_campaign_command
 
 
 COLLECTIONS = ("brands", "playbooks", "campaigns", "agents")
@@ -50,8 +52,6 @@ MIGRATION_ID = re.compile(r"[a-f0-9]{64}")
 KANBAN_SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 KANBAN_API = "/api/plugins/kanban"
 TOOL_SELECTIONS_FILE = "tool-selections.json"
-DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-MAX_FILE_SIZE = 256 * 1024
 MAX_BRAND_ASSET_SIZE = 10 * 1024 * 1024  # Base64 stays below the socket client's 16 MiB limit.
 BRAND_ASSET_FOLDERS = ("fonts", "illustrations", "icons", "backgrounds", "images")
 DOWNLOAD_TYPE = "application/octet-stream"
@@ -71,35 +71,6 @@ INTEGRATION_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 CUSTOM_MCP_PROBE = Lock()
 COMPOSIO_STATUS_PROBE = Lock()
 CAMPAIGN_MODES = ("approve", "control", "yolo")
-RUNTIME_ENV = ("PATH", "HOME", "USER", "LOGNAME", "HERMES_HOME", "HERMES_DIR", "PYTHONPATH", "LANG",
-               "LC_ALL", "XDG_RUNTIME_DIR", "VIRTUAL_ENV")
-
-
-class WorkspaceError(Exception):
-    def __init__(self, status, message):
-        super().__init__(message)
-        self.status = status
-
-
-@contextmanager
-def open_directory(path, parent=None):
-    fd = os.open(path, DIRECTORY, dir_fd=parent)
-    try:
-        yield fd
-    finally:
-        os.close(fd)
-
-
-def read_file(directory, name="config.yaml", *, max_size=MAX_FILE_SIZE):
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-    with os.fdopen(os.open(name, flags, dir_fd=directory), "rb") as file:
-        info = os.fstat(file.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_size > max_size or (name != "config.yaml" and info.st_nlink != 1):
-            raise WorkspaceError(422, "This workspace file is unsupported.")
-        source = file.read(max_size + 1)
-        if len(source) > max_size:
-            raise WorkspaceError(422, "This workspace file is too large.")
-        return source, stat.S_IMODE(info.st_mode)
 
 
 def relative_path(value):
@@ -225,30 +196,6 @@ def nested_brand_documents(directory):
 
     for folder in ("docs", "research", "design"):
         yield from walk(directory, [folder], 0)
-
-
-def run_campaign_command(root, command, env, *, payload=None, stdout=subprocess.DEVNULL, returncodes=(0,)):
-    # Kill the launcher and its worker together before releasing the edit lock on timeout.
-    with subprocess.Popen(
-        command, cwd=root.parent, start_new_session=True,
-        env={**{name: os.environ[name] for name in RUNTIME_ENV if name in os.environ}, **env},
-        stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,
-        stdout=stdout, stderr=subprocess.DEVNULL,
-    ) as runner:
-        try:
-            if payload is None:
-                status = runner.wait(timeout=60)
-            else:
-                runner.communicate(input=payload, timeout=60)
-                status = runner.returncode
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(runner.pid, SIGKILL)
-            except ProcessLookupError:
-                pass
-            raise
-        if status not in returncodes:
-            raise subprocess.CalledProcessError(status, command[0])
 
 
 def brand_documents(data, directory):
@@ -2165,6 +2112,7 @@ def agent_profile(root, record_id):
 
 class WorkspaceHandler(BaseHTTPRequestHandler):
     task_path = re.compile(r"/workspace/tasks/([a-z0-9][a-z0-9_-]{0,63})/([a-z0-9][a-z0-9_-]{0,63})")
+    profile_routes = {"/workspace/tasks": workspace_tasks, "/workspace/onboarding": onboarding_progress}
 
     def setup(self):
         self.request.settimeout(5)
@@ -2218,8 +2166,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = campaign_change_snapshot(self.server.root, changes[1])
             elif self.path == "/workspace/tool-selections":
                 result = tool_selections(self.server.root)
-            elif self.path == "/workspace/tasks":
-                result = workspace_tasks(self.server.root.parent)
+            elif self.path in self.profile_routes:
+                result = self.profile_routes[self.path](self.server.root.parent)
             elif workspace_task:
                 result = workspace_task_detail(self.server.root.parent, *workspace_task.groups())
             elif publication_list:
@@ -2331,12 +2279,14 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.server.layout_lock.release()
 
     def do_POST(self):
-        if self.path == "/workspace/analytics":
-            self.post_analytics()
-            return
-        if self.path == "/workspace/documents/layout":
-            self.post_document_layout()
-            return
+        handler = {
+            "/workspace/analytics": self.post_analytics,
+            "/workspace/documents/layout": self.post_document_layout,
+            "/workspace/onboarding/start": self.post_onboarding,
+            "/workspace/onboarding/confirm": self.post_onboarding,
+        }.get(self.path)
+        if handler:
+            return handler()
         refresh = re.fullmatch(r"/workspace/campaigns/([^/?]+)/analytics/refresh(?:\?(.*))?", self.path)
         if refresh:
             try:
@@ -2393,6 +2343,30 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 raise WorkspaceError(404, "Unknown workspace request.")
         except (ValueError, RecursionError):
             self.reply(400, {"message": "Invalid workspace request."})
+        except WorkspaceError as error:
+            self.reply(error.status, {"message": str(error)})
+        except OSError:
+            self.reply(503, {"message": "Could not read the agent workspace."})
+        else:
+            self.reply(200, result)
+
+    def post_onboarding(self):
+        home = self.server.root.parent
+        try:
+            if self.headers.get_content_type() != "application/json":
+                raise WorkspaceError(415, "Onboarding requires a JSON request.")
+            request = self.read_update(4096)
+            if self.path.endswith("/start"):
+                url = http_url(mapping(request).get("url"))
+                if not url or set(request) != {"url"}:
+                    raise WorkspaceError(422, "Enter a website or GitHub link to start onboarding.")
+                result = start_onboarding(home, url)
+            else:
+                if request != {}:
+                    raise WorkspaceError(422, "Onboarding confirmation takes no fields.")
+                result = confirm_onboarding(home)
+        except (ValueError, RecursionError):
+            self.reply(400, {"message": "Invalid onboarding request."})
         except WorkspaceError as error:
             self.reply(error.status, {"message": str(error)})
         except OSError:
@@ -2554,7 +2528,7 @@ def workspace_listener(env):
 
 def main():
     host, port, key_path = workspace_listener(os.environ)
-    workspace_key = key_path.read_text().strip()
+    workspace_key = key_path.read_text(encoding="utf-8-sig").strip()
     if not re.fullmatch(r"[0-9a-f]{64}", workspace_key):
         raise SystemExit("Invalid workspace service credential.")
     os.umask(0o077)

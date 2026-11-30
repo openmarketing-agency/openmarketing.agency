@@ -10,7 +10,10 @@ from pathlib import Path
 import stat
 import subprocess
 import sys
+from threading import Thread
 from types import SimpleNamespace
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 import pytest
 from ruamel.yaml import YAML
@@ -35,9 +38,11 @@ if args[0] == "cron":
 assert args[0] == "kanban"
 args = args[1:]
 if args[:2] == ["boards", "list"]:
-    print("  ".join(state["boards"]) or "default"); sys.exit(0)
+    print(json.dumps([{"slug": slug} for slug in state["boards"]])); sys.exit(0)
 if args[:2] == ["boards", "create"]:
-    state["boards"].append(args[2]); json.dump(state, open(state_path, "w")); sys.exit(0)
+    if args[2] not in state["boards"]:
+        state["boards"].append(args[2]); json.dump(state, open(state_path, "w"))
+    sys.exit(0)
 assert args[0] == "--board"
 args = args[2:]
 verb, rest = args[0], args[1:]
@@ -49,7 +54,7 @@ if verb == "create":
     for task in state["tasks"]:
         if key and task["key"] == key:
             print(json.dumps(task)); sys.exit(0)
-    task = {"id": f"t_{len(state['tasks']) + 1}", "title": rest[0], "key": key, "created_by": opt("--created-by"),
+    task = {"id": f"t_{len(state['tasks']) + 1}", "title": rest[0], "key": key, "idempotency_key": key, "created_by": opt("--created-by"),
             "status": "todo", "parents": opt("--parent", True), "skills": opt("--skill", True),
             "model_override": opt("--model"), "body": open(opt("--body-file")).read()}
     state["tasks"].append(task)
@@ -71,7 +76,8 @@ def board(tmp_path, monkeypatch):
     fake.write_text(FAKE_HERMES.replace("PYTHON", sys.executable))
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     state = tmp_path / "kanban.json"
-    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_KANBAN_STATE": str(state)}
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_KANBAN_STATE": str(state),
+           "PYTHONPATH": str(Path(__file__).resolve().parents[2])}
     home = tmp_path / "home"
     (home / "oma" / "brand").mkdir(parents=True)
 
@@ -117,6 +123,39 @@ def _parents(cards):
     return lambda title: {ids[p] for p in cards[title]["parents"]}
 
 
+@pytest.fixture
+def workspace_onboarding(tmp_path, monkeypatch):
+    from hermes_cli.oma_workspace.server import WorkspaceHTTPServer
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv("HERMES_KANBAN_HOME", str(tmp_path))
+    key = "a" * 64
+    with WorkspaceHTTPServer(("127.0.0.1", 0), tmp_path / "oma", key) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def request(suffix="", payload=None, status=200, authorized=True):
+            headers = {"Authorization": f"Bearer {key}"} if authorized else {}
+            if payload is not None:
+                headers["Content-Type"] = "application/json"
+            command = Request(f"http://127.0.0.1:{server.server_port}/workspace/onboarding{suffix}",
+                              data=None if payload is None else json.dumps(payload).encode(), headers=headers)
+            try:
+                with urlopen(command, timeout=70) as reply:
+                    assert reply.status == status
+                    return json.load(reply)
+            except HTTPError as error:
+                with error:
+                    assert error.code == status
+                    return json.load(error)
+
+        try:
+            yield request
+        finally:
+            server.shutdown()
+            thread.join()
+
+
 @pytest.mark.platforms("posix")
 def test_start_builds_the_first_stage_and_waits_without_scheduling_anything(board):
     run, tasks, home = board.run, board.tasks, board.home
@@ -142,9 +181,71 @@ def test_start_builds_the_first_stage_and_waits_without_scheduling_anything(boar
 
 
 @pytest.mark.platforms("posix")
+def test_workspace_starts_a_real_board_and_confirms_only_after_research(tmp_path, monkeypatch, workspace_onboarding):
+    sync_skills(quiet=True)
+    script = Path(json.loads(skill_view("oma/oma-onboarding"))["skill_dir"]) / "scripts/board.py"
+    checkout = Path(__file__).resolve().parents[2]
+    launcher = tmp_path / "hermes"
+    launcher.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys\n"
+        "os.execv(sys.executable, [sys.executable, '-m', 'hermes_cli.main', *sys.argv[1:]])\n"
+    )
+    launcher.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("PYTHONPATH", str(checkout))
+
+    def run(*args):
+        result = subprocess.run(args, text=True, capture_output=True, check=False)
+        assert result.returncode == 0, result.stderr or result.stdout
+        return json.loads(result.stdout)
+
+    board = (sys.executable, str(script))
+    home = str(tmp_path)
+    assert run(*board, "status", home)["cards"] == []
+    request = workspace_onboarding
+    assert request(authorized=False, status=401)["message"]
+    assert request()["state"] == "missing"
+    assert request("/start", {"url": "file:///etc/passwd"}, status=422)["message"]
+    link = {"url": "https://brand.example/"}
+    started = request("/start", link)
+    cards = {card["key"]: card for card in run(*board, "status", home)["cards"]}
+    assert cards["brand-core"]["status"] == "ready"
+    assert cards["playbook"]["status"] == "todo"
+    assert request("/start", link) == started
+    assert request("/start", {"url": "https://other.example/"}, status=409)["message"]
+    assert "isn’t ready" in request("/confirm", {}, status=409)["message"]
+
+    plan = tmp_path / "campaigns.yaml"
+    _write(plan, {"campaigns": [{"id": "search", "name": "Search", "description": "Capture search intent.",
+                                 "agents": ["orchestrator", "publisher"]}]})
+    run(*board, "campaigns", home, str(plan))
+    subprocess.run(
+        [str(launcher), "kanban", "--board", "oma-onboarding", "complete", *[c["id"] for c in cards.values()],
+         "--result", "Research and plan saved."],
+        capture_output=True, check=True,
+    )
+    assert run(*board, "status", home)["awaiting_confirmation"]
+    reviewed = request()
+    assert reviewed["campaignIds"] == ["search"] and not reviewed["confirmed"]
+    confirmed = request("/confirm", {})
+    assert confirmed["confirmed"] and not confirmed["provisioningComplete"]
+    assert {"visuals", "design-system", "playbook-refresh", "campaign-1"} <= {
+        card["key"] for card in confirmed["cards"]
+    }
+    assert request("/confirm", {}) == confirmed
+    assert run(*board, "provision", home, "--when-ready")["waiting"]
+
+
+@pytest.mark.platforms("posix")
 def test_confirm_adds_the_deferred_stage_once_and_schedules_provisioning(board):
     run, tasks, home = board.run, board.tasks, board.home
     _start(run, home, "--synthesis-model", "strong/model")
+    plan = home / "plan.yaml"
+    _write(plan, {"campaigns": [{"id": "search", "name": "Search", "description": "Capture search intent.",
+                                 "agents": ["orchestrator", "publisher"]}]})
+    run("campaigns", str(home), str(plan))
+    board.finish(*tasks())
     run("confirm", str(home), worker=False)
     cards = tasks()
     run("confirm", str(home), worker=False)
@@ -250,6 +351,7 @@ def test_the_playbook_saves_named_campaigns_as_drafts_that_the_job_installs_once
     assert record == {"id": "seo", "name": "Search", "description": "Capture search intent.",
                       "orchestrator": "seo__orchestrator", "agents": ["seo__orchestrator", "seo__writer", "seo__publisher"]}
 
+    board.finish(*board.tasks())
     run("confirm", str(home), worker=False)
     assert "agents and plan for `community`" in run("brief", str(home), "campaign-2")
     assert "slot is empty" in run("brief", str(home), "campaign-3")
@@ -269,6 +371,39 @@ def test_the_playbook_saves_named_campaigns_as_drafts_that_the_job_installs_once
                           env={**board.env, "HERMES_HOME": str(elsewhere)}, check=False)
     seo = json.loads(done.stdout)["campaigns"][0]
     assert str(elsewhere) not in seo.get("error", ""), seo
+
+
+@pytest.mark.platforms("posix")
+def test_confirm_recovers_saved_review_without_rerunning_research(board):
+    home = board.home
+    result = subprocess.run(
+        ["hermes", "kanban", "boards", "create", "oma-onboarding"], env=board.env, check=True,
+    )
+    assert result.returncode == 0
+    titles = {"brand-core": "Brand profile", "market": "Market research", "creatives-own": "Own social posts",
+              "playbook": "Playbook and campaign drafts"}
+    body = home / "placeholder.md"
+    body.write_text("")
+    for key, title in titles.items():
+        subprocess.run(
+            ["hermes", "kanban", "--board", "oma-onboarding", "create", title,
+             "--created-by", "oma-onboarding", "--idempotency-key", f"onboarding:{key}", "--body-file", str(body)],
+            env=board.env, check=True, capture_output=True,
+        )
+    board.finish(*titles.values())
+    _write(home / "oma/brand/config.yaml", {"website": {"url": "https://brand.example/"}})
+    _write(home / "oma/playbook/config.yaml", {"id": "brand", "name": "Brand", "description": "The strategy.",
+                                              "strategy": "Capture search intent."})
+    record = home / "oma/campaigns/search/config.yaml"
+    _write(record, {"id": "search", "name": "Search", "description": "Capture search intent.",
+                    "orchestrator": "search__orchestrator", "agents": ["search__orchestrator", "search__publisher"],
+                    "installation_state": "installed", "lifecycle_state": "paused"})
+    prior = record.read_text()
+    assert json.loads(board.run("status", str(home), worker=False))["awaiting_confirmation"]
+    assert json.loads(board.run("confirm", str(home), worker=False))["provisioning_job"]
+    assert board.tasks()["Brand: screenshots and visual assets"]["parents"] == [board.tasks()["Brand profile"]["id"]]
+    assert "already has an installed campaign" in board.run("brief", str(home), "campaign-1")
+    assert record.read_text() == prior
 
 
 def test_parallel_cards_merge_their_own_config_keys(board):
