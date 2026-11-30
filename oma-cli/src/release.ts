@@ -24,10 +24,11 @@ export function compare(a: string, b: string) {
 
 export type Channel = 'stack' | 'cli';
 export const cliAsset = (version: string, arch: string) => `oma-cli-v${version}-linux-${arch}.tar.gz`;
+const defaultReleaseBase = 'https://release.openmarketing.agency';
 const releasePrefix = { stack: 'versions', cli: 'oma-cli/versions' } as const;
 
-export function r2ReleaseBase(value = (typeof OMA_BUILD_R2_PUBLIC_URL !== 'undefined' && OMA_BUILD_R2_PUBLIC_URL) || process.env.OMA_R2_PUBLIC_URL) {
-  if (!value) throw new Error('Set OMA_R2_PUBLIC_URL to the public OMA R2 HTTPS base URL.');
+export function r2ReleaseBase(value = (typeof OMA_BUILD_R2_PUBLIC_URL !== 'undefined' && OMA_BUILD_R2_PUBLIC_URL)
+    || process.env.OMA_R2_PUBLIC_URL || defaultReleaseBase) {
   const error = 'OMA_R2_PUBLIC_URL must be a public HTTPS base URL without credentials, a query, or a fragment.';
   let url: URL;
   try { url = new URL(value); } catch { throw new Error(error); }

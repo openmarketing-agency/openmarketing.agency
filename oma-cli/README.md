@@ -4,7 +4,7 @@ The `oma` binary runs on the host, supervises the native Agent itself, and keeps
 
 ## Install and manage
 
-At the public OMA R2 base URL, use `oma-cli/versions/releases.json` to find a version. Download `oma-cli-vX.Y.Z-linux-amd64.tar.gz` or `oma-cli-vX.Y.Z-linux-arm64.tar.gz` and `SHA256SUMS` from `oma-cli/versions/X.Y.Z/`. Verify the matching checksum, extract the archive, and run `sudo ./oma cli install`. This installs only `/usr/local/bin/oma`; it doesn't need Docker. Run administrative stack commands with `sudo` from the installation directory.
+Use the [CLI release index](https://release.openmarketing.agency/oma-cli/versions/releases.json) to find a version. Download `oma-cli-vX.Y.Z-linux-amd64.tar.gz` or `oma-cli-vX.Y.Z-linux-arm64.tar.gz` and `SHA256SUMS` from `https://release.openmarketing.agency/oma-cli/versions/X.Y.Z/`. Verify the matching checksum, extract the archive, and run `sudo ./oma cli install`. This installs only `/usr/local/bin/oma`; it doesn't need Docker. Run administrative stack commands with `sudo` from the installation directory.
 
 | Stack commands | CLI commands |
 | --- | --- |
@@ -17,7 +17,7 @@ Run `oma` from the installation directory every time. It stores Compose files, r
 
 ## Offline bundles
 
-On a connected build machine whose Docker server matches the deployment architecture, download `versions/X.Y.Z/oma-native-stack.json` from the public R2 base URL. Set `OMA_R2_PUBLIC_URL` to that base URL and run `bun oma/package.ts bundle /path/to/oma-native-stack.json /path/to/output` from this checkout. The packager fetches the matching agent archive from R2 and the pinned console image from GHCR, then emits an architecture-specific `.tar.gz` and `.sha256` sidecar. Transfer the bundle and sidecar from a trusted source; the checksum is an integrity check, not a signature. Transfer the CLI binary separately.
+On a connected build machine whose Docker server matches the deployment architecture, download `https://release.openmarketing.agency/versions/X.Y.Z/oma-native-stack.json`. Run `bun oma/package.ts bundle /path/to/oma-native-stack.json /path/to/output` from this checkout. The packager fetches the matching agent archive from the release domain and the pinned console image from GHCR, then emits an architecture-specific `.tar.gz` and `.sha256` sidecar. Transfer the bundle and sidecar from a trusted source; the checksum is an integrity check, not a signature. Transfer the CLI binary separately.
 
 Run `sudo OMA_AGENT_USER=oma-agent oma install --bundle FILE` or `sudo oma upgrade --bundle FILE` on the offline host. The CLI checks the archive, CPU architecture, and loaded console image before applying it. The bundle does not contain Camofox or any catalog app. If Camofox is enabled, its pinned image must already be loaded before an offline upgrade.
 
@@ -55,4 +55,4 @@ A stack tag `vX.Y.Z` must match `oma/versions.yaml`; a CLI tag `oma-cli-vX.Y.Z` 
 
 The console image stays in GHCR and the stack manifest pins its digest. The workflow verifies public access to all version objects before updating the corresponding R2 index. There is no GitHub Releases fallback.
 
-Configure Actions secrets `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` with bucket-scoped Object Read & Write credentials. Set `R2_ACCOUNT_ID` and `R2_PUBLIC_URL` as Actions variables or secrets. `R2_PUBLIC_URL` is the public HTTPS base for the object paths above, not the S3 API endpoint; allow index revalidation rather than forcing a CDN TTL. Tag builds embed that public base in `oma`. For a local build without an embedded base, set `OMA_R2_PUBLIC_URL` to opt into online updates. Offline bundles need no R2 configuration on the target host.
+Configure `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` as Actions secrets. The R2 credentials need Object Read & Write permission on the release bucket. Set `R2_ACCOUNT_ID` and `R2_PUBLIC_URL` as Actions variables or secrets. For official releases, set `R2_PUBLIC_URL` to `https://release.openmarketing.agency`, not the S3 API endpoint, and allow index revalidation rather than forcing a CDN TTL. Tagged builds embed the configured URL in `oma`. Source tools and local builds also default to this domain; use `OMA_R2_PUBLIC_URL` only when intentionally targeting another HTTPS release base with a build that has no embedded URL. Offline bundles need no R2 configuration on the target host.
