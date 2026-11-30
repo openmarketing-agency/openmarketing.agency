@@ -163,7 +163,11 @@ def verify(home):
         if details:
             headers["X-OMA-Analytics-Details"] = "1"
         try:
-            connection.request("POST", "/workspace/analytics", json.dumps(payload), headers)
+            try:
+                connection.request("POST", "/workspace/analytics", json.dumps(payload), headers)
+            except BrokenPipeError:
+                # The handler can send 413 and close before the client has finished writing the oversized body.
+                pass
             response = connection.getresponse()
             return response.status, json.loads(response.read())
         finally:
