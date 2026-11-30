@@ -32,7 +32,7 @@ from hermes_cli.oma_campaigns.settings import (
     apply_profile_settings, credential_keys, enforce_toolset_baseline, materialize_agent_settings,
     mcp_toolset_names, resolve_settings, settings_from,
 )
-from hermes_cli.oma_campaigns.source import _member, read_mapping
+from hermes_cli.oma_campaigns.source import _member, campaign_role_id, read_mapping
 from hermes_constants import PROFILE_ID_RE, named_profile_is_live
 from hermes_yaml import YAMLError, safe_load
 from utils import atomic_write_text
@@ -121,7 +121,7 @@ def _legacy_writer_soul(native: str, agent_id: str, campaign_id: str, skills: li
     """Reconcile the managed block even if an older writer only has a native persona."""
     guidance = HUMANIZER_DRAFT_GUIDANCE.rstrip()
     wants_guidance = HUMANIZER_SKILL in skills and agent_id not in (
-        f"{campaign_id}__publisher", f"{campaign_id}__analyst",
+        campaign_role_id(campaign_id, "publisher"), campaign_role_id(campaign_id, "analyst"),
     )
     if guidance in native:
         return native if wants_guidance else native.replace(f"\n\n{guidance}", "", 1).rstrip() + "\n"
@@ -133,6 +133,7 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
     directory = record_dir(home, agent_id)
     record_path = _member(directory, "config.yaml")
     campaign_id = campaign.status["id"] if campaign else None
+    is_analyst = campaign_id is not None and agent_id == campaign_role_id(campaign_id, "analyst")
     record, digest = _read_saved(record_path, agent_id, campaign_id, revision)
     source_soul = _read_soul(_member(directory, "SOUL.md"))
     if source_soul is not None and not source_soul.strip():
@@ -169,7 +170,7 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
         orchestrator=bool(campaign and agent_id == campaign.status["orchestrator"]),
     )
     stored = load_env_file(_member(profile, ".env"))
-    retired = retired_analytics_keys(stored) if campaign and agent_id == f"{campaign_id}__analyst" else set()
+    retired = retired_analytics_keys(stored) if is_analyst else set()
     if campaign:
         inherited = campaign.inherited_credentials.for_agent(campaign.saved, record, native=next_native)
         env = {**inherited, **env}
@@ -178,7 +179,7 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
     names, available = key_status(required, {key: value for key, value in {**stored, **credentials}.items()
                                               if key not in retired})
     next_record = materialize_agent_settings(record, resolved) if campaign else dict(record)
-    if campaign and agent_id == f"{campaign_id}__analyst":
+    if is_analyst:
         next_record.pop("analytics_sources", None)
     next_record["all-keys"] = sorted(names)
     next_record["available-keys"] = sorted(available)
@@ -186,7 +187,7 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
                         next_native, source_soul, native_soul, rendered, tuple(updated + profile_changes),
                         names, available, credentials, retired, plan_role_skills(home, profile, skills),
                         plan_role_jobs(profile, record.get("jobs"))
-                        if defaults.get("mode") != "control" and agent_id != f"{campaign_id}__analyst" else None)
+                        if defaults.get("mode") != "control" and not is_analyst else None)
 
 
 def _inherited_mcp_settings(native: dict, record: dict, campaign: _Campaign, agent_id: str) -> tuple[dict, dict]:

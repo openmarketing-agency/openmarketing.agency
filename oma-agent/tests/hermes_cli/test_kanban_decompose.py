@@ -16,6 +16,7 @@ import pytest
 from hermes_cli import kanban_db as kb
 from hermes_cli import kanban_db_connect as kbc
 from hermes_cli import kanban_decompose as decomp
+from hermes_cli.config import atomic_config_write
 
 
 @pytest.fixture
@@ -250,3 +251,132 @@ def test_decompose_returns_false_when_task_not_triage(kanban_home):
     assert outcome.ok is False
 
 
+@pytest.fixture
+def campaign_board(kanban_home):
+    board = "campaign-demo"
+    record = kanban_home / "oma/campaigns/demo/config.yaml"
+    record.parent.mkdir(parents=True)
+    atomic_config_write(record, {
+        "id": "demo", "name": "Demo", "description": "Test campaign",
+        "orchestrator": "demo__orchestrator", "mode": "approve",
+        "agents": ["demo__orchestrator", "demo__publisher", "demo__analyst", "demo__writer"],
+        "kanban_board": board, "installation_state": "installed", "lifecycle_state": "resumed",
+    })
+    for name in ("demo__orchestrator", "demo__publisher", "demo__analyst", "demo__writer", "other__writer"):
+        profile = kanban_home / "profiles" / name
+        profile.mkdir(parents=True)
+        atomic_config_write(profile / "config.yaml", {
+            "kanban": {"profile_board": board, "orchestrator_profile": "demo__orchestrator"},
+        })
+    atomic_config_write(kanban_home / "config.yaml", {
+        "kanban": {"orchestrator_profile": "demo__publisher", "default_assignee": "demo__publisher"},
+    })
+    kb.create_board(board)
+    with kb.scoped_current_board(board):
+        yield kanban_home
+
+
+@pytest.mark.parametrize("fanout", [False, True])
+def test_decompose_campaign_does_not_route_to_publisher(campaign_board, fanout):
+    publisher = "demo__publisher"
+    with kbc.connect_closing() as conn:
+        root_id = kb.create_task(conn, title="Reply to a comment", assignee=publisher, triage=True)
+    reply = {"title": "Draft a reply", "body": "Prepare the exact reply", "assignee": publisher}
+    payload = {"fanout": fanout, **reply}
+    if fanout:
+        payload["tasks"] = [reply, {**reply, "assignee": "demo__writer"}, {**reply, "assignee": "other__writer"}]
+
+    with _patch_aux_client(jsonlib.dumps(payload)) as model:
+        outcome = decomp.decompose_task(root_id)
+
+    assert outcome.ok, outcome.reason
+    with kbc.connect_closing() as conn:
+        root = kb.get_task(conn, root_id)
+        assert root is not None and root.assignee == "demo__orchestrator"
+        if fanout:
+            assert outcome.child_ids is not None
+            children = {task.id: task for task in kb.list_tasks(conn) if task.id in outcome.child_ids}
+            assert [children[child_id].assignee for child_id in outcome.child_ids] == [
+                "demo__orchestrator", "demo__writer", "demo__orchestrator",
+            ]
+    messages = model.call_args.kwargs["messages"]
+    assert "demo__writer" in messages[-1]["content"]
+    assert publisher not in messages[-1]["content"]
+    assert "other__writer" not in messages[-1]["content"]
+    assert "save" in messages[0]["content"].lower() and "publication" in messages[0]["content"].lower()
+
+
+def test_campaign_decompose_leaves_task_in_triage_without_orchestrator(campaign_board):
+    atomic_config_write(campaign_board / "profiles/demo__orchestrator/config.yaml", {
+        "kanban": {"profile_board": "other-board", "orchestrator_profile": "demo__orchestrator"},
+    })
+    with kbc.connect_closing() as conn:
+        root_id = kb.create_task(conn, title="Reply to a comment", triage=True)
+
+    with _patch_aux_client("{}") as model:
+        outcome = decomp.decompose_task(root_id)
+
+    assert not outcome.ok and "demo__orchestrator" in outcome.reason
+    model.assert_not_called()
+    with kbc.connect_closing() as conn:
+        root = kb.get_task(conn, root_id)
+        assert root is not None and root.status == "triage"
+
+
+@pytest.mark.parametrize("mode", ["approve", "yolo", "control"])
+def test_campaign_reply_from_decomposition_queues_only_through_publications(campaign_board, mode):
+    from hermes_cli.oma_campaigns.publications import approve_publication, claim_publication, save_publication
+    from hermes_cli.oma_campaigns.source import read_mapping
+
+    config = campaign_board / "oma/campaigns/demo/config.yaml"
+    atomic_config_write(config, {**read_mapping(config), "mode": mode})
+    author, publisher = "demo__writer", "demo__publisher"
+    with kbc.connect_closing() as conn:
+        task_id = kb.create_task(conn, title="Draft a reply", triage=True)
+    result = {"fanout": False, "title": "Draft a reply", "body": "Save the reply", "assignee": author}
+    with _patch_aux_client(jsonlib.dumps(result)):
+        assert decomp.decompose_task(task_id).ok
+    with kbc.connect_closing() as conn:
+        task = kb.get_task(conn, task_id)
+        assert task is not None and task.assignee == author
+        assert not kb.list_tasks(conn, assignee=publisher)
+
+    draft = {"kind": "reply", "platform": "instagram", "account": {"id": "account"},
+             "target": {"id": "comment"}, "content": {"text": "Thanks for the feedback."}}
+    saved = save_publication(campaign_board, "demo", author, draft)
+    if mode != "yolo":
+        assert saved["status"] == "pending_approval" and saved["task_id"] is None
+        with kbc.connect_closing() as conn:
+            assert not kb.list_tasks(conn, assignee=publisher)
+        approval = (campaign_board, "demo", saved["id"], saved["revision"], "owner")
+        saved = approve_publication(*approval)
+        assert approve_publication(*approval)["task_id"] == saved["task_id"]
+
+    with kbc.connect_closing() as conn:
+        tasks = kb.list_tasks(conn, assignee=publisher)
+        assert len(tasks) == 1 and tasks[0].created_by == "oma-publications" and tasks[0].id == saved["task_id"]
+        assert tasks[0].body and saved["id"] in tasks[0].body and f"revision: {saved['revision']}" in tasks[0].body
+        assert kb.claim_task(conn, tasks[0].id) is not None
+    claimed = claim_publication(campaign_board, "demo", publisher, saved["id"], saved["revision"])
+    assert claimed["content"] == draft["content"] and claimed["target"] == draft["target"]
+
+
+def test_campaign_publisher_can_still_run_a_direct_live_edit(campaign_board):
+    from hermes_cli.oma_campaigns.publications import list_publications
+
+    with kbc.connect_closing() as conn:
+        task_id = kb.create_task(conn, title="Update an authorized live excerpt", assignee="demo__publisher")
+        assert kb.claim_task(conn, task_id) is not None
+    assert list_publications(campaign_board, "demo")["publications"] == []
+
+
+def test_non_campaign_board_with_similar_slug_keeps_general_decomposition(kanban_home):
+    board = "campaign-planning_qa"
+    kb.create_board(board)
+    with kb.scoped_current_board(board), kbc.connect_closing() as conn:
+        root_id = kb.create_task(conn, title="Plan a feature", assignee="editor", triage=True)
+        with _patch_aux_client(jsonlib.dumps({"fanout": False, "title": "Plan a small feature"})):
+            outcome = decomp.decompose_task(root_id)
+        assert outcome.ok, outcome.reason
+        root = kb.get_task(conn, root_id)
+        assert root is not None and root.assignee == "editor"

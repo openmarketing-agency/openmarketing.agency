@@ -8,7 +8,7 @@ from agent.skill_utils import parse_config_string_list
 from hermes_cli.config import cfg_get, validate_env_var_name_for_write
 from hermes_cli.config_home import OMA_BASE_TOOLSETS, OMA_CAMPAIGN_SKILL, OMA_EAGER_TOOLSETS
 from hermes_cli.oma_campaigns.schema import validate_record
-from hermes_cli.oma_campaigns.source import _member, read_mapping
+from hermes_cli.oma_campaigns.source import _member, campaign_role_id, read_mapping
 from hermes_constants import VALID_REASONING_EFFORTS
 from toolsets import resolve_toolset
 
@@ -124,7 +124,7 @@ def enforce_toolset_baseline(
     _validate_toolset_setting(("agent", "enabled_toolsets"), enabled, context)
     floor = (*OMA_BASE_TOOLSETS, "kanban") if orchestrator else OMA_BASE_TOOLSETS
     required = (*floor, *mcp_toolset_names(config))
-    if campaign_id is not None and context == f"{campaign_id}__publisher":
+    if campaign_id is not None and context == campaign_role_id(campaign_id, "publisher"):
         # Remove standing selection, including bundles, without disabling the
         # task tools granted by the dispatcher on a claimed publication.
         kanban_tools = set(resolve_toolset("kanban"))
