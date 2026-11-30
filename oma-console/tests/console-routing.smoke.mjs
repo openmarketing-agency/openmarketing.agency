@@ -85,6 +85,7 @@ try {
   await assertRedirect("/", "/dashboard");
   await assertRedirect("/dashboard", "/login?next=%2Fdashboard");
   await assertRedirect("/tasks", "/login?next=%2Ftasks");
+  await assertRedirect("/settings/channels", "/login?next=%2Fsettings%2Fchannels");
   const loginPage = await assertPage("/login?next=%2Fdashboard", "Sign in");
   if (development) await assertControlStyles(loginPage);
   await assertPage("/register", "Create account");
@@ -103,9 +104,15 @@ try {
   const { access_token: token } = await signedIn.json();
   const headers = { cookie: "oma_access=" + token };
 
-  for (const path of ["/dashboard", "/settings", "/approvals"]) {
+  for (const path of ["/dashboard", "/settings", "/settings/channels", "/approvals"]) {
     await assertPage(path, "Workspace chat", headers);
   }
+  await assertPage("/settings", 'href="/settings/channels"', headers);
+  await assertPage("/settings/channels", "Connect messaging channels", headers);
+  const channelsPath = "/api/workspace/channels";
+  assert.ok([307, 401].includes((await request(channelsPath)).status));
+  assert.equal((await request(channelsPath, { headers })).status, 503);
+  assert.equal((await request(channelsPath, { method: "PUT", headers })).status, 415);
   await assertPage("/dashboard", 'href="/tasks"', headers);
   await assertPage("/dashboard", 'aria-label="Open navigation"', headers);
   await assertPage("/dashboard", 'aria-controls="workspace-conversation" aria-expanded="false"', headers);

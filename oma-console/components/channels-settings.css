@@ -1,0 +1,67 @@
+/* Fits channel connection settings into OMA's split console layout. */
+
+.channels-settings { max-width: 52rem; }
+.channels-settings > section { margin-top: 24px; container-type: inline-size; }
+.channel-section-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.channel-section-heading h2 { font-size: 1.125rem; font-weight: 650; }
+.channel-connections { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.channel-connection + .channel-connection { border-top: 1px solid var(--border); }
+.channel-connection > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.channel-connection > summary::-webkit-details-marker { display: none; }
+.channel-connection > summary:hover { background: var(--ground); }
+.channel-connection h3 { font-size: 0.9375rem; font-weight: 600; }
+.channel-status { font-size: 0.8125rem; color: var(--muted); text-align: right; }
+.channel-status[data-live="true"] { color: var(--positive); }
+.channel-status[data-live="true"]::before {
+  content: "";
+  display: inline-block;
+  width: 0.42rem;
+  height: 0.42rem;
+  margin-inline-end: 0.45rem;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.09em;
+}
+.channel-connection[open] .channel-chevron { transform: rotate(180deg); }
+.channel-form {
+  display: grid;
+  gap: 14px;
+  max-width: 40rem;
+  padding: 4px 14px 18px;
+}
+.channel-form p, .channel-help { font-size: 0.875rem; line-height: 1.5; color: var(--muted); }
+.channel-form code { overflow-wrap: anywhere; }
+.channel-form a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.channel-setup-guide > summary {
+  min-height: 32px;
+  padding-block: 5px;
+  color: var(--accent);
+  cursor: pointer;
+  font-weight: 600;
+}
+.channel-setup-guide ol {
+  padding-inline-start: 1.5rem;
+  margin-block: 6px 4px;
+  list-style: decimal;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.channel-setup-guide li + li { margin-top: 7px; }
+.channel-fields { display: grid; min-width: 0; gap: 12px; }
+.channel-field { display: grid; gap: 5px; min-width: 0; font-size: 0.875rem; font-weight: 550; }
+.channel-help { margin-block: 8px 12px; }
+.channels-settings .notice { margin-block: 8px 12px; }
+
+@container (max-width: 21rem) {
+  .channel-connection > summary { gap: 8px; }
+}
