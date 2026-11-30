@@ -32,6 +32,7 @@ async function home() {
 async function manager() {
   const ctx = await home();
   await fs.cp('catalog', ctx.p('catalog'), { recursive: true });
+  await fs.cp('tests/fixtures/catalog/apps', ctx.p('catalog', 'apps'), { recursive: true });
   await ctx.saveConfig({
     instance_id: 'inst_test', base_domain: 'localhost',
     ingress: { http_port: 18080, https_port: 18443, tls: 'off', acme_email: null },
@@ -306,9 +307,9 @@ test('restore with config publishes only the target identity even when the snaps
       await fs.writeFile(ctx.p('snapshot.json'), snapshot);
       await fs.writeFile(ctx.p('snapshot.tar'), tar({
         'app.lock.json': snapshot, '.env': 'DEMO=fixture\n',
-        'compose.yml': await fs.readFile('catalog/apps/testclient/compose.yml'),
+        'compose.yml': await fs.readFile('tests/fixtures/catalog/apps/testclient/compose.yml'),
         'compose.generated.yml': await fs.readFile(ctx.p('apps', target.id, 'compose.generated.yml')),
-        'hooks/verify.sh': await fs.readFile('catalog/apps/testclient/hooks/verify.sh'),
+        'hooks/verify.sh': await fs.readFile('tests/fixtures/catalog/apps/testclient/hooks/verify.sh'),
       }));
       await mutate(ctx, planFor('restore', [target.id], []), {}, (op) => restoreData(ctx, target.id, 'test', true, op));
       const restored = JSON.parse(await fs.readFile(ctx.p('apps', target.id, 'app.lock.json'), 'utf8'));

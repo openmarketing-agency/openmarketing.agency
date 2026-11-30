@@ -34,6 +34,7 @@ from hermes_cli.oma_campaigns.settings import (
     mcp_toolset_names, settings_from,
 )
 from hermes_cli.oma_campaigns.source import _member, campaign_role_id, read_mapping
+from hermes_cli.oma_workspace import managed_mcp
 from hermes_constants import PROFILE_ID_RE, named_profile_is_live
 from hermes_yaml import YAMLError, safe_load
 from utils import atomic_write_text
@@ -130,7 +131,7 @@ def _legacy_writer_soul(native: str, agent_id: str, campaign_id: str, skills: li
 
 
 def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Campaign | None = None,
-                revision: str | None = None) -> _AgentUpdate:
+                revision: str | None = None, managed_apps: dict | None = None) -> _AgentUpdate:
     directory = record_dir(home, agent_id)
     record_path = _member(directory, "config.yaml")
     campaign_id = campaign.status["id"] if campaign else None
@@ -156,6 +157,8 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
     defaults = campaign.resolved if campaign else {}
     resolved = {**settings_from(defaults, campaign_id or agent_id), **settings_from(record, agent_id)}
     resolved.update(role_routing(campaign.saved if campaign else None, defaults.get("mcp_servers", {}), record, native))
+    if campaign:
+        _merge_managed_mcp(resolved, native, campaign.status["id"], managed_apps)
     next_native = {**native, **resolved}
     updated = [key for key, value in resolved.items() if native.get(key) != value]
     # The campaign and agent records own the native model. Clear a stale model
@@ -175,6 +178,10 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
     if campaign:
         inherited = campaign.inherited_credentials.for_agent(campaign.saved, record, native=next_native)
         env = {**inherited, **env}
+        if managed_apps:
+            env[managed_mcp.KEY_NAME] = managed_mcp.key_for(home, campaign.status["id"], agent_id, stored.get(managed_mcp.KEY_NAME))
+        elif managed_apps == {} and managed_mcp.KEY_NAME in stored:
+            retired.add(managed_mcp.KEY_NAME)
     credentials = plan_credential_updates(profile, set(env), stored, env)
     required = credential_keys(settings_from(next_native, agent_id))
     names, available = key_status(required, {key: value for key, value in {**stored, **credentials}.items()
@@ -199,6 +206,22 @@ def _remove_obsolete_toolsets(native: dict, updated: dict) -> bool:
     agent = updated["agent"]
     updated["agent"] = {**agent, "enabled_toolsets": [name for name in agent["enabled_toolsets"] if name not in obsolete]}
     return True
+
+
+def _merge_managed_mcp(resolved: dict, native: dict, campaign_id: str, apps: dict | None) -> None:
+    # A single-agent sync cannot grant new app access; keep the routes from the full campaign sync.
+    previous = native.get("_oma_app_mcp_servers", [])
+    servers = dict(resolved.get("mcp_servers", {}))
+    routes = ({name: native["mcp_servers"][name] for name in previous if name in native.get("mcp_servers", {})}
+              if apps is None else managed_mcp.campaign_routes(campaign_id, apps))
+    if not routes and not previous:
+        return
+    for name in previous:
+        servers.pop(name, None)
+    if servers.keys() & routes.keys():
+        raise ValueError("An existing MCP server conflicts with an OMA-managed app name")
+    resolved.update(mcp_servers={**servers, **routes}, _oma_app_mcp_servers=sorted(routes),
+                    **{MANAGED_MCP: sorted(set(resolved.get(MANAGED_MCP, ())) - set(previous) | routes.keys())})
 
 
 def _plan_inheritance(home: Path, agent_id: str, campaign: _Campaign) -> _AgentUpdate:
@@ -322,9 +345,20 @@ def sync_campaign(home: Path, campaign_id: str, *, env: dict[str, str] | None = 
         print(f"OMA sync: validating {campaign_id}", file=sys.stderr)
         campaign = _load_installed(home, campaign_path, campaign_id)
         agents = campaign.status["agents"]
-        plans = [_plan_agent(home, agent_id, supplied, campaign=campaign) for agent_id in agents]
+        managed_apps = managed_mcp.active_bindings(home, campaign.saved) if managed_mcp.configured(home) else None
+        plans = [_plan_agent(home, agent_id, supplied, campaign=campaign, managed_apps=managed_apps) for agent_id in agents]
         updates = _apply_campaign_plans(campaign, plans)
         config = ensure_analyst(home, campaign_path, read_mapping(campaign_path))
+        if managed_apps is not None:
+            if managed_apps and set(config["agents"]) != set(agents):
+                campaign = _load_installed(home, campaign_path, campaign_id)
+                plans = [_plan_agent(home, agent_id, supplied, campaign=campaign, managed_apps=managed_apps)
+                         for agent_id in config["agents"]]
+                updates = sorted(set(updates) | set(_apply_campaign_plans(campaign, plans)))
+                config = read_mapping(campaign_path)
+            keys = {agent: load_env_file(_member(profile_dir(home, agent), ".env"))[managed_mcp.KEY_NAME]
+                    for agent in config["agents"]} if managed_apps else {}
+            managed_mcp.save_access(home, campaign_id, managed_apps, keys)
         if CONNECTIONS in config and not routing_applied(config):
             atomic_config_write(campaign_path, {**config, APPLIED: route_digest(config)})
         agents = config["agents"]

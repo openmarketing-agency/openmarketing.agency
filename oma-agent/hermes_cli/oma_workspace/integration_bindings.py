@@ -226,7 +226,13 @@ def local_status(home, key, catalog, binding, inventory):
         return "unhealthy", rows
     if local:
         try:
-            if _read_credential_for_app(home, binding, row["url"]) is None:
+            if key in {"ghost", "umami"}:
+                from .managed_mcp import upstream
+
+                ready = upstream(home, binding)
+            else:
+                ready = _read_credential_for_app(home, binding, row["url"])
+            if ready is None:
                 return "needs-setup", rows
         except ConnectionError:
             return "needs-setup", rows
@@ -271,7 +277,7 @@ def _private_path(home: Path, binding: Mapping) -> Path:
     return resolved / (sha256(json.dumps(identity).encode()).hexdigest() + ".json")
 
 
-def _read_private(path: Path, *, provision_input: bool = False) -> str | None:
+def _read_private(path: Path, *, provision_input: bool = False, limit: int = _MAX_CREDENTIAL) -> str | None:
     try:
         # A native Workspace inherits the masked key as stdin. Read the descriptor itself,
         # without following a procfs link or changing the offset across requests.
@@ -280,8 +286,8 @@ def _read_private(path: Path, *, provision_input: bool = False) -> str | None:
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.geteuid():
                 raise ValueError
-            data = os.pread(fd, _MAX_CREDENTIAL + 1, 0) if provision_input else stream.read(_MAX_CREDENTIAL + 1)
-            if len(data) > _MAX_CREDENTIAL:
+            data = os.pread(fd, limit + 1, 0) if provision_input else stream.read(limit + 1)
+            if len(data) > limit:
                 raise ValueError
             return data.decode("utf-8")
     except FileNotFoundError:

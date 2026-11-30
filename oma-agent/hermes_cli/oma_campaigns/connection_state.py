@@ -14,7 +14,7 @@ MANAGED_MCP = "_oma_managed_mcp_servers"
 IDENTIFIER = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 INSTANCE = re.compile(r"inst_[a-f0-9]{12}")
 DEPLOYMENT = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
-CONNECTORS = {"wordpress", "listmonk"}
+CONNECTORS = {"wordpress", "listmonk", "ghost", "umami"}
 MIXED_SOURCE_ERROR = "This campaign needs a scoped Composio router before it can combine Composio with another source or an explicit disconnect."
 _FIELDS = {
     "oma-managed": {"instance_id": INSTANCE, "app_id": IDENTIFIER, "deployment_id": DEPLOYMENT},

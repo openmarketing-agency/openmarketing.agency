@@ -7,7 +7,7 @@ import { parse } from 'yaml';
 import { Context } from '../../src/app-manager/core/context';
 import { Manifest, envelopeSchema, dataSchemas, type CommandName } from '../../src/app-manager/schemas';
 import { render } from '../../src/app-manager/catalog/templates';
-import { resolveOrder } from '../../src/app-manager/catalog';
+import { listManifests, resolveOrder } from '../../src/app-manager/catalog';
 import { acquireLock } from '../../src/app-manager/core/lock';
 import { Secrets } from '../../src/app-manager/core/secrets';
 import { mutate, planFor } from '../../src/app-manager/core/operation';
@@ -30,8 +30,12 @@ async function temp() {
 afterEach(async () => {
   for (const dir of dirs.splice(0)) await fs.rm(dir, { recursive: true, force: true });
 });
+test('the shipped app catalog excludes demo fixtures', async () => {
+  expect((await listManifests('catalog')).map((manifest) => manifest.id)).not.toContain('testapp');
+  expect((await listManifests('catalog')).map((manifest) => manifest.id)).not.toContain('testclient');
+});
 test('manifest rejects wrong main service, duplicate volumes and malformed app IDs', async () => {
-  const input = parse(await Bun.file('catalog/apps/testapp/manifest.yml').text());
+  const input = parse(await Bun.file('tests/fixtures/catalog/apps/testapp/manifest.yml').text());
   expect(Manifest.safeParse(input).success).toBe(true);
   for (const change of [
     { id: '../escape' },
@@ -65,6 +69,7 @@ test('template rendering resolves all namespaces and refuses unknown values', ()
 test('install order includes required capability default provider', async () => {
   const ctx = new Context({ home: await temp() });
   await fs.cp('catalog', ctx.p('catalog'), { recursive: true });
+  await fs.cp('tests/fixtures/catalog/apps', ctx.p('catalog', 'apps'), { recursive: true });
   expect((await resolveOrder(ctx, ['testclient'])).map((m) => m.id)).toEqual([
     'traefik',
     'testapp',
@@ -74,6 +79,7 @@ test('install order includes required capability default provider', async () => 
 test('dependency cycles fail before any mutation', async () => {
   const ctx = new Context({ home: await temp() });
   await fs.cp('catalog', ctx.p('catalog'), { recursive: true });
+  await fs.cp('tests/fixtures/catalog/apps', ctx.p('catalog', 'apps'), { recursive: true });
   const f = ctx.p('catalog', 'system', 'traefik', 'manifest.yml');
   await fs.appendFile(f, 'requires: [testclient]\n');
   await expect(resolveOrder(ctx, ['testclient'])).rejects.toThrow('cycle');
