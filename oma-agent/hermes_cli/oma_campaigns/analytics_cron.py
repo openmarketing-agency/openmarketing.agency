@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from agent.runtime_scope import bind_profile_scope
-from hermes_cli.oma_campaigns.source import _member, read_mapping
+from hermes_cli.oma_campaigns.source import _member, campaign_role_id, read_mapping
 
 JOB_ID = "oma-campaign-analytics"
 JOB_NAME = "Campaign analytics"
@@ -24,8 +24,8 @@ PROMPT = (
 def analyst_profile(profile: Path) -> bool:
     from hermes_cli.oma_campaigns.analytics import campaign_dir
 
-    campaign, sep, role = profile.name.partition("__")
-    if not sep or role != "analyst" or profile.parent.name != "profiles":
+    campaign = profile.name.partition("__")[0]
+    if profile.name != campaign_role_id(campaign, "analyst") or profile.parent.name != "profiles":
         return False
     try:
         config = read_mapping(_member(campaign_dir(profile.parent.parent, campaign), "config.yaml"))
@@ -95,7 +95,7 @@ def _config(home: Path, campaign_id: str) -> tuple[Path, Path, dict]:
     from hermes_cli.oma_campaigns.analytics import campaign_dir
 
     directory = campaign_dir(home, campaign_id)
-    profile = _member(_member(home, "profiles"), f"{campaign_id}__analyst")
+    profile = _member(_member(home, "profiles"), campaign_role_id(campaign_id, "analyst"))
     return directory, profile, read_mapping(_member(directory, "config.yaml"))
 
 

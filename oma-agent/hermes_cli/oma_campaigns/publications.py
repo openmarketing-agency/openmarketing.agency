@@ -20,7 +20,7 @@ from hermes_cli.kanban_db_connect import connect_closing
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _status
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.source import (
-    DEFAULT_CAMPAIGN_MODE, PUBLICATION_APPROVAL_GUIDANCE, PUBLICATION_DELIVERY_GUIDANCE, read_mapping,
+    DEFAULT_CAMPAIGN_MODE, PUBLICATION_APPROVAL_GUIDANCE, PUBLICATION_DELIVERY_GUIDANCE, campaign_role_id, read_mapping,
 )
 from hermes_cli.oma_campaigns.storage import campaign_data_exists, connect_campaign_data
 from hermes_cli.sqlite_safe_read import connect_tracked
@@ -56,7 +56,7 @@ def _campaign(home: Path, campaign_id: str) -> tuple[Path, dict]:
 def _publisher(home: Path, config: dict) -> tuple[str, str]:
     with bind_profile_scope(home, hydrate_secrets=False):
         campaign = _status(home, config["id"], config)
-    publisher = f"{config['id']}__publisher"
+    publisher = campaign_role_id(config["id"], "publisher")
     if campaign["state"] != "installed" or publisher not in campaign["present_profiles"]:
         raise PublicationError(409, "Install the campaign's publisher agent before queuing a publication.")
     return publisher, campaign["kanban_board"]

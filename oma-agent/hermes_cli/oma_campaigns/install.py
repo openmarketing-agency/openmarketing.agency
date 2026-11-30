@@ -28,7 +28,7 @@ from hermes_cli.oma_campaigns.settings import (
 )
 from hermes_cli.oma_campaigns.source import (
     DEFAULT_CAMPAIGN_MODE, PUBLICATION_APPROVAL_GUIDANCE, PUBLICATION_DELIVERY_GUIDANCE,
-    Agent, Campaign, campaign_fields, checked_id, read_mapping, resolve,
+    Agent, Campaign, campaign_fields, campaign_role_id, checked_id, read_mapping, resolve,
 )
 from hermes_cli.profile_provision import ProfileCreateRequest, provision_profile
 from hermes_cli.profiles import get_profile_dir, profile_exists
@@ -93,7 +93,19 @@ def _status(home: Path, campaign_id: str, config: dict) -> dict:
         # The separately released VM reads this private status for legacy definitions.
         state = "installed" if ready else "draft"
     lifecycle = config.get("lifecycle_state", "resumed" if state == "installed" else "paused")
+    # Report role gaps without making them new lifecycle gates for legacy rosters.
+    required_roles = {}
+    for role in ("orchestrator", "publisher", "analyst"):
+        agent = campaign_role_id(campaign_id, role)
+        if agent in present:
+            role_state = "ready"
+        elif agent in record["agents"]:
+            role_state = "missing_or_miswired_profile"
+        else:
+            role_state = "missing_from_roster"
+        required_roles[role] = {"profile": agent, "state": role_state}
     return {**record, "state": state, "present_profiles": present,
+            "required_roles": required_roles,
             "lifecycle_state": lifecycle, "mode": config.get("mode", DEFAULT_CAMPAIGN_MODE),
             "integrations": config.get("integrations", []),
             "kanban_board": board if recorded else None,
@@ -307,8 +319,8 @@ def campaign_soul(soul: str, agent_id: str, orchestrator: str, agents: tuple[str
                   campaign_config: Path, saves: Path, scratch: Path, *, humanize_drafts: bool = False) -> str:
     campaign_context = _campaign_context_soul(campaign_config)
     campaign_id = campaign_config.parent.name
-    analyst_id = f"{campaign_id}__analyst"
-    publisher_id = f"{campaign_id}__publisher"
+    analyst_id = campaign_role_id(campaign_id, "analyst")
+    publisher_id = campaign_role_id(campaign_id, "publisher")
     if agent_id == orchestrator:
         roster = ", ".join(f"`{name}`" for name in agents)
         board_role = f"Coordinate the team's work here. Assign tasks only within your campaign roster: {roster}."
@@ -429,7 +441,7 @@ def ensure_analyst(home: Path, config_path: Path, config: dict) -> dict:
     from hermes_cli.oma_campaigns.credentials import remove_retired_analytics_keys, retired_analytics_keys
 
     campaign_id = config["id"]
-    agent_id = f"{campaign_id}__analyst"
+    agent_id = campaign_role_id(campaign_id, "analyst")
     roster = config["agents"]
     board, orchestrator = f"campaign-{campaign_id}", config["orchestrator"]
     profile = _real_path(_real_path(home / "profiles") / agent_id)
@@ -506,6 +518,16 @@ def install(home: Path, campaign_id: str) -> dict:
     return _install(home, campaign_id)
 
 
+def _verify_fresh_install(home: Path, campaign_id: str, completed: dict) -> dict:
+    result = _status(home, campaign_id, completed)
+    if gaps := [f"{role['profile']} ({role['state'].replace('_', ' ')})"
+                for role in result["required_roles"].values() if role["state"] != "ready"]:
+        raise ValueError(f"Campaign {campaign_id!r} could not verify its required roles: {', '.join(gaps)}")
+    if result["state"] != "installed":
+        raise ValueError(f"Campaign {campaign_id!r} could not verify its installed board and roster")
+    return result
+
+
 def _install(home: Path, campaign_id: str, *, definition: dict | None = None) -> dict:
     require_file_tooling("OMA campaign installation")
     campaigns = _campaigns_dir(home)
@@ -525,9 +547,6 @@ def _install(home: Path, campaign_id: str, *, definition: dict | None = None) ->
             if record["state"] == "incomplete":
                 raise ValueError(f"Campaign {campaign_id!r} has an incomplete installation; no profiles were changed")
             validate_record("campaign", config, config_path)
-        publisher = f"{campaign_id}__publisher"
-        if publisher not in config["agents"]:
-            raise ValueError(f"{campaign_id}: roster must contain the canonical publisher {publisher}")
         campaign = resolve(home, campaign_id, config)
         policies = _check_profiles(home, campaign)
         paths = {agent.id: (_agent_data_dir(home, agent.id, "saves"), _agent_data_dir(home, agent.id, "tmp"))
@@ -586,14 +605,13 @@ def _install(home: Path, campaign_id: str, *, definition: dict | None = None) ->
                 missing_keys.update(required - available)
             if updated != agent_record:
                 atomic_config_replace(path, updated)
+        ensure_analyst(home, config_path, read_mapping(config_path))
+        # Verify the saved roster, not just the provisioning functions' return values.
         current = read_mapping(config_path)
         if reports_keys:
             current.update({"all-keys": sorted(all_keys), "available-keys": sorted(all_keys - missing_keys)})
         current.setdefault("kanban_board_name", board_metadata["name"])
-        current = ensure_analyst(home, config_path, current)
-        current["installation_state"] = "installed"
-        result = _status(home, campaign_id, current)
-        if result["state"] != "installed":
-            raise ValueError(f"Campaign {campaign_id!r} could not verify its installed board and roster")
-        atomic_config_write(config_path, current)
+        completed = {**current, "installation_state": "installed"}
+        result = _verify_fresh_install(home, campaign_id, completed)
+        atomic_config_write(config_path, completed)
         return result

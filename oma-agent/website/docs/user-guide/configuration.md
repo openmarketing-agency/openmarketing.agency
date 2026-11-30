@@ -108,8 +108,11 @@ routing fields in an existing record without reinstalling or replacing user edit
 New campaigns must list `<campaign-id>__orchestrator` and `<campaign-id>__publisher`
 in the ordered `agents` list. The orchestrator coordinates analysis and preparation;
 the publisher applies the resulting authorized changes. Installation checks both
-roles before creating the board or any profiles. Existing installations are not
-migrated. Each agent has `config.yaml`, `SOUL.md`, and `saves/`
+roles before creating the board or any profiles. OMA provisions
+`<campaign-id>__analyst` if omitted and verifies all three profiles and their
+board routing before marking a new install complete. The `status` command reports
+`required_roles`; an older roster missing its publisher can still draft but
+cannot queue delivery. Each agent has `config.yaml`, `SOUL.md`, and `saves/`
 under `oma/agents/<agent-id>/`. A missing or empty authored `SOUL.md` prevents
 installation. The installed persona lives at `profiles/<agent-id>/SOUL.md`,
 separate from the root `default` persona at `$HERMES_HOME/SOUL.md`. Provisioned
@@ -124,7 +127,11 @@ baseline toolsets (`file`, `terminal`, `web`, `skills`, `memory`, `session_searc
 and `browser`) and preserves role-specific additions. OMA also adds `kanban` to
 the campaign orchestrator. Installation and sync remove `kanban` and any toolset
 that includes it from the publisher's selection. The publisher still gets the task
-tools when dispatched on an assigned publication. Tool Search stays on, with exactly `file`,
+tools when dispatched on an assigned publication. Campaign Kanban decomposition
+does not assign work to the publisher. For a new post or reply, the author saves
+the publication and OMA queues the publisher only upon approval (automatic on
+save in `yolo`). Explicit assignments for authorized edits to existing live
+content still work. Tool Search stays on, with exactly `file`,
 `skills`, and `memory` eager. Agents that select `camofox`
 get the saved URL and key from `default` only when both are present. Where the
 tool is available, use it as the first browser fallback for public-page

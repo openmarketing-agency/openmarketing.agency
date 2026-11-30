@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import hermes_yaml as yaml
 from agent.skill_selection import OMA_DEFAULT_ONLY_SKILLS, OMA_MAINTENANCE_ONLY_SKILLS
@@ -49,6 +50,11 @@ def checked_id(value: str) -> str:
     return value
 
 
+def campaign_role_id(campaign_id: str, role: Literal["orchestrator", "publisher", "analyst"]) -> str:
+    """Return the canonical native profile ID for a campaign role."""
+    return f"{campaign_id}__{role}"
+
+
 def _member(parent: Path, name: str) -> Path:
     path = parent / name
     if path.is_symlink():
@@ -86,7 +92,7 @@ def campaign_fields(data: dict, campaign_id: str) -> dict:
         raise ValueError(f"{campaign_id}: manifest id does not match its directory")
     fields = {key: _text(data, key, campaign_id) for key in ("id", "name", "description", "orchestrator")}
     ids = _names(data.get("agents"), f"{campaign_id}.agents")
-    orchestrator = f"{campaign_id}__orchestrator"
+    orchestrator = campaign_role_id(campaign_id, "orchestrator")
     if fields["orchestrator"] != orchestrator or orchestrator not in ids:
         raise ValueError(f"{campaign_id}: roster must contain the canonical orchestrator {orchestrator}")
     prefix = f"{campaign_id}__"
@@ -160,6 +166,9 @@ def resolve(home: Path, campaign_id: str, config: dict) -> Campaign:
     oma = _member(home.resolve(), "oma")
     data = campaign_fields(config, checked_id(campaign_id))
     ids = data.pop("agents")
+    publisher = campaign_role_id(campaign_id, "publisher")
+    if publisher not in ids:
+        raise ValueError(f"{campaign_id}: roster must contain the canonical publisher {publisher}")
     index = _skill_index(_member(bundle_dir(home.resolve()), "skills"))
     agents_root = _member(oma, "agents")
     agents = tuple(_read_agent(agents_root, campaign_id, agent, index) for agent in ids)
