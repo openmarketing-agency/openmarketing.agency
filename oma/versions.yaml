@@ -1,11 +1,9 @@
-# Build and release pins for OMA. The agent builds from the tagged checkout.
-version: "0.1.1"
+# Build and release pins for OMA. Bundled components use the stack release tag.
+version: "0.1.0"
 
 components:
-  oma-console:
-    version: "0.1.0"
   oma-cli:
-    version: "0.2.0"
+    version: "0.1.0"
   camofox:
     # Optional browser service; use the exact image digest rather than a mutable tag.
     image: ghcr.io/jo-inc/camofox-browser@sha256:49f8e02f9fb0e191b406845482745efc72f835db06789e3a34e77a6ff1497046

@@ -7,6 +7,7 @@ if [[ "$mode" == console || "$mode" == console-dev ]]; then
     # A console-only build does not validate or build the CLI or agent.
     OMA_CONSOLE_VERSION=$(bun -p 'require("./oma-console/package.json").version')
     OMA_NODE_IMAGE=$(bun -p 'Bun.YAML.parse(await Bun.file("oma/versions.yaml").text()).build_images.node')
+    OMA_STACK_VERSION=$(bun -p 'Bun.YAML.parse(await Bun.file("oma/versions.yaml").text()).version')
     [[ $# == 0 ]] || { printf '%s\n' 'Unexpected console build argument' >&2; exit 2; }
 elif [[ "$mode" == check ]]; then
     exec bun oma/manifest.ts "$@"
@@ -34,7 +35,7 @@ build_console() {
     shift
     docker buildx build --platform "$OMA_BUILD_PLATFORM" --target "$target" "$@" \
         --build-arg "NODE_IMAGE=$OMA_NODE_IMAGE" --build-arg "CONSOLE_VERSION=$OMA_CONSOLE_VERSION" \
-        --label "org.opencontainers.image.version=$OMA_CONSOLE_VERSION" \
+        --label "org.opencontainers.image.version=$OMA_STACK_VERSION" \
         --label "org.opencontainers.image.revision=$OMA_SOURCE_REVISION" \
         --tag "$OMA_CONSOLE_IMAGE" --output "$OMA_IMAGE_OUTPUT" oma-console
 }

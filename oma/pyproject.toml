@@ -1,5 +1,6 @@
 [project]
 name = "oma-build-tools"
+# Part of the OMA stack. This is a placeholder; use the release version in oma/versions.yaml.
 version = "0.0.0"
 requires-python = ">=3.14,<3.15"
 dependencies = []
