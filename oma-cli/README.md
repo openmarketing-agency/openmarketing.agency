@@ -1,6 +1,6 @@
 # OMA CLI
 
-The `oma` binary runs on the host. It installs the agent natively under Linux systemd and keeps the console in Docker. Neither gets the Docker socket. The stack and CLI have separate release tags and upgrade commands.
+The `oma` binary runs on the host, supervises the native Agent itself, and keeps the console in Docker. Neither the Agent nor the console gets the Docker socket. The stack and CLI have separate release tags and upgrade commands.
 
 ## Install and manage
 
@@ -23,10 +23,10 @@ Run `sudo OMA_AGENT_USER=oma-agent oma install --bundle FILE` or `sudo oma upgra
 
 ## Host requirements and lifecycle
 
-Use Ubuntu 24.04 on Linux amd64 or arm64 with systemd, Python 3.12+, GNU tar, and local rootful Docker + Compose. Prepare a root-owned, traversable installation directory (for example under `/opt`) and a dedicated, non-root agent account without privileged group membership. Run administrative commands with `sudo` from that directory. Install does not create an account, touch your personal Hermes home, or start services automatically.
+Use Ubuntu 24.04 on Linux amd64 or arm64 with Bubblewrap (`sudo apt-get install bubblewrap`), Python 3.12+, GNU tar, and local rootful Docker + Compose. Bubblewrap isolates workers; OMA manages their lifecycle without systemd. Prepare a root-owned, traversable installation directory (for example under `/opt`) and a dedicated, non-root agent account without privileged group membership. Run administrative commands with `sudo` from that directory. Install does not create an account, touch your personal Hermes home, or start services automatically. If upgrading from an earlier build that used systemd, run `sudo oma stop` with the old CLI before replacing it.
 
 - Install a release with `sudo OMA_AGENT_USER=oma-agent oma install [X.Y.Z]` and discover builds with `oma versions`. Docker-agent releases and installations are no longer accepted; their data is not changed.
-- `sudo oma start` starts and probes the agent workers, then starts the console. Run `sudo oma status`, `sudo oma doctor --output json`, `sudo oma logs agent`, and `sudo oma stop` from the same directory. After changing `./.oma/.env` stop the stack and run `sudo oma setup` to apply settings without starting it; setup also repairs missing console credential copies.
+- `sudo oma start` starts and probes the agent workers, then starts the console. The supervisor remains running after the command exits, but it does not start at boot. Run `sudo oma status`, `sudo oma doctor --output json`, `sudo oma logs agent`, and `sudo oma stop` from the same directory. After changing `./.oma/.env` stop the stack and run `sudo oma setup` to apply settings without starting it; setup also repairs missing console credential copies.
 - Host state is scoped to `./.oma`: the versioned Agent code is in `agent-runtime/releases/<version>/oma-agent/`, mutable agent state is under `agent/`, and console state is under `console/`. Gateway and workspace credentials are copied to `keys/` for two read-only file mounts, not stored in `./.oma/.env` or a shared Docker volume. Console signing/encryption keys stay in console storage.
 - `sudo oma upgrade --bundle FILE` upgrades an existing installation, restoring the private state snapshot on failed startup.
 
@@ -44,7 +44,7 @@ For full-stack development on macOS or Linux, run `make dev-install` once from t
 
 `make dev` starts the foreground supervisor with console source Watch. Ctrl+C stops its services. `make dev-background` starts the same supervisor without Watch and returns only when the console and its authenticated Agent connections pass readiness checks. Run `./oma-cli/dist/oma status`, `stop`, or `restart` from the same checkout. `restart` starts a background session. Background supervisor output goes to `./.oma/logs/oma-supervisor.log`; native workers also write separate logs there. The development start command does not enable startup at boot.
 
-`make dev-clean` stops the session and removes its Compose containers without deleting `.oma/` or images. Foreground Watch syncs console source, not dependencies, dotenv files, or state; the Agent runs from the prepared runtime and is not hot-reloaded. Set `OMA_BIN` to an absolute executable path to skip rebuilding the CLI. `make dev-console` is still available without the Agent. Released Linux installs continue using their existing service manager.
+`make dev-clean` stops the session and removes its Compose containers without deleting `.oma/` or images. Foreground Watch syncs console source, not dependencies, dotenv files, or state; the Agent runs from the prepared runtime and is not hot-reloaded. Set `OMA_BIN` to an absolute executable path to skip rebuilding the CLI. `make dev-console` is still available without the Agent.
 
 A stack tag `vX.Y.Z` must match `oma/versions.yaml`; a CLI tag `oma-cli-vX.Y.Z` must match `oma-cli/package.json`. CI verifies both Linux architectures and publishes each channel independently:
 

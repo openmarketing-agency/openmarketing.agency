@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { chmodSync, chownSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { nativeAgent, resolveNativeAgentUser, transientArgs, type NativeAgentOptions, type NativeAgentRunner } from '../src/native-agent';
+import { installedWorkerArgv, nativeAgent, resolveNativeAgentUser, type NativeAgentOptions, type NativeAgentRunner, type NativeAgentService } from '../src/native-agent';
+import type { ForegroundCommand } from '../src/foreground-supervisor';
 
 const uid = 7711;
 const gid = 7712;
@@ -42,34 +43,14 @@ describe('runtime user', () => {
   });
 });
 
-describe('systemd transient argv', () => {
+test('installed worker sandbox keeps paths literal and masks the pinned Docker socket', () => {
   const home = '/srv/OMA site/.oma/agent';
-  const log = '/srv/OMA site/.oma/logs/oma-gateway.log';
   const launcher = '/srv/OMA site/.oma/agent-runtime/releases/1.2.3/bin/hermes';
-  const argsFor = (project: string, env = { HERMES_HOME: home, OMA_GATEWAY_PORT: '8642' }) => transientArgs(
-    `${project}-gateway.service`, uid, gid, home, log, env, [launcher, 'gateway', 'run'],
-  );
-
-  test('keeps space-containing paths whole and scopes each unit to its installation', () => {
-    const args = argsFor(prefix);
-    expect(args).toContain(`--unit=${prefix}-gateway.service`);
-    expect(argsFor('oma-aaaaaaaaaaaaaaaa')).toContain('--unit=oma-aaaaaaaaaaaaaaaa-gateway.service');
-    expect(args).toContain(`--working-directory=${home}`);
-    expect(args).toContain(`--property=ReadWritePaths="${home}"`);
-    expect(args).toContain(`--property=StandardOutput=append:${log}`);
-    expect(args).toContain('--property=ProtectSystem=strict');
-    expect(args).toContain('--property=KillMode=control-group');
-    expect(args).toContain('--expand-environment=no');
-    expect(args.slice(-4)).toEqual(['--', launcher, 'gateway', 'run']);
-  });
-
-  test('refuses unscoped names, root and unapproved environment entries', () => {
-    expect(() => argsFor('other')).toThrow('unit');
-    expect(() => transientArgs(`${prefix}-gateway.service`, 0, gid, home, log, {}, [launcher])).toThrow('identity');
-    expect(() => argsFor(prefix, { HERMES_HOME: home, OMA_GATEWAY_PORT: '$(not-a-port)' })).toThrow('environment');
-    expect(() => transientArgs(`${prefix}-gateway.service`, uid, gid, home, log,
-      { API_SERVER_KEY: 'redaction-fixture' }, [launcher])).toThrow('environment');
-  });
+  const args = installedWorkerArgv(home, [launcher, 'gateway', 'run'], '/run/custom/docker.sock');
+  expect(args.join('\n')).toContain(`--bind\n${home}\n${home}`);
+  expect(args.join('\n')).toContain('--ro-bind\n/\n/');
+  expect(args.join('\n')).toContain('--ro-bind\n/dev/null\n/run/custom/docker.sock');
+  expect(args.slice(-4)).toEqual(['--', launcher, 'gateway', 'run']);
 });
 
 function chownFixture(path: string, gid: number, uid = 0) {
@@ -216,22 +197,20 @@ describe('native setup', () => {
 
 function lifecycleFixture(initial: string[] = [], healthy = true) {
   const f = fixture();
-  const active = new Set(initial.map(service => `${prefix}-${service}.service`));
+  const active = new Set(initial);
   const operations: string[] = [];
   const probes: string[] = [];
+  const launches: ForegroundCommand[] = [];
   let time = 0;
-  const run: NativeAgentRunner = async (argv, options) => {
-    if (argv[0] === '/usr/bin/systemd-run') {
-      const unit = argv.find(arg => arg.startsWith('--unit='))!.slice(7);
-      operations.push(`start ${unit}`);
-      active.add(unit);
-    } else if (argv[0] === '/usr/bin/systemctl' && argv[2] === 'stop') {
-      operations.push(`stop ${argv[3]}`);
-      active.delete(argv[3]);
-    } else if (argv[0] === '/usr/bin/systemctl' && argv[2] === 'show') {
-      return { code: 0, stdout: active.has(argv[3]) ? 'active\n' : 'inactive\n' };
-    }
-    return f.run(argv, options);
+  const foreground = {
+    start(service: NativeAgentService, command: ForegroundCommand) {
+      expect(f.calls.some(([args]) => args.includes('--ensure-maintenance'))).toBe(true);
+      launches.push(command);
+      operations.push(`start ${service}`);
+      active.add(service);
+    },
+    async stop(service: NativeAgentService) { operations.push(`stop ${service}`); active.delete(service); },
+    state: (service: NativeAgentService) => active.has(service) ? 'active' as const : 'inactive' as const,
   };
   const request = async (url: string, options: RequestInit) => {
     const { pathname } = new URL(url);
@@ -251,59 +230,59 @@ function lifecycleFixture(initial: string[] = [], healthy = true) {
     expect(headers.get('authorization')).toBe(`Bearer ${f.workspace}`);
     return Response.json({ status: healthy ? 'ok' : 'bad-shape' });
   };
-  const agent = nativeAgent(f.options, { adminUid: f.administrator, run, request, portAvailable: async () => true,
+  const agent = nativeAgent(f.options, { adminUid: f.administrator, run: f.run, foreground, request, portAvailable: async () => true,
     now: () => time, sleep: async ms => { time += ms * (healthy ? 1 : 100); } });
-  return { ...f, agent, operations, probes, active };
+  return { ...f, agent, operations, probes, active, launches };
 }
 
 describe('native lifecycle', () => {
-  test('starts in dependency order after setup, probes authenticated shapes, and stops in reverse', async () => {
+  test('starts workers in dependency order after setup and probes authenticated shapes', async () => {
     const f = lifecycleFixture();
     try {
       expect(await f.agent.start()).toEqual({ credentialsChanged: true });
-      const byVerb = (verb: string, names: string[]) => names.map(name => `${verb} ${prefix}-${name}.service`);
-      expect(f.operations).toEqual(byVerb('start', ['gateway', 'kanban', 'workspace']));
+      expect(f.operations).toEqual(['start gateway', 'start kanban', 'start workspace']);
       expect(f.probes).toEqual(['/v1/models', '/api/plugins/kanban/boards', '/health']);
-      expect(f.calls.findIndex(([args]) => args.includes('--ensure-maintenance')))
-        .toBeLessThan(f.calls.findIndex(([args]) => args[0] === '/usr/bin/systemd-run'));
-      expect(f.calls.flatMap(([args]) => args).filter(arg => arg.startsWith('--setenv='))).toContain('--setenv=OMA_WORKSPACE_HOST=127.0.0.1');
-      expect(JSON.stringify(f.calls)).not.toContain(f.dashboard);
+      const workspace = f.launches[2];
+      expect(workspace.env.OMA_WORKSPACE_HOST).toBe('127.0.0.1');
+      expect(workspace.argv).toContain(`/usr/bin/setpriv`);
+      expect(workspace.argv).toContain(`--reuid=${f.options.identity.uid}`);
+      expect(workspace.argv).toContain(`--regid=${f.options.identity.gid}`);
+      expect(workspace.argv).toContain('--clear-groups');
+      expect(workspace.argv).toContain('--no-new-privs');
+      expect(JSON.stringify(f.launches)).not.toContain(f.dashboard);
       expect(lstatSync(f.agent.logPath('gateway')).mode & 0o777).toBe(0o600);
       expect(await f.agent.status()).toEqual({ gateway: 'active', kanban: 'active', workspace: 'active' });
       expect(await f.agent.readiness()).toEqual({ ready: true, services: { gateway: true, kanban: true, workspace: true } });
-      await f.agent.stop();
-      expect(f.operations.slice(3)).toEqual(byVerb('stop', ['workspace', 'kanban', 'gateway']));
+      f.active.clear();
       f.probes.length = 0;
       expect((await f.agent.readiness()).ready).toBe(false);
       expect(f.probes).toHaveLength(0);
     } finally { rmSync(f.root, { recursive: true, force: true }); }
   });
 
-  test('a failed readiness probe rolls back only units started by this call', async () => {
+  test('a failed readiness probe rolls back only workers started by this call', async () => {
     const f = lifecycleFixture(['gateway'], false);
     try {
       await expect(f.agent.start()).rejects.toThrow('workspace');
       expect(f.operations).toEqual([
-        `start ${prefix}-kanban.service`, `start ${prefix}-workspace.service`,
-        `stop ${prefix}-workspace.service`, `stop ${prefix}-kanban.service`,
+        'start kanban', 'start workspace', 'stop workspace', 'stop kanban',
       ]);
-      expect([...f.active]).toEqual([`${prefix}-gateway.service`]);
+      expect([...f.active]).toEqual(['gateway']);
       expect(f.probes.filter(path => path === '/health').length).toBeGreaterThan(1);
     } finally { rmSync(f.root, { recursive: true, force: true }); }
   });
 
-  test('does not start a unit when its loopback port belongs to another process', async () => {
+  test('does not start a worker when its loopback port belongs to another process', async () => {
     const f = fixture();
     try {
-      const run: NativeAgentRunner = (argv, options) => argv[0] === '/usr/bin/systemctl'
-        ? Promise.resolve({ code: 0, stdout: 'inactive\n' }) : f.run(argv, options);
-      const agent = nativeAgent(f.options, { adminUid: f.administrator, run, portAvailable: async port => port !== 8643 });
+      const foreground = { state: () => 'inactive' as const, stop: async () => {}, start: () => { throw new Error('unexpected start'); } };
+      const agent = nativeAgent(f.options, { adminUid: f.administrator, run: f.run, foreground, portAvailable: async port => port !== 8643 });
       await expect(agent.start()).rejects.toThrow('8643');
       expect(f.calls).toHaveLength(0);
     } finally { rmSync(f.root, { recursive: true, force: true }); }
   });
 
-  test('refuses to open a log symlink in the system manager', async () => {
+  test('refuses to open a log symlink in the supervisor', async () => {
     const f = lifecycleFixture();
     try {
       const bad = join(f.options.omaDir, 'logs');
@@ -362,10 +341,8 @@ test('authenticated readiness connects directly to loopback even when HTTP_PROXY
   try {
     Object.assign(process.env, proxyEnv);
     f.options.ports.workspace = server.port!;
-    const run: NativeAgentRunner = (argv, opts) => argv[0] === '/usr/bin/systemctl'
-      ? Promise.resolve({ code: 0, stdout: argv[3].endsWith('-workspace.service') ? 'active\n' : 'inactive\n' })
-      : f.run(argv, opts);
-    const state = await nativeAgent(f.options, { adminUid: f.administrator, run }).readiness();
+    const state = await nativeAgent(f.options, { adminUid: f.administrator, run: f.run,
+      serviceStates: async () => ({ gateway: 'inactive', kanban: 'inactive', workspace: 'active' }) }).readiness();
     expect(state.services.workspace).toBe(true);
   } finally {
     for (const [key, value] of saved) {

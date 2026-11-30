@@ -48,6 +48,8 @@ jobs:
           test "$(docker image inspect --format '{{.Architecture}}' "$console")" = "$ARCH"
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$console")" = "$GITHUB_SHA"
           bun oma/package.ts bundle-local "$version" "$RUNNER_TEMP/native-bundles" --agent-dir "$agents"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap
           bun install --cwd oma-cli --frozen-lockfile
           (cd oma-cli && bun run build --current)
           sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin oma-smoke

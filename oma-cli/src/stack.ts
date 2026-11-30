@@ -29,6 +29,10 @@ export function lifecycle(command: 'setup' | 'start' | 'stop' | 'restart', targe
   return native().lifecycle(requireInstalled(), command, target);
 }
 
+export function superviseInstalledAgent(version: string) {
+  return native().supervise(version);
+}
+
 export function logs(target: string, follow: boolean) {
   return native().logs(requireInstalled(), target, follow);
 }

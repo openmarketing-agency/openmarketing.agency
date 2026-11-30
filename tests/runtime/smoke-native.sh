@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run on a disposable Linux systemd runner. Use a dedicated test account.
+# Run on a disposable Linux host with Bubblewrap and Docker. Use a dedicated test account.
 set -euo pipefail
 [[ $# -ge 2 && $# -le 3 && $(id -u) == 0 ]] || { printf 'Usage (as root): OMA_TEST_AGENT_USER=user bash tests/runtime/smoke-native.sh OMA FIRST_BUNDLE [SECOND_BUNDLE]\n' >&2; exit 2; }
 site=$(cd "$(dirname "$0")" && pwd -P)
@@ -43,6 +43,8 @@ check_status "$first_version" 0
 test "$("${compose[@]}" config --services)" = console
 "$oma" start
 check_status "$first_version" 1
+test -S .oma/agent.sock
+test "$(stat -c '%a %u' .oma/agent.sock)" = '600 0'
 agent_ids=$(id -u "$OMA_AGENT_USER"):$(id -g "$OMA_AGENT_USER")
 install -d -m 0700 -o "${agent_ids%:*}" -g "${agent_ids#*:}" .oma/agent/oma/brands .oma/agent/oma/brands/qa-native
 printf 'id: qa-native\nname: Before edit\ndescription: Fixture\nknowledge_base: Before edit\n' > .oma/agent/oma/brands/qa-native/config.yaml
@@ -52,6 +54,7 @@ chown "$agent_ids" .oma/agent/oma/brands/qa-native/config.yaml
 cmp .oma/agent/.oma/workspace.key .oma/keys/workspace.key
 before=$(sha256sum .oma/keys/*.key .oma/console/.signing-key .oma/console/.integration-key)
 "$oma" stop
+test ! -e .oma/agent.sock
 rm .oma/keys/workspace.key
 if "$oma" doctor --output json > doctor.json; then exit 1; fi
 python3 -c 'import json; assert json.load(open("doctor.json"))["credentials"]["workspace"] == "missing-copy"'
@@ -69,5 +72,6 @@ fi
 test "$before" = "$(sha256sum .oma/keys/*.key .oma/console/.signing-key .oma/console/.integration-key)"
 "${compose[@]}" exec -T console node - < "$site/native-console-probe.cjs"
 "$oma" stop
+test ! -e .oma/agent.sock
 if "$oma" doctor --output json >/dev/null; then exit 1; fi
 printf 'OMA native stack smoke passed\n'

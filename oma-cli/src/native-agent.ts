@@ -4,6 +4,7 @@ import { chmodSync, chownSync, closeSync, constants, fchmodSync, fchownSync, fst
 import { createConnection, createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import type { createForegroundSupervisor } from './foreground-supervisor';
+import type { AgentWorkerState } from './native-supervisor';
 // @ts-ignore Bun embeds the Python source; TypeScript only knows the YAML text declaration.
 import bootstrapSource from '../runtime/bootstrap.py' with { type: 'text' };
 
@@ -41,11 +42,10 @@ const validId = (id: number) => Number.isInteger(id) && id > 0 && id < 0xfffffff
 const validPort = (port: number) => Number.isInteger(port) && port >= 1024 && port <= 65535;
 const validPath = (path: string) => isAbsolute(path) && normalize(path) === path && !/[\p{Cc}%]/u.test(path);
 const projectPattern = /^oma-[a-f0-9]{16}$/;
-const unitPattern = /^oma-[a-f0-9]{16}-(?:gateway|kanban|workspace)\.service$/;
 
 function requireLinuxAdmin() {
   if (process.platform !== 'linux' || process.getuid?.() !== 0) {
-    throw new Error('Native OMA agent management requires a Linux systemd host and root (sudo).');
+    throw new Error('Installed OMA agent management requires Linux and root (sudo).');
   }
 }
 
@@ -83,40 +83,15 @@ export async function resolveNativeAgentUser(user: string, consoleUid: number, p
   return { uid, gid };
 }
 
-/** Build checked, literal argv for Ubuntu 24.04's system manager. */
-export function transientArgs(unit: string, uid: number, gid: number, cwd: string, log: string,
-  env: Record<string, string>, command: readonly [string, ...string[]]): string[] {
-  if (!unitPattern.test(unit)) throw new Error('Invalid OMA agent unit name.');
-  if (!validId(uid) || !validId(gid)) throw new Error('Invalid non-root OMA agent identity.');
-  if (![cwd, log, command[0]].every(validPath) || command.some(arg => /[\p{Cc}%]/u.test(arg))) {
-    throw new Error('Invalid path or argument for an OMA agent unit.');
-  }
-  const settings = Object.entries(env).map(([name, value]) => {
-    let allowed = false;
-    switch (name) {
-      case 'HOME': case 'HERMES_HOME': allowed = value === cwd; break;
-      case 'HERMES_INSTALL_ROOT': case 'HERMES_RUNTIME_DIR':
-      case 'XDG_CACHE_HOME': case 'PYTHONPYCACHEPREFIX':
-      case 'OMA_WORKSPACE_API_KEY_FILE': allowed = validPath(value); break;
-      case 'API_SERVER_HOST': case 'OMA_WORKSPACE_HOST': allowed = value === '127.0.0.1'; break;
-      case 'API_SERVER_ENABLED': allowed = value === 'true'; break;
-      case 'API_SERVER_PORT': case 'OMA_GATEWAY_PORT': case 'OMA_WORKSPACE_PORT': case 'HERMES_DASHBOARD_PORT':
-        allowed = /^[0-9]{4,5}$/.test(value) && validPort(Number(value)); break;
-      case 'HERMES_DASHBOARD_SESSION_TOKEN': allowed = value === `file:${cwd}/.oma-dashboard-token`; break;
-    }
-    if (!allowed) throw new Error('Invalid or unapproved OMA agent unit environment setting.');
-    return `--setenv=${name}=${value}`;
-  });
-  return ['--system', '--quiet', '--no-block', '--collect', '--expand-environment=no', '--service-type=exec',
-    `--unit=${unit}`, `--uid=${uid}`, `--gid=${gid}`, `--working-directory=${cwd}`,
-    '--property=Restart=on-failure', '--property=RestartSec=2s', '--property=StartLimitIntervalSec=60',
-    '--property=StartLimitBurst=3', '--property=TimeoutStartSec=10s', '--property=TimeoutStopSec=45s',
-    '--property=KillMode=control-group', '--property=UMask=0077', '--property=NoNewPrivileges=yes',
-    '--property=ProtectSystem=strict', '--property=ProtectHome=read-only', '--property=PrivateTmp=yes',
-    `--property=ReadWritePaths=${JSON.stringify(cwd)}`,
-    '--property=InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock',
-    `--property=StandardOutput=append:${log}`, '--property=StandardError=inherit',
-    ...settings, '--', ...command];
+// The installed supervisor must not loosen the previous worker isolation.
+// The read-only host view still supplies the verified release and system libraries.
+export const installedAgentSandbox = '/usr/bin/bwrap';
+export function installedWorkerArgv(home: string, argv: readonly [string, ...string[]],
+  dockerSocket = '/run/docker.sock'): readonly [string, ...string[]] {
+  return [installedAgentSandbox, '--die-with-parent', '--unshare-pid', '--ro-bind', '/', '/', '--proc', '/proc',
+    '--dev', '/dev', '--perms', '01777', '--tmpfs', '/tmp', '--perms', '01777', '--tmpfs', '/var/tmp',
+    '--bind', home, home, '--ro-bind', '/dev/null', dockerSocket, '--chdir', home,
+    '--cap-add', 'CAP_SETUID', '--cap-add', 'CAP_SETGID', '--', ...argv];
 }
 
 export interface NativeAgentOptions {
@@ -130,7 +105,7 @@ export interface NativeAgentOptions {
 
 export const nativeAgentServices = ['gateway', 'kanban', 'workspace'] as const;
 export type NativeAgentService = typeof nativeAgentServices[number];
-export type NativeAgentUnitState = 'active' | 'inactive' | 'failed' | 'activating' | 'deactivating' | 'reloading' | 'maintenance' | 'refreshing';
+
 const credentialNames = ['gateway', 'workspace'] as const;
 type CredentialName = typeof credentialNames[number];
 type OriginalName = CredentialName | 'kanban';
@@ -263,7 +238,8 @@ interface NativeAgentDependencies {
   run?: NativeAgentRunner;
   adminUid?: number;
   localDev?: boolean;
-  foreground?: ReturnType<typeof createForegroundSupervisor<NativeAgentService>>;
+  foreground?: Pick<ReturnType<typeof createForegroundSupervisor<NativeAgentService>>, 'state' | 'start' | 'stop'>;
+  serviceStates?: () => Promise<Record<NativeAgentService, AgentWorkerState>>;
   signal?: AbortSignal;
   request?: (url: string, options: RequestInit) => Promise<Response>;
   portAvailable?: (port: number) => Promise<boolean>;
@@ -374,7 +350,6 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   const keys = join(omaDir, 'keys');
   const logs = join(omaDir, 'logs');
   const dashboardKey = join(home, '.oma-dashboard-token');
-  const unit = (service: NativeAgentService) => `${project}-${service}.service`;
   const agentPorts = { gateway: ports.gateway, kanban: ports.dashboard, workspace: ports.workspace };
   const copyPath = (name: CredentialName) => join(keys, `${name}.key`);
   const fileOwner = (stat: { uid: number | bigint; gid: number | bigint }, owner: NativeAgentIdentity) => stat.uid === owner.uid && stat.gid === owner.gid;
@@ -506,42 +481,20 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     return path;
   }
 
-  async function unitState(service: NativeAgentService, timeout = 5_000): Promise<NativeAgentUnitState> {
-    if (foreground) return foreground.state(service);
-    const name = unit(service);
-    const result = await runner(['/usr/bin/systemctl', '--system', 'show', name, '--property=ActiveState', '--value'], { timeout });
-    const state = result.stdout.trim();
-    if (result.code === 0 && /^(active|inactive|failed|activating|deactivating|reloading|maintenance|refreshing)$/.test(state)) {
-      return state as NativeAgentUnitState;
-    }
-    if ((result.code === 1 || result.code === 4) && (state === 'inactive' ||
-      result.stderr?.trim() === `Unit ${name} could not be found.`)) return 'inactive';
-    throw new Error(`Could not query the systemd ${service} unit. Check the Linux system manager.`);
-  }
-
-  async function status(): Promise<Record<NativeAgentService, NativeAgentUnitState>> {
+  const supervisedState = (service: NativeAgentService) => foreground?.state(service) ?? 'inactive';
+  async function status(): Promise<Record<NativeAgentService, AgentWorkerState>> {
     checkInstallation();
-    const [gateway, kanban, workspace] = await Promise.all(nativeAgentServices.map(service => unitState(service)));
-    return { gateway, kanban, workspace };
+    return dependencies.serviceStates?.() ?? {
+      gateway: supervisedState('gateway'), kanban: supervisedState('kanban'), workspace: supervisedState('workspace'),
+    };
   }
 
-  async function stopUnits(services: readonly NativeAgentService[]) {
+  async function stopWorkers(services: readonly NativeAgentService[]) {
     const failed: NativeAgentService[] = [];
     for (const service of [...services].reverse()) {
-      try {
-        if (foreground) { await foreground.stop(service); continue; }
-        const result = await runner(['/usr/bin/systemctl', '--system', 'stop', unit(service)], { timeout: 50_000 });
-        // --collect can remove an already-stopped unit before this request reaches PID 1.
-        if (result.code !== 0 && (await unitState(service)) !== 'inactive') failed.push(service);
-      } catch { failed.push(service); }
+      try { await foreground?.stop(service); } catch { failed.push(service); }
     }
     return failed;
-  }
-
-  async function stop() {
-    checkInstallation();
-    const failed = await stopUnits(nativeAgentServices);
-    if (failed.length) throw new Error(`Could not stop native OMA units: ${failed.join(', ')}.`);
   }
 
   async function dashboardToken(release: ReturnType<typeof runtime>) {
@@ -581,11 +534,12 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   }
 
   async function start() {
+    if (!foreground) throw new Error('OMA agent startup requires an OMA supervisor.');
     const release = runtime();
     const before = await status();
     for (const service of nativeAgentServices) {
       if (before[service] === 'active') continue;
-      if (!['inactive', 'failed'].includes(before[service])) throw new Error(`Native OMA ${service} unit is ${before[service]}; try again once steady.`);
+      if (!['inactive', 'failed'].includes(before[service])) throw new Error(`Native OMA ${service} is ${before[service]}; try again once steady.`);
       if (!(await portAvailable(agentPorts[service]))) throw new Error(`Native OMA ${service} port ${agentPorts[service]} is already in use.`);
     }
 
@@ -614,19 +568,15 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
           if (service === 'kanban') settings.HERMES_DASHBOARD_SESSION_TOKEN = `file:${dashboardKey}`;
           if (service === 'workspace') Object.assign(settings, { OMA_WORKSPACE_HOST: '127.0.0.1', OMA_WORKSPACE_PORT: String(ports.workspace),
             OMA_WORKSPACE_API_KEY_FILE: join(home, '.oma', 'workspace.key'), HERMES_DASHBOARD_PORT: String(ports.dashboard) });
-          if (foreground) {
-            foreground.start(service, { argv: agentArgv(command[service]), cwd: home, env: { ...baseEnv, ...settings }, log: logFiles[i] });
-          } else {
-            const args = transientArgs(unit(service), identity.uid, identity.gid, home, logFiles[i], settings, command[service]);
-            const result = await runner(['/usr/bin/systemd-run', ...args], { timeout: Math.min(15_000, remaining()) });
-            if (result.code !== 0) throw new Error(`Could not start native OMA ${service}; check oma logs ${service} and systemd access to the installation.`);
-          }
+          const argv = agentArgv(command[service]);
+          const worker = localDev ? argv : installedWorkerArgv(home, argv, runner === run ? realpathSync('/var/run/docker.sock') : undefined);
+          foreground.start(service, { argv: worker, cwd: home, env: { ...baseEnv, ...settings }, log: logFiles[i] });
           started.push(service);
         }
         let ready = false;
         while (remaining() > 0) {
           dependencies.signal?.throwIfAborted();
-          const state = await unitState(service, Math.min(5_000, remaining()));
+          const state = foreground.state(service);
           if (state === 'active' && remaining() && await probe(service, tokens[service], Math.min(1_800, remaining()))) {
             ready = true;
             break;
@@ -638,11 +588,11 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
       }
       return { credentialsChanged };
     } catch (error) {
-      const failed = await stopUnits(started);
-      if (failed.length) throw new Error(`Native OMA startup failed; could not clean up units: ${failed.join(', ')}.`, { cause: error });
+      const failed = await stopWorkers(started);
+      if (failed.length) throw new Error(`Native OMA startup failed; could not clean up workers: ${failed.join(', ')}.`, { cause: error });
       throw error;
     }
   }
 
-  return { setup, start, stop, status, readiness, logPath, credentialDiagnostics, configureCamofox };
+  return { setup, start, status, readiness, logPath, credentialDiagnostics, configureCamofox };
 }
