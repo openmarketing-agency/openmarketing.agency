@@ -5,6 +5,43 @@ import { join } from 'node:path';
 
 const root = join(import.meta.dir, '../..');
 
+test('native CI prepares the rootful Docker socket and rejects an old client or daemon', () => {
+  const bin = mkdtempSync(join(tmpdir(), 'oma-ci-docker-'));
+  try {
+    writeFileSync(join(bin, 'sudo'), `#!/bin/sh
+printf '%s\n' "$*" >> "$TRACE"
+case "$*" in
+  'apt-get update -qq'|'apt-get install '*|'systemctl restart docker') ;;
+  '/usr/bin/docker --host unix:///var/run/docker.sock version '*) printf '%s\n' "$CLIENT_API $SERVER_API" ;;
+  *) exit 125 ;;
+esac
+`, { mode: 0o755 });
+    writeFileSync(join(bin, 'docker'), `#!/bin/sh
+case "$*" in 'buildx version'|'compose version') printf '%s\n' "$*" >> "$TRACE" ;; *) exit 125 ;; esac
+`, { mode: 0o755 });
+    for (const [client, server] of [['1.49', '1.52'], ['1.48', '1.52'], ['1.52', '1.48']]) {
+      const trace = join(bin, 'trace');
+      writeFileSync(trace, '');
+      const result = Bun.spawnSync(['bash', 'tests/runtime/setup-native-docker.sh'], { cwd: root, env: {
+        ...process.env, PATH: `${bin}:${process.env.PATH}`, TRACE: trace, CLIENT_API: client, SERVER_API: server,
+      } });
+      const calls = readFileSync(trace, 'utf8');
+      if (client === '1.48' || server === '1.48') {
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr.toString()).toContain('Docker API 1.49 or later');
+        expect(calls).not.toMatch(/buildx version|compose version/);
+      } else {
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        const packages = calls.match(/docker-ce=([^ ]+) docker-ce-cli=([^\s]+)/);
+        expect(packages?.[1]).toMatch(/^5:/);
+        expect(packages?.[1]).toBe(packages?.[2]);
+        expect(calls).toContain('systemctl restart docker\n/usr/bin/docker --host unix:///var/run/docker.sock version');
+        expect(calls).toContain('buildx version\ncompose version');
+      }
+    }
+  } finally { rmSync(bin, { recursive: true, force: true }); }
+});
+
 test('console builds explain missing Buildx before contacting the Docker daemon', () => {
   const bin = mkdtempSync(join(tmpdir(), 'oma-buildx-test-'));
   try {
