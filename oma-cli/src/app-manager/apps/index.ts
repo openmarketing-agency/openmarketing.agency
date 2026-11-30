@@ -68,7 +68,7 @@ export async function installOne(
     force?: boolean;
   } = {},
 ) {
-  const current = await ctx.app(m.id).catch(() => null),
+  const current = await ctx.appOrNull(m.id),
     fp = await fingerprint(ctx.p('catalog'), m.id);
   if (current && current.fingerprint === fp && current.state !== 'failed' && !options.force)
     return { app: m.id, ok: true, skipped: true };
@@ -79,6 +79,7 @@ export async function installOne(
     return result;
   }
   try {
+    let restoredConfig: InstalledApp | undefined;
     if (!current && m.volumes.length && !(await exists(path.join(ctx.appDir(m.id), '.env')))) {
       const volumes = parseDockerJson(
         (await docker(ctx, ['volume', 'ls', '--format', 'json'])).stdout,
@@ -98,15 +99,15 @@ export async function installOne(
             (await restic(ctx, ['dump', snapshot.id, `/config/${m.id}/app.lock.json`])).stdout,
           ),
         );
+        assert(saved.id === m.id && saved.manifest.id === m.id, 'SNAPSHOT_APP_MISMATCH', 'Snapshot belongs to another app');
         const env = (await restic(ctx, ['dump', snapshot.id, `/config/${m.id}/.env`])).stdout;
         await write(path.join(ctx.appDir(m.id), '.env'), env, 0o600);
-        saved.desired_state = 'running';
-        await ctx.saveApp(saved);
-        await ctx.loadSecrets();
+        restoredConfig = { ...saved, desired_state: 'running' };
       }
     }
     const links = await resolveLinks(ctx, m, options.selections ?? {});
-    await op.step(`Render ${m.id}`, () => renderApp(ctx, m, { ...options, links }));
+    await op.step(`Render ${m.id}`, () => renderApp(ctx, m, { ...options, links, restoredConfig }));
+    if (restoredConfig) await ctx.loadSecrets();
     await op.step(`Pull ${m.id}`, () => pull(ctx, m.id));
     await op.step(`Start ${m.id}`, () => up(ctx, m.id));
     await op.step(`Set up ${m.id}`, () => hook(ctx, m.id, 'setup', op));
@@ -126,6 +127,13 @@ export async function installOne(
     }
     throw e;
   }
+}
+export function installPlan(order: AppManifest[]) {
+  return planFor('install', order.map((m) => m.id), order.flatMap((m) => [
+    `Render ${m.id} with dependencies and links`,
+    `Pull and start ${m.id}`,
+    `Set up and functionally verify ${m.id}`,
+  ]));
 }
 export async function install(ctx: Context, targets: string[], options: any) {
   await ctx.config();
@@ -149,60 +157,39 @@ export async function install(ctx: Context, targets: string[], options: any) {
   assert(targets.length, 'APP_REQUIRED', 'Specify apps or --bundle', 2);
   const order = await resolveOrder(ctx, targets, selections);
   const domains = (options.domain ?? []).map(hostname);
-  return mutate(
-    ctx,
-    planFor(
-      'install',
-      order.map((m) => m.id),
-      order.flatMap((m) => [
-        `Render ${m.id} with dependencies and links`,
-        `Pull and start ${m.id}`,
-        `Set up and functionally verify ${m.id}`,
-      ]),
-    ),
-    { apps: targets, ...options },
-    async (op) => {
-      const { capacity } = await import('../docker/probes');
-      const limits = await capacity(ctx, true);
-      const installed = await ctx.apps(),
-        planned = order.filter((m) => !installed.some((a) => a.id === m.id));
-      const memory = [...installed.map((a) => a.manifest), ...planned].reduce(
-          (s, m) => s + m.resources.memory_mb,
-          0,
-        ),
-        disk = planned.reduce((s, m) => s + m.resources.disk_mb, 0);
-      if (limits) {
-        assert(
-          limits.memory_mb >= memory,
-          'LOW_MEMORY',
-          `Need ${memory} MB memory; ${limits.memory_mb} MB available`,
-        );
-        assert(
-          limits.disk_mb >= disk,
-          'LOW_DISK',
-          `Need ${disk} MB disk; ${limits.disk_mb} MB available`,
-        );
-        if (limits.disk_mb < disk + 5120)
-          ctx.warn('LOW_DISK', `${limits.disk_mb} MB free in Docker`);
-      }
-      const results = [];
-      for (const m of order) {
-        if (!(await exists(path.join(ctx.appDir(m.id), 'app.lock.json')))) {
-          const info = JSON.parse((await docker(ctx, ['info', '--format', 'json'])).stdout);
-          if (info.MemTotal / 1048576 < m.resources.memory_mb)
-            throw new OmaError('LOW_MEMORY', `Insufficient Docker memory for ${m.id}`, 3);
-        }
-        results.push(
-          await installOne(ctx, m, op, {
-            set: targets.includes(m.id) ? values : {},
-            selections,
-            domains: targets.includes(m.id) ? domains : [],
-          }),
-        );
-      }
-      return { results };
-    },
-  );
+  return mutate(ctx, installPlan(order), { apps: targets, ...options },
+    (op) => applyInstall(ctx, op, order, targets, values, selections, domains));
+}
+
+// Shared CLI/host execution; the caller owns the manager lock.
+export async function applyInstall(
+  ctx: Context, op: Operation, order: AppManifest[], targets: string[],
+  values: Record<string, string>, selections: Record<string, string> = {}, domains: string[] = [],
+) {
+  const { capacity } = await import('../docker/probes');
+  const limits = await capacity(ctx, true);
+  const installed = await ctx.apps();
+  const planned = order.filter((m) => !installed.some((a) => a.id === m.id));
+  const memory = [...installed.map((a) => a.manifest), ...planned].reduce((s, m) => s + m.resources.memory_mb, 0);
+  const disk = planned.reduce((s, m) => s + m.resources.disk_mb, 0);
+  if (limits) {
+    assert(limits.memory_mb >= memory, 'LOW_MEMORY', `Need ${memory} MB memory; ${limits.memory_mb} MB available`);
+    assert(limits.disk_mb >= disk, 'LOW_DISK', `Need ${disk} MB disk; ${limits.disk_mb} MB available`);
+    if (limits.disk_mb < disk + 5120) ctx.warn('LOW_DISK', `${limits.disk_mb} MB free in Docker`);
+  }
+  const results = [];
+  for (const m of order) {
+    if (planned.includes(m)) {
+      const info = JSON.parse((await docker(ctx, ['info', '--format', 'json'])).stdout);
+      if (info.MemTotal / 1048576 < m.resources.memory_mb)
+        throw new OmaError('LOW_MEMORY', `Insufficient Docker memory for ${m.id}`, 3);
+    }
+    results.push(await installOne(ctx, m, op, {
+      set: targets.includes(m.id) ? values : {}, selections,
+      domains: targets.includes(m.id) ? domains : [],
+    }));
+  }
+  return { results };
 }
 export async function targets(ctx: Context, ids: string[], all: boolean, allowStopped = true) {
   const apps = all ? await ctx.apps() : await Promise.all(ids.map((id) => ctx.app(id)));
@@ -226,26 +213,27 @@ export async function lifecycle(
     { apps: ids, ...options },
     async (op) => {
       const results = [];
-      for (const app of apps) {
-        await backupBeforeChange(ctx, app.id, op);
-        app.last_backup = (await ctx.app(app.id)).last_backup;
-        await op.step(`${command} ${app.id}`, async () => {
-          if (command === 'stop') {
-            if (app.tunnel) await removeTunnel(ctx, app.id);
-            await compose(ctx, app.id, ['stop']);
-          } else if (command === 'restart') {
-            await compose(ctx, app.id, ['stop']);
-            await up(ctx, app.id);
-          } else await up(ctx, app.id);
-          app.desired_state = command === 'stop' ? 'stopped' : 'running';
-          app.state = app.desired_state;
-          await ctx.saveApp(app);
-        });
-        results.push({ app: app.id, ok: true });
-      }
+      for (const app of apps) results.push(await applyLifecycle(ctx, op, command, app.id));
       return { results };
     },
   );
+}
+export async function applyLifecycle(ctx: Context, op: Operation, command: 'start' | 'stop' | 'restart', id: string) {
+  await backupBeforeChange(ctx, id, op);
+  const app = await ctx.app(id);
+  await op.step(`${command} ${id}`, async () => {
+    if (command === 'stop') {
+      if (app.tunnel) await removeTunnel(ctx, id);
+      await compose(ctx, id, ['stop']);
+    } else if (command === 'restart') {
+      await compose(ctx, id, ['stop']);
+      await up(ctx, id);
+    } else await up(ctx, id);
+    app.desired_state = command === 'stop' ? 'stopped' : 'running';
+    app.state = app.desired_state;
+    await ctx.saveApp(app);
+  });
+  return { app: id, ok: true };
 }
 export async function verify(ctx: Context, ids: string[], options: any) {
   const apps = await targets(ctx, ids, options.all ?? !ids.length);
@@ -302,56 +290,60 @@ export async function verify(ctx: Context, ids: string[], options: any) {
   );
 }
 export async function remove(ctx: Context, id: string, options: any) {
-  const app = await ctx.app(id),
-    consumers = (await ctx.apps()).filter((a) => Object.values(a.links).includes(id));
-  assert(
-    id !== 'traefik',
-    'SYSTEM_APP',
-    'Traefik cannot be removed while the instance is initialized',
-  );
-  return mutate(
-    ctx,
-    planFor(
-      'remove',
-      [id],
-      [
-        `Back up ${id}`,
-        `Remove containers and routes for ${id}`,
-        options.purge ? 'Delete all app volumes' : 'Keep app volumes as orphaned',
-      ],
-      options.purge ? id : null,
-    ),
-    { app: id, ...options },
-    async (op) => {
-      assert(
-        options.force || consumers.length === 0,
-        'PROVIDER_IN_USE',
-        `${id} has consumers: ${consumers.map((a) => a.id).join(', ')}`,
-      );
-      await backupBeforeChange(ctx, id, op, 'pre-remove', true);
-      if (app.tunnel) await removeTunnel(ctx, id);
-      await compose(ctx, id, ['down', ...(options.purge ? ['--volumes'] : [])]);
-      if (options.purge)
-        for (const v of app.manifest.volumes) {
-          const name = ctx.volume(id, v.key);
-          const directory = ctx.volumeDirectory(name);
-          if (directory) {
-            const { writeVolume } = await import('../docker/volumes');
-            await writeVolume(ctx, name, {}, true);
-          }
-          await docker(ctx, ['volume', 'rm', name], { allowFailure: !directory });
-          if (directory) await fs.rmdir(directory);
-        }
-      await fs.rm(ctx.p('system', 'traefik', 'dynamic', `${id}.yml`), { force: true });
-      await syncRoutes(ctx);
-      for (const consumer of consumers) {
-        consumer.state = 'degraded';
-        await ctx.saveApp(consumer);
+  await ctx.app(id);
+  assert(id !== 'traefik', 'SYSTEM_APP', 'Traefik cannot be removed while the instance is initialized');
+  return mutate(ctx, removalPlan(id, !!options.purge), { app: id, ...options },
+    (op) => applyRemoval(ctx, op, id, { purge: !!options.purge, force: !!options.force }));
+}
+export function removalPlan(id: string, purge = false) {
+  return planFor('remove', [id], [
+    `Back up ${id}`,
+    `Remove containers and routes for ${id}`,
+    purge ? 'Delete all app volumes' : 'Keep app volumes as orphaned',
+  ], purge ? id : null);
+}
+export async function applyRemoval(ctx: Context, op: Operation, id: string, options: {
+  purge: boolean; force: boolean; allowUnconfiguredBackup?: boolean;
+}) {
+  assert(id !== 'traefik', 'SYSTEM_APP', 'Traefik cannot be removed while the instance is initialized');
+  const app = await ctx.app(id);
+  const consumers = (await ctx.apps()).filter((a) => Object.values(a.links).includes(id));
+  assert(options.force || consumers.length === 0, 'PROVIDER_IN_USE',
+    `${id} has consumers: ${consumers.map((a) => a.id).join(', ')}`);
+  const retainEnv = !options.purge && options.allowUnconfiguredBackup && !(await ctx.config()).backup.repository && app.manifest.volumes.length > 0;
+  if (retainEnv) {
+    const env = await fs.stat(path.join(ctx.appDir(id), '.env')).catch(() => null);
+    assert(env?.isFile(), 'APP_CONFIG_MISSING', 'Cannot remove this app without preserving its saved environment');
+  }
+  await backupBeforeChange(ctx, id, op, 'pre-remove', options.purge || !options.allowUnconfiguredBackup);
+  if (app.tunnel) await removeTunnel(ctx, id);
+  await compose(ctx, id, ['down', ...(options.purge ? ['--volumes'] : [])]);
+  if (options.purge)
+    for (const v of app.manifest.volumes) {
+      const name = ctx.volume(id, v.key);
+      const directory = ctx.volumeDirectory(name);
+      if (directory) {
+        const { writeVolume } = await import('../docker/volumes');
+        await writeVolume(ctx, name, {}, true);
       }
-      await fs.rm(ctx.appDir(id), { recursive: true, force: true });
-      return { app: id, purged: !!options.purge };
-    },
-  );
+      await docker(ctx, ['volume', 'rm', name], { allowFailure: !directory });
+      if (directory) await fs.rmdir(directory);
+    }
+  await fs.rm(ctx.p('system', 'traefik', 'dynamic', `${id}.yml`), { force: true });
+  await syncRoutes(ctx);
+  for (const consumer of consumers) {
+    consumer.state = 'degraded';
+    await ctx.saveApp(consumer);
+  }
+  if (retainEnv) {
+    // Keep credentials for the retained data, never the old deployment lock.
+    for (const name of await fs.readdir(ctx.appDir(id))) {
+      if (name !== '.env' && name !== 'app.lock.json')
+        await fs.rm(path.join(ctx.appDir(id), name), { recursive: true, force: true });
+    }
+    await fs.rm(path.join(ctx.appDir(id), 'app.lock.json'));
+  } else await fs.rm(ctx.appDir(id), { recursive: true, force: true });
+  return { app: id, purged: options.purge };
 }
 export async function status(ctx: Context, id?: string) {
   await ctx.config();
@@ -404,7 +396,7 @@ export async function link(
   options: any,
   unlink = false,
 ) {
-  const { c, capability } = await chooseCapability(
+  const { capability } = await chooseCapability(
     ctx,
     consumer,
     provider,
@@ -421,6 +413,7 @@ export async function link(
     ),
     { consumer, provider, ...options },
     async (op) => {
+      const { c } = await chooseCapability(ctx, consumer, provider, capability, unlink);
       await backupBeforeChange(ctx, consumer, op);
       c.last_backup = (await ctx.app(consumer)).last_backup;
       const env = await readEnv(path.join(ctx.appDir(consumer), '.env'));
@@ -482,6 +475,8 @@ export async function domain(
     ),
     { app: id, host: name, route: route.name },
     async (op) => {
+      const app = await ctx.app(id);
+      assert(app.manifest.routes.some((current) => current.name === route.name), 'ROUTE_NOT_FOUND', 'Route not found', 9);
       await backupBeforeChange(ctx, id, op);
       app.last_backup = (await ctx.app(id)).last_backup;
       app.domains[route.name] =

@@ -11,9 +11,9 @@ function fixture(use: (home: string) => void) {
 }
 
 test('restores stopped writers, keys and exact manifest without rewriting snapshot or catalog', () => fixture(home => {
-  for (const dir of ['agent', 'console', 'keys', 'catalog-apps']) mkdirSync(join(home, dir));
+  for (const dir of ['agent', 'console', 'keys', 'catalog-apps', 'connector-private', 'app-inventory-private']) mkdirSync(join(home, dir));
   const put = (path: string, value: string) => writeFileSync(join(home, path), value);
-  const old = { 'agent/.env': 'synthetic service key', 'console/oma.sqlite': 'old database', 'console/oma.sqlite-wal': 'committed WAL', 'console/.integration-key': 'old encryption key', 'keys/gateway.key': 'old export', 'camofox.key': 'old sidecar key', 'oma-native-stack.json': 'old version' };
+  const old = { 'agent/.env': 'synthetic service key', 'console/oma.sqlite': 'old database', 'console/oma.sqlite-wal': 'committed WAL', 'console/.integration-key': 'old encryption key', 'keys/gateway.key': 'old export', 'keys/app-manager.key': 'old console fixture', 'connector-private/wordpress.json': 'old connector fixture', 'app-inventory-private/inventory.key': 'old inventory fixture', 'camofox.key': 'old sidecar key', 'oma-native-stack.json': 'old version' };
   for (const [path, value] of Object.entries(old)) put(path, value);
   put('catalog-apps/version', 'keep catalog online');
   const snapshot = snapshotNativeState(home, '1.0.0');

@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { untar } from '../core/tar';
 import { renderRoutes, syncRoutes } from '../routing';
 import type { Operation } from '../core/operation';
+import { deploymentIdentity, saveDeployment } from '../apps/deployments';
 export const reasons = ['nightly', 'pre-update', 'pre-remove', 'pre-restore', 'manual'] as const;
 async function repositoryArgs(ctx: Context) {
   const config = await ctx.config(),
@@ -232,7 +233,7 @@ export async function restoreData(
   const snapshotApp = AppLock.parse(
     JSON.parse((await restic(ctx, ['dump', snapshot, `/config/${id}/app.lock.json`])).stdout),
   );
-  assert(snapshotApp.id === id, 'SNAPSHOT_APP_MISMATCH', 'Snapshot belongs to another app');
+  assert(snapshotApp.id === id && snapshotApp.manifest.id === id, 'SNAPSHOT_APP_MISMATCH', 'Snapshot belongs to another app');
   const app = withConfig ? snapshotApp : current;
   assert(
     app.manifest.volumes
@@ -243,6 +244,8 @@ export async function restoreData(
     'SNAPSHOT_VOLUME_MISMATCH',
     'Snapshot lacks a current file volume; use --with-config to restore its original definition',
   );
+  const identity = deploymentIdentity(await ctx.apps(), current);
+  if (!current.deployment_id || !current.deployment_name) await saveDeployment(ctx, id, identity);
   await compose(ctx, id, ['down']);
   const mounts: string[] = [];
   for (const v of app.manifest.volumes)
@@ -305,14 +308,16 @@ export async function restoreData(
         const configFiles = untar(new Uint8Array(bytes));
         for (const file of await walk(ctx.appDir(id)))
           if (
-            /^(compose(?:\.[^.]+)?\.yml|app\.lock\.json|\.env|hooks\/.*)$/.test(file) &&
+            /^(compose(?:\.[^.]+)?\.yml|\.env|hooks\/.*)$/.test(file) &&
             !configFiles[file]
           )
             await fs.rm(path.join(ctx.appDir(id), file), { force: true });
         for (const [file, value] of Object.entries(configFiles)) {
-          if (!/^(compose(?:\.[^.]+)?\.yml|app\.lock\.json|\.env|hooks\/.*)$/.test(file)) continue;
+          if (!/^(compose(?:\.[^.]+)?\.yml|\.env|hooks\/.*)$/.test(file)) continue;
           await write(path.join(ctx.appDir(id), file), value, file === '.env' ? 0o600 : 0o644);
         }
+        // Never publish the snapshot's lock, even briefly: inventory readers do not hold the mutation lock.
+        await ctx.saveApp({ ...snapshotApp, ...identity, last_backup: current.last_backup });
       } finally {
         await docker(ctx, ['rm', name], { allowFailure: true });
       }
@@ -322,8 +327,6 @@ export async function restoreData(
   }
   await ctx.loadSecrets();
   const restored = await ctx.app(id);
-  restored.last_backup = current.last_backup;
-  await ctx.saveApp(restored);
   const post = restored.manifest.hooks.post_restore;
   if (post) {
     await up(ctx, id, [post.service]);

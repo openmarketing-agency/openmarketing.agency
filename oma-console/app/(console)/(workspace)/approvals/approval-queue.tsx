@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 
 const platformLabels: Record<string, string> = {
   x: "X", twitter: "X", linkedin: "LinkedIn", discord: "Discord", facebook: "Facebook",
-  instagram: "Instagram", reddit: "Reddit", slack: "Slack", email: "Email",
+  instagram: "Instagram", reddit: "Reddit", slack: "Slack", email: "Email", wordpress: "WordPress",
 };
 const statusLabels: Partial<Record<string, string>> = {
   draft: "Draft", pending_approval: "Needs approval", approved: "Approved", queued: "Queued",
@@ -32,7 +32,7 @@ const statusLabel = (status: string) => statusLabels[status] ?? status.replaceAl
 
 function describe(publication: CampaignPublication) {
   const { account, platform, kind } = publication;
-  const accountName = account.displayName || account.handle || account.id;
+  const accountName = account.displayName || account.handle || (platform === "wordpress" ? "WordPress" : account.id);
   const platformName = platformLabels[platform] ?? platform.replaceAll("-", " ");
   return { accountName, meta: `${platformName} · ${kindLabels[kind] ?? kind}` };
 }
@@ -81,7 +81,7 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
         <div className="publication-review-identity">
           <Avatar publication={publication} size={40} />
           <div className="publication-identity">
-            <h3 id={`publication-${id}-title`}>{accountName}</h3>
+            <h3 id={`publication-${id}-title`}>{content.title || accountName}</h3>
             <p>{meta}{account.handle && account.handle !== accountName ? ` · ${account.handle}` : ""}</p>
           </div>
           <span className="approval-status" data-status={status}>{statusLabel(status)}</span>
@@ -100,7 +100,13 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
       </header>
 
       <div className="publication-review-body" role="region" aria-label="Publication content" tabIndex={0}>
-        {target && <ReplyTarget target={target} />}
+        {target && (publication.platform === "wordpress" && publication.kind === "post"
+          ? <figure className="publication-target"><figcaption>
+            Destination{target.author ? `: ${target.author}` : ""}
+            {target.url && <a href={target.url} target="_blank" rel="noreferrer">{target.url} <ArrowUpRight size={13} aria-hidden="true" /></a>}
+            {!target.url && !target.author && ": WordPress site"}
+          </figcaption></figure>
+          : <ReplyTarget target={target} />)}
         {content.text && <section className="publication-copy-section" aria-label="Post copy">
           <div className="publication-copy-toolbar">
             <span>{numberFormat.format(characters)} {characters === 1 ? "character" : "characters"}</span>
@@ -197,7 +203,7 @@ export function ApprovalQueue({ groups, selected, error }: {
                   {items.map((entry) => {
                     const { publication } = entry;
                     const { accountName, meta } = describe(publication);
-                    const preview = markdownText(publication.content.text)
+                    const preview = publication.content.title || markdownText(publication.content.text)
                       || (publication.content.media.length ? `${publication.content.media.length} attachment${publication.content.media.length === 1 ? "" : "s"}` : "");
                     return <li key={publication.id}>
                       <button type="button" className="approval-list-item" aria-current={entry === current || undefined}

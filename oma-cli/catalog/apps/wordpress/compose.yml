@@ -14,10 +14,13 @@ services:
       WORDPRESS_SECURE_AUTH_SALT: ${WORDPRESS_SECURE_AUTH_SALT}
       WORDPRESS_LOGGED_IN_SALT: ${WORDPRESS_LOGGED_IN_SALT}
       WORDPRESS_NONCE_SALT: ${WORDPRESS_NONCE_SALT}
-      WORDPRESS_CONFIG_EXTRA: |-
+      WORDPRESS_CONFIG_EXTRA: &wordpress_config_extra |-
         define('AUTOMATIC_UPDATER_DISABLED', true);
         define('WP_AUTO_UPDATE_CORE', false);
         define('DISALLOW_FILE_EDIT', true);
+        if (getenv('OMA_WORDPRESS_LOCAL_ONLY') === '1') {
+            define('WP_ENVIRONMENT_TYPE', 'local');
+        }
     depends_on:
       db:
         condition: service_healthy
@@ -73,10 +76,7 @@ services:
       WORDPRESS_SECURE_AUTH_SALT: ${WORDPRESS_SECURE_AUTH_SALT}
       WORDPRESS_LOGGED_IN_SALT: ${WORDPRESS_LOGGED_IN_SALT}
       WORDPRESS_NONCE_SALT: ${WORDPRESS_NONCE_SALT}
-      WORDPRESS_CONFIG_EXTRA: |-
-        define('AUTOMATIC_UPDATER_DISABLED', true);
-        define('WP_AUTO_UPDATE_CORE', false);
-        define('DISALLOW_FILE_EDIT', true);
+      WORDPRESS_CONFIG_EXTRA: *wordpress_config_extra
       HOME: /tmp
       WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
       WORDPRESS_ADMIN_USER: ${WORDPRESS_ADMIN_USER}

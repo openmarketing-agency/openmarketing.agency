@@ -1,0 +1,211 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+
+export type AppAction = 'init' | 'install' | 'start' | 'stop' | 'restart' | 'rename' | 'remove';
+export type AppRequest = { action: 'init' }
+  | { action: 'install'; app_id: string; settings?: Record<string, string> }
+  | { action: 'start' | 'stop' | 'restart' | 'remove'; app_id: string; deployment_id: string }
+  | { action: 'rename'; app_id: string; deployment_id: string; deployment_name: string };
+export type AppInventory = {
+  instance_id: string | null; initialized: boolean; apps: {
+    app_id: string; name: string; description: string; version: string; installable: boolean;
+    settings: { name: string; required: boolean; description?: string; default?: string; secret?: boolean }[];
+    deployment: null | { deployment_id: string; deployment_name: string; version: string; state: string; url: string | null };
+  }[];
+};
+export type AppPreview = { steps: string[]; revision: string };
+export interface AppManagerBackend {
+  inventory(): Promise<AppInventory>;
+  preview(request: AppRequest): Promise<AppPreview>;
+  // The production backend also verifies the expected revision/deployment under the CLI mutation lock.
+  execute(request: AppRequest, preview: AppPreview): Promise<void>;
+}
+
+const errors = {
+  invalid: [400, 'Invalid app-manager request.'], unauthorized: [401, 'App-manager authentication required.'],
+  forbidden: [403, 'This credential can only read app inventory.'], missing: [404, 'App-manager request not found or expired.'],
+  stale: [409, 'The app plan is stale. Review a new plan.'], bound: [409, 'Disconnect this deployment from campaigns before removing it.'],
+  settings: [422, 'Check the app and its required settings.'], tooLarge: [413, 'App-manager request is too large.'],
+  busy: [429, 'App manager is busy. Try again shortly.'], unavailable: [503, 'App manager is unavailable.'],
+  workspace: [503, 'Could not verify campaign bindings. The deployment was not removed.'],
+  failed: [500, 'The app operation failed. Check the host app-manager history.'],
+} as const;
+export class AppBridgeError extends Error {
+  constructor(readonly kind: keyof typeof errors) { super(errors[kind][1]); }
+}
+const errorReply = (error: AppBridgeError) => reply({ error: error.message }, errors[error.kind][0]);
+const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+const tokenPattern = /^[a-f0-9]{64}$/;
+const idPattern = /^[a-f0-9]{32}$/;
+const appPattern = /^[a-z][a-z0-9-]{1,30}$/;
+const deploymentPattern = /^[A-Za-z0-9_-]{1,128}$/;
+const bodyLimit = 16 * 1024;
+const record = (data: unknown): data is Record<string, unknown> => !!data && typeof data === 'object' && !Array.isArray(data);
+const matches = (data: unknown, pattern: RegExp): data is string => typeof data === 'string' && pattern.test(data);
+const only = (data: Record<string, unknown>, names: string[]) => Object.keys(data).every(key => names.includes(key));
+
+async function parseJson(request: Request) {
+  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json' || !request.body) {
+    throw new AppBridgeError('invalid');
+  }
+  if (Number(request.headers.get('content-length')) > bodyLimit) throw new AppBridgeError('tooLarge');
+  const reader = request.body.getReader();
+  const data = Buffer.alloc(bodyLimit);
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (size + value.length > bodyLimit) {
+        void reader.cancel().catch(() => {});
+        throw new AppBridgeError('tooLarge');
+      }
+      data.set(value, size);
+      size += value.length;
+    }
+    const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(0, size)));
+    if (!record(parsed)) throw new AppBridgeError('invalid');
+    return parsed;
+  } catch (error) { throw error instanceof AppBridgeError ? error : new AppBridgeError('invalid'); }
+  finally { reader.releaseLock(); }
+}
+
+function appRequest(data: Record<string, unknown>): AppRequest {
+  const { action, app_id, deployment_id, deployment_name } = data;
+  if (action === 'init' && only(data, ['action'])) return { action };
+  if (matches(app_id, appPattern)) {
+    if (action === 'install' && only(data, ['action', 'app_id', 'settings'])) {
+      if (data.settings === undefined) return { action, app_id };
+      if (record(data.settings)) {
+        const entries = Object.entries(data.settings);
+        if (entries.length <= 32 && entries.every(([key, value]) => /^[A-Z][A-Z0-9_]{0,63}$/.test(key) &&
+          typeof value === 'string' && value.length <= 4096 && !/\p{Cc}/u.test(value))) {
+          return { action, app_id, settings: Object.fromEntries(entries) as Record<string, string> };
+        }
+      }
+    }
+    if (matches(deployment_id, deploymentPattern)) {
+      if ((action === 'start' || action === 'stop' || action === 'restart' || action === 'remove') &&
+          only(data, ['action', 'app_id', 'deployment_id'])) return { action, app_id, deployment_id };
+      if (action === 'rename' && only(data, ['action', 'app_id', 'deployment_id', 'deployment_name']) &&
+          typeof deployment_name === 'string' && deployment_name.trim().length > 0 && deployment_name.trim().length <= 80 &&
+          !/[\p{Cc}\p{Cf}]/u.test(deployment_name)) return { action, app_id, deployment_id, deployment_name: deployment_name.trim() };
+    }
+  }
+  throw new AppBridgeError('invalid');
+}
+
+type Operation = { operation_id: string; status: 'queued' | 'running' | 'succeeded' | 'failed'; error?: string };
+type Plan = { request?: AppRequest; preview?: AppPreview; expires: number; operation?: Operation };
+const PLAN_TTL = 5 * 60_000, RECEIPT_TTL = 60 * 60_000, MAX_PLANS = 64, MAX_QUEUE = 8, MAX_READS = 8;
+const opaqueId = () => randomBytes(16).toString('hex');
+
+/** Capabilities are process-local and belong to this listener's single configured backend. */
+export function serveHostAppManager({ port, operatorKey, inventoryKey, adapter, now = () => performance.now() }: {
+  port: number; operatorKey: string; inventoryKey: string; adapter: AppManagerBackend; now?: () => number;
+}) {
+  if (!tokenPattern.test(operatorKey) || !tokenPattern.test(inventoryKey) || operatorKey === inventoryKey) {
+    throw new Error('Invalid app-manager bridge credentials.');
+  }
+  const operator = Buffer.from(operatorKey), inventory = Buffer.from(inventoryKey);
+  const plans = new Map<string, Plan>(), operations = new Map<string, Operation>();
+  const queue: Plan[] = [];
+  let active: Promise<void> | undefined, scheduled = false, closing = false, reads = 0;
+
+  function prune() {
+    for (const [id, plan] of plans) {
+      if (plan.expires > now() || plan.operation?.status === 'queued' || plan.operation?.status === 'running') continue;
+      plans.delete(id);
+      if (plan.operation) operations.delete(plan.operation.operation_id);
+    }
+  }
+  function schedule() {
+    if (closing || active || scheduled || queue.length === 0) return;
+    scheduled = true;
+    setImmediate(() => {
+      scheduled = false;
+      if (closing || queue.length === 0) return;
+      const plan = queue.shift()!;
+      const op = plan.operation!;
+      op.status = 'running';
+      active = (async () => {
+        try {
+          if (plan.expires <= now()) throw new AppBridgeError('stale');
+          const current = await adapter.preview(plan.request!);
+          if (plan.expires <= now() || current.revision !== plan.preview!.revision) throw new AppBridgeError('stale');
+          await adapter.execute(plan.request!, plan.preview!);
+          op.status = 'succeeded';
+        } catch (error) {
+          op.status = 'failed';
+          op.error = error instanceof AppBridgeError ? error.message : errors.failed[1];
+        } finally {
+          // Don't retain settings (possibly secrets) in operation receipts.
+          delete plan.request;
+          delete plan.preview;
+          plan.expires = now() + RECEIPT_TTL;
+        }
+      })().finally(() => { active = undefined; schedule(); });
+    });
+  }
+  async function bounded<T>(fn: () => Promise<T>) {
+    if (reads >= MAX_READS) throw new AppBridgeError('busy');
+    reads++;
+    try { return await fn(); } finally { reads--; }
+  }
+  async function fetch(request: Request) {
+    const match = /^Bearer ([a-f0-9]{64})$/i.exec(request.headers.get('authorization') ?? '');
+    if (!match) return errorReply(new AppBridgeError('unauthorized'));
+    const supplied = Buffer.from(match[1]);
+    const canWrite = timingSafeEqual(supplied, operator);
+    if (!canWrite && !timingSafeEqual(supplied, inventory)) return errorReply(new AppBridgeError('unauthorized'));
+    const { pathname, search } = new URL(request.url);
+    const isInventory = request.method === 'GET' && pathname === '/apps' && !search;
+    if (!canWrite && !isInventory) return errorReply(new AppBridgeError('forbidden'));
+    try {
+      if (closing) throw new AppBridgeError('unavailable');
+      if (isInventory) return reply(await bounded(() => adapter.inventory()));
+      if (search) throw new AppBridgeError('missing');
+      prune();
+      if (request.method === 'POST' && pathname === '/apps/plan') {
+        return await bounded(async () => {
+          if (plans.size >= MAX_PLANS) throw new AppBridgeError('busy');
+          const parsed = appRequest(await parseJson(request));
+          const preview = await adapter.preview(parsed);
+          if (plans.size >= MAX_PLANS) throw new AppBridgeError('busy');
+          const plan_id = opaqueId();
+          plans.set(plan_id, { request: parsed, preview, expires: now() + PLAN_TTL });
+          return reply({ plan_id, steps: preview.steps });
+        });
+      }
+      if (request.method === 'POST' && pathname === '/apps/operations') {
+        const { plan_id, ...extra } = await parseJson(request);
+        if (!matches(plan_id, idPattern) || Object.keys(extra).length) throw new AppBridgeError('invalid');
+        prune();
+        const plan = plans.get(plan_id);
+        if (!plan) throw new AppBridgeError('missing');
+        if (!plan.operation) {
+          if (closing) throw new AppBridgeError('unavailable');
+          if (queue.length >= MAX_QUEUE) throw new AppBridgeError('busy');
+          plan.operation = { operation_id: opaqueId(), status: 'queued' };
+          operations.set(plan.operation.operation_id, plan.operation);
+          queue.push(plan);
+          schedule();
+        }
+        return reply(plan.operation, 202);
+      }
+      const id = /^\/apps\/operations\/([a-f0-9]{32})$/.exec(pathname)?.[1];
+      const op = request.method === 'GET' && id ? operations.get(id) : undefined;
+      if (op) return reply(op);
+      throw new AppBridgeError('missing');
+    } catch (error) { return errorReply(error instanceof AppBridgeError ? error : new AppBridgeError('unavailable')); }
+  }
+
+  const server = Bun.serve({ hostname: '127.0.0.1', port, development: false, reusePort: false, maxRequestBodySize: 64 * 1024, idleTimeout: 10, fetch });
+  return { hostname: server.hostname, port: server.port!, async close() {
+    closing = true;
+    queue.length = 0;
+    await server.stop(true);
+    await active;
+    plans.clear();
+    operations.clear();
+  } };
+}

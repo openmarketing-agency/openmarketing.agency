@@ -19,6 +19,7 @@ from hermes_cli.config_credential_values import refuse_redacted_env_value
 from hermes_cli.config_defaults import DEFAULT_CONFIG
 from hermes_cli.config_home import OMA_CAMPAIGN_SKILL
 from hermes_cli.oma_campaigns.bundle import HUMANIZER_SKILL
+from hermes_cli.oma_campaigns.connection_state import role_routing
 from hermes_cli.oma_campaigns.defaults import agent_defaults, snapshot
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.role_skills import write_skill_inventory
@@ -468,6 +469,7 @@ def ensure_analyst(home: Path, config_path: Path, config: dict) -> dict:
     if not profile.exists():
         saved, inherited = snapshot(home, config)
         effective = resolve_settings(settings_from(saved, campaign_id), settings_from(authored, agent_id))
+        effective, _ = role_routing(config, effective, authored, {})
         policy = enforce_toolset_baseline({**authored, **effective}, agent_id)
         native = _with_kanban({**effective, "agent": policy["agent"], "tools": policy["tools"], "skills": {},
                                "_config_version": DEFAULT_CONFIG["_config_version"]}, board, orchestrator, agent_id)
@@ -555,6 +557,8 @@ def _install(home: Path, campaign_id: str, *, definition: dict | None = None) ->
         reports_keys = bool(inherited.mcp) or ("model" not in config and "model" in resolved_campaign)
         defaults = settings_from(resolved_campaign, campaign_id)
         effective = {agent.id: resolve_settings(defaults, settings_from(agent.config, agent.id))
+                     for agent in campaign.agents}
+        effective = {agent.id: role_routing(config, effective[agent.id], agent.config, {})[0]
                      for agent in campaign.agents}
         board = f"campaign-{campaign.id}"
         authored = {

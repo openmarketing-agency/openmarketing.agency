@@ -8,7 +8,8 @@ import { freeLoopbackPort, installedAgentSandbox, nativeAgent, nativeAgentServic
 import { createForegroundSupervisor } from './foreground-supervisor';
 import { agentSocket, queryAgentSupervisor, serveAgentSupervisor, startAgentSupervisor, stopAgentSupervisor, type AgentSupervisorStatus } from './native-supervisor';
 import { restoreNativeState, snapshotNativeState } from './native-backup';
-import { nativeComposeSpec, nativeDeploymentSettings, type NativeSettings } from './native-compose';
+import { nativeComposeSpec, nativeDeploymentSettings, defaultAppManagerPort, type NativeSettings } from './native-compose';
+import { startNativeAppManager } from './native-app-manager';
 import { nativeTransition } from './native-transition';
 import { compare, nativeRegistryManifest, nativeVersions, stageNativeAgent, withNativeAgentDownload, withNativeBundle, type NativeManifest, parseNativeManifest } from './release';
 
@@ -93,6 +94,7 @@ const composePath = (oma: string) => join(oma, 'compose.native.yaml');
 function readPin(oma: string): NativePin {
   const pin: NativePin = JSON.parse(read(configPath(oma)));
   if (pin?.schema !== 1 || typeof pin.agentUser !== 'string' || !pin.identity || !pin.consoleIdentity || !pin.settings?.ports || !pin.settings.console) throw new Error('Invalid native OMA identity or configuration.');
+  pin.settings.ports.appManager ??= defaultAppManagerPort;
   return pin;
 }
 const privateDockerCompose = (dir: string, oma: string, project: string, args: string[], browser = false) => {
@@ -119,9 +121,19 @@ async function test(base, key, route, valid) {
   const response = await fetch(base + route, {headers: {Authorization: 'Bearer ' + fs.readFileSync(key, 'utf8').trim()}, signal: AbortSignal.timeout(3000)});
   if (!response.ok || !valid(await response.json())) process.exitCode = 1;
 }
+async function testAppManager() {
+  // A previous Console Compose spec can be restored during an upgrade rollback.
+  if (!process.env.OMA_APP_MANAGER_URL) return;
+  const response = await fetch(process.env.OMA_APP_MANAGER_URL + '/apps/operations/' + '0'.repeat(32), {headers: {Authorization: 'Bearer ' + fs.readFileSync(process.env.OMA_APP_MANAGER_API_KEY_FILE, 'utf8').trim()}, redirect: 'error', signal: AbortSignal.timeout(3000)});
+  const data = await response.json();
+  // A known-missing operation proves reachability and operator authentication
+  // without requiring Docker/catalog access or an initialized manager.
+  if (response.status !== 404 || data.error !== 'App-manager request not found or expired.') process.exitCode = 1;
+}
 Promise.all([
   test(process.env.OMA_AGENT_URL, process.env.OMA_AGENT_API_KEY_FILE, '/v1/models', data => Array.isArray(data.data)),
   test(process.env.OMA_WORKSPACE_URL, process.env.OMA_WORKSPACE_API_KEY_FILE, '/health', data => data.status === 'ok'),
+  testAppManager(),
 ]).catch(() => {process.exitCode = 1;});
 `;
 
@@ -154,8 +166,8 @@ export function nativeStack(dir: string, project: string) {
   }));
   async function assertNoUnmanagedAgent(version: string, pin: NativePin) {
     if (await supervisorStatus(version)) return;
-    const { gateway, dashboard, workspace } = pin.settings.ports;
-    if (!(await Promise.all([gateway, dashboard, workspace].map(freeLoopbackPort))).every(Boolean)) {
+    const { gateway, dashboard, workspace, appManager } = pin.settings.ports;
+    if (!(await Promise.all([gateway, dashboard, workspace, appManager].map(freeLoopbackPort))).every(Boolean)) {
       throw new Error('An unmanaged process owns an OMA agent port. Stop any older OMA install with its original CLI before changing this installation.');
     }
   }
@@ -190,7 +202,7 @@ export function nativeStack(dir: string, project: string) {
     let changed = false;
     if (targets.includes('camofox') && browser()) { progress('Starting Camofox'); upContainer('camofox'); }
     if (targets.includes('agent')) {
-      progress('Starting native Gateway, Kanban, and Workspace API');
+      progress('Starting native Gateway, Kanban, Workspace API, and host app manager');
       const current = await supervisorStatus(manifest.version);
       if (current) {
         if (current.phase !== 'ready') throw new Error('OMA agent is not ready. Run oma doctor or oma restart agent.');
@@ -208,7 +220,7 @@ export function nativeStack(dir: string, project: string) {
       progress('Starting the console and checking its authenticated agent connections');
       upContainer('console', changed);
       try { compose(['exec', '-T', 'console', 'node', '-e', consoleProbe]); }
-      catch { throw new Error('The console could not authenticate to the native Gateway and Workspace API. Run oma doctor.'); }
+      catch { throw new Error('The console could not reach or authenticate to a native OMA service. Run oma doctor.'); }
       progress(`Console ready at ${pin.settings.console.OMA_APP_URL}`);
     }
   }
@@ -217,6 +229,8 @@ export function nativeStack(dir: string, project: string) {
     const pin = readPin(oma);
     await verifyPin(pin);
     process.umask(0o077);
+    process.env.DOCKER_HOST = `unix://${dockerHost}`;
+    delete process.env.DOCKER_CONTEXT;
     const supervisor = createForegroundSupervisor<NativeAgentService>();
     const abort = new AbortController();
     const stop = () => abort.abort();
@@ -230,8 +244,11 @@ export function nativeStack(dir: string, project: string) {
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
     void supervisor.failure.then(error => abort.abort(error));
+    let bridge: ReturnType<typeof startNativeAppManager> | undefined;
     try {
       ({ credentialsChanged } = await agent.start());
+      abort.signal.throwIfAborted();
+      bridge = startNativeAppManager({ oma, ports: pin.settings.ports, credentials: await agent.appManagerCredentials() });
       abort.signal.throwIfAborted();
       phase = 'ready';
       await ended;
@@ -240,11 +257,14 @@ export function nativeStack(dir: string, project: string) {
       if (!(abort.signal.aborted && abort.signal.reason?.name === 'AbortError')) throw error;
     } finally {
       phase = 'stopping';
-      try { await supervisor.shutdown(); }
+      try { await bridge?.close(); }
       finally {
-        process.off('SIGINT', stop);
-        process.off('SIGTERM', stop);
-        await close();
+        try { await supervisor.shutdown(); }
+        finally {
+          process.off('SIGINT', stop);
+          process.off('SIGTERM', stop);
+          await close();
+        }
       }
     }
   }

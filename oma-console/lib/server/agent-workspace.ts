@@ -17,10 +17,10 @@ export const nativeCampaignPublication = z.object({
   status: z.enum(["pending_approval", "approved", "publishing", "published", "failed"]),
   platform: z.string(), kind: z.enum(["post", "reply"]),
   account: z.object({ id: z.string(), name: z.string().optional(), handle: z.string().optional(), avatar_url: z.string().optional() }),
-  content: z.object({ text: z.string(), media: z.array(z.object({
+  content: z.object({ text: z.string(), title: z.string().optional(), media: z.array(z.object({
     asset_id: z.string(), kind: z.enum(["image", "video", "document"]), url: z.string().optional(), alt_text: z.string().optional(),
   })).optional() }),
-  target: z.object({ id: z.string(), url: z.string().optional(), author_name: z.string().optional(),
+  target: z.object({ id: z.string(), url: z.string().optional(), name: z.string().optional(), author_name: z.string().optional(),
     author_handle: z.string().optional(), author_avatar_url: z.string().optional(), text: z.string().optional() }).optional(),
   approval: z.object({ revision: publicationRevision, source: z.enum(["human", "automatic"]), by: z.string().nullable(), at: z.string() }).nullable(),
   result: z.object({ provider_id: z.string(), url: z.string().optional(), published_at: z.string() })
@@ -373,7 +373,7 @@ const standaloneModelUpdate = z.object({
   baseUrl: requiredModelBaseUrl,
   modelKey: keyValue.transform((value) => value.trim()).default(""),
   reasoningEffort,
-  composioUrl: requiredModelBaseUrl,
+  composioUrl: modelBaseUrl.default(""),
   composioKey: keyValue.transform((value) => value.trim()).default(""),
 });
 const standaloneIds = ["default", "maintenance"] as const;
@@ -393,14 +393,15 @@ export async function saveStandaloneModel(input: unknown, { requireKey = false }
       : field === "composioUrl" ? "Enter your Composio MCP URL. Use HTTPS without a query string."
       : "Check the provider, model ID, reasoning effort, and API keys." };
   }
-  const { modelKey, composioKey, ...settings } = parsed.data;
+  const { modelKey, composioKey, composioUrl, ...settings } = parsed.data;
   if (requireKey && !modelKey) return { error: "Enter your provider API key to set up both agents." };
-  if (requireKey && !composioKey) return { error: "Enter your Composio API key to set up the default agent." };
+  if (composioKey && !composioUrl) return { error: "Enter the Composio MCP URL with its API key." };
   const header = composioKey ? composioHeader(composioKey) : undefined;
   if (composioKey && !header) return { error: "Enter a Composio API key that starts with ak_ or ck_." };
   try {
     const { revisions } = standaloneRevisions.parse(await workspaceRequest("/workspace/agents/model", {
-      ...settings, ...(modelKey ? { setModelKey: true } : {}), ...(header ? { setComposioKey: header } : {}),
+      ...settings, ...(composioUrl ? { composioUrl } : {}),
+      ...(modelKey ? { setModelKey: true } : {}), ...(header ? { setComposioKey: header } : {}),
     }, "POST"));
     for (const id of standaloneIds) {
       // Only the default agent gets the Composio MCP server and its key.
@@ -418,8 +419,8 @@ export async function saveStandaloneModel(input: unknown, { requireKey = false }
     }
     const workspace = await loadAgentWorkspace();
     const models = workspace.records?.standaloneModels;
-    const { provider, modelId, baseUrl, reasoningEffort, composioUrl } = settings;
-    if (!models || models.composioUrl !== composioUrl || standaloneIds.some((id) =>
+    const { provider, modelId, baseUrl, reasoningEffort } = settings;
+    if (!models || (composioUrl && models.composioUrl !== composioUrl) || standaloneIds.some((id) =>
       models[id].provider !== provider || models[id].modelId !== modelId || models[id].baseUrl !== baseUrl
       || models[id].reasoningEffort !== reasoningEffort)) {
       return { models, error: "Couldn’t confirm the saved settings on both agents. Reload their settings and retry." };
@@ -484,15 +485,109 @@ async function editableCampaign(id: string, expectedRevision?: string) {
   return { campaign, configuration: campaign.configuration };
 }
 
-const toolConnections = z.object({ configured: z.boolean(), connections: z.record(z.string(), z.boolean()) });
+const connectionId = z.string().min(1).max(128).regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/);
+const localIdentity = z.object({ instance_id: connectionId, app_id: workspaceId, deployment_id: connectionId });
+const integrationBinding = z.discriminatedUnion("source", [
+  localIdentity.extend({ source: z.literal("oma-managed") }),
+  z.object({ source: z.literal("composio") }),
+  z.object({ source: z.literal("external-mcp"), endpoint_id: connectionId }),
+]);
+export type IntegrationBinding = z.infer<typeof integrationBinding>;
+const deployment = localIdentity.extend({
+  deployment_name: z.string().min(1), state: z.string(),
+  url: z.string().nullish().transform((value) => {
+    if (!value) return value;
+    const url = URL.parse(value);
+    return url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash ? value : null;
+  }),
+});
+const toolIntegration = z.object({
+  id: workspaceId, name: z.string(), composio: toolkitSlug.nullable(), local: z.boolean(),
+  binding: integrationBinding.nullable(), deployments: z.array(deployment), local_status: z.string().nullish(),
+  external_endpoints: z.array(z.object({ id: connectionId, name: z.string() })), applied: z.boolean(),
+  explicit: z.boolean().optional(), effective_source: z.enum(["oma-managed", "composio", "external-mcp", "legacy-mcp"]).nullish(),
+  composio_status: z.string().optional(),
+});
+export type ToolIntegration = z.infer<typeof toolIntegration>;
+const toolConnections = z.object({
+  configured: z.boolean(), connections: z.record(toolkitSlug, z.boolean().nullable()),
+  revision: revision.optional(), integrations: z.array(toolIntegration).optional(),
+});
 export type CampaignToolConnections = z.infer<typeof toolConnections>;
 
-/** Ask the VM which of a campaign’s Composio toolkits are connected. It checks over the default agent’s MCP server. */
+/** Read saved source and per-source readiness; older agents return only the Composio check. */
 export async function readCampaignToolConnections(id: string): Promise<CampaignToolConnections> {
   if (!workspaceId.safeParse(id).success) throw new WorkspaceRequestError(404, "Campaign not found.");
   const result = toolConnections.safeParse(await workspaceRequest("/workspace/campaigns/" + id + "/tool-connections"));
   if (!result.success) throw new WorkspaceRequestError(502, "The agent workspace returned invalid tool connections.");
   return result.data;
+}
+
+async function campaignToolReadiness(campaign: SavedCampaign, start: boolean) {
+  const manual = campaign.manualIntegrations ?? [];
+  const missingManual = manual.filter(({ url }) => !url);
+  if (!missingManual.length && (!start || !(manual.length || campaign.requiredIntegrations?.length))) return;
+  let tools: CampaignToolConnections | undefined;
+  try {
+    tools = await readCampaignToolConnections(campaign.id);
+  } catch (error) {
+    // Older agents may not implement this read or may fail it when Composio is unavailable.
+    if (!(error instanceof WorkspaceRequestError)) throw error;
+  }
+  const selected = tools?.integrations;
+  const remaining = missingManual.filter(({ id }) => !selected?.some((row) =>
+    row.id === id && (row.binding !== null || row.explicit)));
+  if (remaining.length) {
+    return `${selected ? "Choose a connection in Tools for: " : "Set up custom MCP in Tools for: "}${remaining.map(({ name }) => name).join(", ")}.`;
+  }
+  if (!start || !selected || !tools) return;
+  for (const { name, binding, deployments, local_status, composio, external_endpoints } of selected) {
+    if (binding?.source === "oma-managed" && !deployments.some((deployment) =>
+      deployment.instance_id === binding.instance_id && deployment.app_id === binding.app_id
+      && deployment.deployment_id === binding.deployment_id && deployment.state === "running" && deployment.url
+      && (!local_status || ["ready", "running", "connected"].includes(local_status)))) {
+      return `${name}: Start or reconnect the saved local deployment in Tools before starting the campaign.`;
+    }
+    if (binding?.source === "composio" && (!composio || !tools.configured || tools.connections[composio] !== true)) {
+      return `${name}: Check the saved Composio connection in Tools before starting the campaign.`;
+    }
+    if (binding?.source === "external-mcp" && !external_endpoints.some(({ id }) => id === binding.endpoint_id)) {
+      return `${name}: Select an approved external endpoint in Tools before starting the campaign.`;
+    }
+  }
+}
+
+const integrationConnectionUpdate = z.object({
+  revision, integration_id: workspaceId, binding: integrationBinding.nullable(),
+  credentials: z.object({
+    username: z.string().trim().min(1).max(128).regex(/^[^:\p{Cc}]+$/u),
+    application_password: keyValue.refine((value) => value.length <= 256 && Boolean(value.trim())),
+  }).optional(),
+}).refine(({ binding, credentials }) => !credentials || binding?.source === "oma-managed");
+const scopedComposioError = "This campaign needs a scoped Composio router before it can combine Composio with another source or an explicit disconnect.";
+
+/** Stage the desired connection only. The agent verifies the target and the expected revision. */
+export async function saveCampaignIntegrationConnection(id: string, input: unknown): Promise<CampaignConfigurationResult> {
+  const parsed = integrationConnectionUpdate.safeParse(input);
+  if (!workspaceId.safeParse(id).success || !parsed.success) {
+    throw new WorkspaceRequestError(422, "Choose a valid source and check the connection fields.");
+  }
+  return withCampaignEdit(id, async () => {
+    try {
+      z.object({ revision }).parse(await workspaceRequest(`/workspace/campaigns/${id}/integration-connection`, parsed.data, "POST"));
+      return { staged: true };
+    } catch (error) {
+      // Never relay upstream bodies from an endpoint that handles credentials.
+      const status = error instanceof WorkspaceRequestError ? error.status : 502;
+      const message = status === 422 && error instanceof WorkspaceRequestError && error.message === scopedComposioError ? scopedComposioError
+        : status === 409 ? "This campaign changed. Reload it and try again."
+        : status === 429 ? "Another connection check is running. Try again in a moment."
+        : [404, 405, 501].includes(status) ? "This connection couldn’t be found or is no longer supported. Refresh the list and retry."
+        : [400, 401, 403, 412, 422].includes(status) ? "Couldn’t verify the selected connection. Check its status and credentials, then retry."
+        : "Couldn’t confirm the connection change. Refresh before retrying.";
+      throw new WorkspaceRequestError(status, message);
+    }
+  });
 }
 
 /** The VM owns the live MCP check and the subsequent revision-guarded save. */
@@ -645,10 +740,8 @@ async function applyCampaignConfiguration(
   if (campaign.integrationConfigInvalid) {
     return { error: "Use a list of unique campaign integration IDs such as discord or facebook in config.yaml." };
   }
-  const missingManual = campaign.manualIntegrations?.filter(({ url }) => !url) ?? [];
-  if (missingManual.length) {
-    return { error: "Set up custom MCP in Tools for: " + missingManual.map(({ name }) => name).join(", ") + "." };
-  }
+  const toolsError = await campaignToolReadiness(campaign, start);
+  if (toolsError) return { error: toolsError };
   const path = "/workspace/campaigns/" + id;
   let stopped;
   try {

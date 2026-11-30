@@ -1,7 +1,6 @@
 """Check MCP endpoints: an operator-approved custom server, and the default agent's Composio connections."""
 
-from ipaddress import ip_address
-import re
+from tools.mcp_approved_http import MAX_BODY, approved_http_client, approved_https_url
 
 
 class MCPCheckError(Exception):
@@ -9,28 +8,10 @@ class MCPCheckError(Exception):
 
 
 def approved_url(value, allowed_urls=()):
-    # Exact, operator-owned allowlist. No URL credentials, query tokens, ports,
-    # template interpolation, or endpoint discovery from user-controlled redirects.
-    if not isinstance(value, str) or len(value) > 2048:
-        return ""
-    match = re.fullmatch(r"https://([a-z0-9.-]+)(/[A-Za-z0-9._~/-]*)?", value)
-    if not match:
-        return ""
-    hostname = match[1]
-    if "." not in hostname or hostname.endswith(".") or hostname.endswith(".localhost"):
-        return ""
-    try:
-        ip_address(hostname)
-    except ValueError:
-        pass
-    else:
-        return ""
-    if value not in allowed_urls:
-        return ""
-    return value
+    return approved_https_url(value, allowed_urls)
 
 
-def check_tools(url, *, transport=None):
+def check_tools(url, *, endpoint_id=None, endpoint=None, transport=None):
     import anyio
     import httpx2
     from mcp import ClientSession
@@ -42,13 +23,15 @@ def check_tools(url, *, transport=None):
             if response.has_redirect_location or response.headers.get("content-encoding", "identity").lower() != "identity":
                 raise httpx2.RequestError("Custom MCP redirects and compressed responses are not supported.")
 
-        with anyio.fail_after(8):
-            async with httpx2.AsyncClient(
+        client_context = approved_http_client(httpx2, endpoint_id, endpoint, transport=transport) if endpoint else (
+            httpx2.AsyncClient(
                 timeout=4, follow_redirects=False, trust_env=False,
                 headers={"Accept-Encoding": "identity"}, event_hooks={"response": [check_response]},
-                transport=_make_mcp_body_cap_transport(httpx2, transport or httpx2.AsyncHTTPTransport(), 1024 * 1024),
-            ) as client:
-                async with streamable_http_client(url, http_client=client, max_sse_event_size=1024 * 1024) as streams:
+                transport=_make_mcp_body_cap_transport(httpx2, transport or httpx2.AsyncHTTPTransport(), MAX_BODY),
+            ))
+        with anyio.fail_after(8):
+            async with client_context as client:
+                async with streamable_http_client(url, http_client=client, max_sse_event_size=MAX_BODY) as streams:
                     async with ClientSession(*streams[:2]) as session:
                         await session.initialize()
                         listing = await session.list_tools()

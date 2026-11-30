@@ -15,6 +15,7 @@ from hermes_cli.config import (
 )
 from hermes_cli.config_backend import config_version, require_file_tooling
 from hermes_cli.oma_campaigns.bundle import HUMANIZER_SKILL
+from hermes_cli.oma_campaigns.connection_state import APPLIED, CONNECTIONS, role_routing, route_digest, routing_applied
 from hermes_cli.oma_campaigns.credentials import (
     apply_credential_updates, key_status, plan_credential_updates, read_sync_env, validate_sync_env,
     remove_retired_analytics_keys, retired_analytics_keys,
@@ -154,6 +155,9 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
             rendered = _legacy_writer_soul(native_soul, agent_id, campaign.status["id"], skills)
     defaults = campaign.resolved if campaign else {}
     resolved = resolve_settings(settings_from(defaults, campaign_id or agent_id), settings_from(record, agent_id))
+    effective_record = resolved
+    if campaign:
+        resolved, effective_record = role_routing(campaign.saved, resolved, record, native)
     next_native = {**native, **resolved}
     updated = [key for key, value in resolved.items() if native.get(key) != value]
     # The campaign and agent records own the native model. Clear a stale model
@@ -169,6 +173,12 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
         next_native, record, defaults, agent_id, campaign=campaign is not None,
         orchestrator=bool(campaign and agent_id == campaign.status["orchestrator"]),
     )
+    if campaign and CONNECTIONS in campaign.saved:
+        obsolete = set(mcp_toolset_names(native)) - set(mcp_toolset_names(next_native))
+        if obsolete:
+            agent = next_native["agent"]
+            next_native["agent"] = {**agent, "enabled_toolsets": [name for name in agent["enabled_toolsets"] if name not in obsolete]}
+            updated.append("agent.enabled_toolsets")
     stored = load_env_file(_member(profile, ".env"))
     retired = retired_analytics_keys(stored) if is_analyst else set()
     if campaign:
@@ -178,7 +188,7 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
     required = credential_keys(settings_from(next_native, agent_id))
     names, available = key_status(required, {key: value for key, value in {**stored, **credentials}.items()
                                               if key not in retired})
-    next_record = materialize_agent_settings(record, resolved) if campaign else dict(record)
+    next_record = materialize_agent_settings(record, effective_record) if campaign else dict(record)
     if is_analyst:
         next_record.pop("analytics_sources", None)
     next_record["all-keys"] = sorted(names)
@@ -334,6 +344,8 @@ def sync_campaign(home: Path, campaign_id: str, *, env: dict[str, str] | None = 
         plans = [_plan_agent(home, agent_id, supplied, campaign=campaign) for agent_id in agents]
         updates = _apply_campaign_plans(campaign, plans)
         config = ensure_analyst(home, campaign_path, read_mapping(campaign_path))
+        if CONNECTIONS in config and not routing_applied(config):
+            atomic_config_write(campaign_path, {**config, APPLIED: route_digest(config)})
         agents = config["agents"]
         message = f"updated {len(updates)} profile(s)" if updates else "no agent changes"
         print(f"OMA sync: {message}", file=sys.stderr)
@@ -345,6 +357,8 @@ def _sync_campaign_agent(home: Path, agent_id: str, supplied: dict[str, str], re
     path = _campaign_config_path(_campaigns_dir(home), campaign_id)
     with _install_lock(path):
         campaign = _load_installed(home, path, campaign_id)
+        if not routing_applied(campaign.saved):
+            raise ValueError("Sync the whole campaign to apply pending integration connections.")
         if agent_id not in campaign.status["agents"]:
             raise ValueError(f"{agent_id}: not on the installed campaign roster")
         plan = _plan_agent(home, agent_id, supplied, campaign=campaign, revision=revision)
@@ -368,6 +382,9 @@ def _sync_default_inheritance(home: Path) -> list[str]:
         campaign_id = status["id"]
         path = _campaign_config_path(_campaigns_dir(home), campaign_id)
         with _install_lock(path):
+            if CONNECTIONS in read_mapping(path):
+                # A default-only edit must not partially apply or roll back an explicit campaign route.
+                continue
             campaign = _load_installed(home, path, campaign_id)
             plans = [_plan_inheritance(home, member, campaign) for member in campaign.status["agents"]]
             if _apply_campaign_plans(campaign, plans):

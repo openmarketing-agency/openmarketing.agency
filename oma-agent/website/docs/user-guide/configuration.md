@@ -257,7 +257,10 @@ candidates from observed `integrations` and verified `channels.social` in
 `integrations` in `oma/campaigns/<id>/config.yaml`. Use `google-analytics` and
 `x` in OMA records; `google_analytics` and `twitter` are Composio toolkit slugs.
 This list records which integrations the campaign needs for its work; it does
-not gate resume. Use `wordpress-com` for the Composio toolkit `wordpress_com`.
+not gate resume. Use `wordpress` for the Composio toolkit `wordpress_com`;
+existing `wordpress-com` IDs still resolve. In the integration catalog,
+`local: true` marks an entry for a matching `oma apps` catalog ID. This is
+catalog metadata, not a check for an installed app or a configured connector.
 
 Set `integration_categories: ["social media accounts", analytics]` in the campaign
 record to suggest types of tools, including before choosing a connector. Use exact

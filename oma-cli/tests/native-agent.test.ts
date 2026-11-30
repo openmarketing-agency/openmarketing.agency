@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { chmodSync, chownSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installedWorkerArgv, nativeAgent, resolveNativeAgentUser, type NativeAgentOptions, type NativeAgentRunner, type NativeAgentService } from '../src/native-agent';
@@ -51,6 +51,13 @@ test('installed worker sandbox keeps paths literal and masks the pinned Docker s
   expect(args.join('\n')).toContain('--ro-bind\n/\n/');
   expect(args.join('\n')).toContain('--ro-bind\n/dev/null\n/run/custom/docker.sock');
   expect(args.slice(-4)).toEqual(['--', launcher, 'gateway', 'run']);
+  const privateDir = '/srv/OMA site/.oma/connector-private';
+  const readerDir = '/srv/OMA site/.oma/app-inventory-private';
+  const gateway = installedWorkerArgv(home, [launcher, 'gateway', 'run'], undefined, [privateDir, readerDir]);
+  expect(gateway.join('\n')).toContain(`--perms\n0000\n--tmpfs\n${privateDir}\n--perms\n0000\n--tmpfs\n${readerDir}`);
+  const workspace = installedWorkerArgv(home, [launcher, '--run-module', 'hermes_cli.oma_workspace.server'], undefined, [], privateDir);
+  expect(workspace.join('\n')).toContain(`--bind\n${privateDir}\n${privateDir}`);
+  expect(workspace).not.toContain(readerDir);
 });
 
 function chownFixture(path: string, gid: number, uid = 0) {
@@ -195,7 +202,7 @@ describe('native setup', () => {
   });
 });
 
-function lifecycleFixture(initial: string[] = [], healthy = true) {
+function lifecycleFixture(initial: NativeAgentService[] = [], healthy = true, bridge = false) {
   const f = fixture();
   const active = new Set(initial);
   const operations: string[] = [];
@@ -230,9 +237,14 @@ function lifecycleFixture(initial: string[] = [], healthy = true) {
     expect(headers.get('authorization')).toBe(`Bearer ${f.workspace}`);
     return Response.json({ status: healthy ? 'ok' : 'bad-shape' });
   };
-  const agent = nativeAgent(f.options, { adminUid: f.administrator, run: f.run, foreground, request, portAvailable: async () => true,
+  const localDev = bridge && f.administrator !== 0;
+  const identity = localDev ? { uid: f.administrator, gid: process.getegid!() } : f.options.identity;
+  if (localDev) chmodSync(f.options.omaDir, 0o700);
+  const options = { ...f.options, identity, consoleIdentity: localDev ? identity : f.options.consoleIdentity,
+    ports: { ...f.options.ports, ...(bridge ? { appManager: 8644 } : {}) } };
+  const agent = nativeAgent(options, { adminUid: f.administrator, localDev, run: f.run, foreground, request, portAvailable: async () => true,
     now: () => time, sleep: async ms => { time += ms * (healthy ? 1 : 100); } });
-  return { ...f, agent, operations, probes, active, launches };
+  return { ...f, options, agent, operations, probes, active, launches };
 }
 
 describe('native lifecycle', () => {
@@ -257,6 +269,48 @@ describe('native lifecycle', () => {
       f.probes.length = 0;
       expect((await f.agent.readiness()).ready).toBe(false);
       expect(f.probes).toHaveLength(0);
+    } finally { rmSync(f.root, { recursive: true, force: true }); }
+  });
+
+  test('only workspace receives connector paths and inventory key; operator key is distinct', async () => {
+    const f = lifecycleFixture([], true, true);
+    try {
+      await f.agent.start();
+      const workspace = f.launches[2];
+      const privateDir = join(f.options.omaDir, 'connector-private');
+      const readerDir = join(f.options.omaDir, 'app-inventory-private');
+      const inventoryKey = join(readerDir, 'inventory.key');
+      const endpointRegistry = join(f.options.omaDir, 'external-mcp-endpoints.json');
+      expect(f.launches.map(({ env }) => env.OMA_EXTERNAL_MCP_ENDPOINTS_FILE)).toEqual([
+        endpointRegistry, endpointRegistry, endpointRegistry,
+      ]);
+      if (f.administrator === 0) {
+        expect(workspace.env.OMA_CONNECTOR_PRIVATE_DIR).toBe(privateDir);
+        expect(lstatSync(privateDir).mode & 0o777).toBe(0o700);
+        expect(lstatSync(privateDir).uid).toBe(f.options.identity.uid);
+      } else {
+        expect(workspace.env.OMA_CONNECTOR_PRIVATE_DIR).toBeUndefined();
+        expect(existsSync(privateDir)).toBe(false);
+      }
+      expect(workspace.env.OMA_APP_MANAGER_URL).toBe('http://127.0.0.1:8644');
+      expect(workspace.env.OMA_APP_MANAGER_INVENTORY_KEY_FILE).toBe(inventoryKey);
+      const inventoryValue = readFileSync(inventoryKey, 'utf8');
+      const operatorPath = join(f.keys, 'app-manager.key');
+      const operatorValue = readFileSync(operatorPath, 'utf8');
+      expect(inventoryValue).toMatch(/^[a-f0-9]{64}$/);
+      expect(operatorValue).toMatch(/^[a-f0-9]{64}$/);
+      expect(operatorValue).not.toBe(inventoryValue);
+      expect(lstatSync(inventoryKey).mode & 0o777).toBe(0o400);
+      expect(lstatSync(operatorPath).mode & 0o777).toBe(0o400);
+
+      for (const worker of f.launches.slice(0, 2)) {
+        expect(Object.keys(worker.env).some(key => /^OMA_(CONNECTOR|APP_MANAGER)/.test(key))).toBe(false);
+        if (f.administrator === 0) expect(worker.argv).toContain(privateDir);
+      }
+      expect(JSON.stringify(f.launches)).not.toContain(operatorPath);
+      expect(JSON.stringify(f.launches)).not.toContain(operatorValue);
+      expect(JSON.stringify(f.launches)).not.toContain(inventoryValue);
+      expect(await f.agent.setup()).toEqual({ credentialsChanged: false });
     } finally { rmSync(f.root, { recursive: true, force: true }); }
   });
 

@@ -947,7 +947,7 @@
 }
 @media (prefers-reduced-motion: reduce) { .campaign-mode-option { transition: none; } }
 
-/* Campaign tools: Composio apps to connect, then custom MCP endpoints to set up. */
+/* Campaign tool connections and legacy custom MCP settings. */
 .campaign-tools { display: grid; gap: 24px; max-width: 64rem; margin-block: 20px; }
 .campaign-tools-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
 .campaign-tools-heading h2 { margin: 0; font-size: 1.125rem; font-weight: 650; }
@@ -973,3 +973,9 @@
 }
 .campaign-tools-list li[data-state="missing"] { border-color: color-mix(in srgb, var(--warning) 35%, var(--border)); }
 .campaign-tools-list li[data-state="missing"] .campaign-tools-status { color: var(--warning); font-weight: 600; }
+.campaign-tools-list .campaign-integration-row { display: grid; align-items: stretch; justify-content: stretch; min-width: 0; }
+.campaign-integration-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.campaign-integration-panel { display: grid; gap: 12px; justify-items: start; min-width: 0; }
+.campaign-integration-panel > label { display: grid; gap: 5px; width: min(100%, 26rem); font-size: 0.875rem; }
+.campaign-integration-panel > p { margin: 0; overflow-wrap: anywhere; }
+.campaign-integration-panel a { text-decoration: underline; }

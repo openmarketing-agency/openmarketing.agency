@@ -62,12 +62,14 @@ with TemporaryDirectory() as temporary:
     assert saved["campaigns"][0]["goals"] == ["Qualified leads"]
     assert "toolSuggestions" not in saved["campaigns"][0]
     assert saved["campaigns"][0]["integrationConfigInvalid"] is False
+    wordpress = {"id": "wordpress", "name": "Wordpress", "slug": "wordpress_com", "local": True}
+    assert [row for row in workspace.campaign_integration_catalog() if row["slug"] == "wordpress_com"] == [wordpress]
     assert saved["campaigns"][0]["requiredIntegrations"] == [
         {"id": "discord", "name": "Discord", "slug": "discord"},
         {"id": "facebook", "name": "Facebook", "slug": "facebook"},
         {"id": "x", "name": "X (Twitter)", "slug": "twitter"},
         {"id": "google-analytics", "name": "Google Analytics 4", "slug": "google_analytics"},
-        {"id": "wordpress-com", "name": "WordPress.com", "slug": "wordpress_com"},
+        wordpress,
     ]
     assert saved["agents"][0]["jobs"] == [{"name": "brief", "schedule": "weekly"}]
     update = {
@@ -123,10 +125,14 @@ with TemporaryDirectory() as temporary:
         assert saved_social["requiredIntegrations"] == []
         assert saved_social["integrationConfigInvalid"] is False
     new_campaign.write_text(base + "integrations: [wordpress]\n")
-    retired_integration = records(root)["campaigns"][1]
-    assert retired_integration["requiredIntegrations"] == []
-    assert retired_integration["manualIntegrations"] == [{"id": "wordpress", "name": "wordpress", "url": ""}]
-    assert retired_integration["integrationConfigInvalid"] is False
+    saved_social = records(root)["campaigns"][1]
+    assert saved_social["requiredIntegrations"] == [wordpress]
+    assert saved_social["manualIntegrations"] == []
+    assert saved_social["integrationConfigInvalid"] is False
+    new_campaign.write_text(base + "integrations: [wordpress-com, wordpress]\n")
+    saved_social = records(root)["campaigns"][1]
+    assert saved_social["requiredIntegrations"] == [wordpress]
+    assert saved_social["integrationConfigInvalid"] is True
     new_campaign.write_text(base + "integrations: [slack, slack, https://example.test, {id: discord}, 42, made-up]\n")
     saved_social = records(root)["campaigns"][1]
     assert saved_social["requiredIntegrations"] == [{"id": "slack", "name": "Slack", "slug": "slack"}]
@@ -281,11 +287,15 @@ with TemporaryDirectory() as temporary:
         **update, "composioUrl": "https://backend.composio.dev.unrelated.test/tool_router/trs_example/mcp",
     })
     assert campaign.read_bytes() == original
-    configuration = update_campaign_configuration(root, "seo", update)
+    reject_call(422, update_campaign_configuration, root, "seo", {
+        **update, "integrations": ["wordpress-com", "wordpress"],
+    })
+    configuration = update_campaign_configuration(root, "seo", {**update, "integrations": ["wordpress-com"]})
     assert records(root)["campaigns"][0]["configuration"] == configuration
     updated_text = campaign.read_text()
     assert "# Campaign notes" in updated_text
     saved = safe_load(updated_text)
+    assert saved["integrations"] == ["wordpress"]
     assert saved["model"] == {
         "default": "proxy-model", "context_length": 2000, "provider": "custom",
         "base_url": update["baseUrl"], "api_key": "${HERMES_MODEL_API_KEY}", "key_env": "HERMES_MODEL_API_KEY",
