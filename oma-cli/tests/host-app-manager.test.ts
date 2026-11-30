@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
-import { serveHostAppManager, type AppManagerBackend } from '../src/host-app-manager';
+import { z } from 'zod';
+import { defineCredentialAdapter, serveHostAppManager, wordpressCredentialSchema, type AppManagerBackend } from '../src/host-app-manager';
 
-const operator = 'a'.repeat(64), reader = 'b'.repeat(64);
+const operator = 'a'.repeat(64), reader = 'b'.repeat(64), provisioner = 'c'.repeat(64);
 const uninitialized = { instance_id: null, initialized: false, apps: [] };
 const init = { action: 'init' };
 const backend = (patch: Partial<AppManagerBackend> = {}): AppManagerBackend => ({
@@ -9,8 +10,8 @@ const backend = (patch: Partial<AppManagerBackend> = {}): AppManagerBackend => (
   preview: async () => ({ steps: ['Initialize'], revision: 'baseline' }),
   execute: async () => {}, ...patch,
 });
-async function withBridge(use: (request: (path: string, key?: string, body?: unknown) => Promise<Response>) => Promise<void>, adapter = backend(), now?: () => number) {
-  const server = serveHostAppManager({ port: 0, operatorKey: operator, inventoryKey: reader, adapter, now });
+async function withBridge(use: (request: (path: string, key?: string, body?: unknown) => Promise<Response>) => Promise<void>, adapter = backend(), now?: () => number, provisionKey?: string) {
+  const server = serveHostAppManager({ port: 0, operatorKey: operator, inventoryKey: reader, adapter, now, provisionKey });
   try {
     expect(server.hostname).toBe('127.0.0.1');
     await use((path, key, body) => fetch(`http://127.0.0.1:${server.port}${path}`, {
@@ -35,12 +36,81 @@ test('auth takes precedence and the inventory key can only read inventory', asyn
   }, backend({ inventory: async () => { reads++; return uninitialized; } }));
 });
 
+test('only the separate provision key can submit a bounded exact WordPress target', async () => {
+  const path = '/apps/wordpress/credentials';
+  const target = { instance_id: 'inst_fixture', app_id: 'wordpress', deployment_id: 'cd697359-4249-4790-a07c-93de711ef66e' } as const;
+  const credentials = { username: 'oma_publisher_fixture', application_password: 'Z'.repeat(24) };
+  let calls = 0;
+  const adapter = backend({ credentialAdapters: {
+    wordpress: defineCredentialAdapter('wordpress', wordpressCredentialSchema, async (input) => {
+      expect(input).toEqual(target);
+      if (++calls === 2) throw new Error('private WP diagnostic ' + credentials.application_password);
+      return credentials;
+    }),
+  } });
+  await withBridge(async request => {
+    for (const key of [operator, reader]) expect((await request(path, key, target)).status).toBe(403);
+    expect((await request(path, undefined, target)).status).toBe(401);
+    expect((await request('/apps', provisioner)).status).toBe(403);
+    expect((await request('/apps/plan', provisioner, init)).status).toBe(403);
+    expect((await request(path + '?extra=1', provisioner, target)).status).not.toBe(200);
+    expect((await request(path, provisioner)).status).not.toBe(200);
+    for (const invalid of [{ ...target, app_id: 'another' }, { ...target, deployment_id: 'old' }, { ...target, url: 'http://other' }]) {
+      expect((await request(path, provisioner, invalid)).status).toBe(400);
+    }
+    expect((await request(path, provisioner, { ...target, instance_id: 'x'.repeat(3000) })).status).toBe(413);
+    expect(calls).toBe(0);
+    const reply = await request(path, provisioner, target);
+    expect(reply.status).toBe(200);
+    expect(reply.headers.get('cache-control')).toBe('no-store');
+    expect(await reply.json()).toEqual(credentials);
+    const failure = await request(path, provisioner, target);
+    expect(failure.status).toBe(503);
+    expect(await failure.text()).not.toContain(credentials.application_password);
+  }, adapter, undefined, provisioner);
+  await withBridge(async request => {
+    expect((await request(path, provisioner, target)).status).toBe(401);
+  }, adapter);
+  expect(calls).toBe(2);
+  for (const key of [operator, reader]) expect(() => serveHostAppManager({
+    port: 0, operatorKey: operator, inventoryKey: reader, provisionKey: key, adapter,
+  })).toThrow('Invalid app-manager bridge credentials');
+});
+
+test('the shared private route dispatches only configured adapters and rejects malformed adapter replies', async () => {
+  const path = '/apps/credentials';
+  const target = { instance_id: 'inst_fixture', app_id: 'ghost', deployment_id: 'cd697359-4249-4790-a07c-93de711ef66e' } as const;
+  let calls = 0;
+  const adapter = backend({ credentialAdapters: {
+    ghost: defineCredentialAdapter('ghost', z.strictObject({ api_key: z.string().max(128) }), async (input) => {
+      expect(input).toEqual(target);
+      return { api_key: ++calls === 1 ? 'ghost-fixture' : 'x'.repeat(200) };
+    }),
+  } });
+  await withBridge(async request => {
+    for (const key of [operator, reader]) expect((await request(path, key, target)).status).toBe(403);
+    expect((await request(path, undefined, target)).status).toBe(401);
+    expect((await request(path, provisioner, { ...target, app_id: 'umami' })).status).toBe(404);
+    expect((await request(path, provisioner, { ...target, app_id: 'testclient' })).status).toBe(404);
+    expect((await request(path, provisioner, { ...target, command: 'untrusted' })).status).toBe(400);
+    expect((await request('/apps/wordpress/credentials', provisioner, target)).status).toBe(400);
+    expect(calls).toBe(0);
+    const reply = await request(path, provisioner, target);
+    expect(reply.status).toBe(200);
+    expect(reply.headers.get('cache-control')).toBe('no-store');
+    expect(await reply.json()).toEqual({ api_key: 'ghost-fixture' });
+    const failure = await request(path, provisioner, target);
+    expect(failure.status).toBe(503);
+    expect(await failure.text()).not.toContain('x'.repeat(200));
+  }, adapter, undefined, provisioner);
+});
+
 test('bounded typed plan inputs do not reach the adapter and unavailable inventory is distinct', async () => {
   let plans = 0;
   await withBridge(async request => {
     for (const input of [{ ...init, home: '/other' }, { action: 'remove', app_id: 'app', deployment_id: 'opaque', force: true },
       { action: 'install', app_id: '../../other' }, { action: 'start', app_id: 'wordpress' },
-      { action: 'rename', app_id: 'wordpress', deployment_id: 'opaque', deployment_name: '\n' }]) {
+      { action: 'rename', app_id: 'wordpress', deployment_id: 'opaque', deployment_name: 'Legacy name' }]) {
       expect((await request('/apps/plan', operator, input)).status).toBe(400);
     }
     expect((await request('/apps/plan', operator, { payload: 'a'.repeat(20_000) })).status).toBe(413);
@@ -104,4 +174,34 @@ test('expired and foreign plans are refused; changed revisions and mutation erro
     expect(runs).toBe(1);
   }, backend({ preview: async () => ({ steps: ['Initialize'], revision: rev }),
     execute: async () => { runs++; throw new Error('private-message'); } }), () => now);
+});
+
+test('polling reports the current stage and keeps the failed stage in the receipt', async () => {
+  const release = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  await withBridge(async request => {
+    try {
+      const { plan_id } = await (await request('/apps/plan', operator, { action: 'install', app_id: 'wordpress' })).json();
+      const { operation_id } = await (await request('/apps/operations', operator, { plan_id })).json();
+      const poll = async () => (await request(`/apps/operations/${operation_id}`, operator)).json();
+      await Promise.race([entered.promise, until(poll, 'failed')]);
+      const progress = [
+        { stage: 'checking_capacity', status: 'succeeded' },
+        { stage: 'pulling_images', app_id: 'wordpress', status: 'running' },
+      ];
+      expect(await poll()).toMatchObject({ status: 'running', progress });
+      release.resolve();
+      const result = await until(poll, 'failed');
+      expect(result.progress).toEqual([progress[0], { ...progress[1], status: 'failed' }]);
+      expect(JSON.stringify(result)).not.toContain('private docker output');
+    } finally { release.resolve(); }
+  }, backend({ execute: async (_request, _plan, report) => {
+    report!({ stage: 'checking_capacity', status: 'running' });
+    report!({ stage: 'checking_capacity', status: 'succeeded' });
+    report!({ stage: 'pulling_images', app_id: 'wordpress', status: 'running' });
+    entered.resolve();
+    await release.promise;
+    report!({ stage: 'pulling_images', app_id: 'wordpress', status: 'failed' });
+    throw new Error('private docker output');
+  } }));
 });

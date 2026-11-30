@@ -129,6 +129,20 @@ const bootstrapLoader = [
   'exec(compile(sys.stdin.read(), "<oma-cli bootstrap>", "exec"), {"__name__": "__main__"})',
 ].join('\n');
 
+// The pinned Workspace process can reopen its own regular fd as a file. Everything it
+// execs loses the descriptor and even same-UID children cannot reopen it through /proc.
+const workspaceProvisionLoader = [
+  'import ctypes, os, runpy, site, stat',
+  'key = os.fstat(0)',
+  'if not stat.S_ISREG(key.st_mode) or key.st_uid != os.getuid() or stat.S_IMODE(key.st_mode) != 0o400 or key.st_size != 64:',
+  '    raise SystemExit("Unsafe Workspace provisioning input.")',
+  'if ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) != 0:', // PR_SET_DUMPABLE
+  '    raise SystemExit("Could not isolate Workspace provisioning input.")',
+  'os.set_inheritable(0, False)',
+  'site.addsitedir(os.environ["HERMES_SITE"])',
+  'runpy.run_module("hermes_cli.oma_workspace.server", run_name="__main__", alter_sys=True)',
+].join('\n');
+
 const keyLimit = 4096;
 const visibleToken = (value: unknown): value is string => typeof value === 'string' && /^[\x21-\x7e]{1,4096}$/.test(value);
 const workspaceToken = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -355,6 +369,8 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   const connectorPrivate = join(omaDir, 'connector-private');
   const inventoryPrivate = join(omaDir, 'app-inventory-private');
   const inventoryPath = join(inventoryPrivate, 'inventory.key');
+  const provisionPrivate = join(omaDir, 'app-provision-private');
+  const provisionPath = join(provisionPrivate, 'provision.key');
   const logs = join(omaDir, 'logs');
   const dashboardKey = join(home, '.oma-dashboard-token');
   const agentPorts = { gateway: ports.gateway, kanban: ports.dashboard, workspace: ports.workspace };
@@ -433,7 +449,10 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
         throw new Error('Unsafe OMA workspace private directory.');
       }
     };
-    if (!localDev) directory(connectorPrivate, identity, 0o700);
+    if (!localDev) {
+      directory(connectorPrivate, identity, 0o700);
+      directory(provisionPrivate, adminGroup, 0o700);
+    }
     directory(inventoryPrivate, adminGroup, localDev ? 0o700 : 0o710);
     if (!privateDirectory(keys, adminUid, provision)) throw new Error('Missing OMA service credentials.');
     let credentialsChanged = false;
@@ -450,8 +469,11 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     };
     const operatorKey = key(join(keys, 'app-manager.key'), consoleIdentity);
     const inventoryKey = key(inventoryPath, identity);
-    if (operatorKey === inventoryKey) throw new Error('App-manager credential audiences must use different keys.');
-    return { operatorKey, inventoryKey, credentialsChanged };
+    const provisionKey = localDev ? undefined : key(provisionPath, identity);
+    if (operatorKey === inventoryKey || provisionKey === operatorKey || provisionKey === inventoryKey) {
+      throw new Error('App-manager credential audiences must use different keys.');
+    }
+    return { operatorKey, inventoryKey, provisionKey, credentialsChanged };
   }
 
   async function prepare(release: ReturnType<typeof runtime>, provisionMissing = false) {
@@ -466,6 +488,9 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     const credentials = await originals(release);
     const credentialsChanged = mirror(credentials);
     const bridge = ports.appManager === undefined ? undefined : bridgeCredentials(true);
+    if (bridge?.provisionKey === credentials.workspace || bridge?.provisionKey === credentials.gateway) {
+      throw new Error('App-manager credential audiences must use different keys.');
+    }
     return { credentials, credentialsChanged: credentialsChanged || Boolean(bridge?.credentialsChanged) };
   }
 
@@ -618,13 +643,21 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
             OMA_APP_MANAGER_INVENTORY_KEY_FILE: inventoryPath,
           });
           // Same-UID checkout workers cannot protect publishing credentials from agent shell code.
-          if (!localDev && service === 'workspace' && ports.appManager !== undefined) settings.OMA_CONNECTOR_PRIVATE_DIR = connectorPrivate;
-          const argv = agentArgv(command[service]);
-          const masked = ports.appManager !== undefined && service !== 'workspace' ? [connectorPrivate, inventoryPrivate] : [];
+          const privateWorkspace = !localDev && service === 'workspace' && ports.appManager !== undefined;
+          if (privateWorkspace) Object.assign(settings, {
+            OMA_CONNECTOR_PRIVATE_DIR: connectorPrivate,
+            OMA_APP_MANAGER_PROVISION_KEY_FILE: '/proc/self/fd/0',
+            PYTHONPATH: `${release.repoDir}:${release.sitePackages}`, HERMES_SITE: release.sitePackages,
+          });
+          const argv = agentArgv(privateWorkspace
+            ? [release.storePython, '-P', '-c', workspaceProvisionLoader] : command[service]);
+          const masked = ports.appManager === undefined ? [] : [provisionPrivate,
+            ...(service === 'workspace' ? [] : [connectorPrivate, inventoryPrivate])];
           const worker = localDev ? argv : installedWorkerArgv(home, argv,
             runner === run ? realpathSync('/var/run/docker.sock') : undefined, masked,
-            ports.appManager !== undefined && service === 'workspace' ? connectorPrivate : undefined);
-          foreground.start(service, { argv: worker, cwd: home, env: { ...baseEnv, ...settings }, log: logFiles[i] });
+            privateWorkspace ? connectorPrivate : undefined);
+          foreground.start(service, { argv: worker, cwd: home, env: { ...baseEnv, ...settings }, log: logFiles[i],
+            ...(privateWorkspace ? { privateInput: { path: provisionPath, uid: identity.uid } } : {}) });
           started.push(service);
         }
         let ready = false;

@@ -1,10 +1,21 @@
-from threading import Lock
+from base64 import b64encode
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from threading import Event, Lock, Thread
 
 import pytest
 from hermes_yaml import safe_dump, safe_load
 
 from tests.oma_campaign_fixtures import bundle
 from hermes_cli.oma_workspace import server
+from hermes_cli.oma_workspace import integration_bindings as bindings
 
 DEPLOYMENT = "74f98ef1-888f-4fb8-ad4e-89eb1c38ff1c"
 BINDING = {"source": "oma-managed", "instance_id": "inst_0123456789ab", "app_id": "wordpress",
@@ -18,6 +29,323 @@ def campaign(tmp_path):
     path.parent.mkdir(parents=True)
     path.write_text(safe_dump({"id": "test", "name": "Test", "integrations": ["wordpress-com"]}))
     return root, path
+
+
+@pytest.fixture
+def managed_wordpress(tmp_path, monkeypatch):
+    private = tmp_path / "connector-private"
+    private.mkdir(mode=0o700)
+    monkeypatch.setenv("OMA_CONNECTOR_PRIVATE_DIR", str(private))
+    for role, token in (("INVENTORY", "8" * 64), ("PROVISION", "9" * 64)):
+        key = tmp_path / f"{role}.key"
+        key.write_text(token)
+        key.chmod(0o600)
+        monkeypatch.setenv(f"OMA_APP_MANAGER_{role}_KEY_FILE", str(key))
+    state = {"posts": [], "probes": [], "issued": {"username": "managed-publisher", "application_password": "issued-password",
+                                                    "credential_id": "fixture-id"}}
+
+    class Handler(BaseHTTPRequestHandler):
+        def respond(self, status, payload):
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(payload).encode())
+
+        def do_GET(self):
+            if self.path == "/apps":
+                status = 200 if self.headers.get("Authorization") == "Bearer " + "8" * 64 else 401
+                self.respond(status, state["inventory"])
+            elif self.path == "/api/profile":
+                assert self.headers["Host"] == f"listmonk.oma.localhost:{state['port']}"
+                self.respond(200, {"data": {"username": state["issued"]["username"], "type": "api", "status": "enabled",
+                                             "user_role": {"permissions": ["campaigns:get_all"]}}})
+            elif self.path == "/api/campaigns?per_page=1&no_body=true":
+                assert self.headers["Host"] == f"listmonk.oma.localhost:{state['port']}"
+                state["probes"].append(self.headers["Authorization"])
+                self.respond(200, {"data": {"results": []}})
+            else:
+                assert self.path.startswith("/?rest_route=%2Fwp%2Fv2%2Fusers%2Fme&")
+                assert self.headers["Host"] == f"wordpress.oma.localhost:{state['port']}"
+                state["probes"].append(self.headers["Authorization"])
+                self.respond(*state.get("probe_responses", {}).get(self.headers["Authorization"],
+                    (200, {"capabilities": {"edit_posts": True, "publish_posts": True}})))
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            state["posts"].append((self.path, self.headers.get("Authorization"), body))
+            if on_provision := state.get("on_provision"):
+                on_provision()
+            if state.pop("drop_response", False):
+                return
+            self.respond(state.get("provision_status", 200), state["issued"])
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as bridge:
+        state["port"] = bridge.server_port
+        state["deployment"] = {"deployment_id": DEPLOYMENT, "deployment_name": "Old label", "state": "running",
+                               "url": f"http://wordpress.oma.localhost:{bridge.server_port}"}
+        state["inventory"] = {"initialized": True, "instance_id": BINDING["instance_id"], "apps": [
+            {"app_id": "wordpress", "installable": True, "deployment": state["deployment"]}]}
+        monkeypatch.setenv("OMA_APP_MANAGER_URL", f"http://127.0.0.1:{bridge.server_port}")
+        thread = Thread(target=bridge.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield state
+        finally:
+            bridge.shutdown()
+            thread.join()
+
+
+def _connect(root, path, *, binding=BINDING, campaign_id="test", **extra):
+    return server.update_campaign_integration_connection(root, campaign_id, {
+        "revision": sha256(path.read_bytes()).hexdigest(), "integration_id": "wordpress", "binding": binding, **extra,
+    }, Lock())
+
+
+def test_wordpress_explicit_connect_bootstraps_once_and_keeps_secrets_private(campaign, managed_wordpress):
+    from hermes_cli.oma_workspace.wordpress_journal import open_journal, policy_matches, private_directory
+
+    root, path = campaign
+    state = managed_wordpress
+    url = state["deployment"]["url"]
+    rows = server.campaign_tool_connections(root, "test")["integrations"]
+    with pytest.raises(ConnectionError):
+        bindings.resolve_wordpress(root.parent, BINDING)
+    assert state["posts"] == state["probes"] == []
+
+    result = _connect(root, path)
+    assert _connect(root, path) == result
+    assert state["posts"] == [("/apps/credentials", "Bearer " + "9" * 64,
+                              {key: value for key, value in BINDING.items() if key != "source"})]
+    assert state["probes"] == ["Basic " + b64encode(b"managed-publisher:issued-password").decode()] * 2
+    assert rows[0]["name"] == "WordPress"
+    assert rows[0]["deployments"] == [{**state["posts"][0][2], "url": url, "state": "running"}]
+    saved = safe_load(path.read_text())
+    assert saved["integration_connections"] == {"wordpress": BINDING}
+    with open_journal(private_directory(root.parent)) as journal:
+        assert policy_matches(journal, "test", BINDING, saved["integration_connections_edit"], automatic=False)
+    assert bindings.resolve_wordpress(root.parent, BINDING) == {
+        "url": url, "username": "managed-publisher", "application_password": "issued-password",
+    }
+    public = server.campaign_tool_connections(root, "test")["integrations"][0]
+    assert public["local_status"] == "connected"
+    assert not public["applied"]
+    for secret in state["issued"].values():
+        assert secret not in path.read_text()
+        assert secret not in str((public, result))
+
+
+def test_listmonk_connect_uses_managed_api_access_without_browser_credentials(campaign, managed_wordpress):
+    root, path = campaign
+    state = managed_wordpress
+    profile = {**BINDING, "app_id": "listmonk"}
+    path.write_text(safe_dump({"id": "test", "name": "Test", "integrations": ["listmonk"]}))
+    url = f"http://listmonk.oma.localhost:{state['port']}"
+    state["inventory"]["apps"] = [{"app_id": "listmonk", "installable": True,
+                                    "deployment": {**state["deployment"], "url": url}}]
+    state["issued"] = {"username": "oma_connect_" + "a" * 32, "api_token": "A" * 48}
+
+    def connect():
+        return server.update_campaign_integration_connection(root, "test", {
+            "revision": sha256(path.read_bytes()).hexdigest(), "integration_id": "listmonk", "binding": profile,
+        }, Lock())
+
+    assert server.campaign_tool_connections(root, "test")["integrations"][0]["local_status"] == "running"
+    assert state["posts"] == state["probes"] == []
+    result = connect()
+    assert connect() == result
+    assert state["posts"] == [("/apps/credentials", "Bearer " + "9" * 64,
+                               {key: value for key, value in profile.items() if key != "source"})]
+    header = "Basic " + b64encode(f"{state['issued']['username']}:{state['issued']['api_token']}".encode()).decode()
+    assert state["probes"] == [header, header]
+    assert safe_load(path.read_text())["integration_connections"] == {"listmonk": profile}
+    public = server.campaign_tool_connections(root, "test")["integrations"][0]
+    assert public["local_status"] == "connected"
+    for secret in state["issued"].values():
+        assert secret not in path.read_text()
+        assert secret not in str((public, result))
+
+
+def test_workspace_provisioning_reads_the_supervisors_private_input_descriptor(managed_wordpress, tmp_path):
+    key_file = tmp_path / "PROVISION.key"
+    key_file.chmod(0o400)
+    script = (
+        "import os\n"
+        "from hermes_cli.oma_workspace.integration_bindings import _provision_wordpress\n"
+        f"binding = {BINDING!r}\n"
+        "assert os.read(0, 1)\n"
+        "assert _provision_wordpress(binding) == _provision_wordpress(binding)\n"
+    )
+    with key_file.open("rb") as stdin:
+        subprocess.run([sys.executable, "-c", script], stdin=stdin, check=True, timeout=10,
+                       env={**os.environ, "OMA_APP_MANAGER_PROVISION_KEY_FILE": "/proc/self/fd/0"})
+    assert len(managed_wordpress["posts"]) == 2
+    assert all(auth == "Bearer " + "9" * 64 for _, auth, _ in managed_wordpress["posts"])
+
+
+@pytest.mark.parametrize("failure", ["browser-credentials", "wrong-instance", "replaced", "unhealthy", "unsafe-url",
+                                     "no-sandbox", "no-key", "public-key-file", "stale-revision"])
+def test_managed_wordpress_validates_intent_before_issuing(campaign, managed_wordpress, monkeypatch, tmp_path, failure):
+    root, path = campaign
+    before = path.read_bytes()
+    extra = {}
+    if failure == "browser-credentials":
+        extra["credentials"] = {"username": "publisher", "application_password": "not-for-workspace-http"}
+    elif failure == "wrong-instance":
+        managed_wordpress["inventory"]["instance_id"] = "inst_0123456789ac"
+    elif failure == "replaced":
+        managed_wordpress["deployment"]["deployment_id"] = "0ba41d54-aa5f-4a75-9251-ac967b195f54"
+    elif failure == "unhealthy":
+        managed_wordpress["deployment"]["state"] = "stopped"
+    elif failure == "unsafe-url":
+        managed_wordpress["deployment"]["url"] = "http://blog.example.test"
+    elif failure == "no-sandbox":
+        monkeypatch.setenv("OMA_CONNECTOR_PRIVATE_DIR", str(root))
+    elif failure == "no-key":
+        monkeypatch.delenv("OMA_APP_MANAGER_PROVISION_KEY_FILE")
+    elif failure == "public-key-file":
+        (tmp_path / "PROVISION.key").chmod(0o644)
+    else:
+        extra["revision"] = "0" * 64
+    with pytest.raises(server.WorkspaceError) as error:
+        _connect(root, path, **extra)
+    assert error.value.status == (409 if failure == "stale-revision" else 422)
+    assert managed_wordpress["posts"] == managed_wordpress["probes"] == []
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("failure", ["timeout", "bare-401", "permission", "revoked", "replacement-rejected", "commit"])
+def test_connect_rotates_only_after_explicit_wordpress_rejection(campaign, managed_wordpress, monkeypatch, failure):
+    from hermes_cli.oma_workspace.wordpress_journal import open_journal, policy_matches, private_directory
+
+    root, path = campaign
+    state = managed_wordpress
+    _connect(root, path)
+    before = path.read_bytes()
+    old = bindings.resolve_wordpress(root.parent, BINDING)
+    old_auth = "Basic " + b64encode(b"managed-publisher:issued-password").decode()
+    state["issued"]["application_password"] = "rotated-password"
+    state["probe_responses"] = {old_auth: (401, {"code": "incorrect_password"})}
+    if failure == "timeout":
+        import httpx
+
+        def timed_out(*args, **kwargs):
+            raise httpx.ReadTimeout("fixture timeout")
+
+        monkeypatch.setattr(httpx.Client, "stream", timed_out)
+    elif failure == "bare-401":
+        state["probe_responses"][old_auth] = (401, {"code": "rest_not_logged_in"})
+    elif failure == "permission":
+        state["probe_responses"][old_auth] = (200, {"capabilities": {"edit_posts": True, "publish_posts": False}})
+    elif failure == "replacement-rejected":
+        new_auth = "Basic " + b64encode(b"managed-publisher:rotated-password").decode()
+        state["probe_responses"][new_auth] = (401, {"code": "incorrect_password"})
+    elif failure == "commit":
+        def refuse_write(*args):
+            raise OSError("fixture write failure")
+
+        monkeypatch.setattr(server, "replace_file", refuse_write)
+
+    if failure == "revoked":
+        _connect(root, path)
+        assert bindings.resolve_wordpress(root.parent, BINDING)["application_password"] == "rotated-password"
+    else:
+        with pytest.raises(server.WorkspaceError) as error:
+            _connect(root, path)
+        assert "rotated-password" not in str(error.value)
+        assert bindings.resolve_wordpress(root.parent, BINDING) == old
+    assert len(state["posts"]) == (2 if failure in {"revoked", "replacement-rejected", "commit"} else 1)
+    assert path.read_bytes() == before
+    with open_journal(private_directory(root.parent)) as journal:
+        assert policy_matches(journal, "test", BINDING, safe_load(before)["integration_connections_edit"], automatic=False)
+
+
+@pytest.mark.parametrize("failure", ["lost-response", "host-status", "extra-field", "target-changed", "revision-changed"])
+def test_failed_wordpress_bootstrap_leaves_binding_and_retries_exact_tuple(campaign, managed_wordpress, failure):
+    root, path = campaign
+    state = managed_wordpress
+    _connect(root, path, binding=None)
+    before = path.read_bytes()
+    if failure == "lost-response":
+        state["drop_response"] = True
+    elif failure == "host-status":
+        state["provision_status"] = 307
+    elif failure == "extra-field":
+        state["issued"]["admin_password"] = "must-not-persist"
+    elif failure == "target-changed":
+        state["on_provision"] = lambda: state["deployment"].update(state="stopped")
+    else:
+        state["on_provision"] = lambda: path.write_bytes(before + b"# concurrent edit\n")
+    with pytest.raises(server.WorkspaceError) as error:
+        _connect(root, path)
+    assert error.value.status == (409 if failure == "revision-changed" else 422)
+    assert safe_load(path.read_bytes()) == safe_load(before)
+    state["issued"].pop("admin_password", None)
+    state["deployment"]["state"] = "running"
+    state.pop("on_provision", None)
+    state.pop("provision_status", None)
+    with pytest.raises(ConnectionError):
+        bindings.resolve_wordpress(root.parent, BINDING)
+    _connect(root, path)
+    assert len(state["posts"]) == 2 and state["posts"][0] == state["posts"][1]
+
+
+def test_concurrent_campaign_connect_cannot_issue_until_first_commit(campaign, managed_wordpress, monkeypatch):
+    root, path = campaign
+    second = path.parent.parent / "second" / "config.yaml"
+    second.parent.mkdir()
+    second.write_text(safe_dump({"id": "second", "integrations": ["wordpress"]}))
+    save = bindings.save_credentials
+    writing, release = Event(), Event()
+
+    def blocked_save(*args):
+        writing.set()
+        assert release.wait(5)
+        return save(*args)
+
+    monkeypatch.setattr(bindings, "save_credentials", blocked_save)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(_connect, root, path)
+        try:
+            assert writing.wait(5)
+            with pytest.raises(server.WorkspaceError) as error:
+                _connect(root, second, campaign_id="second")
+            assert error.value.status == 429
+        finally:
+            release.set()
+        pending.result(timeout=5)
+    _connect(root, second, campaign_id="second")
+    assert len(managed_wordpress["posts"]) == 1
+
+
+def test_failed_journal_commit_restores_previous_deployment_binding(campaign, managed_wordpress, monkeypatch):
+    from hermes_cli.oma_workspace import wordpress_journal as journal
+
+    root, path = campaign
+    _connect(root, path)
+    original = path.read_bytes()
+    previous = bindings.resolve_wordpress(root.parent, BINDING)
+    replacement = {**BINDING, "deployment_id": "0ba41d54-aa5f-4a75-9251-ac967b195f54"}
+    managed_wordpress["deployment"]["deployment_id"] = replacement["deployment_id"]
+    transaction = journal.wordpress_binding_transaction
+
+    @contextmanager
+    def fail_commit(*args):
+        with transaction(*args):
+            yield
+            assert safe_load(path.read_bytes())["integration_connections"]["wordpress"] == replacement
+            raise sqlite3.OperationalError("fixture commit failure")
+
+    monkeypatch.setattr(journal, "wordpress_binding_transaction", fail_commit)
+    with pytest.raises(server.WorkspaceError) as error:
+        _connect(root, path, binding=replacement)
+    assert error.value.status == 503
+    assert path.read_bytes() == original
+    with journal.open_journal(journal.private_directory(root.parent)) as conn:
+        assert journal.policy_matches(conn, "test", BINDING, safe_load(original)["integration_connections_edit"], automatic=False)
+    with pytest.raises(ConnectionError, match="Connect WordPress"):
+        bindings.resolve_wordpress(root.parent, replacement)
+    managed_wordpress["deployment"]["deployment_id"] = DEPLOYMENT
+    assert bindings.resolve_wordpress(root.parent, BINDING) == previous
 
 
 def test_disconnect_is_explicit_and_revision_checked(campaign):
@@ -40,8 +368,6 @@ def test_disconnect_is_explicit_and_revision_checked(campaign):
 
 
 def test_wordpress_credentials_are_private_and_target_is_exact(campaign, tmp_path, monkeypatch):
-    from hermes_cli.oma_workspace import integration_bindings as bindings
-
     root, path = campaign
     private = tmp_path / "connector-private"
     private.mkdir(mode=0o700)
@@ -52,16 +378,18 @@ def test_wordpress_credentials_are_private_and_target_is_exact(campaign, tmp_pat
                  "apps": [{"app_id": "wordpress", "deployment": active}]}
     monkeypatch.setattr(bindings, "load_inventory", lambda: inventory)
     password = "fixture-application-password"
+    bindings.save_credentials(root.parent, BINDING, active["url"], bindings.WordPressCredentials("publisher", password))
+    [credential_file] = private.glob("*.json")
+    legacy = credential_file.read_bytes()
     verified = []
     monkeypatch.setattr(bindings, "probe_wordpress", lambda *args: verified.append(args))
     before = server.campaign_tool_connections(root, "test")
     server.update_campaign_integration_connection(root, "test", {
         "revision": before["revision"], "integration_id": "wordpress", "binding": BINDING,
-        "credentials": {"username": "publisher", "application_password": password},
     }, Lock())
     resolved = bindings.resolve_wordpress(root.parent, BINDING)
-    assert resolved == {"deployment_name": "Company Blog", "url": active["url"],
-                        "username": "publisher", "application_password": password}
+    assert resolved == {"url": active["url"], "username": "publisher", "application_password": password}
+    assert credential_file.read_bytes() == legacy
     assert verified == [(active["url"], "publisher", password)]
     assert password not in path.read_text()
     assert password not in str(server.campaign_tool_connections(root, "test"))
@@ -116,6 +444,69 @@ def test_sync_reports_applied_and_preserves_unrelated_profile_servers(bundle):
     assert "mcp-composio" not in synced["agent"]["enabled_toolsets"]
     assert "mcp-manual" in synced["agent"]["enabled_toolsets"]
     assert server.campaign_tool_connections(source, "demo")["integrations"][0]["applied"]
+
+
+def test_external_only_integration_can_connect_and_sync_registered_endpoint(bundle, monkeypatch, tmp_path):
+    from hermes_cli.config import atomic_config_replace, read_user_config_raw
+    from hermes_cli.oma_campaigns.integrations import integration_catalog
+    from hermes_cli.oma_campaigns.source import read_mapping
+    from hermes_cli.oma_campaigns.sync import sync_campaign
+
+    home, source, main = bundle
+    path = source / "campaigns/demo/config.yaml"
+    # The built-in catalog currently has no external-only entry. Exercise one without tying
+    # the contract to whether a future catalog entry also gains a local or Composio provider.
+    key = "fixture-external-docs"
+    monkeypatch.setitem(integration_catalog(), key, {"name": "Fixture Documents", "composio": None})
+    atomic_config_replace(path, {**read_mapping(path), "integrations": [key, "github"]})
+    assert main(["install", "demo"]) == 0
+    profile = home / "profiles/demo__publisher/config.yaml"
+    native = read_user_config_raw(profile)
+    manual = {"url": "https://operator.example.test/mcp"}
+    atomic_config_replace(profile, {**native, "mcp_servers": {**native.get("mcp_servers", {}), "manual": manual}})
+
+    registry = tmp_path / "registry.json"
+    monkeypatch.setenv("OMA_EXTERNAL_MCP_ENDPOINTS_FILE", str(registry))
+    [row, _] = server.campaign_tool_connections(source, "demo")["integrations"]
+    assert row["name"] == "Fixture Documents" and row["local"] is False and row["composio"] is None
+    assert row["external_endpoints"] == []
+    url = "https://docs.example.test/mcp"
+    registry.write_text(json.dumps({"docs": {"name": "Approved Docs", "url": url, "ip": "1.1.1.1"}}))
+    [row, other] = server.campaign_tool_connections(source, "demo")["integrations"]
+    assert row["external_endpoints"] == other["external_endpoints"] == [{"id": "docs", "name": "Approved Docs"}]
+    checked = []
+
+    def check_endpoint(target, *, endpoint_id, endpoint):
+        checked.append((target, endpoint_id, endpoint.url))
+
+    monkeypatch.setattr(server, "check_tools", check_endpoint)
+
+    def choose(binding, integration_id=key):
+        return server.update_campaign_integration_connection(source, "demo", {
+            "revision": sha256(path.read_bytes()).hexdigest(), "integration_id": integration_id, "binding": binding,
+        }, Lock())
+
+    approved = {"source": "external-mcp", "endpoint_id": "docs"}
+    with pytest.raises(server.WorkspaceError, match="scoped Composio router"):
+        choose(approved)
+    assert not checked
+    # The guard also rejects a mixed disconnect, so isolate the external-only campaign selection.
+    atomic_config_replace(path, {**read_mapping(path), "integrations": [key]})
+    with pytest.raises(server.WorkspaceError, match="operator-approved"):
+        choose({**approved, "endpoint_id": "unregistered"})
+    with pytest.raises(server.WorkspaceError, match="URLs and credentials"):
+        choose({**approved, "url": url})
+    choose(approved)
+    assert checked == [(url, "docs", url)]
+    [saved] = server.campaign_tool_connections(source, "demo")["integrations"]
+    assert saved["binding"] == approved and not saved["applied"]
+
+    sync_campaign(home, "demo")
+    synced = read_user_config_raw(profile)
+    assert synced["mcp_servers"] == {"manual": manual, f"oma-external-{key}": {"oma_approved_endpoint": "docs"}}
+    assert f"mcp-oma-external-{key}" in synced["agent"]["enabled_toolsets"]
+    [applied] = server.campaign_tool_connections(source, "demo")["integrations"]
+    assert applied["applied"]
 
 
 def test_wordpress_target_pins_only_localhost_http():

@@ -3,9 +3,10 @@ import { lstatSync } from 'node:fs';
 import { Context } from './app-manager/core/context';
 import { OmaError } from './app-manager/core/errors';
 import { init } from './app-manager/core/init';
+import type { ReportAppProgress } from './app-manager/core/progress';
 import { catalogMetadata } from './app-manager/catalog';
-import { perform, planInstall, rename, type DeploymentTarget } from './app-manager/workspace-apps';
-import { DeploymentId, DeploymentName } from './app-manager/schemas';
+import { perform, planInstall, type DeploymentTarget } from './app-manager/workspace-apps';
+import { DeploymentId } from './app-manager/schemas';
 import { AppBridgeError, type AppPreview, type AppRequest } from './host-app-manager';
 
 const revision = (state: unknown) => createHash('sha256').update(JSON.stringify(state)).digest('hex');
@@ -26,7 +27,7 @@ export function checkManagerHome(ctx: Context) {
 }
 function safeError(error: unknown): unknown {
   if (error instanceof OmaError) {
-    if (['INSTALL_PLAN_STALE', 'DEPLOYMENT_MISMATCH', 'INSTANCE_MISMATCH', 'DEPLOYMENT_NAME_TAKEN'].includes(error.code)) return new AppBridgeError('stale');
+    if (['INSTALL_PLAN_STALE', 'DEPLOYMENT_MISMATCH', 'INSTANCE_MISMATCH'].includes(error.code)) return new AppBridgeError('stale');
     if (['INVALID_INSTALL_SETTINGS', 'DEPENDENCY_SETUP_REQUIRED', 'CATALOG_APP_NOT_FOUND'].includes(error.code)) return new AppBridgeError('settings');
     if (error.code === 'PROVIDER_IN_USE') return new AppBridgeError('bound');
     if (error.code === 'LOCK_HELD') return new AppBridgeError('busy');
@@ -53,11 +54,9 @@ async function prepare(ctx: Context, input: AppRequest): Promise<Prepared> {
   }
   check(DeploymentId.safeParse(input.deployment_id).success, 'invalid');
   const app = await ctx.appOrNull(app_id);
-  check(app?.deployment_id === input.deployment_id && app.deployment_name, 'stale');
-  if (input.action === 'rename') check(DeploymentName.safeParse(input.deployment_name).success, 'invalid');
+  check(app?.deployment_id === input.deployment_id, 'stale');
   if (input.action === 'remove') check(!(await ctx.apps()).some(other => Object.values(other.links).includes(app_id)), 'bound');
   const steps = input.action === 'remove' ? ['Verify no active campaign bindings', 'Remove app containers and routes', 'Keep app data volumes']
-    : input.action === 'rename' ? ['Update the deployment display name without changing its identity or routes']
     : [`${input.action[0].toUpperCase()}${input.action.slice(1)} app services`];
   return { steps, instance: instance_id, revision: revision([instance_id, input]) };
 }
@@ -68,20 +67,15 @@ export function createAppOperations(context: () => Context, guard: (target: Depl
       try { const { steps, revision } = await prepare(context(), input); return { steps, revision }; }
       catch (error) { throw safeError(error); }
     },
-    async execute(input: AppRequest, expected: AppPreview) {
+    async execute(input: AppRequest, expected: AppPreview, report?: ReportAppProgress) {
       const ctx = context();
       try {
         const fresh = await prepare(ctx, input);
         check(fresh.revision === expected.revision, 'stale');
-        if (input.action === 'init') { await init(ctx, {}); return; }
+        if (input.action === 'init') { await init(ctx, {}, report); return; }
         const instance_id = fresh.instance!;
-        if (input.action === 'rename') {
-          const { app_id, deployment_id, deployment_name } = input;
-          await rename(ctx, { instance_id, app_id, deployment_id, deployment_name });
-          return;
-        }
         await perform(ctx, input.action === 'install' ? { ...input, instance_id, revision: expected.revision }
-          : { ...input, instance_id }, { beforeRemove: guard });
+          : { ...input, instance_id }, { beforeRemove: guard, report });
       } catch (error) { throw safeError(error); }
     },
   };

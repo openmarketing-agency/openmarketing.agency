@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { parse, stringify } from 'yaml';
 import { Context } from '../core/context';
 import { fs, path, readEnv, saveEnv, write, safePath, now, exists } from '../core/fs';
@@ -7,10 +7,8 @@ import { render } from '../catalog/templates';
 import { templateContext, renderRoutes, configureTraefik } from '../routing';
 import { writeVolume } from '../docker/volumes';
 import { containers, ensureVolume } from '../docker';
-import type { AppManifest, InstalledApp } from '../schemas';
+import type { AppManifest, InstalledApp, InstanceConfig } from '../schemas';
 import { OmaError } from '../core/errors';
-import { deploymentIdentity } from './deployments';
-import type { InstanceConfig } from '../schemas';
 
 function localHttp(config: InstanceConfig) {
   return config.base_domain === 'localhost' && config.ingress.tls === 'off';
@@ -78,7 +76,8 @@ export async function renderApp(
   await fs.cp(path.join(source, 'hooks'), path.join(dir, 'hooks'), { recursive: true });
   const app: InstalledApp = {
     id: m.id,
-    ...deploymentIdentity(await ctx.apps(), target ?? undefined),
+    // Only an existing slot, not restored data/config, can supply its identity.
+    deployment_id: target?.deployment_id ?? randomUUID(),
     version: m.version,
     catalog: version,
     fingerprint: await fingerprint(root, m.id),

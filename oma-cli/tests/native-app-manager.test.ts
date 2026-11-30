@@ -37,7 +37,10 @@ test('native adapter uses the selected uninitialized home and its init preview d
     const home = join(root, 'catalog-apps');
     const adapter = createNativeAppBackend(home, async () => { throw new Error('unexpected lookup'); });
     expect(await adapter.inventory()).toEqual({ instance_id: null, initialized: false, apps: [] });
-    expect((await adapter.preview({ action: 'init' })).steps.join('\n')).toMatch(/bundled catalog/);
+    const { steps } = await adapter.preview({ action: 'init' });
+    expect(steps.join('\n')).toMatch(/bundled catalog/);
+    expect(steps.join('\n')).toMatch(/Docker Engine.*Compose.*port 80/);
+    expect(steps.join('\n')).toMatch(/start Traefik/);
     expect(await Bun.file(join(home, 'omactl.yml')).exists()).toBe(false);
     await expect(adapter.preview({ action: 'install', app_id: 'wordpress' })).rejects.toThrow();
   } finally { rmSync(root, { recursive: true, force: true }); }

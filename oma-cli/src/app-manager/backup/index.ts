@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { untar } from '../core/tar';
 import { renderRoutes, syncRoutes } from '../routing';
 import type { Operation } from '../core/operation';
-import { deploymentIdentity, saveDeployment } from '../apps/deployments';
+import { ensureDeploymentId } from '../apps/deployments';
 export const reasons = ['nightly', 'pre-update', 'pre-remove', 'pre-restore', 'manual'] as const;
 async function repositoryArgs(ctx: Context) {
   const config = await ctx.config(),
@@ -122,8 +122,9 @@ export async function backupApp(ctx: Context, id: string, reason: string, op: Op
   try {
     const files: Record<string, Buffer> = {};
     for (const file of await walk(ctx.appDir(id)))
-      if (/^(compose(?:\.[^.]+)?\.yml|app\.lock\.json|\.env|hooks\/.*)$/.test(file))
+      if (/^(compose(?:\.[^.]+)?\.yml|\.env|hooks\/.*)$/.test(file))
         files[`${id}/${file}`] = await fs.readFile(path.join(ctx.appDir(id), file));
+    files[`${id}/app.lock.json`] = Buffer.from(JSON.stringify(await ctx.app(id), null, 2) + '\n');
     await writeVolume(ctx, stage, files);
     if (app.manifest.stop_during_backup && app.desired_state === 'running') {
       await compose(ctx, id, ['stop']);
@@ -244,8 +245,7 @@ export async function restoreData(
     'SNAPSHOT_VOLUME_MISMATCH',
     'Snapshot lacks a current file volume; use --with-config to restore its original definition',
   );
-  const identity = deploymentIdentity(await ctx.apps(), current);
-  if (!current.deployment_id || !current.deployment_name) await saveDeployment(ctx, id, identity);
+  const deployment_id = await ensureDeploymentId(ctx, current);
   await compose(ctx, id, ['down']);
   const mounts: string[] = [];
   for (const v of app.manifest.volumes)
@@ -317,7 +317,7 @@ export async function restoreData(
           await write(path.join(ctx.appDir(id), file), value, file === '.env' ? 0o600 : 0o644);
         }
         // Never publish the snapshot's lock, even briefly: inventory readers do not hold the mutation lock.
-        await ctx.saveApp({ ...snapshotApp, ...identity, last_backup: current.last_backup });
+        await ctx.saveApp({ ...snapshotApp, deployment_id, last_backup: current.last_backup });
       } finally {
         await docker(ctx, ['rm', name], { allowFailure: true });
       }

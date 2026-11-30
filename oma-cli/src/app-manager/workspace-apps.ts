@@ -8,15 +8,16 @@ import { assert, OmaError } from './core/errors';
 import { catalogMetadata, fingerprint, listManifests, resolveOrder } from './catalog';
 import { render } from './catalog/templates';
 import { containers } from './docker';
-import { deploymentIdentity, nameKey, saveDeployment } from './apps/deployments';
+import { ensureDeploymentId } from './apps/deployments';
 import { applyInstall, applyLifecycle, applyRemoval, hostname, installPlan, removalPlan } from './apps';
 import { verifyApp } from './apps/hooks';
 import { mutate, planFor } from './core/operation';
-import { AppId, DeploymentId, DeploymentName, type AppManifest, type InstalledApp, type InstanceConfig } from './schemas';
+import type { ReportAppProgress } from './core/progress';
+import { AppId, DeploymentId, type AppManifest, type InstalledApp, type InstanceConfig } from './schemas';
 
 export type DeploymentState = 'running' | 'stopped' | 'starting' | 'unhealthy' | 'failed' | 'unknown';
 export type Setting = { name: string; required: boolean; description?: string; default?: string; secret?: boolean };
-export type Deployment = { deployment_id: string; deployment_name: string; version: string; state: DeploymentState; url: string | null };
+export type Deployment = { deployment_id: string; version: string; state: DeploymentState; url: string | null };
 export type Inventory = {
   instance_id: string | null;
   initialized: boolean;
@@ -37,13 +38,7 @@ export async function migrateDeployments(ctx: Context): Promise<void> {
   }, Number(ctx.opts.lockTimeout ?? 120) * 1000);
   try {
     if (!await configured(ctx)) return;
-    const apps = await ctx.apps();
-    for (const app of apps) {
-      if (app.deployment_id && app.deployment_name) continue;
-      const identity = deploymentIdentity(apps, app);
-      await saveDeployment(ctx, app.id, identity);
-      Object.assign(app, identity);
-    }
+    for (const app of await ctx.apps()) await ensureDeploymentId(ctx, app);
   } finally {
     await release();
   }
@@ -98,10 +93,17 @@ export async function inventory(ctx: Context, observe = containers): Promise<Inv
   await ctx.catalogLock();
   await catalogMetadata(ctx.p('catalog'));
   const [catalog, installed] = await Promise.all([listManifests(ctx.p('catalog')), ctx.apps()]);
-  assert(installed.every((app) => app.deployment_id && app.deployment_name),
-    'DEPLOYMENT_MIGRATION_REQUIRED', 'Existing app deployments need host-side migration');
+  const deploymentIds = new Set<string>();
+  const installedById = new Map<string, InstalledApp & { deployment_id: string }>();
+  for (const app of installed) {
+    const { deployment_id } = app;
+    assert(deployment_id, 'DEPLOYMENT_MIGRATION_REQUIRED', 'Existing app deployments need host-side migration');
+    const uuid = deployment_id.toLowerCase();
+    assert(!deploymentIds.has(uuid), 'DUPLICATE_DEPLOYMENT_ID', 'Multiple app slots share the same deployment ID');
+    deploymentIds.add(uuid);
+    installedById.set(app.id, { ...app, deployment_id });
+  }
   const catalogById = new Map(catalog.map((manifest) => [manifest.id, manifest]));
-  const installedById = new Map(installed.map((app) => [app.id, app]));
   const ids = [...new Set([...catalogById.keys(), ...installedById.keys()])].sort();
   const apps = await Promise.all(ids.map(async (id) => {
     const app = installedById.get(id);
@@ -111,7 +113,7 @@ export async function inventory(ctx: Context, observe = containers): Promise<Inv
       installable: id !== 'traefik' && catalogById.has(id),
       settings: id !== 'traefik' && catalogById.has(id) ? installSettings(manifest) : [],
       deployment: app ? {
-        deployment_id: app.deployment_id!, deployment_name: app.deployment_name!, version: app.version,
+        deployment_id: app.deployment_id, version: app.version,
         state: await runtimeState(ctx, app, observe), url: siteUrl(config, app),
       } : null,
     };
@@ -122,9 +124,7 @@ export async function inventory(ctx: Context, observe = containers): Promise<Inv
 const target = z.strictObject({
   instance_id: z.string().min(1).max(128), app_id: AppId, deployment_id: DeploymentId,
 });
-const renameRequest = target.extend({ deployment_name: DeploymentName });
 export type DeploymentTarget = z.infer<typeof target>;
-export type RenameRequest = z.input<typeof renameRequest>;
 
 async function checkInstance(ctx: Context, instanceId: string) {
   const config = await ctx.config();
@@ -135,30 +135,9 @@ async function checkInstance(ctx: Context, instanceId: string) {
 async function checkTarget(ctx: Context, request: DeploymentTarget) {
   await checkInstance(ctx, request.instance_id);
   const app = await ctx.appOrNull(request.app_id);
-  assert(app?.deployment_id === request.deployment_id && app.deployment_name,
+  assert(app?.deployment_id === request.deployment_id,
     'DEPLOYMENT_MISMATCH', 'The selected deployment was removed or replaced');
-  return app as InstalledApp & { deployment_id: string; deployment_name: string };
-}
-
-export async function rename(ctx: Context, input: RenameRequest): Promise<DeploymentTarget & { deployment_name: string }> {
-  const request = renameRequest.safeParse(input);
-  assert(request.success, 'INVALID_RENAME', 'Provide a valid deployment and display name (1–80 characters, no control characters)', 2);
-  const result = request.data;
-  const release = await acquireLock(ctx.home, {
-    pid: process.pid, opId: randomUUID(), command: 'rename', started_at: now(),
-  }, Number(ctx.opts.lockTimeout ?? 120) * 1000);
-  try {
-    const app = await checkTarget(ctx, result);
-    assert(!(await ctx.apps()).some((other) => other.id !== app.id && other.deployment_name &&
-      nameKey(other.deployment_name) === nameKey(result.deployment_name)),
-      'DEPLOYMENT_NAME_TAKEN', 'This deployment name is already in use');
-    if (app.deployment_name !== result.deployment_name) await saveDeployment(ctx, app.id, {
-      deployment_id: app.deployment_id, deployment_name: result.deployment_name,
-    });
-    return result;
-  } finally {
-    await release();
-  }
+  return app;
 }
 
 const installTarget = target.omit({ deployment_id: true }).extend({
@@ -171,7 +150,7 @@ const actionSchema = z.discriminatedUnion('action', [installAction, lifecycleAct
 export type InstallRequest = z.input<typeof installTarget>;
 export type AppAction = z.input<typeof actionSchema>;
 export type InstallPlan = { revision: string; steps: string[]; dependencies: string[]; settings: Setting[] };
-export type ActionResult = DeploymentTarget & { deployment_name: string; already_installed?: boolean; removed?: boolean };
+export type ActionResult = DeploymentTarget & { already_installed?: boolean; removed?: boolean };
 
 // Process-local plans; the digest cannot be used to guess a supplied secret.
 const planKey = randomBytes(32);
@@ -212,12 +191,13 @@ export async function planInstall(ctx: Context, input: InstallRequest): Promise<
 }
 
 function actionResult(instance_id: string, app: InstalledApp): ActionResult {
-  assert(app.deployment_id && app.deployment_name, 'DEPLOYMENT_MIGRATION_REQUIRED', 'Existing app deployments need host-side migration');
-  return { instance_id, app_id: app.id, deployment_id: app.deployment_id, deployment_name: app.deployment_name };
+  assert(app.deployment_id, 'DEPLOYMENT_MIGRATION_REQUIRED', 'Existing app deployments need host-side migration');
+  return { instance_id, app_id: app.id, deployment_id: app.deployment_id };
 }
 
 export async function perform(ctx: Context, input: AppAction, options: {
   beforeRemove?: (target: DeploymentTarget) => Promise<void>;
+  report?: ReportAppProgress;
 } = {}): Promise<ActionResult> {
   const parsed = actionSchema.safeParse(input);
   assert(parsed.success && !ctx.opts.plan, 'INVALID_APP_ACTION', 'Provide a valid app action and target', 2);
@@ -253,9 +233,9 @@ export async function perform(ctx: Context, input: AppAction, options: {
       return { ...result, removed: true };
     }
     await applyLifecycle(ctx, op, action, app_id);
-    if (action !== 'stop') await op.step(`Verify ${app_id}`, () => verifyApp(ctx, app_id, op));
+    if (action !== 'stop') await op.step(`Verify ${app_id}`, () => verifyApp(ctx, app_id, op), { stage: 'verifying_app', app_id });
     return result;
-  }).catch((error) => {
+  }, options.report).catch((error) => {
     // Preserve the bridge's own authorization error, not the manager's journal envelope.
     throw removalDenial ? removalDenial.error : error;
   });

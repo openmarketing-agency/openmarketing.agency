@@ -5,6 +5,7 @@ import { writeJson, fs, now, exists } from './fs';
 import { commit } from './history';
 import { OmaError, asError } from './errors';
 import type { OperationPlan } from '../schemas';
+import type { AppStage, ReportAppProgress } from './progress';
 export class Operation {
   journal: any;
   file: string;
@@ -12,6 +13,7 @@ export class Operation {
     public ctx: Context,
     public plan: OperationPlan,
     public args: unknown,
+    private report?: ReportAppProgress,
   ) {
     ctx.opId = `op_${now()
       .replace(/[-:]/g, '')
@@ -44,11 +46,12 @@ export class Operation {
       { mode: 0o600 },
     );
   }
-  async step<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  async step<T>(name: string, fn: () => Promise<T>, stage?: AppStage): Promise<T> {
     const step: any = { name, status: 'running', started_at: now() };
     this.journal.steps.push(step);
-    await this.save();
+    if (stage) this.report?.({ ...stage, status: 'running' });
     try {
+      await this.save();
       const value = await fn();
       step.status = 'success';
       return value;
@@ -57,6 +60,7 @@ export class Operation {
       step.error = asError(e).message;
       throw e;
     } finally {
+      if (stage) this.report?.({ ...stage, status: step.status === 'success' ? 'succeeded' : 'failed' });
       step.finished_at = now();
       await this.save();
     }
@@ -71,6 +75,7 @@ export async function mutate<T>(
   plan: OperationPlan,
   args: unknown,
   fn: (op: Operation) => Promise<T>,
+  report?: ReportAppProgress,
 ): Promise<T | OperationPlan> {
   if (ctx.opts.plan) return plan;
   if (plan.confirmation && ctx.opts.confirm !== plan.confirmation)
@@ -81,7 +86,7 @@ export async function mutate<T>(
       `Review with --plan, then pass --confirm ${plan.confirmation}`,
       { plan },
     );
-  const op = new Operation(ctx, plan, args);
+  const op = new Operation(ctx, plan, args, report);
   const release = await acquireLock(
     ctx.home,
     { pid: process.pid, opId: ctx.opId!, command: plan.command, started_at: now() },

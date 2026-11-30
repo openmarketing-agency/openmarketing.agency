@@ -64,8 +64,9 @@ oma-agent-workspace:
   OMA_WORKSPACE_HOST: "127.0.0.1" # Workspace API bind address set by oma.
   OMA_WORKSPACE_PORT:             # Resolved from the CLI's OMA_WORKSPACE_PORT; default 8643.
   OMA_WORKSPACE_API_KEY_FILE:     # Host path to ./.oma/agent/.oma/workspace.key, the original bearer key.
-  OMA_APP_MANAGER_URL:           # oma sets http://127.0.0.1:<OMA_APP_MANAGER_PORT> for inventory reads.
+  OMA_APP_MANAGER_URL:           # oma sets http://127.0.0.1:<OMA_APP_MANAGER_PORT> for inventory and trusted app credential provisioning.
   OMA_APP_MANAGER_INVENTORY_KEY_FILE: # Read-only audience; oma supplies ./.oma/app-inventory-private/inventory.key.
+  OMA_APP_MANAGER_PROVISION_KEY_FILE: # Supervisor-managed, Workspace-only key for app credential provisioning on sandboxed native installs.
   OMA_CONNECTOR_PRIVATE_DIR:     # Workspace-only connector state at ./.oma/connector-private, outside HERMES_HOME.
   OMA_EXTERNAL_MCP_ENDPOINTS_FILE: # Optional absolute path to the operator-owned external MCP registry, also readable by MCP runtimes.
   HERMES_DASHBOARD_PORT:          # Resolved from OMA_DASHBOARD_PORT; Workspace uses it to call Kanban.
@@ -88,7 +89,9 @@ To enable **External MCP** for campaigns, the host administrator can place `./.o
 
 Keep endpoint IDs stable; don’t reuse an ID for a different service. Native OMA passes the registry path to Workspace, Gateway, and Kanban. Standalone launches must configure the same `OMA_EXTERNAL_MCP_ENDPOINTS_FILE` in all processes that validate or open the connection. Only port 443 is supported; the pinned transport doesn’t use a proxy or runtime DNS lookup.
 
-Managed WordPress publishing is available on sandboxed native installations, not in same-user checkout development. It uses a dedicated application password. Connect through a verified HTTPS site, or the app manager's explicitly configured private localhost mode with a `localhost` or `*.localhost` URL. Existing HTTP deployments must use HTTPS or be deliberately upgraded and rerendered to private localhost; Workspace does not change or restart them. Never place application passwords in profile env files or campaign YAML.
+Managed WordPress publishing is available on sandboxed native installations, not in same-user checkout development. In **Campaign → Tools**, select **OMA-managed** and click **Connect**. OMA reuses a working publishing credential or provisions a dedicated application password internally; you do not enter the WordPress admin login. Connect through a verified HTTPS site, or the app manager's explicitly configured private localhost mode with a `localhost` or `*.localhost` URL. Existing HTTP deployments must use HTTPS or be deliberately upgraded and rerendered to private localhost; Workspace does not change or restart them. Never place application passwords in profile env files or campaign YAML.
+
+Managed Listmonk Connect verifies read-only access to the installed app's campaign list. It does not grant subscriber, send, or admin access, and it does not expose a Listmonk tool to campaign agents. Ghost and Umami do not yet support managed Connect.
 
 ## OMA Console — Next.js container
 

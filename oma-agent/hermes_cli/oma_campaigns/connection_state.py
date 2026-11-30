@@ -14,7 +14,7 @@ EXTERNAL_PREFIX = "oma-external-"
 IDENTIFIER = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 INSTANCE = re.compile(r"inst_[a-f0-9]{12}")
 DEPLOYMENT = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
-CONNECTORS = {"wordpress"}
+CONNECTORS = {"wordpress", "listmonk"}
 MIXED_SOURCE_ERROR = "This campaign needs a scoped Composio router before it can combine Composio with another source or an explicit disconnect."
 _FIELDS = {
     "oma-managed": {"instance_id": INSTANCE, "app_id": IDENTIFIER, "deployment_id": DEPLOYMENT},

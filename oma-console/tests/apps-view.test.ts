@@ -13,11 +13,11 @@ test("campaign handoffs accept one valid app and intent, and generate a fixed in
 });
 
 test("installed states offer appropriate lifecycle actions without treating degraded apps as uninstalled", () => {
-  assert.deepEqual(appCardActions("stopped"), ["start", "rename", "remove"]);
-  assert.deepEqual(appCardActions("healthy"), ["stop", "restart", "rename", "remove"]);
-  assert.deepEqual(appCardActions("degraded"), ["stop", "restart", "rename", "remove"]);
+  assert.deepEqual(appCardActions("stopped"), ["start", "remove"]);
+  assert.deepEqual(appCardActions("healthy"), ["stop", "restart", "remove"]);
+  assert.deepEqual(appCardActions("degraded"), ["stop", "restart", "remove"]);
   assert.deepEqual(appCardActions("starting"), []);
-  assert.deepEqual(appCardActions("new-state"), ["rename", "remove"]);
+  assert.deepEqual(appCardActions("new-state"), ["remove"]);
   assert.equal(appState("running").label, "Running");
   assert.equal(appState("healthy").label, "Healthy");
   assert.equal(appState("degraded").label, "Degraded");

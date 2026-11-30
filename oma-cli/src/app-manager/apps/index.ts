@@ -106,14 +106,17 @@ export async function installOne(
       }
     }
     const links = await resolveLinks(ctx, m, options.selections ?? {});
-    await op.step(`Render ${m.id}`, () => renderApp(ctx, m, { ...options, links, restoredConfig }));
+    const app_id = m.id;
+    await op.step(`Render ${m.id}`, () => renderApp(ctx, m, { ...options, links, restoredConfig }), { stage: 'configuring_app', app_id });
     if (restoredConfig) await ctx.loadSecrets();
-    await op.step(`Pull ${m.id}`, () => pull(ctx, m.id));
-    await op.step(`Start ${m.id}`, () => up(ctx, m.id));
-    await op.step(`Set up ${m.id}`, () => hook(ctx, m.id, 'setup', op));
-    if (Object.keys(links).length) await hook(ctx, m.id, 'on_link', op);
-    await syncRoutes(ctx);
-    await op.step(`Verify ${m.id}`, () => verifyApp(ctx, m.id, op));
+    await op.step(`Pull ${m.id}`, () => pull(ctx, m.id), { stage: 'pulling_images', app_id });
+    await op.step(`Start ${m.id}`, () => up(ctx, m.id), { stage: 'starting_app', app_id });
+    await op.step(`Set up ${m.id}`, async () => {
+      await hook(ctx, m.id, 'setup', op);
+      if (Object.keys(links).length) await hook(ctx, m.id, 'on_link', op);
+      await syncRoutes(ctx);
+    }, { stage: 'setting_up_app', app_id });
+    await op.step(`Verify ${m.id}`, () => verifyApp(ctx, m.id, op), { stage: 'verifying_app', app_id });
     return { app: m.id, ok: true };
   } catch (e) {
     const app = await ctx.app(m.id).catch(() => null);
@@ -129,11 +132,10 @@ export async function installOne(
   }
 }
 export function installPlan(order: AppManifest[]) {
-  return planFor('install', order.map((m) => m.id), order.flatMap((m) => [
-    `Render ${m.id} with dependencies and links`,
-    `Pull and start ${m.id}`,
-    `Set up and functionally verify ${m.id}`,
-  ]));
+  return planFor('install', order.map((m) => m.id), [
+    'Check available Docker memory and disk space',
+    ...order.map((m) => `Install ${m.name} (${m.version}): download missing images, start services and verify the app`),
+  ]);
 }
 export async function install(ctx: Context, targets: string[], options: any) {
   await ctx.config();
@@ -167,23 +169,26 @@ export async function applyInstall(
   values: Record<string, string>, selections: Record<string, string> = {}, domains: string[] = [],
 ) {
   const { capacity } = await import('../docker/probes');
-  const limits = await capacity(ctx, true);
-  const installed = await ctx.apps();
-  const planned = order.filter((m) => !installed.some((a) => a.id === m.id));
-  const memory = [...installed.map((a) => a.manifest), ...planned].reduce((s, m) => s + m.resources.memory_mb, 0);
-  const disk = planned.reduce((s, m) => s + m.resources.disk_mb, 0);
-  if (limits) {
-    assert(limits.memory_mb >= memory, 'LOW_MEMORY', `Need ${memory} MB memory; ${limits.memory_mb} MB available`);
-    assert(limits.disk_mb >= disk, 'LOW_DISK', `Need ${disk} MB disk; ${limits.disk_mb} MB available`);
-    if (limits.disk_mb < disk + 5120) ctx.warn('LOW_DISK', `${limits.disk_mb} MB free in Docker`);
-  }
+  await op.step('Check Docker capacity', async () => {
+    const limits = await capacity(ctx, true);
+    const installed = await ctx.apps();
+    const planned = order.filter((m) => !installed.some((a) => a.id === m.id));
+    const memory = [...installed.map((a) => a.manifest), ...planned].reduce((s, m) => s + m.resources.memory_mb, 0);
+    const disk = planned.reduce((s, m) => s + m.resources.disk_mb, 0);
+    if (limits) {
+      assert(limits.memory_mb >= memory, 'LOW_MEMORY', `Need ${memory} MB memory; ${limits.memory_mb} MB available`);
+      assert(limits.disk_mb >= disk, 'LOW_DISK', `Need ${disk} MB disk; ${limits.disk_mb} MB available`);
+      if (limits.disk_mb < disk + 5120) ctx.warn('LOW_DISK', `${limits.disk_mb} MB free in Docker`);
+    }
+    if (planned.length) {
+      const info = JSON.parse((await docker(ctx, ['info', '--format', 'json'])).stdout);
+      for (const m of planned)
+        if (info.MemTotal / 1048576 < m.resources.memory_mb)
+          throw new OmaError('LOW_MEMORY', `Insufficient Docker memory for ${m.id}`, 3);
+    }
+  }, { stage: 'checking_capacity' });
   const results = [];
   for (const m of order) {
-    if (planned.includes(m)) {
-      const info = JSON.parse((await docker(ctx, ['info', '--format', 'json'])).stdout);
-      if (info.MemTotal / 1048576 < m.resources.memory_mb)
-        throw new OmaError('LOW_MEMORY', `Insufficient Docker memory for ${m.id}`, 3);
-    }
     results.push(await installOne(ctx, m, op, {
       set: targets.includes(m.id) ? values : {}, selections,
       domains: targets.includes(m.id) ? domains : [],
@@ -232,7 +237,7 @@ export async function applyLifecycle(ctx: Context, op: Operation, command: 'star
     app.desired_state = command === 'stop' ? 'stopped' : 'running';
     app.state = app.desired_state;
     await ctx.saveApp(app);
-  });
+  }, { stage: command === 'start' ? 'starting_app' : command === 'stop' ? 'stopping_app' : 'restarting_app', app_id: id });
   return { app: id, ok: true };
 }
 export async function verify(ctx: Context, ids: string[], options: any) {

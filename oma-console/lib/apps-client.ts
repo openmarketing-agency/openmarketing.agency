@@ -4,7 +4,7 @@ export type AppPreview = { plan_id: string; steps: string[] };
 type Campaign = { id: string; name: string };
 
 export class AppsApiError extends Error {
-  constructor(message: string, readonly campaigns?: Campaign[]) { super(message); }
+  constructor(message: string, readonly campaigns?: Campaign[], readonly status?: number) { super(message); }
 }
 
 async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
@@ -18,13 +18,13 @@ async function request<T>(path: string, body?: object, signal?: AbortSignal): Pr
     signal,
   });
   const payload = await response.json();
-  if (!response.ok) throw new AppsApiError(payload.error ?? "Local apps are unavailable.", payload.campaigns);
+  if (!response.ok) throw new AppsApiError(payload.error ?? "Local apps are unavailable.", payload.campaigns, response.status);
   return payload;
 }
 
 export const appsClient = {
   inventory: (signal?: AbortSignal) => request<AppInventory>("", undefined, signal),
-  preview: (action: AppPlanRequest) => request<AppPreview>("/plan", action),
+  preview: (action: AppPlanRequest, signal?: AbortSignal) => request<AppPreview>("/plan", action, signal),
   execute: (plan_id: string) => request<AppOperation>("/operations", { plan_id }),
   status: (id: string, signal: AbortSignal) => request<AppOperation>(`/operations/${encodeURIComponent(id)}`, undefined, signal),
 };

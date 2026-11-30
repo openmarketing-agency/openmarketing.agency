@@ -53,7 +53,7 @@ export function CampaignTools({ campaign, disabled }: { campaign: SavedCampaign;
           <h2>Tools</h2>
           <p>These come from the integrations in this campaign’s config. Ask campaign chat to change the list.</p>
         </div>
-        {configuration && <CampaignToolSync campaignId={id} revision={configuration.revision} disabled={disabled} />}
+        {revision && <CampaignToolSync campaignId={id} revision={data?.revision ?? revision} disabled={disabled || Boolean(data && loading)} />}
       </header>
       {campaign.integrationConfigInvalid && <p role="alert" className="form-error">
         Ask campaign chat to fix the tool IDs before syncing or starting.
@@ -69,7 +69,7 @@ export function CampaignTools({ campaign, disabled }: { campaign: SavedCampaign;
           <ul className="campaign-tools-list">
             {rows.map((row) => <CampaignIntegrationRow key={row.id} row={row} campaignId={id} revision={data.revision ?? revision}
               legacyMcp={manual.some((item) => item.id === row.id && item.url)} status={data}
-              disabled={disabled || loading || Boolean(error)} refresh={() => void check()} />)}
+              disabled={disabled || loading || Boolean(error)} refresh={check} />)}
           </ul>
         </section>
       ) : <>
