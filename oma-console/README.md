@@ -45,7 +45,11 @@ On narrow screens, use **Open chat** to switch between the active workspace page
 and its conversation. The conversation remains mounted so drafts and active
 turns can continue while you review the page.
 
-Brand knowledge and playbook strategy display saved Markdown as document sections. Use **On this page** to jump between sections when the document has multiple headings.
+Brand knowledge, playbooks, and research files open in a formatted Markdown reader while the default agent designs the page. A small indicator shows progress. The agent reads the complete Markdown and chooses which sections need the full width and which belong side by side. For example, it can pair a research finding with an interview quote and give a comparison table its own row. Paired sections stack in reading order when space is tight. The page switches to OpenUI once the console validates and saves the design. Reopening the same Markdown loads its saved design immediately.
+
+Use **Redesign** to have the agent reconsider section order, pairings, and column widths. The current design stays visible while it works. If the first draft fails validation, the console asks the agent to correct it once. If both drafts fail, the Markdown reader shows the reason. Select **Retry design** to request a fresh layout from the same Markdown with guidance about the failed check. You can continue reading while it runs.
+
+After changing the document component library, run `node --import tsx scripts/generate-document-spec.mjs` from `oma-console/` to regenerate the component schema used by the agent.
 
 ## Messaging channels
 

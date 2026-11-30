@@ -5,10 +5,8 @@ import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 
 import { DesignedDocument } from "@/components/designed-document";
 import { ResearchNav } from "@/components/research-nav";
-import { WorkspaceDocument } from "@/components/workspace-document";
 import type { DocumentLayoutState } from "@/lib/server/document-layout";
 import type { SavedBrand, SavedBrandDocument } from "@/lib/server/agent-workspace";
-import { parseWorkspaceDocument } from "@/lib/workspace-document";
 
 const discoveryLabels = {
   verified: "Verified", not_checked: "Unchecked", not_found: "Not found",
@@ -76,12 +74,8 @@ export function BrandChannels({ brand }: { brand: SavedBrand }) {
 }
 
 function ResearchDocument({ brandId, document, layout }: { brandId: string; document: SavedBrandDocument; layout?: DocumentLayoutState }) {
-  const standard = <WorkspaceDocument document={parseWorkspaceDocument(document.content)} name={labelFor(document.title)}
-    empty="This document is empty." contents />;
-  return layout
-    ? <DesignedDocument target={{ kind: "research", id: brandId, documentId: document.id }} layout={layout.layout}
-      generating={layout.generating}>{standard}</DesignedDocument>
-    : standard;
+  return <DesignedDocument target={{ kind: "research", id: brandId, documentId: document.id }} {...layout}
+    markdown={document.content} name={labelFor(document.title)} empty="This document is empty." />;
 }
 
 export function BrandResearch({ brand, path, selected, layout }: Props) {

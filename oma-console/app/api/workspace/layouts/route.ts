@@ -3,27 +3,61 @@
 import { z } from "zod";
 
 import { getSessionUser } from "@/lib/dal";
-import type { DocumentTarget } from "@/lib/document-target";
+import { documentRetryHints, type DocumentTarget } from "@/lib/document-target";
 import { loadAgentWorkspace, loadBrandDocument, workspaceId, WorkspaceRequestError } from "@/lib/server/agent-workspace";
-import { generateDocumentLayout } from "@/lib/server/document-layout";
+import { documentHash, DocumentLayoutValidationError, generateDocumentLayout, readDocumentLayout } from "@/lib/server/document-layout";
 
 const headers = { "Cache-Control": "private, no-store" };
-const target: z.ZodType<DocumentTarget> = z.object({
+const target = z.object({
   kind: z.enum(["brand", "playbook", "research"]),
   id: workspaceId,
   documentId: z.string().regex(/^[a-f0-9]{16}$/).optional(),
+  contentHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  reuseExisting: z.boolean().optional(),
+  retryHint: z.enum(documentRetryHints).optional(),
 });
 
 /** Read the saved Markdown again on the server, so the design always matches what is stored. */
 async function loadMarkdown({ kind, id, documentId }: DocumentTarget) {
   if (kind === "research") {
     if (!documentId) return undefined;
-    return (await loadBrandDocument(id, documentId)).document?.content;
+    const result = await loadBrandDocument(id, documentId);
+    if (!result.document) throw new WorkspaceRequestError(result.status, result.error);
+    return result.document.content;
   }
-  const { records } = await loadAgentWorkspace();
+  const { records, error } = await loadAgentWorkspace();
+  if (!records) throw new WorkspaceRequestError(503, error || "The agent workspace is unavailable. Try again.");
   return kind === "brand"
-    ? records?.brands.find((brand) => brand.id === id)?.knowledge
-    : records?.playbooks.find((playbook) => playbook.id === id)?.strategy;
+    ? records.brands.find((brand) => brand.id === id)?.knowledge
+    : records.playbooks.find((playbook) => playbook.id === id)?.strategy;
+}
+
+async function resolveDocument(input: unknown) {
+  const parsed = target.safeParse(input);
+  if (!parsed.success) throw new WorkspaceRequestError(404, "This document was not found.");
+  const markdown = await loadMarkdown(parsed.data);
+  if (markdown === undefined) throw new WorkspaceRequestError(404, "This document was not found.");
+  if (parsed.data.contentHash && parsed.data.contentHash !== documentHash(markdown)) {
+    throw new WorkspaceRequestError(409, "The document changed. Reload to design the latest version.");
+  }
+  return { markdown, reuseExisting: parsed.data.reuseExisting, retryHint: parsed.data.retryHint };
+}
+
+function errorResponse(error: unknown) {
+  if (!(error instanceof WorkspaceRequestError)) throw error;
+  return Response.json({ error: error.message }, { status: error.status, headers });
+}
+
+/** Poll an existing generation without issuing another model request when a different tab holds the lease. */
+export async function GET(request: Request) {
+  const user = await getSessionUser();
+  if (!user) return Response.json({ error: "Sign in to view page designs." }, { status: 401, headers });
+  try {
+    const { markdown } = await resolveDocument(Object.fromEntries(new URL(request.url).searchParams));
+    return Response.json(readDocumentLayout(user.id, markdown), { headers });
+  } catch (error) {
+    return errorResponse(error);
+  }
 }
 
 export async function POST(request: Request) {
@@ -33,10 +67,12 @@ export async function POST(request: Request) {
   if (request.headers.get("content-type") !== "application/json") {
     return Response.json({ error: "Page design requires a JSON request." }, { status: 415, headers });
   }
-  const parsed = target.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return Response.json({ error: "This document was not found." }, { status: 404, headers });
-  const markdown = await loadMarkdown(parsed.data);
-  if (markdown === undefined) return Response.json({ error: "This document was not found." }, { status: 404, headers });
+  let doc: Awaited<ReturnType<typeof resolveDocument>>;
+  try {
+    doc = await resolveDocument(await request.json().catch(() => null));
+  } catch (error) {
+    return errorResponse(error);
+  }
 
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
@@ -48,10 +84,12 @@ export async function POST(request: Request) {
       };
       try {
         // Generation continues if the reader leaves, so the finished design is still saved.
-        const layout = await generateDocumentLayout(user.id, markdown, send);
+        const layout = await generateDocumentLayout(user.id, doc.markdown, send, doc.reuseExisting, doc.retryHint);
         send({ type: "saved", layout });
       } catch (error) {
-        send({ type: "error", message: error instanceof WorkspaceRequestError ? error.message : "Couldn’t design this page. Try again." });
+        send({ type: "error", status: error instanceof WorkspaceRequestError ? error.status : 500,
+          ...(error instanceof DocumentLayoutValidationError && { retryHint: error.retryHint }),
+          message: error instanceof WorkspaceRequestError ? error.message : "Couldn’t design this page. Try again." });
       } finally {
         if (open) controller.close();
       }

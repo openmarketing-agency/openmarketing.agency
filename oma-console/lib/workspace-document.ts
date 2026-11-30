@@ -23,6 +23,7 @@ export type DocumentSection = {
 export type WorkspaceDocument = {
   empty: boolean;
   title?: string;
+  titleHeading?: Heading;
   tagline?: Blockquote;
   lede: Paragraph[];
   intro: RootContent[];
@@ -36,7 +37,7 @@ export type Palette = { label?: string; colors: PaletteColor[] };
 
 const doHeading = /^(?:do|dos|do's|do this)$/i;
 const dontHeading = /^(?:don't|dont|don'ts|donts|do not|avoid)$/i;
-const phaseHeading = /^(?:phase|week|stage|step|sprint|month|day|q[1-4])\b/i;
+const phaseHeading = /^(?:(?:phase|week|stage|step|sprint|month|day)s?|q[1-4])\b/i;
 
 const plain = (node: Parameters<typeof toString>[0]) => toString(node).replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
 
@@ -103,12 +104,12 @@ export function parseWorkspaceDocument(markdown: string): WorkspaceDocument {
   const used = new Map<string, number>();
   const intro: RootContent[] = [];
   const sections: DocumentSection[] = [];
-  let title: string | undefined;
+  let titleHeading: Heading | undefined;
   let current: { heading: Heading; nodes: RootContent[] } | undefined;
   const close = () => { if (current) sections.push(section(current.heading, current.nodes, used)); };
 
   root.children.forEach((node, index) => {
-    if (node.type === "heading" && node.depth === 1 && index === 0) title = plain(node);
+    if (node.type === "heading" && node.depth === 1 && index === 0) titleHeading = node;
     else if (node.type === "heading" && node.depth <= 2) { close(); current = { heading: node, nodes: [] }; }
     else (current?.nodes ?? intro).push(node);
   });
@@ -118,15 +119,22 @@ export function parseWorkspaceDocument(markdown: string): WorkspaceDocument {
   const tagline = intro[0]?.type === "blockquote" ? intro.shift() as Blockquote : undefined;
   const lede: Paragraph[] = [];
   while (intro[0]?.type === "paragraph") lede.push(intro.shift() as Paragraph);
-  return { empty: !markdown.trim(), title, tagline, lede, intro, sections };
+  return { empty: !markdown.trim(), title: titleHeading && plain(titleHeading), titleHeading, tagline, lede, intro, sections };
 }
 
-/** Reads a `**Label:** value` list item. */
-export function documentFact(item: ListItem): DocumentFact | undefined {
+/** Reads a labeled value, optionally recognizing short unformatted labels in reading guides. */
+export function documentFact(item: ListItem, plainLabels = false): DocumentFact | undefined {
   const [paragraph] = item.children;
   if (item.children.length !== 1 || paragraph.type !== "paragraph") return;
   const [first, ...rest] = paragraph.children;
-  if (first?.type !== "strong") return;
+  if (plainLabels && first?.type === "text") {
+    const match = /^([\p{L}][\p{L}\p{N} ’'&/-]{0,35}):\s+/u.exec(first.value);
+    if (!match || match[1].trim().split(/\s+/).length > 4) return;
+    const value = [{ ...first, value: first.value.slice(match[0].length) }, ...rest];
+    const text = plain(value);
+    return text ? { label: match[1], value, text } : undefined;
+  }
+  if (first?.type !== "strong" || !first.children.every((child) => child.type === "text")) return;
   let label = plain(first);
   let value = rest;
   if (label.endsWith(":")) label = label.slice(0, -1).trim();
@@ -138,12 +146,12 @@ export function documentFact(item: ListItem): DocumentFact | undefined {
   return label && text ? { label, value, text } : undefined;
 }
 
-export function listLayout(list: List): ListLayout {
+export function listLayout(list: List, plainLabels = false): ListLayout {
   const items = list.children;
   if (items.some(({ checked }) => typeof checked === "boolean")) return "tasks";
   if (list.ordered) return "steps";
-  if (items.length >= 2 && items.every((item) => paletteColor(plain(item)))) return "palette";
-  const facts = items.map(documentFact);
+  if (items.length >= 2 && items.every(itemPaletteColor)) return "palette";
+  const facts = items.map((item) => documentFact(item, plainLabels));
   if (facts.every(Boolean)) {
     return items.length >= 2 && facts.every((fact) => fact!.text.length <= 16 && /\d/.test(fact!.text)) ? "stats" : "facts";
   }
@@ -199,6 +207,22 @@ export function paletteColor(text: string): PaletteColor | undefined {
   const name = text.slice(0, match.index).replace(/^(?:and|or|&)\s+/i, "").replace(edgePunctuation, "");
   const note = text.slice(match.index! + match[0].length).replace(/^\s*\((.*)\)\s*\.?$/, "$1").replace(edgePunctuation, "");
   return { name, hex: match[0].toUpperCase(), ...(note ? { note } : {}) };
+}
+
+/** Palette labels are plain text. Keep linked attributions and other inline markup in the source renderer. */
+function paletteText(node: PhrasingContent): boolean {
+  return node.type === "text" || ((node.type === "strong" || node.type === "emphasis") && node.children.every(paletteText));
+}
+
+export function itemPaletteColor(item: ListItem) {
+  const [paragraph] = item.children;
+  if (item.children.length === 1 && paragraph.type === "paragraph" && paragraph.children.every(paletteText)) {
+    return paletteColor(plain(paragraph));
+  }
+}
+
+export function paragraphPalette(paragraph: Paragraph) {
+  if (paragraph.children.every(paletteText)) return extractPalette(toString(paragraph));
 }
 
 /** Finds a run of three or more named colors, such as "Palette: ink #171717, lime #C6EF53, rose #EAD6D1". */

@@ -1,33 +1,76 @@
-/* Styles the OpenUI page toolbar, the scoped OpenUI canvas, and the brand color swatches. */
+/* Styles the OpenUI document canvas, its generation controls, and the saved prompt inspector. */
 
-.designed-document { display: grid; gap: 14px; min-width: 0; }
+@import "./document-visuals.css";
+
+.designed-document { --document-tint: var(--accent); display: grid; gap: 12px; min-width: 0; }
+.designed-document[data-kind="brand"] { --document-tint: var(--guide-brand, #7654a5); }
+.designed-document[data-kind="playbook"] { --document-tint: #b66525; }
 .designed-document-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
-  padding: 8px 10px 8px 12px;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.designed-document-toggle { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 8px; background: var(--raised); }
+.designed-document-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 11px;
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.designed-document-toggle button:hover { color: var(--text); }
+.designed-document-toggle button[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: inset 0 0 0 1px var(--border); }
+.designed-document-bar :is(button, [data-slot="button"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.document-redesign { margin-inline-start: auto; }
+.designed-document-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  padding-block: .375rem;
+  color: var(--muted);
+  font-size: .8125rem;
+  line-height: 1.25;
+}
+.designed-document-progress svg { flex: none; color: var(--document-tint); }
+.document-design-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+  padding: .875rem 1rem;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--raised);
+  background: var(--surface);
 }
-.designed-document-bar p { flex: 1 1 14rem; color: var(--muted); font-size: 13px; }
-.designed-document-bar form { margin-left: auto; }
-.designed-document-toggle { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); }
-.designed-document-toggle button { padding: 4px 10px; border-radius: 5px; color: var(--muted); font-size: 12.5px; font-weight: 550; }
-.designed-document-toggle button[aria-pressed="true"] { background: var(--active); color: var(--text); }
-.designed-document-toggle button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.designed-document-note { color: var(--muted); font-size: 13px; }
+.document-design-error [role="alert"] { flex: 1 1 16rem; font-size: .875rem; }
+.document-design-error strong { color: var(--text); font-weight: 600; }
+.document-design-error p { margin: .25rem 0 0; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .designed-document-progress svg { animation: document-progress-turn 1.8s linear infinite; }
+  @keyframes document-progress-turn { to { transform: rotate(1turn); } }
+}
+
+@media (pointer: coarse) {
+  .designed-document-bar button { min-height: 44px; }
+}
 
 /* OpenUI's design tokens follow the console's colors, so designed pages match both themes from the first paint. */
 .openui-document {
+  container: document-design / inline-size;
   min-width: 0;
   color: var(--text);
   overflow-wrap: anywhere;
   --openui-background: var(--surface);
   --openui-foreground: var(--surface);
   --openui-popover-background: var(--surface);
-  --openui-sunk: var(--raised);
+  --openui-sunk: color-mix(in srgb, var(--document-tint, var(--accent)) 9%, var(--surface));
   --openui-sunk-light: var(--raised);
   --openui-sunk-deep: var(--active);
   --openui-elevated: var(--surface);
@@ -63,41 +106,116 @@
   --openui-shadow-s: none;
   --openui-shadow-m: none;
   --openui-shadow-l: var(--panel-shadow);
+  --document-ink: color-mix(in srgb, var(--document-tint, var(--accent)) 34%, var(--text));
+  --document-wash: color-mix(in srgb, var(--document-tint, var(--accent)) 7%, var(--surface));
+  --document-line: color-mix(in srgb, var(--document-tint, var(--accent)) 27%, var(--border));
 }
 
 .openui-doc-swatches {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  row-gap: 1rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .openui-doc-swatches li {
   display: grid;
-  gap: 2px;
-  padding: 8px 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  grid-template-rows: auto auto auto 1fr;
+  align-content: start;
+  gap: 3px;
+  min-width: 0;
 }
 .openui-doc-swatches li > span {
-  height: 64px;
-  margin-bottom: 6px;
-  border-radius: calc(var(--radius) - 2px);
+  height: clamp(5rem, 15cqi, 8rem);
+  margin-bottom: .5rem;
   background: repeating-linear-gradient(45deg, var(--raised) 0 6px, var(--surface) 6px 12px);
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / .08);
 }
-.openui-doc-swatches strong { font-size: 13px; font-weight: 600; }
+.openui-doc-swatches li > :not(span) { padding-inline-end: .6rem; }
+.openui-doc-swatches strong { font-size: .95rem; font-weight: 600; line-height: 1.3; }
 .openui-doc-swatches code { color: var(--muted); font-family: var(--font-mono), monospace; font-size: 12px; }
 .openui-doc-swatches small { color: var(--muted); font-size: 12px; line-height: 1.4; }
 
 /* OpenUI's default card variant is bare outside its chat shell, so give designed sections a quiet panel. */
-.openui-document .openui-card-card {
-  padding: clamp(16px, 2.5vw, 22px);
+.openui-document :is(.openui-card-card, .openui-card-sunk) {
+  padding: clamp(1rem, 3.2cqi, 1.625rem);
   border-color: var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  border-radius: 12px;
+}
+.openui-document .openui-card-card { background: var(--surface); }
+.openui-document :is(.openui-header-top-left, .openui-inline-header-heading) {
+  color: var(--document-ink);
+  font-size: clamp(1.125rem, 3.2cqi, 1.5rem);
+  font-weight: 600;
+  letter-spacing: -.025em;
+  line-height: 1.2;
+}
+.openui-document .openui-card .openui-card .openui-inline-header-heading { font-size: 1.0625rem; }
+.openui-document .openui-inline-header { gap: .375rem; }
+.openui-document .openui-inline-header-description { max-width: 70ch; line-height: 1.5; }
+
+/* Card blocks take CSS lengths. A model may use a Stack spacing token here; keep a valid gap in that case. */
+@property --document-card-spacing {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 12px;
+}
+.openui-document :is(.openui-small-card-block__grid, .openui-small-card-block__row, .openui-small-card-block__carousel-track) {
+  --document-card-spacing: var(--openui-small-card-gap);
+  gap: var(--document-card-spacing);
+}
+.openui-document .openui-value-card--static {
+  padding: clamp(.75rem, 2.2cqi, 1rem);
+  border-color: var(--document-line);
+  background: var(--document-wash);
+}
+.openui-document .openui-value-card .openui-icon-text--horizontal { align-items: center; }
+/* A long value can consume every pixel of a horizontal metric card and hide its label. */
+.openui-document .openui-value-card:has(.openui-text-block--type-number) {
+  display: grid;
+  align-content: start;
+  gap: .75rem;
+}
+.openui-document .openui-value-card:has(.openui-text-block--type-number) .openui-value-card__rhs {
+  justify-content: flex-start;
+  margin-inline-start: 0;
+}
+.openui-document .openui-value-card .openui-value-card__rhs-content:has(.openui-text-block--type-number) {
+  justify-content: flex-start;
+}
+.openui-document .openui-value-card .openui-value-card__rhs .openui-text-block--type-number {
+  align-items: flex-start;
+  text-align: start;
+}
+.openui-document .openui-value-card .openui-text-block--type-number .openui-text-block__primary {
+  color: var(--document-ink);
+  font-size: clamp(1.375rem, 4.5cqi, 2rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+  letter-spacing: -.035em;
+}
+.openui-document .openui-value-card :is(.openui-text-block__primary, .openui-text-block__secondary) { white-space: normal; }
+.openui-document .openui-steps-container { min-width: 0; }
+.openui-document .openui-step-item { gap: .875rem; }
+.openui-document .openui-step-number-inner {
+  width: 1.875rem;
+  height: 1.875rem;
+  border-color: var(--document-line);
+  background: var(--document-wash);
+  color: var(--document-ink);
+  font-weight: 600;
+}
+.openui-document .openui-connector-line { width: 2px; background: var(--document-line); }
+.openui-document .openui-step-title { color: var(--text); font-size: 1.0625rem; font-weight: 600; }
+.openui-document .openui-step-content { min-width: 0; gap: .3rem; }
+.openui-document .openui-step-item + .openui-step-item { margin-top: .125rem; }
+.openui-document .openui-step-details { align-items: flex-start; }
+
+/* Two model-placed sibling cards should also read well in a narrow workspace column. */
+@container document-design (max-width: 32rem) {
+  .openui-document div:has(> .openui-card + .openui-card) { flex-direction: column !important; }
 }
 
 /* OpenUI's text tokens name Inter, so keep designed pages in the console's own typeface. */
@@ -112,8 +230,8 @@
 .openui-document .openui-table-cell { min-width: 7rem; white-space: normal; vertical-align: top; }
 
 /* Generation details mirror the analytics dashboard's prompt and source inspector. */
-.document-generation { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.document-generation summary { padding: 10px 14px; cursor: pointer; font-size: 0.875rem; font-weight: 600; }
+.document-generation { min-width: 0; color: var(--muted); }
+.document-generation summary { width: fit-content; padding: 8px 2px; cursor: pointer; font-size: 0.8125rem; font-weight: 550; }
 .document-generation summary:hover { background: var(--raised); }
 .document-generation :is(summary, pre):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .document-generation-body { padding: 0 14px 14px; font-size: 0.875rem; line-height: 1.5; }

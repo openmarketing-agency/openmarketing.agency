@@ -1,4 +1,4 @@
-/** Verifies that brand research opens as a reader with a grouped, searchable document list and page controls. */
+/** Verifies that brand research opens a designed document beside the grouped file list and page controls. */
 
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -29,7 +29,10 @@ test("shows the open document beside the list with previous and next links", (t)
   const { BrandResearch } = require(sourcesPath) as typeof import("../components/brand-sources");
   const brand = { id: "clozva", name: "CLOZVA", description: "", revision: "", knowledge: "", palette: {}, logos: {}, assets: {}, documents };
   const selected = { document: { ...documents[1], content: "# Competitors\n\nCrocs and Joybees." } };
-  const html = renderToStaticMarkup(createElement(BrandResearch, { brand, path: "/workspace/brands/clozva", selected }));
+  const layout = { contentHash: "a".repeat(64), generating: false, layout: {
+    generatedAt: 1, source: 'root = Stack([TextContent("Crocs and Joybees.")])',
+  } };
+  const html = renderToStaticMarkup(createElement(BrandResearch, { brand, path: "/workspace/brands/clozva", selected, layout }));
   // Every document stays visible above the open one, grouped under readable folder names.
   assert.match(html, /<nav class="research-index" aria-label="Research documents">/);
   assert.match(html, /<dt title="research">Research<\/dt>.*<dt title="design">Design<\/dt>/s);

@@ -1,4 +1,4 @@
-/** Exports the designed-document OpenUI schema for server-side prompts and validation. Run with `node --import tsx`. */
+/** Exports the OpenUI component schema used to generate and validate document layouts for server-side prompts and validation. Run with `node --import tsx`. */
 
 import { writeFileSync } from "node:fs";
 import { documentLibrary } from "../lib/document-library.tsx";

@@ -1,4 +1,4 @@
-/** Verifies that designed document layouts stay read-only, faithful to document colors, and render with OpenUI components. */
+/** Exercises raw Markdown generation, read-only OpenUI validation, cache reuse, and document rendering. */
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -7,9 +7,12 @@ import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { documentLibrary, swatch } from "../lib/document-library";
-import { brandExample, documentLayoutPrompt, playbookExample, validateDocumentLayout } from "../lib/server/document-layout";
+import { RecordCover } from "../components/record-cover";
+import { DesignedDocument, DocumentDesignFallback } from "../components/designed-document";
+import { DocumentLayoutValidationError, documentHash, documentLayoutPrompt, generateDocumentLayout, readDocumentLayout, validateDocumentLayout } from "../lib/server/document-layout";
+import spec from "../lib/server/document-library.spec.json";
 
-const markdown = "# Fernway\n\nPrimary #2F5D50 and cream #F4EDE1.\n\n## Voice\n\nWarm and precise.";
+const markdown = "# Fernway\n\nPrimary #2F5D50 and cream #F4EDE1.\n\n## Voice\n\nWarm and precise. See [guide][1].\n\n[1]: https://example.com/brand\n";
 const program = [
   "root = Stack([hero, colors, voice], \"column\", \"l\")",
   "hero = Card([CardHeader(\"Fernway\", \"Small-batch coffee\")])",
@@ -17,24 +20,141 @@ const program = [
   "voice = Card([InlineHeader(\"Voice\"), ContextCardBlock([ContextCardItem(\"warm\", \"Warm\", \"Talk like a neighbor.\", \"gray\"), ContextCardItem(\"precise\", \"Precise\", \"Name the origin.\", \"gray\")], \"grid\", true)])",
 ].join("\n");
 
-test("accepts a read-only page built from the document's own colors", () => {
-  assert.equal(validateDocumentLayout("```openui\n" + program + "\n```", markdown), program);
-  assert.match(documentLayoutPrompt, /ColorSwatches\(colors:/);
-  assert.match(documentLayoutPrompt, /ContextCardBlock\(/);
+const reader = 'root = ReadingGuide([ReadingSection(1, "flow")])';
+const composedProgram = [
+  'root = Stack([palette, voicePair], "column", "l")',
+  'palette = ColorSwatches([{name: "Primary", hex: "#2F5D50"}, {name: "Cream", hex: "#F4EDE1"}])',
+  'voicePair = SplitRow([voice], [guide], "wide-left")',
+  'voice = PullQuote("Warm and precise.")',
+  'guide = MarkDownRenderer("[guide](https://example.com/brand)")',
+].join("\n");
+
+test("uses saved artwork, brand specimens, and the distinct fallback covers", () => {
+  const render = (props: Partial<ComponentProps<typeof RecordCover>>) => renderToStaticMarkup(createElement(RecordCover, {
+    kind: "brand", name: "Fernway", description: "Coffee subscriptions", ...props,
+  }));
+  assert.match(render({}), /src="\/document-covers\/brand.webp"/);
+  assert.match(render({ kind: "playbook" }), /src="\/document-covers\/playbook.webp"/);
+  const brand = { mark: "/api/workspace/brands/fernway/logos/mark", assetsHref: "/workspace/brands/fernway?view=assets",
+    palette: [["Forest", "#2F5D50"]] as [string, string][] };
+  const specimen = render(brand);
+  assert.match(specimen, /class="record-cover-specimen"/);
+  assert.match(specimen, /aria-label="View brand palette: Forest #2F5D50"/);
+  assert.match(specimen, /href="\/workspace\/brands\/fernway\?view=assets#brand-palette"/);
+  const cover = render({ ...brand, artwork: "/api/workspace/brands/fernway/assets/cover" });
+  assert.match(cover, /src="\/api\/workspace\/brands\/fernway\/assets\/cover"/);
+  assert.doesNotMatch(cover, /record-cover-specimen/);
 });
 
-test("rejects interactive components, bindings, remote images, and invented colors", () => {
-  const swap = (from: string, to: string) => program.replace(from, to);
-  for (const [source, message] of [
-    [swap("CardHeader(\"Fernway\", \"Small-batch coffee\")", "Form(\"f\", Buttons([]))"), /Form is not available/],
-    [swap("\"#2F5D50\"", "\"#000000\""), /hex codes written in the document/],
-    [swap("\"gray\")", "\"gray\", \"https://example.com/a.jpg\")"), /Leave out images/],
-    [program + "\n$open = true", /queries, mutations, and \$variables/],
-    [swap("\"Talk like a neighbor.\"", "\"![x](https://example.com/x.png)\""), /without scripts/],
-    [swap("root = Stack(", "root = Card("), /rooted in a Stack/],
-  ] as const) {
-    assert.throws(() => validateDocumentLayout(source, markdown), message);
+test("accepts distinct model compositions using the same component schema as the browser", () => {
+  const reference = 'root = Stack([voice, guide])\nvoice = TextContent("Warm and precise.", "large-heavy")\nguide = MarkDownRenderer("[guide](https://example.com/brand)")';
+  for (const source of [program, reference]) {
+    assert.equal(validateDocumentLayout("```openui\n" + source + "\n```", markdown), source);
+    const html = renderToStaticMarkup(createElement(Renderer, { response: source, library: documentLibrary, isStreaming: false }));
+    assert.match(html, source === reference ? /href="https:\/\/example.com\/brand"/ : /class="openui-doc-swatches"/);
   }
+  assert.deepEqual(spec, JSON.parse(JSON.stringify(documentLibrary.toSpec())));
+  assert.ok(documentLayoutPrompt.length < 32_000);
+  assert.match(documentLayoutPrompt, /ColorSwatches\(colors:/);
+  assert.match(documentLayoutPrompt, /Steps\(items:/);
+  assert.match(documentLayoutPrompt, /ComparisonBars\(title:/);
+  assert.match(documentLayoutPrompt, /PhaseTrack\(title:/);
+  assert.match(documentLayoutPrompt, /SideBySide\(title:/);
+  assert.match(documentLayoutPrompt, /PullQuote\(quote:/);
+  assert.match(documentLayoutPrompt, /SplitRow\(left:.*right:.*wide-left.*wide-right/);
+  assert.doesNotMatch(documentLayoutPrompt, /ReadingSection|ReadingGuide|Fernway|ContextCardBlock\(|@ToAssistant\(/);
+});
+
+test("validates the full-width sections and both resolved columns in a model-composed page", () => {
+  assert.equal(validateDocumentLayout(composedProgram, markdown), composedProgram);
+  const empty = composedProgram.replace("[voice], [guide]", "leftContent, [voice, guide]") + "\nleftContent = []";
+  assert.throws(() => validateDocumentLayout(empty, markdown), /Fill both SplitRow columns/);
+  assert.throws(() => validateDocumentLayout(composedProgram.replace("wide-left", "extra-wide"), markdown), /expects one of/);
+  assert.throws(() => validateDocumentLayout(composedProgram.replace("Warm and precise.", "An invented quotation."), markdown), /exact passage/);
+  const splitMarkdown = 'root = Stack([SplitRow([MarkDownRenderer("Voice")], [MarkDownRenderer("Warm and precise.")])])';
+  assert.throws(() => validateDocumentLayout(splitMarkdown, markdown), /beyond Markdown text blocks/);
+});
+
+test("places a section referenced twice in its chosen column while preserving other full-width siblings", () => {
+  const sections = '[guide, palette, voicePair, anotherQuote, TextContent("guide, voice]"), voice, guide]';
+  const expected = '[palette, voicePair, anotherQuote, TextContent("guide, voice]")]';
+  const shared = composedProgram.replace("[palette, voicePair]", sections) + '\nanotherQuote = PullQuote("Warm and precise.")';
+  for (const mode of ["generate", "read"] as const) {
+    assert.equal(validateDocumentLayout(shared, markdown, mode), shared.replace(sections, expected));
+    const named = shared.replace(sections, "bands") + "\nbands = " + sections;
+    assert.equal(validateDocumentLayout(named, markdown, mode), named.replace(sections, expected));
+  }
+  const restored = validateDocumentLayout(shared, markdown);
+  assert.equal(validateDocumentLayout(restored, markdown), restored);
+});
+
+test("grounds visual quotes and numerical comparisons in their source even through named data references", () => {
+  const text = '## Interviews\n\n“Keep it simple,” said **Robin**.\n\n| Reason | Interviewees |\n| --- | ---: |\n| Timing | 15 |\n| Shipping cost | 5 |';
+  const bars = (first: string, second: string) => 'root = Stack([ComparisonBars("Why they paused", reasons)])\nreasons = ['
+    + `{label: "Timing", value: "${first}"}, {label: "Shipping cost", value: "${second}"}]`;
+  assert.equal(validateDocumentLayout(bars("15 interviewees", "5 interviewees"), text), bars("15 interviewees", "5 interviewees"));
+  assert.throws(() => validateDocumentLayout(bars("5 interviewees", "15 interviewees"), text), /source row/);
+  assert.throws(() => validateDocumentLayout(bars("5", "5"), text), /source row/);
+  assert.throws(() => validateDocumentLayout(bars("15", "5%"), text), /same unit/);
+  const quote = (line: string, name: string) => `root = Stack([PullQuote("${line}", "${name}")])`;
+  assert.equal(validateDocumentLayout(quote("Keep it simple,", "Robin"), text), quote("Keep it simple,", "Robin"));
+  assert.throws(() => validateDocumentLayout(quote("Keep things simple.", "Robin"), text), /exact passage/);
+  assert.throws(() => validateDocumentLayout(quote("Keep it simple,", "Jordan"), text), /attribution/);
+});
+
+test("reports every incompatible chart in a single repair response, including mixed goals and their aggregate", () => {
+  const raw = "- Social: $1,500\n- Samples: $600\n- Total: $2,100";
+  const items = '[{label:"Social",value:"$1,500"},{label:"Samples",value:"$600"}]';
+  const peerComparison = `root = Stack([ComparisonBars("Spending", ${items})])`;
+  const withCaption = `root = Stack([ComparisonBars("Spending", ${items}), TextContent("Total: $2,100")])`;
+  assert.equal(validateDocumentLayout(withCaption, raw), withCaption);
+  assert.throws(() => validateDocumentLayout(peerComparison, raw), /total of \$2,100/);
+  assert.equal(validateDocumentLayout(peerComparison, raw, "read"), peerComparison);
+  const unrelatedTotal = "- Social: $1,500\n- Samples: $600\n\n## Other budget\n\n- Total: $12,000";
+  assert.equal(validateDocumentLayout(peerComparison, unrelatedTotal), peerComparison);
+  const table = "| Channel | Cost |\n| --- | --- |\n| Social | $1,500 |\n| Samples | $600 |\n| Total | $2,100 |";
+  assert.throws(() => validateDocumentLayout(peerComparison, table), /total of \$2,100/);
+  const mixed = 'ComparisonBars("Goals", [{label:"Members",value:"300 by April 30"},{label:"Sales",value:"500 by week 3"}])';
+  const withTotal = `ComparisonBars("Budget", ${items.slice(0, -1)}, {label:"Total",value:"$2,100"}])`;
+  assert.throws(() => validateDocumentLayout(`root = Stack([${mixed}, ${withTotal}])`, raw), (error: Error) => {
+    assert.match(error.message, /aggregate total/);
+    assert.match(error.message, /KeyFigures/);
+    return true;
+  });
+});
+
+test("rejects incomplete, interactive, or ungrounded layouts and allows source reference links", () => {
+  const page = (body: string) => "root = Stack([" + body + "])";
+  for (const source of [
+    reader, page(""), page('TextContent("]]>openui:")'), page("Form(\"f\", Buttons([]))"), page('TextContent($profile)'),
+    page('TextContent("Hello")') + "\n$hidden = true", page("missing"), program + '\nunused = TextContent("orphan")',
+    page('ColorSwatches([{name: "Blue", hex: "#0000FF"}])'),
+    page('ContextCardItem("id", "title", "body", "gray", "https://example.com/image")'),
+    page('TextContent("Warm", "no-such-size")'), page('TextContent("<img src=remote>")'),
+    page('MarkDownRenderer("![image][one]\\n\\n[one]: https://example.com/brand")'),
+    page('MarkDownRenderer("[Guide](javascript:confirm)")'), page('Steps([StepsItem("Warm", "[Invented](https://example.com/other)")])'),
+    page('{typeName: "Form", type: "element", props: {}, partial: false}'), program.slice(0, -1),
+  ]) assert.throws(() => validateDocumentLayout(source, markdown), Error, source);
+});
+
+test("restores an unambiguous omitted Card variant without changing nesting, source text, or explicit variants", () => {
+  const firstTry = 'root = Stack([Card([Card([TextContent("The writer said Card([x], \\"row\\").")], "row", "m")], "column", "s")])';
+  const expected = firstTry.replace('], "row", "m")', '], "card", "row", "m")').replace('], "column", "s")', '], "card", "column", "s")');
+  assert.equal(validateDocumentLayout(firstTry, markdown), expected);
+  assert.equal(validateDocumentLayout(expected, markdown), expected);
+  assert.throws(() => validateDocumentLayout('root = Stack([Card([TextContent("Hi")], "wide")])', markdown), /expects one of/);
+});
+
+test("asks for a new composition when the model wraps the source in Markdown renderers", () => {
+  const copied = `root = Stack([Card([InlineHeader("Introduction"), MarkDownRenderer(${JSON.stringify(markdown)})])])`;
+  assert.throws(() => validateDocumentLayout(copied, markdown), /whole Markdown/);
+  const split = 'root = Stack([Card([MarkDownRenderer("## Voice")]), Card([MarkDownRenderer("Warm and precise.")])])';
+  assert.throws(() => validateDocumentLayout(split, markdown), /visual OpenUI composition/);
+});
+
+test("rejects blank or oversized source before contacting the workspace agent", async () => {
+  await assert.rejects(generateDocumentLayout("owner", " \n "), { status: 422 });
+  await assert.rejects(generateDocumentLayout("owner", "a".repeat(48_001)), { status: 422 });
 });
 
 test("renders swatches only for literal hex colors through the OpenUI library", () => {
@@ -46,52 +166,70 @@ test("renders swatches only for literal hex colors through the OpenUI library", 
   assert.match(html, /Talk like a neighbor\./);
 });
 
-test("repairs small model slips instead of discarding the whole page", async () => {
+test("trims surplus arguments in older dashboard components without splitting quoted commas", async () => {
   const { trimArguments } = await import("../lib/server/openui-repair");
   assert.equal(trimArguments(`k = Kpis([Kpi("A, (b)", x.y, "number", null, null, "hint, with comma"), Kpi("B", 1)])`, { Kpi: 3 }),
     `k = Kpis([Kpi("A, (b)", x.y, "number"), Kpi("B", 1)])`);
-  // A reference to a card the model never defined is dropped, and the rest of the page stays valid.
-  const missing = program.replace("[hero, colors, voice]", "[hero, colors, ghost, voice]");
-  assert.equal(validateDocumentLayout(missing, markdown), program);
-  const orphan = program + "\nextra = Card([CardHeader(\"Unused\")])";
-  assert.throws(() => validateDocumentLayout(orphan, markdown), /Connect extra to root/);
 });
 
-test("repairs small model slips instead of discarding the whole page", async () => {
-  const { trimArguments } = await import("../lib/server/openui-repair");
-  assert.equal(trimArguments(`k = Kpis([Kpi("A, (b)", x.y, "number", null, null, "hint, with comma"), Kpi("B", 1)])`, { Kpi: 3 }),
-    `k = Kpis([Kpi("A, (b)", x.y, "number"), Kpi("B", 1)])`);
-  // A reference to a card the model never defined is dropped, and the rest of the page stays valid.
-  const missing = program.replace("[hero, colors, voice]", "[hero, colors, ghost, voice]");
-  assert.equal(validateDocumentLayout(missing, markdown), program);
-  const orphan = program + "\nextra = Card([CardHeader(\"Unused\")])";
-  assert.throws(() => validateDocumentLayout(orphan, markdown), /Connect extra to root/);
-});
+test("all documents serve formatted Markdown during generation and render cached OpenUI immediately", () => {
+  const layout = { source: program, generatedAt: 1, generation: { systemPrompt: "SYSTEM PROMPT", userMessage: markdown } };
+  for (const kind of ["brand", "playbook", "research"] as const) {
+    const target = { kind, id: "fernway", ...(kind === "research" && { documentId: "0123456789abcdef" }) };
+    const props = { target, markdown, contentHash: documentHash(markdown), name: "Fernway", empty: "Nothing saved yet." };
+    for (const generating of [false, true]) {
+      const loading = renderToStaticMarkup(createElement(DesignedDocument, { ...props, generating }));
+      assert.equal(loading.match(/role="status"/g)?.length, 1);
+      assert.match(loading, /Preparing visual layout/);
+      assert.match(loading, /class="document-reader"/);
+      assert.match(loading, /id="doc-voice-heading">Voice</);
+      assert.match(loading, /Warm and precise\. See <a href="https:\/\/example.com\/brand"/);
+      assert.doesNotMatch(loading, /document-design-pending|document-design-skeleton|role="alert"|>Retry design<|>Redesign<|class="openui-document"/);
+    }
 
-test("teaches the model with a brand and a playbook example that pass validation themselves", () => {
-  for (const example of [brandExample, playbookExample]) {
-    assert.equal(validateDocumentLayout(example, example), example);
-    assert.ok(documentLayoutPrompt.includes(example.split("\n")[1]));
+    const cached = renderToStaticMarkup(createElement(DesignedDocument, { ...props, layout }));
+    assert.match(cached, /class="openui-document"/);
+    assert.match(cached, /class="openui-doc-swatches"/);
+    assert.match(cached, /Talk like a neighbor\./);
+    assert.match(cached, />Small-batch coffee</);
+    assert.match(cached, />Redesign</);
+    assert.doesNotMatch(cached, />Fernway<|role="status"|class="document-reader"/);
+    if (kind === "research") {
+      assert.match(cached, />Reader</);
+      assert.match(cached, /<summary>Generation details<\/summary>/);
+      assert.match(cached, /<code>SYSTEM PROMPT<\/code>/);
+      assert.match(cached, /aria-label="Agent-generated OpenUI source"><code>root = Stack/);
+    } else {
+      assert.doesNotMatch(cached, /Document view|Warm and precise|SYSTEM PROMPT|Generation details|root = Stack/);
+    }
+
+    const refreshing = renderToStaticMarkup(createElement(DesignedDocument, { ...props, layout, generating: true }));
+    assert.match(refreshing, /role="status"/);
+    assert.match(refreshing, /Redesigning layout/);
+    assert.match(refreshing, /class="openui-document"/);
+    assert.doesNotMatch(refreshing, /class="document-reader"/);
+    assert.match(refreshing, /<button[^>]+\sdisabled=""[^>]*>[\s\S]*?Redesign<\/button>/);
   }
-  assert.match(documentLayoutPrompt, /large-heavy/);
-  assert.match(documentLayoutPrompt, /OverviewCardBlock of 3–4 key facts/);
 });
 
-test("shows the saved system prompt, user message, and OpenUI source under a designed page", async (t) => {
-  const { createRequire } = await import("node:module");
-  const require = createRequire(import.meta.url);
-  const componentPath = require.resolve("../components/designed-document.tsx");
-  t.after(() => { delete require.cache[componentPath]; });
-  const { DesignedDocument } = require(componentPath) as typeof import("../components/designed-document");
-  const props = {
-    target: { kind: "brand", id: "fernway" },
-    layout: { source: program, generatedAt: 1, generation: { systemPrompt: "SYSTEM PROMPT", userMessage: "Make this Markdown visually better" } },
-  } as ComponentProps<typeof DesignedDocument>;
-  const html = renderToStaticMarkup(createElement(DesignedDocument, props, createElement("p", null, "standard")));
-  assert.match(html, /<summary>Generation details<\/summary>/);
-  assert.match(html, /<code>SYSTEM PROMPT<\/code>/);
-  assert.match(html, /<code>Make this Markdown visually better<\/code>/);
-  assert.match(html, /aria-label="Agent-generated OpenUI source"><code>root = Stack/);
+test("failed designs show the saved Markdown and keep it readable during a retry", () => {
+  const source = "## Evidence\nSee [interviews](https://example.com/notes).\n\n| Channel | Count |\n|---|---|\n| Email | 12 |";
+  for (const pending of [false, true]) {
+    const fallback = renderToStaticMarkup(createElement(DocumentDesignFallback, {
+      markdown: source, name: "Launch", error: "The agent could not finish this design.", retry: () => {}, pending,
+    }));
+    assert.match(fallback, /id="doc-evidence-heading">Evidence</);
+    assert.match(fallback, /href="https:\/\/example.com\/notes"/);
+    assert.match(fallback, /<td>Email<\/td>/);
+    if (pending) {
+      assert.doesNotMatch(fallback, /role="alert"|The agent could not finish this design|>Retry design</);
+    } else {
+      assert.match(fallback, /role="alert"/);
+      assert.match(fallback, /The agent could not finish this design/);
+      assert.match(fallback, />Retry design</);
+      assert.doesNotMatch(fallback, /<button[^>]+\sdisabled=""/);
+    }
+  }
 });
 
 test("streams the page as the agent writes it, retries one invalid draft, and saves the exact prompts", async (t) => {
@@ -111,16 +249,30 @@ test("streams the page as the agent writes it, retries one invalid draft, and sa
     PRAGMA user_version = 9;`);
   old.close();
 
-  const requests: { prompt: string; message: string }[] = [];
+  const requests: { prompt: string; message: string; previous?: string }[] = [];
+  let agentUnavailable = false;
+  let endEarly = false;
+  let olderAgent = false;
+  const redesignDrafts: string[] = [];
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
     requests.push(JSON.parse(body));
+    if (olderAgent && requests.at(-1)?.previous) {
+      response.writeHead(422, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ message: "Check the document layout request." }));
+      return;
+    }
     response.writeHead(200, { "Content-Type": "application/x-ndjson" });
-    const draft = requests.length === 1 ? program.replace("root = Stack(", "root = Card(") : program;
+    if (agentUnavailable) {
+      response.end(JSON.stringify({ type: "error", status: 503, message: "The model is unavailable." }) + "\n");
+      return;
+    }
+    const isRepair = requests.at(-1)?.prompt.includes("Correct the following validation issue");
+    const draft = redesignDrafts.shift() ?? (olderAgent && isRepair ? composedProgram : requests.length === 2 || endEarly ? program : reader);
     const half = Math.floor(draft.length / 2);
     for (const text of [draft.slice(0, half), draft.slice(half)]) response.write(JSON.stringify({ type: "delta", text }) + "\n");
-    response.end(JSON.stringify({ type: "done" }) + "\n");
+    response.end(endEarly ? "" : JSON.stringify({ type: "done" }) + "\n");
   });
   await new Promise<void>((resolve) => server.listen(env.OMA_WORKSPACE_SOCKET, resolve));
   const { getDb } = await import("../lib/db");
@@ -134,15 +286,117 @@ test("streams the page as the agent writes it, retries one invalid draft, and sa
     await rm(dir, { recursive: true, force: true });
   });
 
-  const { documentLayoutMessage, generateDocumentLayout, readDocumentLayout } = await import("../lib/server/document-layout");
+  const hash = documentHash(markdown);
+  getDb().prepare("INSERT INTO document_layouts (user_id, content_hash, source, generated_at, system_prompt) VALUES (?, ?, ?, ?, ?)")
+    .run("owner", hash, program, 1, "OLD SYSTEM");
+  const legacy = readDocumentLayout("owner", markdown).layout;
+  assert.equal(legacy?.source, program);
+  assert.equal(legacy?.generation?.userMessage, "Make this Markdown visually better, easy to read, and fun to read. Keep all of its content.\n\n" + markdown);
+  assert.deepEqual(await generateDocumentLayout("owner", markdown, undefined, true), legacy);
+  assert.equal(requests.length, 0);
+
+  const update = getDb().prepare("UPDATE document_layouts SET source = ?, lease_until = ? WHERE user_id = ? AND content_hash = ?");
+  update.run(reader, Date.now() + 60_000, "owner", hash);
+  assert.deepEqual(readDocumentLayout("owner", markdown), { contentHash: hash, generating: true, layout: undefined });
+  await assert.rejects(generateDocumentLayout("owner", markdown, undefined, true), { status: 409 });
+  update.run(reader, null, "owner", hash);
+  assert.equal(readDocumentLayout("owner", markdown).layout, undefined);
+
   const events: { type: string }[] = [];
-  const layout = await generateDocumentLayout("owner", markdown, (event) => events.push(event));
+  const layout = await generateDocumentLayout("owner", markdown, (event) => events.push(event), true);
   assert.deepEqual(events.map(({ type }) => type), ["delta", "delta", "retry", "delta", "delta"]);
-  assert.equal(layout.source, program);
-  assert.equal(requests[0].message, documentLayoutMessage(markdown));
+  assert.deepEqual(requests.map(({ message }) => message), [markdown, markdown]);
+  assert.deepEqual(Object.keys(requests[0]).sort(), ["message", "prompt"]);
+  assert.equal(requests[0].prompt, documentLayoutPrompt);
+  assert.equal(requests[1].previous, reader);
   assert.match(requests[1].prompt, /Correct the following validation issue/);
   const saved = readDocumentLayout("owner", markdown).layout;
-  assert.equal(saved?.source, program);
-  assert.equal(saved?.generation?.userMessage, "Make this Markdown visually better, easy to read, and fun to read. Keep all of its content.\n\n" + markdown);
+  assert.equal(layout.source, program);
+  assert.deepEqual(saved, layout);
+  assert.equal(saved?.generation?.userMessage, markdown);
   assert.equal(saved?.generation?.systemPrompt, requests[1].prompt);
+  assert.equal(readDocumentLayout("owner", markdown + "edited").layout, undefined);
+  assert.equal(readDocumentLayout("different-owner", markdown).layout, undefined);
+  assert.deepEqual(await generateDocumentLayout("owner", markdown, undefined, true), saved);
+  assert.equal(requests.length, 2);
+  await assert.rejects(generateDocumentLayout("owner", markdown), { status: 502, retryHint: "structure", message: /Both model drafts.*rooted in a Stack/ });
+  assert.match(requests[2].prompt, /reader chose Redesign.*1\. Full width: Card\(column: CardHeader@L1\).*3\. Full width: Card/s);
+  assert.equal(requests[2].message, markdown);
+  endEarly = true;
+  await assert.rejects(generateDocumentLayout("owner", markdown), /stream ended before/);
+  agentUnavailable = true;
+  const priorRequests = requests.length;
+  await assert.rejects(generateDocumentLayout("owner", markdown), { status: 503, message: "The model is unavailable." });
+  assert.equal(requests.length, priorRequests + 1, "agent failures do not retry as invalid layouts");
+  assert.deepEqual(readDocumentLayout("owner", markdown), { contentHash: documentHash(markdown), layout: saved, generating: false });
+  olderAgent = true;
+  agentUnavailable = false;
+  endEarly = false;
+  const beforeLegacy = requests.length;
+  assert.equal((await generateDocumentLayout("owner", markdown)).source, composedProgram);
+  assert.deepEqual(requests.slice(beforeLegacy).map(({ message, previous }) => [message, previous]), [
+    [markdown, undefined], [markdown, reader], [markdown, undefined],
+  ]);
+
+  // A cosmetic rewrite of the same two bands should be repaired before replacing the saved design.
+  olderAgent = false;
+  const restyled = composedProgram.replace('"column", "l"', '"column", "xl"').replaceAll("voicePair", "spread");
+  const rearranged = composedProgram.replace("[palette, voicePair]", "[voicePair, voice]").replace("[voice], [guide]", "[guide], [palette]").replace("wide-left", "wide-right");
+  redesignDrafts.push(restyled, rearranged);
+  const beforeRedesign = requests.length;
+  const redesigned = await generateDocumentLayout("owner", markdown);
+  assert.equal(redesigned.source, rearranged);
+  assert.equal(readDocumentLayout("owner", markdown).layout?.source, rearranged);
+  const [original, repair] = requests.slice(beforeRedesign);
+  assert.match(original.prompt, /1\. Full width: ColorSwatches@L3\n2\. SplitRow\(wide-left; left: PullQuote@L7 \| right: MarkDownRenderer\)/);
+  assert.match(repair.prompt, /Redesign repeated the saved page arrangement/);
+  assert.equal(repair.previous, restyled);
+  assert.equal(original.message, markdown);
+  assert.equal(repair.message, markdown);
+
+  await t.test("manual retry remembers the failed check, bypasses saved layouts and makes a distinct model request on each click", async () => {
+    const source = markdown + "\n";
+    const inventedQuote = 'root = Stack([PullQuote("A quote the source never made.")])';
+    const before = requests.length;
+    redesignDrafts.push(inventedQuote, inventedQuote, program, composedProgram);
+    await assert.rejects(generateDocumentLayout("owner", source, undefined, true), (error: unknown) => {
+      assert.ok(error instanceof DocumentLayoutValidationError);
+      assert.equal(error.retryHint, "evidence");
+      assert.match(error.message, /Both model drafts failed the layout check.*exact passage/);
+      return true;
+    });
+    assert.equal(requests.length - before, 2);
+    assert.equal(readDocumentLayout("owner", source).layout, undefined);
+    const firstRetry = await generateDocumentLayout("owner", source, undefined, true, "evidence");
+    assert.equal(firstRetry.source, program);
+    const secondRetry = await generateDocumentLayout("owner", source, undefined, true, "evidence");
+    assert.equal(secondRetry.source, composedProgram);
+    const calls = requests.slice(before);
+    assert.equal(calls.length, 4);
+    assert.ok(calls.every((call) => call.message === source));
+    assert.equal(calls[1].previous, inventedQuote);
+    const references = calls.slice(2).map(({ prompt, previous }) => {
+      assert.match(prompt, /Check every quotation, link, color, and measurement/);
+      assert.equal(previous, undefined);
+      return /fresh draft \(request ([a-f0-9]{12})\)/.exec(prompt)?.[1];
+    });
+    assert.ok(references.every(Boolean));
+    assert.notEqual(references[0], references[1]);
+  });
+
+  await t.test("a save failure preserves the prior layout and never asks the model to repair a valid draft", async () => {
+    const before = requests.length;
+    getDb().exec(`CREATE TEMP TRIGGER fail_save BEFORE UPDATE OF source ON document_layouts
+      BEGIN SELECT RAISE(ABORT, 'fixture save failure'); END;`);
+    try {
+      redesignDrafts.push(program);
+      await assert.rejects(generateDocumentLayout("owner", markdown), { status: 500, message: /passed validation.*couldn’t save/ });
+      assert.equal(requests.length - before, 1);
+      const state = readDocumentLayout("owner", markdown);
+      assert.equal(state.generating, false);
+      assert.equal(state.layout?.source, rearranged);
+    } finally {
+      getDb().exec("DROP TRIGGER fail_save");
+    }
+  });
 });

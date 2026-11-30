@@ -124,6 +124,19 @@ try {
   const chatActivity = "/api/chat/activity?thread=" + randomUUID();
   assert.ok([307, 401].includes((await request(chatActivity)).status));
   assert.equal((await request("/api/chat/activity?thread=invalid", { headers })).status, 422);
+  const layoutStatus = "/api/workspace/layouts?kind=brand&id=fixture";
+  assert.ok([307, 401].includes((await request(layoutStatus)).status));
+  const offlineLayout = await request(layoutStatus, { headers });
+  assert.equal(offlineLayout.status, 503);
+  assert.equal(offlineLayout.headers.get("cache-control"), "private, no-store");
+  const retryDesign = (retryHint) => request("/api/workspace/layouts", {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "brand", id: "fixture", reuseExisting: false, retryHint }),
+  });
+  assert.equal((await retryDesign("structure")).status, 503, "A supported retry reaches the offline workspace.");
+  assert.equal((await retryDesign("user-supplied instructions")).status, 404, "Unknown retry hints are rejected before generation.");
+  const researchStatus = "/api/workspace/layouts?kind=research&id=fixture&documentId=9876abcd1234def0";
+  assert.equal((await request(researchStatus, { headers })).status, 503);
   await assertPage("/tasks", "Tasks unavailable", headers);
   await assertPage("/campaigns/fixture?view=deploy", "Campaign chat", headers);
   const lifecyclePath = "/api/campaigns/fixture/lifecycle";

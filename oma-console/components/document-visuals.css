@@ -1,0 +1,229 @@
+/* Styles the reading order, responsive columns, and editorial figures of model-composed documents. */
+
+.openui-document .doc-split-row {
+  width: 100%;
+  min-width: 0;
+  container: document-row / inline-size;
+}
+.openui-document .doc-split-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(1.25rem, 3cqi, 2rem);
+}
+.openui-document .doc-split-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-width: 0;
+  gap: var(--openui-space-m, .75rem);
+  container-type: inline-size;
+}
+/* A chat pane or research sidebar can narrow a row even on a large screen. */
+@container document-row (min-width: 40rem) {
+  .openui-document .doc-split-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .openui-document [data-widths="wide-left"] > .doc-split-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .openui-document [data-widths="wide-right"] > .doc-split-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+}
+
+.openui-document :is(.doc-visual-quote, .doc-visual-pair, .doc-visual-bars, .doc-visual-figures, .doc-visual-track) {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.openui-document :is(.doc-visual-pair, .doc-visual-bars, .doc-visual-figures, .doc-visual-track) > figcaption {
+  margin-block: 0 .95rem;
+  color: var(--document-ink);
+  font-size: clamp(1.2rem, 3cqi, 1.65rem);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -.035em;
+}
+.openui-document .doc-visual-quote {
+  --quote-surface: color-mix(in srgb, var(--document-tint, var(--accent)) 28%, #192922);
+  display: grid;
+  gap: .65rem;
+  padding: clamp(1.25rem, 4.5cqi, 2.75rem);
+  border-radius: 2px 14px 14px 2px;
+  background: var(--quote-surface);
+  color: #fffaf0;
+}
+.openui-document .doc-visual-quote-mark {
+  height: .66em;
+  color: #e0d9c5;
+  font: 700 3.6rem/.92 Georgia, serif;
+}
+.openui-document .doc-visual-quote blockquote {
+  max-width: 36ch;
+  margin: 0;
+  color: inherit;
+  font-size: clamp(1.45rem, 5.1cqi, 3rem);
+  font-weight: 500;
+  line-height: 1.13;
+  letter-spacing: -.04em;
+  text-wrap: pretty;
+}
+.openui-document .doc-visual-quote figcaption {
+  margin-top: .3rem;
+  color: #e4e2d8;
+  font-size: .86rem;
+  line-height: 1.4;
+}
+.openui-document .doc-visual-pair dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0;
+  border-block: 2px solid var(--document-line);
+  background: var(--document-wash);
+}
+.openui-document .doc-visual-pair dl > div {
+  min-width: 0;
+  padding: clamp(.95rem, 3.3cqi, 1.7rem);
+}
+.openui-document .doc-visual-pair dl > div + div {
+  border-inline-start: 1px solid var(--document-line);
+  background: var(--surface);
+}
+.openui-document .doc-visual-pair dt {
+  color: var(--document-ink);
+  font-size: .88rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.openui-document .doc-visual-pair dd {
+  margin: .65rem 0 0;
+  color: var(--text);
+  font-size: clamp(1rem, 2.5cqi, 1.25rem);
+  line-height: 1.45;
+  letter-spacing: -.02em;
+  white-space: pre-line;
+}
+.openui-document .doc-visual-bars dl {
+  display: grid;
+  gap: .85rem;
+  margin: 0;
+  padding-block: 1rem;
+  border-block: 1px solid var(--document-line);
+}
+.openui-document .doc-visual-bars dl > div {
+  display: grid;
+  grid-template-columns: minmax(5rem, 26%) minmax(1rem, 1fr) minmax(3.5rem, max-content);
+  grid-template-areas: "label bar value";
+  align-items: center;
+  gap: .8rem;
+}
+.openui-document .doc-visual-bars dt { grid-area: label; font-size: .95rem; line-height: 1.3; }
+.openui-document .doc-visual-bars dd { display: contents; }
+.openui-document .doc-visual-bars strong {
+  grid-area: value;
+  justify-self: end;
+  color: var(--document-ink);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+.openui-document .doc-visual-bar-rail {
+  grid-area: bar;
+  height: .8rem;
+  border-radius: 0 3px 3px 0;
+  background: var(--document-wash);
+}
+.openui-document .doc-visual-bar-rail i {
+  display: block;
+  height: 100%;
+  background: var(--document-ink);
+  border-radius: inherit;
+}
+
+.openui-document .doc-visual-figures dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding-block: 1rem;
+  border-block: 1px solid var(--document-line);
+}
+.openui-document .doc-visual-figures dl > div {
+  min-width: 0;
+  padding-inline-start: .9rem;
+  border-inline-start: 3px solid var(--document-line);
+}
+.openui-document .doc-visual-figures dt { color: var(--document-ink); font-size: .86rem; font-weight: 600; }
+.openui-document .doc-visual-figures dd { margin: .3rem 0 0; }
+.openui-document .doc-visual-figures strong {
+  display: block;
+  color: var(--document-ink);
+  font-size: clamp(1.75rem, 5.5cqi, 3.1rem);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -.055em;
+  font-variant-numeric: tabular-nums;
+}
+.openui-document .doc-visual-figures small {
+  display: block;
+  margin-top: .45rem;
+  color: var(--text);
+  font-size: .9rem;
+  line-height: 1.35;
+}
+
+/* The rail follows the authored order and turns vertical when columns would squeeze the phase copy. */
+.openui-document .doc-visual-track ol { display: grid; margin: 0; padding: 0; list-style: none; }
+.openui-document .doc-visual-track li {
+  position: relative;
+  min-width: 0;
+  padding: 0 0 1.15rem 1.8rem;
+}
+.openui-document .doc-visual-track li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset: .65rem auto -.65rem .28rem;
+  width: 2px;
+  background: var(--document-line);
+}
+.openui-document .doc-visual-track li::after {
+  content: "";
+  position: absolute;
+  top: .4rem;
+  left: 0;
+  width: .7rem;
+  height: .7rem;
+  border: 2px solid var(--document-ink);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.openui-document .doc-visual-track small {
+  display: block;
+  margin-block: 0 .35rem;
+  color: var(--document-ink);
+  font-size: .82rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.openui-document .doc-visual-track strong {
+  display: block;
+  font-size: 1.08rem;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+}
+.openui-document .doc-visual-track p { margin: .4rem 0 0; font-size: .95rem; line-height: 1.5; }
+@container (min-width: 38rem) {
+  .doc-visual-track ol:not(:has(> :nth-child(5))) { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .openui-document .doc-visual-track ol:not(:has(> :nth-child(5))) > li { padding: 1.6rem 1rem 0 0; }
+  .openui-document .doc-visual-track ol:not(:has(> :nth-child(5))) > li:not(:last-child)::before {
+    inset: .72rem 0 auto .35rem;
+    width: auto;
+    height: 2px;
+  }
+}
+@container (max-width: 27rem) {
+  .openui-document .doc-visual-pair dl { grid-template-columns: minmax(0, 1fr); }
+  .openui-document .doc-visual-pair dl > div + div { border-inline-start: 0; border-block-start: 1px solid var(--document-line); }
+  .openui-document .doc-visual-bars dl > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "label value" "bar bar";
+    gap: .35rem .65rem;
+  }
+}

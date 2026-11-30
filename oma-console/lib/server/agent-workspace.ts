@@ -192,7 +192,8 @@ export async function workspaceStream(path: string, body: object, onEvent: (even
       response.on("data", (chunk: string) => {
         size += chunk.length;
         if (size > 4 * 1024 * 1024) {
-          req.destroy(unavailable());
+          reject(unavailable());
+          req.destroy();
           return;
         }
         buffered += chunk;
@@ -202,7 +203,9 @@ export async function workspaceStream(path: string, body: object, onEvent: (even
         try {
           for (const line of lines) if (line.trim()) onEvent(JSON.parse(line));
         } catch (error) {
-          req.destroy(error instanceof Error ? error : unavailable());
+          // An error event and the response end can arrive together. Settle before closing the socket.
+          reject(error instanceof WorkspaceRequestError ? error : unavailable());
+          req.destroy();
         }
       });
       response.on("error", () => reject(unavailable()));
@@ -303,13 +306,13 @@ export async function readCampaignKanbanStatus(campaign: Pick<SavedCampaign, "id
 
 export async function loadBrandDocument(id: string, docId: string) {
   if (!workspaceId.safeParse(id).success || !documentId.safeParse(docId).success) {
-    return { error: "This brand document was not found." };
+    return { error: "This brand document was not found.", status: 404 };
   }
   try {
     const parsed = brandDocument.safeParse(await workspaceRequest("/workspace/brands/" + id + "/documents/" + docId));
-    return parsed.success ? { document: parsed.data } : { error: "The agent workspace returned an invalid document." };
+    return parsed.success ? { document: parsed.data } : { error: "The agent workspace returned an invalid document.", status: 502 };
   } catch (error) {
-    if (error instanceof WorkspaceRequestError) return { error: error.message };
+    if (error instanceof WorkspaceRequestError) return { error: error.message, status: error.status };
     throw error;
   }
 }

@@ -7,6 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { MarkdownContent, WorkspaceDocument, WorkspaceDocumentContents } from "../components/workspace-document";
+import { DocumentReader } from "../components/document-reader";
 import { extractPalette, listLayout, markdownText, parseWorkspaceDocument, phaseLabel } from "../lib/workspace-document";
 
 const brand = `# Fernway Coffee
@@ -56,6 +57,51 @@ const render = (text: string, name = "Fernway Coffee") =>
   renderToStaticMarkup(createElement(WorkspaceDocument, { document: parseWorkspaceDocument(text), name, empty: "Nothing yet." }));
 
 const firstList = (text: string) => parseWorkspaceDocument(text).intro.find((node): node is List => node.type === "list")!;
+
+function read(text: string, name?: string) {
+  const document = parseWorkspaceDocument(text);
+  return renderToStaticMarkup(createElement(DocumentReader, { document, name }));
+}
+
+test("reads the RelayDesk template as labeled evidence without requiring section headings", () => {
+  const markdown = [
+    "# RelayDesk brand knowledge", "",
+    "- Audience: The [product page](https://relaydesk.example/product) positions RelayDesk for operations leads at small agencies coordinating client onboarding.",
+    "- Product: The [workflow guide](https://relaydesk.example/help/workflows) shows task owners, handoff dates, and status. It does not substantiate claims about time or money saved.",
+    "- Conversion: The [pricing page](https://relaydesk.example/pricing) points to a trial signup. The signed-in onboarding path and successful first workflow were not checked.",
+    "- Open questions: Confirm the first buyer segment, approved customer proof, and who can authorize read-only funnel reporting.",
+  ].join("\n");
+  const html = read(markdown);
+  assert.match(html, /<dl class="doc-facts">/);
+  for (const label of ["Audience", "Product", "Conversion", "Open questions"]) assert.ok(html.includes("<dt>" + label + "</dt>"));
+  for (const path of ["product", "help/workflows", "pricing"]) assert.ok(html.includes('href="https://relaydesk.example/' + path + '"'));
+  assert.match(html, /were not checked/);
+  assert.doesNotMatch(html, /reader-contents/);
+  assert.doesNotMatch(render(markdown), /class="doc-facts"/);
+});
+
+test("unstructured, timed, and nested source lists stay prose in Reader", () => {
+  for (const markdown of [
+    "- 09:30 before kickoff\n- 12:00 lunch",
+    "- https://relaydesk.example/product\n- https://relaydesk.example/pricing",
+    "- Product: Workflow\n- Learn about the audience.",
+    "- Audience: Agencies\n  - Interview the buyer\n- Product: Software",
+  ]) assert.doesNotMatch(read(markdown), /class="doc-facts"/);
+});
+
+test("research documents retain links in titles, field labels, palette attributions and phase headings", () => {
+  const html = read([
+    "# [Evidence](https://example.com/brief)", "",
+    "Palette: Ink #112233, Clay #445566, [Mint](https://example.com/mint) #778899.", "",
+    "## Identity", "- Forest #2F4A3A ([packaging](https://example.com/packaging))", "- Ember #D98E4A", "",
+    "## Budget", "- **[Source](https://example.com/budget):** 100", "- **Total:** 200", "",
+    "## Plan", "### Phase 1: [Interview](https://example.com/interview)", "Meet the buyer.", "### Phase 2", "Publish.",
+  ].join("\n"), "Evidence");
+  for (const path of ["brief", "mint", "packaging", "budget", "interview"]) assert.ok(html.includes('href="https://example.com/' + path + '"'));
+  assert.match(html, /aria-label="On this page"/);
+  assert.match(html, /href="#doc-plan"/);
+  assert.match(html, /<ol class="reader-groups">/);
+});
 
 test("splits a brand file into an opening, sections, and paired guidance", () => {
   const document = parseWorkspaceDocument(brand);

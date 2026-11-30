@@ -1,6 +1,6 @@
 /** Repairs small, unambiguous slips in model-written OpenUI Lang before validation. */
 
-import type { createParser } from "@openuidev/lang-core";
+import { isElementNode, split, tokenize, type createParser, type ElementNode } from "@openuidev/lang-core";
 
 type Parser = ReturnType<typeof createParser>;
 
@@ -28,6 +28,63 @@ export function structureProblem(meta: ReturnType<Parser["parse"]>["meta"]) {
   return "";
 }
 
+/** Keep a section in its model-selected column when the root also includes the exact same statement. */
+export function removeRepeatedSplitSections(source: string, root: ElementNode) {
+  const children = root.props.children;
+  if (!Array.isArray(children)) return source;
+  const inRow = new Set<string>();
+  for (const section of children) {
+    if (!isElementNode(section) || section.typeName !== "SplitRow") continue;
+    for (const column of [section.props.left, section.props.right]) {
+      if (!Array.isArray(column)) continue;
+      for (const item of column) {
+        if (isElementNode(item) && item.statementId) inRow.add(item.statementId);
+      }
+    }
+  }
+  if (!children.some((child) => isElementNode(child) && child.statementId && inRow.has(child.statementId))) return source;
+
+  const statements = split(tokenize(source));
+  const rootStart = statements.find((statement) => statement.id === "root")?.tokens[0].start;
+  const argsStart = source.indexOf("(", rootStart) + 1;
+  const args = source.slice(argsStart);
+  let listStart = argsStart + (args.match(/^\s*/)?.[0].length ?? 0);
+  if (source[listStart] !== "[") {
+    // A named array can also supply the root's child list.
+    const name = /^\s*(\w+)\s*(?=[,)])/.exec(args)?.[1];
+    const start = statements.find((statement) => statement.id === name)?.start;
+    const definition = start === undefined ? undefined : /^\w+\s*=\s*\[/.exec(source.slice(start));
+    if (start !== undefined && definition) listStart = start + definition[0].length - 1;
+  }
+  const list = source[listStart] === "[" && splitArguments(source, listStart + 1);
+  if (list) {
+    const kept = list.parts.filter((part) => !inRow.has(part.trim()));
+    if (kept.length < list.parts.length) {
+      return source.slice(0, listStart + 1) + kept.join(",").trimStart() + source.slice(list.end);
+    }
+  }
+  throw new Error("Place each section once. Remove the repeated root references to sections already displayed inside a SplitRow.");
+}
+
+/** Restore Card's optional default variant when its second argument is unambiguously a Stack direction. */
+export function restoreCardVariants(source: string) {
+  const insertions: number[] = [];
+  for (const token of tokenize(source)) {
+    if (token.v !== "Card" || token.start === undefined) continue;
+    const open = /^Card\s*\(/.exec(source.slice(token.start));
+    if (!open) continue;
+    const start = token.start + open[0].length;
+    const args = splitArguments(source, start);
+    if (!args || !/^"(?:row|column)"$/.test(args.parts[1]?.trim() ?? "")) continue;
+    insertions.push(start + args.parts[0].length + 1);
+  }
+  // Insert from right to left so nested Card calls retain their source offsets.
+  let repaired = source;
+  for (const offset of insertions.sort((a, b) => b - a)) {
+    repaired = repaired.slice(0, offset) + ' "card",' + repaired.slice(offset);
+  }
+  return repaired;
+}
 
 /** Keep only the first arguments of the named components, dropping extras such as invented previous values. */
 export function trimArguments(source: string, limits: Record<string, number>) {

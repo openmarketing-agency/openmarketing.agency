@@ -62,7 +62,7 @@ export function BrandAssets({ brand }: { brand: SavedBrand }) {
         </section>
       ))}
       {!!colors.length && (
-        <section className="record-group">
+        <section className="record-group" id="brand-palette">
           <h2>Palette</h2>
           <dl className="record-palette">
             {colors.map(([name, value]) => (
