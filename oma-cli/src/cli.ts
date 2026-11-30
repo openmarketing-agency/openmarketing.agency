@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { runApps } from './app-manager/cli';
 import { cliVersions, compare, nativeVersions, versionArg, type Channel } from './release';
 import { cliArch, installCli, upgradeCli } from './self-update';
-import { applyStack, browserStatus, cleanDevStack, devStack, installed, lifecycle, logs, setBrowser, stackStatus } from './stack';
+import { applyStack, browserStatus, cleanDevStack, devStack, installed, lifecycle, logs, setBrowser, stackStatus, superviseInstalledAgent } from './stack';
 import { consoleProbe, nativeHostPlatform } from './native-stack';
 import { cleanLocalDev, isLocalDev, localDevStatus, runLocalDev, setupLocalDev, startLocalBackground, stopLocalDev } from './local-dev';
 
@@ -105,6 +105,9 @@ async function main([command, ...args]: string[]) {
     case '_dev-supervisor':
       if (output || positional.length) return invalid();
       return runLocalDev('oma-console', false, consoleProbe);
+    case '_agent-supervisor':
+      if (output || positional.length !== 1) return invalid();
+      return superviseInstalledAgent(versionArg(positional[0]));
     case 'install': case 'upgrade': {
       const dev = command === 'install' && positional[0] === '--dev';
       if (dev) positional.shift();

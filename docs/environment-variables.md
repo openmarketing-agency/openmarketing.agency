@@ -38,7 +38,7 @@ Ports must be distinct across enabled listeners and in the range 1024–65535. T
 
 ## OMA Agent — native services
 
-`oma` launches Gateway, Workspace API, and Kanban through systemd. Paths shown relative to the installation directory are passed to the processes as absolute paths.
+OMA's supervisor launches Gateway, Workspace API, and Kanban. Paths shown relative to the installation directory are passed to the worker processes as absolute paths.
 
 ```yaml
 oma-agent-shared:

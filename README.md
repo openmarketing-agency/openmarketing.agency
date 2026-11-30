@@ -1,16 +1,19 @@
 # Open Marketing Agency
 
+> [!NOTE]
+> OMA is still in active development. Features and setup instructions may change.
+
 OMA is a self-hosted workspace for marketing campaigns and tool connections. The stack includes the [Next.js console](oma-console/) and [OMA Agent (Hermes)](oma-agent/). The [`oma` CLI](oma-cli/) also manages optional catalog apps and their Traefik ingress. The agent runtime preserves existing workspace records and profiles and ships the OMA Agent starters, not repository campaign templates or skills.
 
 New to the codebase? See the [architecture and workflow diagrams](docs/architecture.md).
 
 ## Run OMA
 
-`oma-cli` installs OMA Agent natively on Linux and manages its Gateway, headless Kanban API, and Workspace API under systemd. Next.js runs in Docker, with optional Camofox in a separate container. Neither the agent nor the console gets the Docker socket. No model key is required at startup.
+`oma-cli` runs OMA Agent's Gateway, headless Kanban API, and Workspace API under its own supervisor. Next.js runs in Docker, with optional Camofox in a separate container. Neither the agent nor the console gets the Docker socket. No model key is required at startup.
 
 ### Released stack
 
-Install the standalone [OMA CLI](oma-cli/README.md) on Linux amd64 or arm64 with systemd, Python 3.12+, GNU tar, and local rootful Docker with Compose. Prepare a root-owned installation directory and a dedicated non-root agent account.
+Install the standalone [OMA CLI](oma-cli/README.md) on Linux amd64 or arm64 with Bubblewrap (`bubblewrap`), Python 3.12+, GNU tar, and local rootful Docker with Compose. Prepare a root-owned installation directory and a dedicated non-root agent account. The Agent supervisor does not require systemd and is not registered to start at boot.
 
 ```sh
 sudo OMA_AGENT_USER=oma-agent oma install
@@ -40,7 +43,7 @@ make dev-clean     # Stop and remove dev containers; keep .oma data and images
 make dev-console   # Standalone console development, without the local agent
 ```
 
-On macOS, use `make dev-console` or run full-stack development inside a Linux VM that has its own Docker daemon and systemd. Use distinct ports and state for concurrent installations.
+On Apple Silicon, `make dev-install` and `make dev` run the Agent natively on macOS and the console in local Docker. The Docker daemon must reach the Mac's loopback listeners via `host.docker.internal` (verified with Colima). The published binaries and stack bundles are still Linux-only. Use distinct ports and state for concurrent installations.
 
 ### Data and existing installs
 
