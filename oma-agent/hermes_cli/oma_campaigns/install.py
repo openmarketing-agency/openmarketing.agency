@@ -25,7 +25,7 @@ from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.role_skills import write_skill_inventory
 from hermes_cli.oma_campaigns.settings import (
     apply_profile_settings,
-    credential_keys, enforce_toolset_baseline, materialize_agent_settings, read_agent_record, resolve_settings, settings_from,
+    credential_keys, enforce_toolset_baseline, read_agent_record, settings_from,
 )
 from hermes_cli.oma_campaigns.source import (
     DEFAULT_CAMPAIGN_MODE, PUBLICATION_APPROVAL_GUIDANCE, PUBLICATION_DELIVERY_GUIDANCE,
@@ -468,8 +468,8 @@ def ensure_analyst(home: Path, config_path: Path, config: dict) -> dict:
                           create_mode=0o600)
     if not profile.exists():
         saved, inherited = snapshot(home, config)
-        effective = resolve_settings(settings_from(saved, campaign_id), settings_from(authored, agent_id))
-        effective, _ = role_routing(config, effective, authored, {})
+        effective = {**settings_from(saved, campaign_id), **settings_from(authored, agent_id),
+                     **role_routing(config, saved.get("mcp_servers", {}), authored, {})}
         policy = enforce_toolset_baseline({**authored, **effective}, agent_id)
         native = _with_kanban({**effective, "agent": policy["agent"], "tools": policy["tools"], "skills": {},
                                "_config_version": DEFAULT_CONFIG["_config_version"]}, board, orchestrator, agent_id)
@@ -477,7 +477,7 @@ def ensure_analyst(home: Path, config_path: Path, config: dict) -> dict:
         camofox, skipped = _configure_camofox(home, configs)
         if new_record and agent_id in skipped:
             authored = _without_camofox(authored)
-        credentials = {**inherited.for_agent(config, authored), **camofox.get(agent_id, {})}
+        credentials = {**inherited.for_agent(config, authored, native=native), **camofox.get(agent_id, {})}
         saves, scratch = (_agent_data_dir(home, agent_id, part) for part in ("saves", "tmp"))
         saves.mkdir(exist_ok=True)
         scratch.mkdir(exist_ok=True)
@@ -488,9 +488,7 @@ def ensure_analyst(home: Path, config_path: Path, config: dict) -> dict:
         provision_profile(ProfileCreateRequest(name=agent_id, alias=False, mirror_credentials=False,
                                                description=agent.description, soul=soul),
                           initialize=partial(_initialize, agent, configs[agent_id], credentials))
-        managed = materialize_agent_settings(authored, effective)
-        write_record |= managed != authored
-        authored = managed
+
     remove_retired_analytics_keys(profile, retired_analytics_keys(load_env_file(_real_path(profile / ".env"))))
     if write_record:
         atomic_config_replace(record_path, authored)
@@ -556,9 +554,8 @@ def _install(home: Path, campaign_id: str, *, definition: dict | None = None) ->
         resolved_campaign, inherited = snapshot(home, config)
         reports_keys = bool(inherited.mcp) or ("model" not in config and "model" in resolved_campaign)
         defaults = settings_from(resolved_campaign, campaign_id)
-        effective = {agent.id: resolve_settings(defaults, settings_from(agent.config, agent.id))
-                     for agent in campaign.agents}
-        effective = {agent.id: role_routing(config, effective[agent.id], agent.config, {})[0]
+        effective = {agent.id: {**defaults, **settings_from(agent.config, agent.id),
+                               **role_routing(config, defaults.get("mcp_servers", {}), agent.config, {})}
                      for agent in campaign.agents}
         board = f"campaign-{campaign.id}"
         authored = {
@@ -573,12 +570,14 @@ def _install(home: Path, campaign_id: str, *, definition: dict | None = None) ->
             for agent in campaign.agents
         }
         for agent in campaign.agents:
+            configs[agent.id].pop("integration_connections", None)
+            configs[agent.id].pop("composio_router", None)
             configs[agent.id], _ = apply_profile_settings(
                 configs[agent.id], authored[agent.id], resolved_campaign, agent.id,
                 orchestrator=agent.id == campaign.orchestrator, campaign=True,
             )
         camofox, skipped_camofox = _configure_camofox(home, configs)
-        credentials = {agent.id: {**inherited.for_agent(config, agent.config),
+        credentials = {agent.id: {**inherited.for_agent(config, agent.config, native=configs[agent.id]),
                                   **camofox.get(agent.id, {})} for agent in campaign.agents}
         for name in {name for values in credentials.values() for name in values}:
             require_env_writable(name, "set")
@@ -598,7 +597,7 @@ def _install(home: Path, campaign_id: str, *, definition: dict | None = None) ->
         for agent_id, settings in effective.items():
             path, agent_record = read_agent_record(home, campaign_id, agent_id)
             policy = {key: authored[agent_id][key] for key in ("agent", "tools")}
-            updated = materialize_agent_settings({**agent_record, **policy}, settings)
+            updated = {**agent_record, **policy}
             if agent_id in skipped_camofox:
                 updated = _without_camofox(updated)
             if reports_keys:

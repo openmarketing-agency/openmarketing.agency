@@ -188,6 +188,8 @@ OMA chat activity and background completion delivery are implemented in [the age
 
 **Code to read** · [Host app-manager bridge](../oma-cli/src/host-app-manager.ts) · [Console Apps API](../oma-console/lib/server/apps-http.ts) · [Campaign Tools tab](../oma-console/components/campaign-tools.tsx) · [Workspace bindings](../oma-agent/hermes_cli/oma_workspace/integration_bindings.py)
 
+Campaign and OMA agent records author sources as `integration_connections`. The agent record holds explicit overrides only; an omitted entry inherits the campaign at sync. The native Hermes profile holds the generated `mcp_servers` and admitted toolsets. The shared Composio router is configured separately in the default agent’s Settings. Managed app destinations and approval checks continue to belong to the campaign.
+
 ## 6. Campaign save, sync, deploy, and start
 
 ```mermaid

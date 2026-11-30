@@ -76,13 +76,13 @@ const campaignConfiguration = z.object({
 const toolkitSlug = z.string().regex(/^(?=[a-z0-9]|_[0-9])[a-z0-9_-]{1,128}$/);
 // Integrations with a Composio toolkit are connected in Composio; the others need a custom MCP endpoint.
 const campaignIntegration = z.object({ id: workspaceId, name: z.string(), slug: toolkitSlug.nullable() });
-const manualCampaignIntegration = z.object({ id: publicationCampaignId, name: z.string(), url: z.string() });
+
 const campaign = record.extend({
   playbookId: z.string(), version: z.string(), orchestrator: z.string(), agentIds: strings,
   goals: strings, plans: strings, board: z.string(),
   integrationConfigInvalid: z.boolean().optional(),
   requiredIntegrations: z.array(campaignIntegration).optional(),
-  manualIntegrations: z.array(manualCampaignIntegration).optional(),
+
   installationState: z.string().optional(), model: z.string().optional(),
   lifecycleState: z.string().optional(), mode: campaignMode.optional(),
   configuration: campaignConfiguration.optional(),
@@ -129,7 +129,7 @@ export type SavedPlaybook = z.infer<typeof playbook>;
 export type CampaignConfiguration = z.infer<typeof campaignConfiguration>;
 export type SavedCampaign = z.infer<typeof campaign>;
 export type RequiredIntegration = NonNullable<SavedCampaign["requiredIntegrations"]>[number];
-export type ManualCampaignIntegration = z.infer<typeof manualCampaignIntegration>;
+
 export type SavedAgent = z.infer<typeof agent>;
 
 export const brandUpdate = z.object({
@@ -234,7 +234,7 @@ export async function workspaceRequest(
   const { send, address, authorization } = workspaceTransport();
   const payload = body ? JSON.stringify(body) : undefined;
   const timeout = path.endsWith("/deploy") ? 130_000 : method === "POST" || path.endsWith("/lifecycle") ? 70_000
-    : path.endsWith("/custom-mcp") ? 15_000 : path.endsWith("/tool-connections") ? 25_000 : 6_000;
+    : path.endsWith("/tool-connections") ? 25_000 : 6_000;
   return new Promise((resolve, reject) => {
     const req = send({
       ...address, path, method,
@@ -447,7 +447,7 @@ const campaignUpdate = z.object({
 );
 
 export type CampaignConfigurationResult = {
-  mcpToolCount?: number;
+
   staged?: boolean;
   configuration?: CampaignConfiguration;
   error?: string;
@@ -505,7 +505,7 @@ const toolIntegration = z.object({
   id: workspaceId, name: z.string(), composio: toolkitSlug.nullable(), local: z.boolean(),
   binding: integrationBinding.nullable(), deployments: z.array(deployment), local_status: z.string().nullish(),
   external_endpoints: z.array(z.object({ id: connectionId, name: z.string() })), applied: z.boolean(),
-  explicit: z.boolean().optional(), effective_source: z.enum(["oma-managed", "composio", "external-mcp", "legacy-mcp"]).nullish(),
+  explicit: z.boolean().optional(), effective_source: z.enum(["oma-managed", "composio", "external-mcp"]).nullish(),
   composio_status: z.string().optional(),
 });
 export type ToolIntegration = z.infer<typeof toolIntegration>;
@@ -524,9 +524,7 @@ export async function readCampaignToolConnections(id: string): Promise<CampaignT
 }
 
 async function campaignToolReadiness(campaign: SavedCampaign, start: boolean) {
-  const manual = campaign.manualIntegrations ?? [];
-  const missingManual = manual.filter(({ url }) => !url);
-  if (!missingManual.length && (!start || !(manual.length || campaign.requiredIntegrations?.length))) return;
+  if (!start) return;
   let tools: CampaignToolConnections | undefined;
   try {
     tools = await readCampaignToolConnections(campaign.id);
@@ -535,12 +533,9 @@ async function campaignToolReadiness(campaign: SavedCampaign, start: boolean) {
     if (!(error instanceof WorkspaceRequestError)) throw error;
   }
   const selected = tools?.integrations;
-  const remaining = missingManual.filter(({ id }) => !selected?.some((row) =>
-    row.id === id && (row.binding !== null || row.explicit)));
-  if (remaining.length) {
-    return `${selected ? "Choose a connection in Tools for: " : "Set up custom MCP in Tools for: "}${remaining.map(({ name }) => name).join(", ")}.`;
-  }
-  if (!start || !selected || !tools) return;
+  if (!selected || !tools) return "Couldn’t verify the campaign’s tool connections. Open Tools and try again.";
+  const missing = selected.filter((row) => !row.effective_source && !row.explicit && !row.binding);
+  if (missing.length) return `Choose a connection in Tools for: ${missing.map(({ name }) => name).join(", ")}.`;
   for (const { name, binding, deployments, local_status, composio, external_endpoints } of selected) {
     if (binding?.source === "oma-managed" && !deployments.some((deployment) =>
       deployment.instance_id === binding.instance_id && deployment.app_id === binding.app_id
@@ -590,17 +585,6 @@ export async function saveCampaignIntegrationConnection(id: string, input: unkno
   });
 }
 
-/** The VM owns the live MCP check and the subsequent revision-guarded save. */
-export async function saveCampaignCustomMcp(id: string, input: unknown): Promise<CampaignConfigurationResult> {
-  const parsed = z.object({ revision, integrationId: publicationCampaignId, url: z.string().trim().min(1).max(2048) }).safeParse(input);
-  if (!workspaceId.safeParse(id).success || !parsed.success) {
-    throw new WorkspaceRequestError(422, "Reload the campaign and enter an HTTPS MCP endpoint.");
-  }
-  const { toolCount } = z.object({ toolCount: z.number().int().positive() }).parse(await workspaceRequest(
-    "/workspace/campaigns/" + id + "/custom-mcp", parsed.data,
-  ));
-  return { mcpToolCount: toolCount };
-}
 
 async function syncCampaignRecord(
   id: string, expectedRevision: string, write?: (revision: string) => Promise<string>, expectedMode?: CampaignMode,
@@ -752,8 +736,7 @@ async function applyCampaignConfiguration(
   let saved: CampaignConfiguration;
   try {
     saved = campaignConfiguration.parse(await workspaceRequest(path + "/config", {
-      // Campaigns no longer get a generated Composio session. An empty URL removes an earlier one.
-      ...settings, revision: stopped.revision, composioUrl: "", setModelKey: Boolean(modelKey),
+      ...settings, revision: stopped.revision, setModelKey: Boolean(modelKey),
     }));
   } catch (error) {
     const message = error instanceof WorkspaceRequestError && [404, 409, 422].includes(error.status)

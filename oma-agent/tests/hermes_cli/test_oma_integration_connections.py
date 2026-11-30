@@ -74,6 +74,7 @@ def test_wordpress_credentials_are_private_and_target_is_exact(campaign, tmp_pat
 
 def test_explicit_routing_suppresses_inheritance_and_blocks_mixed_sources(tmp_path):
     from hermes_cli.config import atomic_config_write
+    from hermes_cli.oma_campaigns.connection_state import role_routing
     from hermes_cli.oma_campaigns.defaults import snapshot
 
     atomic_config_write(tmp_path / "config.yaml", {"mcp_servers": {
@@ -83,10 +84,11 @@ def test_explicit_routing_suppresses_inheritance_and_blocks_mixed_sources(tmp_pa
     legacy, _ = snapshot(tmp_path, {"integrations": ["wordpress-com"]})
     assert "composio" in legacy["mcp_servers"]
     explicit = {"integrations": ["wordpress-com"], "integration_connections": {"wordpress": None}}
-    routed, _ = snapshot(tmp_path, explicit)
+    defaults, _ = snapshot(tmp_path, explicit)
+    routed = role_routing(explicit, defaults["mcp_servers"], {}, {})
     assert set(routed["mcp_servers"]) == {"operator"}
     with pytest.raises(ValueError, match="scoped Composio router"):
-        snapshot(tmp_path, {**explicit, "integrations": ["wordpress-com", "github"]})
+        role_routing({**explicit, "integrations": ["wordpress-com", "github"]}, defaults["mcp_servers"], {}, {})
 
 
 def test_sync_reports_applied_and_preserves_unrelated_profile_servers(bundle):
@@ -228,9 +230,9 @@ def test_selected_composio_failure_does_not_hide_running_wordpress(campaign, mon
                                "integration_connections": {"wordpress": None}}))
     default = root / "agents/default/config.yaml"
     default.parent.mkdir(parents=True)
-    default.write_text(safe_dump({"id": "default", "mcp_servers": {"composio": {
+    default.write_text(safe_dump({"id": "default", "composio_router": {
         "url": "https://backend.composio.dev/tool_router/id/mcp", "headers": {"x-api-key": "${COMPOSIO_API_KEY}"},
-    }}}))
+    }}))
     (root.parent / ".env").write_text("COMPOSIO_API_KEY=ak_fixture\n")
     monkeypatch.setattr(bindings, "load_inventory", lambda: {"initialized": True, "instance_id": BINDING["instance_id"],
         "apps": [{"app_id": "wordpress", "deployment": {"deployment_id": DEPLOYMENT, "state": "running",
