@@ -12,6 +12,8 @@ APPLIED = "integration_connections_applied"
 EXTERNAL_PREFIX = "oma-external-"
 MANAGED_MCP = "_oma_managed_mcp_servers"
 IDENTIFIER = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+WORKSPACE_ENDPOINT = re.compile(r"workspace_[a-f0-9]{32}")
+EXTERNAL_ENDPOINT = re.compile(rf"(?:{IDENTIFIER.pattern}|{WORKSPACE_ENDPOINT.pattern})")
 INSTANCE = re.compile(r"inst_[a-f0-9]{12}")
 DEPLOYMENT = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 CONNECTORS = {"wordpress", "listmonk", "ghost", "umami"}
@@ -19,7 +21,7 @@ MIXED_SOURCE_ERROR = "This campaign needs a scoped Composio router before it can
 _FIELDS = {
     "oma-managed": {"instance_id": INSTANCE, "app_id": IDENTIFIER, "deployment_id": DEPLOYMENT},
     "composio": {},
-    "external-mcp": {"endpoint_id": IDENTIFIER},
+    "external-mcp": {"endpoint_id": EXTERNAL_ENDPOINT},
 }
 
 
@@ -121,6 +123,9 @@ def routed_servers(campaign: Mapping, servers: Mapping, *, managed: bool = True)
     if managed:
         for key, source in sources.items():
             if source == "external-mcp":
+                if WORKSPACE_ENDPOINT.fullmatch(bindings[key]["endpoint_id"]):
+                    # Only Workspace can grant this binding during a full campaign sync.
+                    continue
                 if EXTERNAL_PREFIX + key in effective:
                     raise ValueError("An operator MCP server conflicts with a managed integration name.")
                 effective[EXTERNAL_PREFIX + key] = {"oma_approved_endpoint": bindings[key]["endpoint_id"]}
@@ -136,8 +141,10 @@ def _role_connections(campaign: Mapping | None, agent: Mapping) -> dict:
         original = allowed.get(key)
         # Private credentials and publishing approvals are tied to the campaign's
         # exact managed destination, never to an agent-authored replacement.
-        if any(item and item["source"] == "oma-managed" for item in (original, binding)) and binding != original:
-            raise ValueError("Change OMA-managed app connections in Campaign → Tools, not in an agent override.")
+        if binding != original and any(item and (
+            item["source"] == "oma-managed" or WORKSPACE_ENDPOINT.fullmatch(item.get("endpoint_id", ""))
+        ) for item in (original, binding)):
+            raise ValueError("Change private MCP connections in Campaign → Tools, not in an agent override.")
     return dict(campaign) if CONNECTIONS not in agent else {**campaign, CONNECTIONS: {**allowed, **overrides}}
 
 

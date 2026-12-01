@@ -140,7 +140,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
             {row.external_endpoints.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </NativeSelect>
         </label> : <p className="campaign-integration-preview">
-          No approved MCP endpoints. Ask your administrator to add an endpoint to the approved registry, then refresh connections.
+          No approved MCP endpoints. Open <Link href="/external-mcps" prefetch={false}>External MCPs</Link> to register one, then refresh connections.
         </p>)}
         {(source === "external-mcp" || binding !== undefined || pending) && <form className="campaign-integration-confirm" action={action} aria-busy={pending}>
           {binding !== undefined && <p>{source === "disconnect" ? "This clears the saved connection. Use Sync tools to apply the disconnect."

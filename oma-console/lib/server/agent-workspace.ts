@@ -157,6 +157,19 @@ export function workspaceConfigured() {
   return Boolean(process.env.OMA_WORKSPACE_URL?.trim() || process.env.OMA_WORKSPACE_SOCKET);
 }
 
+export function externalMcpAdminHeaders(): Record<string, string> {
+  const path = process.env.OMA_EXTERNAL_MCP_ADMIN_KEY_FILE;
+  const url = URL.parse(process.env.OMA_WORKSPACE_URL?.trim() ?? "");
+  if (!path || url?.protocol !== "http:" || url.hostname !== "127.0.0.1") {
+    throw new WorkspaceRequestError(501, "External MCP registration requires a protected native Workspace.");
+  }
+  let key: string;
+  try { key = readFileSync(path, "utf8"); }
+  catch { throw new WorkspaceRequestError(503, "The protected External MCP registry is unavailable."); }
+  if (!/^[a-f0-9]{64}$/.test(key)) throw unavailable();
+  return { "X-OMA-External-MCP-Admin": key };
+}
+
 function workspaceTransport() {
   const raw = process.env.OMA_WORKSPACE_URL?.trim();
   if (!raw) {
@@ -569,7 +582,10 @@ export async function saveCampaignIntegrationConnection(id: string, input: unkno
   }
   return withCampaignEdit(id, async () => {
     try {
-      z.object({ revision }).parse(await workspaceRequest(`/workspace/campaigns/${id}/integration-connection`, parsed.data, "POST"));
+      const binding = parsed.data.binding;
+      const admin = binding?.source === "external-mcp" && /^workspace_[a-f0-9]{32}$/.test(binding.endpoint_id)
+        ? externalMcpAdminHeaders() : undefined;
+      z.object({ revision }).parse(await workspaceRequest(`/workspace/campaigns/${id}/integration-connection`, parsed.data, "POST", admin));
       return { staged: true };
     } catch (error) {
       // Show approved operator guidance, not raw upstream error bodies.

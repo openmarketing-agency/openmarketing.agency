@@ -1,6 +1,7 @@
-"""Stateless Streamable HTTP tool gateway for trusted managed app connectors."""
+"""Stateless Streamable HTTP tool gateway for Workspace-private connectors."""
 
 import json
+from functools import partial
 
 import anyio
 import httpx2
@@ -8,7 +9,8 @@ from mcp import ClientSession, types
 from mcp.client.streamable_http import streamable_http_client
 
 from .errors import WorkspaceError
-from .managed_mcp import Upstream, authorize
+from . import external_mcp
+from .managed_mcp import Upstream, authorize, authorize_external
 
 MAX_BODY = 4 * 1024 * 1024
 
@@ -52,13 +54,13 @@ async def _invoke(endpoint: Upstream, method: str, params: dict) -> dict:
                     return result.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 
-async def _list_tools(session: ClientSession) -> dict:
+async def _list_tools(session: ClientSession, *, limit=MAX_BODY) -> dict:
     tools, seen = [], set()
     cursor = None
     for _ in range(32):
         page = await session.list_tools(params=types.PaginatedRequestParams(cursor=cursor))
         tools.extend(tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in page.tools)
-        if len(json.dumps(tools)) > MAX_BODY:
+        if len(json.dumps(tools)) > limit:
             raise ValueError("Managed MCP tool listing exceeded its size limit")
         cursor = page.next_cursor
         if not cursor:
@@ -78,7 +80,7 @@ def probe(endpoint: Upstream) -> None:
         raise ConnectionError("The managed MCP endpoint did not accept the connection or list tools.") from None
 
 
-def dispatch(endpoint: Upstream, request) -> tuple[int, dict | None]:
+def dispatch(endpoint: Upstream | None, request, *, external=None) -> tuple[int, dict | None]:
     if (not isinstance(request, dict) or request.get("jsonrpc") != "2.0"
             or not isinstance(request.get("method"), str)
             or ("id" in request and type(request["id"]) not in (int, str))):
@@ -94,7 +96,7 @@ def dispatch(endpoint: Upstream, request) -> tuple[int, dict | None]:
         offered = params.get("protocolVersion")
         result = {"protocolVersion": offered if offered in ("2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28")
                   else types.LATEST_PROTOCOL_VERSION, "capabilities": {"tools": {}},
-                  "serverInfo": {"name": "OMA Managed Apps", "version": "1"}}
+                  "serverInfo": {"name": "OMA External MCP" if external else "OMA Managed Apps", "version": "1"}}
     elif method == "ping":
         result = {}
     elif method in ("tools/list", "tools/call"):
@@ -102,8 +104,15 @@ def dispatch(endpoint: Upstream, request) -> tuple[int, dict | None]:
                                        or not isinstance(params.get("arguments", {}), dict)):
             return 200, _error(ident, -32602, "Invalid managed tool parameters")
         try:
-            result = anyio.run(_invoke, endpoint, method, params)
+            if external:
+                result = anyio.run(external, method, params)
+            elif endpoint is not None:
+                result = anyio.run(_invoke, endpoint, method, params)
+            else:
+                return 200, _error(ident, -32000, "MCP access is unavailable.")
         except Exception:
+            if external:
+                return 200, _error(ident, -32000, "The external MCP did not return a usable result. Check the endpoint before retrying writes.")
             return 200, _error(ident, -32000, "The managed app MCP call did not return a result; check the app before retrying writes.")
     else:
         return 200, _error(ident, -32601, "Unsupported managed MCP method")
@@ -114,21 +123,33 @@ def _error(ident, code, message):
     return {"jsonrpc": "2.0", "id": ident, "error": {"code": code, "message": message}}
 
 
-def serve(handler, campaign_id: str, app: str, token: str) -> None:
+def serve(handler, campaign_id: str, app: str, token: str, *, endpoint_id: str | None = None) -> None:
     """Handle the distinct managed MCP bearer audience before Console dispatch."""
     handler.close_connection = True
+    home = handler.server.root.parent
+    connector = "External" if endpoint_id else "Managed"
+    external = None
     try:
-        endpoint = authorize(handler.server.root.parent, campaign_id, app, token)
+        if endpoint_id:
+            endpoint = None
+
+            def granted():
+                return authorize_external(home, campaign_id, app, endpoint_id, token)
+
+            if grant := granted():
+                external = partial(external_mcp.invoke, home, endpoint_id, grant, authorized=lambda: granted() is not None)
+        else:
+            endpoint = authorize(home, campaign_id, app, token)
     except (OSError, ValueError, RecursionError):
         endpoint = None
-    if endpoint is None:
-        return handler.reply(403, {"message": "Managed MCP access is unavailable."})
+    if endpoint is None and external is None:
+        return handler.reply(403, {"message": f"{connector} MCP access is unavailable."})
     if handler.command != "POST":
-        return handler.reply(405, {"message": "Managed MCP uses stateless POST requests."})
+        return handler.reply(405, {"message": f"{connector} MCP uses stateless POST requests."})
     if handler.headers.get_content_type() != "application/json" or handler.headers.get("Transfer-Encoding"):
-        return handler.reply(415, {"message": "Managed MCP requires a JSON body with a content length."})
+        return handler.reply(415, {"message": f"{connector} MCP requires a JSON body with a content length."})
     try:
-        status, result = dispatch(endpoint, handler.read_update(MAX_BODY))
+        status, result = dispatch(endpoint, handler.read_update(external_mcp.MAX_BODY if external else MAX_BODY), external=external)
     except WorkspaceError as exc:
         return handler.reply(exc.status, {"message": str(exc)})
     except (ValueError, OSError, RecursionError):
