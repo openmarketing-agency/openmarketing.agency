@@ -2,7 +2,8 @@
 
 import { z } from "zod";
 import {
-  approveWorkspacePublication, nativeCampaignPublication, publicationId, publicationRevision,
+  approveWorkspacePublication, campaignMode, mutateWorkspacePublication, nativeCampaignPublication, publicationId, publicationRevision,
+  publicationScheduleTimestamp, publicationScheduleVersion,
   workspaceId, workspaceRequest, WorkspaceRequestError,
 } from "./agent-workspace";
 
@@ -21,6 +22,9 @@ const publication = nativeCampaignPublication
   .transform(({ account, content, target, approval, result, ...value }) => ({
     id: value.id, revision: value.revision, status: value.status, platform: value.platform, kind: value.kind,
     awaitingPublisher: value.status === "approved" && value.task_id === null,
+    scheduledAt: value.scheduled_at ?? null, scheduleVersion: value.schedule_version ?? 0,
+    scheduleEditable: value.schedule_editable ?? false, scheduledHold: value.scheduled_hold ?? false,
+    canPostNow: value.can_post_now ?? false,
     account: { id: account.id, displayName: account.name ?? "", handle: account.handle ?? "", avatar: httpsLink(account.avatar_url) },
     content: { text: content.text, ...(content.title && { title: content.title }), media: (content.media ?? []).map(({ asset_id, kind, url, alt_text }) => ({
       assetId: asset_id, kind, url: httpsLink(url), alt: alt_text ?? "",
@@ -34,7 +38,7 @@ const publication = nativeCampaignPublication
 
 const cursor = z.number().int().positive();
 const publicationList = z.object({
-  campaign_id: workspaceId, publications: z.array(z.unknown()), next_cursor: cursor.nullish(),
+  campaign_id: workspaceId, mode: campaignMode.optional(), publications: z.array(z.unknown()), next_cursor: cursor.nullish(),
 });
 
 export type CampaignPublication = z.infer<typeof publication>;
@@ -62,7 +66,13 @@ export async function listCampaignPublications(campaignId: string, before?: numb
   let skipped = 0;
   for (const item of result.data.publications) {
     const parsed = publication.safeParse(item);
-    if (parsed.success) publications.push(parsed.data);
+    if (parsed.success) {
+      const item = parsed.data;
+      if (item.status === "pending_approval") {
+        item.canPostNow = item.scheduleEditable && (result.data.mode === "approve" || result.data.mode === "control");
+      }
+      publications.push(item);
+    }
     else skipped++;
   }
   return { publications, skipped, nextCursor: result.data.next_cursor ?? undefined };
@@ -72,7 +82,23 @@ export async function approveCampaignPublication(campaignId: string, id: string,
   if (!workspaceId.safeParse(campaignId).success || !publicationId.safeParse(id).success) {
     throw new WorkspaceRequestError(404, "Publication not found.");
   }
-  const reviewed = z.object({ revision: publicationRevision, approver: z.string().min(1).max(128) }).safeParse(input);
+  const reviewed = z.object({ revision: publicationRevision, schedule_version: publicationScheduleVersion.optional(),
+    approver: z.string().min(1).max(128) }).safeParse(input);
   if (!reviewed.success) throw new WorkspaceRequestError(422, "Review the current publication before approving.");
-  return approveWorkspacePublication(campaignId, id, reviewed.data.revision, reviewed.data.approver);
+  return approveWorkspacePublication(campaignId, id, reviewed.data.revision, reviewed.data.approver, reviewed.data.schedule_version);
+}
+
+const reviewedSchedule = z.object({ revision: publicationRevision, schedule_version: publicationScheduleVersion,
+  status: z.enum(["pending_approval", "approved"]) });
+
+export async function changeCampaignPublicationSchedule(campaignId: string, id: string, input: unknown) {
+  const reviewed = reviewedSchedule.extend({ scheduled_at: publicationScheduleTimestamp }).safeParse(input);
+  if (!reviewed.success) throw new WorkspaceRequestError(422, "Choose a valid release time and try again.");
+  return mutateWorkspacePublication(campaignId, id, "schedule", reviewed.data);
+}
+
+export async function postCampaignPublicationNow(campaignId: string, id: string, input: unknown) {
+  const reviewed = reviewedSchedule.extend({ approver: z.string().min(1).max(128) }).safeParse(input);
+  if (!reviewed.success) throw new WorkspaceRequestError(422, "Refresh and review the publication before posting now.");
+  return mutateWorkspacePublication(campaignId, id, "post-now", reviewed.data);
 }

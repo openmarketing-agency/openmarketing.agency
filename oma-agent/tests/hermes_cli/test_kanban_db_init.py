@@ -4,6 +4,8 @@ import contextlib
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from hermes_cli import kanban_db as kb
 from hermes_cli import kanban_db_connect as kbc
 
@@ -123,6 +125,44 @@ def test_migration_is_idempotent(tmp_path, monkeypatch):
         assert len(conn.execute("SELECT * FROM task_events").fetchall()) == 2
 
 
+
+
+@pytest.mark.parametrize("comment_schema", ["integer-pk", "text-pk", "text-pk-with-summary"])
+def test_user_summary_upgrade_preserves_legacy_rows(tmp_path, monkeypatch, comment_schema):
+    db_path = _setup_home(tmp_path, monkeypatch)
+    _make_legacy_db(db_path)
+    with contextlib.closing(sqlite3.connect(db_path)) as legacy:
+        legacy.execute("UPDATE tasks SET body = 'old worker body'")
+        if comment_schema == "integer-pk":
+            legacy.executescript("""
+                ALTER TABLE task_comments RENAME TO old_comments;
+                CREATE TABLE task_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL,
+                    author TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
+                INSERT INTO task_comments (id, task_id, author, body, created_at)
+                    SELECT 42, task_id, author, body, created_at FROM old_comments;
+                DROP TABLE old_comments;
+            """)
+        expected_summary = None
+        if comment_schema == "text-pk-with-summary":
+            expected_summary = "First update."
+            legacy.execute("ALTER TABLE task_comments ADD COLUMN user_summary TEXT")
+            legacy.execute("UPDATE task_comments SET user_summary = ?", (expected_summary,))
+        legacy.commit()
+    with kbc.connect_closing(db_path) as conn:
+        task = kb.get_task(conn, "task-1")
+        assert task is not None
+        old_comment, = kb.list_comments(conn, task.id)
+        assert task.body == "old worker body" and task.user_summary is None
+        assert old_comment.body == "hi" and old_comment.user_summary == expected_summary
+        if comment_schema == "integer-pk":
+            assert old_comment.id == 42  # The additive migration doesn't rebuild current tables.
+        kb.add_comment(conn, task.id, "agent", "More details", user_summary="We found the issue.")
+        new_task = kb.create_task(conn, title="New task", user_summary="We will check the issue.")
+    kb._INITIALIZED_PATHS.discard(str(db_path.resolve()))
+    with kbc.connect_closing(db_path) as conn:
+        assert kb.list_comments(conn, task.id)[-1].user_summary == "We found the issue."
+        saved = kb.get_task(conn, new_task)
+        assert saved is not None and saved.user_summary == "We will check the issue."
 
 
 def _default_board_db(tmp_path, monkeypatch) -> Path:

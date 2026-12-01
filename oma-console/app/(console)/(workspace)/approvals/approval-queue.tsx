@@ -28,8 +28,8 @@ type Entry = { campaignId: string; publication: CampaignPublication };
 type Filter = "pending" | "all";
 
 const entryKey = ({ campaignId, publication }: Entry) => campaignId + "/" + publication.id;
-const statusLabel = ({ status, awaitingPublisher }: CampaignPublication) => awaitingPublisher
-  ? "Approved · waiting for publisher" : statusLabels[status] ?? status.replaceAll("_", " ");
+const statusLabel = ({ status, awaitingPublisher, scheduledHold }: CampaignPublication) => awaitingPublisher
+  ? "Approved · waiting for publisher" : scheduledHold ? "Approved · scheduled" : statusLabels[status] ?? status.replaceAll("_", " ");
 
 function describe(publication: CampaignPublication) {
   const { account, platform, kind } = publication;
@@ -95,9 +95,9 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
             <Button type="button" variant="ghost" aria-label="Next post" disabled={position.index === position.total - 1}
               onClick={() => onMove(1)}><ChevronRight size={16} aria-hidden="true" /></Button>
           </div>}
-          {status === "pending_approval" && <PublicationApproval
-            key={revision} campaignId={campaignId} publicationId={id} revision={revision} />}
         </div>
+        {(status === "pending_approval" || publication.scheduledAt) && <PublicationApproval
+          key={`${revision}:${publication.scheduleVersion}:${status}`} campaignId={campaignId} publication={publication} />}
       </header>
 
       <div className="publication-review-body" role="region" aria-label="Publication content" tabIndex={0}>

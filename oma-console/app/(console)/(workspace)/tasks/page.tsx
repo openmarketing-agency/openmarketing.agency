@@ -7,6 +7,7 @@ import { WorkspaceRequestError } from "@/lib/server/agent-workspace";
 import { listWorkspaceTasks, readWorkspaceTask } from "@/lib/server/workspace-tasks";
 import { groupTasks, taskHref, taskKey, taskStatusLabel } from "@/lib/tasks";
 import { TaskActions } from "./task-actions";
+import { KanbanBody } from "@/components/kanban-body";
 import { MarkdownContent } from "@/components/workspace-document";
 import { agentDisplayName, agentInitials } from "@/lib/agent-name";
 import "@/components/workspace-document.css";
@@ -131,7 +132,7 @@ async function TaskPanel({ board, id, filter, boardName }: { board: string; id: 
     return <header className="task-detail-heading"><div><h2 id="task-detail-title">Task unavailable</h2>
       <p role="alert">{detail.missing ? "Task not found on this board." : "Couldn’t load this task. Refresh and try again."}</p></div>{close}</header>;
   }
-  const { task, body, blockReason, comments } = detail.value;
+  const { task, body, userSummary, blockReason, comments } = detail.value;
   const blocker = task.status === "blocked" ? blockReason || task.failure : "";
   return (
     <>
@@ -149,11 +150,11 @@ async function TaskPanel({ board, id, filter, boardName }: { board: string; id: 
             {task.status === "blocked" && <div className="tasks-warning"><strong>Why it’s blocked</strong>
               <MarkdownContent className="doc-compact" text={blocker || "No reason was recorded."} />
             </div>}
-            {body && <MarkdownContent className="doc-compact task-detail-text" text={body} />}
+            <KanbanBody body={body} userSummary={userSummary} className="doc-compact task-detail-text" originalLabel="Original task description" />
             {task.summary && task.summary !== body && task.summary !== blocker && (
               <div className="task-detail-update"><h4>Latest update</h4><MarkdownContent className="doc-compact task-detail-text" text={task.summary} /></div>
             )}
-            {!body && !task.summary && task.status !== "blocked" && <p className="task-feedback">No details yet.</p>}
+            {!body && !userSummary?.trim() && !task.summary && task.status !== "blocked" && <p className="task-feedback">No details yet.</p>}
           </div>
         </details>
         <details className="task-detail-section" open>
@@ -168,7 +169,7 @@ async function TaskPanel({ board, id, filter, boardName }: { board: string; id: 
                     <strong title={comment.author || undefined}>{author}</strong>
                     {comment.at && <TaskDate at={comment.at} />}
                   </div>
-                  <MarkdownContent className="doc-compact task-detail-text" text={comment.body} plain />
+                  <KanbanBody body={comment.body} userSummary={comment.userSummary} className="doc-compact task-detail-text" originalLabel="Original comment" plain />
                 </li>;
               })}
             </ol> : <p className="task-feedback">No comments yet.</p>}

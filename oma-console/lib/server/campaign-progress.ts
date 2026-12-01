@@ -24,7 +24,7 @@ const schedule = z.object({
 });
 const workspaceProgress = z.object({ board, schedule });
 const taskActivity = z.object({
-  body: z.string(), result: z.string(), blockReason: z.string(),
+  body: z.string(), userSummary: z.string().nullish(), result: z.string(), blockReason: z.string(),
   events: z.array(z.object({ id: z.number().int(), kind: z.string(), at: timestamp })),
   runs: z.array(z.object({
     id: z.number().int(), profile: z.string(), status: z.string(), outcome: z.string(), summary: z.string(),

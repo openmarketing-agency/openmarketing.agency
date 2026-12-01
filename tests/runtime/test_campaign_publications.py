@@ -86,6 +86,27 @@ class CampaignPublicationsTest(unittest.TestCase):
                     self.assertEqual(request("POST", url, {"revision": 2, "approver": "owner"})[1]["task_id"], "test-task")
                     enqueue.assert_called_once()
                     self.assertEqual(enqueue.call_args.kwargs["assignee"], "seo__publisher")
+
+                    future = publications.save_publication(home, "seo", "seo__orchestrator", {
+                        **draft, "scheduled_at": "2099-01-01T01:00:00+01:00",
+                    })
+                    release_url = f"seo/publications/{future['id']}"
+                    reviewed = {"revision": 1, "schedule_version": future["schedule_version"], "status": "pending_approval"}
+                    status, updated = request("POST", release_url + "/schedule", {
+                        **reviewed, "scheduled_at": "2099-01-02T01:00:00+01:00",
+                    })
+                    self.assertEqual(status, 200)
+                    self.assertEqual(updated["scheduled_at"], "2099-01-02T00:00:00+00:00")
+                    self.assertEqual(request("POST", release_url + "/post-now", {**reviewed, "approver": "owner"})[0], 409)
+                    reviewed.update(schedule_version=updated["schedule_version"], approver="owner")
+                    self.assertEqual(request("POST", release_url + "/post-now", {**reviewed, "status_override": "approved"})[0], 422)
+                    status, released = request("POST", release_url + "/post-now", reviewed)
+                    self.assertEqual(status, 200)
+                    self.assertIsNone(released["scheduled_at"])
+                    self.assertEqual(released["approval"]["by"], "owner")
+                    self.assertEqual(released["task_id"], "test-task")
+                    self.assertEqual(request("POST", release_url + "/post-now", reviewed)[0], 409)
+                    self.assertEqual(enqueue.call_count, 2)
                 finally:
                     server.shutdown()
                     thread.join(timeout=5)

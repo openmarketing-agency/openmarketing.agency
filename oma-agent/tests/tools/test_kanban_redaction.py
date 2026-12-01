@@ -205,6 +205,107 @@ def test_kanban_create_secret_free_body_passthrough(worker_env):
     assert task.body == body
 
 
+@pytest.mark.parametrize("value", ["We found the issue.", "secret", "", " \t ", 7, {}, False, None])
+def test_user_summary_tool_roundtrip(worker_env, monkeypatch, value):
+    from tools import kanban_tools  # register the real handlers
+    from tools.registry import registry
+    from hermes_cli import kanban_db as kb
+    from hermes_cli.kanban_db_connect import connect_closing
+
+    for schema in (kanban_tools.KANBAN_CREATE_SCHEMA, kanban_tools.KANBAN_COMMENT_SCHEMA):
+        params = schema["parameters"]
+        assert "user_summary" not in params["required"]
+        assert params["properties"]["user_summary"]["type"] == "string"
+
+    monkeypatch.setenv("HERMES_REDACT_SECRETS", "false")
+    secret = "ghp_" + "A" * 40
+    if value == "secret":
+        value = f"We found the issue. token: {secret}"
+    body = "Full work log:\n- Verify the input file."
+    create_args = {"title": "Summary test", "assignee": "test-worker", "body": body}
+
+    def dispatch(name, args):
+        result = registry.dispatch(name, args)
+        assert isinstance(result, str)
+        return json.loads(result)
+
+    create = dispatch("kanban_create", {**create_args, "user_summary": value})
+    if not isinstance(value, str):
+        comment = dispatch("kanban_comment", {"task_id": worker_env, "body": body, "user_summary": value})
+        assert "user_summary must be a string" in create["error"]
+        assert "user_summary must be a string" in comment["error"]
+        with connect_closing() as conn:
+            assert [task.id for task in kb.list_tasks(conn)] == [worker_env]
+            assert kb.list_comments(conn, worker_env) == []
+        return
+
+    assert create.get("ok"), create
+    task_id = create["task_id"]
+    comment = dispatch("kanban_comment", {"task_id": task_id, "body": body, "user_summary": value})
+    assert comment.get("ok"), comment
+    assert dispatch("kanban_comment", {"task_id": task_id, "body": "Legacy comment"}).get("ok")
+    shown = dispatch("kanban_show", {"task_id": task_id})
+    with connect_closing() as conn:
+        task = kb.get_task(conn, task_id)
+        assert task is not None
+        saved_comment, legacy = kb.list_comments_after(conn, task_id)
+        assert task.body == saved_comment.body == body
+        assert legacy.user_summary is None
+        assert task.user_summary == saved_comment.user_summary
+        if secret in value:
+            assert task.user_summary and task.user_summary.startswith("We found the issue.")
+            assert secret not in task.user_summary
+        else:
+            assert task.user_summary == (value.strip() or None)
+    assert shown["task"]["body"] == shown["comments"][0]["body"] == body
+    assert shown["task"]["user_summary"] == shown["comments"][0]["user_summary"] == task.user_summary
+    assert body in shown["worker_context"]
+    assert "We found the issue." not in shown["worker_context"]
+
+
+def test_workspace_reads_model_written_summaries(worker_env, monkeypatch):
+    from pathlib import Path
+    from urllib.parse import parse_qs, urlsplit
+
+    from hermes_cli.oma_workspace import server as workspace
+    from plugins.kanban.dashboard import plugin_api
+    from tools import kanban_tools  # register the real handlers
+    from tools.registry import registry
+
+    body = "Draft v2 needs a final review."
+    create = registry.dispatch("kanban_create", {
+        "title": "Review draft", "assignee": "test-worker", "body": body,
+        "user_summary": "Please review the updated draft.",
+    })
+    assert isinstance(create, str)
+    task_id = json.loads(create)["task_id"]
+    reply = registry.dispatch("kanban_comment", {"task_id": task_id, "body": "The links were checked.",
+                                                 "user_summary": "All links work."})
+    assert isinstance(reply, str) and json.loads(reply)["ok"]
+    legacy_reply = registry.dispatch("kanban_comment", {"task_id": task_id, "body": "Ready."})
+    assert isinstance(legacy_reply, str) and json.loads(legacy_reply)["ok"]
+
+    def dashboard(_home, route):
+        parsed = urlsplit(route)
+        assert parsed.path == f"/tasks/{task_id}"
+        board, = parse_qs(parsed.query)["board"]
+        return 200, plugin_api.get_task(task_id, board, None, None)
+
+    # Only the dashboard transport is substituted; the endpoint serializer reads the actual board.
+    monkeypatch.setattr(workspace, "read_kanban_dashboard", dashboard)
+    home = Path.home()
+    detail = workspace.workspace_task_detail(home, "default", task_id)
+    assert detail["body"] == body
+    assert detail["userSummary"] == "Please review the updated draft."
+    assert {item["body"]: item["userSummary"] for item in detail["comments"]} == {
+        "The links were checked.": "All links work.", "Ready.": None,
+    }
+    monkeypatch.setattr(workspace, "read_saved_campaign", lambda *_: {"kanban_board": "default"})
+    activity = workspace.campaign_task_activity(home, "example", task_id)
+    assert activity["body"] == body
+    assert activity["userSummary"] == detail["userSummary"]
+
+
 def test_kanban_complete_corrupting_metadata_stays_structured(worker_env):
     from tools import kanban_tools as kt
     from hermes_cli import kanban_db as kb

@@ -12,6 +12,8 @@ export const campaignMode = z.enum(["approve", "control", "yolo"]);
 const publicationCampaignId = z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 export const publicationId = z.string().regex(/^[a-f0-9]{32}$/);
 export const publicationRevision = z.number().int().positive();
+export const publicationScheduleVersion = z.number().int().nonnegative();
+export const publicationScheduleTimestamp = z.iso.datetime({ offset: true });
 export const nativeCampaignPublication = z.object({
   id: publicationId, revision: publicationRevision,
   status: z.enum(["pending_approval", "approved", "publishing", "published", "failed"]),
@@ -26,6 +28,8 @@ export const nativeCampaignPublication = z.object({
   result: z.object({ provider_id: z.string(), url: z.string().optional(), published_at: z.string() })
     .or(z.object({ error: z.string() })).nullable(),
   task_id: z.string().nullable(), created_at: z.string(), updated_at: z.string(),
+  scheduled_at: publicationScheduleTimestamp.nullish(), schedule_version: publicationScheduleVersion.optional(),
+  schedule_editable: z.boolean().optional(), scheduled_hold: z.boolean().optional(), can_post_now: z.boolean().optional(),
 });
 const publicationsPage = z.object({
   campaign_id: publicationCampaignId, mode: campaignMode, publications: z.array(nativeCampaignPublication), next_cursor: z.number().int().positive().nullable(),
@@ -866,12 +870,18 @@ export async function listWorkspacePublications(id: string, before?: number) {
   return result.data;
 }
 
-export async function approveWorkspacePublication(id: string, item: string, revision: number, approver: string) {
+export async function approveWorkspacePublication(id: string, item: string, revision: number, approver: string, schedule_version?: number) {
+  return mutateWorkspacePublication(id, item, "approve", { revision, schedule_version, approver });
+}
+
+export async function mutateWorkspacePublication(id: string, item: string, operation: "approve" | "schedule" | "post-now",
+  body: { revision: number; schedule_version?: number; [key: string]: unknown }) {
   const path = publicationsPath(id);
   if (!publicationId.safeParse(item).success) throw new WorkspaceRequestError(404, "Publication not found.");
-  const result = nativeCampaignPublication.safeParse(await workspaceRequest(`${path}/${item}/approve`, { revision, approver }, "POST"));
-  if (!result.success || result.data.id !== item || result.data.revision !== revision) {
-    throw new WorkspaceRequestError(502, "The agent workspace returned an invalid approval.");
+  const result = nativeCampaignPublication.safeParse(await workspaceRequest(`${path}/${item}/${operation}`, body, "POST"));
+  if (!result.success || result.data.id !== item || result.data.revision !== body.revision ||
+    (operation !== "approve" && result.data.schedule_version !== (body.schedule_version ?? 0) + 1)) {
+    throw new WorkspaceRequestError(502, "The agent workspace returned an invalid publication update.");
   }
   return result.data;
 }

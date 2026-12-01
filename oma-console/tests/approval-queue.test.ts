@@ -13,6 +13,7 @@ function publication(id: string, status: CampaignPublication["status"], text: st
     id, revision: 2, status, platform: "linkedin", kind: "post", awaitingPublisher: false,
     account: { id: "acct-1", displayName: "Retail Co", handle: "", avatar: "" },
     content: { text, media: [] }, target: null, approval: null, result: null,
+    scheduledAt: null, scheduleVersion: 0, scheduleEditable: false, scheduledHold: false, canPostNow: false,
   };
 }
 
@@ -22,7 +23,7 @@ test("shows pending posts first with the full Markdown copy and the approval act
   const queuePath = require.resolve("../app/(console)/(workspace)/approvals/approval-queue.tsx");
   const original = require.cache[actionsPath];
   const actions = new Module(actionsPath);
-  actions.exports = { approveCampaignPublicationAction: async () => ({}) };
+  actions.exports = { updateCampaignPublicationAction: async () => ({}) };
   actions.loaded = true;
   require.cache[actionsPath] = actions;
   t.after(() => {
@@ -35,7 +36,8 @@ test("shows pending posts first with the full Markdown copy and the approval act
     selected: false,
     groups: [{ id: "seo", name: "Retail search", skipped: 0, items: [
       publication("p1", "published", "Already live"),
-      publication("p2", "pending_approval", "**Launch day**\n\n- Free shipping\n- New arrivals"),
+      { ...publication("p2", "pending_approval", "**Launch day**\n\n- Free shipping\n- New arrivals"),
+        scheduledAt: "2035-01-01T09:30:00+00:00", scheduleVersion: 1, scheduleEditable: true, canPostNow: true },
     ] }],
   }));
   assert.match(html, /aria-pressed="true">Needs approval <span>1<\/span>/);
@@ -43,7 +45,9 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.match(html, /<span class="approval-list-preview">Launch day Free shipping New arrivals<\/span>/);
   assert.match(html, /<strong>Launch day<\/strong>/);
   assert.match(html, /<li>Free shipping<\/li>/);
-  assert.match(html, /Approve and queue/);
+  assert.match(html, /Approve and schedule/);
+  assert.match(html, />Post now</);
+  assert.match(html, /Release time .*2035-01-01/);
   assert.match(html, /aria-pressed="false">Exact text/);
 
   const { PublicationReview } = require(queuePath) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
@@ -60,11 +64,20 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.match(review, /Destination.*http:\/\/blog\.local\//);
   assert.match(review, /href="http:\/\/blog\.local\/\?p=42"/);
   assert.match(review, /Published ID 42/);
-  assert.doesNotMatch(review, /Replying to|Approve and queue/);
+  assert.doesNotMatch(review, /Replying to|Approve and queue|Post now/);
 
   const waiting = renderToStaticMarkup(createElement(PublicationReview, {
     campaignId: "seo", publication: { ...publication("waiting", "approved", "Approved copy"), awaitingPublisher: true },
   }));
   assert.match(waiting, /Approved · waiting for publisher/);
-  assert.doesNotMatch(waiting, /Approve and queue|Publisher queued/);
+  assert.doesNotMatch(waiting, /Approve and queue|Publisher queued|Post now/);
+
+  const held = renderToStaticMarkup(createElement(PublicationReview, {
+    campaignId: "seo", publication: { ...publication("held", "approved", "Approved copy"),
+      scheduledAt: "2035-01-01T09:30:00+00:00", scheduleVersion: 1, scheduleEditable: true, scheduledHold: true, canPostNow: true },
+  }));
+  assert.match(held, /Approved · scheduled/);
+  assert.match(held, />Post now</);
+  assert.match(held, /Change time/);
+  assert.doesNotMatch(held, /Approve and queue/);
 });

@@ -1615,7 +1615,7 @@ def change_campaign_lifecycle(root, campaign_id, request):
         }
 
 
-def campaign_publications(root, campaign_id, query="", *, publication_id=None, request=None):
+def campaign_publications(root, campaign_id, query="", *, publication_id=None, request=None, operation="approve"):
     """Read native previews or approve the exact revision through the same campaign store."""
     if not valid_id(campaign_id) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", campaign_id):
         raise WorkspaceError(404, "This campaign was not found.")
@@ -1625,13 +1625,24 @@ def campaign_publications(root, campaign_id, query="", *, publication_id=None, r
         available = False
     if not available:
         raise WorkspaceError(503, "Campaign publications are unavailable in this agent image.")
-    from hermes_cli.oma_campaigns.publications import PublicationError, approve_publication, list_publications
+    from hermes_cli.oma_campaigns.publications import (
+        PublicationError, approve_publication, change_publication_schedule, list_publications, post_publication_now,
+    )
 
     try:
         if publication_id is not None:
-            if not isinstance(request, dict) or set(request) != {"revision", "approver"}:
-                raise WorkspaceError(422, "Invalid publication approval request.")
-            return approve_publication(root.parent, campaign_id, publication_id, request["revision"], request["approver"])
+            if not isinstance(request, dict):
+                raise WorkspaceError(422, "Invalid publication update request.")
+            fields = set(request)
+            scope = (root.parent, campaign_id, publication_id)
+            expected = {"revision", "schedule_version", "status"}
+            if operation == "schedule" and fields == expected | {"scheduled_at"}:
+                return change_publication_schedule(*scope, **request)
+            if operation == "post-now" and fields == expected | {"approver"}:
+                return post_publication_now(*scope, **request)
+            if operation == "approve" and fields in ({"revision", "approver"}, {"revision", "approver", "schedule_version"}):
+                return approve_publication(*scope, **request)
+            raise WorkspaceError(422, "Invalid publication update request.")
         params = parse_qs(query, keep_blank_values=True, max_num_fields=2)
         if set(params) - {"before", "limit"} or any(
             len(values) != 1 or not re.fullmatch(r"[0-9]{1,16}", values[0]) for values in params.values()
@@ -1648,7 +1659,7 @@ def campaign_publications(root, campaign_id, query="", *, publication_id=None, r
 
 
 def approve_campaign_publication(root, campaign_id, publication_id, request):
-    return campaign_publications(root, campaign_id, publication_id=publication_id, request=request)
+    return campaign_publications(root, campaign_id, publication_id=publication_id, request=request, operation="approve")
 
 
 def read_kanban_dashboard(home, route):
@@ -2126,6 +2137,7 @@ def campaign_task_activity(root, campaign_id, task_id):
     task = result["task"]
     return {
         "body": progress_content(task.get("body"), 6000), "result": progress_content(task.get("latest_summary") or task.get("result"), 6000),
+        "userSummary": progress_content(task.get("user_summary"), 6000) or None,
         "blockReason": task_block_reason(task, result),
         "events": [
             {"id": event["id"], "kind": progress_text(event.get("kind"), 40), "at": progress_timestamp(event.get("created_at"))}
@@ -2157,9 +2169,11 @@ def workspace_task_detail(home, slug, task_id):
         raise WorkspaceError(503, "Could not read this task.")
     return {
         "task": progress_task(task), "body": progress_content(task.get("body"), 6000),
+        "userSummary": progress_content(task.get("user_summary"), 6000) or None,
         "blockReason": task_block_reason(task, result),
         "comments": [
             {"id": item["id"], "author": progress_content(item.get("author"), 254),
+             "userSummary": progress_content(item.get("user_summary"), 4000) or None,
              "body": progress_content(item.get("body"), 4000), "at": progress_timestamp(item.get("created_at"))}
             for item in objects(result.get("comments")) if type(item.get("id")) is int
         ],
@@ -2470,7 +2484,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             else:
                 self.reply(202, result)
             return
-        approval = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/approve", self.path)
+        approval = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/(approve|schedule|post-now)", self.path)
         connection = re.fullmatch(r"/workspace/campaigns/([^/]+)/integration-connection", self.path)
         activity = re.fullmatch(r"/workspace/campaigns/([^/]+)/activity", self.path)
         path = re.fullmatch(r"/workspace/(campaigns|agents)/([^/]+)/(sync|deploy|plan-chat)", self.path)
@@ -2494,7 +2508,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = update_workspace_task(*task.groups(), request)
             elif approval:
                 with self.server.edit_lock:
-                    result = approve_campaign_publication(self.server.root, *approval.groups(), request)
+                    campaign_id, publication_id, operation = approval.groups()
+                    result = campaign_publications(self.server.root, campaign_id, publication_id=publication_id,
+                                                   request=request, operation=operation)
             elif shared_model:
                 with self.server.edit_lock:
                     result = update_standalone_model(self.server.root, request)

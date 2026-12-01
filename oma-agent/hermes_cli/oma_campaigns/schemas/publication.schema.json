@@ -7,6 +7,10 @@
   "properties": {
     "platform": {"type": "string", "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*(?![\\s\\S])", "maxLength": 64},
     "kind": {"enum": ["post", "reply"]},
+    "scheduled_at": {
+      "type": "string",
+      "description": "Optional release instant with explicit UTC or numeric offset (for example 2035-01-01T09:30:00+05:45)."
+    },
     "account": {
       "type": "object", "additionalProperties": false, "required": ["id"],
       "properties": {

@@ -26,6 +26,14 @@ def _prop(type_: str, description: str) -> dict[str, str]:
     return {"type": type_, "description": description}
 
 
+_DESC_USER_SUMMARY = (
+    "Summarize the body in one or two plain sentences for the person reading the board. "
+    "Lead with what needs doing, what changed, or what's blocked. "
+    "Keep important caveats. Don't add facts or present planned work as done. "
+    "Skip jargon, internal commands, and credentials."
+)
+
+
 def _board_schema_prop() -> dict[str, str]:
     """Schema fragment for the optional ``board`` parameter (one place to tweak)."""
     return _prop("string", _DESC_BOARD)
@@ -320,6 +328,7 @@ KANBAN_COMMENT_SCHEMA = _schema(
                 "kanban_list to discover ids."
         )),
         "body": _prop("string", "Markdown-supported comment body."),
+        "user_summary": _prop("string", _DESC_USER_SUMMARY),
     },
     ["task_id", "body"],
 )
@@ -405,6 +414,7 @@ KANBAN_CREATE_SCHEMA = _schema(
                 "links. The assigned worker reads this as part of "
                 "its context."
         )),
+        "user_summary": _prop("string", _DESC_USER_SUMMARY),
         "parents": {
             "type": "array",
             "items": {"type": "string"},

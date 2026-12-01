@@ -115,20 +115,30 @@ def _tasks_by_title(slug: str) -> dict[str, dict]:
 # ---------------------------------------------------------------------------
 
 def test_round_trip_preserves_content(kanban_root, tmp_path):
-    _seed_board()
+    ids = _seed_board()
+    with kbc.connect_closing(board="alpha") as conn:
+        summary_task = kb.create_task(conn, title="Review outline", body="Check outline v2",
+                                      user_summary="Please review the updated outline.")
+        kb.add_comment(conn, ids["scratch"], "reviewer", "Review notes attached", user_summary="The notes are ready.")
     archive = kt.export_board("alpha", str(tmp_path / "alpha"))["archive"]
 
     kanban_root("target")
     result = kt.import_board(archive)
 
-    assert result["counts"]["tasks"] == 2
-    assert result["counts"]["task_comments"] == 1
+    assert result["counts"]["tasks"] == 3
+    assert result["counts"]["task_comments"] == 2
     assert result["counts"]["task_links"] == 1
 
     tasks = _tasks_by_title(result["board"])
-    assert set(tasks) == {"scratch task", "worktree task"}
+    assert set(tasks) == {"scratch task", "worktree task", "Review outline"}
     assert tasks["scratch task"]["body"] == "body"
     assert tasks["scratch task"]["assignee"] == "coder"
+    assert tasks["Review outline"]["id"] == summary_task
+    assert tasks["Review outline"]["body"] == "Check outline v2"
+    assert tasks["Review outline"]["user_summary"] == "Please review the updated outline."
+    with kbc.connect_closing(board=result["board"]) as conn:
+        comments = {item.body: item.user_summary for item in kb.list_comments(conn, ids["scratch"])}
+        assert comments == {"a comment": None, "Review notes attached": "The notes are ready."}
 
 
 def test_attachment_blob_travels_and_is_readable(kanban_root, tmp_path):
