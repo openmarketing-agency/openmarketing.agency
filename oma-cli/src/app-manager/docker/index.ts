@@ -86,7 +86,7 @@ async function ensureImage(ctx: Context, image: string) {
   if (inspected.exitCode !== 0) {
     for (let attempt = 0; ; attempt++) {
       try {
-        await docker(ctx, ['pull', image]);
+        await docker(ctx, ['pull', image], { timeout: ctx.opts.imagePullTimeoutMs });
         break;
       } catch (error) {
         if (attempt === 2) throw error;
@@ -127,7 +127,7 @@ export async function compose(
 export async function pull(ctx: Context, app: string) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await compose(ctx, app, ['pull', '--policy', 'missing']);
+      return await compose(ctx, app, ['pull', '--policy', 'missing'], { timeout: ctx.opts.imagePullTimeoutMs });
     } catch (error) {
       if (attempt === 2) throw error;
       await Bun.sleep(250 * 2 ** attempt);

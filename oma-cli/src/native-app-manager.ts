@@ -37,7 +37,9 @@ export function workspaceRemovalGuard(port: number, workspaceKey: string) {
 }
 
 export function createNativeAppBackend(home: string, guard: (target: DeploymentTarget) => Promise<void>, docker?: DockerOptions): AppManagerBackend {
-  const context = () => new Context({ ...docker, home, quiet: true, lockTimeout: '5', timeout: '45' });
+  const context = () => new Context({
+    ...docker, home, quiet: true, lockTimeout: '5', timeout: '45', imagePullTimeoutMs: 10 * 60_000,
+  });
   // The supervisor migrates before serving inventory; a read never initiates a migration.
   const ready = Promise.resolve().then(async () => {
     const ctx = context();
