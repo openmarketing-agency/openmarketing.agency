@@ -375,6 +375,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   const dashboardKey = join(home, '.oma-dashboard-token');
   const agentPorts = { gateway: ports.gateway, kanban: ports.dashboard, workspace: ports.workspace };
   const copyPath = (name: CredentialName) => join(keys, `${name}.key`);
+  const externalAdminPath = join(connectorPrivate, 'external-mcp-admin.key');
   const fileOwner = (stat: { uid: number | bigint; gid: number | bigint }, owner: NativeAgentIdentity) => stat.uid === owner.uid && stat.gid === owner.gid;
 
   function checkInstallation() {
@@ -456,9 +457,9 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     directory(inventoryPrivate, adminGroup, localDev ? 0o700 : 0o710);
     if (!privateDirectory(keys, adminUid, provision)) throw new Error('Missing OMA service credentials.');
     let credentialsChanged = false;
-    const key = (path: string, owner: NativeAgentIdentity) => {
+    const key = (path: string, owner: NativeAgentIdentity, initial?: string) => {
       if (provision && !metadata(path)) {
-        createOwnedFile(path, randomBytes(32).toString('hex'), owner, 0o400);
+        createOwnedFile(path, initial ?? randomBytes(32).toString('hex'), owner, 0o400);
         credentialsChanged = true;
       }
       try {
@@ -470,6 +471,12 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     const operatorKey = key(join(keys, 'app-manager.key'), consoleIdentity);
     const inventoryKey = key(inventoryPath, identity);
     const provisionKey = localDev ? undefined : key(provisionPath, identity);
+    if (!localDev && provision) {
+      const externalKey = key(join(keys, 'external-mcp-admin.key'), consoleIdentity);
+      if (key(externalAdminPath, identity, externalKey) !== externalKey) {
+        throw new Error('The protected External MCP administration credentials do not match.');
+      }
+    }
     if (operatorKey === inventoryKey || provisionKey === operatorKey || provisionKey === inventoryKey) {
       throw new Error('App-manager credential audiences must use different keys.');
     }
@@ -646,6 +653,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
           const privateWorkspace = !localDev && service === 'workspace' && ports.appManager !== undefined;
           if (privateWorkspace) Object.assign(settings, {
             OMA_CONNECTOR_PRIVATE_DIR: connectorPrivate,
+            OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: externalAdminPath,
             OMA_APP_MANAGER_PROVISION_KEY_FILE: '/proc/self/fd/0',
             PYTHONPATH: `${release.repoDir}:${release.sitePackages}`, HERMES_SITE: release.sitePackages,
           });

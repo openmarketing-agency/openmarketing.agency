@@ -289,6 +289,13 @@ describe('native lifecycle', () => {
       ]);
       if (f.administrator === 0) {
         expect(workspace.env.OMA_CONNECTOR_PRIVATE_DIR).toBe(privateDir);
+        const externalKey = join(privateDir, 'external-mcp-admin.key');
+        const consoleKey = join(f.keys, 'external-mcp-admin.key');
+        expect(workspace.env.OMA_EXTERNAL_MCP_ADMIN_KEY_FILE).toBe(externalKey);
+        expect(f.launches.slice(0, 2).every(({ env, argv }) => !env.OMA_EXTERNAL_MCP_ADMIN_KEY_FILE &&
+          argv.join('\n').includes(`--perms\n0000\n--tmpfs\n${privateDir}`))).toBe(true);
+        expect(readFileSync(externalKey, 'utf8')).toMatch(/^[a-f0-9]{64}$/);
+        expect(readFileSync(consoleKey, 'utf8')).toBe(readFileSync(externalKey, 'utf8'));
         expect(lstatSync(privateDir).mode & 0o777).toBe(0o700);
         expect(lstatSync(privateDir).uid).toBe(f.options.identity.uid);
         expect(workspace.env.OMA_APP_MANAGER_PROVISION_KEY_FILE).toBe('/proc/self/fd/0');
@@ -305,6 +312,8 @@ describe('native lifecycle', () => {
         expect(workspace.argv.join('\n')).toContain(`--perms\n0000\n--tmpfs\n${provisionDir}`);
       } else {
         expect(workspace.env.OMA_CONNECTOR_PRIVATE_DIR).toBeUndefined();
+        expect(workspace.env.OMA_EXTERNAL_MCP_ADMIN_KEY_FILE).toBeUndefined();
+        expect(existsSync(join(f.keys, 'external-mcp-admin.key'))).toBe(false);
         expect(existsSync(privateDir)).toBe(false);
         expect(workspace.env.OMA_APP_MANAGER_PROVISION_KEY_FILE).toBeUndefined();
         expect(workspace.privateInput).toBeUndefined();

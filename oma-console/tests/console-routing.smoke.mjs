@@ -95,6 +95,8 @@ try {
   await assertRedirect("/dashboard", "/login?next=%2Fdashboard");
   await assertRedirect("/tasks", "/login?next=%2Ftasks");
   await assertRedirect("/settings/channels", "/login?next=%2Fsettings%2Fchannels");
+  await assertRedirect("/external-mcps", "/login?next=%2Fexternal-mcps");
+  assert.equal((await request("/api/external-mcps")).status, 401);
   const loginPage = await assertPage("/login?next=%2Fdashboard", "Sign in");
   assert.match(loginPage, /src="\/oma-wordmark\.svg"/);
   await assertConsoleStyles(loginPage);
@@ -123,6 +125,15 @@ try {
   assert.equal(signedIn.status, 200);
   const { access_token: token } = await signedIn.json();
   const headers = { cookie: "oma_access=" + token };
+
+  await assertPage("/external-mcps", "External MCPs", headers);
+  const external = await request("/api/external-mcps", { headers });
+  assert.equal(external.status, 200);
+  assert.deepEqual(await external.json(), { available: false, endpoints: [] });
+  assert.equal((await request("/api/external-mcps", {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json", Origin: "https://other.example.test" },
+    body: JSON.stringify({ action: "register", name: "Fixture", url: "https://fixture.example.test/mcp" }),
+  })).status, 403);
 
   for (const path of ["/dashboard", "/settings", "/settings/channels", "/approvals"]) {
     await assertPage(path, "Workspace chat", headers);

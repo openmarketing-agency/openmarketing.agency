@@ -68,6 +68,7 @@ oma-agent-workspace:
   OMA_APP_MANAGER_INVENTORY_KEY_FILE: # Read-only audience; oma supplies ./.oma/app-inventory-private/inventory.key.
   OMA_APP_MANAGER_PROVISION_KEY_FILE: # Supervisor-managed, Workspace-only key for app credential provisioning on sandboxed native installs.
   OMA_CONNECTOR_PRIVATE_DIR:     # Workspace-only connector state at ./.oma/connector-private, outside HERMES_HOME.
+  OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: # Supervisor-provisioned Console administration proof, under ./.oma/connector-private.
   OMA_EXTERNAL_MCP_ENDPOINTS_FILE: # Optional absolute path to the operator-owned external MCP registry, also readable by MCP runtimes.
   HERMES_DASHBOARD_PORT:          # Resolved from OMA_DASHBOARD_PORT; Workspace uses it to call Kanban.
 
@@ -85,9 +86,13 @@ oma-agent-profiles:
 
 Provider and plugin credentials belong to Agent profiles, not the stack's `./.oma/.env`. The full range of provider and tool settings is documented in the [Agent environment reference](../oma-agent/website/docs/reference/environment-variables.md) and its [example env file](../oma-agent/.env.example).
 
-To enable **External MCP** for campaigns, the host administrator can place `./.oma/external-mcp-endpoints.json` in the installation directory. The file maps each endpoint ID to an object with the fields `name` (display label), `url` (exact HTTPS Streamable HTTP endpoint), and `ip` (approved public IPv4 address for that hostname). Use a regular file readable by the Agent account and writable only by the administrator, for example mode `0644` in the administered `.oma` directory. A missing file means no approved endpoints. The first release supports endpoints that do not require credentials; do not put tokens or headers in this file. The connector pins the IP, verifies TLS for the hostname, and does not follow redirects.
+### External MCPs for campaigns
 
-Keep endpoint IDs stable; don’t reuse an ID for a different service. Native OMA passes the registry path to Workspace, Gateway, and Kanban. Standalone launches must configure the same `OMA_EXTERNAL_MCP_ENDPOINTS_FILE` in all processes that validate or open the connection. Only port 443 is supported; the pinned transport doesn’t use a proxy or runtime DNS lookup.
+On a sandboxed native installation, the installation owner can open **External MCPs** next to **Apps** in Console, register a named remote Streamable HTTP endpoint, and optionally supply authentication headers. Use an exact `https://` URL with a DNS hostname and implicit port 443, without userinfo, query, or fragment. Workspace requires a public IPv4 answer and rejects DNS answers containing non-public addresses. It resolves again for each upstream operation, pins the connection IP, verifies TLS for the configured hostname, and does not use a proxy or follow redirects. **Test discovery** initializes the endpoint and lists its tools, without calling any of them. Its status records the last explicit test, not ongoing health. Use only providers you trust with these credentials.
+
+In **Campaign → Tools**, pick an integration such as **Google Analytics 4**, choose **External MCP**, select the registered name, and click **Connect**. Use **Sync tools** with the campaign stopped, or deploy the campaign, then open a fresh agent session. Registration alone grants no access. Connected roles can call the exposed tools with the upstream account’s permissions; direct MCP writes do not go through OMA’s publication approval queue. The native profile receives only a local Workspace route and its existing profile-scoped MCP bearer, not the upstream URL or headers. Workspace checks the live selection, synced grant, roster, and registry before routing. Revoke removes the saved entry and denies subsequent requests (it cannot undo calls already sent). Replace a URL or credential by registering a new entry and explicitly reconnecting the campaign. Secrets are stored as owner-only files in Workspace’s sandbox-private directory, not encrypted by OMA. Same-user development and deployments without this protected bridge cannot register endpoints in Console.
+
+The separate operator-approved `./.oma/external-mcp-endpoints.json` file still works. Its endpoint IDs map to `name`, `url` (exact HTTPS Streamable HTTP endpoint), and `ip` (approved public IPv4). Use a regular file readable by the Agent account and writable only by the administrator, for example mode `0644` in the administered `.oma` directory. This file does **not** support credentials. Keep IDs stable; don’t reuse an ID for a different service. Native OMA passes its path to Workspace, Gateway, and Kanban. In standalone launches configure `OMA_EXTERNAL_MCP_ENDPOINTS_FILE` in all processes that validate or open the connection. This older transport uses the operator’s pinned IP without a runtime hostname lookup.
 
 Managed WordPress publishing is available on sandboxed native installations, not in same-user checkout development. In **Campaign → Tools**, select **OMA-managed** and click **Connect**. OMA reuses a working publishing credential or provisions a dedicated application password internally; you do not enter the WordPress admin login. Connect through a verified HTTPS site, or the app manager's explicitly configured private localhost mode with a `localhost` or `*.localhost` URL. Existing HTTP deployments must use HTTPS or be deliberately upgraded and rerendered to private localhost; Workspace does not change or restart them. Never place application passwords in profile env files or campaign YAML.
 
@@ -127,6 +132,7 @@ oma-console:
   OMA_AGENT_API_KEY_FILE:          # /run/oma-keys/gateway.key, mounted read-only from ./.oma/keys/gateway.key.
   OMA_WORKSPACE_URL:               # oma sets http://127.0.0.1:<OMA_WORKSPACE_PORT>.
   OMA_WORKSPACE_API_KEY_FILE:      # /run/oma-keys/workspace.key, mounted read-only from ./.oma/keys/workspace.key.
+  OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: # /run/oma-keys/external-mcp-admin.key; native-only proof for Console External MCP administration and Connect.
   OMA_APP_MANAGER_URL:            # Host app-manager URL for the server-side Console Apps handlers.
   OMA_APP_MANAGER_API_KEY_FILE:   # /run/oma-keys/app-manager.key, mounted read-only; authorizes app operations.
   OMA_SECRET_KEY:                  # Startup loads or creates /app/data/.signing-key for session signing.

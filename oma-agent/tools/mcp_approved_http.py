@@ -1,4 +1,4 @@
-"""OMA's narrow external MCP transport: exact HTTPS endpoint, pinned public IPv4, no auth."""
+"""OMA's narrow external MCP transport: exact HTTPS endpoint, pinned public IPv4."""
 
 from dataclasses import dataclass
 from ipaddress import IPv4Address
@@ -76,25 +76,35 @@ def load_endpoints() -> dict[str, ApprovedEndpoint]:
         raise ValueError("The operator's external MCP registry is unavailable or invalid.") from None
 
 
-def approved_http_client(httpx, endpoint_id: str, endpoint: ApprovedEndpoint, *, transport=None):
+def _direct_transport(httpx):
+    return httpx.AsyncHTTPTransport(trust_env=False)
+
+
+def approved_http_client(httpx, endpoint_id: str, endpoint: ApprovedEndpoint, *, transport=None,
+                         still_approved=None, secret_headers=None):
     """Pin socket routing while retaining normal hostname TLS verification and HTTP Host."""
     url = httpx.URL(endpoint.url)
     hostname = urlsplit(endpoint.url).hostname
-    inner = _make_mcp_body_cap_transport(httpx, transport or httpx.AsyncHTTPTransport(trust_env=False), MAX_BODY)
+    inner = _make_mcp_body_cap_transport(httpx, transport or _direct_transport(httpx), MAX_BODY)
+
+    def operator_approved():
+        return load_endpoints().get(endpoint_id) == endpoint
 
     class PinnedTransport(httpx.AsyncBaseTransport):
         async def handle_async_request(self, request):
             # Re-read policy on every HTTP request, including reused sessions. Registry changes
             # require a fresh policy check/session; never send to a replacement from a stale client.
             try:
-                current = load_endpoints().get(endpoint_id)
-            except ValueError:
-                current = None
-            if request.url != url or current != endpoint:
+                current = (still_approved or operator_approved)()
+            except (ValueError, OSError):
+                current = False
+            if request.url != url or not current:
                 raise httpx.RequestError("External MCP destination is no longer approved.")
             request.headers["host"] = url.netloc.decode("ascii")
             request.extensions["sni_hostname"] = hostname
             request.url = url.copy_with(host=endpoint.ip)
+            if secret_headers:
+                request.headers.update(secret_headers)
             response = await inner.handle_async_request(request)
             if (300 <= response.status_code < 400
                     or response.headers.get("content-encoding", "identity").lower() != "identity"):

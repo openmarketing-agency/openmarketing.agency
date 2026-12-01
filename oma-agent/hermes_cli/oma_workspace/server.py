@@ -42,7 +42,7 @@ from tools.mcp_approved_http import load_endpoints
 from .channels import ChannelSettingsError, read_channel_settings, update_channel_settings
 from .custom_mcp import MCPCheckError, check_tools, toolkit_connections
 from . import integration_bindings as bindings
-from . import managed_mcp
+from . import external_mcp, managed_mcp
 from .errors import WorkspaceError
 from .onboarding import confirm_onboarding, onboarding_progress, start_onboarding
 from .paths import MAX_FILE_SIZE, managed_path, open_directory, read_file
@@ -1558,7 +1558,8 @@ def sync_campaign_configuration(root, campaign_id, request, *, deploy=False):
         payload = json.dumps(env).encode()
         command_env = {"HERMES_HOME": str(root.parent)}
         if managed_mcp.configured(root.parent):
-            command_env.update({name: os.environ[name] for name in ("OMA_CONNECTOR_PRIVATE_DIR", "OMA_WORKSPACE_PORT")
+            command_env.update({name: os.environ[name] for name in ("OMA_CONNECTOR_PRIVATE_DIR", "OMA_WORKSPACE_PORT",
+                                                                   external_mcp.ADMIN_KEY_ENV)
                                 if name in os.environ})
         try:
             run_campaign_command(root, command, command_env, payload=payload)
@@ -1732,7 +1733,7 @@ def campaign_tool_connections(root, campaign_id):
         applied = connection_state.routing_applied(data)
     except ValueError as error:
         raise WorkspaceError(422, str(error)) from None
-    endpoints = _external_endpoint_choices()
+    endpoints = _external_endpoint_choices(root.parent)
     inventory = None
     catalog = integration_catalog()
     if any(catalog.get(key, {}).get("local") for key in effective):
@@ -1756,11 +1757,15 @@ def campaign_tool_connections(root, campaign_id):
     return {"revision": sha256(source).hexdigest(), "configured": configured, "connections": connections, "integrations": rows}
 
 
-def _external_endpoint_choices():
+def _external_endpoint_choices(home):
     try:
-        return load_endpoints()
+        legacy = load_endpoints()
     except ValueError:
-        return {}
+        legacy = {}
+    try:
+        return {**legacy, **external_mcp.entries(home)}
+    except ConnectionError:
+        return legacy
 
 
 def _composio_status(slug, selected, configured, connections, error):
@@ -1832,7 +1837,14 @@ def preflight_integration_binding(root, campaign, key, binding, check_current):
             if not configured or error or statuses.get(slug) is not True:
                 raise ValueError(error or "Connect the selected toolkit in Composio before choosing it here.")
         if source == "external-mcp":
-            endpoint = load_endpoints().get(binding["endpoint_id"])
+            ident = binding["endpoint_id"]
+            if connection_state.WORKSPACE_ENDPOINT.fullmatch(ident):
+                endpoint = external_mcp.entries(root.parent).get(ident)
+                if endpoint is None:
+                    raise ValueError("This External MCP endpoint was revoked or is unavailable.")
+                external_mcp.probe(root.parent, ident, endpoint)
+                return None, None
+            endpoint = load_endpoints().get(ident)
             if not endpoint:
                 raise ValueError("Choose an operator-approved external MCP endpoint.")
             check_tools(endpoint.url, endpoint_id=binding["endpoint_id"], endpoint=endpoint)
@@ -1841,7 +1853,7 @@ def preflight_integration_binding(root, campaign, key, binding, check_current):
     return None, None
 
 
-def update_campaign_integration_connection(root, campaign_id, request, edit_lock):
+def update_campaign_integration_connection(root, campaign_id, request, edit_lock, *, external_admin=False):
     if (not isinstance(request, dict) or request.keys() != {"revision", "integration_id", "binding"}
             or not valid_migration_id(request["revision"])
             or not connection_state.matches(INTEGRATION_ID, request["integration_id"])):
@@ -1851,6 +1863,8 @@ def update_campaign_integration_connection(root, campaign_id, request, edit_lock
         binding = connection_state.parse_binding(request["binding"])
     except ValueError as error:
         raise WorkspaceError(422, str(error)) from None
+    if binding and connection_state.WORKSPACE_ENDPOINT.fullmatch(binding.get("endpoint_id", "")) and not external_admin:
+        raise WorkspaceError(403, "Connect registered External MCPs from the authenticated Console.")
 
     def revised(source):
         if sha256(source).hexdigest() != request["revision"]:
@@ -1913,6 +1927,9 @@ def persist_integration_connection(root, campaign_id, edit_lock, revised, key, b
                         replaced = True
                         if prior.get(key) != binding:
                             managed_mcp.invalidate_binding(root.parent, campaign_id, key)
+                        if any(item and connection_state.WORKSPACE_ENDPOINT.fullmatch(item.get("endpoint_id", ""))
+                               for item in (prior.get(key), binding)):
+                            managed_mcp.record_external_selection(root.parent, campaign_id, key, binding)
                 except (OSError, sqlite3.Error, WorkspaceError, ValueError):
                     try:
                         if replaced and read_file(record)[0] == updated:
@@ -2319,6 +2336,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             return self.reply(200, {"status": "ok"})
+        if self.path == external_mcp.ADMIN_PATH:
+            return external_mcp.serve_admin(self)
         publication_list = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications(?:\?(.*))?", self.path)
         document = re.fullmatch(r"/workspace/brands/([^/]+)/documents/([a-f0-9]{16})", self.path)
         logo = re.fullmatch(r"/workspace/brands/([^/]+)/logos/([A-Za-z0-9_-]{1,64})", self.path)
@@ -2468,6 +2487,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         handler = {
+            external_mcp.ADMIN_PATH: lambda: external_mcp.serve_admin(self),
             "/workspace/analytics": self.post_analytics,
             "/workspace/documents/layout": self.post_document_layout,
             "/workspace/onboarding/start": self.post_onboarding,
@@ -2503,7 +2523,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 raise WorkspaceError(415, "Task updates require a JSON request.")
             request = self.read_update(1024 if approval else 4096 if connection else 32 * 1024 if task else MAX_FILE_SIZE)
             if connection:
-                result = update_campaign_integration_connection(self.server.root, connection[1], request, self.server.edit_lock)
+                binding = request.get("binding") if isinstance(request, dict) else None
+                private = isinstance(binding, dict) and connection_state.matches(connection_state.WORKSPACE_ENDPOINT, binding.get("endpoint_id"))
+                accepted = private and external_mcp.admin_allowed(self.server.root.parent, self.headers.get_all(external_mcp.ADMIN_HEADER, []))
+                result = update_campaign_integration_connection(self.server.root, connection[1], request, self.server.edit_lock,
+                                                                  external_admin=accepted)
             elif activity:
                 result = campaign_agent_activity(self.server.root, activity[1], request)
             elif task:
@@ -2698,10 +2722,11 @@ class AuthenticatedWorkspaceHandler(WorkspaceHandler):
         if len(values) == 1:
             scheme, _, token = values[0].partition(" ")
             route = managed_mcp.PATH.fullmatch(self.path)
-            if route and scheme.lower() == "bearer" and managed_mcp.KEY.fullmatch(token):
+            external_route = managed_mcp.EXTERNAL_PATH.fullmatch(self.path)
+            if (target := route or external_route) and scheme.lower() == "bearer" and managed_mcp.KEY.fullmatch(token):
                 from .managed_mcp_protocol import serve
 
-                serve(self, route[1], route[2], token)
+                serve(self, target[1], target[2], token, endpoint_id=external_route[3] if external_route else None)
                 return False
             if scheme.lower() == "bearer" and re.fullmatch(r"[0-9a-f]{64}", token) and compare_digest(token, self.server.workspace_key):
                 return True

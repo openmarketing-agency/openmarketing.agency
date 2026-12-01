@@ -9,16 +9,18 @@ from pathlib import Path
 from secrets import token_hex
 from urllib.parse import urlsplit
 
-from hermes_cli.oma_campaigns.connection_state import CONNECTORS, IDENTIFIER, matches, saved_bindings, selected_ids
+from hermes_cli.oma_campaigns.connection_state import CONNECTORS, IDENTIFIER, WORKSPACE_ENDPOINT, matches, saved_bindings, selected_ids
 from hermes_cli.oma_campaigns.source import _member, read_mapping
 from hermes_constants import named_profile_is_live
 from utils import atomic_write_text
 
 from .integration_bindings import _managed_target, _read_private
+from . import external_mcp
 from .wordpress_journal import private_directory
 
 KEY_NAME = "OMA_MCP_KEY"
 PATH = re.compile(r"/mcp/managed/([a-z0-9][a-z0-9_-]{0,63})/([a-z0-9-]{1,64})")
+EXTERNAL_PATH = re.compile(rf"/mcp/external/([a-z0-9][a-z0-9_-]{{0,63}})/([a-z0-9-]{{1,64}})/({WORKSPACE_ENDPOINT.pattern})")
 KEY = re.compile(r"[a-f0-9]{64}")
 APPS = frozenset(CONNECTORS)
 
@@ -67,8 +69,47 @@ def active_bindings(home: Path, campaign: dict) -> dict:
     if not configured(home):
         return {}
     selected = set(selected_ids(campaign))
-    return {app: binding for app, binding in saved_bindings(campaign).items()
-            if app in selected and binding and binding["source"] == "oma-managed" and upstream(home, binding)}
+    return {app: binding for app, binding in saved_bindings(campaign).items() if app in selected and binding and (
+        (binding["source"] == "oma-managed" and upstream(home, binding))
+        or _external_upstream(home, campaign["id"], app, binding)
+    )}
+
+
+def _external_id(binding: dict | None) -> str:
+    ident = binding.get("endpoint_id", "") if binding else ""
+    return ident if WORKSPACE_ENDPOINT.fullmatch(ident) else ""
+
+
+def _selection_path(home: Path, campaign_id: str) -> Path:
+    if not matches(IDENTIFIER, campaign_id):
+        raise ValueError("Invalid MCP campaign")
+    return private_directory(home) / f"external-selection-{campaign_id}.json"
+
+
+def _selections(home: Path, campaign_id: str) -> dict:
+    raw = _read_private(_selection_path(home, campaign_id), limit=64 * 1024)
+    return json.loads(raw) if raw is not None else {}
+
+
+def record_external_selection(home: Path, campaign_id: str, app: str, binding: dict | None) -> None:
+    """Called under the campaign install lock after an authenticated Console Connect."""
+    if not external_mcp.available(home):
+        return
+    selections = _selections(home, campaign_id)
+    if ident := _external_id(binding):
+        selections[app] = ident
+    elif app in selections:
+        del selections[app]
+    else:
+        return
+    atomic_write_text(_selection_path(home, campaign_id), json.dumps(selections), mode=0o600)
+
+
+def _external_upstream(home: Path, campaign_id: str, app: str, binding: dict) -> external_mcp.Entry | None:
+    ident = _external_id(binding)
+    if not ident or not external_mcp.available(home) or _selections(home, campaign_id).get(app) != ident:
+        return None
+    return external_mcp.entries(home).get(ident)
 
 
 def campaign_routes(campaign_id: str, bindings: dict) -> dict:
@@ -77,11 +118,14 @@ def campaign_routes(campaign_id: str, bindings: dict) -> dict:
     port = int(os.environ.get("OMA_WORKSPACE_PORT", "8643"))
     if not 1024 <= port <= 65535:
         raise ValueError("Invalid managed MCP listener port")
-    return {f"oma-{app}": {
-        "url": f"http://127.0.0.1:{port}/mcp/managed/{campaign_id}/{app}",
-        "headers": {"Authorization": "Bearer ${" + KEY_NAME + "}"},
-        "sampling": {"enabled": False},
-    } for app in bindings}
+    routes = {}
+    for app, binding in bindings.items():
+        endpoint_id = _external_id(binding)
+        name = f"oma-registered-{app}" if endpoint_id else f"oma-{app}"
+        path = f"external/{campaign_id}/{app}/{endpoint_id}" if endpoint_id else f"managed/{campaign_id}/{app}"
+        routes[name] = {"url": f"http://127.0.0.1:{port}/mcp/{path}",
+                        "headers": {"Authorization": "Bearer ${" + KEY_NAME + "}"}, "sampling": {"enabled": False}}
+    return routes
 
 
 def _access_path(home: Path, campaign_id: str) -> Path:
@@ -126,16 +170,20 @@ def invalidate_binding(home: Path, campaign_id: str, app: str) -> None:
 
 
 def key_matches(home: Path, campaign_id: str, key: str, binding: dict) -> str | None:
+    return _route_key_matches(home, campaign_id, key, binding["app_id"], binding)
+
+
+def _route_key_matches(home: Path, campaign_id: str, key: str, app: str, binding: dict) -> str | None:
     if not KEY.fullmatch(key):
         return None
     record = _access(home, campaign_id)
-    if record.get("bindings", {}).get(binding["app_id"]) != binding:
+    if record.get("bindings", {}).get(app) != binding:
         return None
     return record.get("agents", {}).get(_digest(key))
 
 
-def authorize(home: Path, campaign_id: str, app: str, key: str) -> Upstream | None:
-    if not configured(home) or app not in APPS or not matches(IDENTIFIER, campaign_id):
+def _authorized_binding(home: Path, campaign_id: str, app: str, key: str) -> dict | None:
+    if not configured(home) or not matches(IDENTIFIER, campaign_id):
         return None
     workspace = _member(home, "oma")
     folder = _member(_member(workspace, "campaigns"), campaign_id)
@@ -144,9 +192,9 @@ def authorize(home: Path, campaign_id: str, app: str, key: str) -> Upstream | No
             or app not in selected_ids(campaign)):
         return None
     binding = saved_bindings(campaign).get(app)
-    if not binding or binding["source"] != "oma-managed" or binding["app_id"] != app:
+    if not binding:
         return None
-    agent = key_matches(home, campaign_id, key, binding)
+    agent = _route_key_matches(home, campaign_id, key, app, binding)
     if not agent or agent not in campaign.get("agents", ()):
         return None
     if not named_profile_is_live(_member(_member(home, "profiles"), agent)):
@@ -154,5 +202,19 @@ def authorize(home: Path, campaign_id: str, app: str, key: str) -> Upstream | No
     record = _member(_member(workspace, "agents"), agent)
     if read_mapping(_member(record, "config.yaml")).get("campaign_id") != campaign_id:
         return None
-    _managed_target(binding, app, app)
-    return upstream(home, binding)
+    return binding
+
+
+def authorize(home: Path, campaign_id: str, app: str, key: str) -> Upstream | None:
+    if app in APPS and (binding := _authorized_binding(home, campaign_id, app, key)):
+        if binding["source"] == "oma-managed" and binding["app_id"] == app:
+            _managed_target(binding, app, app)
+            return upstream(home, binding)
+    return None
+
+
+def authorize_external(home: Path, campaign_id: str, app: str, endpoint_id: str, key: str) -> external_mcp.Entry | None:
+    if binding := _authorized_binding(home, campaign_id, app, key):
+        if _external_id(binding) == endpoint_id:
+            return _external_upstream(home, campaign_id, app, binding)
+    return None

@@ -58,7 +58,7 @@
         { "type": "object", "required": ["source"], "additionalProperties": false,
           "properties": { "source": { "const": "composio" } } },
         { "type": "object", "required": ["source", "endpoint_id"], "additionalProperties": false,
-          "properties": { "source": { "const": "external-mcp" }, "endpoint_id": { "$ref": "#/properties/id", "maxLength": 64 } } },
+          "properties": { "source": { "const": "external-mcp" }, "endpoint_id": { "type": "string", "pattern": "^(?:[a-z0-9]+(?:-[a-z0-9]+)*|workspace_[a-f0-9]{32})(?![\\s\\S])", "maxLength": 64 } } },
         { "type": "object", "required": ["source", "instance_id", "app_id", "deployment_id"], "additionalProperties": false,
           "properties": {
             "source": { "const": "oma-managed" },
