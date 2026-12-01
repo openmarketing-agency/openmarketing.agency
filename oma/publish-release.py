@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish both architectures to R2 before advertising a stable OMA release."""
+"""Publish all supported hosts to R2 before advertising a stable OMA release."""
 
 import argparse
 import hashlib
@@ -26,7 +26,7 @@ def aws(endpoint, operation, *args):
     )
 
 
-def update_index(bucket, endpoint, key, version):
+def update_index(bucket, endpoint, key, version, *, darwin=False):
     common = ("--bucket", bucket, "--key", key)
     with tempfile.TemporaryDirectory() as work:
         body = Path(work) / "releases.json"
@@ -36,20 +36,26 @@ def update_index(bucket, endpoint, key, version):
                 etag = json.loads(current.stdout).get("ETag")
                 old = json.loads(body.read_text(encoding="utf-8"))
                 versions = old.get("versions") if isinstance(old, dict) else None
+                mac = old.get("darwin", []) if isinstance(old, dict) else []
                 if not etag or not isinstance(versions, list) or not all(
                     isinstance(v, str) and VERSION.fullmatch(v) for v in versions
-                ):
+                ) or not isinstance(mac, list) or not all(isinstance(v, str) and v in versions for v in mac):
                     raise ValueError(f"Invalid R2 index {key}; refusing to overwrite it.")
                 condition = ("--if-match", etag)
             elif "(NoSuchKey)" in current.stderr or "(404)" in current.stderr:
-                versions, condition = [], ("--if-none-match", "*")
+                versions, mac, condition = [], [], ("--if-none-match", "*")
             else:
                 raise ValueError(current.stderr.strip() or f"Could not read R2 index {key}.")
 
-            if version in versions:
+            if version in versions and (not darwin or version in mac):
                 return
-            updated = sorted({*versions, version}, key=lambda v: tuple(map(int, v.split("."))), reverse=True)
-            body.write_text(json.dumps({"versions": updated}) + "\n", encoding="utf-8")
+            def ordered(values):
+                return sorted(set(values), key=lambda v: tuple(map(int, v.split("."))), reverse=True)
+
+            updated = {"versions": ordered([*versions, version])}
+            if mac or darwin:
+                updated["darwin"] = ordered([*mac, version] if darwin else mac)
+            body.write_text(json.dumps(updated) + "\n", encoding="utf-8")
             written = aws(endpoint, "put-object", *common, "--body", str(body), *condition,
                           "--content-type", "application/json", "--cache-control", "no-cache")
             if written.returncode == 0:
@@ -93,7 +99,7 @@ def publish(channel, version, folder, bucket, endpoint, public_base):
     if not VERSION.fullmatch(version):
         raise ValueError("Use a bare X.Y.Z version.")
     project = "oma-agent" if channel == "stack" else "oma-cli"
-    names = [f"{project}-v{version}-linux-{arch}.tar.gz" for arch in ("amd64", "arm64")]
+    names = [f"{project}-v{version}-{system}-{arch}.tar.gz" for system in ("linux", "darwin") for arch in ("amd64", "arm64")]
     names += [f"{name}.sha256" for name in names] + ["oma-native-stack.json"] if channel == "stack" else ["SHA256SUMS"]
     paths = [folder / name for name in names]
     for path in paths:
@@ -105,7 +111,7 @@ def publish(channel, version, folder, bucket, endpoint, public_base):
         require_public(public_base, key, path.stat().st_size)
         print(f"Verified public R2 object: {key}", flush=True)
     index = f"{prefix}/releases.json"
-    update_index(bucket, endpoint, index, version)
+    update_index(bucket, endpoint, index, version, darwin=True)
     print(f"Published {version} in {index}", flush=True)
 
 

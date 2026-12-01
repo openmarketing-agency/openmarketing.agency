@@ -12,7 +12,10 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -30,6 +33,6 @@ jobs:
           bun run build --current
           test "$(dist/oma --version)" = "$(bun -p 'require("./package.json").version')"
           dist/oma cli status --output json
-          dist/oma apps --home /tmp/oma-apps init --plan --output json |
+          dist/oma apps --home "$RUNNER_TEMP/oma-apps" init --plan --output json |
             jq -e '.ok and any(.data.steps[]; startswith("Use bundled catalog "))'
-          test ! -e /tmp/oma-apps
+          test ! -e "$RUNNER_TEMP/oma-apps"

@@ -2,9 +2,9 @@ import { version } from '../package.json';
 import { resolve } from 'node:path';
 import { runApps } from './app-manager/cli';
 import { cliVersions, compare, nativeVersions, versionArg, type Channel } from './release';
-import { cliArch, installCli, upgradeCli } from './self-update';
+import { cliHostPlatform, installCli, upgradeCli } from './self-update';
 import { applyStack, browserStatus, cleanDevStack, devStack, installed, lifecycle, logs, setBrowser, stackStatus, superviseInstalledAgent } from './stack';
-import { consoleProbe, nativeHostPlatform } from './native-stack';
+import { consoleProbe, installedCatalogDocker, nativeHostPlatform } from './native-stack';
 import { cleanLocalDev, isLocalDev, localDevStatus, runLocalDev, setupLocalDev, startLocalBackground, stopLocalDev } from './local-dev';
 
 const help = `OMA CLI
@@ -29,9 +29,9 @@ const help = `OMA CLI
 Structured commands accept --output text|json (default: text).`;
 const cliHelp = `Manage the OMA executable (independent from Docker and the stack):
 
-  oma cli install            Install the extracted Linux binary at /usr/local/bin/oma
+  oma cli install            Install the extracted native binary at /usr/local/bin/oma
   oma cli status             Show the running CLI version and executable
-  oma cli versions           List stable releases for this CLI architecture
+  oma cli versions           List stable releases for this CLI host platform
   oma cli updates            Check for a newer CLI release
   oma cli upgrade [X.Y.Z]    Replace only the managed executable`;
 const invalid = (): never => { throw new Error('Unknown command or arguments. Run oma --help.'); };
@@ -58,7 +58,7 @@ const startDev = async () => {
 async function catalog(channel: Channel, command: 'versions' | 'updates', json: boolean) {
   const stack = channel === 'stack' ? installed() : null;
   const current = channel === 'cli' ? version : stack?.version ?? null;
-  const list = channel === 'stack' ? await nativeVersions(nativeHostPlatform()) : await cliVersions(cliArch);
+  const list = channel === 'stack' ? await nativeVersions(nativeHostPlatform()) : await cliVersions(cliHostPlatform());
   if (command === 'versions') return emit(json, { versions: list }, list.join('\n') || 'No compatible releases.');
   const latest = list[0] ?? null;
   const available = latest !== null && (current === null || compare(latest, current) > 0);
@@ -72,9 +72,10 @@ async function cliCommand([command, ...args]: string[]) {
     if (positional.length > 1) return invalid();
     const requested = positional[0] && versionArg(positional[0]);
     if (requested && compare(requested, version) <= 0) throw new Error(`CLI upgrade must be newer than ${version}.`);
-    const list = await cliVersions(cliArch);
+    const platform = cliHostPlatform();
+    const list = await cliVersions(platform);
     const target = requested || list[0];
-    if (requested && !list.includes(requested)) throw new Error(`No CLI release ${requested} for linux/${cliArch}.`);
+    if (requested && !list.includes(requested)) throw new Error(`No CLI release ${requested} for ${platform}.`);
     const changed = Boolean(target && compare(target, version) > 0);
     if (changed) await upgradeCli(target);
     return emit(output, { version: changed ? target : version, changed }, changed ? `Upgraded oma-cli to ${target}.` : `oma-cli ${version} is unchanged.`);
@@ -92,7 +93,7 @@ async function cliCommand([command, ...args]: string[]) {
 async function main([command, ...args]: string[]) {
   if (!command || ['--help', '-h'].includes(command)) { console.log(help); return; }
   if (command === '--version' && !args.length) { console.log(version); return; }
-  if (command === 'apps') return runApps(args, resolve('.oma', 'catalog-apps'));
+  if (command === 'apps') return runApps(args, resolve('.oma', 'catalog-apps'), () => installedCatalogDocker(process.cwd()));
   if (command === 'cli') return cliCommand(args);
   const { positional, output } = outputOptions(args);
   switch (command) {

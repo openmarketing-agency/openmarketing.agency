@@ -23,7 +23,11 @@ export function compare(a: string, b: string) {
 }
 
 export type Channel = 'stack' | 'cli';
-export const cliAsset = (version: string, arch: string) => `oma-cli-v${version}-linux-${arch}.tar.gz`;
+function cliPlatform(platform: string) {
+  // Retain the architecture-only helper input as an alias for legacy Linux callers.
+  return nativePlatform(platform === 'amd64' || platform === 'arm64' ? `linux/${platform}` : platform);
+}
+export const cliAsset = (version: string, platform: string) => `oma-cli-v${versionArg(version)}-${cliPlatform(platform).replace('/', '-')}.tar.gz`;
 const defaultReleaseBase = 'https://release.openmarketing.agency';
 const releasePrefix = { stack: 'versions', cli: 'oma-cli/versions' } as const;
 
@@ -41,21 +45,25 @@ export function releaseUrl(channel: Channel, version: string, asset: string, bas
   return `${r2ReleaseBase(base)}/${releasePrefix[channel]}/${versionArg(version)}/${asset}`;
 }
 
-async function indexedVersions(channel: Channel, request: typeof fetch, base?: string) {
+async function indexedVersions(channel: Channel, platform: NativePlatform, request: typeof fetch, base?: string) {
   const response = await request(`${r2ReleaseBase(base)}/${releasePrefix[channel]}/releases.json`, {
     signal: AbortSignal.timeout(15_000), redirect: 'error', headers: { 'Cache-Control': 'no-cache' },
   });
   if (!response.ok) throw new Error(`Could not list OMA ${channel} releases (R2 HTTP ${response.status}).`);
   const index = await response.json();
-  if (!Array.isArray(index?.versions) || !index.versions.every((v: unknown) => typeof v === 'string' && stableVersion.test(v))) {
+  const stableList = (value: unknown): value is string[] => Array.isArray(value)
+    && value.every(v => typeof v === 'string' && stableVersion.test(v));
+  const darwin = index?.darwin;
+  if (!stableList(index?.versions) || (darwin !== undefined
+      && (!stableList(darwin) || !darwin.every(v => index.versions.includes(v))))) {
     throw new Error(`Invalid OMA ${channel} release index in R2.`);
   }
-  return [...new Set<string>(index.versions)].sort((a, b) => compare(b, a));
+  const versions = platform.startsWith('darwin/') ? darwin ?? [] : index.versions;
+  return [...new Set<string>(versions)].sort((a, b) => compare(b, a));
 }
 
-export async function cliVersions(arch: string, request: typeof fetch = fetch, base?: string) {
-  if (arch !== 'amd64' && arch !== 'arm64') throw new Error(`Unsupported OMA CLI architecture: ${arch}.`);
-  return indexedVersions('cli', request, base);
+export async function cliVersions(platform: string, request: typeof fetch = fetch, base?: string) {
+  return indexedVersions('cli', cliPlatform(platform), request, base);
 }
 
 export async function sha256(path: string) {
@@ -68,13 +76,20 @@ export function extract(archive: string, member: string, path: string) {
   // Extract a fixed member into a file we opened; never trust paths in the archive.
   const fd = openSync(path, 'wx', 0o600);
   try {
-    const result = spawnSync('tar', ['-xOzf', archive, '--', member], { stdio: ['ignore', fd, 'inherit'] });
+    const result = spawnSync('/usr/bin/tar', ['-xOzf', archive, '--', member], {
+      cwd: '/', env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' }, stdio: ['ignore', fd, 'inherit'],
+    });
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error(`Could not extract ${member} from the OMA archive.`);
   } finally { closeSync(fd); }
 }
 
-export type NativePlatform = 'linux/amd64' | 'linux/arm64';
+export const linuxPlatforms = ['linux/amd64', 'linux/arm64'] as const;
+export const darwinPlatforms = ['darwin/amd64', 'darwin/arm64'] as const;
+export const nativePlatforms = [...linuxPlatforms, ...darwinPlatforms] as const;
+export type NativePlatform = typeof nativePlatforms[number];
+export type DockerPlatform = typeof linuxPlatforms[number];
+type DarwinPlatform = typeof darwinPlatforms[number];
 type NativeAgentArtifact = { asset: string; sha256: string };
 export type NativeManifest = {
   schema: 2;
@@ -82,23 +97,40 @@ export type NativeManifest = {
   platform?: NativePlatform;
   images: { console: Image; camofox: string };
   agent: Partial<Record<NativePlatform, NativeAgentArtifact>>;
+  // Registry extension: old Linux readers require exactly two keys in agent.
+  darwinAgent?: Record<DarwinPlatform, NativeAgentArtifact>;
 };
-const nativePlatforms: readonly NativePlatform[] = ['linux/amd64', 'linux/arm64'];
+
 const nativeMetadata = 'oma-native-stack.json';
 const rawHash = /^[a-f0-9]{64}$/;
 
-function nativePlatform(value: unknown): NativePlatform {
-  if (value === 'linux/amd64' || value === 'linux/arm64') return value;
-  throw new Error('Invalid OMA native release platform; expected linux/amd64 or linux/arm64.');
+export function nativePlatform(value: unknown): NativePlatform {
+  const platform = nativePlatforms.find(p => p === value);
+  if (platform) return platform;
+  throw new Error(`Invalid OMA native release platform; expected ${nativePlatforms.join(', ')}.`);
+}
+
+export function hostNativePlatform(): NativePlatform {
+  return nativePlatform(`${process.platform}/${process.arch === 'x64' ? 'amd64' : process.arch}`);
+}
+
+export function nativeDockerPlatform(platform: NativePlatform): DockerPlatform {
+  return platform.endsWith('/amd64') ? 'linux/amd64' : 'linux/arm64';
+}
+
+export function nativeAgentTarget(platform: NativePlatform) {
+  return platform.replace('/amd64', '-x64').replace('/arm64', '-arm64');
 }
 
 export function nativeAgentAsset(version: string, platform: string) {
   return `oma-agent-v${versionArg(version)}-${nativePlatform(platform).replace('/', '-')}.tar.gz`;
 }
 
-function agentArtifact(manifest: NativeManifest, platform: NativePlatform) {
-  const artifact = manifest.agent?.[platform];
-  if (artifact?.asset !== nativeAgentAsset(manifest.version, platform)
+export function nativeAgentArtifact(manifest: NativeManifest, platform: NativePlatform) {
+  const artifact = manifest.platform === undefined && (platform === 'darwin/amd64' || platform === 'darwin/arm64')
+    ? manifest.darwinAgent?.[platform] : manifest.agent?.[platform];
+  if (!artifact) throw new Error(`OMA ${manifest.version} has no native agent release for ${platform}.`);
+  if (artifact.asset !== nativeAgentAsset(manifest.version, platform)
       || typeof artifact.sha256 !== 'string' || !rawHash.test(artifact.sha256)) {
     throw new Error(`Invalid native agent asset or SHA-256 for ${platform}.`);
   }
@@ -115,11 +147,14 @@ export function parseNativeManifest(text: string, source: 'registry' | 'bundle' 
   if (value?.schema !== 2 || typeof value.version !== 'string' || !stableVersion.test(value.version)
       || (expected !== undefined && value.version !== expected)) throw new Error('Invalid OMA native release version or schema.');
   const platform = value.platform === undefined ? undefined : nativePlatform(value.platform);
+  const targets = platform ? [platform] : linuxPlatforms;
   if ((source === 'bundle' && !platform) || (source === 'registry' && platform)
-      || !exactKeys(value.agent, platform ? [platform] : nativePlatforms)) {
+      || !exactKeys(value.agent, targets)
+      || (value.darwinAgent !== undefined && (platform || !exactKeys(value.darwinAgent, darwinPlatforms)))) {
     throw new Error('Invalid platform selection in OMA native release manifest.');
   }
-  for (const arch of platform ? [platform] : nativePlatforms) agentArtifact(value, arch);
+  for (const target of targets) nativeAgentArtifact(value, target);
+  if (value.darwinAgent) for (const target of darwinPlatforms) nativeAgentArtifact(value, target);
   const consoleImage = value.images?.console;
   const repo = `${imageRepository}/oma-console`;
   if (!exactKeys(value.images, ['console', 'camofox']) || typeof consoleImage?.ref !== 'string' || (platform
@@ -140,8 +175,7 @@ export async function nativeRegistryManifest(version: string, request: typeof fe
 }
 
 export async function nativeVersions(platform: string, request: typeof fetch = fetch, base?: string) {
-  nativePlatform(platform);
-  return indexedVersions('stack', request, base);
+  return indexedVersions('stack', nativePlatform(platform), request, base);
 }
 
 function bundleChecksum(archive: string) {
@@ -180,12 +214,14 @@ async function copyArchive(source: string, target: string) {
 }
 
 function runExtractor(...args: string[]) {
-  const admin = process.platform === 'linux' && process.geteuid?.() === 0;
-  const result = spawnSync(admin ? '/usr/bin/python3' : 'python3', ['-I', '-S', '-B', '-c', extractor, ...args], {
-    cwd: '/', encoding: 'utf8', env: { PATH: admin ? '/usr/bin:/bin' : process.env.PATH, LC_ALL: 'C.UTF-8' },
+  const admin = process.geteuid?.() === 0;
+  const result = spawnSync(admin ? '/usr/bin/python3' : 'python3', ['-I', '-S', '-B', '-X', 'utf8', '-c', extractor, ...args], {
+    cwd: '/', encoding: 'utf8', env: { PATH: admin ? '/usr/bin:/bin' : process.env.PATH, LC_ALL: 'C' },
   });
   if (result.error || result.status !== 0) {
-    throw new Error(result.stderr?.trim() || 'OMA native release extraction requires host Python 3.12 or newer.');
+    throw new Error(result.stderr?.trim() || (process.platform === 'darwin'
+      ? 'OMA native release extraction requires /usr/bin/python3 (install Xcode Command Line Tools).'
+      : 'OMA native release extraction requires host Python 3.12 or newer.'));
   }
 }
 
@@ -206,7 +242,7 @@ export async function withNativeBundle<T>(archive: string, platform: string, run
     const manifest = parseNativeManifest(readFileSync(join(scratch, nativeMetadata), 'utf8'), 'bundle');
     if (manifest.platform !== selected) throw new Error(`Native bundle platform ${manifest.platform} does not match ${selected}.`);
     const agent = join(scratch, 'agent.tar.gz');
-    await verifyHash(agent, agentArtifact(manifest, selected).sha256, 'bundled native agent');
+    await verifyHash(agent, nativeAgentArtifact(manifest, selected).sha256, 'bundled native agent');
     return await use(manifest, { agent, images: join(scratch, 'images.tar') });
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 }
@@ -214,7 +250,7 @@ export async function withNativeBundle<T>(archive: string, platform: string, run
 export async function withNativeAgentDownload<T>(manifest: NativeManifest, platform: string, runtimeDir: string,
   use: (archive: string) => T | Promise<T>, request: typeof fetch = fetch, base?: string): Promise<T> {
   if (manifest.platform !== undefined) throw new Error('Download requires a registry native release manifest.');
-  const artifact = agentArtifact(manifest, nativePlatform(platform));
+  const artifact = nativeAgentArtifact(manifest, nativePlatform(platform));
   const scratch = nativeScratch(runtimeDir);
   try {
     const archive = join(scratch, artifact.asset);
@@ -230,13 +266,12 @@ export async function withNativeAgentDownload<T>(manifest: NativeManifest, platf
 export async function stageNativeAgent(manifest: NativeManifest, platform: string, archive: string,
   runtimeDir: string, uid: number, gid: number) {
   const selected = nativePlatform(platform);
-  const host = `linux/${process.arch === 'x64' ? 'amd64' : process.arch}`;
-  if (process.platform !== 'linux' || process.geteuid?.() !== 0 || selected !== host) {
-    throw new Error(`Native publication requires root on the selected Linux host platform (${selected}).`);
+  if (process.geteuid?.() !== 0 || selected !== hostNativePlatform()) {
+    throw new Error(`Native publication requires root on the selected host platform (${selected}).`);
   }
   if (![uid, gid].every(id => Number.isSafeInteger(id) && id > 0 && id < 0xffffffff)) throw new Error('Invalid native runtime UID/GID.');
   if (manifest.platform !== undefined && manifest.platform !== selected) throw new Error(`Native bundle platform does not match ${selected}.`);
-  const artifact = agentArtifact(manifest, selected);
+  const artifact = nativeAgentArtifact(manifest, selected);
   const scratch = nativeScratch(runtimeDir);
   try {
     const snapshot = join(scratch, 'agent.tar.gz');
@@ -251,7 +286,7 @@ export async function stageNativeAgent(manifest: NativeManifest, platform: strin
     if (!dir.isDirectory() || dir.uid !== 0 || (dir.mode & 0o022)) throw new Error(`Unsafe native releases directory: ${releases}`);
     const destination = join(releases, manifest.version);
     runExtractor('publish', snapshot, join(scratch, 'payload'), destination,
-      selected === 'linux/amd64' ? 'linux-x64' : 'linux-arm64', String(uid), String(gid), artifact.sha256);
+      nativeAgentTarget(selected), String(uid), String(gid), artifact.sha256);
     return destination;
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 }

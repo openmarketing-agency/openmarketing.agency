@@ -54,6 +54,7 @@ test('native Compose configuration is console and optional browser only, with se
   expect(config).not.toContain('console-bridge');
   expect(config).not.toContain('.oma/agent');
   expect(config).not.toContain('inventory.key');
+  expect(config).not.toContain('provision.key');
   expect(config).not.toContain('connector-private');
   expect(config).not.toContain('docker.sock');
 }));
@@ -78,17 +79,19 @@ test('dev Compose watches only console source and retains the same private conne
   })));
 }));
 
-test('Mac development publishes only the console on loopback and keeps both keys read-only', () => fixture(dir => {
+test('Mac development publishes only the console on loopback and mounts the External MCP admin key read-only', () => fixture(dir => {
   const settings = nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '13000' });
   const { services } = JSON.parse(nativeComposeSpec({ consoleImage, uid: 501, gid: 20, settings,
-    devSource: '/checkout/oma-console', bridgeDev: true }));
+    devSource: '/checkout/oma-console', bridgeDev: true, localDev: true }));
   expect(Object.keys(services)).toEqual(['console']);
   expect(services.console.network_mode).toBeUndefined();
   expect(services.console.ports).toEqual(['127.0.0.1:13000:13000']);
   expect(services.console.environment).toMatchObject({ OMA_AGENT_URL: 'http://host.docker.internal:8642',
-    OMA_WORKSPACE_URL: 'http://host.docker.internal:8643', OMA_APP_MANAGER_URL: 'http://host.docker.internal:8644' });
+    OMA_WORKSPACE_URL: 'http://host.docker.internal:8643', OMA_APP_MANAGER_URL: 'http://host.docker.internal:8644',
+    OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key' });
   expect(services.console.volumes.map((volume: { target: string; read_only?: boolean }) => [volume.target, volume.read_only])).toEqual([
     ['/app/data', undefined], ['/run/oma-keys/gateway.key', true], ['/run/oma-keys/workspace.key', true], ['/run/oma-keys/app-manager.key', true],
+    ['/run/oma-keys/external-mcp-admin.key', true],
   ]);
 }));
 
@@ -104,5 +107,23 @@ test('local checkout browser is opt-in, loopback-published and isolated from Con
     expect(services.console.networks).toBeUndefined();
     expect(services.console.depends_on).toBeUndefined();
     expect(JSON.stringify(services.console)).not.toContain('CAMOFOX');
+    expect(services.console.environment.OMA_EXTERNAL_MCP_ADMIN_KEY_FILE).toBe('/run/oma-keys/external-mcp-admin.key');
+    expect(services.console.volumes).toContainEqual({ type: 'bind', source: './.oma/keys/external-mcp-admin.key',
+      target: '/run/oma-keys/external-mcp-admin.key', read_only: true, bind: { create_host_path: false } });
+    expect(JSON.stringify(services.console)).not.toMatch(/provision\.key|inventory\.key|connector-private/);
+    expect(JSON.stringify(services.camofox)).not.toContain('external-mcp-admin');
   }
+}));
+
+test('installed macOS Compose keeps production mode and publishes only the Console port on loopback', () => fixture(dir => {
+  const settings = nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '13000' });
+  const { services } = JSON.parse(nativeComposeSpec({ consoleImage, camofox, uid: 1000, gid: 1000, settings, bridgeDev: true }));
+  expect(services.console).toMatchObject({ ports: ['127.0.0.1:13000:13000'], environment: {
+    OMA_ENVIRONMENT: 'production', OMA_WORKSPACE_URL: 'http://host.docker.internal:8643',
+    OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key',
+  } });
+  expect(services.console.command).toBeUndefined();
+  expect(services.console.develop).toBeUndefined();
+  expect(services.camofox.restart).toBe('unless-stopped');
+  expect(JSON.stringify(services.console)).not.toMatch(/provision\.key|connector-private|docker\.sock/);
 }));

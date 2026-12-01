@@ -40,6 +40,9 @@ async function inspect(ctx: Context, id: string, run: Runner) {
 export async function removeTunnel(ctx: Context, id: string, run: Runner = docker) {
   if (await inspect(ctx, id, run)) await run(ctx, ['rm', '-f', tunnelName(id, ctx)]);
 }
+export async function stopQuickTunnel(ctx: Context, id: string) {
+  if ((await inspect(ctx, id, docker))?.State?.Running) await docker(ctx, ['stop', tunnelName(id, ctx)]);
+}
 export async function ensureQuickTunnel(ctx: Context, id: string, run: Runner = docker) {
   const existing = await inspect(ctx, id, run);
   const name = tunnelName(id, ctx);

@@ -72,12 +72,10 @@ export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, d
   consoleImage: string; camofox?: string; uid: number; gid: number; settings: NativeSettings; devSource?: string; bridgeDev?: boolean; localDev?: boolean;
 }) {
   if (devSource && !isAbsolute(devSource)) throw new Error('Console watch source must be absolute.');
-  if (bridgeDev && !devSource) throw new Error('Host bridge networking is only for local development.');
   if (!Number.isInteger(uid) || uid < 1 || !Number.isInteger(gid) || gid < 1) throw new Error('Console must run as non-root.');
   const ports = settings.ports;
   const agentHost = bridgeDev ? 'host.docker.internal' : '127.0.0.1';
   const consoleHost = bridgeDev ? '0.0.0.0' : '127.0.0.1';
-  const externalMcp = !localDev && !bridgeDev;
   return JSON.stringify({ services: {
     console: {
       image: literal(consoleImage), init: true, restart: 'unless-stopped', cap_drop: ['ALL'],
@@ -90,11 +88,10 @@ export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, d
         OMA_AGENT_URL: `http://${agentHost}:${ports.gateway}`, OMA_WORKSPACE_URL: `http://${agentHost}:${ports.workspace}`,
         OMA_AGENT_API_KEY_FILE: '/run/oma-keys/gateway.key', OMA_WORKSPACE_API_KEY_FILE: '/run/oma-keys/workspace.key',
         OMA_APP_MANAGER_URL: `http://${agentHost}:${ports.appManager}`, OMA_APP_MANAGER_API_KEY_FILE: '/run/oma-keys/app-manager.key',
-        ...(externalMcp ? { OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key' } : {}),
+        OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key',
       },
       volumes: [{ type: 'bind', source: './.oma/console', target: '/app/data', bind: noChown },
-        serviceKey('gateway'), serviceKey('workspace'), serviceKey('app-manager'),
-        ...(externalMcp ? [serviceKey('external-mcp-admin')] : [])],
+        serviceKey('gateway'), serviceKey('workspace'), serviceKey('app-manager'), serviceKey('external-mcp-admin')],
       healthcheck: { test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:' + process.env.PORT + '/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"], interval: '5s', timeout: '4s', retries: 12, start_period: '60s' },
       ...(devSource ? {
         command: ['node', '--require', './scripts/compose-startup.cjs', 'node_modules/next/dist/bin/next', 'dev', '--hostname', consoleHost],

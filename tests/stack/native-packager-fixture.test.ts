@@ -11,7 +11,7 @@ const ref = `${repo}:v${version}`;
 const id = `sha256:${'a'.repeat(64)}`;
 const index = `sha256:${'b'.repeat(64)}`;
 const camofox = `ghcr.io/jo-inc/camofox-browser@sha256:${'c'.repeat(64)}`;
-const assetName = (arch: string) => `oma-agent-v${version}-linux-${arch}.tar.gz`;
+const assetName = (arch: string, os = 'linux') => `oma-agent-v${version}-${os}-${arch}.tar.gz`;
 const bundleName = `oma-v${version}-linux-arm64.tar.gz`;
 const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 
@@ -60,16 +60,17 @@ asset=\${1##*/}
 [ "$1" = "https://r2.example.test/downloads/versions/${version}/$asset" ] || exit 88
 cp "$AGENTS/$asset" "$output"
 `, { mode: 0o755 });
-  function archive(arch: 'amd64' | 'arm64', target = arch === 'amd64' ? 'linux-x64' : 'linux-arm64') {
+  function archive(arch: 'amd64' | 'arm64', target = arch === 'amd64' ? 'linux-x64' : 'linux-arm64', os = 'linux') {
     writeFileSync(join(payload, 'manifest.json'), JSON.stringify({ target, runtime: { commands: { hermes: 'bin/hermes' } } }));
-    const asset = assetName(arch), path = join(agents, asset);
+    const asset = assetName(arch, os), path = join(agents, asset);
     stdout(command(['tar', '-czf', path, '-C', payload, '.']));
     const digest = sha256(readFileSync(path));
     writeFileSync(`${path}.sha256`, `${digest}  ${asset}\n`);
     return { asset, sha256: digest };
   }
-  function packageStack(mode: string, value = version, agentDir = false) {
-    return command([process.execPath, 'oma/package.ts', mode, value, out, ...(agentDir ? ['--agent-dir', agents] : [])], { env });
+  function packageStack(mode: string, value = version, agentDir = false, platform = 'linux/arm64') {
+    return command([process.execPath, 'oma/package.ts', mode, value, out, ...(agentDir ? ['--agent-dir', agents] : []),
+      ...(mode === 'registry' ? [] : ['--platform', platform])], { env });
   }
   function registry(agent: Record<string, { asset: string; sha256: string }>, schema = 2) {
     const file = join(dir, 'registry.json');
@@ -109,18 +110,35 @@ test('local native bundle rejects tamper and correct-checksum wrong architecture
   expect(readdirSync(f.out)).toEqual([]);
 }));
 
-test('native registry uses both verified archives and inspects only the console multi-arch index', () => fixture(f => {
+test('native registry requires all verified host archives and inspects only the Linux console index', () => fixture(f => {
   const amd = f.archive('amd64');
   expect(f.packageStack('registry', version, true).exitCode).not.toBe(0);
   expect(f.calls()).toBe('');
   const arm = f.archive('arm64');
+  const intelMac = f.archive('amd64', 'darwin-x64', 'darwin');
+  expect(f.packageStack('registry', version, true).exitCode).not.toBe(0);
+  expect(f.calls()).toBe('');
+  const armMac = f.archive('arm64', 'darwin-arm64', 'darwin');
   stdout(f.packageStack('registry', version, true));
   expect(readdirSync(f.out)).toEqual(['oma-native-stack.json']);
   expect(JSON.parse(readFileSync(join(f.out, 'oma-native-stack.json'), 'utf8'))).toEqual({
     schema: 2, version, images: { console: { ref: `${repo}@${index}` }, camofox: expect.any(String) },
     agent: { 'linux/amd64': amd, 'linux/arm64': arm },
+    darwinAgent: { 'darwin/amd64': intelMac, 'darwin/arm64': armMac },
   });
   expect(f.calls().trim()).toBe(`docker buildx imagetools inspect ${ref} --format {{json .Manifest}}`);
+}));
+
+test('Darwin bundle records the native host but saves a matching Linux image', () => fixture(f => {
+  const armMac = f.archive('arm64', 'darwin-arm64', 'darwin');
+  stdout(f.packageStack('bundle-local', version, true, 'darwin/arm64'));
+  const bundle = join(f.out, `oma-v${version}-darwin-arm64.tar.gz`);
+  const manifest = JSON.parse(stdout(command(['tar', '-xOzf', bundle, 'oma-native-stack.json'])).toString());
+  expect(manifest.platform).toBe('darwin/arm64');
+  expect(manifest.agent).toEqual({ 'darwin/arm64': armMac });
+  expect(f.calls()).toContain('docker image inspect --platform linux/arm64 ');
+  expect(f.calls()).toContain('docker save --platform linux/arm64 ');
+  expect(f.calls()).not.toContain('--platform darwin/arm64');
 }));
 
 test('native bundle downloads only the selected R2 archive and sidecar from native JSON', () => fixture(f => {

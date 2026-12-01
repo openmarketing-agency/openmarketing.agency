@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, chownSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installedWorkerArgv, nativeAgent, resolveNativeAgentUser, type NativeAgentOptions, type NativeAgentRunner, type NativeAgentService } from '../src/native-agent';
+import { nativeAgent, resolveNativeAgentUser, validateNativeAgentProject, type NativeAgentOptions, type NativeAgentRunner, type NativeAgentService } from '../src/native-agent';
 import type { ForegroundCommand } from '../src/foreground-supervisor';
 
 const uid = 7711;
@@ -15,6 +16,9 @@ function accountLookup(groups = 'oma-agent'): NativeAgentRunner {
   return async ([command, arg, value]) => {
     if (command === '/usr/bin/getent' && arg === 'passwd') {
       return { code: 0, stdout: `${account}\n` };
+    }
+    if (command === '/usr/bin/id' && arg === '-P') {
+      return { code: 0, stdout: `oma-agent:*:${uid}:${gid}::0:0:OMA Agent:/nonexistent:/usr/bin/false\n` };
     }
     if (command === '/usr/bin/id' && arg === '-Gn' && value === 'oma-agent') {
       return { code: 0, stdout: `${groups}\n` };
@@ -37,28 +41,49 @@ describe('runtime user', () => {
       throw new Error('must reject before running a command');
     })).rejects.toThrow('dedicated');
     await expect(resolveNativeAgentUser('oma-agent', uid, undefined, accountLookup())).rejects.toThrow('dedicated');
-    for (const group of ['sudo', 'wheel', 'docker']) {
+    for (const group of ['root', 'sudo', 'wheel', 'docker', 'admin']) {
       await expect(resolveNativeAgentUser('oma-agent', consoleUid, undefined, accountLookup(`oma-agent ${group}`))).rejects.toThrow('privileged');
     }
   });
 });
 
-test('installed worker sandbox keeps paths literal and masks the pinned Docker socket', () => {
-  const home = '/srv/OMA site/.oma/agent';
-  const launcher = '/srv/OMA site/.oma/agent-runtime/releases/1.2.3/bin/hermes';
-  const args = installedWorkerArgv(home, [launcher, 'gateway', 'run'], '/run/custom/docker.sock');
-  expect(args.join('\n')).toContain(`--bind\n${home}\n${home}`);
-  expect(args.join('\n')).toContain('--ro-bind\n/\n/');
-  expect(args.join('\n')).toContain('--ro-bind\n/dev/null\n/run/custom/docker.sock');
-  expect(args.slice(-4)).toEqual(['--', launcher, 'gateway', 'run']);
-  const privateDir = '/srv/OMA site/.oma/connector-private';
-  const readerDir = '/srv/OMA site/.oma/app-inventory-private';
-  const gateway = installedWorkerArgv(home, [launcher, 'gateway', 'run'], undefined, [privateDir, readerDir]);
-  expect(gateway.join('\n')).toContain(`--perms\n0000\n--tmpfs\n${privateDir}\n--perms\n0000\n--tmpfs\n${readerDir}`);
-  const workspace = installedWorkerArgv(home, [launcher, '--run-module', 'hermes_cli.oma_workspace.server'], undefined, [], privateDir);
-  expect(workspace.join('\n')).toContain(`--bind\n${privateDir}\n${privateDir}`);
-  expect(workspace).not.toContain(readerDir);
+// Use the host's actual passwd tools and records, without adding or editing accounts.
+test('OS account lookup agrees by name and UID for the daemon account', async () => {
+  const lookup: NativeAgentRunner = async ([command, ...args]) => {
+    const result = spawnSync(command, args, { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', LANG: 'C' } });
+    return { code: result.status ?? -1, stdout: result.stdout ?? '' };
+  };
+  expect(await resolveNativeAgentUser('daemon', consoleUid, undefined, lookup)).toEqual({ uid: 1, gid: 1 });
+  expect(await resolveNativeAgentUser('1', consoleUid, { uid: 1, gid: 1 }, lookup)).toEqual({ uid: 1, gid: 1 });
+  if (process.platform === 'darwin' && process.getuid!() !== 0) {
+    const current = String(process.getuid!());
+    const groups = await lookup(['/usr/bin/id', '-Gn', current]);
+    if (groups.stdout.trim().split(/\s+/).includes('admin')) {
+      await expect(resolveNativeAgentUser(current, consoleUid, undefined, lookup)).rejects.toThrow('privileged');
+    }
+  }
 });
+
+test.skipIf(process.geteuid?.() !== 0)('installed launcher probes project access as the dedicated account', async () => {
+  const identity = await resolveNativeAgentUser('daemon', consoleUid);
+  await validateNativeAgentProject('/usr', identity);
+  const rootHome = process.platform === 'darwin' ? '/private/var/root' : '/root';
+  const permissions = lstatSync(rootHome, { throwIfNoEntry: false })?.mode;
+  if (permissions !== undefined && (permissions & 0o777) === 0o700) {
+    await expect(validateNativeAgentProject(rootHome, identity)).rejects.toThrow('must be traversable');
+  }
+});
+
+function expectInstalledArgv(argv: readonly string[], identity: { uid: number; gid: number }, command: string) {
+  expect(argv).toContain(command);
+  if (process.platform === 'linux') {
+    expect(argv.slice(0, 6)).toEqual(['/usr/bin/setpriv', `--reuid=${identity.uid}`, `--regid=${identity.gid}`,
+      '--clear-groups', '--no-new-privs', '--']);
+  } else {
+    expect(argv[0]).toBe('/usr/bin/ruby');
+    expect(argv.slice(argv.indexOf('--') + 1, argv.indexOf(command))).toEqual([String(identity.uid), String(identity.gid)]);
+  }
+}
 
 function chownFixture(path: string, gid: number, uid = 0) {
   if (process.getuid!() === 0) chownSync(path, uid, gid);
@@ -116,10 +141,7 @@ describe('native setup', () => {
       const workspaceCopy = join(f.keys, 'workspace.key');
       expect(await agent.setup({ provisionMissing: true })).toEqual({ credentialsChanged: true });
       const [[bootstrap, bootOptions], [seed], [read]] = f.calls;
-      expect(bootstrap[0]).toBe('/usr/bin/setpriv');
-      expect(bootstrap).toContain(`--reuid=${uid}`);
-      expect(bootstrap).toContain('--clear-groups');
-      expect(bootstrap).toContain(join(f.options.releaseDir, f.paths.storePython));
+      expectInstalledArgv(bootstrap, f.options.identity, join(f.options.releaseDir, f.paths.storePython));
       expect(bootstrap.slice(-2)).toEqual(['--native', '--provision-missing']);
       expect(bootOptions?.stdin).toContain('def bootstrap_native(');
       expect(bootOptions?.env?.HERMES_HOME).toBe(f.agentHome);
@@ -128,7 +150,7 @@ describe('native setup', () => {
       expect(seed.slice(-5)).toEqual(['hermes_cli.oma_campaigns.standalone', 'seed', '--install-dir',
         join(f.options.releaseDir, f.paths.repoDir), '--ensure-maintenance']);
       expect(read.at(-1)).toBe('--read-native-credentials');
-      expect(read[0]).toBe('/usr/bin/setpriv');
+      expectInstalledArgv(read, f.options.identity, join(f.options.releaseDir, f.paths.storePython));
       expect(JSON.stringify(f.calls)).not.toContain(f.gateway);
       expect(readFileSync(gatewayCopy, 'utf8')).toBe(f.gateway);
       expect(readFileSync(workspaceCopy, 'utf8')).toBe(f.workspace);
@@ -202,7 +224,7 @@ describe('native setup', () => {
   });
 });
 
-function lifecycleFixture(initial: NativeAgentService[] = [], healthy = true, bridge = false) {
+function lifecycleFixture(initial: NativeAgentService[] = [], healthy = true, bridge = false, localDev = false) {
   const f = fixture();
   const active = new Set(initial);
   const operations: string[] = [];
@@ -237,7 +259,6 @@ function lifecycleFixture(initial: NativeAgentService[] = [], healthy = true, br
     expect(headers.get('authorization')).toBe(`Bearer ${f.workspace}`);
     return Response.json({ status: healthy ? 'ok' : 'bad-shape' });
   };
-  const localDev = bridge && f.administrator !== 0;
   const identity = localDev ? { uid: f.administrator, gid: process.getegid!() } : f.options.identity;
   if (localDev) chmodSync(f.options.omaDir, 0o700);
   const options = { ...f.options, identity, consoleIdentity: localDev ? identity : f.options.consoleIdentity,
@@ -256,11 +277,9 @@ describe('native lifecycle', () => {
       expect(f.probes).toEqual(['/v1/models', '/api/plugins/kanban/boards', '/health']);
       const workspace = f.launches[2];
       expect(workspace.env.OMA_WORKSPACE_HOST).toBe('127.0.0.1');
-      expect(workspace.argv).toContain(`/usr/bin/setpriv`);
-      expect(workspace.argv).toContain(`--reuid=${f.options.identity.uid}`);
-      expect(workspace.argv).toContain(`--regid=${f.options.identity.gid}`);
-      expect(workspace.argv).toContain('--clear-groups');
-      expect(workspace.argv).toContain('--no-new-privs');
+      const launcher = join(f.options.releaseDir, f.paths.commands.hermes);
+      expectInstalledArgv(workspace.argv, f.options.identity, launcher);
+      expect(workspace.argv.slice(-3)).toEqual([launcher, '--run-module', 'hermes_cli.oma_workspace.server']);
       expect(JSON.stringify(f.launches)).not.toContain(f.dashboard);
       expect(lstatSync(f.agent.logPath('gateway')).mode & 0o777).toBe(0o600);
       expect(await f.agent.status()).toEqual({ gateway: 'active', kanban: 'active', workspace: 'active' });
@@ -272,8 +291,19 @@ describe('native lifecycle', () => {
     } finally { rmSync(f.root, { recursive: true, force: true }); }
   });
 
-  test('only sandboxed Workspace receives the provision key; same-user mode never creates it', async () => {
-    const f = lifecycleFixture([], true, true);
+  test.skipIf(process.platform !== 'darwin' || process.geteuid?.() === 0)('the macOS installed launcher fails closed without root', async () => {
+    const f = lifecycleFixture();
+    try {
+      await f.agent.start();
+      const { argv, cwd, env } = f.launches[0];
+      const result = spawnSync(argv[0], argv.slice(1), { cwd, env, encoding: 'utf8' });
+      expect(result.status).toBe(1);
+      expect(result.stderr.trim()).toBe('Invalid OMA agent identity.');
+    } finally { rmSync(f.root, { recursive: true, force: true }); }
+  });
+
+  async function checkWorkspaceCredentials(localDev: boolean) {
+    const f = lifecycleFixture([], true, true, localDev);
     try {
       await f.agent.start();
       const workspace = f.launches[2];
@@ -287,39 +317,28 @@ describe('native lifecycle', () => {
       expect(f.launches.map(({ env }) => env.OMA_EXTERNAL_MCP_ENDPOINTS_FILE)).toEqual([
         endpointRegistry, endpointRegistry, endpointRegistry,
       ]);
-      if (f.administrator === 0) {
-        expect(workspace.env.OMA_CONNECTOR_PRIVATE_DIR).toBe(privateDir);
-        const externalKey = join(privateDir, 'external-mcp-admin.key');
-        const consoleKey = join(f.keys, 'external-mcp-admin.key');
-        expect(workspace.env.OMA_EXTERNAL_MCP_ADMIN_KEY_FILE).toBe(externalKey);
-        expect(f.launches.slice(0, 2).every(({ env, argv }) => !env.OMA_EXTERNAL_MCP_ADMIN_KEY_FILE &&
-          argv.join('\n').includes(`--perms\n0000\n--tmpfs\n${privateDir}`))).toBe(true);
-        expect(readFileSync(externalKey, 'utf8')).toMatch(/^[a-f0-9]{64}$/);
-        expect(readFileSync(consoleKey, 'utf8')).toBe(readFileSync(externalKey, 'utf8'));
-        expect(lstatSync(privateDir).mode & 0o777).toBe(0o700);
-        expect(lstatSync(privateDir).uid).toBe(f.options.identity.uid);
-        expect(workspace.env.OMA_APP_MANAGER_PROVISION_KEY_FILE).toBe('/proc/self/fd/0');
-        expect(workspace.privateInput).toEqual({ path: provisionPath, uid: f.options.identity.uid });
-        expect(lstatSync(provisionDir).mode & 0o777).toBe(0o700);
-        expect(lstatSync(provisionDir).uid).toBe(0);
-        expect(lstatSync(provisionPath).mode & 0o777).toBe(0o400);
-        expect(lstatSync(provisionPath).uid).toBe(f.options.identity.uid);
-        const provisionValue = readFileSync(provisionPath, 'utf8');
-        expect(provisionValue).toMatch(/^[a-f0-9]{64}$/);
-        expect(credentials.provisionKey).toBe(provisionValue);
-        expect(new Set([credentials.provisionKey, credentials.inventoryKey, credentials.operatorKey, credentials.workspaceKey]).size).toBe(4);
-        expect(JSON.stringify(f.launches)).not.toContain(provisionValue);
-        expect(workspace.argv.join('\n')).toContain(`--perms\n0000\n--tmpfs\n${provisionDir}`);
-      } else {
-        expect(workspace.env.OMA_CONNECTOR_PRIVATE_DIR).toBeUndefined();
-        expect(workspace.env.OMA_EXTERNAL_MCP_ADMIN_KEY_FILE).toBeUndefined();
-        expect(existsSync(join(f.keys, 'external-mcp-admin.key'))).toBe(false);
-        expect(existsSync(privateDir)).toBe(false);
-        expect(workspace.env.OMA_APP_MANAGER_PROVISION_KEY_FILE).toBeUndefined();
-        expect(workspace.privateInput).toBeUndefined();
-        expect(credentials.provisionKey).toBeUndefined();
-        expect(existsSync(provisionDir)).toBe(false);
-      }
+      const externalKey = join(privateDir, 'external-mcp-admin.key');
+      const consoleKey = join(f.keys, 'external-mcp-admin.key');
+      expect(workspace.env.OMA_CONNECTOR_PRIVATE_DIR).toBe(privateDir);
+      expect(workspace.env.OMA_EXTERNAL_MCP_ADMIN_KEY_FILE).toBe(externalKey);
+      expect(readFileSync(externalKey, 'utf8')).toMatch(/^[a-f0-9]{64}$/);
+      expect(readFileSync(consoleKey, 'utf8')).toBe(readFileSync(externalKey, 'utf8'));
+      expect(lstatSync(privateDir).mode & 0o777).toBe(0o700);
+      expect(lstatSync(privateDir).uid).toBe(f.options.identity.uid);
+      expect(lstatSync(provisionDir).mode & 0o777).toBe(localDev ? 0o700 : 0o710);
+      expect(lstatSync(provisionDir).uid).toBe(f.administrator);
+      expect(lstatSync(provisionPath).mode & 0o777).toBe(0o400);
+      expect(lstatSync(provisionPath).uid).toBe(f.options.identity.uid);
+      const provisionValue = readFileSync(provisionPath, 'utf8');
+      const externalValue = readFileSync(consoleKey, 'utf8');
+      expect(provisionValue).toMatch(/^[a-f0-9]{64}$/);
+      expect(credentials.provisionKey).toBe(provisionValue);
+      expect(new Set([provisionValue, credentials.inventoryKey, credentials.operatorKey, credentials.workspaceKey, f.gateway, externalValue]).size).toBe(6);
+      expect(JSON.stringify(f.launches)).not.toContain(provisionValue);
+      expect(JSON.stringify(f.launches)).not.toContain(externalValue);
+      expect(Object.values(credentials)).not.toContain(externalValue);
+      expect(workspace.env.OMA_APP_MANAGER_PROVISION_KEY_FILE).toBe(provisionPath);
+      expect(workspace).not.toHaveProperty('privateInput');
       expect(workspace.env.OMA_APP_MANAGER_URL).toBe('http://127.0.0.1:8644');
       expect(workspace.env.OMA_APP_MANAGER_INVENTORY_KEY_FILE).toBe(inventoryKey);
       const inventoryValue = readFileSync(inventoryKey, 'utf8');
@@ -332,17 +351,147 @@ describe('native lifecycle', () => {
       expect(lstatSync(operatorPath).mode & 0o777).toBe(0o400);
 
       for (const worker of f.launches.slice(0, 2)) {
-        expect(Object.keys(worker.env).some(key => /^OMA_(CONNECTOR|APP_MANAGER)/.test(key))).toBe(false);
-        expect(worker.privateInput).toBeUndefined();
-        if (f.administrator === 0) {
-          expect(worker.argv).toContain(privateDir);
-          expect(worker.argv.join('\n')).toContain(`--perms\n0000\n--tmpfs\n${provisionDir}`);
-        }
+        expect(Object.keys(worker.env).some(key => /^OMA_(CONNECTOR|APP_MANAGER|EXTERNAL_MCP_ADMIN)/.test(key))).toBe(false);
+        expect(worker).not.toHaveProperty('privateInput');
+      }
+      const launcher = join(f.options.releaseDir, f.paths.commands.hermes);
+      for (const { argv } of f.launches) {
+        if (localDev) expect(argv[0]).toBe(launcher);
+        else expectInstalledArgv(argv, f.options.identity, launcher);
       }
       expect(JSON.stringify(f.launches)).not.toContain(operatorPath);
       expect(JSON.stringify(f.launches)).not.toContain(operatorValue);
       expect(JSON.stringify(f.launches)).not.toContain(inventoryValue);
       expect(await f.agent.setup()).toEqual({ credentialsChanged: false });
+    } finally { rmSync(f.root, { recursive: true, force: true }); }
+  }
+
+  test.skipIf(process.geteuid?.() !== 0)('installed Workspace gets distinct credentials through protected paths', () => checkWorkspaceCredentials(false));
+  test.skipIf(process.geteuid?.() === 0)('checkout Workspace gets distinct credentials and runs without a privilege wrapper', () => checkWorkspaceCredentials(true));
+
+  test.skipIf(process.geteuid?.() !== 0)('legacy provision parent gains traversal without rotating keys or granting Console read access', async () => {
+    const f = lifecycleFixture([], true, true);
+    try {
+      await f.agent.setup();
+      const parent = join(f.options.omaDir, 'app-provision-private');
+      const provision = join(parent, 'provision.key');
+      const consoleOperator = join(f.keys, 'app-manager.key');
+      const consoleAdmin = join(f.keys, 'external-mcp-admin.key');
+      const agentInventory = join(f.options.omaDir, 'app-inventory-private', 'inventory.key');
+      const agentAdmin = join(f.options.omaDir, 'connector-private', 'external-mcp-admin.key');
+      const originals = [provision, consoleOperator, consoleAdmin, agentInventory, agentAdmin];
+      const snapshot = (path: string) => {
+        const { ino, mode, uid, gid } = lstatSync(path);
+        return { ino, mode, uid, gid, value: readFileSync(path, 'utf8') };
+      };
+      const previous = originals.map(snapshot);
+      chmodSync(parent, 0o700);
+      const hardlink = join(parent, 'duplicate');
+      linkSync(provision, hardlink);
+      await expect(f.agent.start()).rejects.toThrow('invalid app-manager bridge credential');
+      expect(lstatSync(parent).mode & 0o777).toBe(0o700);
+      expect(f.launches).toHaveLength(0);
+      rmSync(hardlink);
+
+      expect(await f.agent.start()).toEqual({ credentialsChanged: true });
+      expect(lstatSync(parent).mode & 0o777).toBe(0o710);
+      expect(originals.map(snapshot)).toEqual(previous);
+      expect(await f.agent.setup()).toEqual({ credentialsChanged: false });
+
+      chmodSync(f.root, 0o755);
+      const { argv, env } = f.launches[2];
+      const index = argv.indexOf(join(f.options.releaseDir, f.paths.commands.hermes));
+      const prefix = argv.slice(0, index);
+      const runAs = (targetUid: number, command: string, ...args: string[]) => {
+        const argv = prefix.map(arg => {
+          if (arg === String(uid)) return String(targetUid);
+          if (arg === `--reuid=${uid}`) return `--reuid=${targetUid}`;
+          return arg;
+        });
+        return spawnSync(argv[0], [...argv.slice(1), command, ...args], { env, encoding: 'utf8' });
+      };
+      const agent = f.options.identity;
+      expect(runAs(agent.uid, '/usr/bin/id', '-u').stdout.trim()).toBe(String(agent.uid));
+      expect(runAs(agent.uid, '/usr/bin/id', '-G').stdout.trim()).toBe(String(agent.gid));
+      for (const path of [provision, agentInventory, agentAdmin]) expect(runAs(agent.uid, '/usr/bin/test', '-r', path).status).toBe(0);
+      for (const path of [consoleOperator, consoleAdmin]) expect(runAs(agent.uid, '/usr/bin/test', '-r', path).status).toBe(1);
+      expect(runAs(f.options.consoleIdentity.uid, '/usr/bin/test', '-r', provision).status).toBe(1);
+    } finally { rmSync(f.root, { recursive: true, force: true }); }
+  });
+
+  test.skipIf(process.geteuid?.() === 0)('ordinary dev start backfills missing credentials and preserves existing files', async () => {
+    const f = lifecycleFixture([], true, true, true);
+    try {
+      await f.agent.setup();
+      const connector = join(f.options.omaDir, 'connector-private');
+      const provision = join(f.options.omaDir, 'app-provision-private');
+      const consoleAdmin = join(f.keys, 'external-mcp-admin.key');
+      const workspaceAdmin = join(connector, 'external-mcp-admin.key');
+      // Model an existing checkout that predates the two new credential audiences.
+      for (const path of [connector, provision, consoleAdmin]) rmSync(path, { recursive: true, force: true });
+      const existing = [join(f.keys, 'gateway.key'), join(f.keys, 'workspace.key'), join(f.keys, 'app-manager.key'),
+        join(f.options.omaDir, 'app-inventory-private', 'inventory.key')];
+      const snapshot = (path: string) => [lstatSync(path).ino, readFileSync(path, 'utf8')] as const;
+      const before = existing.map(snapshot);
+
+      expect(await f.agent.start()).toEqual({ credentialsChanged: true });
+      expect(existing.map(snapshot)).toEqual(before);
+      expect(f.calls.some(([args]) => args.includes('--provision-missing'))).toBe(false);
+
+      const allKeys = [...existing, join(provision, 'provision.key'), consoleAdmin, workspaceAdmin];
+      const after = allKeys.map(snapshot);
+      f.active.clear();
+      expect(await f.agent.start()).toEqual({ credentialsChanged: false });
+      expect(allKeys.map(snapshot)).toEqual(after);
+
+      // Either missing copy can be restored without rotating the surviving admin key.
+      for (const [missing, survivor] of [[consoleAdmin, workspaceAdmin], [workspaceAdmin, consoleAdmin]]) {
+        const survivingKey = snapshot(survivor);
+        rmSync(missing);
+        f.active.clear();
+        expect(await f.agent.start()).toEqual({ credentialsChanged: true });
+        expect(snapshot(survivor)).toEqual(survivingKey);
+        expect(readFileSync(missing, 'utf8')).toBe(survivingKey[1]);
+      }
+    } finally { rmSync(f.root, { recursive: true, force: true }); }
+  });
+
+  test.skipIf(process.geteuid?.() === 0)('dev start refuses non-private or symlinked credential directories', async () => {
+    const f = lifecycleFixture([], true, true, true);
+    try {
+      const outside = join(f.root, 'outside');
+      mkdirSync(outside, { mode: 0o700 });
+      for (const name of ['connector-private', 'app-provision-private']) {
+        const path = join(f.options.omaDir, name);
+        mkdirSync(path, { mode: 0o755 });
+        await expect(f.agent.start()).rejects.toThrow('Unsafe OMA workspace private directory');
+        expect(lstatSync(path).mode & 0o777).toBe(0o755);
+        rmSync(path, { recursive: true });
+        symlinkSync(outside, path);
+        await expect(f.agent.start()).rejects.toThrow('Unsafe OMA workspace private directory');
+        expect(lstatSync(path).isSymbolicLink()).toBe(true);
+        expect(existsSync(join(outside, 'external-mcp-admin.key')) || existsSync(join(outside, 'provision.key'))).toBe(false);
+        rmSync(path);
+      }
+      expect(f.launches).toHaveLength(0);
+    } finally { rmSync(f.root, { recursive: true, force: true }); }
+  });
+
+  test.skipIf(process.geteuid?.() === 0)('existing dev External MCP copies must match and stay separate from other audiences', async () => {
+    const f = lifecycleFixture([], true, true, true);
+    try {
+      await f.agent.setup();
+      const consoleAdmin = join(f.keys, 'external-mcp-admin.key');
+      const workspaceAdmin = join(f.options.omaDir, 'connector-private', 'external-mcp-admin.key');
+      const replace = (path: string, value: string) => { rmSync(path); writeFileSync(path, value, { mode: 0o400 }); };
+      const previous = readFileSync(consoleAdmin, 'utf8');
+      replace(workspaceAdmin, f.workspace);
+      await expect(f.agent.start()).rejects.toThrow('do not match');
+      expect(readFileSync(consoleAdmin, 'utf8')).toBe(previous);
+      expect(readFileSync(workspaceAdmin, 'utf8')).toBe(f.workspace);
+      replace(consoleAdmin, f.workspace);
+      await expect(f.agent.start()).rejects.toThrow('audiences must use different keys');
+      expect(f.launches).toHaveLength(0);
     } finally { rmSync(f.root, { recursive: true, force: true }); }
   });
 

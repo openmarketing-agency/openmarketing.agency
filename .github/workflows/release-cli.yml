@@ -13,11 +13,13 @@ jobs:
     strategy:
       matrix:
         include:
-          - { runner: ubuntu-24.04, arch: amd64 }
-          - { runner: ubuntu-24.04-arm, arch: arm64 }
+          - { runner: ubuntu-24.04, platform: linux-amd64 }
+          - { runner: ubuntu-24.04-arm, platform: linux-arm64 }
+          - { runner: macos-15-intel, platform: darwin-amd64 }
+          - { runner: macos-15, platform: darwin-arm64 }
     runs-on: ${{ matrix.runner }}
     env:
-      ARCH: ${{ matrix.arch }}
+      PLATFORM: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -32,18 +34,19 @@ jobs:
         run: |
           version=$(bun -p 'require("./package.json").version')
           test "$GITHUB_REF_NAME" = "oma-cli-v$version"
+          test "$(bun -p 'process.platform + "-" + (process.arch === "x64" ? "amd64" : process.arch)')" = "$PLATFORM"
           bun install --frozen-lockfile
           bun run typecheck
           bun test
-          if [ "$ARCH" = amd64 ]; then bun run build; else bun run build --current; fi
+          if [ "$PLATFORM" = linux-amd64 ]; then bun run build; else bun run build --current; fi
           mkdir -p "$RUNNER_TEMP/stage" "$RUNNER_TEMP/artifact"
           install -m 0755 dist/oma "$RUNNER_TEMP/stage/oma"
           cp LICENSE LICENSE.omactl "$RUNNER_TEMP/stage/"
           test "$("$RUNNER_TEMP/stage/oma" --version)" = "$version"
-          tar -czf "$RUNNER_TEMP/artifact/$GITHUB_REF_NAME-linux-$ARCH.tar.gz" -C "$RUNNER_TEMP/stage" oma LICENSE LICENSE.omactl
+          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/artifact/$GITHUB_REF_NAME-$PLATFORM.tar.gz" -C "$RUNNER_TEMP/stage" oma LICENSE LICENSE.omactl
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: cli-${{ matrix.arch }}
+          name: cli-${{ matrix.platform }}
           path: ${{ runner.temp }}/artifact/*.tar.gz
           if-no-files-found: error
 
@@ -67,5 +70,5 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
-          (cd assets && sha256sum "$GITHUB_REF_NAME-linux-amd64.tar.gz" "$GITHUB_REF_NAME-linux-arm64.tar.gz" > SHA256SUMS)
+          (cd assets && sha256sum "$GITHUB_REF_NAME"-{linux,darwin}-{amd64,arm64}.tar.gz > SHA256SUMS)
           python3 oma/publish-release.py cli "${GITHUB_REF_NAME#oma-cli-v}" assets

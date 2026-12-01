@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { connectionForSource, localAppPreview, toolSourceOptions } from "../lib/campaign-tools-view";
+import { connectionForSource, externalMcpChoices, localAppPreview, toolSourceOptions } from "../lib/campaign-tools-view";
 import type { CampaignToolConnections, ToolIntegration } from "../lib/server/agent-workspace";
 
 const deployment = { instance_id: "host-1", app_id: "wordpress", deployment_id: "site-1", state: "running", url: "https://blog.test/" };
@@ -15,7 +15,7 @@ function choice(source: Parameters<typeof connectionForSource>[3], integration =
   return connectionForSource(integration, status, localAppPreview(integration), source);
 }
 
-test("a unique local match previews the site and maps only the observed IDs to Connect", () => {
+test("a unique local match previews the site and maps only the observed IDs to the binding", () => {
   assert.deepEqual(localAppPreview(row), { state: "ready", url: deployment.url, replaced: false, binding });
   assert.deepEqual(choice({ source: "oma-managed" }), binding);
   assert.equal(choice({ source: "" }), undefined, "previewing inventory alone is not a connection choice");
@@ -88,4 +88,31 @@ test("switching sources does not carry an endpoint selection or turn a local ID 
   assert.deepEqual(choice({ source: "composio" }), { source: "composio" });
   assert.equal(choice({ source: "external-mcp" }), undefined);
   assert.equal(choice({ source: "external-mcp", endpointId: deployment.deployment_id }), undefined);
+});
+
+test("External MCP choices display registered names and save the stable ID", () => {
+  const [named] = externalMcpChoices(row);
+  assert.equal(named.label, "Approved publisher");
+  assert.notEqual(named.value, named.label);
+  assert.deepEqual(choice(named.selection), { source: "external-mcp", endpoint_id: "endpoint-1" });
+  const renamed = { ...row, external_endpoints: [{ id: "endpoint-1", name: "Blog publisher" }] };
+  assert.equal(externalMcpChoices(renamed)[0].label, "Blog publisher");
+  assert.equal(externalMcpChoices(renamed)[0].value, named.value);
+  assert.deepEqual(externalMcpChoices({ ...row, external_endpoints: [] }), []);
+});
+
+test("choosing the current Composio binding is a no-op, but an implicit source can still be saved", () => {
+  assert.equal(choice({ source: "composio" }, { ...row, binding: { source: "composio" }, composio_status: "connected" }), undefined);
+  assert.deepEqual(choice({ source: "composio" }, { ...row, composio_status: "connected" }), { source: "composio" });
+});
+
+test("only a different approved External MCP endpoint is a complete new choice", () => {
+  const saved: ToolIntegration = {
+    ...row,
+    binding: { source: "external-mcp", endpoint_id: "endpoint-1" },
+    external_endpoints: [...row.external_endpoints, { id: "endpoint-2", name: "Another endpoint" }],
+  };
+  assert.equal(choice({ source: "external-mcp", endpointId: "endpoint-1" }, saved), undefined);
+  assert.deepEqual(choice({ source: "external-mcp", endpointId: "endpoint-2" }, saved), { source: "external-mcp", endpoint_id: "endpoint-2" });
+  assert.equal(choice({ source: "external-mcp", endpointId: "revoked" }, saved), undefined);
 });

@@ -23,8 +23,9 @@ export async function docker(
   const started = Date.now();
   let child;
   try {
-    child = Bun.spawn(['docker', ...args], {
+    child = Bun.spawn([ctx.opts.dockerBinary ?? 'docker', ...args], {
       cwd: options.cwd,
+      env: ctx.opts.dockerEnv,
       stdin: options.input !== undefined ? 'pipe' : 'ignore',
       stdout: 'pipe',
       stderr: 'pipe',

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run on a disposable Linux host with Bubblewrap and Docker. Use a dedicated test account.
+# Run on a disposable Linux or macOS host with Docker and a dedicated test account.
 set -euo pipefail
 [[ $# -ge 2 && $# -le 3 && $(id -u) == 0 ]] || { printf 'Usage (as root): OMA_TEST_AGENT_USER=user bash tests/runtime/smoke-native.sh OMA FIRST_BUNDLE [SECOND_BUNDLE]\n' >&2; exit 2; }
 site=$(cd "$(dirname "$0")" && pwd -P)
@@ -8,14 +8,21 @@ first=$(realpath "$2")
 second=
 if [[ $# == 3 ]]; then second=$(realpath "$3"); fi
 export OMA_AGENT_USER=${OMA_TEST_AGENT_USER:?Use a dedicated test account outside production}
-# Ubuntu runners may make /opt writable by non-root users. Use a direct child
-# of / so the fixture meets OMA's production ownership and traversal checks.
-test_root=${OMA_TEST_ROOT:-/}
+# The directory must meet OMA's ownership checks and, on macOS, be shared
+# with the Docker VM. The macOS system root is read-only.
+if [[ $(uname -s) == Darwin ]]; then
+  test_root=${OMA_TEST_ROOT:?Set OMA_TEST_ROOT to a root-owned Docker-shared directory}
+  docker=${OMA_DOCKER_BIN:-/usr/local/bin/docker}
+  export DOCKER_HOST=${DOCKER_HOST:-unix:///var/run/docker.sock}
+else
+  test_root=${OMA_TEST_ROOT:-/}
+  docker=/usr/bin/docker
+fi
 project=$(mktemp -d "${test_root%/}/oma-native-smoke.XXXXXX")
 chmod 0755 "$project"
 cd "$project"
 mkdir -m 0700 .oma
-project_id=$(printf %s "$project" | sha256sum | cut -c 1-16)
+project_id=$(printf %s "$(pwd -P)" | shasum -a 256 | cut -c 1-16)
 cleanup() {
   result=$?
   trap - EXIT
@@ -28,14 +35,14 @@ trap cleanup EXIT
 python3 - <<'PY'
 from pathlib import Path
 import socket
-sockets = [socket.socket() for _ in range(5)]
+names = ('GATEWAY', 'WORKSPACE', 'DASHBOARD', 'CONSOLE', 'CAMOFOX', 'APP_MANAGER')
+sockets = [socket.socket() for _ in names]
 for socket_ in sockets:
     socket_.bind(('127.0.0.1', 0))
-names = ('GATEWAY', 'WORKSPACE', 'DASHBOARD', 'CONSOLE', 'CAMOFOX')
 Path('.oma/.env').write_text(''.join(f'OMA_{name}_PORT={srv.getsockname()[1]}\n' for name, srv in zip(names, sockets)))
 PY
-compose=(docker compose --project-name "oma-native-$project_id" --project-directory "$project" --env-file /dev/null -f .oma/compose.native.yaml)
-version() { tar --occurrence -xOzf "$1" oma-native-stack.json | python3 -c 'import sys,json; print(json.load(sys.stdin)["version"])'; }
+compose=("$docker" compose --project-name "oma-native-$project_id" --project-directory "$project" --env-file /dev/null -f .oma/compose.native.yaml)
+version() { tar -xOzf "$1" oma-native-stack.json | python3 -c 'import sys,json; print(json.load(sys.stdin)["version"])'; }
 check_status() {
   "$oma" status --output json | python3 -c 'import sys,json; s=json.load(sys.stdin); assert s["version"]==sys.argv[1] and s["ready"]==bool(int(sys.argv[2])), s' "$1" "$2"
 }
@@ -47,7 +54,7 @@ test "$("${compose[@]}" config --services)" = console
 "$oma" start
 check_status "$first_version" 1
 test -S .oma/agent.sock
-test "$(stat -c '%a %u' .oma/agent.sock)" = '600 0'
+python3 -c 'import os,stat; s=os.stat(".oma/agent.sock"); assert stat.S_IMODE(s.st_mode)==0o600 and s.st_uid==0'
 agent_ids=$(id -u "$OMA_AGENT_USER"):$(id -g "$OMA_AGENT_USER")
 install -d -m 0700 -o "${agent_ids%:*}" -g "${agent_ids#*:}" .oma/agent/oma/brands .oma/agent/oma/brands/qa-native
 printf 'id: qa-native\nname: Before edit\ndescription: Fixture\nknowledge_base: Before edit\n' > .oma/agent/oma/brands/qa-native/config.yaml
@@ -55,7 +62,8 @@ chown "$agent_ids" .oma/agent/oma/brands/qa-native/config.yaml
 "${compose[@]}" exec -T console node - < "$site/native-console-probe.cjs"
 # Confirm credentials are in different files and the console has no route to the writable originals.
 cmp .oma/agent/.oma/workspace.key .oma/keys/workspace.key
-before=$(sha256sum .oma/keys/*.key .oma/console/.signing-key .oma/console/.integration-key)
+fingerprints() { shasum -a 256 .oma/keys/*.key .oma/console/.signing-key .oma/console/.integration-key; }
+before=$(fingerprints)
 "$oma" stop
 test ! -e .oma/agent.sock
 rm .oma/keys/workspace.key
@@ -72,7 +80,7 @@ if [[ -n $second ]]; then
 else
   check_status "$first_version" 1
 fi
-test "$before" = "$(sha256sum .oma/keys/*.key .oma/console/.signing-key .oma/console/.integration-key)"
+test "$before" = "$(fingerprints)"
 "${compose[@]}" exec -T console node - < "$site/native-console-probe.cjs"
 "$oma" stop
 test ! -e .oma/agent.sock

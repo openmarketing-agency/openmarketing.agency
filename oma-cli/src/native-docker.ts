@@ -1,0 +1,54 @@
+import { lstatSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute } from 'node:path';
+import { run } from './docker';
+
+export const installedBaseEnv = {
+  PATH: '/usr/local/bin:/usr/bin:/bin', HOME: process.platform === 'darwin' ? '/var/root' : '/root', LC_ALL: 'C',
+};
+export type NativeDockerPin = { binary: string; host: string };
+export const dockerImagePlatform = (hostPlatform: string) => `linux/${hostPlatform.split('/')[1]}`;
+
+const linuxDocker: NativeDockerPin = { binary: '/usr/bin/docker', host: 'unix:///var/run/docker.sock' };
+
+function administratorExecutable(path: string) {
+  if (!isAbsolute(path)) throw new Error('OMA_DOCKER_BIN must be an absolute executable path.');
+  const real = realpathSync(path);
+  for (let current = real; ; current = dirname(current)) {
+    const info = lstatSync(current);
+    if (info.uid !== 0 || (info.mode & 0o022) || (current === real ? !info.isFile() || !(info.mode & 0o111) : !info.isDirectory())) {
+      throw new Error('Installed macOS OMA requires an administrator-owned Docker executable and parent directories.');
+    }
+    if (current === '/') break;
+  }
+  return real;
+}
+
+export function installedDocker(pin?: NativeDockerPin) {
+  const mac = process.platform === 'darwin';
+  const selected = mac ? pin ?? { binary: process.env.OMA_DOCKER_BIN || '/usr/local/bin/docker',
+    host: process.env.DOCKER_HOST || 'unix:///var/run/docker.sock' } : linuxDocker;
+  const { host } = selected;
+  if (!host.startsWith('unix:///') || host.includes('\n') || host.includes('\r')) {
+    throw new Error('Installed OMA requires a local Unix Docker socket, not a remote Docker context.');
+  }
+  const binary = mac ? administratorExecutable(selected.binary) : selected.binary;
+  const dockerPin = { binary, host };
+  const env = { ...installedBaseEnv, DOCKER_HOST: host };
+  const command = (args: string[], extra: NodeJS.ProcessEnv = {}) => run(binary, args, true, { ...env, ...extra });
+  function verify(imagePlatform: string) {
+    if (!mac && ((process.env.DOCKER_HOST && !['unix:///var/run/docker.sock', 'unix:///run/docker.sock'].includes(process.env.DOCKER_HOST)) ||
+      (process.env.DOCKER_CONTEXT && process.env.DOCKER_CONTEXT !== 'default'))) {
+      throw new Error('Native OMA requires the local rootful Docker socket, not a remote or rootless context.');
+    }
+    if (!lstatSync(realpathSync(host.slice('unix://'.length))).isSocket()) throw new Error('Installed OMA needs a local Docker socket.');
+    if (command(['version', '--format', '{{.Server.Os}}/{{.Server.Arch}}']).trim() !== imagePlatform ||
+      /rootless/.test(command(['info', '--format', '{{json .SecurityOptions}}']))) {
+      throw new Error(`Installed OMA requires a local rootful Docker engine on ${imagePlatform}.`);
+    }
+    if (mac && !(Number(command(['version', '--format', '{{.Server.Version}}']).split('.')[0]) >= 28)) {
+      throw new Error('Installed macOS OMA needs Docker Engine 28 or later for loopback port publishing.');
+    }
+    command(['compose', 'version']);
+  }
+  return { pin: dockerPin, binary, env, command, verify };
+}

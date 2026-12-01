@@ -20,7 +20,7 @@ test("admin registration sends secrets only to Workspace, with a projected no-st
   const secret = "fake-upstream-secret";
   const id = "workspace_" + "a".repeat(32);
   const body = { action: "register", name: "Fixture", url: "https://mcp.example.test/mcp", headers: { "X-Api-Key": secret } };
-  const response = await externalMcpResponse(request(body), owner, async (sent) => {
+  const response = await externalMcpResponse(request({ ...body, name: "  Fixture  " }), owner, async (sent) => {
     assert.deepEqual(sent, body);
     return { available: true, endpoints: [{ id, status: "not-tested", name: body.name, url: body.url,
       has_headers: true, headers: body.headers }] };
@@ -29,5 +29,14 @@ test("admin registration sends secrets only to Workspace, with a projected no-st
   assert.match(response.headers.get("cache-control") ?? "", /no-store/);
   const data = await response.json();
   assert.equal(data.endpoints[0].has_headers, true);
+  assert.equal(data.endpoints[0].name, "Fixture");
   assert.ok(!JSON.stringify(data).includes(secret));
+});
+
+test("registering an External MCP requires a nonblank name", async () => {
+  for (const name of [undefined, "", "   "]) {
+    const response = await externalMcpResponse(request({ action: "register", name, url: "https://mcp.example.test/mcp" }), owner,
+      async () => assert.fail("must reject missing names before contacting Workspace"));
+    assert.equal(response.status, 422);
+  }
 });

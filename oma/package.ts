@@ -1,20 +1,26 @@
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { run, daemonPlatform } from '../oma-cli/src/docker';
-import { imageRepository, nativeAgentAsset, parseNativeManifest, releaseUrl, sha256, versionArg, type NativePlatform } from '../oma-cli/src/release';
+import { run } from '../oma-cli/src/docker';
+import { darwinPlatforms, hostNativePlatform, imageRepository, linuxPlatforms, nativeAgentArtifact, nativeAgentAsset, nativeAgentTarget, nativeDockerPlatform, nativePlatform,
+  parseNativeManifest, releaseUrl, sha256, versionArg, type NativePlatform } from '../oma-cli/src/release';
 import { stackCamofoxImage } from './manifest';
 
 
 const nativeManifest = 'oma-native-stack.json';
 
-const nativeTargets: Record<NativePlatform, string> = { 'linux/amd64': 'linux-x64', 'linux/arm64': 'linux-arm64' };
-
-const [mode, value, destination, flag, directory, ...extra] = Bun.argv.slice(2);
-if (!value || !destination || !['registry', 'bundle', 'bundle-local'].includes(mode)
-    || (flag !== undefined && (flag !== '--agent-dir' || !directory || directory.startsWith('--'))) || extra.length) {
-  throw new Error('Use bun oma/package.ts registry|bundle-local X.Y.Z OUT_DIR --agent-dir DIR or bundle NATIVE_STACK_JSON OUT_DIR [--agent-dir DIR].');
+const [mode, value, destination, ...args] = Bun.argv.slice(2);
+function invalid(): never {
+  throw new Error('Use bun oma/package.ts registry|bundle-local X.Y.Z OUT_DIR --agent-dir DIR or bundle NATIVE_STACK_JSON OUT_DIR [--agent-dir DIR]. Bundle modes accept [--platform OS/ARCH].');
 }
-const agentDir = directory ? resolve(directory) : undefined;
+if (!value || !destination || !['registry', 'bundle', 'bundle-local'].includes(mode)) invalid();
+let agentDir: string | undefined, bundlePlatform: NativePlatform | undefined;
+for (let i = 0; i < args.length; i += 2) {
+  const [flag, input] = [args[i], args[i + 1]];
+  if (!input || input.startsWith('--')) invalid();
+  if (flag === '--agent-dir' && !agentDir) agentDir = resolve(input);
+  else if (flag === '--platform' && !bundlePlatform && mode !== 'registry') bundlePlatform = nativePlatform(input);
+  else invalid();
+}
 const input = mode === 'bundle' ? readFileSync(value, 'utf8') : undefined;
 if (input === undefined && !agentDir) throw new Error('Registry and local bundle packaging require --agent-dir DIR.');
 const out = resolve(destination);
@@ -44,21 +50,16 @@ function bundleImage(version: string, platform: string, origin?: string) {
   return { ref, id };
 }
 
-async function finishBundle(version: string, platform: string, consoleRef: string) {
+async function finishBundle(version: string, platform: NativePlatform, consoleRef: string) {
   console.error('==> Saving the console image to the offline bundle');
-  run('docker', ['save', '--platform', platform, '-o', join(staged, 'images.tar'), consoleRef]);
+  run('docker', ['save', '--platform', nativeDockerPlatform(platform), '-o', join(staged, 'images.tar'), consoleRef]);
   const archive = `oma-v${version}-${platform.replace('/', '-')}.tar.gz`;
-  run('tar', ['-czf', join(staged, archive), '-C', staged, nativeManifest, 'images.tar', 'agent.tar.gz']);
+  run('tar', ['-czf', join(staged, archive), '-C', staged, nativeManifest, 'images.tar', 'agent.tar.gz'],
+    false, { ...process.env, COPYFILE_DISABLE: '1' });
   write(`${archive}.sha256`, `${await sha256(join(staged, archive))}  ${archive}\n`);
   move(archive);
   move(`${archive}.sha256`);
   console.log(join(out, archive));
-}
-
-function nativeBundlePlatform(): NativePlatform {
-  const platform = daemonPlatform();
-  if (platform !== 'linux/amd64' && platform !== 'linux/arm64') throw new Error(`Unsupported Docker platform for native OMA bundles: ${platform}`);
-  return platform;
 }
 
 async function verifyAgent(archive: string, sidecar: string, asset: string, platform: NativePlatform, expected?: string) {
@@ -70,7 +71,8 @@ async function verifyAgent(archive: string, sidecar: string, asset: string, plat
   if ((expected !== undefined && digest !== expected) || await sha256(archive) !== digest) throw new Error(`SHA-256 mismatch for ${asset}.`);
   // Read only the builder's fixed metadata member; do not unpack or run the payload.
   const { target } = JSON.parse(run('tar', ['-xOzf', archive, '--', './manifest.json'], true));
-  if (target !== nativeTargets[platform]) throw new Error(`Wrong native agent architecture in ${asset}: expected ${nativeTargets[platform]}.`);
+  const expectedTarget = nativeAgentTarget(platform);
+  if (target !== expectedTarget) throw new Error(`Wrong native agent architecture in ${asset}: expected ${expectedTarget}.`);
   return { asset, sha256: digest };
 }
 
@@ -82,13 +84,15 @@ function download(version: string, asset: string, path: string) {
 async function packageNative() {
   if (mode === 'registry') {
     const version = versionArg(value);
-    const agent = Object.fromEntries(await Promise.all((['linux/amd64', 'linux/arm64'] as const).map(async platform => {
+    const verify = async (platform: NativePlatform) => {
       const asset = nativeAgentAsset(version, platform);
       const path = join(agentDir!, asset);
       return [platform, await verifyAgent(path, `${path}.sha256`, asset, platform)];
-    })));
+    };
+    const [agent, darwinAgent] = await Promise.all([linuxPlatforms, darwinPlatforms].map(async platforms =>
+      Object.fromEntries(await Promise.all(platforms.map(verify)))));
     const images = { console: registryImage(version), camofox: stackCamofoxImage };
-    const metadata = json({ schema: 2, version, images, agent });
+    const metadata = json({ schema: 2, version, images, agent, darwinAgent });
     parseNativeManifest(metadata, 'registry', version);
     write(nativeManifest, metadata);
     move(nativeManifest);
@@ -97,10 +101,9 @@ async function packageNative() {
 
   const manifest = input === undefined ? undefined : parseNativeManifest(input, 'registry');
   const version = manifest?.version ?? versionArg(value);
-  const platform = nativeBundlePlatform();
+  const platform = bundlePlatform ?? hostNativePlatform();
   const asset = nativeAgentAsset(version, platform);
-  const selected = manifest?.agent[platform];
-  if (manifest && !selected) throw new Error(`Native registry manifest has no agent for ${platform}.`);
+  const selected = manifest && nativeAgentArtifact(manifest, platform);
   const archive = join(staged, 'agent.tar.gz');
   const sidecar = join(staged, 'agent.tar.gz.sha256');
   if (agentDir) {
@@ -111,7 +114,7 @@ async function packageNative() {
     download(version, asset, archive);
   }
   const agent = { [platform]: await verifyAgent(archive, sidecar, asset, platform, selected?.sha256) };
-  const consoleImage = bundleImage(version, platform, manifest?.images.console.ref);
+  const consoleImage = bundleImage(version, nativeDockerPlatform(platform), manifest?.images.console.ref);
   const images = { console: consoleImage, camofox: manifest?.images.camofox ?? stackCamofoxImage };
   const metadata = json({ schema: 2, version, platform, images, agent });
   parseNativeManifest(metadata, 'bundle', version);

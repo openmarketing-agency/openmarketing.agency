@@ -50,8 +50,6 @@ jobs:
           test "$(docker image inspect --format '{{.Architecture}}' "$console")" = "$ARCH"
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$console")" = "$GITHUB_SHA"
           bun oma/package.ts bundle-local "$version" "$RUNNER_TEMP/native-bundles" --agent-dir "$agents"
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq bubblewrap
           bun install --cwd oma-cli --frozen-lockfile
           (cd oma-cli && bun run build --current)
           sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin oma-smoke
@@ -60,7 +58,7 @@ jobs:
           docker tag "$console" "$console-$ARCH"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: oma-agent-${{ matrix.arch }}
+          name: oma-agent-linux-${{ matrix.arch }}
           path: ${{ runner.temp }}/native-agents/
           if-no-files-found: error
           compression-level: 0
@@ -73,8 +71,14 @@ jobs:
       - name: Push the verified console image
         run: docker push "ghcr.io/openmarketing-agency/oma-console:$GITHUB_REF_NAME-$ARCH"
 
+  darwin-build:
+    if: github.repository == 'openmarketing-agency/openmarketing.agency' && !github.event.deleted
+    uses: ./.github/workflows/native-darwin.yml
+    permissions:
+      contents: read
+
   release:
-    needs: build
+    needs: [build, darwin-build]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

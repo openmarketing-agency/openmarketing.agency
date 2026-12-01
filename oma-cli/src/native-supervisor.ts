@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, constants, fstatSync, lstatSync, openSync, unlinkSync } from 'node:fs';
 import { createConnection, createServer, type Socket } from 'node:net';
 import { nativeAgentServices, type NativeAgentService } from './native-agent';
+import { installedBaseEnv } from './native-docker';
 
 const workerStates = ['inactive', 'activating', 'active', 'failed'] as const;
 export type AgentWorkerState = typeof workerStates[number];
@@ -90,7 +91,7 @@ export async function stopAgentSupervisor(version: string) {
   if (before) {
     if (before.version !== version) throw new Error(`OMA agent supervisor owns release ${before.version}, not ${version}.`);
     await queryAgentSupervisor(agentSocket, 'stop');
-    const deadline = performance.now() + 30_000;
+    const deadline = performance.now() + 120_000;
     while (await queryAgentSupervisor(agentSocket, 'status')) {
       if (performance.now() >= deadline) throw new Error('OMA agent supervisor did not stop. Check its logs.');
       await Bun.sleep(100);
@@ -111,7 +112,7 @@ export async function startAgentSupervisor(version: string, cwd: string, logPath
       throw new Error('Unsafe OMA agent supervisor log.');
     }
     child = spawn(process.execPath, args, { cwd, detached: true, stdio: ['ignore', fd, fd],
-      env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: '/root', LANG: 'C' } });
+      env: installedBaseEnv });
   } finally { closeSync(fd); }
   let failure: Error | undefined;
   child.once('error', error => { failure = error; });

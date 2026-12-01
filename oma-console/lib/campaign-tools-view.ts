@@ -15,6 +15,13 @@ export function toolSourceOptions(row: ToolIntegration): { source: Source; enabl
   ];
 }
 
+/** Show the registered name, but identify the choice by its existing ID. */
+export function externalMcpChoices(row: ToolIntegration) {
+  return row.external_endpoints.map(({ id, name }) => ({
+    value: `external-mcp:${id}`, label: name, selection: { source: "external-mcp", endpointId: id } as const,
+  }));
+}
+
 export const localReadiness = {
   unsupported: "No local connector available",
   unavailable: "Couldn’t verify the local app. Refresh connections or check Apps.",
@@ -86,7 +93,7 @@ export function campaignInstallCandidate(row: ToolIntegration, inventory: AppInv
   if (matches.length === 1 && app.installable === true && app.deployment === null) return app;
 }
 
-/** The editable source and its target never borrow values from the saved source or another method. */
+/** Resolve a complete, available choice, skipping the saved target unless it needs repair. */
 export function connectionForSource(
   row: ToolIntegration, status: CampaignToolConnections, local: LocalPreview, selection: ToolSourceSelection,
 ): IntegrationBinding | undefined {
@@ -94,10 +101,12 @@ export function connectionForSource(
     case "oma-managed": return local.binding;
     case "external-mcp": {
       const endpoint = row.external_endpoints.find(({ id }) => id === selection.endpointId);
+      if (row.binding?.source === "external-mcp" && row.binding.endpoint_id === endpoint?.id) return;
       return endpoint ? { source: "external-mcp", endpoint_id: endpoint.id } : undefined;
     }
     case "composio":
-      return row.composio && status.configured && (row.composio_status === "not-selected" || status.connections[row.composio] === true)
+      return row.binding?.source !== "composio" && row.composio && status.configured
+        && (row.composio_status === "not-selected" || status.connections[row.composio] === true)
         ? { source: "composio" } : undefined;
   }
 }

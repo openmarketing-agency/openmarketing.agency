@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { z } from 'zod';
-import { Context } from './app-manager/core/context';
+import { Context, type DockerOptions } from './app-manager/core/context';
 import { inventory, migrateDeployments, type DeploymentTarget } from './app-manager/workspace-apps';
 import { AppBridgeError, defineCredentialAdapter, serveHostAppManager, wordpressCredentialSchema, type AppManagerBackend, type CamofoxControl } from './host-app-manager';
 import { loopbackRequest } from './native-agent';
@@ -36,8 +36,8 @@ export function workspaceRemovalGuard(port: number, workspaceKey: string) {
   };
 }
 
-export function createNativeAppBackend(home: string, guard: (target: DeploymentTarget) => Promise<void>): AppManagerBackend {
-  const context = () => new Context({ home, quiet: true, lockTimeout: '5', timeout: '45' });
+export function createNativeAppBackend(home: string, guard: (target: DeploymentTarget) => Promise<void>, docker?: DockerOptions): AppManagerBackend {
+  const context = () => new Context({ ...docker, home, quiet: true, lockTimeout: '5', timeout: '45' });
   // The supervisor migrates before serving inventory; a read never initiates a migration.
   const ready = Promise.resolve().then(async () => {
     const ctx = context();
@@ -84,14 +84,15 @@ export function createNativeAppBackend(home: string, guard: (target: DeploymentT
   };
 }
 
-export function startNativeAppManager({ oma, ports, credentials, camofox }: {
+export function startNativeAppManager({ oma, ports, credentials, camofox, docker }: {
   oma: string; ports: { appManager: number; workspace: number };
   credentials: { operatorKey: string; inventoryKey: string; workspaceKey: string; provisionKey?: string };
   camofox?: CamofoxControl;
+  docker?: DockerOptions;
 }) {
   const { operatorKey, inventoryKey, workspaceKey, provisionKey } = credentials;
   if (provisionKey === workspaceKey) throw new Error('App-manager credential audiences must use different keys.');
-  const adapter = createNativeAppBackend(join(oma, 'catalog-apps'), workspaceRemovalGuard(ports.workspace, workspaceKey));
+  const adapter = createNativeAppBackend(join(oma, 'catalog-apps'), workspaceRemovalGuard(ports.workspace, workspaceKey), docker);
   try { return serveHostAppManager({ port: ports.appManager, operatorKey, inventoryKey, provisionKey, adapter, camofox }); }
   catch { throw new Error(`Could not start the host app manager on loopback port ${ports.appManager}.`); }
 }
