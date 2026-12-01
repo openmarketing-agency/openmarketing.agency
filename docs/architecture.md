@@ -142,7 +142,7 @@ sequenceDiagram
     Next-->>User: Show launch progress on Campaigns
 ```
 
-The console uses the Kanban card keys to report research stages. The playbook card saves the playbook and the draft campaign IDs together. The user reviews those drafts before the deferred cards are created. Cron installs and resumes the campaigns after their agent briefs are complete.
+The console uses the Kanban card keys to report research stages. The playbook card saves the playbook and the draft campaign IDs together. It records decisions for the five areas in the [SEO capabilities reference](../oma-agent/skills/oma/oma-campaigns/references/seo-capabilities.md). When search is a priority, onboarding requires separate Content, Technical SEO, and Brand Authority drafts. Each can start with research, an audit, or a draft if write access is unavailable. The draft plan assigns each selected campaign its own first deliverable and external write targets. The user reviews the proposals before the deferred cards write the campaign definitions and role briefs. Cron installs new campaigns, syncs their authored jobs, then resumes them.
 
 **Try again** uses the saved link and reuses existing cards. **Skip setup** records a skip and opens Campaigns. The older interactive flow remains at **Onboarding backup**.
 

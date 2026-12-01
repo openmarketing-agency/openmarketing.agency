@@ -124,6 +124,8 @@ You can combine multiple schema types on one page using `@graph`:
 - **Schema.org Validator**: https://validator.schema.org/
 - **Search Console**: available enhancement reports for supported features; retired types need not have a report
 
+With the optional OMA SEO helper runtime, load `seo/seo` for `render_page.py` and inspect its `structured_data` summary. Inspect both the served and rendered page when a client-side template injects markup. For audit handoffs and bounded JSON-LD extraction, read `skill_view("seo/seo", "references/agents/schema.md")`. The hub also keeps a reference for retired Google features and their replacements.
+
 ### Common Errors
 
 **Missing required properties** - Check Google's documentation for required fields
@@ -131,6 +133,10 @@ You can combine multiple schema types on one page using `@graph`:
 **Invalid values** - Dates must be ISO 8601, URLs fully qualified, enumerations exact
 
 **Mismatch with page content** - Schema doesn't match visible content
+
+**Missing JSON-LD context or entity type** - Read `@context` at the document level for `@graph` entries. Validate `@type` on entity nodes and allow the graph container to omit it.
+
+**Stale product markup** - Serve time-sensitive `Product` or `Offer` details in the initial HTML where possible and compare them with the visible price and availability.
 
 ---
 

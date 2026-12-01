@@ -393,7 +393,7 @@ Google extracts these IPTC `DigitalSourceType` values:
 > **Licensable images:** to earn the Licensable badge, supply EITHER structured
 > data (`ImageObject` with the `license` property + `acquireLicensePage` for the
 > "Get this image" link) OR embedded IPTC photo metadata (Licensor URL / Web
-> Statement of Rights). Cross-link `seo-schema` for the ImageObject markup.
+> Statement of Rights). Cross-link `marketingskills/schema` for the ImageObject markup.
 
 > **Discovery note:** image discovery now includes **visual search fan-out**
 > across Lens / AI Mode / Circle to Search (Gemini multimodal scene/object

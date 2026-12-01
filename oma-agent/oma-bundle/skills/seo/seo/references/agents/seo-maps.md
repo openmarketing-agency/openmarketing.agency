@@ -63,7 +63,7 @@ Load on-demand:
 
 - Use `skill_view("seo/seo-local")` for website-level checks.
 - Use `skill_view("seo/seo-geo")` for AI search visibility.
-- Use `skill_view("seo/seo-schema")` for structured data fixes.
+- Use `skill_view("marketingskills/schema")` for structured data fixes.
 
 ## Output Format
 

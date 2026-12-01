@@ -160,7 +160,7 @@ When drift is detected, recommend the appropriate specialized skill:
 
 | Finding | Recommendation |
 |---------|----------------|
-| Schema removed or modified | Run `skill_view("seo/seo-schema")` for full validation |
+| Schema removed or modified | Run `skill_view("marketingskills/schema")` for full validation |
 | CWV regression | Run `skill_view("seo/seo-technical")` for performance audit |
 | Title or meta description changed | Run `skill_view("seo/seo-page")` for content analysis |
 | Canonical changed or removed | Run `skill_view("seo/seo-technical")` for indexability check |

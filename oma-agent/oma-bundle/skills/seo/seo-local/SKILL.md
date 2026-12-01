@@ -308,9 +308,9 @@ If DataForSEO MCP tools are available, use `business_data_business_listings_sear
 | Industry vertical unclear | Present the top two detected verticals with supporting signals. Ask the user to confirm before applying industry-specific recommendations. |
 | Multi-location with 50+ location pages | Apply the quality gates from seo orchestrator: WARNING at 30+ pages (enforce 60%+ unique), HARD STOP at 50+ pages (require user justification before continuing). |
 
-## FLOW Framework Integration
+## Campaign evidence
 
-For prompt-guided local optimization, load `skill_view("seo/seo-flow")` and use the Local stage for profile optimization, page metadata, or an audit.
+For each location, record the operator-verified business details, the field observed on each listing, the source and observation date, and the proposed correction. Publish profile changes only with specific authorization for that location and field, then verify them on the owning platform.
 
 ## Security
 

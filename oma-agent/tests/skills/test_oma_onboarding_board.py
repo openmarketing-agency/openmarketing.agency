@@ -390,6 +390,132 @@ def test_the_playbook_saves_named_campaigns_as_drafts_that_the_job_installs_once
 
 
 @pytest.mark.platforms("posix")
+def test_scoped_proposal_passes_only_its_own_execution_plan_to_each_card(board):
+    home = board.home
+    plan = home / "plan.yaml"
+    scoped = [
+        {"id": "content-search", "name": "Content and AI Search", "description": "Improve buyer guides.",
+         "agents": ["orchestrator", "writer", "publisher"], "execution": {
+             "first_deliverable": "Refresh the guide and establish a citation baseline.",
+             "evidence": ["research/market.md"],
+             "writes": ["url:https://brand.example/guides/title:content"], "depends_on_campaigns": []}},
+        {"id": "map-discovery", "name": "Map Discovery", "description": "Audit the local location.",
+         "agents": ["orchestrator", "analyst", "publisher"], "execution": {
+             "first_deliverable": "Report inconsistencies in the public location listings.",
+             "evidence": ["https://brand.example/locations"], "writes": []}},
+    ]
+    _write(plan, {"campaigns": scoped})
+
+    drafts = json.loads(board.run("campaigns", str(home), str(plan)))["drafts"]
+    assert [draft["id"] for draft in drafts] == ["content-search", "map-discovery"]
+    content = board.run("brief", str(home), "campaign-1")
+    local = board.run("brief", str(home), "campaign-2")
+    assert scoped[0]["execution"]["writes"][0] in content
+    assert scoped[1]["execution"]["first_deliverable"] in local
+    assert scoped[1]["execution"]["first_deliverable"] not in content
+    assert scoped[0]["execution"]["writes"][0] not in local
+    local_config = home / "oma/campaigns/map-discovery/config.yaml"
+    assert "execution" not in YAML(typ="safe").load(local_config.read_text())
+
+
+@pytest.mark.platforms("posix")
+@pytest.mark.parametrize("scope_change, error", [
+    ({"writes": ["url:https://brand.example/guides/title:content"]}, "already assigned to content-search"),
+    ({"depends_on_campaigns": ["content-search"]}, "`execution.depends_on_campaigns` must be empty"),
+    ({"evidence": []}, "give `execution.evidence` as a list of sources"),
+    ({"first_deliverable": " "}, "give an independent `execution.first_deliverable`"),
+    ({"writes": "profile:abc"}, "give `execution.writes` as a list"),
+])
+def test_invalid_execution_scope_does_not_save_partial_drafts(board, scope_change, error):
+    home = board.home
+    plan = home / "plan.yaml"
+    _write(plan, {"campaigns": [
+        {"id": "content-search", "name": "Content Search", "description": "Improve buyer guides.",
+         "agents": ["orchestrator", "writer", "publisher"], "execution": {
+             "first_deliverable": "Refresh the guide.", "evidence": ["research/market.md"],
+             "writes": ["url:https://brand.example/guides/title:content"]}},
+        {"id": "answer-source", "name": "Answer Sources", "description": "Improve AI sources.",
+         "agents": ["orchestrator", "researcher", "publisher"], "execution": {
+             "first_deliverable": "Draft a benchmark.", "evidence": ["research/market.md"], "writes": [],
+             **scope_change}},
+    ]})
+
+    result = board.cli("campaigns", str(home), str(plan))
+    assert result.returncode != 0
+    assert error in result.stderr
+    assert not (home / "oma/campaigns").exists()
+
+
+@pytest.mark.platforms("posix")
+def test_search_priority_requires_independent_campaigns_without_write_access(board):
+    home = board.home
+    plan = home / "plan.yaml"
+    scoped = [
+        {"id": cid, "name": name, "description": deliverable, "agents": ["orchestrator", "publisher"],
+         "execution": {"first_deliverable": deliverable, "evidence": ["research/market.md"], "writes": []}}
+        for cid, name, deliverable in (
+            ("buyer-guides", "Buyer guides and AI citations", "Draft a comparison refresh and sample its AI citations."),
+            ("store-release-checks", "Store release checks", "Audit public product page canonicals and rendering."),
+            ("proof-and-press", "Proof and press", "Verify prospects and prepare a press evidence checklist."),
+        )
+    ]
+    coverage = {
+        "content": {"campaign": "buyer-guides", "rationale": "Search demand is comparison-led."},
+        "technical": {"rationale": "Repository access is unavailable."},
+        "authority": {"rationale": "The store is prelaunch."},
+        "ai-search": {"campaign": "buyer-guides", "rationale": "The same comparison pages need citation sampling."},
+        "local": {"rationale": "The store sells online and has no customer-facing locations."},
+    }
+    proposal = {"campaigns": scoped[:1], "seo": {"priority": True, "coverage": coverage}}
+    command = ("campaigns", str(home), str(plan), "--require-seo-coverage")
+    _write(plan, proposal)
+    refused = board.cli(*command)
+    assert refused.returncode != 0
+    assert "Assign technical to its own campaign" in refused.stderr
+    assert "Assign authority to its own campaign" in refused.stderr
+    assert not (home / "oma/campaigns").exists()
+
+    proposal["campaigns"] = scoped
+    coverage["technical"]["campaign"] = "buyer-guides"
+    coverage["authority"]["campaign"] = "proof-and-press"
+    _write(plan, proposal)
+    refused = board.cli(*command)
+    assert refused.returncode != 0
+    assert "AI Search may share the Content campaign" in refused.stderr
+    assert not (home / "oma/campaigns").exists()
+
+    coverage["technical"] = {"campaign": "store-release-checks", "rationale": "The storefront is public."}
+    coverage["authority"]["rationale"] = "Public prospect research can start before outreach."
+    _write(plan, proposal)
+    drafts = json.loads(board.run(*command))["drafts"]
+    assert [draft["id"] for draft in drafts] == [campaign["id"] for campaign in scoped]
+    saved = YAML(typ="safe").load((home / "oma/brand/.onboarding.yaml").read_text())
+    assert saved["seo_coverage"] == proposal["seo"]
+
+
+@pytest.mark.platforms("posix")
+def test_automatic_proposal_records_search_decision_even_when_search_is_secondary(board):
+    home = board.home
+    plan = home / "plan.yaml"
+    proposal = {"campaigns": [
+        {"id": "community", "name": "Community", "description": "Help existing members.",
+         "agents": ["orchestrator", "publisher"]},
+    ]}
+    command = ("campaigns", str(home), str(plan), "--require-seo-coverage")
+    _write(plan, proposal)
+    refused = board.cli(*command)
+    assert refused.returncode != 0
+    assert "seo.priority" in refused.stderr
+    assert not (home / "oma/campaigns").exists()
+
+    proposal["seo"] = {"priority": False, "coverage": {
+        area: {"rationale": "The current goal is retention among existing customers."}
+        for area in ("content", "technical", "authority", "ai-search", "local")}}
+    _write(plan, proposal)
+    assert [draft["id"] for draft in json.loads(board.run(*command))["drafts"]] == ["community"]
+
+
+@pytest.mark.platforms("posix")
 def test_confirm_recovers_saved_review_without_rerunning_research(board):
     home = board.home
     result = subprocess.run(
@@ -438,3 +564,67 @@ def test_parallel_cards_merge_their_own_config_keys(board):
     assert merged["research"] == {"market_report": "research/market.md", "competitor_report": "research/competitors.md"}
     assert merged["logos"] == {"primary": "logos/a.png"} and merged["channels"]["blog"]["status"] == "verified"
     assert not (home / "oma/brand/.config.lock").exists()
+
+
+def test_provision_retries_job_sync_then_queues_first_review_without_resuming_existing_campaign(board):
+    from cron.extra_fire import queued
+
+    run, home = board.run, board.home
+    board.env.update(HERMES_KANBAN_HOME=str(home), HERMES_DISABLE_LAZY_INSTALLS="1")
+    board.env.pop("HERMES_KANBAN_DB", None)
+    board.env.pop("HERMES_KANBAN_BOARD", None)
+    _start(run, home)
+    plan = home / "launch.yaml"
+    _write(plan, {"campaigns": [
+        {"id": cid, "name": cid.title(), "description": "Review search evidence.",
+         "agents": ["orchestrator", "publisher"]}
+        for cid in ("technical", "existing")
+    ]})
+    run("campaigns", str(home), str(plan))
+    board.finish(*board.tasks())
+    run("confirm", str(home), worker=False)
+
+    records = home / "oma" / "campaigns"
+    yaml = YAML(typ="safe")
+    for cid in ("technical", "existing"):
+        record = records / cid / "config.yaml"
+        definition = {**yaml.load(record.read_text()), "model": "provider/test-model"}
+        _write(home / "oma/staging/technical.yaml" if cid == "technical" else record, definition)
+        for role in ("orchestrator", "publisher"):
+            owner = home / "oma" / "agents" / f"{cid}__{role}"
+            jobs = [{"id": "review", "prompt": "Review evidence.", "schedule": "invalid schedule"}]
+            _write(owner / "config.yaml", {"id": owner.name, "campaign_id": cid, "name": role.title(),
+                                            "description": "Review and deliver evidence.",
+                                            "agent": {"enabled_toolsets": ["file", "kanban"]},
+                                            "jobs": jobs if role == "orchestrator" else []})
+            (owner / "SOUL.md").write_text(f"Work as the campaign's {role}.\n")
+
+    prior = subprocess.run([sys.executable, "-m", "hermes_cli.oma_campaigns", "install", "existing"],
+                           env={**board.env, "HERMES_HOME": str(home)}, capture_output=True, text=True, check=False)
+    assert prior.returncode == 0, prior.stderr
+    prior_config = (records / "existing/config.yaml").read_bytes()
+    board.finish(*(f"Campaign {n}: agents and plan" for n in range(1, 6)))
+    result = json.loads(run("provision", str(home), "--when-ready", worker=False))
+    technical, existing = result["campaigns"]
+    assert not result["complete"]
+    assert technical["state"] == "installed" and technical["lifecycle"] == "paused"
+    assert "invalid schedule" in technical["error"]
+    assert existing["lifecycle"] == "paused" and "error" not in existing
+    assert (records / "existing/config.yaml").read_bytes() == prior_config
+
+    owner_record = home / "oma/agents/technical__orchestrator/config.yaml"
+    authored = yaml.load(owner_record.read_text())
+    authored["jobs"][0]["schedule"] = "1d"
+    _write(owner_record, authored)
+    result = json.loads(run("provision", str(home), worker=False))
+    assert result["complete"]
+    assert [item["lifecycle"] for item in result["campaigns"]] == ["resumed", "paused"]
+    jobs_file = home / "profiles/technical__orchestrator/cron/jobs.json"
+    before = jobs_file.read_bytes()
+    jobs = json.loads(before)["jobs"]
+    assert len(jobs) == 1 and jobs[0]["oma_job_id"] == "review"
+    assert jobs[0]["enabled"] and queued(jobs[0])
+
+    assert json.loads(run("provision", str(home), worker=False))["complete"]
+    assert jobs_file.read_bytes() == before
+    assert (records / "existing/config.yaml").read_bytes() == prior_config
