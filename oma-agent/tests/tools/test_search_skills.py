@@ -133,6 +133,31 @@ def test_seeded_social_media_skills_are_discoverable_and_load_on_demand(tmp_path
     assert "reply-and-comment-writer" not in build_skills_system_prompt()
 
 
+def test_seeded_seo_skills_are_discoverable_and_keep_distinct_audit_ids(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    seed_bundle(Path(__file__).resolve().parents[2] / "oma-bundle", tmp_path)
+    shared = tmp_path / "oma-bundle" / "skills"
+    collection = shared / "seo"
+
+    rows = json.loads(skills_tool.skills_search("seo"))["skills"]
+    names = {row["name"] for row in rows if row["source"] == "oma-bundle" and row["category"] == "seo"}
+    assert {"seo", "seo-site-audit", "seo-technical", "seo-shopify"} <= names
+    assert len(names) == 29
+    for name in names:
+        skill = json.loads(skills_tool.skill_view(f"seo/{name}", preprocess=False))
+        assert skill["success"], skill
+        assert Path(skill["skill_dir"]) == collection / name
+
+    marketingskills_audit = json.loads(skills_tool.skill_view("seo-audit", preprocess=False))
+    assert marketingskills_audit["success"], marketingskills_audit
+    assert Path(marketingskills_audit["skill_dir"]) == shared / "marketingskills" / "seo-audit"
+    reference = json.loads(skills_tool.skill_view(
+        "seo/seo", "references/agents/seo-performance.md", preprocess=False,
+    ))
+    assert reference["success"], reference
+    assert "seo-site-audit" not in build_skills_system_prompt()
+
+
 def test_brand_can_load_qualified_bundle_skill_with_profile_namesake(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     seed_bundle(Path(__file__).resolve().parents[2] / "oma-bundle", tmp_path)

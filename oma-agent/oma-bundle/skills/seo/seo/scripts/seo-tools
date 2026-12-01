@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Locate a supported Python interpreter for the bundled SEO tools.
+# In Hermes, keep the managed environment and credentials under the active
+# profile so the shared skill package can stay read-only.
+launcher_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+runtime="${launcher_dir}/runtime.py"
+
+if [[ -n "${HERMES_HOME:-}" ]]; then
+    export SEO_DATA_DIR="${SEO_DATA_DIR:-${HERMES_HOME}/seo/runtime}"
+    export SEO_PROFILE_DIR="${SEO_PROFILE_DIR:-${HERMES_HOME}/seo/credentials}"
+    export SEO_CONFIG_DIR="${SEO_CONFIG_DIR:-${HERMES_HOME}/seo/dataforseo}"
+fi
+
+if [[ ! -f "${runtime}" ]]; then
+    echo "SEO runtime is missing. Restore the SEO skill bundle." >&2
+    exit 2
+fi
+
+# Keep the supported interpreter range in sync with runtime.py.
+min_minor=11
+max_minor=14
+
+# Prints major.minor for the interpreter given as arguments, or nothing.
+probe_version() {
+    local version
+    version="$("$@" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)" || return 1
+    printf '%s' "${version%$'\r'}"
+}
+
+in_range() {
+    [[ "$1" =~ ^3\.([0-9]+)$ ]] || return 1
+    (( BASH_REMATCH[1] >= min_minor && BASH_REMATCH[1] <= max_minor ))
+}
+
+range_text="3.${min_minor} to 3.${max_minor}"
+
+# An override is an executable path, not a shell command. Keeping it as one
+# array element prevents command injection and supports paths containing spaces.
+if [[ -n "${SEO_PYTHON:-}" ]]; then
+    found="$(probe_version "${SEO_PYTHON}" || true)"
+    if in_range "${found}"; then
+        exec "${SEO_PYTHON}" "${runtime}" "$@"
+    fi
+    echo "SEO_PYTHON must be Python ${range_text}. Found ${found:-no usable Python} at ${SEO_PYTHON}." >&2
+    exit 2
+fi
+
+# Prefer the default interpreter when it is supported, so an existing runtime
+# keeps the Python it was built with. Otherwise take the newest supported
+# versioned one. The choice must be stable: runtime.py rebuilds when it changes.
+seen=""
+try_python() {
+    local found
+    command -v "$1" >/dev/null 2>&1 || return 1
+    found="$(probe_version "$@")" || return 1
+    if in_range "${found}"; then
+        exec "$@" "${runtime}" "${script_args[@]+"${script_args[@]}"}"
+    fi
+    seen="${seen}${seen:+, }${found} ($*)"
+    return 1
+}
+
+script_args=("$@")
+try_python py -3 || true
+try_python python3 || true
+try_python python || true
+minor=${max_minor}
+while (( minor >= min_minor )); do
+    try_python py "-3.${minor}" || true
+    try_python "python3.${minor}" || true
+    minor=$(( minor - 1 ))
+done
+
+echo "The SEO tools need Python ${range_text}. Found: ${seen:-no Python}. Install Python 3.${max_minor} from python.org or set SEO_PYTHON to a supported interpreter." >&2
+exit 2
