@@ -389,6 +389,13 @@ def _redact_opt(value: Any) -> Any:
     return _redact(value) if value else value
 
 
+def _user_summary(args: dict) -> Optional[str]:
+    value = args.get("user_summary", "")
+    if not isinstance(value, str):
+        raise _Reject("user_summary must be a string")
+    return _redact(value.strip()) or None
+
+
 def _redact_metadata(metadata: dict) -> dict:
     """Redact leaf-by-leaf: a whole-JSON pass can eat a string's closing quote and fail to re-parse."""
     from agent.redact_structured import redact_structured
@@ -455,12 +462,12 @@ def _opt_int(value: Any, default: Optional[int] = None) -> Optional[int]:
 _TASK_FIELDS = tuple(
     "id title body assignee status tenant priority workspace_kind workspace_path created_by "
     "created_at started_at completed_at result current_run_id model_override "
-    "provider_override completion_contract last_failure_error".split())
+    "provider_override completion_contract last_failure_error user_summary".split())
 _TASK_SUMMARY_FIELDS = tuple(
     "id title assignee status priority tenant workspace_kind workspace_path project_id created_by "
     "created_at started_at completed_at current_run_id model_override provider_override".split())
 _RUN_FIELDS = tuple("id profile status outcome summary error metadata started_at ended_at".split())
-_COMMENT_FIELDS = ("author", "body", "created_at")
+_COMMENT_FIELDS = ("author", "body", "created_at", "user_summary")
 _EVENT_FIELDS = ("kind", "payload", "created_at", "run_id")
 _ATTACHMENT_FIELDS = tuple(
     "id filename content_type size uploaded_by stored_path created_at".split())
@@ -996,6 +1003,7 @@ def _handle_comment(args: dict, **kw) -> str:
             "kanban_list, or pass the task id you mean.")
     _reject_inherited_task_mutation(str(tid))
     body = _redact(_require_text(args, "body"))
+    user_summary = _user_summary(args)
     # Author comes from the worker's runtime identity (``_persisted_identity``), never
     # caller args: comments are injected into future workers' system prompts, so an
     # args["author"] override could forge a directive from ``hermes-system``.
@@ -1006,7 +1014,7 @@ def _handle_comment(args: dict, **kw) -> str:
     # with what reads as a system directive. See #19713.
     author = _persisted_identity()
     with _board(args.get("board")) as (kb, conn):
-        cid = kb.add_comment(conn, tid, author=author, body=str(body))
+        cid = kb.add_comment(conn, tid, author=author, body=str(body), user_summary=user_summary)
         return _ok(task_id=tid, comment_id=cid)
 
 
@@ -1132,6 +1140,7 @@ def _handle_create(args: dict, **kw) -> str:
     """Create a (child) task; orchestrator workers use this to fan out."""
     _reject_delegated_child_mutation("kanban_create")
     title = _require_text(args, "title")
+    user_summary = _user_summary(args)
     assignee = args.get("assignee")
     _check(assignee, "assignee is required — name the profile that should execute this "
                      "task (the dispatcher will only spawn tasks with an assignee)")
@@ -1168,7 +1177,7 @@ def _handle_create(args: dict, **kw) -> str:
                 project_id, project_source_task_id = self_task.project_id, self_task.id
         new_tid = kb.create_task(
             conn, title=_redact(str(title).strip()), body=_redact_opt(args.get("body")),
-            assignee=str(assignee),
+            assignee=str(assignee), user_summary=user_summary,
             parents=tuple(parents), tenant=args.get("tenant") or os.environ.get("HERMES_TENANT"),
             priority=_opt_int(args.get("priority"), 0),
             workspace_kind=workspace_kind, workspace_path=workspace_path, project_id=project_id,

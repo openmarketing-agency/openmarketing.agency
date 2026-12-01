@@ -129,5 +129,9 @@ def connect_campaign_data(directory: Path, *, write: bool = False):
         with conn:
             if write:
                 _enable_publication_drafts(conn)
+                columns = {entry[1] for entry in conn.execute("PRAGMA table_info(publications)")}
+                if "scheduled_at" not in columns:
+                    conn.execute("ALTER TABLE publications ADD COLUMN scheduled_at TEXT")
+                    conn.execute("ALTER TABLE publications ADD COLUMN schedule_version INTEGER NOT NULL DEFAULT 0")
                 conn.execute(_WORDPRESS_QUEUE)
             yield conn

@@ -1,6 +1,6 @@
 # Ads Procedure
 
-`collect.py ads` applies these rules. All four libraries are public and are read logged out through the browser; none needs an account.
+The [OMA Creatives](../SKILL.md#how-to-run) `collect ads` launcher command applies these rules. All four libraries are public and are read logged out through the browser; none needs an account.
 
 ## Libraries
 

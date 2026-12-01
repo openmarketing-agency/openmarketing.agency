@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { approveCampaignPublication, listCampaignPublications } from "../lib/server/agent-publications";
+import { approveCampaignPublication, changeCampaignPublicationSchedule, listCampaignPublications, postCampaignPublicationNow } from "../lib/server/agent-publications";
 
 test("projects native drafts and submits the displayed revision with the operator ID", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "oma-publication-"));
@@ -19,17 +19,19 @@ test("projects native drafts and submits the displayed revision with the operato
     account: { id: "test-account", name: "Fixture" },
     content: { text: "Exact text", media: [{ asset_id: "asset", kind: "image", alt_text: "Dark clouds" }] },
     target: { id: "response-to", author_handle: "@reader", text: "Original post" },
+    scheduled_at: "2035-01-01T09:30:00+00:00", schedule_version: 3, schedule_editable: true, can_post_now: true,
   };
   const wordpress = { ...draft, id: "b".repeat(32), kind: "post", platform: "wordpress", status: "published",
     content: { title: "Launch day", text: "Exact WordPress body" },
     target: { id: "site", url: "http://blog.local", author_name: "Company Blog" },
     result: { provider_id: "42", url: "http://blog.local/?p=42", published_at: "test" },
+    scheduled_at: undefined, schedule_version: undefined, schedule_editable: undefined, can_post_now: undefined,
   };
   const calls: Array<{ method?: string; path?: string; body?: unknown }> = [];
   const server = createServer(async (request, response) => {
     if (request.method === "GET") {
       calls.push({ method: request.method, path: request.url });
-      response.end(JSON.stringify({ campaign_id: "demo", publications: [draft, wordpress, {
+      response.end(JSON.stringify({ campaign_id: "demo", mode: "approve", publications: [draft, wordpress, {
         ...wordpress, id: "c".repeat(32), target: { id: "site", url: "http://user:secret@blog.local" },
         result: { ...wordpress.result, url: "javascript:alert(0)" },
       }], next_cursor: 1 }));
@@ -42,7 +44,12 @@ test("projects native drafts and submits the displayed revision with the operato
       response.writeHead(409).end(JSON.stringify({ message: "This publication changed. Review the new revision." }));
       return;
     }
-    response.end(JSON.stringify({ ...draft, status: "approved", task_id: "fixture-task" }));
+    const payload = JSON.parse(body);
+    const schedule = request.url?.endsWith("/schedule");
+    const immediate = request.url?.endsWith("/post-now");
+    response.end(JSON.stringify({ ...draft, status: schedule ? draft.status : "approved", task_id: schedule ? null : "fixture-task",
+      scheduled_at: schedule ? payload.scheduled_at : immediate ? null : draft.scheduled_at,
+      schedule_version: schedule || immediate ? payload.schedule_version + 1 : draft.schedule_version }));
   });
   t.after(async () => {
     if (original === undefined) delete process.env.OMA_WORKSPACE_SOCKET;
@@ -57,11 +64,16 @@ test("projects native drafts and submits the displayed revision with the operato
   assert.equal(page.skipped, 0);
   assert.equal(page.nextCursor, 1);
   const [preview] = page.publications;
+  assert.equal(preview.scheduledAt, draft.scheduled_at);
+  assert.equal(preview.scheduleEditable, true);
+  assert.equal(preview.canPostNow, true);
   assert.equal(preview.account.displayName, "Fixture");
   assert.deepEqual(preview.content.media, [{ assetId: "asset", kind: "image", url: "", alt: "Dark clouds" }]);
   assert.equal(preview.target?.providerId, "response-to");
   assert.equal(preview.target?.author, "@reader");
   const [, article, unsafe] = page.publications;
+  assert.equal(article.scheduledAt, null);
+  assert.equal(article.canPostNow, false);
   assert.equal(article.content.title, "Launch day");
   assert.equal(article.target?.author, "Company Blog");
   assert.equal(article.target?.url, "http://blog.local/");
@@ -70,10 +82,17 @@ test("projects native drafts and submits the displayed revision with the operato
   assert.equal(unsafe.result?.url, "");
   await assert.rejects(approveCampaignPublication("demo", id, { revision: 1, approver: "operator" }),
     /Review the new revision/);
-  await approveCampaignPublication("demo", preview.id, { revision: preview.revision, approver: "operator" });
+  await approveCampaignPublication("demo", preview.id, { revision: preview.revision, schedule_version: preview.scheduleVersion, approver: "operator" });
+  const expected = { revision: preview.revision, schedule_version: preview.scheduleVersion, status: "pending_approval" };
+  const scheduled_at = "2035-01-01T17:00:00Z";
+  assert.equal((await changeCampaignPublicationSchedule("demo", id, { ...expected, scheduled_at })).schedule_version, 4);
+  assert.equal((await postCampaignPublicationNow("demo", id, { ...expected, approver: "operator" })).scheduled_at, null);
+  await assert.rejects(postCampaignPublicationNow("demo", id, { ...expected, status: "publishing", approver: "operator" }), /Refresh/);
   assert.deepEqual(calls, [
     { method: "GET", path: base + "?before=5" },
     { method: "POST", path: base + "/" + id + "/approve", body: { revision: 1, approver: "operator" } },
-    { method: "POST", path: base + "/" + id + "/approve", body: { revision: 2, approver: "operator" } },
+    { method: "POST", path: base + "/" + id + "/approve", body: { revision: 2, schedule_version: 3, approver: "operator" } },
+    { method: "POST", path: base + "/" + id + "/schedule", body: { ...expected, scheduled_at } },
+    { method: "POST", path: base + "/" + id + "/post-now", body: { ...expected, approver: "operator" } },
   ]);
 });

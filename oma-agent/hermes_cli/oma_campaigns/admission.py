@@ -11,16 +11,17 @@ _ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 def _blocked(home: Path, campaign: str, *, profile: str | None = None,
-             cron: bool = False, task_id: str | None = None, publication_task: bool = False) -> bool:
+             cron: bool = False, task_id: str | None = None, publication_task: bool = False,
+             publication_release: bool = False) -> bool:
     if not _ID.fullmatch(campaign):
-        return False
+        return publication_release
     path = home / "oma" / "campaigns" / campaign / "config.yaml"
     try:
         if path.resolve() != path.absolute():
             return True
         run = read_mapping(_member(path.parent, path.name))
     except FileNotFoundError:
-        return False
+        return publication_release
     except (OSError, ValueError):
         return True
     if run.get("id") != campaign:
@@ -39,7 +40,8 @@ def _blocked(home: Path, campaign: str, *, profile: str | None = None,
         return True
     if task_id is not None and (mode == "control" or publication_task):
         from hermes_cli.oma_campaigns.publications import linked_publication_task
-        return not linked_publication_task(path.parent, task_id, require_human=mode == "control")
+        return not linked_publication_task(path.parent, task_id, require_human=mode != "yolo",
+                                           require_unclaimed=mode == "control" or publication_release)
     return False
 
 
@@ -77,7 +79,8 @@ def campaign_cron_paused(home: Path, job: dict | None = None, *, manual: bool = 
     return not (analyst_profile(home) if job is None else queued(job) and is_managed_job(home, job))
 
 
-def board_work_paused(conn: sqlite3.Connection, *, task_id: str | None = None) -> bool:
+def board_work_paused(conn: sqlite3.Connection, *, task_id: str | None = None,
+                      publication_release: bool = False) -> bool:
     # Claim paths can be called without a board slug; use the DB the caller actually opened.
     for _, name, filename in conn.execute("PRAGMA database_list"):
         if name != "main" or not filename:
@@ -87,6 +90,8 @@ def board_work_paused(conn: sqlite3.Connection, *, task_id: str | None = None) -
             publication_task = task_id is not None and conn.execute(
                 "SELECT 1 FROM tasks WHERE id = ? AND created_by = 'oma-publications'", (task_id,),
             ).fetchone() is not None
+            if publication_release and not publication_task:
+                return True
             return _blocked(get_default_hermes_root(), path.parent.name.removeprefix("campaign-"),
-                            task_id=task_id, publication_task=publication_task)
-    return False
+                            task_id=task_id, publication_task=publication_task, publication_release=publication_release)
+    return publication_release

@@ -8,6 +8,7 @@ import { ChevronDown, RefreshCw, Search } from "lucide-react";
 import { CampaignAgentActivity } from "./campaign-agent-activity";
 import { useCampaignFeed } from "./use-campaign-feed";
 import { CampaignKanban } from "./campaign-kanban";
+import { KanbanBody } from "./kanban-body";
 import type { CampaignKanbanStatus } from "@/lib/server/agent-workspace";
 import type { CampaignProgressSnapshot, CampaignTask, CampaignTaskActivity } from "@/lib/server/campaign-progress";
 import { Button } from "@/components/ui/button";
@@ -84,7 +85,7 @@ function TaskDetail({ path, refresh, agents }: { path: string; refresh: number; 
   return <>
     {state.error && <p className="form-error" role="status">{state.error}</p>}
     {task && <>
-      {task.body && <MarkdownContent className="doc-compact campaign-progress-text" text={task.body} />}
+      <KanbanBody body={task.body} userSummary={task.userSummary} className="doc-compact campaign-progress-text" originalLabel="Original task description" />
       {task.blockReason && <p className="campaign-progress-warning"><strong>Blocked</strong> · {task.blockReason}</p>}
       {task.result && <div><h4>Result</h4><MarkdownContent className="doc-compact campaign-progress-text" text={task.result} /></div>}
       {task.runs.length > 0 && <div>
@@ -109,7 +110,7 @@ function TaskDetail({ path, refresh, agents }: { path: string; refresh: number; 
           </li>)}
         </ol>
       </div>}
-      {!task.body && !task.blockReason && !task.result && task.runs.length === 0 && task.events.length === 0 &&
+      {!task.body && !task.userSummary?.trim() && !task.blockReason && !task.result && task.runs.length === 0 && task.events.length === 0 &&
         <p>This task has no recorded activity yet.</p>}
     </>}
   </>;

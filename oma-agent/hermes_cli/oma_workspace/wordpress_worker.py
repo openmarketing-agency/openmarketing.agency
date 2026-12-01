@@ -64,7 +64,7 @@ def _authorize(job: Request, journal: sqlite3.Connection, expected: sqlite3.Row 
     if not automatic:
         if not human_approval_matches(journal, job.key, draft_hash(row["draft"]), row["approved_by"]):
             raise records.PublicationError(409, _BLOCKED)
-    if records._wordpress_task(job.home, board, publisher, row) != job.run_id:
+    if records._active_publisher_task(job.home, board, publisher, row) != job.run_id:
         raise records.PublicationError(409, _BLOCKED)
     # Even an automatically approved row must represent the narrow, authored post shape.
     authored = {key: draft[key] for key in ("platform", "kind", "content")}

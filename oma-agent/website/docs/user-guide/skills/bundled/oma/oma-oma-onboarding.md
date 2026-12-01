@@ -42,7 +42,7 @@ Set up OMA from a website, public brand profile, or GitHub repository URL in sta
 
 ## Prerequisites
 
-Work from the default OMA profile. The Kanban dispatcher runs inside the gateway (always on in the Docker image) and starts each card as a worker of the default profile. Run the board script with `terminal` and the Hermes environment's Python: `python3 <skill_dir>/scripts/board.py`, using the `skill_dir` from `skill_view`. The stage skills (`oma-brand`, `oma-creatives`, `oma-competitors`, `oma-playbook`, `oma-campaigns`, `oma-agents`) are loaded by the cards, not here.
+Work from the default OMA profile. The native gateway dispatches cards to workers on that profile. The Console starts and confirms the board through the private workspace API. In chat, use `terminal` with `hermes --run-module hermes_cli.oma_workspace.skill_script board status "<home>"` to check progress. In the commands below, replace `board.py` with `hermes --run-module hermes_cli.oma_workspace.skill_script board` and keep the remaining arguments. Use the parent directory of the file returned by `hermes -p default config path` for `<home>`. Card workers load the stage skills `oma-brand`, `oma-creatives`, `oma-competitors`, `oma-playbook`, `oma-campaigns`, and `oma-agents`.
 
 ## How to Run
 

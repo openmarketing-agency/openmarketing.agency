@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 
-import { appInventory, appOperation, appResourceId, campaignId, camofoxStatus, hostPlanRequest } from "../apps";
+import { appInventory, appOperation, appResourceId, campaignId, CAMOFOX_MANAGEMENT_GUIDANCE, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, hostPlanRequest } from "../apps";
 import { workspaceRequest } from "./agent-workspace";
 import { ApiError } from "./common/api-error";
 import { json, readJson } from "./http";
@@ -10,6 +10,8 @@ import { json, readJson } from "./http";
 const CONFIG_ERROR = "Local apps are unavailable. Ask your operator to check the host app manager connection (OMA_APP_MANAGER_URL and OMA_APP_MANAGER_API_KEY_FILE).";
 const PLAN_ERROR = "This app plan is invalid or expired. Preview the change again.";
 const BINDING_ERROR = "Couldn’t verify campaign connections. Removal is blocked until the workspace can be checked.";
+const CAMOFOX_PATH = "/apps/camofox";
+const bridgeMissing = z.object({ error: z.literal("App-manager request not found or expired.") });
 const BRIDGE_ERRORS: Record<number, string> = {
   400: "The app manager rejected this request. Refresh Apps and check your settings.",
   404: "This app or operation is no longer available. Refresh Apps and try again.",
@@ -18,6 +20,7 @@ const BRIDGE_ERRORS: Record<number, string> = {
   429: "The app manager is busy. Try again shortly.",
 };
 const bridgePlan = z.object({ plan_id: appResourceId, steps: z.array(z.string()) });
+const bridgeOperation = appOperation.extend({ error_code: z.literal("ORPHANED_DATA").optional().catch(undefined) });
 const signedPlan = z.object({ id: appResourceId, expires: z.number().int(), remove: appResourceId.optional() });
 const confirmRequest = z.strictObject({ plan_id: z.string().max(1024).regex(/^[\w-]+\.[\w-]{43}$/) });
 const deploymentUsage = z.object({ campaigns: z.array(z.object({ id: campaignId, name: z.string() })) });
@@ -44,10 +47,17 @@ async function managerRequest<T>(bridge: Bridge, path: string, schema: z.ZodType
     signal: AbortSignal.timeout(20_000),
   }).catch(() => { throw new ApiError(503, CONFIG_ERROR); });
   if (!response.ok) {
-    void response.body?.cancel().catch(() => {});
+    if (path === CAMOFOX_PATH && response.status === 404) {
+      // Older app managers use the same reply for a missing route or absent Camofox controller.
+      await readManagerResponse(response, bridgeMissing, 1024);
+    } else void response.body?.cancel().catch(() => {});
     const safe = BRIDGE_ERRORS[response.status];
     throw safe ? new ApiError(response.status, safe) : new ApiError(503, CONFIG_ERROR);
   }
+  return readManagerResponse(response, schema);
+}
+
+async function readManagerResponse<T>(response: Response, schema: z.ZodType<T>, maxBytes = 1024 * 1024): Promise<T> {
   const reader = response.body?.getReader();
   if (!reader) throw new ApiError(503, CONFIG_ERROR);
   try {
@@ -55,7 +65,7 @@ async function managerRequest<T>(bridge: Bridge, path: string, schema: z.ZodType
     let bytes = 0;
     for (let part = await reader.read(); !part.done; part = await reader.read()) {
       bytes += part.value.byteLength;
-      if (bytes > 1024 * 1024) {
+      if (bytes > maxBytes) {
         void reader.cancel().catch(() => {});
         throw new Error("Response too large");
       }
@@ -110,10 +120,13 @@ function originAllowed(request: Request, url: URL) {
   return origin ? [url.origin, publicOrigin, appOrigin].includes(origin) : request.method !== "POST";
 }
 
-function publicOperation({ operation_id, status, error, progress }: z.infer<typeof appOperation>) {
-  // Host errors may include command output, paths, and settings. Use a correlation ID instead.
+function publicOperation({ operation_id, status, error, error_code, progress }: z.infer<typeof bridgeOperation>) {
+  // Never forward raw host diagnostics. Translate only known failures.
   const receipt = { operation_id, status, ...(progress?.length && { progress }) };
   if (status !== "failed") return receipt;
+  if (error_code === "ORPHANED_DATA") {
+    return { ...receipt, error: "Existing app data was found without its saved configuration and credentials. Ask your host operator to restore the matching app manager backup before retrying. Do not delete the Docker volumes." };
+  }
   switch (error) {
     case "Camofox could not be changed. Check the OMA supervisor log.":
       return { ...receipt, error };
@@ -141,16 +154,16 @@ export async function appsResponse(request: Request, path: string[], session: ()
     if (request.method === "GET" || request.method === "HEAD") {
       if (!path.length) return json(await managerRequest(await appManager(), "/apps", appInventory));
       if (route === "camofox" && path.length === 1) {
-        try { return json(await managerRequest(await appManager(), "/apps/camofox", camofoxStatus)); }
+        try { return json(await managerRequest(await appManager(), CAMOFOX_PATH, camofoxStatus)); }
         catch (error) {
           if (error instanceof ApiError && error.status === 404) {
-            return json({ error: "Camofox management isn’t available on this host." }, 404);
+            return json({ code: CAMOFOX_MANAGEMENT_UNSUPPORTED, error: CAMOFOX_MANAGEMENT_GUIDANCE }, 404);
           }
           throw error;
         }
       }
       if (route === "operations" && path.length === 2 && appResourceId.safeParse(operationId).success) {
-        const operation = await managerRequest(await appManager(), `/apps/operations/${operationId}`, appOperation);
+        const operation = await managerRequest(await appManager(), `/apps/operations/${operationId}`, bridgeOperation);
         if (operation.operation_id !== operationId) throw new ApiError(503, CONFIG_ERROR);
         return json(publicOperation(operation));
       }

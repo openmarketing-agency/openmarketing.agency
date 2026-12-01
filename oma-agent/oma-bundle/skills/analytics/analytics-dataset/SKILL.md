@@ -61,8 +61,8 @@ Example daily total (illustrative data only):
 
 ## Procedure
 
-1. **Read first.** Use `terminal` with `python -m hermes_cli.oma_campaigns analytics-read demo --source google-analytics --account property-123 --metric sessions --start 2026-01-01 --end 2026-01-02`, substituting the real campaign and reporting scope. `--start` and `--end` select overlapping periods; check the returned boundaries and scope dimensions before reusing a row. Without `--breakdown` the command excludes breakdown rows; pass `--breakdown post` (or the exact saved name) to read those rows. Follow `next_cursor` with `--before` until it is null when a complete read is needed. `--limit` accepts 1–100 and defaults to 50.
-2. **Save verified data.** Use `terminal` with `python -m hermes_cli.oma_campaigns analytics-save demo`, passing the JSON array on stdin (for example, redirect an `observations.json` file in a POSIX shell). Save 1–100 rows per batch, at most 256 KiB. Do not send readback metadata such as `id` or `collected_at`. The `saved` count should match the number of rows submitted.
+1. **Read first.** Use `terminal` with `hermes --run-module hermes_cli.oma_campaigns analytics-read demo --source google-analytics --account property-123 --metric sessions --start 2026-01-01 --end 2026-01-02`, substituting the real campaign and reporting scope. `--start` and `--end` select overlapping periods; check the returned boundaries and scope dimensions before reusing a row. Without `--breakdown` the command excludes breakdown rows; pass `--breakdown post` (or the exact saved name) to read those rows. Follow `next_cursor` with `--before` until it is null when a complete read is needed. `--limit` accepts 1–100 and defaults to 50.
+2. **Save verified data.** Use `terminal` with `hermes --run-module hermes_cli.oma_campaigns analytics-save demo`, passing the JSON array on stdin (for example, redirect an `observations.json` file in a POSIX shell). Save 1–100 rows per batch, at most 256 KiB. Do not send readback metadata such as `id` or `collected_at`. The `saved` count should match the number of rows submitted.
 
 ## Pitfalls
 

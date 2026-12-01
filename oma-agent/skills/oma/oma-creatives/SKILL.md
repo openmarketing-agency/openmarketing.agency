@@ -25,9 +25,9 @@ The selection rules, caps, labels, and layout below are fixed so that runs and t
 
 ## Prerequisites
 
-1. Resolve the brand home with `hermes -p default config path`. Work only in `<home>/oma/brand/`; every stored path is relative to it.
-2. Load the references with `skill_view` (`name: oma-creatives`, `file_path` as linked) and use the returned `skill_dir` for the scripts.
-3. Run the scripts with `terminal` and the Hermes environment's Python (`python3` in the Docker image), by file path. They browse through Camofox when the default profile has `CAMOFOX_URL`; without it, use the `browser_exec` fallback below. `ffmpeg` is optional; without it, videos up to 80MB are kept untranscoded.
+1. Use the default profile. Run `hermes -p default config path` and use the config file's parent as `<home>`. Work only in `<home>/oma/brand/`; every stored path is relative to it.
+2. Load the references with `skill_view` (`name: oma-creatives`, `file_path` as linked). Keep the returned `skill_dir` for the browser fallback.
+3. Use `terminal` and the Hermes launcher commands below for the installed scripts. They browse through Camofox when the default profile has `CAMOFOX_URL`; without it, use the `browser_exec` fallback below. `ffmpeg` is optional; without it, videos up to 80MB are kept untranscoded.
 
 ## Layout
 
@@ -50,12 +50,12 @@ Post and ad IDs are the platform's own IDs, case kept. Never renumber. `posts`/`
 
 ## How to Run
 
-1. **Plan.** For `own`, run `python3 <skill_dir>/scripts/collect.py sources <home>/oma/brand own`; it writes `sources.yaml` from the verified profiles in `config.yaml` and derives the ad identifiers. For a competitor or reference, write `sources.yaml` from its `profile.md` and `gtm.md` using the [sources template](references/sources.md). Only list verified first-party profiles. Verified profiles on platforms the scripts don't support go under `unsupported` and get a `creatives.md` Coverage row.
-2. **Organic.** `python3 <skill_dir>/scripts/collect.py organic <home>/oma/brand <target>`. Per platform it stores the latest 25 posts plus the top 10 by engagement from the last 90 days, without duplicates, as far as a logged-out visitor can see. See the [socials procedure](references/socials.md).
-3. **Ads.** `python3 <skill_dir>/scripts/collect.py ads <home>/oma/brand <target>`. Per library it stores up to 20 ad concepts (active first by days running, then the longest-running inactive ones), their media, and one capture per distinct landing page. See the [ads procedure](references/ads.md).
-4. **Label.** Run `collect.py labels export <home>/oma/brand <target>`. For every listed record, view its media with `vision_analyze` where useful and set `format`, `hook_type`, and `angle` from the [taxonomy](references/taxonomy.md), a short `structure` note (hook, beats, CTA, length for video), and for ads a `landing_summary` from `landing_facts`. Save the list as JSON and run `collect.py labels apply <home>/oma/brand <target> <file>`; values outside the taxonomy are rejected, so fix and reapply them.
+1. **Plan.** For `own`, run `hermes --run-module hermes_cli.oma_workspace.skill_script collect sources "<home>/oma/brand" own`; it writes `sources.yaml` from the verified profiles in `config.yaml` and derives the ad identifiers. For a competitor or reference, write `sources.yaml` from its `profile.md` and `gtm.md` using the [sources template](references/sources.md). Only list verified first-party profiles. Verified profiles on platforms the scripts don't support go under `unsupported` and get a `creatives.md` Coverage row.
+2. **Organic.** `hermes --run-module hermes_cli.oma_workspace.skill_script collect organic "<home>/oma/brand" <target>`. Per platform it stores the latest 25 posts plus the top 10 by engagement from the last 90 days, without duplicates, as far as a logged-out visitor can see. See the [socials procedure](references/socials.md).
+3. **Ads.** `hermes --run-module hermes_cli.oma_workspace.skill_script collect ads "<home>/oma/brand" <target>`. Per library it stores up to 20 ad concepts (active first by days running, then the longest-running inactive ones), their media, and one capture per distinct landing page. See the [ads procedure](references/ads.md).
+4. **Label.** Use the same launcher and `collect` helper with `labels export "<home>/oma/brand" <target>`. For every listed record, view its media with `vision_analyze` where useful and set `format`, `hook_type`, and `angle` from the [taxonomy](references/taxonomy.md), a short `structure` note (hook, beats, CTA, length for video), and for ads a `landing_summary` from `landing_facts`. Save the list as JSON and use `labels apply "<home>/oma/brand" <target> "<file>"` with the same helper; values outside the taxonomy are rejected, so fix and reapply them.
 5. **Summarize.** Write `<target-root>/creatives.md` from the [summary template](references/summary-template.md), copying each source's coverage status and note.
-6. **Verify.** Run `python3 <skill_dir>/scripts/validate_creatives.py <home>/oma/brand <target>`. Fix every error and rerun until it passes. Winners, ad-to-post links (`promoted_from`), rerun merges, and pruning are applied by the scripts; do not hand-edit them.
+6. **Verify.** Run `hermes --run-module hermes_cli.oma_workspace.skill_script validate-creatives "<home>/oma/brand" <target>`. Fix every error and rerun until it passes. Winners, ad-to-post links (`promoted_from`), rerun merges, and pruning are applied by the scripts; do not hand-edit them.
 
 The scripts print one JSON result per source. Report them as they are: never upgrade a `limited`, `blocked`, or `not_checked` source to `checked`, and never write a summary for a source that was not collected.
 

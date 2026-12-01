@@ -192,6 +192,29 @@ def install_resolver(monkeypatch, url):
     return wordpress_worker
 
 
+def test_changing_release_time_keeps_the_exact_managed_wordpress_approval(bundle, private_directory, monkeypatch):
+    from hermes_cli.oma_workspace.wordpress_journal import draft_hash, human_approval_matches, open_journal
+
+    monkeypatch.setattr(publications, "_now", lambda: "2035-01-01T00:00:00+00:00")
+    home, path = configure(bundle, "control")
+    saved = publications.save_publication(home, "demo", AUTHOR, {**POST, "scheduled_at": "2035-01-02T00:00:00Z"})
+    ident = saved["id"]
+    approved = publications.approve_publication(home, "demo", ident, 1, "owner", schedule_version=saved["schedule_version"])
+    changed = publications.change_publication_schedule(home, "demo", ident, 1, approved["schedule_version"],
+                                                       "approved", "2035-01-03T00:00:00Z")
+    assert changed["approval"] == approved["approval"] and changed["task_id"] == approved["task_id"]
+    with connect_campaign_data(path.parent) as conn:
+        draft = publications._row(conn, ident)["draft"]
+    with open_journal(private_directory) as journal:
+        assert human_approval_matches(journal, ("demo", ident, 1), draft_hash(draft), "owner")
+    with pytest.raises(publications.PublicationError):
+        publications.queue_wordpress_delivery(home, "demo", PUBLISHER, ident, 1)
+    config = read_mapping(path)
+    atomic_config_write(path, {**config, "integration_connections_edit": "0" * 32})
+    with pytest.raises(publications.PublicationError, match="destination changed"):
+        publications.post_publication_now(home, "demo", ident, 1, changed["schedule_version"], "approved", "owner")
+
+
 @pytest.mark.parametrize("fault", ["create", "publish"])
 def test_lost_wordpress_write_response_never_replays_the_write(bundle, wordpress, private_directory, monkeypatch, fault):
     home, _ = configure(bundle, "approve")

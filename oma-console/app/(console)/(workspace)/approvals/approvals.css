@@ -524,7 +524,10 @@
   color: var(--muted);
   font-size: 12px;
 }
-.publication-approval { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.publication-approval, .publication-approval form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.publication-approval { flex-basis: 100%; }
+.publication-approval label { font-size: 12px; }
+.publication-approval input[type="datetime-local"] { max-width: 100%; border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
 .publication-approval p { font-size: 12px; }
 .publication-approval .form-error { margin: 0; }
 

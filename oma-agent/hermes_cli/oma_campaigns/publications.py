@@ -1,7 +1,7 @@
 """Campaign publication records and the publisher's Kanban handoff (no provider calls)."""
 
 import argparse
-from contextlib import closing
+from contextlib import ExitStack, closing
 from datetime import UTC, datetime
 from hashlib import sha256
 from hmac import compare_digest
@@ -18,7 +18,7 @@ from uuid import uuid4
 from agent.runtime_scope import bind_profile_scope
 from hermes_constants import get_hermes_home
 from hermes_cli import kanban_db
-from hermes_cli.kanban_db_connect import connect_closing
+from hermes_cli.kanban_db_connect import connect_closing, write_txn
 from hermes_cli.oma_campaigns.connection_state import saved_bindings, selected_ids
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _status
 from hermes_cli.oma_campaigns.integrations import canonical_integration_id
@@ -30,6 +30,7 @@ from hermes_cli.oma_campaigns.storage import campaign_data_exists, connect_campa
 from hermes_cli.sqlite_safe_read import connect_tracked
 
 _ID = re.compile(r"[a-f0-9]{32}")
+_OFFSET_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])")
 _MAX_DRAFT_BYTES = 96 * 1024
 _SELECT = """SELECT p.*, r.draft FROM publications p JOIN publication_revisions r
     ON r.publication_id = p.id AND r.revision = p.revision"""
@@ -45,6 +46,35 @@ class PublicationError(ValueError):
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _canonical_schedule(value: object) -> str:
+    if isinstance(value, str) and _OFFSET_TIMESTAMP.fullmatch(value):
+        try:
+            return datetime.fromisoformat(value).astimezone(UTC).isoformat()
+        except (ValueError, OverflowError):
+            pass
+    raise PublicationError(422, "scheduled_at must be an ISO-8601 date and time with an explicit UTC offset.")
+
+
+def _schedule(row: sqlite3.Row) -> str | None:
+    return row["scheduled_at"] if "scheduled_at" in row.keys() else None
+
+
+def _waiting(scheduled_at: str | None) -> bool:
+    return scheduled_at is not None and datetime.fromisoformat(scheduled_at) > datetime.fromisoformat(_now())
+
+
+def _schedule_version(row: sqlite3.Row) -> int:
+    return row["schedule_version"] if "schedule_version" in row.keys() else 0
+
+
+def _check_schedule_version(row: sqlite3.Row, expected: object, *, allow_legacy: bool = False) -> None:
+    current = _schedule_version(row)
+    if allow_legacy and expected is None and current == 0:
+        return
+    if type(expected) is not int or expected != current:
+        raise PublicationError(409, "The publication release time changed. Refresh and try again.")
 
 
 def _campaign(home: Path, campaign_id: str) -> tuple[Path, dict]:
@@ -92,8 +122,11 @@ def _view(row: sqlite3.Row) -> dict:
     return {
         **draft,
         **{k: row[k] for k in ("id", "revision", "status", "task_id", "created_at", "updated_at")},
+        "scheduled_at": _schedule(row),
+        "schedule_version": _schedule_version(row),
         "approval": approval if row["approved_at"] else None,
         "result": result,
+        **({"schedule_editable": True} if row["status"] == "pending_approval" else {}),
         **({"needs_verification": True} if draft.get("destination") and row["status"] == "publishing" and result else {}),
     }
 
@@ -110,27 +143,39 @@ def list_publications(home: Path, campaign_id: str, *, before: int | None = None
             (before, before, limit + 1),
         ).fetchall() if conn else []
     publications = [_view(row) for row in rows[:limit]]
-    claimed = [item for item in publications if item["status"] == "publishing" and item["task_id"]]
-    if claimed and (board := config.get("kanban_board")):
-        active = _active_publication_tasks(home, board, [item["task_id"] for item in claimed])
-        if active is not None:
-            for item in claimed:
-                if item["task_id"] not in active:
-                    item["needs_verification"] = True
-    return {"campaign_id": campaign_id, "mode": config.get("mode", DEFAULT_CAMPAIGN_MODE),
+    mode = config.get("mode", DEFAULT_CAMPAIGN_MODE)
+    relevant = [item["task_id"] for item in publications if item["task_id"] and (
+        item["status"] == "publishing" or (item["status"] == "approved" and item["scheduled_at"]))]
+    board = config.get("kanban_board")
+    states = _publication_task_states(home, board, relevant) if relevant and board else None
+    for item in publications:
+        state, hold = (states or {}).get(item["task_id"], (None, False))
+        held = item["status"] == "approved" and bool(item["scheduled_at"] and hold and state == "scheduled")
+        future_hold = held and _waiting(item["scheduled_at"])
+        if held:
+            item["schedule_editable"] = True
+        if future_hold:
+            item["scheduled_hold"] = True
+        if future_hold and (mode == "yolo" or item["approval"]["source"] == "human"):
+            item["can_post_now"] = True
+        if item["status"] == "publishing" and item["task_id"] and states is not None and state != "running":
+            item["needs_verification"] = True
+    return {"campaign_id": campaign_id, "mode": mode,
             "publications": publications,
             "next_cursor": rows[limit - 1]["seq"] if len(rows) > limit else None}
 
 
-def _active_publication_tasks(home: Path, board: str, task_ids: list[str]) -> set[str] | None:
+def _publication_task_states(home: Path, board: str, task_ids: list[str]) -> dict | None:
     # Keep the publication listing read-only and bounded even if Kanban is busy.
     slots = ",".join("?" for _ in task_ids)
     try:
         with bind_profile_scope(home, hydrate_secrets=False):
             path = kanban_db.kanban_db_path(board=board).resolve()
         with closing(connect_tracked(path.as_uri() + "?mode=ro", uri=True, timeout=0.25, tracking_path=path)) as conn:
-            return {row[0] for row in conn.execute(
-                f"SELECT id FROM tasks WHERE status = 'running' AND id IN ({slots})", task_ids,
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(tasks)")}
+            hold = "publication_hold" if "publication_hold" in columns else "0"
+            return {row[0]: (row[1], row[2]) for row in conn.execute(
+                f"SELECT id, status, {hold} FROM tasks WHERE id IN ({slots})", task_ids,
             )}
     except (OSError, sqlite3.Error):
         # An unavailable board does not tell us whether the current worker stopped.
@@ -208,6 +253,11 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
         raise PublicationError(403, "The agent does not belong to this campaign.")
     if publication_id is None and revision is not None:
         raise PublicationError(422, "A new publication has no previous revision.")
+    scheduled_at = None
+    if isinstance(draft, dict) and "scheduled_at" in draft:
+        scheduled_at = _canonical_schedule(draft["scheduled_at"])
+        # Timing is mutable metadata, never part of the approved content/destination bytes.
+        draft = {key: value for key, value in draft.items() if key != "scheduled_at"}
     payload, ready = _prepare_draft(config, draft)
     yolo = config.get("mode", DEFAULT_CAMPAIGN_MODE) == "yolo"
     item_id = publication_id if publication_id is not None else uuid4().hex
@@ -236,12 +286,15 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
             conn.execute("UPDATE publications SET revision = ?, status = ?, updated_at = ?, approved_at = ?, "
                          "approved_by = NULL, task_id = NULL, claim_token = NULL, result = NULL WHERE id = ?",
                          (revision, status, at, at if automatic else None, item_id))
+        conn.execute("UPDATE publications SET scheduled_at = ?, schedule_version = ? WHERE id = ?",
+                     (scheduled_at, int(scheduled_at is not None), item_id))
         conn.execute("INSERT INTO publication_revisions VALUES (?, ?, ?)", (item_id, revision, payload))
         record = _view(_row(conn, item_id))
     return _try_enqueue(home, directory, config, record) if automatic else record
 
 
-def approve_publication(home: Path, campaign_id: str, publication_id: str, revision: int, approver: str) -> dict:
+def approve_publication(home: Path, campaign_id: str, publication_id: str, revision: int, approver: str,
+                        *, schedule_version: int | None = None, post_now: bool = False) -> dict:
     directory, config = _campaign(home, campaign_id)
     if config.get("mode", DEFAULT_CAMPAIGN_MODE) not in ("approve", "control"):
         raise PublicationError(409, "This campaign does not use manual publication approval.")
@@ -254,6 +307,9 @@ def approve_publication(home: Path, campaign_id: str, publication_id: str, revis
         _check_revision(row, revision)
         if row["status"] == "draft":
             raise PublicationError(409, "Set the publication's exact destination before approving it.")
+        _check_schedule_version(row, schedule_version, allow_legacy=not post_now)
+        if post_now and row["status"] != "pending_approval":
+            raise PublicationError(409, "This publication is no longer awaiting approval.")
         if row["status"] == "pending_approval" or (row["status"] == "approved" and row["approved_by"] is None):
             draft = json.loads(row["draft"])
             _check_wordpress_destination(config, draft)
@@ -265,14 +321,80 @@ def approve_publication(home: Path, campaign_id: str, publication_id: str, revis
             at = _now()
             conn.execute("UPDATE publications SET status = 'approved', approved_by = ?, approved_at = ?, updated_at = ? WHERE id = ?",
                          (approver, at, at, publication_id))
+            if post_now:
+                _store_schedule(conn, publication_id, None)
         elif row["approved_by"] is None:
             raise PublicationError(409, "The publication is no longer awaiting approval.")
         record = _view(_row(conn, publication_id))
     return _try_enqueue(home, directory, config, record)
 
 
+def _store_schedule(conn: sqlite3.Connection, publication_id: str, scheduled_at: str | None) -> dict:
+    conn.execute("UPDATE publications SET scheduled_at = ?, schedule_version = schedule_version + 1, "
+                 "updated_at = ? WHERE id = ?", (scheduled_at, _now(), publication_id))
+    return _view(_row(conn, publication_id))
+
+
+def _check_task_hold(board_conn: sqlite3.Connection, row: sqlite3.Row, publisher: str) -> None:
+    held = board_conn.execute(
+        "SELECT 1 FROM tasks WHERE id = ? AND assignee = ? AND created_by = 'oma-publications' "
+        "AND idempotency_key = ? AND status = 'scheduled' AND publication_hold = 1 "
+        "AND started_at IS NULL AND claim_lock IS NULL AND current_run_id IS NULL",
+        (row["task_id"], publisher, f"oma-publication:{row['id']}:{row['revision']}"),
+    ).fetchone()
+    if not held:
+        raise PublicationError(409, "This publication is no longer held for release.")
+
+
+def _edit_schedule(home: Path, campaign_id: str, publication_id: str, revision: int,
+                   schedule_version: int, status: str, scheduled_at: str | None) -> dict:
+    directory, config = _campaign(home, campaign_id)
+    if not campaign_data_exists(directory):
+        raise PublicationError(404, "Publication not found.")
+    # Writers take the campaign lock before the board lock. Keep the board lock through
+    # the campaign commit so that the dispatcher's release CAS cannot race this edit.
+    with ExitStack() as board_lock, connect_campaign_data(directory, write=True) as conn:
+        row = _row(conn, publication_id)
+        _check_revision(row, revision)
+        _check_schedule_version(row, schedule_version)
+        if status not in ("approved", "pending_approval") or row["status"] != status:
+            raise PublicationError(409, "This publication is no longer awaiting approval or held for release.")
+        if status == "approved":
+            if not row["task_id"] or not _schedule(row):
+                raise PublicationError(409, "This publication no longer has a release hold.")
+            _check_wordpress_destination(config, json.loads(row["draft"]))
+            if scheduled_at is None and config.get("mode", DEFAULT_CAMPAIGN_MODE) != "yolo" and not row["approved_by"]:
+                raise PublicationError(409, "This campaign requires human approval before publishing.")
+            publisher, board = _publisher(home, config)
+            board_lock.enter_context(bind_profile_scope(home, hydrate_secrets=False))
+            board_conn = board_lock.enter_context(connect_closing(board=board))
+            board_lock.enter_context(write_txn(board_conn))
+            _check_task_hold(board_conn, row, publisher)
+            if scheduled_at is None and not _waiting(_schedule(row)):
+                raise PublicationError(409, "This publication is no longer held for future release.")
+        if scheduled_at is not None and not _waiting(scheduled_at):
+            raise PublicationError(422, "Choose a future release time.")
+        return _store_schedule(conn, publication_id, scheduled_at)
+
+
+def change_publication_schedule(home: Path, campaign_id: str, publication_id: str, revision: int,
+                                schedule_version: int, status: str, scheduled_at: str) -> dict:
+    return _edit_schedule(home, campaign_id, publication_id, revision, schedule_version, status,
+                          _canonical_schedule(scheduled_at))
+
+
+def post_publication_now(home: Path, campaign_id: str, publication_id: str, revision: int,
+                         schedule_version: int, status: str, approver: str) -> dict:
+    if status == "pending_approval":
+        return approve_publication(home, campaign_id, publication_id, revision, approver,
+                                   schedule_version=schedule_version, post_now=True)
+    if status != "approved":
+        raise PublicationError(409, "This publication is no longer awaiting approval or held for release.")
+    return _edit_schedule(home, campaign_id, publication_id, revision, schedule_version, status, None)
+
+
 def _task_body(publication_id: str, revision: int, *, managed: bool) -> str:
-    command = "python -m hermes_cli.oma_campaigns.publications"
+    command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     intro = f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
     if managed:
         return (f"{intro}Queue this exact managed WordPress post with `{command} deliver {publication_id} {revision}`. "
@@ -313,6 +435,7 @@ def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, rev
                 title=f"Publish publication {publication_id}",
                 body=_task_body(publication_id, revision, managed=bool(json.loads(row["draft"]).get("destination"))),
                 idempotency_key=f"oma-publication:{publication_id}:{revision}",
+                publication_hold=_waiting(_schedule(row)),
             )
         conn.execute("UPDATE publications SET task_id = ?, updated_at = ? WHERE id = ?", (task_id, _now(), publication_id))
         return _view(_row(conn, publication_id))
@@ -321,6 +444,7 @@ def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, rev
 def _validate_publish_authority(config: dict, row: sqlite3.Row) -> None:
     mode = config.get("mode", DEFAULT_CAMPAIGN_MODE)
     if (config.get("lifecycle_state", "resumed") != "resumed" or not row["task_id"] or not row["approved_at"]
+            or _waiting(_schedule(row))
             or (mode in ("approve", "control") and not row["approved_by"])):
         raise PublicationError(409, "This revision is not available to publish.")
 
@@ -332,7 +456,7 @@ def _claim(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
     return token
 
 
-def _wordpress_task(home: Path, board: str, publisher: str, row: sqlite3.Row) -> int:
+def _active_publisher_task(home: Path, board: str, publisher: str, row: sqlite3.Row) -> int:
     with bind_profile_scope(home, hydrate_secrets=False):
         path = kanban_db.kanban_db_path(board=board).resolve()
     with closing(connect_tracked(path.as_uri() + "?mode=ro", uri=True, timeout=0.25, tracking_path=path)) as conn:
@@ -360,7 +484,7 @@ def queue_wordpress_delivery(home: Path, campaign_id: str, agent_id: str, public
             return _view(row)
         _validate_publish_authority(config, row)
         _check_wordpress_destination(config, draft)
-        active_run = _wordpress_task(home, board, publisher, row)
+        active_run = _active_publisher_task(home, board, publisher, row)
         if task_id is not None and (task_id != row["task_id"] or run_id != str(active_run)):
             raise PublicationError(409, "This Kanban run no longer owns publication delivery.")
         if row["status"] == "approved":
@@ -375,7 +499,8 @@ def queue_wordpress_delivery(home: Path, campaign_id: str, agent_id: str, public
 
 def claim_publication(home: Path, campaign_id: str, agent_id: str, publication_id: str, revision: int) -> dict:
     directory, config = _campaign(home, campaign_id)
-    if agent_id != _publisher(home, config)[0]:
+    publisher, board = _publisher(home, config)
+    if agent_id != publisher:
         raise PublicationError(403, "Only the campaign publisher can claim publications.")
     with connect_campaign_data(directory, write=True) as conn:
         row = _row(conn, publication_id)
@@ -387,19 +512,21 @@ def claim_publication(home: Path, campaign_id: str, agent_id: str, publication_i
             raise PublicationError(409, "Queue managed WordPress delivery with the deliver command.")
         if row["status"] != "approved":
             raise PublicationError(409, "This revision is not available to publish.")
+        if _schedule_version(row):
+            _active_publisher_task(home, board, publisher, row)
         token = _claim(conn, row)
         return {**_view(_row(conn, publication_id)), "claim_token": token}
 
 
-def linked_publication_task(directory: Path, task_id: str, *, require_human: bool = False) -> bool:
+def linked_publication_task(directory: Path, task_id: str, *, require_human: bool = False,
+                            require_unclaimed: bool = False) -> bool:
     """Do not run a delivery card before the approved revision has linked it."""
     try:
         with connect_campaign_data(directory) as conn:
-            return bool(conn and conn.execute(
-                "SELECT 1 FROM publications WHERE task_id = ? AND approved_at IS NOT NULL "
-                "AND (NOT ? OR (approved_by IS NOT NULL AND status = 'approved'))",
-                (task_id, require_human),
-            ).fetchone())
+            row = conn.execute("SELECT * FROM publications WHERE task_id = ? AND approved_at IS NOT NULL",
+                               (task_id,)).fetchone() if conn else None
+            return bool(row and (not require_human or row["approved_by"])
+                        and (not require_unclaimed or row["status"] == "approved") and not _waiting(_schedule(row)))
     except (OSError, ValueError, sqlite3.Error):
         return False
 
@@ -452,7 +579,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     save = commands.add_parser("save", help="Submit a draft (JSON on stdin)",
-        epilog="Managed WordPress: submit platform=wordpress, kind=post and content with title and text. "
+        epilog="Optionally include scheduled_at as an ISO-8601 timestamp with an explicit UTC offset. "
+               "Managed WordPress: submit platform=wordpress, kind=post and content with title and text. "
                "The campaign's managed destination is captured automatically; omit account, target and media.")
     save.add_argument("--id")
     save.add_argument("--revision", type=int)

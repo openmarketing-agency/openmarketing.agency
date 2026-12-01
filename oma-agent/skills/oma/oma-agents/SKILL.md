@@ -22,7 +22,7 @@ Create, list, inspect, and update local agent records. Save concise notes that h
 
 ## Prerequisites
 
-Use the default Hermes profile's home as the base for `oma/agents/`. On the local CLI, `hermes config path` identifies that home. Do not use the working directory or search other profiles' stores. Use `search_files`, `read_file`, `write_file`, and `patch` for records and text. Use `terminal` only if needed to create an empty `saves/` directory.
+Use the default Hermes profile's home as the base for `oma/agents/`. From any profile, run `hermes -p default config path` with `terminal` and use the parent directory of the returned config file. Do not use the working directory or search other profiles' stores. Use `search_files`, `read_file`, `write_file`, and `patch` for records and text. Besides resolving the home, use `terminal` only if needed to create an empty `saves/` directory.
 
 ## Agent Templates
 

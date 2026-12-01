@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { appsClient } from "../lib/apps-client";
 import { appsResponse } from "../lib/server/apps-http";
 
 const user = async () => ({ id: "operator" });
@@ -21,7 +22,7 @@ function call(path = "", body?: unknown, options?: { origin?: string; who?: () =
   }), pathname.split("/").filter(Boolean), options?.who ?? user);
 }
 
-async function fixture(t: import("node:test").TestContext) {
+async function fixture(t: import("node:test").TestContext, camofox?: { status: number; body: unknown }) {
   const calls: Array<{ path: string; auth?: string; body?: unknown }> = [];
   let campaigns: unknown = [];
   const server = createServer(async (req, res) => {
@@ -30,6 +31,11 @@ async function fixture(t: import("node:test").TestContext) {
     const path = req.url!;
     calls.push({ path, auth: req.headers.authorization, body: chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined });
     res.setHeader("Content-Type", "application/json");
+    if (path === "/apps/camofox" && camofox) {
+      res.statusCode = camofox.status;
+      res.end(JSON.stringify(camofox.body));
+      return;
+    }
     const result: Record<string, unknown> = {
       "/apps": { instance_id: "local", initialized: true, apps: [{
         app_id: "wordpress", name: "WordPress", description: "CMS", version: "1.0", installable: true,
@@ -47,6 +53,7 @@ async function fixture(t: import("node:test").TestContext) {
         { stage: "pulling_images", app_id: "wordpress", status: "failed", error: key },
         { stage: key, status: "failed" },
       ] },
+      "/apps/operations/op-2": { operation_id: "op-2", status: "failed", error_code: "ORPHANED_DATA", error: key },
       "/workspace/app-deployments/dep-1/usage": { campaigns },
     };
     if (!(path in result)) res.statusCode = 404;
@@ -100,6 +107,38 @@ test("Camofox uses the authenticated, same-origin host plan flow and exposes onl
   ]);
 });
 
+test("an authenticated bridge without Camofox management returns native-install guidance, not disabled status", async (t) => {
+  const { calls } = await fixture(t, { status: 404, body: { error: "App-manager request not found or expired." } });
+  const response = await call("/camofox");
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), {
+    code: "camofox_management_unsupported",
+    error: "Manage Camofox from the Console on a supported native OMA installation.",
+  });
+  assert.deepEqual(calls, [{ path: "/apps/camofox", auth: `Bearer ${key}`, body: undefined }]);
+});
+
+test("an unrelated upstream 404 is a failed Camofox status check, not an unsupported host", async (t) => {
+  await fixture(t, { status: 404, body: { error: "Unknown proxy route" } });
+  const response = await call("/camofox");
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).code, undefined);
+});
+
+test("the Camofox client treats only an explicit unsupported response as unavailable", async (t) => {
+  await fixture(t, { status: 404, body: { error: "App-manager request not found or expired." } });
+  const fetch = globalThis.fetch;
+  const mockFetch = t.mock.method(globalThis, "fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    input === "/api/apps/camofox" ? call("/camofox") : fetch(input, init));
+  assert.equal(await appsClient.camofox(), null);
+
+  mockFetch.mock.mockImplementation(async () => Response.json({ error: "Route not found" }, { status: 404 }));
+  await assert.rejects(appsClient.camofox(), { message: "Route not found" });
+
+  mockFetch.mock.mockImplementation(async () => Response.json(null));
+  await assert.rejects(appsClient.camofox());
+});
+
 test("inventory, preview, confirmation and operation reads have a secret-free browser contract", async (t) => {
   const { calls } = await fixture(t);
   const get = await call();
@@ -129,6 +168,16 @@ test("inventory, preview, confirmation and operation reads have a secret-free br
   assert.deepEqual(calls.map(({ path }) => path), ["/apps", "/apps/plan", "/apps/operations", "/apps/operations/op-1"]);
   assert(calls.every(({ auth }) => auth === `Bearer ${key}`));
   assert.deepEqual(calls[2].body, { plan_id: "plan-1" });
+});
+
+test("an orphaned-data operation directs the operator to restore matching state without disclosing host details", async (t) => {
+  await fixture(t);
+  const response = await call("/operations/op-2");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    operation_id: "op-2", status: "failed",
+    error: "Existing app data was found without its saved configuration and credentials. Ask your host operator to restore the matching app manager backup before retrying. Do not delete the Docker volumes.",
+  });
 });
 
 test("remove is blocked during preview and again during confirmation if bindings appear or checks fail", async (t) => {

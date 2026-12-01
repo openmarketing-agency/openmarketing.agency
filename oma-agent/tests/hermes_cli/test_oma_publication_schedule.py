@@ -1,0 +1,206 @@
+"""A writer and operator hand a publication to a real, isolated Kanban dispatcher."""
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+import sqlite3
+from threading import Barrier
+
+import pytest
+
+from hermes_cli import kanban_db
+from hermes_cli.config import atomic_config_write
+from hermes_cli.kanban_db_connect import connect_closing
+from hermes_cli.kanban_db_dispatch import dispatch_once
+from hermes_cli.oma_campaigns import publications
+from hermes_cli.oma_campaigns.source import read_mapping
+from hermes_cli.oma_workspace.publication_recovery import recover_publication_handoffs
+from tests.oma_campaign_fixtures import bundle
+
+AUTHOR = "demo__worker"
+PUBLISHER = "demo__publisher"
+POST = {"kind": "post", "platform": "x", "account": {"id": "fixture"}, "content": {"text": "Exact copy"}}
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = [datetime(2035, 1, 1, tzinfo=UTC)]
+    monkeypatch.setattr(publications, "_now", lambda: now[0].isoformat())
+    return now
+
+
+def setup_campaign(bundle, mode):
+    home, source, cli = bundle
+    path = source / "campaigns/demo/config.yaml"
+    atomic_config_write(path, {**read_mapping(path), "model": "provider/test-model", "mode": mode})
+    assert cli(["install", "demo"]) == 0
+    assert cli(["lifecycle", "demo", "resumed"]) == 0
+    return home
+
+
+@pytest.mark.parametrize("mode", ["approve", "control"])
+def test_writer_approval_reschedule_and_due_dispatch(bundle, clock, mode):
+    home = setup_campaign(bundle, mode)
+    saved = publications.save_publication(home, "demo", AUTHOR, {**POST, "scheduled_at": "2035-01-01T06:45:00+05:45"})
+    ident = saved["id"]
+    assert saved["scheduled_at"] == "2035-01-01T01:00:00+00:00"
+    [preview] = publications.list_publications(home, "demo")["publications"]
+    assert preview["status"] == "pending_approval" and preview["schedule_editable"]
+    with connect_closing(board="campaign-demo") as conn:
+        assert not kanban_db.list_tasks(conn)
+    pending = publications.change_publication_schedule(home, "demo", ident, 1, saved["schedule_version"],
+                                                       "pending_approval", "2035-01-01T02:00:00Z")
+    with pytest.raises(publications.PublicationError, match="changed"):
+        publications.approve_publication(home, "demo", ident, 1, "operator", schedule_version=saved["schedule_version"])
+    approved = publications.approve_publication(home, "demo", ident, 1, "operator", schedule_version=pending["schedule_version"])
+    task = approved["task_id"]
+    [preview] = publications.list_publications(home, "demo")["publications"]
+    assert preview["scheduled_hold"] and preview["can_post_now"] and preview["task_id"] == task
+    with connect_closing(board="campaign-demo") as conn:
+        card = kanban_db.get_task(conn, task)
+        assert card and card.status == "scheduled"
+        assert not kanban_db.unblock_task(conn, task)
+        assert kanban_db.claim_task(conn, task) is None
+        spawned_early = []
+        assert not dispatch_once(conn, board="campaign-demo", spawn_fn=lambda card, *_: spawned_early.append(card.id)).spawned
+        assert not spawned_early
+    with pytest.raises(publications.PublicationError):
+        publications.claim_publication(home, "demo", PUBLISHER, ident, 1)
+    later = publications.change_publication_schedule(home, "demo", ident, 1, approved["schedule_version"],
+                                                     "approved", "2035-01-01T03:00:00Z")
+    assert later["task_id"] == task and later["approval"] == approved["approval"]
+    assert later["content"] == POST["content"] and later["account"] == POST["account"]
+    recover_publication_handoffs(home)
+    assert publications.approve_publication(home, "demo", ident, 1, "operator", schedule_version=later["schedule_version"])["task_id"] == task
+    clock[0] += timedelta(hours=2)
+    with connect_closing(board="campaign-demo") as conn:
+        assert len(kanban_db.list_tasks(conn)) == 1
+        assert kanban_db.recompute_ready(conn) == 0
+        assert kanban_db.claim_task(conn, task) is None
+        clock[0] += timedelta(hours=1)
+        spawned = []
+        result = dispatch_once(conn, board="campaign-demo", spawn_fn=lambda card, *_: spawned.append(card.id))
+        assert spawned == [task] and result.spawned[0][0] == task
+    with pytest.raises(publications.PublicationError):
+        publications.change_publication_schedule(home, "demo", ident, 1, later["schedule_version"],
+                                                 "approved", "2035-01-01T04:00:00Z")
+    with pytest.raises(publications.PublicationError):
+        publications.post_publication_now(home, "demo", ident, 1, later["schedule_version"], "approved", "operator")
+    [preview] = publications.list_publications(home, "demo")["publications"]
+    assert not preview.get("schedule_editable") and not preview.get("can_post_now")
+    claim = publications.claim_publication(home, "demo", PUBLISHER, ident, 1)
+    assert claim["content"] == POST["content"] and claim["status"] == "publishing"
+    with pytest.raises(publications.PublicationError):
+        publications.claim_publication(home, "demo", PUBLISHER, ident, 1)
+
+
+@pytest.mark.parametrize("already_approved", [False, True])
+def test_post_now_releases_only_the_reviewed_revision_and_never_duplicates(bundle, clock, already_approved):
+    home = setup_campaign(bundle, "control")
+    item = publications.save_publication(home, "demo", AUTHOR, {**POST, "scheduled_at": "2035-01-02T00:00:00Z"})
+    pid = item["id"]
+    if already_approved:
+        item = publications.approve_publication(home, "demo", pid, 1, "operator", schedule_version=item["schedule_version"])
+    with pytest.raises(publications.PublicationError):
+        publications.post_publication_now(home, "demo", pid, 1, 0, item["status"], "operator")
+    assert bundle[2](["lifecycle", "demo", "paused"]) == 0
+    released = publications.post_publication_now(home, "demo", pid, 1, item["schedule_version"], item["status"], "operator")
+    assert released.get("scheduled_at") is None and released["approval"]["by"] == "operator"
+    if already_approved:
+        assert released["task_id"] == item["task_id"] and released["approval"] == item["approval"]
+    with pytest.raises(publications.PublicationError):
+        publications.post_publication_now(home, "demo", pid, 1, item["schedule_version"], item["status"], "operator")
+    recover_publication_handoffs(home)
+    with connect_closing(board="campaign-demo") as conn:
+        assert len(kanban_db.list_tasks(conn)) == 1
+        kanban_db.recompute_ready(conn)
+        assert kanban_db.claim_task(conn, released["task_id"]) is None
+    assert bundle[2](["lifecycle", "demo", "resumed"]) == 0
+    with connect_closing(board="campaign-demo") as conn:
+        kanban_db.recompute_ready(conn)
+        assert kanban_db.claim_task(conn, released["task_id"]) is not None
+
+
+def test_post_now_and_schedule_edit_conflict_on_the_reviewed_state(bundle, clock):
+    home = setup_campaign(bundle, "approve")
+    item = publications.save_publication(home, "demo", AUTHOR, {**POST, "scheduled_at": "2035-01-02T00:00:00Z"})
+    scope = (home, "demo", item["id"], 1, item["schedule_version"], "pending_approval")
+    barrier = Barrier(2)
+
+    def attempt(operation, value):
+        barrier.wait(timeout=5)
+        try:
+            return operation(*scope, value)
+        except publications.PublicationError as exc:
+            assert exc.status == 409
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        approve = pool.submit(attempt, publications.post_publication_now, "operator")
+        edit = pool.submit(attempt, publications.change_publication_schedule, "2035-01-03T00:00:00Z")
+        assert (approve.result(timeout=10) is None) != (edit.result(timeout=10) is None)
+    [saved] = publications.list_publications(home, "demo")["publications"]
+    with connect_closing(board="campaign-demo") as conn:
+        assert len(kanban_db.list_tasks(conn)) == (saved["status"] == "approved")
+
+
+def test_recovery_relinks_a_held_card_after_commit_before_link(bundle, clock, monkeypatch):
+    home = setup_campaign(bundle, "approve")
+    item = publications.save_publication(home, "demo", AUTHOR, {**POST, "scheduled_at": "2035-01-02T00:00:00Z"})
+    create_task = kanban_db.create_task
+
+    def interrupt_after_create(*args, **kwargs):
+        create_task(*args, **kwargs)
+        raise sqlite3.OperationalError("interrupted after task commit")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(kanban_db, "create_task", interrupt_after_create)
+        approved = publications.approve_publication(home, "demo", item["id"], 1, "operator",
+                                                   schedule_version=item["schedule_version"])
+    assert approved["approval"]["by"] == "operator" and approved["task_id"] is None
+    with connect_closing(board="campaign-demo") as conn:
+        [original] = kanban_db.list_tasks(conn)
+        assert original.status == "scheduled" and kanban_db.recompute_ready(conn) == 0
+    recover_publication_handoffs(home)
+    recover_publication_handoffs(home)
+    [recovered] = publications.list_publications(home, "demo")["publications"]
+    assert recovered["task_id"] == original.id and recovered["scheduled_at"] == item["scheduled_at"]
+    with connect_closing(board="campaign-demo") as conn:
+        assert len(kanban_db.list_tasks(conn)) == 1 and kanban_db.claim_task(conn, original.id) is None
+
+
+def test_post_now_cannot_approve_an_incomplete_draft(bundle, clock):
+    home = setup_campaign(bundle, "control")
+    draft = publications.save_publication(home, "demo", AUTHOR, {"kind": "post", "content": {"text": "No destination"}})
+    assert not publications.list_publications(home, "demo")["publications"]
+    with pytest.raises(publications.PublicationError, match="exact destination"):
+        publications.post_publication_now(home, "demo", draft["id"], 1, 0, "pending_approval", "operator")
+    with connect_closing(board="campaign-demo") as conn:
+        assert not kanban_db.list_tasks(conn)
+
+
+@pytest.mark.parametrize("mode, scheduled_at, expected", [
+    ("yolo", "2035-01-02T00:00:00Z", "scheduled"), ("yolo", None, "ready"),
+    ("approve", "2034-12-31T00:00:00Z", "ready"), ("control", None, "ready"),
+])
+def test_automatic_and_overdue_publications_follow_existing_approval_rules(bundle, clock, mode, scheduled_at, expected):
+    home = setup_campaign(bundle, mode)
+    item = publications.save_publication(home, "demo", AUTHOR, POST if not scheduled_at else {**POST, "scheduled_at": scheduled_at})
+    if mode != "yolo":
+        with connect_closing(board="campaign-demo") as conn:
+            assert not kanban_db.list_tasks(conn)
+        item = publications.approve_publication(home, "demo", item["id"], 1, "operator",
+                                                schedule_version=item.get("schedule_version"))
+    else:
+        assert item["approval"]["source"] == "automatic"
+    with connect_closing(board="campaign-demo") as conn:
+        task = kanban_db.get_task(conn, item["task_id"])
+        assert task and task.status == expected
+        if expected == "scheduled":
+            assert kanban_db.claim_task(conn, item["task_id"]) is None
+
+
+@pytest.mark.parametrize("invalid", ["2035-01-01T09:00:00", "2035-02-31T09:00:00Z", "2035-01-01T09:00:00+00:99"])
+def test_writer_rejects_invalid_schedule(bundle, invalid):
+    home = setup_campaign(bundle, "approve")
+    with pytest.raises(publications.PublicationError, match="scheduled_at"):
+        publications.save_publication(home, "demo", AUTHOR, {**POST, "scheduled_at": invalid})

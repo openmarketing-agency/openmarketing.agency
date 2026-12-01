@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { AppOperation, CamofoxStatus } from "@/lib/apps";
+import { CAMOFOX_MANAGEMENT_GUIDANCE, type AppOperation, type CamofoxStatus } from "@/lib/apps";
 import { AppsApiError, appsClient, appsError, type AppPreview } from "@/lib/apps-client";
 
 const active = (operation: AppOperation) => operation.status === "queued" || operation.status === "running";
@@ -33,15 +33,14 @@ export function CamofoxSettings({ blocked, onBusy, onSettled }: {
     const controller = new AbortController();
     void appsClient.camofox(controller.signal).then((next) => {
       if (controller.signal.aborted) return;
-      setStatus(next);
+      setStatus(next ?? undefined);
       setStatusError(undefined);
-      setUnavailable(false);
-    }).catch((failure) => {
+      setUnavailable(next === null);
+    }).catch(() => {
       if (controller.signal.aborted) return;
       setStatus(undefined);
-      const unsupported = failure instanceof AppsApiError && failure.status === 404;
-      setUnavailable(unsupported);
-      setStatusError(unsupported ? "Console management isn’t available on this host." : "Couldn’t check whether Camofox is enabled.");
+      setUnavailable(false);
+      setStatusError("Couldn’t check whether Camofox is enabled. Try again or ask your operator to check the host app manager.");
     });
     return () => controller.abort();
   }, [refresh]);
@@ -119,9 +118,9 @@ export function CamofoxSettings({ blocked, onBusy, onSettled }: {
       <p className="standalone-model-intro">
         Improve research coverage by letting eligible agents load JavaScript and interact with public pages that basic fetches may miss. Some sites still restrict automated access.
       </p>
-      {statusError ? <div className="camofox-settings-actions">
-        <p role={unavailable ? "status" : "alert"}>{statusError}</p>
-        {!unavailable && <Button type="button" size="sm" variant="outline" onClick={() => setRefresh((n) => n + 1)}>Retry status</Button>}
+      {unavailable ? <p role="status">{CAMOFOX_MANAGEMENT_GUIDANCE}</p> : statusError ? <div className="camofox-settings-actions">
+        <p role="alert">{statusError}</p>
+        <Button type="button" size="sm" variant="outline" onClick={() => setRefresh((n) => n + 1)}>Retry status</Button>
       </div> : !status ? <p role="status">Checking Camofox…</p> : null}
       {status && !plan && !operationId && <div className="camofox-settings-actions">
         <p role="status">{state}</p>

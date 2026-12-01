@@ -31,6 +31,7 @@ function safeError(error: unknown): unknown {
     if (['INVALID_INSTALL_SETTINGS', 'DEPENDENCY_SETUP_REQUIRED', 'CATALOG_APP_NOT_FOUND'].includes(error.code)) return new AppBridgeError('settings');
     if (error.code === 'PROVIDER_IN_USE') return new AppBridgeError('bound');
     if (error.code === 'LOCK_HELD') return new AppBridgeError('busy');
+    if (error.code === 'ORPHANED_DATA') return new AppBridgeError('orphanedData');
   }
   return error;
 }

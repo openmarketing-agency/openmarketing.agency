@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/dal";
-import { approveCampaignPublication } from "@/lib/server/agent-publications";
+import { approveCampaignPublication, changeCampaignPublicationSchedule, postCampaignPublicationNow } from "@/lib/server/agent-publications";
 import { completeAgentSetup, needsAgentSetup, requireAgentSetup } from "@/lib/server/agent-setup";
 import { saveCampaignIntegrationConnection, type IntegrationBinding } from "@/lib/server/agent-workspace";
 import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-setup";
@@ -111,24 +111,36 @@ export async function saveCampaignModeAction(
   }
 }
 
-type PublicationApprovalResult = { error?: string; approved?: boolean; queued?: boolean };
+type PublicationApprovalResult = { error?: string; message?: string };
 
-export async function approveCampaignPublicationAction(
+function publicationVersion(value: FormDataEntryValue | null) {
+  return typeof value === "string" && /^[0-9]+$/.test(value) ? Number(value) : undefined;
+}
+
+export async function updateCampaignPublicationAction(
   campaignId: string, publicationId: string, _previous: PublicationApprovalResult, form: FormData,
 ): Promise<PublicationApprovalResult> {
   const user = await requireUser();
   requireAgentSetup(user.id);
-  const revision = form.get("revision");
+  const operation = form.get("operation");
+  const reviewed = { revision: publicationVersion(form.get("revision")),
+    schedule_version: publicationVersion(form.get("schedule_version")), status: form.get("status") };
   try {
-    const publication = await approveCampaignPublication(campaignId, publicationId, {
-      revision: typeof revision === "string" && /^[0-9]+$/.test(revision) ? Number(revision) : undefined,
-      approver: user.id,
-    });
-    revalidatePath("/approvals");
-    return { approved: true, queued: publication.task_id !== null };
+    if (operation === "schedule") {
+      await changeCampaignPublicationSchedule(campaignId, publicationId, { ...reviewed, scheduled_at: form.get("scheduled_at") });
+      return { message: "Release time saved." };
+    }
+    const approval = { ...reviewed, approver: user.id };
+    const publication = operation === "post-now" ? await postCampaignPublicationNow(campaignId, publicationId, approval)
+      : operation === "approve" ? await approveCampaignPublication(campaignId, publicationId, {
+        ...approval, schedule_version: approval.schedule_version || undefined,
+      }) : null;
+    if (!publication) return { error: "Invalid publication action." };
+    return { message: publication.task_id ? "Publisher task saved." : "Approved · waiting for publisher" };
   } catch (error) {
+    return { error: error instanceof WorkspaceRequestError ? error.message : "Couldn’t update the publication." };
+  } finally {
     revalidatePath("/approvals");
-    return { error: error instanceof WorkspaceRequestError ? error.message : "Couldn’t queue the publisher." };
   }
 }
 

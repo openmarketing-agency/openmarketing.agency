@@ -638,6 +638,7 @@ class Task:
     block_kind: Optional[str] = None
     block_recurrences: int = 0               # unblock-loop counter, see BLOCK_RECURRENCE_LIMIT
     completion_contract: Optional[str] = None
+    user_summary: Optional[str] = None
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Task:
@@ -674,6 +675,7 @@ _TASK_OPTIONAL_COLUMNS = (
 # Text columns where "" is stored/read as "not set".
 _TASK_EMPTY_IS_NULL_COLUMNS = (
     "model_override", "provider_override", "reasoning_effort", "goal_max_turns", "block_kind",
+    "user_summary",
 )
 
 
@@ -721,12 +723,14 @@ class Comment:
     author: str
     body: str
     created_at: int
+    user_summary: Optional[str] = None
 
     @classmethod
     def from_row(cls, r: sqlite3.Row) -> Comment:
         return cls(
             id=r["id"], task_id=r["task_id"], author=_lossy_text(r["author"]),
             body=_lossy_text(r["body"]), created_at=_to_epoch(r["created_at"]) or 0,
+            user_summary=_lossy_text(_row_get(r, "user_summary")) or None,
         )
 
 
@@ -888,7 +892,8 @@ CREATE TABLE IF NOT EXISTS task_comments (
     task_id    TEXT NOT NULL,
     author     TEXT NOT NULL,
     body       TEXT NOT NULL,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    user_summary TEXT
 );
 
 CREATE TABLE IF NOT EXISTS task_events (
@@ -1156,6 +1161,7 @@ def _normalize_task_skills(skills: Optional[Iterable[str]]) -> Optional[list[str
 
 def create_task(
     conn: sqlite3.Connection, *, title: str, body: Optional[str] = None,
+    user_summary: Optional[str] = None,
     assignee: Optional[str] = None, created_by: Optional[str] = None,
     workspace_kind: Optional[str] = None, workspace_path: Optional[str] = None,
     branch_name: Optional[str] = None, tenant: Optional[str] = None, priority: int = 0,
@@ -1168,13 +1174,15 @@ def create_task(
     project_source_task_id: Optional[str] = None,
     creator_task_id: Optional[str] = None,
     completion_contract: Optional[str] = None,
+    publication_hold: bool = False,
 ) -> str:
     """Create a task (optionally under ``parents``); returns its id.
 
     Status: ``ready`` unless a parent is not ``done`` (``todo``); ``triage=True``
     forces ``triage``; ``initial_status="blocked"`` parks it for human ops.
     ``idempotency_key``: an existing non-archived task with the key is returned
-    instead of a duplicate. ``max_runtime_seconds``: cap before the dispatcher
+    instead of a duplicate (publication handoffs also retain archived matches).
+    ``max_runtime_seconds``: cap before the dispatcher
     SIGTERMs and re-queues. ``model_override``/``provider_override`` pin the
     worker model (provider requires model); ``reasoning_effort`` is independent.
     ``creator_task_id``: inherit durable session/subscriptions independently of
@@ -1225,10 +1233,10 @@ def create_task(
     # Idempotency check BEFORE the write txn (no lock held); a concurrent-create
     # race may insert twice, the next lookup stabilises on the newest.
     if idempotency_key:
+        scope = "created_by = 'oma-publications'" if created_by == "oma-publications" else "status != 'archived'"
         row = conn.execute(
-            "SELECT id FROM tasks WHERE idempotency_key = ? "
-            "AND status != 'archived' "
-            "ORDER BY created_at DESC LIMIT 1", (idempotency_key,),
+            f"SELECT id FROM tasks WHERE idempotency_key = ? AND {scope} ORDER BY created_at DESC LIMIT 1",
+            (idempotency_key,),
         ).fetchone()
         if row:
             return row["id"]
@@ -1250,6 +1258,8 @@ def create_task(
             # commit so the dispatcher never sees a half-built graph.
             with write_txn(conn, allow_nested=True):
                 task_status, tenant = initial_task_state(conn, parents, initial_status, triage, tenant)
+                if publication_hold:
+                    task_status = "scheduled"
                 # Project worktree: fresh dir under the repo + deterministic
                 # branch, instead of the random ``wt/<id>`` worker fallback.
                 if project_obj is not None and workspace_kind == "worktree":
@@ -1267,8 +1277,9 @@ def create_task(
                         max_runtime_seconds,
                         skills, max_retries, model_override, provider_override,
                         reasoning_effort,
-                        goal_mode, goal_max_turns, session_id, completion_contract
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        goal_mode, goal_max_turns, session_id, completion_contract, publication_hold,
+                        user_summary
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         task_id, title.strip(), body, assignee, task_status, priority,
@@ -1278,6 +1289,8 @@ def create_task(
                         json.dumps(skills_list) if skills_list is not None else None,
                         _opt_int(max_retries), model_override, provider_override, reasoning_effort,
                         1 if goal_mode else 0, _opt_int(goal_max_turns), session_id, completion_contract,
+                        int(publication_hold),
+                        user_summary,
                     ),
                 )
                 for pid in parents:
@@ -1668,7 +1681,9 @@ def task_graph_context(conn: sqlite3.Connection, task_id: str) -> dict:
 
 # --- Comments & events ---
 
-def add_comment(conn: sqlite3.Connection, task_id: str, author: str, body: str) -> int:
+def add_comment(
+    conn: sqlite3.Connection, task_id: str, author: str, body: str, *, user_summary: Optional[str] = None,
+) -> int:
     if not body or not body.strip():
         raise ValueError("comment body is required")
     if not author or not author.strip():
@@ -1679,8 +1694,8 @@ def add_comment(conn: sqlite3.Connection, task_id: str, author: str, body: str) 
     with write_txn(conn, allow_nested=True):
         _require_task(conn, task_id)
         cur = conn.execute(
-            "INSERT INTO task_comments (task_id, author, body, created_at) "
-            "VALUES (?, ?, ?, ?)", (task_id, author.strip(), body.strip(), now),
+            "INSERT INTO task_comments (task_id, author, body, created_at, user_summary) "
+            "VALUES (?, ?, ?, ?, ?)", (task_id, author.strip(), body.strip(), now, user_summary),
         )
         _append_event(conn, task_id, "commented", {"author": author, "len": len(body)})
         return int(cur.lastrowid or 0)
@@ -1707,7 +1722,7 @@ def list_comments_after(
     """Comments with ``id > after_id`` — keyed on rowid, not ``created_at``, so a
     same-second burst is never skipped (live worker comment bridge)."""
     rows = conn.execute(
-        "SELECT id, task_id, author, body, created_at FROM task_comments "
+        "SELECT * FROM task_comments "
         "WHERE task_id = ? AND id > ? ORDER BY id ASC", (task_id, int(after_id)),
     ).fetchall()
     return [Comment.from_row(r) for r in rows]
@@ -2049,9 +2064,10 @@ def recompute_ready(conn: sqlite3.Connection, failure_limit: int | None = None) 
         failure_limit = DEFAULT_FAILURE_LIMIT
     promoted = 0
     with write_txn(conn):
+        promoted += _release_held_publications(conn)
         todo_rows = conn.execute(
             "SELECT id, status, consecutive_failures, max_retries "
-            "FROM tasks WHERE status IN ('todo', 'blocked')"
+            "FROM tasks WHERE status IN ('todo', 'blocked') AND publication_hold = 0"
         ).fetchall()
         for row in todo_rows:
             task_id = row["id"]
@@ -2097,6 +2113,24 @@ def recompute_ready(conn: sqlite3.Connection, failure_limit: int | None = None) 
 
 # --- Claim / complete / block ---
 
+def _release_held_publications(conn: sqlite3.Connection) -> int:
+    """Release only publication holds, under the same board lock as claim/reschedule."""
+    from hermes_cli.oma_campaigns.admission import board_work_paused
+
+    promoted = 0
+    for row in conn.execute(
+        "SELECT id FROM tasks WHERE status IN ('scheduled', 'ready', 'todo') AND publication_hold = 1"
+    ).fetchall():
+        task_id = row["id"]
+        if board_work_paused(conn, task_id=task_id, publication_release=True):
+            continue
+        status = _landing_status_after_parents(conn, task_id)
+        conn.execute("UPDATE tasks SET status = ?, publication_hold = 0 WHERE id = ?", (status, task_id))
+        _append_event(conn, task_id, "publication_released", {"status": status})
+        promoted += status == "ready"
+    return promoted
+
+
 def _parents_satisfied(conn: sqlite3.Connection, task_id: str) -> bool:
     """Return whether every direct parent is terminal for dependency gating."""
     return conn.execute(
@@ -2138,7 +2172,7 @@ def _claim_and_open_run(
                started_at    = COALESCE(started_at, ?)
          WHERE id = ?
            AND status = '{source_status}'
-           AND claim_lock IS NULL AND (? IS NULL OR assignee = ?)
+           AND publication_hold = 0 AND claim_lock IS NULL AND (? IS NULL OR assignee = ?)
         """,
         (lock, expires, now, task_id, expect_assignee, expect_assignee),
     )
@@ -3552,8 +3586,13 @@ def _landing_status_after_parents(conn: sqlite3.Connection, task_id: str) -> str
 def unblock_task(conn: sqlite3.Connection, task_id: str) -> bool:
     """``blocked``/``scheduled`` -> its resumable phase (parent re-gated; ``review``
     when that is where it left off), closing any leaked run first."""
+    from hermes_cli.oma_campaigns.admission import board_work_paused
+
     now = int(time.time())
     with write_txn(conn):
+        held = conn.execute("SELECT publication_hold FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if held and held[0] and board_work_paused(conn, task_id=task_id, publication_release=True):
+            return False
         resume_status = (
             _resume_status_from_events(conn, task_id)
             if _task_status(conn, task_id) == "blocked"
@@ -3576,7 +3615,7 @@ def unblock_task(conn: sqlite3.Connection, task_id: str) -> bool:
         # (the dispatcher's spawn/crash counter) IS reset — a deliberate unblock
         # is a fresh start for the retry budget.
         cur = conn.execute(
-            "UPDATE tasks SET status = ?, current_run_id = NULL, "
+            "UPDATE tasks SET status = ?, current_run_id = NULL, publication_hold = 0, "
             "consecutive_failures = 0, last_failure_error = NULL "
             "WHERE id = ? AND status IN ('blocked', 'scheduled')", (new_status, task_id),
         )

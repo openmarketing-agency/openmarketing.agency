@@ -23,8 +23,10 @@ from tools.skills_tool import skill_view
 
 FAKE_HERMES = r'''#!PYTHON
 import json, os, sys
-if sys.argv[1] == "--print-runtime-command":  # the campaign helper's launcher; not a Kanban call
-    print(json.dumps([sys.executable, "-m", sys.argv[3]])); sys.exit(0)
+if sys.argv[1:3] == ["--run-module", "hermes_cli.oma_campaigns"]:
+    os.execv(sys.executable, [sys.executable, "-m", sys.argv[2], *sys.argv[3:]])
+if sys.argv[1].startswith("--"):
+    print(f"hermes: unsupported launcher option {sys.argv[1]}", file=sys.stderr); sys.exit(2)
 if os.environ.get("HERMES_DELEGATED_CHILD_CONTEXT"):
     print("kanban: delegate_task child contexts cannot mutate Kanban tasks or boards", file=sys.stderr); sys.exit(1)
 state_path = os.environ["FAKE_KANBAN_STATE"]
@@ -116,6 +118,20 @@ def _start(run, home, *extra):
 def _write(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data))
+
+
+@pytest.mark.platforms("posix")
+def test_brand_core_validates_with_bundled_launcher_interface(board):
+    brand = "oma/brand/brand config.yaml"
+    _write(board.home / brand, {"id": "brand", "name": "Brand", "description": "A test brand."})
+    helper = board.script.parents[2] / "oma-campaigns" / "scripts" / "campaign.py"
+    result = subprocess.run(
+        [sys.executable, str(helper), "validate", "brand", brand],
+        cwd=board.home, env={**board.env, "HERMES_HOME": str(board.home)},
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"kind": "brand", "valid": True}
 
 
 def _parents(cards):
