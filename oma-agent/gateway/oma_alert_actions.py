@@ -88,12 +88,14 @@ def parse_callback(data: str) -> Optional[tuple[str, str]]:
     return (match[1], match[2]) if match else None
 
 
-def build_alert(kind: AttentionKind, item: AttentionItem, url: str) -> OmaAlert:
+def build_alert(kind: AttentionKind, item: AttentionItem, url: str, *, details_above: bool = False) -> OmaAlert:
     code = item_code(kind, item)
     link = url + item.path if url else ""
     if kind == "approval":
         lines = ["📝 A publication needs approval", "", item.label]
-        if item.preview:
+        if details_above:
+            lines += ["", "Review the full draft and release time in the preceding message."]
+        elif item.preview:
             lines += ["", item.preview]
         if link:
             lines += ["", "Review in OMA: " + link]
@@ -104,7 +106,9 @@ def build_alert(kind: AttentionKind, item: AttentionItem, url: str) -> OmaAlert:
             f'Reply "approve" to this message, or send: approve {code}',
         )
     lines = ["⛔ A task is blocked", "", item.label]
-    if item.reason:
+    if details_above:
+        lines += ["", "See the preceding message for the blocker details and recent comments."]
+    elif item.reason:
         lines += ["", item.reason]
     if link:
         lines += ["", "Open in OMA: " + link]
