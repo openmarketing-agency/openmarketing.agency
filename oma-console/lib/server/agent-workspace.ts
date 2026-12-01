@@ -167,7 +167,10 @@ export function workspaceConfigured() {
 export function externalMcpAdminHeaders(): Record<string, string> {
   const path = process.env.OMA_EXTERNAL_MCP_ADMIN_KEY_FILE;
   const url = URL.parse(process.env.OMA_WORKSPACE_URL?.trim() ?? "");
-  if (!path || url?.protocol !== "http:" || url.hostname !== "127.0.0.1") {
+  // The native supervisor opts in only when Console reaches the host over Docker's macOS bridge.
+  const dockerBridge = process.env.OMA_WORKSPACE_DOCKER_BRIDGE === "1" && url?.hostname === "host.docker.internal";
+  if (!path || url?.protocol !== "http:" || (url.hostname !== "127.0.0.1" && !dockerBridge)
+    || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
     throw new WorkspaceRequestError(501, "External MCP registration requires a protected native Workspace.");
   }
   let key: string;

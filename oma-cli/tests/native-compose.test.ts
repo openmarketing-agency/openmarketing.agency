@@ -43,6 +43,7 @@ test('native Compose configuration is console and optional browser only, with se
     OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key',
   } });
   expect(services.console.ports).toBeUndefined();
+  expect(services.console.environment.OMA_WORKSPACE_DOCKER_BRIDGE).toBeUndefined();
   expect(services.console.volumes).toEqual([
     { type: 'bind', source: './.oma/console', target: '/app/data', bind: { create_host_path: false } },
     { type: 'bind', source: './.oma/keys/gateway.key', target: '/run/oma-keys/gateway.key', read_only: true, bind: { create_host_path: false } },
@@ -88,7 +89,7 @@ test('Mac development publishes only the console on loopback and mounts the Exte
   expect(services.console.ports).toEqual(['127.0.0.1:13000:13000']);
   expect(services.console.environment).toMatchObject({ OMA_AGENT_URL: 'http://host.docker.internal:8642',
     OMA_WORKSPACE_URL: 'http://host.docker.internal:8643', OMA_APP_MANAGER_URL: 'http://host.docker.internal:8644',
-    OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key' });
+    OMA_WORKSPACE_DOCKER_BRIDGE: '1', OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key' });
   expect(services.console.volumes.map((volume: { target: string; read_only?: boolean }) => [volume.target, volume.read_only])).toEqual([
     ['/app/data', undefined], ['/run/oma-keys/gateway.key', true], ['/run/oma-keys/workspace.key', true], ['/run/oma-keys/app-manager.key', true],
     ['/run/oma-keys/external-mcp-admin.key', true],
@@ -120,7 +121,7 @@ test('installed macOS Compose keeps production mode and publishes only the Conso
   const { services } = JSON.parse(nativeComposeSpec({ consoleImage, camofox, uid: 1000, gid: 1000, settings, bridgeDev: true }));
   expect(services.console).toMatchObject({ ports: ['127.0.0.1:13000:13000'], environment: {
     OMA_ENVIRONMENT: 'production', OMA_WORKSPACE_URL: 'http://host.docker.internal:8643',
-    OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key',
+    OMA_WORKSPACE_DOCKER_BRIDGE: '1', OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key',
   } });
   expect(services.console.command).toBeUndefined();
   expect(services.console.develop).toBeUndefined();

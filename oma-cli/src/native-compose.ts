@@ -86,6 +86,7 @@ export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, d
         OMA_ENVIRONMENT: devSource ? 'development' : 'production', OMA_CONSOLE_DB_ROLLBACK: '1',
         HOSTNAME: consoleHost, PORT: String(ports.console), OMA_CONSOLE_PORT: String(ports.console), OMA_DATA_DIR: '/app/data',
         OMA_AGENT_URL: `http://${agentHost}:${ports.gateway}`, OMA_WORKSPACE_URL: `http://${agentHost}:${ports.workspace}`,
+        ...(bridgeDev ? { OMA_WORKSPACE_DOCKER_BRIDGE: '1' } : {}),
         OMA_AGENT_API_KEY_FILE: '/run/oma-keys/gateway.key', OMA_WORKSPACE_API_KEY_FILE: '/run/oma-keys/workspace.key',
         OMA_APP_MANAGER_URL: `http://${agentHost}:${ports.appManager}`, OMA_APP_MANAGER_API_KEY_FILE: '/run/oma-keys/app-manager.key',
         OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key',
