@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState, type CSSProperties } from "react";
 
 import { retryProjectSetup } from "@/app/actions/project-setup";
+import type { Finding } from "@/lib/onboarding-findings";
 import type { FeedItem, ResearchStep, StepId } from "@/lib/onboarding-progress";
 import type { OnboardingProgress } from "@/lib/server/onboarding-progress";
 
@@ -112,6 +113,8 @@ export function ProgressView({ initial, site }: { initial?: OnboardingProgress; 
         {(steps.length ? steps : placeholderSteps).map((step, index) => <Step key={step.id} step={step} index={index} />)}
       </ol>
 
+      <Findings findings={progress?.findings ?? []} />
+
       <section className="flow-feed flow-rise flow-rise-4" aria-label="Activity">
         <Feed items={progress?.feed ?? []} showTimes={now !== null} />
         <div className="flow-now" aria-live="polite">
@@ -149,6 +152,40 @@ function Step({ step, index }: { step: ResearchStep; index: number }) {
       <span className="flow-step-label">{step.label}</span>
       <span className="sr-only">: {stateLabel[step.state]}</span>
     </li>
+  );
+}
+
+/** What each finished step found, newest first, so the wait shows the research as it lands. */
+function Findings({ findings }: { findings: Finding[] }) {
+  if (!findings.length) return null;
+  return (
+    <section className="flow-findings" aria-label="What oma-agent found so far">
+      <h2 className="flow-findings-heading">What oma-agent found so far</h2>
+      <ol className="flow-findings-list">
+        {[...findings].reverse().map((finding) => {
+          const Icon = icons[finding.step];
+          return (
+            <li key={finding.step} className="flow-finding" data-step={finding.step}>
+              <span className="flow-finding-icon"><Icon size={18} strokeWidth={1.75} aria-hidden="true" /></span>
+              <div className="flow-finding-body">
+                <h3>{finding.title}</h3>
+                {finding.summary && <p>{finding.summary}</p>}
+                {finding.tags.length > 0 && (
+                  <ul className="flow-finding-tags" aria-label={finding.step === "posts" ? "Platforms with posts" : "Channels"}>
+                    {finding.tags.map((tag) => <li key={tag}>{tag}</li>)}
+                  </ul>
+                )}
+                {finding.points.length > 0 && (
+                  <ul className="flow-finding-points">
+                    {finding.points.map((point) => <li key={point}>{point}</li>)}
+                  </ul>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }
 
