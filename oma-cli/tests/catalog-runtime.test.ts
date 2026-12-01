@@ -30,7 +30,7 @@ async function fixture(run: (ctx: Context, oma: string, calls: string[], fail: S
 
 async function installFixture(ctx: Context) {
   await ctx.saveConfig({ instance_id: 'inst_fixture', base_domain: 'localhost',
-    ingress: { http_port: 18080, https_port: 18443, tls: 'off', acme_email: null }, channel: 'pinned',
+    ingress: { http_port: 18080, https_port: 18443, private_port: 8090, tls: 'off', acme_email: null }, channel: 'pinned',
     release_url: 'https://example.test', updates: 'off',
     backup: { repository: null, nightly_window: '01:00-05:00', policy: 'self-managed' }, heartbeat: { url: null } });
   for (const id of ['wordpress', 'traefik', 'ghost']) {

@@ -7,6 +7,7 @@ import { now } from './core/fs';
 import { assert, OmaError } from './core/errors';
 import { catalogMetadata, fingerprint, listManifests, resolveOrder } from './catalog';
 import { render } from './catalog/templates';
+import { privateRouteUrl } from './routing';
 import { containers } from './docker';
 import { ensureDeploymentId } from './apps/deployments';
 import { applyInstall, applyLifecycle, applyRemoval, hostname, installPlan, removalPlan } from './apps';
@@ -56,6 +57,7 @@ function installSettings(manifest: AppManifest): Setting[] {
 function siteUrl(config: InstanceConfig, app: InstalledApp): string | null {
   const route = app.manifest.routes[0];
   if (!route) return null;
+  if (route.private) return privateRouteUrl(config, app.id);
   if (app.tunnel?.configured && app.desired_state === 'running') return app.tunnel.url;
   try {
     // Only allow an origin from the configured route; never expand environment or credential templates.

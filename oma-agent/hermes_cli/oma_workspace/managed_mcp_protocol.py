@@ -41,8 +41,10 @@ async def _invoke(endpoint: Upstream, method: str, params: dict) -> dict:
     headers = {"Accept-Encoding": "identity"}
     if endpoint.authorization:
         headers["Authorization"] = endpoint.authorization
-    with anyio.fail_after(30):
-        async with httpx2.AsyncClient(headers=headers, follow_redirects=False, trust_env=False, timeout=25,
+    # The app's own budget: 30 s by default, longer for apps whose calls render (OpenScreen).
+    with anyio.fail_after(endpoint.timeout):
+        async with httpx2.AsyncClient(headers=headers, follow_redirects=False, trust_env=False,
+                                      timeout=httpx2.Timeout(endpoint.timeout - 5, connect=10),
                                       event_hooks={"response": [_check_response]}) as client:
             async with streamable_http_client(endpoint.url, http_client=client, max_sse_event_size=MAX_BODY) as streams:
                 async with ClientSession(*streams[:2]) as session:
@@ -80,7 +82,8 @@ def probe(endpoint: Upstream) -> None:
         raise ConnectionError("The managed MCP endpoint did not accept the connection or list tools.") from None
 
 
-def dispatch(endpoint: Upstream | None, request, *, external=None) -> tuple[int, dict | None]:
+def dispatch(endpoint: Upstream | None, request, *, external=None, local=None) -> tuple[int, dict | None]:
+    """`local`, when given, is (tools, call): tools Workspace itself serves on this route."""
     if (not isinstance(request, dict) or request.get("jsonrpc") != "2.0"
             or not isinstance(request.get("method"), str)
             or ("id" in request and type(request["id"]) not in (int, str))):
@@ -104,10 +107,14 @@ def dispatch(endpoint: Upstream | None, request, *, external=None) -> tuple[int,
                                        or not isinstance(params.get("arguments", {}), dict)):
             return 200, _error(ident, -32602, "Invalid managed tool parameters")
         try:
-            if external:
+            if local and method == "tools/call" and params["name"] in {tool["name"] for tool in local[0]}:
+                result = local[1](params["name"], params.get("arguments", {}))
+            elif external:
                 result = anyio.run(external, method, params)
             elif endpoint is not None:
                 result = anyio.run(_invoke, endpoint, method, params)
+                if local and method == "tools/list":
+                    result = {**result, "tools": [*result["tools"], *local[0]]}
             else:
                 return 200, _error(ident, -32000, "MCP access is unavailable.")
         except Exception:
@@ -149,7 +156,13 @@ def serve(handler, campaign_id: str, app: str, token: str, *, endpoint_id: str |
     if handler.headers.get_content_type() != "application/json" or handler.headers.get("Transfer-Encoding"):
         return handler.reply(415, {"message": f"{connector} MCP requires a JSON body with a content length."})
     try:
-        status, result = dispatch(endpoint, handler.read_update(external_mcp.MAX_BODY if external else MAX_BODY), external=external)
+        local = None
+        if endpoint is not None and endpoint.app == "openscreen":
+            from . import openscreen_files
+
+            local = (openscreen_files.TOOLS, partial(openscreen_files.call, home, endpoint))
+        status, result = dispatch(endpoint, handler.read_update(external_mcp.MAX_BODY if external else MAX_BODY),
+                                  external=external, local=local)
     except WorkspaceError as exc:
         return handler.reply(exc.status, {"message": str(exc)})
     except (ValueError, OSError, RecursionError):

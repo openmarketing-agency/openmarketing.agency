@@ -157,6 +157,7 @@ command(program, 'init', 'init', (c) =>
     .option('--base-domain <host>')
     .option('--http-port <port>', 'Ingress port', portNumber)
     .option('--https-port <port>', 'Ingress port', portNumber)
+    .option('--private-port <port>', 'Loopback-only port for private app routes (default 8090)', portNumber)
     .option('--tls <mode>')
     .option('--acme-email <email>')
     .option('--channel <channel>')

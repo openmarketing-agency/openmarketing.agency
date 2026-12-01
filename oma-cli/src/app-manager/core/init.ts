@@ -23,6 +23,7 @@ export async function init(ctx: Context, options: any, report?: ReportAppProgres
   const ingress = {
     http_port: Number(options.httpPort ?? 80),
     https_port: Number(options.httpsPort ?? 443),
+    private_port: Number(options.privatePort ?? 8090),
     tls: options.tls ?? 'off',
     acme_email: options.acmeEmail ?? null,
   };

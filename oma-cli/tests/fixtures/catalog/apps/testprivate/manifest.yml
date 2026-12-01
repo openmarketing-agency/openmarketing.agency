@@ -1,0 +1,28 @@
+id: testprivate
+name: Test Private
+version: 1.0.0
+description: Single-arch app reachable only through a private route
+resources:
+  memory_mb: 128
+  disk_mb: 64
+requires:
+  - traefik
+main_service: testprivate
+platforms:
+  - linux/amd64
+routes:
+  - name: api
+    service: testprivate
+    port: 8931
+    host: "{appId}.{base_domain}"
+    private: true
+hooks:
+  setup:
+    service: testprivate
+    script: hooks/setup.sh
+    timeout: 120
+  verify:
+    service: testprivate
+    script: hooks/verify.sh
+    timeout: 60
+ready_timeout: 30

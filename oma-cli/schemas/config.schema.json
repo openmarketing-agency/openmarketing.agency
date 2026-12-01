@@ -38,11 +38,18 @@
               "type": "null"
             }
           ]
+        },
+        "private_port": {
+          "default": 8090,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
         }
       },
       "required": [
         "http_port",
         "https_port",
+        "private_port",
         "tls",
         "acme_email"
       ],

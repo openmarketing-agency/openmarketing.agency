@@ -113,6 +113,7 @@ export async function tunnel(ctx: Context, id: string) {
   await ctx.config();
   const app = await ctx.app(id);
   assert(app.manifest.routes.length > 0, 'ROUTE_NOT_FOUND', `${id} has no web route`, 9);
+  assert(!app.manifest.routes[0].private, 'PRIVATE_ROUTE', `${id} is private to this host and cannot be tunnelled`, 2);
   assert(
     app.desired_state === 'running',
     'APP_NOT_RUNNING',

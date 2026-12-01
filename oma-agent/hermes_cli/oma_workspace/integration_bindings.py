@@ -158,8 +158,16 @@ def _loopback_host(host: str) -> bool:
     return host == "localhost" or host.endswith(".localhost")
 
 
-def site_url(value: object) -> str | None:
-    """Site origins/paths come solely from inventory, never the connection request."""
+# Apps served on a private route: Traefik's loopback entrypoint, addressed as http://127.0.0.1:<port>/<app>.
+PRIVATE_ROUTE_APPS = frozenset({"openscreen"})
+
+
+def site_url(value: object, *, private_route: bool = False) -> str | None:
+    """Site origins/paths come solely from inventory, never the connection request.
+
+    Only a private-route app's own URL may be cleartext to the literal 127.0.0.1; every other app
+    keeps the localhost-name rule its credentials were pinned to.
+    """
     if not isinstance(value, str) or len(value) > 2048 or not value.isascii() or re.search(r"[\x00-\x20\\?#]", value):
         return None
     try:
@@ -167,7 +175,8 @@ def site_url(value: object) -> str | None:
         _ = parsed.port
         if (parsed.scheme not in ("http", "https") or not parsed.hostname
                 or not re.fullmatch(r"[a-z0-9.:-]+", parsed.hostname)
-                or (parsed.scheme == "http" and not _loopback_host(parsed.hostname))
+                or (parsed.scheme == "http" and not _loopback_host(parsed.hostname)
+                    and not (private_route and parsed.hostname == "127.0.0.1"))
                 or parsed.username is not None or parsed.password is not None
                 or not re.fullmatch(r"(?:/[A-Za-z0-9._~-]+)*/?", parsed.path)
                 or any(part in ("..", ".") for part in parsed.path.split("/"))):
@@ -202,7 +211,7 @@ def deployment_row(instance_id: str, app: Mapping) -> dict | None:
     if state not in ("running", "stopped", "starting", "unhealthy", "unavailable", "needs-setup"):
         state = "unavailable"
     return {"instance_id": instance_id, "app_id": app["app_id"], "deployment_id": deployment["deployment_id"],
-            "state": state, "url": site_url(deployment.get("url"))}
+            "state": state, "url": site_url(deployment.get("url"), private_route=app["app_id"] in PRIVATE_ROUTE_APPS)}
 
 
 def local_status(home, key, catalog, binding, inventory):
@@ -226,7 +235,7 @@ def local_status(home, key, catalog, binding, inventory):
         return "unhealthy", rows
     if local:
         try:
-            if key in {"ghost", "umami"}:
+            if key in {"ghost", "umami", "openscreen"}:
                 from .managed_mcp import upstream
 
                 ready = upstream(home, binding)
@@ -450,6 +459,39 @@ def preflight_listmonk(home: Path, binding: Mapping, check_current: Callable[[],
     if _managed_target(checked, "listmonk", "Listmonk")[1]["url"] != url:
         raise ConnectionError("The Listmonk site URL changed during Connect. Refresh and retry.")
     return url, fresh
+
+
+_OPENSCREEN_AUTH = re.compile(r"Bearer [A-Za-z0-9_-]{64}")
+
+
+def preflight_openscreen(home: Path, binding: Mapping, check_current: Callable[[], None]) -> tuple[str, None]:
+    """Register the OMA-owned OpenScreen deployment's private MCP endpoint, then prove it lists tools.
+
+    The trusted host issues the endpoint and bearer for exactly this deployment; nothing comes from
+    the request. The endpoint must be the deployment's own private route on loopback.
+    """
+    from .managed_mcp import configured, register_upstream
+    from .managed_mcp_protocol import probe
+
+    checked, target = _managed_target(binding, "openscreen", "OpenScreen")
+    if not configured(home):
+        raise ConnectionError("The trusted workspace has no protected directory for managed MCP endpoints.")
+    url = target["url"]
+    if urlsplit(url).hostname != "127.0.0.1":
+        raise ConnectionError("OpenScreen must be served on its private loopback route. Update the app and retry.")
+    check_current()
+    try:
+        issued = _provision_app_credentials(checked)
+        if (issued.keys() != {"url", "authorization"} or issued["url"] != url + "/mcp"
+                or not isinstance(issued["authorization"], str) or not _OPENSCREEN_AUTH.fullmatch(issued["authorization"])):
+            raise ValueError
+    except (OSError, ValueError, http.client.HTTPException, RecursionError):
+        raise ConnectionError("The trusted host could not provide OpenScreen access. Check that the app is healthy and retry Connect.") from None
+    endpoint = register_upstream(home, dict(checked), issued["url"], issued["authorization"])
+    probe(endpoint)
+    if _managed_target(checked, "openscreen", "OpenScreen")[1]["url"] != url:
+        raise ConnectionError("OpenScreen changed during Connect. Refresh and retry.")
+    return url, None
 
 
 def save_credentials(home: Path, binding: Mapping, url: str, credentials: ManagedCredentials):

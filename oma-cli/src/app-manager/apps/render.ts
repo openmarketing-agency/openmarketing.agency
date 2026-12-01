@@ -4,7 +4,7 @@ import { Context } from '../core/context';
 import { fs, path, readEnv, saveEnv, write, safePath, now, exists } from '../core/fs';
 import { appPath, fingerprint } from '../catalog';
 import { render } from '../catalog/templates';
-import { templateContext, renderRoutes, configureTraefik } from '../routing';
+import { templateContext, renderRoutes, configureTraefik, PRIVATE_ENTRYPOINT_PORT } from '../routing';
 import { writeVolume } from '../docker/volumes';
 import { containers, ensureVolume } from '../docker';
 import type { AppManifest, InstalledApp, InstanceConfig } from '../schemas';
@@ -125,6 +125,8 @@ export async function renderApp(
     services[name] = {
       labels: { 'oma.managed': 'true', 'oma.app': m.id, 'oma.catalog': version },
       restart: 'unless-stopped',
+      // A single-arch app always runs its declared platform (emulated where the host allows it).
+      ...(m.platforms.length === 1 ? { platform: m.platforms[0] } : {}),
     };
     if (name === m.main_service) {
       const networks = Array.isArray(service.networks)
@@ -138,6 +140,8 @@ export async function renderApp(
     services.traefik.ports = [
       `${localHttp(config) ? '127.0.0.1:' : ''}${config.ingress.http_port}:80`,
       ...(config.ingress.tls === 'acme' ? [`${config.ingress.https_port}:443`] : []),
+      // Always loopback, whatever the public ingress: private routes never leave the host.
+      `127.0.0.1:${config.ingress.private_port}:${PRIVATE_ENTRYPOINT_PORT}`,
     ];
   }
   if (m.id === 'wordpress' && !app.tunnel && !Object.values(app.domains).some((hosts) => hosts.length) &&

@@ -20,7 +20,7 @@ export type CamofoxControl = {
   set(enabled: boolean, expected: boolean, report: ReportAppProgress): Promise<void>;
 };
 type BridgeRequest = AppRequest | { action: 'camofox'; enabled: boolean };
-export type AppCredentialApplication = 'wordpress' | 'ghost' | 'listmonk' | 'umami';
+export type AppCredentialApplication = 'wordpress' | 'ghost' | 'listmonk' | 'umami' | 'openscreen';
 export type AppCredentialTarget<App extends string = string> = { instance_id: string; app_id: App; deployment_id: string };
 export type WordPressTarget = AppCredentialTarget<'wordpress'>;
 export const wordpressCredentialSchema = z.strictObject({

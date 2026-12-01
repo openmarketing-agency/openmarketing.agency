@@ -1,0 +1,13 @@
+services:
+  testprivate:
+    image: omactl-testapp:1.0.0
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -qO-
+        - http://localhost:3000/healthz
+      interval: 1s
+      timeout: 3s
+      retries: 30
+      start_period: 2s
