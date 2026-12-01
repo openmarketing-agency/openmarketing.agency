@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { nativeAgent, type NativeAgentService } from './native-agent';
+import { freeLoopbackPort, loopbackRequest, nativeAgent, nativeAgentServices, type NativeAgentService } from './native-agent';
 import { startNativeAppManager } from './native-app-manager';
 import { nativeComposeSpec, nativeDeploymentSettings } from './native-compose';
 import { createForegroundSupervisor } from './foreground-supervisor';
 import { devSocket, listenForDevControl, queryDevSupervisor, type DevState } from './dev-control';
+import { createLocalCamofox } from './local-dev-camofox';
 
 export const localDevMarker = 'local-dev';
 const consoleImage = (uid: number, gid: number) => `oma-console:dev-${uid}-${gid}`;
@@ -131,10 +132,40 @@ async function composeCommand(paths: Layout) {
     throw new Error('Local OMA development requires a local Unix Docker socket.');
   }
   // Pin this daemon for every command, including cleanup. Never send bind mounts to a remote context.
-  const env = { ...process.env, DOCKER_HOST: endpoint };
-  delete (env as NodeJS.ProcessEnv).DOCKER_CONTEXT;
-  return Object.assign((args: string[], signal?: AbortSignal) => command(['docker', 'compose', '--project-name', paths.project,
-    '--project-directory', paths.dir, '--env-file', '/dev/null', '-f', paths.composeFile, ...args], { cwd: paths.dir, env, signal }), { endpoint });
+  const env: NodeJS.ProcessEnv = { ...process.env, DOCKER_HOST: endpoint };
+  delete env.DOCKER_CONTEXT;
+  delete env.COMPOSE_PROFILES;
+  delete env.OMA_CAMOFOX_API_KEY;
+  const docker = (args: string[], options: { capture?: boolean; key?: string; signal?: AbortSignal } = {}) =>
+    command(['docker', ...args], { cwd: paths.dir, env: options.key ? { ...env, OMA_CAMOFOX_API_KEY: options.key } : env,
+      signal: options.signal, capture: options.capture });
+  const compose = (args: string[], options?: { capture?: boolean; key?: string; signal?: AbortSignal }) => docker(['compose',
+    '--project-name', paths.project, '--project-directory', paths.dir, '--env-file', '/dev/null', '-f', paths.composeFile, ...args], options);
+  return { endpoint, compose, docker };
+}
+
+function checkoutCamofoxImage(dir: string) {
+  const versions = Bun.YAML.parse(readFileSync(join(dir, 'oma', 'versions.yaml'), 'utf8')) as
+    { components?: { camofox?: { image?: unknown } } } | undefined;
+  const image = versions?.components?.camofox?.image;
+  if (typeof image !== 'string' || !/^ghcr\.io\/jo-inc\/camofox-browser@sha256:[a-f0-9]{64}$/.test(image)) {
+    throw new Error('Expected a pinned Camofox image in oma/versions.yaml.');
+  }
+  return image;
+}
+
+async function verifyCamofoxLoopback(port: number, signal: AbortSignal) {
+  const deadline = performance.now() + 10_000;
+  do {
+    signal.throwIfAborted();
+    try {
+      const response = await loopbackRequest(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.any([signal, AbortSignal.timeout(1_000)]) });
+      const health = await response.json();
+      if (response.ok && health.ok === true && health.browserConnected === true && health.browserRunning === true) return;
+    } catch { /* A local VM's port forward may take a moment to appear. */ }
+    await Bun.sleep(200);
+  } while (performance.now() < deadline);
+  throw new Error(`Camofox is not reachable at 127.0.0.1:${port}; check local Docker loopback port forwarding.`);
 }
 
 export async function runLocalDev(source: string, watch: boolean, consoleProbe: string) {
@@ -146,7 +177,21 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
     const abort = new AbortController();
     const supervisor = createForegroundSupervisor<NativeAgentService>();
     const { agent, settings } = localAgent(paths, supervisor, abort.signal);
-    const compose = await composeCommand(paths);
+    const { compose, docker, endpoint } = await composeCommand(paths);
+    const camofoxImage = checkoutCamofoxImage(paths.dir);
+    const camofox = createLocalCamofox({ oma: paths.oma, uid: paths.account.uid, ports: settings.ports, signal: abort.signal,
+      compose: (args, key, signal) => compose(['--profile', 'browser', ...args], { key, signal, capture: args[0] === 'ps' }),
+      async preparePort() {
+        // Older Docker engines may route localhost-published ports from the local network.
+        const version = await docker(['version', '--format', '{{.Server.Version}}'], { capture: true, signal: abort.signal });
+        if (Number(/^([0-9]+)\./.exec(version)?.[1] ?? 0) < 28) throw new Error('Local Camofox requires Docker Engine 28 or later for loopback publishing.');
+        if (!(await freeLoopbackPort(settings.ports.camofox))) throw new Error(`Camofox port ${settings.ports.camofox} is already in use on loopback.`);
+      },
+      verifyHost: () => verifyCamofoxLoopback(settings.ports.camofox, abort.signal),
+      configure: enabled => agent.configureCamofox(enabled),
+      async pause() { for (const name of [...nativeAgentServices].reverse()) await supervisor.stop(name); },
+      async resume() { abort.signal.throwIfAborted(); await agent.start(); },
+    });
     let state: DevState = 'starting';
     const stop = () => { state = 'stopping'; abort.abort(); };
     const close = await listenForDevControl(() => state, stop);
@@ -156,27 +201,41 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
     let consoleStarted = false;
     let bridge: ReturnType<typeof startNativeAppManager> | undefined;
     try {
-      const spec = nativeComposeSpec({ consoleImage: paths.image, uid: paths.account.uid, gid: paths.account.gid,
-        settings, devSource, bridgeDev: process.platform === 'darwin' });
+      const spec = nativeComposeSpec({ consoleImage: paths.image, camofox: camofoxImage, uid: paths.account.uid, gid: paths.account.gid,
+        settings, devSource, bridgeDev: process.platform === 'darwin', localDev: true });
       const entry = stat(paths.composeFile);
       if (entry && (!entry.isFile() || entry.uid !== paths.account.uid || entry.nlink !== 1 || (entry.mode & 0o777) !== 0o600)) {
         throw new Error('Unsafe local OMA dev Compose file.');
       }
       writeFileSync(paths.composeFile, spec, { mode: 0o600 });
+      if (stat(join(paths.oma, 'camofox.key'))) progress('Restoring the optional Camofox browser');
+      await camofox.restore();
       progress('Starting native Gateway, Kanban, Workspace API, and host app manager');
       await agent.start();
       abort.signal.throwIfAborted();
-      process.env.DOCKER_HOST = compose.endpoint;
+      process.env.DOCKER_HOST = endpoint;
       delete process.env.DOCKER_CONTEXT;
-      bridge = startNativeAppManager({ oma: paths.oma, ports: settings.ports, credentials: await agent.appManagerCredentials() });
+      bridge = startNativeAppManager({ oma: paths.oma, ports: settings.ports, credentials: await agent.appManagerCredentials(),
+        camofox: {
+          status: camofox.status,
+          async set(enabled, expected, report) {
+            try { await camofox.set(enabled, expected, report); }
+            catch (error) {
+              // The bridge serves a generic error; keep the failure and stage on the dev host only.
+              progress(`Camofox change failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+              throw error;
+            }
+          },
+        },
+      });
       abort.signal.throwIfAborted();
       consoleStarted = true;
       progress('Starting the Docker console and checking its authenticated Agent connections');
-      await compose(['up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '150', 'console'], abort.signal);
-      await compose(['exec', '-T', 'console', 'node', '-e', consoleProbe], abort.signal);
+      await compose(['up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '150', 'console'], { signal: abort.signal });
+      await compose(['exec', '-T', 'console', 'node', '-e', consoleProbe], { signal: abort.signal });
       state = 'ready';
       progress(`Console ready at ${settings.console.OMA_APP_URL}`);
-      if (watch) await compose(['watch', '--no-up', 'console'], abort.signal);
+      if (watch) await compose(['watch', '--no-up', 'console'], { signal: abort.signal });
       else if (!abort.signal.aborted) await new Promise<void>(resolve => abort.signal.addEventListener('abort', () => resolve(), { once: true }));
       abort.signal.throwIfAborted();
     } catch (error) {
@@ -189,9 +248,12 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
         finally {
           try { await supervisor.shutdown(); }
           finally {
-            process.off('SIGINT', stop);
-            process.off('SIGTERM', stop);
-            await close();
+            try { await camofox.stop(); }
+            finally {
+              process.off('SIGINT', stop);
+              process.off('SIGTERM', stop);
+              await close();
+            }
           }
         }
       }
@@ -203,7 +265,7 @@ export async function cleanLocalDev() {
   await stopLocalDev();
   const paths = layout();
   await locked(paths, async () => {
-    if (stat(paths.composeFile)) await (await composeCommand(paths))(['down']);
+    if (stat(paths.composeFile)) await (await composeCommand(paths)).compose(['--profile', 'browser', 'down']);
   });
 }
 
