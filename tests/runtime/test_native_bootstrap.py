@@ -58,12 +58,14 @@ class NativeBootstrapTests(unittest.TestCase):
         self.assertRegex(self.workspace.read_text(), r"^[0-9a-f]{64}$")
         self.assertRegex(self.dashboard.read_text().strip(), r"^[0-9a-f]{64}$")
         self.assertEqual(len({values["API_SERVER_KEY"], self.workspace.read_text(), self.dashboard.read_text().strip()}), 3)
-        paths = (self.env, self.workspace, self.dashboard, self.home / "config.yaml")
-        self.assertEqual(safe_load(paths[-1].read_text())["model"], {
+        config = self.home / "config.yaml"
+        supervisor_marker = self.home / ".oma" / "supervised-gateway"
+        paths = (self.env, self.workspace, self.dashboard, supervisor_marker, config)
+        self.assertEqual(safe_load(config.read_text())["model"], {
             "provider": "openrouter",
             "default": "deepseek/deepseek-v4.1-flash",
         })
-        for path in paths[:3]:
+        for path in paths[:4]:
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         before = [(path.stat().st_ino, path.read_bytes()) for path in paths]
         self.assert_silent_success(self.run_helper("--native"))

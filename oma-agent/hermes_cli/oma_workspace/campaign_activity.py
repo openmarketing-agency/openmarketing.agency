@@ -13,6 +13,8 @@ import sqlite3
 import stat
 from urllib.parse import quote
 
+from hermes_platform.host.facts import os_family
+
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,200}")
@@ -70,8 +72,15 @@ def database(parent):
                     pass
             except FileNotFoundError:
                 continue
-        fd_path = f"/proc/self/fd/{parent}"
-        uri = "file:" + quote(fd_path + "/state.db", safe="/") + "?mode=ro&nofollow=1"
+        if os_family() == "darwin":
+            # Darwin's /dev/fd cannot address children. Use the kernel's
+            # volume/inode namespace, not the directory's renameable path.
+            # SQLite still needs the basename to open the matching WAL/SHM.
+            info = os.fstat(parent)
+            directory_path = f"/.vol/{info.st_dev}/{info.st_ino}"
+        else:
+            directory_path = f"/proc/self/fd/{parent}"
+        uri = "file:" + quote(directory_path + "/state.db", safe="/") + "?mode=ro&nofollow=1"
         with closing(sqlite3.connect(uri, uri=True, timeout=1)) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA trusted_schema=OFF")

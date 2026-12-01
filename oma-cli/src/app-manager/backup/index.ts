@@ -1,7 +1,7 @@
 import { AppLock } from '../schemas';
 import { Context } from '../core/context';
 import { fs, path, readEnv, saveEnv, exists, now, write, walk } from '../core/fs';
-import { docker, compose, up, ensureVolume } from '../docker';
+import { docker, compose, up, ensureVolume, spawnDocker } from '../docker';
 import { RESTIC_IMAGE, HELPER_IMAGE } from '../docker/images';
 import { writeVolume } from '../docker/volumes';
 import { hook, verifyApp } from '../apps/hooks';
@@ -294,7 +294,7 @@ export async function restoreData(
         'true',
       ]);
       try {
-        const child = Bun.spawn(['docker', 'cp', `${name}:/config/${id}/.`, '-'], {
+        const child = spawnDocker(ctx, ['cp', `${name}:/config/${id}/.`, '-'], {
           stdout: 'pipe',
           stderr: 'pipe',
           timeout: ctx.timeout,
