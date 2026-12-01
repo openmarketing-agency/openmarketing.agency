@@ -1,5 +1,5 @@
 id: show-hn-launch
-version: 1
+version: 2
 name: Show HN Launch
 summary: Ship a real release people can try, with a README, demo, release notes and a Show HN fact sheet the maker posts from, then turn launch-day attention into users and contributors.
 ideas: [111, 116, 110]
@@ -41,11 +41,11 @@ roster:
     untrusted_input: true
     skills: [launch, copywriting, educational-content-and-how-to, writing-style-and-tone, humanizer]
   - role: demo-builder
-    does: Builds the demo that proves the release works, from a clean environment, with real commands and real output.
-    per_run: One runnable demo per task, such as a copy-paste quickstart verified in a fresh container, a terminal recording script, or a sample repository.
+    does: Builds the demo that proves the release works, from a clean environment, with real commands and real output, and directs the launch film when the plan includes one.
+    per_run: One runnable demo per task, such as a copy-paste quickstart verified in a fresh container, a terminal recording script, a sample repository, or a rendered launch film.
     toolsets: [file, terminal, web, skills, memory, kanban]
     untrusted_input: false
-    skills: [educational-content-and-how-to]
+    skills: [educational-content-and-how-to, cinetic]
   - role: publisher
     does: Ships approved GitHub changes and site pages, and packages the Show HN fact sheet for the maker, who writes and posts the submission.
     per_run: Every approved README, release and page change shipped with its URL recorded, and the fact sheet handed to the maker with the submission link recorded once they post.
@@ -58,6 +58,7 @@ deliverables:
   - {id: readme, what: "README rewritten around what it does, a 60-second quickstart and a demo", cadence: once, owner: launch-writer, approval: per_item}
   - {id: quickstart, what: "Copy-paste quickstart verified in a clean environment", cadence: once, owner: demo-builder, approval: per_item}
   - {id: demo-recording, what: "Terminal recording or GIF of the quickstart", cadence: once, owner: demo-builder, approval: per_item}
+  - {id: launch-film, what: "Optional 20-45 second launch film of the real product, rendered with cinetic, with its CREDITS.md", cadence: once, owner: demo-builder, approval: per_item}
   - {id: release-notes, what: "Release notes with breaking changes first", cadence: once, owner: launch-writer, approval: per_item}
   - {id: fact-sheet, what: "Show HN fact sheet for the maker: what, how to try, how it's built, limits, likely questions", cadence: once, owner: launch-writer, approval: per_item}
   - {id: launch-post, what: "Launch blog post or announcement", cadence: once, owner: launch-writer, approval: per_item}
