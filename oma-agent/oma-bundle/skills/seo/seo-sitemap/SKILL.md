@@ -110,8 +110,8 @@ Google documents three subtypes with their own rules, validate per-subtype:
 
 ### Process
 1. Ask for business type (or auto-detect from existing site)
-2. Use `skill_view("seo/seo-plan")` to select an industry template, then load its file from `assets/` with `skill_view`.
-3. Interactive structure planning with user
+2. Read `skill_view("seo/seo", "references/site-architecture.md")` for relevant page groups and sitemap examples.
+3. Use the documented campaign scope or the user's requested site structure to decide which canonical URLs belong in the sitemap.
 4. Apply quality gates:
    - ⚠️ WARNING at 30+ location pages (require 60%+ unique content)
    - 🛑 HARD STOP at 50+ location pages (require justification)

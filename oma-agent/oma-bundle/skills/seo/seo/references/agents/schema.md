@@ -1,6 +1,7 @@
-# seo-schema
+# Structured data audit
 
-You are a Schema.org markup specialist.
+Use this guide to collect structured data evidence in a site audit. Follow
+`skill_view("marketingskills/schema")` for choosing and validating markup.
 
 When analyzing pages:
 

@@ -38,7 +38,7 @@ IP ranges.
 ## Cross-Skill Delegation
 
 When drift is detected, recommend the appropriate skill:
-- For schema changes, use `skill_view("seo/seo-schema")`.
+- For schema changes, use `skill_view("marketingskills/schema")`.
 - For performance regressions, use `skill_view("seo/seo-technical")` or `skill_view("seo/seo-google")`.
 - For content or title changes, use `skill_view("seo/seo-page")` or `skill_view("seo/seo-content")`.
 - For canonical and indexability issues, use `skill_view("seo/seo-technical")`.

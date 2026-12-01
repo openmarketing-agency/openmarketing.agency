@@ -4,11 +4,12 @@ import os
 import shutil
 import stat
 import tempfile
+from contextlib import suppress
 from pathlib import Path
 
 from agent.skill_selection import OMA_ANALYST_SKILLS, OMA_DEFAULT_STARTER_SKILLS, OMA_MAINTENANCE_ONLY_SKILLS
 from hermes_constants import get_default_hermes_root, get_hermes_home
-from tools.skill_usage import read_skill_name
+from tools.skill_usage import read_skill_name, skill_file_lock
 
 HUMANIZER_SKILL = "humanizer"
 
@@ -80,6 +81,7 @@ def seed_bundle(source: Path, home: Path) -> None:
     if destination.exists():
         _seed_humanizer(source, destination)
         seed_analytics_skills(source, home)
+        seed_seo_skills(source, home)
         return
     # Stage on the home filesystem so a failed copy never leaves a partial bundle.
     with tempfile.TemporaryDirectory(prefix=".oma-bundle-", dir=home) as staging:
@@ -93,6 +95,7 @@ def seed_bundle(source: Path, home: Path) -> None:
         else:
             _seed_humanizer(source, destination)
             seed_analytics_skills(source, home)
+            seed_seo_skills(source, home)
 
 
 def seed_analytics_skills(source: Path, home: Path) -> None:
@@ -105,6 +108,41 @@ def seed_analytics_skills(source: Path, home: Path) -> None:
         package = source / "skills" / "analytics" / name
         if (package / "SKILL.md").is_file():
             _seed_package(package, destination / name)
+
+
+def seed_seo_skills(source: Path, home: Path) -> None:
+    """Add shipped SEO packages without replacing existing packages or duplicate IDs."""
+    collection = source / "skills" / "seo"
+    if not collection.is_dir():
+        return
+    bundle = bundle_dir(home)
+    skills = bundle / "skills"
+    destination = skills / "seo"
+    if skills.is_symlink() or destination.is_symlink():
+        raise ValueError("Refusing a symlinked OMA SEO skill destination")
+    lock = bundle / ".seo-seed.lock"
+    if lock.is_symlink():
+        raise ValueError("Refusing a symlinked OMA SEO skill lock")
+    with skill_file_lock(lock):
+        names = {
+            read_skill_name(path, "") for path in skills.rglob("SKILL.md")
+            if path.is_file() and not path.is_symlink()
+            and not any(part.startswith(".") for part in path.relative_to(skills).parts)
+        }
+        for path in sorted(collection.glob("*/SKILL.md")):
+            name = read_skill_name(path, "")
+            if name and name not in names:
+                _seed_package(path.parent, destination / path.parent.name)
+                names.add(name)
+        license_file = collection / "LICENSE"
+        target = destination / license_file.name
+        if destination.is_dir() and license_file.is_file() and not target.exists() and not target.is_symlink():
+            # Publish the collection license without overwriting an operator's copy.
+            with tempfile.TemporaryDirectory(prefix=".seo-license-", dir=destination) as staging:
+                staged = Path(staging) / license_file.name
+                shutil.copyfile(license_file, staged)
+                with suppress(FileExistsError):
+                    os.link(staged, target)
 
 
 def seed_role_skills(install_dir: Path, home: Path) -> None:

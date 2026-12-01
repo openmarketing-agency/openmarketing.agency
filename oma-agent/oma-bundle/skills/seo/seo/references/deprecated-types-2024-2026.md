@@ -1,9 +1,8 @@
 # Deprecated Schema.org rich result types (2024-2026)
 
-Authoritative reference for every rich result Google retired during the
-2024-2025 cleanup. Whenever a user asks for one of these, the
-`seo-schema` skill must explain that the type is deprecated and either
-redirect to an active alternative or note that no replacement exists.
+Use this reference to identify retired Google rich-result features and
+choose a supported alternative where one exists. The `schema` skill covers
+validation and generation.
 
 ## Retired June 12, 2025
 

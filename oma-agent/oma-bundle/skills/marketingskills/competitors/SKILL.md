@@ -170,6 +170,8 @@ For each category: describe how each handles it, list strengths and limitations,
 ### Pricing Comparison
 Include tier-by-tier comparison, what's included, hidden costs, and total cost calculation for sample team size.
 
+Date pricing and feature checks. Cite public evidence for the relevant table cells, identify limits by tier, and mark unverified entries. Recheck when providers announce significant product or pricing changes.
+
 ### Who It's For
 Be explicit about ideal customer for each option. Honest recommendations build trust.
 
@@ -249,7 +251,7 @@ Apply the Evidence Discipline rules above to every claim, including those in int
 - Create hub page linking to all competitor content
 
 ### Schema Markup
-Consider FAQ schema for common questions like "What is the best alternative to [Competitor]?"
+Use `schema` to choose markup that matches the page. Consider `ItemList` for a visible roundup. Use `Product`, `SoftwareApplication`, or rating markup only when the actual content and the eligibility rules support it. Prominent FAQs can answer reader questions. Google retired FAQ rich results.
 
 ---
 

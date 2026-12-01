@@ -31,7 +31,7 @@ interactive cluster map visualizations.
 | Task | What it does |
 |---------|-------------|
 | Plan clusters | Full planning workflow: expand, cluster, architect, visualize |
-| Plan clusters from an SEO strategy | Import from existing `skill_view("seo/seo-plan")` output |
+| Plan clusters from an existing strategy | Import a named campaign evidence artifact or a strategy supplied for this task |
 | Create content from the cluster plan | Create content with a configured writing skill or output briefs |
 | Regenerate the cluster map | Regenerate the interactive cluster visualization |
 
@@ -180,15 +180,13 @@ Generate `cluster-map.html` using the template at `templates/cluster-map.html`.
 
 When invoked with `--from strategy`:
 
-1. Look for the most recent `skill_view("seo/seo-plan")` output in the current directory (search for
-   files matching `*SEO*Plan*`, `*strategy*`, `*content-strategy*`)
+1. Read the campaign's named research artifact or the strategy file supplied for this task.
 2. Parse markdown tables for: keywords, page types, content pillars, URL structures
 3. Validate extracted data: check for duplicates, missing keywords, incomplete entries
 4. Enrich with SERP data: run SERP overlap analysis on extracted keywords
 5. Build cluster plan using the imported keywords as the starting set (skip Step 1)
 
-If no strategy file is found, prompt the user: "No existing SEO plan found in the
-current directory. Run `skill_view("seo/seo-plan")` first, or provide a seed keyword for fresh clustering."
+If the file is unavailable, derive seed topics from the campaign's research, search observations, or the requested target URL. Record which sources supplied the seeds.
 
 ---
 
@@ -280,9 +278,8 @@ All outputs are written to the current working directory:
 
 | Skill | Relationship |
 |-------|-------------|
-| `seo-plan` | Import source: strategy import reads seo-plan output |
 | `seo-content` | Quality check: E-E-A-T validation of generated content |
-| `seo-schema` | Schema markup: Article, BreadcrumbList, ItemList for cluster pages |
+| `marketingskills/schema` | Schema markup: Article, BreadcrumbList, ItemList for cluster pages |
 | `seo-dataforseo` | Data source: SERP data when DataForSEO MCP is available |
 | `seo-google` | Reporting: generate PDF report of cluster plan and scorecard |
 
@@ -297,7 +294,7 @@ For a requested PDF report, use the report workflow in `skill_view("seo/seo-goog
 | "No seed keyword provided" | Missing argument | Prompt user for seed keyword or URL |
 | "Insufficient keyword variants" | Expansion yielded < 15 keywords | Run second expansion pass with PAA questions |
 | "SERP data unavailable" | `web_search` and DataForSEO both failing | Retry after 30s; if persistent, use intent-only clustering with warning |
-| "No strategy file found" | `--from strategy` but no plan exists | Prompt user to run `skill_view("seo/seo-plan")` first |
+| "No strategy file found" | `--from strategy` without a readable file | Use seed topics from available research or a target URL |
 | "cluster-plan.json not found" | Execute without planning | Create the requested cluster plan before generating content |
 | Writing skill unavailable | The active profile has no suitable writing skill | Generate content briefs |
 | "DataForSEO budget exceeded" | Cost check returned "blocked" | Fall back to `web_search`; inform user |
@@ -319,7 +316,3 @@ For a requested PDF report, use the report workflow in `skill_view("seo/seo-goog
 - No credentials stored or transmitted
 - Output files contain no PII or API keys
 - DataForSEO cost checks run before every API call
-
-## FLOW Framework Integration
-
-For prompt-guided keyword research and gap analysis, load `skill_view("seo/seo-flow")` and use the Find stage.

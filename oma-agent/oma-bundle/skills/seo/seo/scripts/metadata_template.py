@@ -20,7 +20,7 @@ specifically targeted by, any particular Google ranking or spam update;
 it flags a documented quality pattern, nothing more.
 
 Existing content checks do not catch this. ``content_quality.py`` scores
-body text; the ``seo-programmatic`` uniqueness gate measures unique body
+body text; the ``programmatic-seo`` uniqueness check measures unique body
 words per page. A site with fully unique body copy passes both while
 carrying an identical templated description shape on every URL.
 

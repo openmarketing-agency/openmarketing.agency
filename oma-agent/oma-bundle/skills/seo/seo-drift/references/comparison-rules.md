@@ -13,7 +13,7 @@ These changes typically cause measurable traffic loss within days.
 - **Compare**: Baseline `schema` array has items, current is empty
 - **Threshold**: Any schema present before, none now
 - **Action**: Restore structured data immediately. Eligible rich results (Product, Review, LocalBusiness, and similar supported types) can drop from SERPs quickly; retired types (FAQ, HowTo) should not be treated as rich-result losses.
-- **Cross-ref**: `skill_view("seo/seo-schema")`
+- **Cross-ref**: `skill_view("marketingskills/schema")`
 
 ### Rule 2: Canonical URL Changed
 - **Compare**: Baseline `canonical` vs current `canonical`
@@ -97,7 +97,7 @@ These changes may impact rankings or CTR but are sometimes intentional.
 - **Compare**: A hash over the baseline's stored JSON-LD blocks vs the same hash over the current blocks. The order of separate blocks is ignored; order inside a block counts. The finding reports these two hashes, not the stored `schema_hash` (used only for baselines without stored JSON-LD).
 - **Threshold**: Hash differs AND schema still exists (removal is Rule 1)
 - **Action**: Validate modified schema. Check for type changes, removed properties, or new validation errors.
-- **Cross-ref**: `skill_view("seo/seo-schema")`
+- **Cross-ref**: `skill_view("marketingskills/schema")`
 
 ---
 
@@ -108,8 +108,8 @@ These are tracked for completeness. Often positive or neutral changes.
 ### Rule 15: New Schema/JSON-LD Added
 - **Compare**: Baseline `schema` was empty, current has items
 - **Threshold**: No schema before, schema now present
-- **Action**: Positive change. Validate the new schema with `skill_view("seo/seo-schema")`.
-- **Cross-ref**: `skill_view("seo/seo-schema")`
+- **Action**: Positive change. Validate the new schema with `skill_view("marketingskills/schema")`.
+- **Cross-ref**: `skill_view("marketingskills/schema")`
 
 ### Rule 16: H2 Structure Changed
 - **Compare**: Baseline `h2` array vs current `h2` array

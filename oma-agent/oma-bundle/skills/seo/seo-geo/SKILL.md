@@ -326,7 +326,7 @@ Google added many AI citation/source surfaces across AI Overviews **and** AI Mod
 
 **Controlling AI-feature appearance:** there is **no AI-specific opt-out file**, but since 2026-08-31 every site has a Search Console control, "Search generative AI" (include by default, exclude, or inherit), that controls eligibility for AI Overviews, AI Mode and generative AI features in Discover; it is not a ranking signal, it is separate from `Google-Extended`, and it is not a training control. Beyond that, appearance is governed by standard preview/index directives, `nosnippet`, `data-nosnippet`, `max-snippet`, `noindex` (distinct from the third-party AI-crawler robots controls above). Source: developers.google.com/search/docs/appearance/ai-features
 
-**Search agents (live, not just WebMCP):** Google's "Information Agents" run in the background to monitor topics, plus agentic booking/calling for select categories (announced at I/O 2026 for a summer US rollout; Information Agents start with AI Pro and Ultra subscribers; confirm current availability before promising it), so agent-friendly-page optimization (real interactive elements, accessibility tree, layout stability) now matters for actions, not only citations. For these checks, load `skill_view("seo/seo-agentic")`, which also covers Lighthouse’s Agentic Browsing results.
+For explicitly scoped agent interactions, use `skill_view("seo/seo-agentic")`. Accessibility and WebMCP diagnostics concern interactions and are separate from citation observations.
 
 ---
 
@@ -399,9 +399,9 @@ If DataForSEO MCP tools are available, use `ai_optimization_chat_gpt_scraper` to
 | No llms.txt found | Note the absence (optional file; Google Search ignores it) and provide a ready-to-use llms.txt template for non-Google AI crawlers. |
 | No structured data detected | Report the gap and provide specific schema recommendations (Article, Organization, Person) for improving AI discoverability. |
 
-## FLOW Framework Integration
+## Campaign measurement
 
-For prompt-guided AI content optimization, load `skill_view("seo/seo-flow")` and use the Optimize stage.
+For each validated sample, record the prompt, engine or API surface, locale, date, cited URLs, and brand mentions. Rerun the same prompt set to compare observed results. Keep provider API samples, operator-supplied platform reports, and attributable referral traffic separate. Use the checklist above to prioritize fixes and report unavailable evidence. Treat the checklist score as a diagnostic only.
 
 ## Security
 

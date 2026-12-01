@@ -69,13 +69,10 @@ higher limits. Tell the user to copy the three values again from the Shopify adm
 ## Step 2: crawl
 
 ```bash
-"${SEO_BUNDLE}/seo/scripts/seo-tools" run shopify_crawl.py <url> --out ./crawl
+"${SEO_BUNDLE}/seo/scripts/seo-tools" run shopify_crawl.py <url> --max-pages <approved-page-limit> --out ./crawl
 ```
 
-No `--max-pages`. A signed crawl covers the complete sitemap; a cap applies only when
-`.shopify-env` or the command line sets one (an unsigned crawl defaults to 500
-pages), and the summary then carries
-`"truncated": true`. Report the real number of pages crawled, never a rounded cap.
+Set `--max-pages` to the approved page budget. If no signed crawl or page budget has been authorized, use the public site audit workflow. The summary reports `"truncated": true` when the crawl reaches its cap. Report the actual page count and which sitemap groups were covered.
 
 Exit codes:
 
@@ -133,7 +130,7 @@ What each subagent gets:
   noindex, h1 problems, thin pages, images without alt, schema coverage, latency
   percentiles.
 - `crawl/sample.json`: a stratified sample, N pages per template type, for the
-  agents that need real page content (`seo-content`, `seo-schema`, `seo-sxo`,
+  agents that need real page content (`seo-content`, `schema`, `seo-sxo`,
   `seo-ecommerce`).
 - `crawl/pages.jsonl`: never passed to a subagent. It is the raw record set and
   will not fit in a context window on any store worth crawling uncapped. Query it

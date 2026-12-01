@@ -2,7 +2,7 @@
 name: seo-google
 description: >
   Google SEO APIs: Search Console (Search Analytics, URL Inspection, Sitemaps),
-  PageSpeed Insights v5, CrUX field data with 25-week history, Indexing API v3,
+  PageSpeed Insights v5, CrUX field data with 25-week history,
   and GA4 organic traffic. Provides real Google field data for Core Web Vitals,
   indexation status, search performance, and organic traffic trends. Use when
   user says "search console", "GSC", "PageSpeed", "CrUX", "field data",
@@ -22,8 +22,7 @@ Direct access to Google's own SEO data. Bridges the gap between crawl-based
 analysis and Google's real-time field data: actual
 Chrome user metrics, real indexation status, search performance, and organic traffic.
 
-All APIs are free. Setup requires a Google Cloud project with API key and/or
-service account. See `references/auth-setup.md` for configuration steps.
+For OMA campaign search performance or GA4 reporting, use the campaign's managed Analyst role with `google-search-analytics` or `ga4-analytics` and authorized property access. Use this skill for technical Google checks such as URL Inspection, sitemap status, PageSpeed Insights, and CrUX. Its standalone API helpers use an operator-configured Google Cloud project and credentials.
 
 ## Prerequisites
 
@@ -44,14 +43,14 @@ See `references/auth-setup.md` for setup.
 }
 ```
 
-If missing, read `references/auth-setup.md` and walk the user through setup.
+If credentials are missing, record the unavailable data and use the campaign's authorized connection or public audit evidence. Refer the operator to `references/auth-setup.md` if they request standalone helper setup.
 
 ### Credential Tiers
 
 | Tier | Detection | Available Commands |
 |------|-----------|-------------------|
 | **0** (API Key) | `api_key` present | `pagespeed`, `crux`, `crux-history`, `youtube`, `nlp` |
-| **1** (OAuth/SA) | + OAuth token or service account | Tier 0 + `gsc`, `inspect`, `sitemaps`, `index` |
+| **1** (OAuth/SA) | + OAuth token or service account | Tier 0 + `gsc`, `inspect`, `sitemaps` |
 | **2** (Full) | + `ga4_property_id` configured | Tier 1 + `ga4`, `ga4-pages` |
 | **3** (Ads) | + `ads_developer_token` + `ads_customer_id` | Tier 2 + `keywords`, `volume` |
 
@@ -69,8 +68,6 @@ Always communicate the detected tier before running commands.
 | Inspect a URL | URL Inspection: index status, canonical, crawl info | 1 |
 | Inspect a URL list | Batch URL Inspection from file | 1 |
 | Search Console sitemaps | GSC sitemap status | 1 |
-| Submit a URL for indexing | Submit URL to Indexing API | 1 |
-| Submit a URL list for indexing | Batch submit up to 200 URLs | 1 |
 | GA4 organic traffic | GA4 organic traffic report | 2 |
 | GA4 organic landing pages | Top organic landing pages | 2 |
 | YouTube video search | YouTube video search (views, likes, duration) | 0 |
@@ -186,11 +183,7 @@ Notify Google of a URL update.
 **Script:** `"${SEO_BUNDLE}/seo/scripts/seo-tools" run indexing_notify.py <url> --json`
 **Reference:** `references/indexing-api.md`
 
-The Indexing API is officially for JobPosting and BroadcastEvent/VideoObject pages.
-Always inform the user of this restriction. Daily quota: 200 publish requests.
-Submit URLs only when explicitly requested for an authorized property.
-An OAuth sign-in is read-only unless made with `google_auth.py --auth --indexing`;
-when the script reports `missing_indexing_scope`, relay the command it prints.
+Use this action only for eligible `JobPosting` pages or qualifying live broadcasts with `BroadcastEvent` embedded in `VideoObject`, when explicitly requested for an authorized property. For ordinary pages, check discoverability through links and sitemaps and measure current index status through URL Inspection. If the helper reports `missing_indexing_scope`, refer setup to the operator.
 
 ### Submit a URL list for indexing
 
