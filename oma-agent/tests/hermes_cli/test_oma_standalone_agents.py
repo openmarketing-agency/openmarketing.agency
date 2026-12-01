@@ -232,6 +232,29 @@ def test_startup_seeds_missing_cinetic_without_replacing_local_copies(tmp_path, 
     assert edited.read_text(encoding="utf-8") == edited_text
 
 
+@pytest.mark.parametrize("existing_bundle", [False, True], ids=["fresh", "existing"])
+def test_startup_seeds_both_openscreen_skills_with_the_capture_script(tmp_path, monkeypatch, existing_bundle):
+    import json
+
+    from hermes_cli.oma_campaigns.standalone import seed_standalone_agents
+    from tools.skills_tool import skill_view
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    shared = tmp_path / "oma-bundle" / "skills"
+    if existing_bundle:
+        (shared / "writing").mkdir(parents=True)
+
+    seed_standalone_agents(tmp_path, install_dir=Path(__file__).resolve().parents[2])
+
+    for name in ("openscreen-demo", "openscreen-capture"):
+        loaded = json.loads(skill_view(name, preprocess=False))
+        assert loaded["success"], loaded
+        assert Path(loaded["skill_dir"]) == shared / "video" / name
+        assert (shared / "video" / name / "LICENSE.txt").is_file()
+    # The image's `capture` tool runs this same script (oma/build.sh copies it from the bundle).
+    assert (shared / "video" / "openscreen-capture" / "scripts" / "capture.mjs").is_file()
+
+
 def test_startup_preserves_an_existing_cinetic_in_another_category(tmp_path, monkeypatch):
     from hermes_cli.oma_campaigns.standalone import seed_standalone_agents
 

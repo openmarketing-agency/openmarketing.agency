@@ -10,6 +10,7 @@ import { DeploymentId } from './app-manager/schemas';
 import { OmaError } from './app-manager/core/errors';
 import { provisionWordPress } from './app-manager/wordpress-provision';
 import { provisionListmonk } from './app-manager/listmonk-provision';
+import { openScreenEndpointSchema, provisionOpenScreen } from './app-manager/openscreen-provision';
 
 const listmonkCredentials = z.strictObject({
   username: z.string().regex(/^oma_connect_[a-f0-9]{32}$/), api_token: z.string().regex(/^[A-Za-z0-9]{48}$/),
@@ -68,6 +69,17 @@ export function createNativeAppBackend(home: string, guard: (target: DeploymentT
         catch (error) {
           if (error instanceof OmaError && error.code === 'LISTMONK_TARGET_CHANGED') throw new AppBridgeError('stale');
           if (error instanceof OmaError && error.code === 'LISTMONK_SETUP_REQUIRED') throw new AppBridgeError('appSetup');
+          throw new AppBridgeError('unavailable');
+        }
+      }),
+      // The private MCP endpoint and bearer of the installed OpenScreen deployment.
+      openscreen: defineCredentialAdapter('openscreen', openScreenEndpointSchema, async target => {
+        await ensureReady();
+        const ctx = context();
+        checkManagerHome(ctx);
+        try { return await provisionOpenScreen(ctx, target); }
+        catch (error) {
+          if (error instanceof OmaError && error.code === 'OPENSCREEN_TARGET_CHANGED') throw new AppBridgeError('stale');
           throw new AppBridgeError('unavailable');
         }
       }),

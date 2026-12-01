@@ -1,0 +1,25 @@
+services:
+  openscreen:
+    # Built from oma/images/openscreen with `oma/build.sh openscreen` (linux/amd64 only).
+    image: ghcr.io/openmarketing-agency/oma-openscreen:2.4.0@sha256:ae0d237bfa6848bda296b6fb9036c86bf749d9f68c7a880414b965ccf6636573
+    init: true
+    shm_size: 2gb
+    environment:
+      OPENSCREEN_API_KEY: ${OPENSCREEN_API_KEY}
+      OMA_ASPECT_RATIO: "16:9"
+      OMA_EXPORT_FPS: "30"
+    volumes:
+      - media:/srv/oma-media
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:8931/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 60s
+volumes:
+  media:
+    name: oma_openscreen_media

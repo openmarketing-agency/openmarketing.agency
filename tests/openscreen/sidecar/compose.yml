@@ -9,14 +9,21 @@ services:
     healthcheck: { test: [CMD, python, -c, "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8765/index.html')"], interval: 3s, retries: 20 }
 
   openscreen:
-    image: oma-openscreen-sidecar:latest
+    # OPENSCREEN_IMAGE=oma-openscreen:local tests the catalog image built by `oma/build.sh openscreen`.
+    image: ${OPENSCREEN_IMAGE:-oma-openscreen-sidecar:latest}
     platform: linux/amd64
     shm_size: 2g
     init: true
     environment:
       OPENSCREEN_API_KEY: ${OPENSCREEN_API_KEY:?}
     volumes: ["${MEDIA_DIR:?}:/srv/oma-media"]
-    ports: ["127.0.0.1:8931:8931"]   # what OMA's native compose will publish on the host
+    ports: ["127.0.0.1:8931:8931"]
+    healthcheck:   # same check as the catalog app's compose.yml
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8931/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 60s
     depends_on: { demo-app: { condition: service_healthy } }
 
   bench:

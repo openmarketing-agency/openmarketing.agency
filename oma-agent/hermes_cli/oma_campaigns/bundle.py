@@ -14,9 +14,13 @@ from tools.skill_usage import read_skill_name, skill_file_lock
 
 HUMANIZER_SKILL = "humanizer"
 CINETIC_SKILL = "cinetic"
+OPENSCREEN_SKILLS = ("openscreen-demo", "openscreen-capture")
 _HUMANIZER_PACKAGE = Path("writing") / HUMANIZER_SKILL
 # Packages added to existing bundles on upgrade, by path under skills/.
-SHARED_PACKAGES = (_HUMANIZER_PACKAGE, Path("video") / CINETIC_SKILL)
+SHARED_PACKAGES = (
+    _HUMANIZER_PACKAGE, Path("video") / CINETIC_SKILL,
+    *(Path("video") / name for name in OPENSCREEN_SKILLS),
+)
 
 
 def shared_skill_dir() -> Path | None:

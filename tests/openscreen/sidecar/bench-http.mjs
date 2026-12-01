@@ -89,6 +89,30 @@ await stage("getFrames_3", async () => {
 	imgs.forEach((c, i) => writeFileSync(join(OUT, `frame-${i + 1}.jpg`), Buffer.from(c.data, "base64")));
 	return { images: imgs.length, responseKB: Math.round(JSON.stringify(r).length / 1024) };
 });
+// /files routes (catalog image only): what Workspace uses to move files in and out of the volume.
+const FILES = URL_.replace(/\/mcp$/, "/files");
+const auth = { Authorization: `Bearer ${KEY}` };
+await stage("files_put_get_roundtrip", async () => {
+	const probe = await fetch(`${FILES}/bench/upload-check.txt`, { method: "GET", headers: auth });
+	if (probe.status === 404 && (await probe.text()).includes("not found")) return { skipped: "this image has no /files routes" };
+	const body = Buffer.from(`oma ${Date.now()}\n`.repeat(1000));
+	const put = await fetch(`${FILES}/bench/upload-check.txt`, { method: "PUT", headers: { ...auth, "content-length": String(body.length) }, body });
+	if (!put.ok) throw new Error(`PUT ${put.status} ${await put.text()}`);
+	const got = Buffer.from(await (await fetch(`${FILES}/bench/upload-check.txt`, { headers: auth })).arrayBuffer());
+	if (!got.equals(body)) throw new Error("GET returned different bytes");
+	const outside = await fetch(`${FILES}/..%2F..%2Fetc%2Fpasswd`, { headers: auth });
+	const noKey = await fetch(`${FILES}/bench/upload-check.txt`);
+	if (outside.status !== 400 || noKey.status !== 401) throw new Error(`guards: outside ${outside.status}, no key ${noKey.status}`);
+	return { bytes: body.length, outside: outside.status, noKey: noKey.status };
+});
+await stage("files_get_export", async () => {
+	const t0 = performance.now();
+	const r = await fetch(`${FILES}/bench/export-good-1.mp4`, { headers: auth });
+	if (r.status === 404) return { skipped: "no export or no /files routes" };
+	const bytes = (await r.arrayBuffer()).byteLength;
+	if (!r.ok || bytes !== statSync(join(OUT, "export-good-1.mp4")).size) throw new Error(`status ${r.status}, ${bytes} bytes`);
+	return { bytes, contentType: r.headers.get("content-type"), mbPerSec: Number((bytes / 1e6 / ((performance.now() - t0) / 1000)).toFixed(1)) };
+});
 await client.close();
 metrics.totalSeconds = Number(metrics.stages.reduce((a, s) => a + s.seconds, 0).toFixed(2));
 save();

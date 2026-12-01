@@ -73,7 +73,17 @@ Add `humanizer` to `oma_skills` for roles that own outward-facing copy, such as 
 
 ## Make Launch and Feature Videos
 
-When a campaign needs a launch film, feature or update video, teaser, social clip or UI walkthrough, add `cinetic` to `oma_skills` for the one role that makes it, and give that role `terminal`. Use a role that doesn't read untrusted content, such as a demo-builder, and feed it only the saved brand, the verified release and approved copy. In the role's `SOUL.md`, ask it to load `cinetic` with `skill_view`, scaffold each film in its scratch directory rather than the skill directory, use the saved brand as the film's world, show only shipped features, and hand the rendered MP4 and its `CREDITS.md` to the publisher. Rendering needs Node 22+, ffmpeg 6+ and Chromium on the host, plus network access for sounds, music and logos; if they're missing, report the blocker instead of substituting another tool. cinetic renders with Remotion, which needs a company license for teams above three people; note that in `plans` for the user to confirm before the first render.
+When a campaign needs a motion-graphic launch film, feature or update video, teaser or social clip, add `cinetic` to `oma_skills` for the one role that makes it, and give that role `terminal`. Use a role that doesn't read untrusted content, such as a demo-builder, and feed it only the saved brand, the verified release and approved copy. In the role's `SOUL.md`, ask it to load `cinetic` with `skill_view`, scaffold each film in its scratch directory rather than the skill directory, use the saved brand as the film's world, show only shipped features, and hand the rendered MP4 and its `CREDITS.md` to the publisher. Rendering needs Node 22+, ffmpeg 6+ and Chromium on the host, plus network access for sounds, music and logos; if they're missing, report the blocker instead of substituting another tool. cinetic renders with Remotion, which needs a company license for teams above three people; note that in `plans` for the user to confirm before the first render.
+
+When a campaign needs a recording of the product itself, such as a feature demo, a UI walkthrough, a pull-request or changelog clip, or a launch demo of the shipped app, give the one role that makes it `openscreen-demo` and `openscreen-capture` in `oma_skills`, and add `openscreen` to the campaign's integrations as an OMA-managed app. Use `cinetic` instead for a designed film with no real product footage; a role can have both. OpenScreen runs as the `openscreen` catalog app, and its tools reach the role through Workspace as the `oma-openscreen` MCP server. In the role's `SOUL.md`, ask it to:
+- load `openscreen-demo` with `skill_view` and follow it;
+- record with the `oma-openscreen` server's `capture` tool, never by running `scripts/capture.mjs` or calling `startRecording`, because the app has no screen;
+- record only shipped features at a public or staging URL that the OpenScreen app can reach, never `localhost` on the host, and keep personal data and secrets out of frame;
+- keep every take, project and export under `/srv/oma-media/<agent-id>/`;
+- keep OpenScreen's 16:9, 30 fps defaults unless the video is for a vertical feed, then use 9:16;
+- call `saveExport` on the final MP4 or GIF and hand the copy in `saves/openscreen/` to the publisher, and use `uploadMedia` to bring a voiceover or logo from `saves/` into OpenScreen.
+
+OpenScreen needs the app installed on an x86_64 host and connected in **Campaign → Tools**. If it isn't, ask the role to report the blocker instead of substituting another recorder.
 
 ## Write Kanban Cards People Can Read
 

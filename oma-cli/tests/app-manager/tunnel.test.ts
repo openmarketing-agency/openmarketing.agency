@@ -18,7 +18,7 @@ async function context() {
   await ctx.saveConfig({
     instance_id: 'inst_test',
     base_domain: 'localhost',
-    ingress: { tls: 'off', http_port: 18080, https_port: 443, acme_email: null },
+    ingress: { tls: 'off', http_port: 18080, https_port: 443, private_port: 8090, acme_email: null },
     channel: 'stable',
     release_url: 'https://example.com',
     updates: 'notify',

@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from secrets import token_hex
 from urllib.parse import urlsplit
@@ -25,10 +25,20 @@ KEY = re.compile(r"[a-f0-9]{64}")
 APPS = frozenset(CONNECTORS)
 
 
+# Seconds Workspace waits for one managed-MCP call. OpenScreen renders video on the CPU and its
+# exports can run for many minutes; every other managed app keeps the short default.
+CALL_TIMEOUTS = {"openscreen": 1800}
+DEFAULT_CALL_TIMEOUT = 30
+
+
 @dataclass(frozen=True)
 class Upstream:
     url: str
     authorization: str = field(repr=False)
+    app: str = ""
+    timeout: int = DEFAULT_CALL_TIMEOUT
+    # The campaign agent this request was authorized for; set only by authorize().
+    agent: str = ""
 
 
 def configured(home: Path) -> bool:
@@ -60,9 +70,36 @@ def upstream(home: Path, binding: dict) -> Upstream | None:
                 or not isinstance(auth, str) or len(auth) > 4096 or not auth.isascii()
                 or any(ord(char) < 32 or ord(char) == 127 for char in auth)):
             raise ValueError
-        return Upstream(url, auth)
+        return Upstream(url, auth, app, CALL_TIMEOUTS.get(app, DEFAULT_CALL_TIMEOUT))
     except (KeyError, ValueError, TypeError, AttributeError, RecursionError):
         raise ConnectionError("The private managed MCP endpoint is invalid for this app deployment.") from None
+
+
+def register_upstream(home: Path, binding: dict, url: str, authorization: str) -> Upstream:
+    """Record the endpoint the trusted host issued for this exact deployment (OMA-owned apps only).
+
+    Only an explicit Workspace Connect calls this, with values from the host app manager. The
+    record is validated by reading it back through upstream(), so it obeys the same rules as an
+    operator-written one; an invalid issue restores the previous record.
+    """
+    app = binding["app_id"]
+    if app not in APPS or binding.get("source") != "oma-managed":
+        raise ValueError("Only an OMA-managed app deployment can register a managed MCP endpoint.")
+    path = private_directory(home) / f"mcp-{binding['deployment_id']}.json"
+    previous = _read_private(path)
+    record = {"instance_id": binding["instance_id"], "app_id": app, "url": url, "authorization": authorization}
+    atomic_write_text(path, json.dumps(record, sort_keys=True), mode=0o600)
+    try:
+        endpoint = upstream(home, binding)
+        if endpoint is None:
+            raise ConnectionError("The managed MCP endpoint record could not be read back.")
+        return endpoint
+    except ConnectionError:
+        if previous is None:
+            path.unlink(missing_ok=True)
+        else:
+            atomic_write_text(path, previous, mode=0o600)
+        raise
 
 
 def active_bindings(home: Path, campaign: dict) -> dict:
@@ -125,6 +162,9 @@ def campaign_routes(campaign_id: str, bindings: dict) -> dict:
         path = f"external/{campaign_id}/{app}/{endpoint_id}" if endpoint_id else f"managed/{campaign_id}/{app}"
         routes[name] = {"url": f"http://127.0.0.1:{port}/mcp/{path}",
                         "headers": {"Authorization": "Bearer ${" + KEY_NAME + "}"}, "sampling": {"enabled": False}}
+        if app in CALL_TIMEOUTS and not endpoint_id:
+            # Hermes must outwait Workspace, or it abandons a long export that is still rendering.
+            routes[name]["timeout"] = CALL_TIMEOUTS[app] + 60
     return routes
 
 
@@ -183,6 +223,12 @@ def _route_key_matches(home: Path, campaign_id: str, key: str, app: str, binding
 
 
 def _authorized_binding(home: Path, campaign_id: str, app: str, key: str) -> dict | None:
+    authorized = _authorized(home, campaign_id, app, key)
+    return authorized[0] if authorized else None
+
+
+def _authorized(home: Path, campaign_id: str, app: str, key: str) -> tuple[dict, str] | None:
+    """The campaign's live binding for app, and the campaign agent the key belongs to."""
     if not configured(home) or not matches(IDENTIFIER, campaign_id):
         return None
     workspace = _member(home, "oma")
@@ -202,14 +248,16 @@ def _authorized_binding(home: Path, campaign_id: str, app: str, key: str) -> dic
     record = _member(_member(workspace, "agents"), agent)
     if read_mapping(_member(record, "config.yaml")).get("campaign_id") != campaign_id:
         return None
-    return binding
+    return binding, agent
 
 
 def authorize(home: Path, campaign_id: str, app: str, key: str) -> Upstream | None:
-    if app in APPS and (binding := _authorized_binding(home, campaign_id, app, key)):
+    if app in APPS and (authorized := _authorized(home, campaign_id, app, key)):
+        binding, agent = authorized
         if binding["source"] == "oma-managed" and binding["app_id"] == app:
             _managed_target(binding, app, app)
-            return upstream(home, binding)
+            endpoint = upstream(home, binding)
+            return replace(endpoint, agent=agent) if endpoint else None
     return None
 
 

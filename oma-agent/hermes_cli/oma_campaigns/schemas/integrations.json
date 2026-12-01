@@ -1180,6 +1180,7 @@
   "openlayer": {"name": "Openlayer", "composio": "openlayer"},
   "openperplex": {"name": "Openperplex", "composio": "openperplex"},
   "openrouter": {"name": "Openrouter", "composio": "openrouter"},
+  "openscreen": {"name": "OpenScreen", "composio": null, "local": true},
   "openui": {"name": "OpenUI Cloud", "composio": "openui"},
   "openweather-api": {"name": "Openweather api", "composio": "openweather_api"},
   "openweb-ninja": {"name": "OpenWeb Ninja", "composio": "openweb_ninja"},

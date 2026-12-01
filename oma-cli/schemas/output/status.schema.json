@@ -145,13 +145,18 @@
                                 },
                                 "host": {
                                   "type": "string"
+                                },
+                                "private": {
+                                  "default": false,
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
                                 "name",
                                 "service",
                                 "port",
-                                "host"
+                                "host",
+                                "private"
                               ],
                               "additionalProperties": false
                             }
@@ -548,6 +553,21 @@
                             "type": "integer",
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "platforms": {
+                            "default": [
+                              "linux/amd64",
+                              "linux/arm64"
+                            ],
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "linux/amd64",
+                                "linux/arm64"
+                              ]
+                            }
                           }
                         },
                         "required": [
@@ -566,7 +586,8 @@
                           "provides",
                           "consumes",
                           "hooks",
-                          "ready_timeout"
+                          "ready_timeout",
+                          "platforms"
                         ],
                         "additionalProperties": false
                       },

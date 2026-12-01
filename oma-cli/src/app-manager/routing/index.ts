@@ -6,6 +6,12 @@ import { write, fs, path, hash } from '../core/fs';
 import { OmaError } from '../core/errors';
 import { docker, parseDockerJson } from '../docker';
 import { writeVolume, syncRouteVolume } from '../docker/volumes';
+// Container port Traefik listens on for private routes; published only as 127.0.0.1:<private_port>.
+export const PRIVATE_ENTRYPOINT_PORT = 8090;
+/** Base URL of an app's private route: loopback only, routed by path, no TLS. */
+export function privateRouteUrl(config: { ingress: { private_port: number } }, appId: string) {
+  return `http://127.0.0.1:${config.ingress.private_port}/${appId}`;
+}
 export async function templateContext(
   ctx: Context,
   m: AppManifest,
@@ -23,6 +29,10 @@ export async function templateContext(
     routes: {},
   };
   for (const r of m.routes) {
+    if (r.private) {
+      base.routes![r.name] = { host: '127.0.0.1', url: privateRouteUrl(config, m.id) };
+      continue;
+    }
     const host = render(r.host, base);
     const secure = config.ingress.tls === 'acme';
     const port = secure ? config.ingress.https_port : config.ingress.http_port;
@@ -34,7 +44,7 @@ export async function templateContext(
   if (publicUrls) {
     const tunnel = (await ctx.app(m.id).catch(() => null))?.tunnel;
     const route = m.routes[0];
-    if (tunnel && route)
+    if (tunnel && route && !route.private)
       base.routes![route.name] = { host: new URL(tunnel.url).hostname, url: tunnel.url };
   }
   return base;
@@ -44,9 +54,22 @@ export async function renderRoutes(ctx: Context, app: InstalledApp) {
   const templates = await templateContext(ctx, app.manifest, {}, {}, false);
   const routers: any = {},
     services: any = {};
+  const privateMiddlewares: Record<string, any> = {};
   for (const route of app.manifest.routes) {
-    const hosts = [templates.routes![route.name].host, ...(app.domains[route.name] ?? [])];
     const key = `${app.id}-${route.name}`;
+    if (route.private) {
+      // Loopback entrypoint only, matched by path; the app sees requests without the prefix.
+      routers[key] = {
+        rule: `PathPrefix(\`/${app.id}/\`) || Path(\`/${app.id}\`)`,
+        entryPoints: ['private'],
+        service: key,
+        middlewares: [`${app.id}-identity`, `${app.id}-private-strip`],
+      };
+      privateMiddlewares[`${app.id}-private-strip`] = { stripPrefix: { prefixes: [`/${app.id}`] } };
+      services[key] = { loadBalancer: { servers: [{ url: `http://${route.service}:${route.port}` }] } };
+      continue;
+    }
+    const hosts = [templates.routes![route.name].host, ...(app.domains[route.name] ?? [])];
     routers[key] = {
       rule: hosts.map((h) => `Host(\`${h}\`)`).join(' || '),
       entryPoints: [config.ingress.tls === 'acme' ? 'websecure' : 'web'],
@@ -58,7 +81,7 @@ export async function renderRoutes(ctx: Context, app: InstalledApp) {
       loadBalancer: { servers: [{ url: `http://${route.service}:${route.port}` }] },
     };
   }
-  if (app.tunnel && app.manifest.routes[0]) {
+  if (app.tunnel && app.manifest.routes[0] && !app.manifest.routes[0].private) {
     const route = app.manifest.routes[0];
     routers[`${app.id}-tunnel`] = {
       rule: `Host(\`${new URL(app.tunnel.url).hostname}\`)`,
@@ -76,6 +99,7 @@ export async function renderRoutes(ctx: Context, app: InstalledApp) {
           routers,
           services,
           middlewares: {
+            ...privateMiddlewares,
             ...(app.tunnel
               ? {
                   [`${app.id}-tunnel-https`]: {
@@ -120,21 +144,25 @@ export async function syncRoutes(ctx: Context) {
       const expected = parse(files[app.id + '.yml']).http.middlewares[`${app.id}-identity`].headers
         .customResponseHeaders['X-OMA-Route-Version'];
       const t = await templateContext(ctx, app.manifest, {}, {}, false);
-      const probes = app.manifest.routes.map((route) => ({
-        name: route.name,
-        host: t.routes![route.name].host,
-        secure: config.ingress.tls === 'acme',
-      }));
-      if (app.tunnel)
+      const probes: { name: string; host: string; secure: boolean; path?: string }[] =
+        app.manifest.routes.map((route) => ({
+          name: route.name,
+          host: t.routes![route.name].host,
+          secure: !route.private && config.ingress.tls === 'acme',
+          ...(route.private ? { path: `/${app.id}/` } : {}),
+        }));
+      if (app.tunnel && !app.manifest.routes[0]?.private)
         probes.push({ name: 'tunnel', host: new URL(app.tunnel.url).hostname, secure: false });
       for (const route of probes) {
         const secure = route.secure,
-          port = secure ? config.ingress.https_port : config.ingress.http_port;
+          port = route.path
+            ? config.ingress.private_port
+            : secure ? config.ingress.https_port : config.ingress.http_port;
         const end = Date.now() + Math.min(ctx.timeout, 15000);
         let ready = false;
         do {
           try {
-            const response = await fetch(`${secure ? 'https' : 'http'}://127.0.0.1:${port}/`, {
+            const response = await fetch(`${secure ? 'https' : 'http'}://127.0.0.1:${port}${route.path ?? '/'}`, {
               method: 'HEAD',
               headers: { Host: route.host },
               redirect: 'manual',
@@ -170,6 +198,8 @@ export async function configureTraefik(ctx: Context) {
     accessLog: { format: 'json' },
   };
   staticConfig.entryPoints.health = { address: ':8082' };
+  // Private routes only; render.ts publishes this port on 127.0.0.1 alone.
+  staticConfig.entryPoints.private = { address: `:${PRIVATE_ENTRYPOINT_PORT}` };
   if (config.ingress.tls === 'acme') {
     staticConfig.entryPoints.websecure = { address: ':443' };
     staticConfig.certificatesResolvers = {

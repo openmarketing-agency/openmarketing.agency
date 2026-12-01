@@ -42,7 +42,8 @@ export async function registryPlatforms(image: string): Promise<string[]> {
 export async function lintCatalog(ctx: Context, root: string, allowLocal = false) {
   const errors: string[] = [];
   let count = 0;
-  const images = new Set<string>();
+  // Each image must publish every platform its app declares (both, unless the app is single-arch).
+  const images = new Map<string, Set<string>>();
   try {
     await catalogMetadata(root);
   } catch (e) {
@@ -89,7 +90,9 @@ export async function lintCatalog(ctx: Context, root: string, allowLocal = false
           if (!s.profiles?.includes('tools') && !s.healthcheck)
             errors.push(`${id}/${name}: healthcheck required`);
           if (s.image) {
-            images.add(s.image);
+            const wanted = images.get(s.image) ?? new Set<string>();
+            for (const p of m.platforms) wanted.add(p);
+            images.set(s.image, wanted);
             if (!allowLocal && !/:[^/@]+@sha256:[a-f0-9]{64}$/.test(s.image))
               errors.push(`${id}/${name}: image must have tag and digest`);
           } else errors.push(`${id}/${name}: image required`);
@@ -165,10 +168,10 @@ export async function lintCatalog(ctx: Context, root: string, allowLocal = false
       }
     }
   if (!allowLocal)
-    for (const image of images)
+    for (const [image, wanted] of images)
       try {
         const platforms = await registryPlatforms(image);
-        for (const p of ['linux/amd64', 'linux/arm64'])
+        for (const p of wanted)
           if (!platforms.includes(p)) errors.push(`${image}: missing ${p}`);
       } catch (e) {
         errors.push(`${image}: ${e}`);

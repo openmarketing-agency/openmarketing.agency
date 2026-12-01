@@ -1783,7 +1783,8 @@ def preflight_integration_binding(root, campaign, key, binding, check_current):
         if source == "oma-managed":
             if key not in connection_state.CONNECTORS or not catalog.get("local") or binding["app_id"] != key:
                 raise ValueError("This integration does not have an OMA-managed connector for that app.")
-            preflight = {"wordpress": bindings.preflight_wordpress, "listmonk": bindings.preflight_listmonk}.get(key)
+            preflight = {"wordpress": bindings.preflight_wordpress, "listmonk": bindings.preflight_listmonk,
+                         "openscreen": bindings.preflight_openscreen}.get(key)
             mcp_endpoint = managed_mcp.upstream(root.parent, binding) if managed_mcp.configured(root.parent) else None
             if mcp_endpoint:
                 from .managed_mcp_protocol import probe
