@@ -52,7 +52,8 @@ def workspace(bundle):
         )
         conn.execute("INSERT INTO publication_revisions VALUES (?, 1, ?)", (PUBLICATION, json.dumps(DRAFT)))
     with connect_closing(board="default") as conn:
-        task = kanban_db.create_task(conn, title="Confirm account access", assignee="worker")
+        task = kanban_db.create_task(conn, title="Confirm account access", assignee="worker",
+                                     body="Verify access to the brand account.")
         assert kanban_db.block_task(conn, task, kind="needs_input", reason="Choose the correct account.")
     return home, source, task
 
@@ -213,6 +214,94 @@ async def test_alert_chat_can_approve_comment_and_unblock(workspace, bundle):
         row = conn.execute("SELECT status, approved_by FROM publications WHERE id = ?", (PUBLICATION,)).fetchone()
     assert tuple(row) == ("approved", "Ana (telegram)")
     assert read_attention(home, "approval") == ([], False)
+
+
+@pytest.mark.asyncio
+async def test_private_telegram_details_precede_existing_native_actions(workspace):
+    home, source, task = workspace
+    full_text = "Opening.\n\n" + ("Long draft text. " * 65) + "\nThe last paragraph."
+    draft = {**DRAFT, "content": {**DRAFT["content"], "text": full_text}}
+    with connect_campaign_data(source / "campaigns" / "demo", write=True) as conn:
+        conn.execute("UPDATE publication_revisions SET draft = ? WHERE publication_id = ?", (json.dumps(draft), PUBLICATION))
+    with connect_closing(board="default") as conn:
+        kanban_db.add_comment(conn, task, "Ana", "Ask the owner to grant access.")
+
+    timeline = []
+
+    async def send_details(chat, text, **kwargs):
+        timeline.append((chat, "detail", text))
+        return SendResult(success=True)
+
+    async def send_card(chat, alert, **kwargs):
+        timeline.append((chat, "card", alert))
+        return SendResult(success=True, message_id=str(len(timeline)))
+
+    runner = SimpleNamespace(
+        config=GatewayConfig(platforms={Platform.TELEGRAM: PlatformConfig(enabled=True)}),
+        adapters={Platform.TELEGRAM: SimpleNamespace(send=send_details, send_oma_alert=send_card)},
+        _thread_metadata_for_target=lambda platform, chat, thread, **kw: {"thread_id": thread} if thread else None,
+    )
+    configure(home)
+    await OmaNotifications(home).tick(runner)
+    assert len(timeline) == 4
+    assert all(kind == "card" and "The last paragraph." not in alert.text for _, kind, alert in timeline)
+
+    configure(home, allow_actions=True)
+    await OmaNotifications(home).tick(runner)
+    [publication, approve, blocker, controls] = timeline[4:]
+    assert all(entry[0] == USER for entry in (publication, approve, blocker, controls))
+    assert [entry[1] for entry in (publication, approve, blocker, controls)] == ["detail", "card", "detail", "card"]
+    assert full_text in publication[2] and "Destination: instagram · clozva" in publication[2]
+    assert approve[2].buttons[0].action == "approve"
+    assert "Verify access to the brand account." in blocker[2]
+    assert "Ask the owner to grant access." in blocker[2]
+    assert [button.action for button in controls[2].buttons] == ["comment", "unblock"]
+    await OmaNotifications(home).tick(runner)
+    assert len(timeline) == 8
+
+
+@pytest.mark.asyncio
+async def test_blockers_list_groups_boards_with_short_reasons_and_detail_commands(workspace):
+    from gateway.run import GatewayRunner
+    from plugins.platforms.telegram.telegram_markdown import to_markdown_v2
+
+    home, _, default_task = workspace
+    configure(home)
+    board = "campaign-social"
+    kanban_db.create_board(board, name="Social Community")
+    publication = "e" * 32
+    worker_log = (
+        "pid 2718 exited with code 130 [owner admission settled interrupted] "
+        "Worker's last output: 'Session: local-example-session'"
+    )
+    with connect_closing(board=board) as conn:
+        interrupted = kanban_db.create_task(conn, title=f"Publish publication {publication}", priority=3)
+        assert kanban_db.block_task(conn, interrupted, reason=worker_log)
+        blocked_post = kanban_db.create_task(conn, title=f"Publish publication {'f' * 32}", priority=2)
+        assert kanban_db.block_task(
+            conn, blocked_post, reason=f"Publication {'f' * 32} rev 1 is an Instagram feed post with no media asset.",
+        )
+        for title in ("Check channel access", "Review publishing scope"):
+            task = kanban_db.create_task(conn, title=title)
+            assert kanban_db.block_task(conn, task, reason="Check the account permissions before continuing.")
+
+    runner = object.__new__(GatewayRunner)
+    runner.config = GatewayConfig(multiplex_profiles=False)
+    first = await runner._handle_blockers_command(event_for(runner, home, "/blockers"))
+    assert first.startswith("**Blocked tasks (5)**\n\nPage 1 of 2")
+    assert f"**Default**\n\n**Confirm account access**\nChoose the correct account.\n`/blockers show default/{default_task}`" in first
+    assert first.count("**Social Community**") == 1
+    assert f"**Publish · eeeeeeee**\nThe worker was interrupted.\n`/blockers show {board}/{interrupted}`" in first
+    assert "An Instagram feed post with no media asset." in first
+    assert "local-example-session" not in first and publication not in first
+    assert "Next · `/blockers 2`" in first
+    assert "*Social Community*" in to_markdown_v2(first)
+
+    second = await runner._handle_blockers_command(event_for(runner, home, "/blockers 2"))
+    assert "Page 2 of 2" in second and "Previous · `/blockers 1`" in second
+    assert "Next ·" not in second
+    detail = await runner._handle_blockers_command(event_for(runner, home, f"/blockers show {board}/{interrupted}"))
+    assert worker_log in detail
 
 
 @pytest.mark.asyncio

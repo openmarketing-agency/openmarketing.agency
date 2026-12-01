@@ -4,19 +4,26 @@ from contextlib import closing
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import re
 import sqlite3
+from textwrap import shorten
 from typing import Literal
 from urllib.parse import quote, urlencode, urlsplit
 
 from agent.redact import redact_credential_shapes
 from agent.runtime_scope import bind_profile_scope
 from hermes_cli import kanban_db
+from hermes_cli.kanban_db_dispatch import WORKER_OUTPUT_SEP
 from hermes_cli.oma_campaigns.install import _campaigns_dir
 from hermes_cli.oma_campaigns.publications import PublicationError, _campaign
 from hermes_cli.oma_campaigns.storage import campaign_data_exists, connect_campaign_data
+from hermes_cli.oma_workspace.errors import WorkspaceError
 from hermes_cli.sqlite_safe_read import connect_tracked
 
 AttentionKind = Literal["approval", "blocker"]
+_PUBLICATION_TITLE = re.compile(r"Publish publication ([a-f0-9]{32})")
+_WORKER_EXIT = re.compile(r"^pid [0-9]+ exited with code (-?[0-9]+)")
+_TASK_REF = re.compile(r"([a-z0-9][a-z0-9_-]{0,63})/([a-z0-9][a-z0-9_-]{0,63})")
 
 
 @dataclass(frozen=True)
@@ -28,6 +35,9 @@ class AttentionItem:
     preview: str = ""
     image_url: str = ""
     schedule_version: int = 0
+    board_name: str = ""
+    list_label: str = ""
+    list_reason: str = ""
 
 
 def _chat_text(value: object, limit: int) -> str:
@@ -43,6 +53,13 @@ def _chat_block(value: object, limit: int) -> str:
         return ""
     text = "\n".join(part for part in (_chat_text(line, limit) for line in value.split("\n")) if part)
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def detail_text(value: str) -> str:
+    """Preserve the content and its line breaks while filtering credentials and chat mentions."""
+    text = redact_credential_shapes(value, force=True, redact_url_credentials=True)
+    text = re.sub(r"(?i)@(everyone|here)\b", r"＠\1", text)
+    return re.sub(r"<(?=[@!#])", "＜", text)
 
 
 def _https_url(value: object) -> str:
@@ -109,25 +126,106 @@ def _blocked_tasks(board: dict) -> list[AttentionItem]:
     with closing(connect_tracked(path.as_uri() + "?mode=ro", uri=True, timeout=0.25, tracking_path=path)) as conn:
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN")  # Read task state and its transition in the same snapshot.
-        return [_task_item(conn, board["slug"], task) for task in kanban_db.list_tasks(conn, status="blocked")]
+        return [_task_item(conn, board, task) for task in kanban_db.list_tasks(conn, status="blocked")]
 
 
-def _task_item(conn: sqlite3.Connection, board: str, task: kanban_db.Task) -> AttentionItem:
-    event = conn.execute(
+def _latest_block_event(conn: sqlite3.Connection, task_id: str) -> sqlite3.Row | None:
+    return conn.execute(
         """SELECT id, kind, payload FROM task_events
            WHERE task_id = ? AND kind IN ('blocked', 'gave_up', 'unblocked')
            ORDER BY id DESC LIMIT 1""",
-        (task.id,),
+        (task_id,),
     ).fetchone()
+
+
+def _block_reason(event: sqlite3.Row | None, task: kanban_db.Task) -> str:
     # A previous blocker must not supply a reason after an unblock.
     payload = json.loads(event["payload"] or "{}") if event and event["kind"] != "unblocked" else {}
     reason = payload.get("reason") if isinstance(payload, dict) else None
+    if isinstance(reason, str) and reason.strip():
+        return reason
+    return task.last_failure_error or "No blocker reason was recorded."
+
+
+def _blocker_overview(title: str, reason: str) -> tuple[str, str]:
+    """Keep the overview focused on the reason and preserve diagnostics in the detail view."""
+    head = reason.partition(WORKER_OUTPUT_SEP)[0].strip()
+    if "owner admission settled interrupted" in head.casefold():
+        head = "The worker was interrupted."
+    elif exit_status := _WORKER_EXIT.match(head):
+        head = f"The worker exited with code {exit_status[1]}."
+    if publication := _PUBLICATION_TITLE.fullmatch(title):
+        title = f"Publish · {publication[1][:8]}"
+        prefix = rf"^Publication {publication[1]}(?: rev(?:ision)? [0-9]+)? (?:could not be delivered:\s*|is )?"
+        head = re.sub(prefix, "", head, count=1, flags=re.IGNORECASE)
+        if head.startswith(("a ", "an ", "the ")):
+            head = head[:1].upper() + head[1:]
+    summary = _chat_text(head, 500) or "See task details for the blocker reason."
+    return _chat_text(title, 100), shorten(summary, width=120, placeholder="…")
+
+
+def _task_item(conn: sqlite3.Connection, board: dict, task: kanban_db.Task) -> AttentionItem:
+    slug = board["slug"]
+    event = _latest_block_event(conn, task.id)
+    reason = _block_reason(event, task)
+    label, summary = _blocker_overview(task.title, reason)
     return AttentionItem(
-        (board, task.id, event["id"] if event else 0),
-        f"{_chat_text(task.title, 100) or task.id} ({board})",
-        "/tasks?" + urlencode({"task": f"{board}/{task.id}"}) + "#task-detail",
-        _chat_text(reason or task.last_failure_error, 160) or "Open the task in OMA for details.",
+        (slug, task.id, event["id"] if event else 0),
+        f"{_chat_text(task.title, 100) or task.id} ({slug})",
+        "/tasks?" + urlencode({"task": f"{slug}/{task.id}"}) + "#task-detail",
+        _chat_text(reason, 160),
+        board_name=_chat_text(board.get("name"), 80) or slug,
+        list_label=label or task.id,
+        list_reason=summary,
     )
+
+
+def read_blocker(home: Path, board: str, task_id: str, page: int) -> tuple[int, str]:
+    """Read a blocked task and one page of comments in the same snapshot."""
+    with bind_profile_scope(home, hydrate_secrets=False):
+        if not kanban_db.board_exists(board) or kanban_db.read_board_metadata(board).get("archived"):
+            raise WorkspaceError(404, "Kanban board not found.")
+        path = kanban_db.kanban_db_path(board=board)
+        if path.is_symlink() or kanban_db.board_dir(board).is_symlink() or not path.is_file():
+            raise WorkspaceError(404, "Kanban board not found.")
+        with closing(connect_tracked(path.as_uri() + "?mode=ro", uri=True, timeout=0.25, tracking_path=path)) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("BEGIN")
+            task = kanban_db.get_task(conn, task_id)
+            if task is None or task.status != "blocked":
+                raise WorkspaceError(409, "This task is no longer blocked.")
+            event = _latest_block_event(conn, task_id)
+            reason = _block_reason(event, task)
+            size = 5
+            comments = conn.execute(
+                """SELECT author, body FROM task_comments WHERE task_id = ?
+                   ORDER BY id DESC LIMIT ? OFFSET ?""",
+                (task_id, size + 1, (page - 1) * size),
+            ).fetchall()
+    ref = f"{board}/{task_id}"
+    lines = [f"Blocked task · {ref}", detail_text(task.title),
+             f"Assigned to: {detail_text(task.assignee or 'Unassigned')}", f"Blocker: {detail_text(reason)}"]
+    if task.body:
+        lines.extend(("", "Task description", detail_text(task.body)))
+    if task.user_summary or task.result:
+        lines.extend(("", "Latest update", detail_text(task.user_summary or task.result)))
+    lines.extend(("", f"Comments · page {page}"))
+    lines.extend(f"{detail_text(row['author'])}\n{detail_text(row['body'])}" for row in comments[:size])
+    if not comments:
+        lines.append("No comments on this page.")
+    if len(comments) > size:
+        lines.append(f"Older comments · /blockers show {ref} {page + 1}")
+    if page > 1:
+        lines.append(f"Newer comments · /blockers show {ref} {page - 1}")
+    return (event["id"] if event else 0), "\n".join(lines)
+
+
+def show_blocker(home: Path, args: list[str]) -> str:
+    page = args[2] if len(args) == 3 else "1"
+    if (len(args) not in (2, 3) or not (ref := _TASK_REF.fullmatch(args[1]))
+            or not re.fullmatch(r"[1-9][0-9]{0,5}", page)):
+        return "Use /blockers show <board/task> [page]."
+    return read_blocker(home, *ref.groups(), int(page))[1]
 
 
 def read_attention(home: Path, kind: AttentionKind) -> tuple[list[AttentionItem], bool]:
