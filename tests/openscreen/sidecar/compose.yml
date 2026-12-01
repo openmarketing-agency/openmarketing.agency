@@ -1,0 +1,43 @@
+# Two-container experiment: Hermes (agent) and OpenScreen (sidecar) share only an HTTP MCP
+# endpoint with a bearer key and one media folder mounted at the same path in both.
+name: oma-openscreen-sidecar
+services:
+  demo-app:
+    image: python:3.13-alpine
+    command: python -m http.server 8765 --directory /site
+    volumes: ["../fixtures/demo-app:/site:ro"]
+    healthcheck: { test: [CMD, python, -c, "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8765/index.html')"], interval: 3s, retries: 20 }
+
+  openscreen:
+    image: oma-openscreen-sidecar:latest
+    platform: linux/amd64
+    shm_size: 2g
+    init: true
+    environment:
+      OPENSCREEN_API_KEY: ${OPENSCREEN_API_KEY:?}
+    volumes: ["${MEDIA_DIR:?}:/srv/oma-media"]
+    ports: ["127.0.0.1:8931:8931"]   # what OMA's native compose will publish on the host
+    depends_on: { demo-app: { condition: service_healthy } }
+
+  bench:
+    image: oma-openscreen-sidecar:latest
+    platform: linux/amd64
+    profiles: [bench]
+    entrypoint: ["node", "/opt/openscreen-bridge/bench-http.mjs"]
+    environment:
+      OPENSCREEN_API_KEY: ${OPENSCREEN_API_KEY:?}
+    volumes: ["${MEDIA_DIR:?}:/srv/oma-media"]
+    depends_on: { openscreen: { condition: service_healthy } }
+
+  agent:
+    image: oma-openscreen-agent-http:latest
+    platform: linux/amd64
+    profiles: [agent]
+    environment:
+      OPENSCREEN_API_KEY: ${OPENSCREEN_API_KEY:?}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      AGENT_PROMPT_FILE: /opt/harness/prompt.txt
+      AGENT_TOOLSETS: file,terminal,skills,memory,mcp-openscreen
+      OUT: /srv/oma-media
+    volumes: ["${MEDIA_DIR:?}:/srv/oma-media"]
+    depends_on: { openscreen: { condition: service_healthy } }

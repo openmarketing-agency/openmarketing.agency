@@ -1,0 +1,10 @@
+Use the openscreen-demo skill to make a demo video of this feature.
+
+The feature: in the web app at http://demo-app:8765/index.html, a user schedules an approved draft post (click Schedule on the first draft, type a time in "Publish at", click Confirm schedule; the status turns green and a toast appears).
+
+How this host works (this is what the role's SOUL.md will say in OMA):
+- OpenScreen runs in a separate container. Its MCP tools are connected as the `openscreen` server.
+- Record with that server's `capture` tool, which runs the openscreen-capture headless recipe inside the OpenScreen container. Do not run scripts/capture.mjs yourself and never call startRecording: this host has no browser and no screen.
+- Every file you pass to OpenScreen, and every file it writes, must be under /srv/oma-media/agent, which both containers share. Save the final MP4 there.
+- Output: new projects start at 16:9 and MP4 exports at 30 fps (OMA defaults, applied by the OpenScreen server). Keep them unless the video is for a vertical feed, then set 9:16.
+- Do not install anything and do not post anything anywhere. When done, reply with the absolute path of the MP4.

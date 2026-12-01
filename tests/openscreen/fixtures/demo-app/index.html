@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OMA — Schedule a campaign post</title>
+<style>
+  :root { --ink:#16181d; --muted:#6b7280; --line:#e5e7eb; --brand:#4f46e5; --ok:#059669; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:#f6f7fb; }
+  header { display:flex; align-items:center; gap:12px; padding:18px 32px; background:#fff; border-bottom:1px solid var(--line); }
+  header b { font-size:18px; }
+  header span { color:var(--muted); }
+  main { display:grid; grid-template-columns: 1fr 380px; gap:24px; padding:28px 32px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px; }
+  h2 { margin:0 0 12px; font-size:16px; }
+  .post { display:flex; gap:14px; align-items:flex-start; padding:12px 0; border-top:1px solid var(--line); }
+  .post:first-of-type { border-top:0; }
+  .thumb { width:56px; height:56px; border-radius:8px; background:linear-gradient(135deg,#c7d2fe,#fbcfe8); flex:none; }
+  .meta { color:var(--muted); font-size:13px; }
+  .tag { display:inline-block; font-size:12px; padding:2px 8px; border-radius:99px; background:#eef2ff; color:var(--brand); }
+  .tag.ok { background:#ecfdf5; color:var(--ok); }
+  button { font:inherit; border:0; border-radius:8px; padding:9px 16px; cursor:pointer; }
+  .primary { background:var(--brand); color:#fff; }
+  label { display:block; font-size:13px; color:var(--muted); margin:14px 0 6px; }
+  input, select { width:100%; font:inherit; padding:9px 12px; border:1px solid var(--line); border-radius:8px; }
+  #panel { display:none; }
+  #panel.open { display:block; }
+  #toast { position:fixed; right:32px; bottom:28px; background:var(--ink); color:#fff; padding:12px 18px; border-radius:10px; opacity:0; transition:opacity .25s; }
+  #toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<header><b>OpenMarketing Agency</b><span>Spring launch · Social &amp; Community</span></header>
+<main>
+  <section class="card">
+    <h2>Drafts ready to publish</h2>
+    <div class="post" id="post-1">
+      <div class="thumb"></div>
+      <div style="flex:1">
+        <div><b>We rebuilt onboarding from scratch</b></div>
+        <div class="meta">LinkedIn · written by Writer agent · approved</div>
+        <div style="margin-top:8px"><span class="tag" id="status-1">Draft</span></div>
+      </div>
+      <button class="primary" id="schedule-1">Schedule</button>
+    </div>
+    <div class="post">
+      <div class="thumb"></div>
+      <div style="flex:1">
+        <div><b>3 ways teams waste their launch week</b></div>
+        <div class="meta">X · thread · awaiting review</div>
+        <div style="margin-top:8px"><span class="tag">Draft</span></div>
+      </div>
+    </div>
+  </section>
+  <aside class="card" id="panel">
+    <h2>Schedule post</h2>
+    <label for="when">Publish at</label>
+    <input id="when" placeholder="e.g. Tue 9:00">
+    <label for="channel">Channel</label>
+    <select id="channel"><option>LinkedIn — company page</option><option>X — @oma</option></select>
+    <div style="margin-top:18px"><button class="primary" id="confirm">Confirm schedule</button></div>
+  </aside>
+</main>
+<div id="toast">Scheduled — the Publisher agent will post it on time.</div>
+<script>
+  const $ = (s) => document.querySelector(s);
+  $("#schedule-1").onclick = () => $("#panel").classList.add("open");
+  $("#confirm").onclick = () => {
+    const status = $("#status-1");
+    status.textContent = "Scheduled · " + ($("#when").value || "Tue 9:00");
+    status.classList.add("ok");
+    $("#panel").classList.remove("open");
+    $("#toast").classList.add("show");
+  };
+</script>
+</body>
+</html>
