@@ -62,7 +62,7 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   assert.deepEqual(await readCampaignToolConnections("demo"), legacy);
   returned = { configured: true, connections: {}, revision, integrations: [{ ...integration, credentials }, {
     ...integration, id: "github", name: "GitHub", composio: "github", local: false, binding: null, explicit: false,
-    effective_source: "composio", composio_status: "unavailable", deployments: [],
+    effective_source: null, composio_status: "not-selected", deployments: [],
   }, {
     ...integration, id: "legacy", name: "Legacy", deployments: [{ ...deployment, deployment_name: "Company Blog" }],
   }] };
@@ -72,7 +72,7 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   assert.equal(modern.integrations?.[0]?.name, "WordPress");
   assert.equal(modern.integrations?.[1]?.name, "GitHub");
   assert.deepEqual(modern.integrations?.[0]?.binding, binding);
-  assert.equal(modern.integrations?.[1]?.composio_status, "unavailable");
+  assert.equal(modern.integrations?.[1]?.composio_status, "not-selected");
   assert.equal(modern.revision, revision);
   assert.doesNotMatch(JSON.stringify(modern), /synthetic app password/);
 
@@ -85,14 +85,15 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   const external = { revision, integration_id: "slack", binding: { source: "external-mcp", endpoint_id: "approved-1" } };
   assert.deepEqual(await saveCampaignIntegrationConnection("demo", external), { staged: true });
   assert.deepEqual(writes.splice(0), [{ method: "POST", url: `${path}/integration-connection`, body: external }]);
-  const scopedError = "This campaign needs a scoped Composio router before it can combine Composio with another source or an explicit disconnect.";
-  error = { status: 422, message: scopedError };
-  await assert.rejects(saveCampaignIntegrationConnection("demo", external), { status: 422, message: scopedError });
+
   error = { status: 409, message: credentials.application_password };
   await assert.rejects(saveCampaignIntegrationConnection("demo", input), { status: 409, message: "This campaign changed. Reload it and try again." });
   error = undefined;
   writes.length = 0;
   const model = { ...configuration, modelKey: "" };
+  assert.match((await saveCampaignConfiguration("demo", model, true)).error ?? "", /Choose a connection in Tools for: GitHub/);
+  assert.deepEqual(writes, []);
+  returned = { ...legacy, integrations: [integration] };
   assert.equal((await saveCampaignConfiguration("demo", model, true)).deployed, true, "local selection doesn't need a legacy MCP URL");
   assert.deepEqual(writes.splice(0).map(({ url }) => url), ["config", "sync", "deploy", "lifecycle"].map((part) => `${path}/${part}`));
   returned = { ...legacy, integrations: [{ ...integration, name: "WordPress", deployments: [] }] };
@@ -100,8 +101,8 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   assert.deepEqual(writes, []);
 
   const disconnect = { revision, integration_id: "wordpress", binding: null };
-  assert.deepEqual(await saveCampaignIntegrationConnection("demo", disconnect), { staged: true });
-  assert.deepEqual(writes.splice(0), [{ method: "POST", url: `${path}/integration-connection`, body: disconnect }]);
+  await assert.rejects(saveCampaignIntegrationConnection("demo", disconnect), { status: 422 });
+  assert.deepEqual(writes, []);
   returned = { ...legacy, integrations: [{ ...integration, binding: null, effective_source: null, applied: true }] };
   assert.equal((await saveCampaignConfiguration("demo", model, true)).deployed, true, "explicit disconnect is not a legacy MCP requirement");
 });

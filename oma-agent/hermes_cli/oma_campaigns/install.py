@@ -447,7 +447,7 @@ def ensure_analyst(home: Path, config_path: Path, config: dict) -> dict:
     from hermes_cli.oma_campaigns.analytics_cron import ensure_job
     from hermes_cli._startup_fast import project_root_str
     from hermes_cli.oma_campaigns.bundle import seed_analytics_skills
-    from hermes_cli.oma_campaigns.credentials import remove_retired_analytics_keys, retired_analytics_keys
+    from hermes_cli.oma_campaigns.credentials import remove_profile_credentials, retired_analytics_keys
 
     campaign_id = config["id"]
     agent_id = campaign_role_id(campaign_id, "analyst")
@@ -497,7 +497,7 @@ def ensure_analyst(home: Path, config_path: Path, config: dict) -> dict:
                                                description=agent.description, soul=soul),
                           initialize=partial(_initialize, agent, configs[agent_id], credentials))
 
-    remove_retired_analytics_keys(profile, retired_analytics_keys(load_env_file(_real_path(profile / ".env"))))
+    remove_profile_credentials(profile, retired_analytics_keys(load_env_file(_real_path(profile / ".env"))))
     if write_record:
         atomic_config_replace(record_path, authored)
     if config.get("mode") == "control" and config.get("installation_state") == "installed":

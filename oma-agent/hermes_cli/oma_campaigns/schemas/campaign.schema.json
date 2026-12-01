@@ -48,8 +48,18 @@
   },
   "$defs": {
     "integration_connections": {
-      "type": "object", "description": "Explicit source per integration; null disconnects without fallback.",
+      "type": "object", "description": "Explicit sources by integration, with one shared Composio entry. Older per-app Composio selections and nulls are accepted for compatibility.",
       "propertyNames": { "$ref": "#/properties/id", "maxLength": 64 },
+      "properties": {
+        "composio": {
+          "type": "object", "required": ["source", "integrations"], "additionalProperties": false,
+          "properties": {
+            "source": { "const": "composio" },
+            "integrations": { "type": "array", "minItems": 1, "uniqueItems": true,
+              "items": { "$ref": "#/properties/id", "maxLength": 64 } }
+          }
+        }
+      },
       "additionalProperties": { "$ref": "#/$defs/integration_connection" }
     },
     "integration_connection": {

@@ -88,5 +88,4 @@ test("switching sources does not carry an endpoint selection or turn a local ID 
   assert.deepEqual(choice({ source: "composio" }), { source: "composio" });
   assert.equal(choice({ source: "external-mcp" }), undefined);
   assert.equal(choice({ source: "external-mcp", endpointId: deployment.deployment_id }), undefined);
-  assert.equal(choice({ source: "disconnect" }), null);
 });

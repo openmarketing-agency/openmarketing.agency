@@ -570,9 +570,8 @@ async function campaignToolReadiness(campaign: SavedCampaign, start: boolean) {
 }
 
 const integrationConnectionUpdate = z.strictObject({
-  revision, integration_id: workspaceId, binding: integrationBinding.nullable(),
+  revision, integration_id: workspaceId, binding: integrationBinding,
 });
-const scopedComposioError = "This campaign needs a scoped Composio router before it can combine Composio with another source or an explicit disconnect.";
 
 /** Stage the desired connection only. The agent verifies the target and the expected revision. */
 export async function saveCampaignIntegrationConnection(id: string, input: unknown): Promise<CampaignConfigurationResult> {
@@ -590,8 +589,7 @@ export async function saveCampaignIntegrationConnection(id: string, input: unkno
     } catch (error) {
       // Show approved operator guidance, not raw upstream error bodies.
       const status = error instanceof WorkspaceRequestError ? error.status : 502;
-      const message = status === 422 && error instanceof WorkspaceRequestError && error.message === scopedComposioError ? scopedComposioError
-        : status === 409 ? "This campaign changed. Reload it and try again."
+      const message = status === 409 ? "This campaign changed. Reload it and try again."
         : status === 429 ? "Another connection check is running. Try again in a moment."
         : [404, 405, 501].includes(status) ? "This connection couldn’t be found or is no longer supported. Refresh the list and retry."
         : [400, 401, 403, 412, 422].includes(status) ? "Couldn’t verify the selected connection. Check its setup and status, then retry."

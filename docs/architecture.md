@@ -190,6 +190,8 @@ OMA chat activity and background completion delivery are implemented in [the age
 
 Campaign and OMA agent records author sources as `integration_connections`. The agent record holds explicit overrides only; an omitted entry inherits the campaign at sync. The native Hermes profile holds the generated `mcp_servers` and admitted toolsets. The shared Composio router is configured separately in the default agent’s Settings. Managed app destinations belong to the campaign.
 
+In campaign YAML, `integration_connections.composio` is a single `{source: composio, integrations: [github, slack]}` entry. Other sources retain their app-specific entries. Listing an app in `integrations` alone does not select Composio. Workspace updates the group on **Connect**, sync rewrites legacy explicit per-app entries to the same shape, and switching the last app away removes the shared route from the campaign’s agent profiles on sync. The app list controls when the router is installed; it does not restrict the upstream router’s permissions.
+
 For [registered managed app MCP endpoints](environment-variables.md#mcp-for-oma-managed-apps), campaign sync generates one route per app for every campaign role. The routes share a per-profile `OMA_MCP_KEY`; it is scoped to Workspace's managed MCP paths, not the Console API. Workspace checks the live binding and deployment and uses the app's own upstream credential. It forwards the upstream tools without role-based filtering. The existing managed WordPress worker still enforces approval for OMA publication records; direct provider writes via upstream MCP are separate and use the upstream account's permissions.
 
 ## 6. Campaign save, sync, deploy, and start

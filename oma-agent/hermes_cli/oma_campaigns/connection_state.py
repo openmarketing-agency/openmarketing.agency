@@ -17,7 +17,7 @@ EXTERNAL_ENDPOINT = re.compile(rf"(?:{IDENTIFIER.pattern}|{WORKSPACE_ENDPOINT.pa
 INSTANCE = re.compile(r"inst_[a-f0-9]{12}")
 DEPLOYMENT = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 CONNECTORS = {"wordpress", "listmonk", "ghost", "umami"}
-MIXED_SOURCE_ERROR = "This campaign needs a scoped Composio router before it can combine Composio with another source or an explicit disconnect."
+COMPOSIO = "composio"
 _FIELDS = {
     "oma-managed": {"instance_id": INSTANCE, "app_id": IDENTIFIER, "deployment_id": DEPLOYMENT},
     "composio": {},
@@ -50,26 +50,50 @@ def selected_ids(campaign: Mapping) -> list[str]:
 
 
 def saved_bindings(campaign: Mapping) -> dict:
+    """Expand the shared Composio entry to per-app bindings for internal consumers."""
     raw = campaign.get(CONNECTIONS, {})
     if not isinstance(raw, Mapping):
         raise ValueError("The saved integration connections must map integration IDs to bindings.")
     bindings = {}
     for key, binding in raw.items():
-        if not matches(IDENTIFIER, key):
-            raise ValueError("The saved integration connections have an invalid integration ID.")
-        key = canonical_integration_id(key)
-        if key in bindings:
-            raise ValueError("The saved integration connections contain duplicate aliases.")
-        bindings[key] = parse_binding(binding)
+        if key == COMPOSIO:
+            if (not isinstance(binding, Mapping) or set(binding) != {"source", "integrations"}
+                    or binding["source"] != COMPOSIO or not isinstance(binding["integrations"], list)
+                    or not binding["integrations"]):
+                raise ValueError("The shared Composio connection needs a list of integration IDs.")
+            for member in binding["integrations"]:
+                _add_binding(bindings, member, {"source": COMPOSIO})
+            continue
+        _add_binding(bindings, key, binding)
     return bindings
+
+
+def _add_binding(bindings: dict, key: object, binding: object) -> None:
+    if not isinstance(key, str) or not matches(IDENTIFIER, key) or key == COMPOSIO:
+        raise ValueError("The saved integration connections have an invalid integration ID.")
+    key = canonical_integration_id(key)
+    if key in bindings:
+        raise ValueError("The saved integration connections contain duplicate integration IDs.")
+    bindings[key] = parse_binding(binding)
+
+
+def pack_bindings(bindings: Mapping) -> dict:
+    """Write one shared route while retaining which apps explicitly selected it."""
+    result = {}
+    composio = []
+    for key, binding in bindings.items():
+        if binding and binding["source"] == COMPOSIO:
+            composio.append(key)
+        elif binding:
+            result[key] = binding
+    if composio:
+        result[COMPOSIO] = {"source": COMPOSIO, "integrations": sorted(composio)}
+    return result
 
 
 def effective_sources(campaign: Mapping) -> dict[str, str | None]:
     bindings = saved_bindings(campaign)
-    catalog = integration_catalog()
-    return {key: (bindings[key]["source"] if bindings[key] else None) if key in bindings else (
-        "composio" if catalog.get(key, {}).get("composio") else None
-    ) for key in selected_ids(campaign)}
+    return {key: (bindings[key]["source"] if bindings.get(key) else None) for key in selected_ids(campaign)}
 
 
 def route_digest(campaign: Mapping) -> str:
@@ -96,10 +120,6 @@ def validate_routing(campaign: Mapping) -> dict[str, str | None]:
         if binding["source"] == "oma-managed" and (key not in CONNECTORS or binding["app_id"] != key
                                                      or not catalog.get(key, {}).get("local")):
             raise ValueError("The selected integration has no OMA-managed connector for that app.")
-    if CONNECTIONS in campaign and "composio" in sources.values() and set(sources.values()) != {"composio"}:
-        # The current search/execute router can expose toolkits beyond those requested.
-        # Do not admit it when it could bypass a local/external choice or disconnect.
-        raise ValueError(MIXED_SOURCE_ERROR)
     return sources
 
 
@@ -137,15 +157,20 @@ def _role_connections(campaign: Mapping | None, agent: Mapping) -> dict:
     if campaign is None:
         return {"integrations": list(overrides), **({CONNECTIONS: overrides} if CONNECTIONS in agent else {})}
     allowed = saved_bindings(campaign)
+    combined = dict(allowed)
     for key, binding in overrides.items():
         original = allowed.get(key)
+        # A stale role override must not re-enable a router the campaign did not select.
+        if binding and binding["source"] == COMPOSIO and binding != original:
+            continue
         # Private credentials and publishing approvals are tied to the campaign's
         # exact managed destination, never to an agent-authored replacement.
         if binding != original and any(item and (
             item["source"] == "oma-managed" or WORKSPACE_ENDPOINT.fullmatch(item.get("endpoint_id", ""))
         ) for item in (original, binding)):
             raise ValueError("Change private MCP connections in Campaign → Tools, not in an agent override.")
-    return dict(campaign) if CONNECTIONS not in agent else {**campaign, CONNECTIONS: {**allowed, **overrides}}
+        combined[key] = binding
+    return {**campaign, CONNECTIONS: combined}
 
 
 def role_routing(campaign: Mapping | None, defaults: Mapping, record: Mapping, native: Mapping) -> dict:
@@ -163,6 +188,6 @@ def role_routing(campaign: Mapping | None, defaults: Mapping, record: Mapping, n
     unmanaged = routed_servers(routes, unmanaged, managed=False)
     servers = {**unmanaged, **managed}
     return {
-        **({"mcp_servers": servers} if servers or "mcp_servers" in native else {}),
+        **({"mcp_servers": servers} if servers or defaults or "mcp_servers" in native else {}),
         **({MANAGED_MCP: sorted(managed)} if managed or MANAGED_MCP in native else {}),
     }

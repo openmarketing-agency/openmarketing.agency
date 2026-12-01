@@ -348,14 +348,14 @@ def test_failed_journal_commit_restores_previous_deployment_binding(campaign, ma
     assert bindings.resolve_wordpress(root.parent, BINDING) == previous
 
 
-def test_disconnect_is_explicit_and_revision_checked(campaign):
+def test_legacy_clear_removes_the_saved_binding_and_checks_revision(campaign):
     root, path = campaign
     original = server.campaign_tool_connections(root, "test")
     result = server.update_campaign_integration_connection(root, "test", {
         "revision": original["revision"], "integration_id": "wordpress-com", "binding": None,
     }, Lock())
     assert result["revision"] != original["revision"]
-    assert safe_load(path.read_text())["integration_connections"] == {"wordpress": None}
+    assert safe_load(path.read_text())["integration_connections"] == {}
     assert safe_load(path.read_text())["integrations"] == ["wordpress"]
     current = server.campaign_tool_connections(root, "test")
     assert current["integrations"][0]["binding"] is None
@@ -400,7 +400,7 @@ def test_wordpress_credentials_are_private_and_target_is_exact(campaign, tmp_pat
     assert server.campaign_tool_connections(root, "test")["integrations"][0]["local_status"] == "replaced"
 
 
-def test_explicit_routing_suppresses_inheritance_and_blocks_mixed_sources(tmp_path):
+def test_router_requires_a_saved_campaign_selection(tmp_path):
     from hermes_cli.config import atomic_config_write
     from hermes_cli.oma_campaigns.connection_state import role_routing
     from hermes_cli.oma_campaigns.defaults import snapshot
@@ -411,41 +411,84 @@ def test_explicit_routing_suppresses_inheritance_and_blocks_mixed_sources(tmp_pa
     }})
     legacy, _ = snapshot(tmp_path, {"integrations": ["wordpress-com"]})
     assert "composio" in legacy["mcp_servers"]
-    explicit = {"integrations": ["wordpress-com"], "integration_connections": {"wordpress": None}}
+    explicit = {"integrations": ["wordpress-com", "github"], "integration_connections": {"wordpress": None}}
     defaults, _ = snapshot(tmp_path, explicit)
     routed = role_routing(explicit, defaults["mcp_servers"], {}, {})
     assert set(routed["mcp_servers"]) == {"operator"}
-    with pytest.raises(ValueError, match="scoped Composio router"):
-        role_routing({**explicit, "integrations": ["wordpress-com", "github"]}, defaults["mcp_servers"], {}, {})
+    stale_override = {"integration_connections": {"github": {"source": "composio"}}}
+    assert role_routing(explicit, defaults["mcp_servers"], stale_override, {}) == routed
 
 
-def test_sync_reports_applied_and_preserves_unrelated_profile_servers(bundle):
+def test_sync_keeps_one_shared_router_until_the_last_app_switches_source(bundle, monkeypatch, tmp_path):
+    from agent.secret_scope import load_env_file
     from hermes_cli.config import atomic_config_replace, read_user_config_raw
     from hermes_cli.oma_campaigns.source import read_mapping
     from hermes_cli.oma_campaigns.sync import sync_campaign
 
     home, source, main = bundle
     path = source / "campaigns/demo/config.yaml"
-    composio = {"url": "https://backend.composio.dev/tool_router/v3/router/mcp"}
+    composio = {"url": "https://backend.composio.dev/tool_router/v3/router/mcp",
+                "headers": {"x-api-key": "${COMPOSIO_API_KEY}"}}
     atomic_config_replace(home / "config.yaml", {"mcp_servers": {"composio": composio}})
-    atomic_config_replace(path, {**read_mapping(path), "integrations": ["wordpress-com"]})
+    (home / ".env").write_text("COMPOSIO_API_KEY=ak_fixture\n")
+    atomic_config_replace(path, {**read_mapping(path), "integrations": ["github", "slack", "wordpress"]})
     assert main(["install", "demo"]) == 0
     profile = home / "profiles/demo__publisher/config.yaml"
     native = read_user_config_raw(profile)
-    assert native["mcp_servers"] == {"composio": composio}
+    assert "composio" not in native.get("mcp_servers", {})
     operator = {"url": "https://operator.example.test/mcp"}
-    atomic_config_replace(profile, {**native, "mcp_servers": {**native["mcp_servers"], "manual": operator}})
-    before = server.campaign_tool_connections(source, "demo")
-    server.update_campaign_integration_connection(source, "demo", {
-        "revision": before["revision"], "integration_id": "wordpress", "binding": None,
-    }, Lock())
-    assert not server.campaign_tool_connections(source, "demo")["integrations"][0]["applied"]
-    sync_campaign(home, "demo")
-    synced = read_user_config_raw(profile)
-    assert synced["mcp_servers"] == {"manual": operator}
-    assert "mcp-composio" not in synced["agent"]["enabled_toolsets"]
-    assert "mcp-manual" in synced["agent"]["enabled_toolsets"]
-    assert server.campaign_tool_connections(source, "demo")["integrations"][0]["applied"]
+    atomic_config_replace(profile, {**native, "mcp_servers": {"manual": operator}})
+    monkeypatch.setattr(server, "query_campaign_composio", lambda _root, slugs: (True, dict.fromkeys(slugs, True), None))
+    registry = path.parent / "endpoints.json"
+    registry.write_text('{"docs":{"name":"Approved Docs","url":"https://docs.example.test/mcp","ip":"1.1.1.1"}}')
+    monkeypatch.setenv("OMA_EXTERNAL_MCP_ENDPOINTS_FILE", str(registry))
+    monkeypatch.setattr(server, "check_tools", lambda *args, **kwargs: None)
+    monkeypatch.setattr(bindings, "preflight_wordpress", lambda *args: ("https://blog.example.test/", None))
+    private = tmp_path / "connector-private"
+    private.mkdir(mode=0o700)
+    monkeypatch.setenv("OMA_CONNECTOR_PRIVATE_DIR", str(private))
+
+    def choose(app, binding):
+        return server.update_campaign_integration_connection(source, "demo", {
+            "revision": sha256(path.read_bytes()).hexdigest(), "integration_id": app, "binding": binding,
+        }, Lock())
+
+    def sync_and_check(apps):
+        assert not all(row["applied"] for row in server.campaign_tool_connections(source, "demo")["integrations"])
+        sync_campaign(home, "demo")
+        saved = read_mapping(path)["integration_connections"]
+        rows = server.campaign_tool_connections(source, "demo")["integrations"]
+        assert all(row["applied"] for row in rows)
+        assert [row["id"] for row in rows if row["effective_source"] == "composio"] == apps
+        if apps:
+            assert saved["composio"] == {"source": "composio", "integrations": apps}
+        else:
+            assert "composio" not in saved
+        for agent in read_mapping(path)["agents"]:
+            agent_profile = home / "profiles" / agent
+            synced = read_user_config_raw(agent_profile / "config.yaml")
+            assert synced.get("mcp_servers", {}).get("composio") == (composio if apps else None)
+            assert ("mcp-composio" in synced["agent"]["enabled_toolsets"]) == bool(apps)
+            assert load_env_file(agent_profile / ".env").get("COMPOSIO_API_KEY") == ("ak_fixture" if apps else None)
+        assert read_user_config_raw(profile)["mcp_servers"]["manual"] == operator
+
+    choose("github", {"source": "composio"})
+    choose("slack", {"source": "composio"})
+    choose("wordpress", BINDING)
+    assert read_mapping(path)["integration_connections"] == {
+        "composio": {"source": "composio", "integrations": ["github", "slack"]}, "wordpress": BINDING,
+    }
+    atomic_config_replace(path, {**read_mapping(path), "integration_connections": {
+        "github": {"source": "composio"}, "slack": {"source": "composio"}, "wordpress": BINDING,
+    }})
+    sync_and_check(["github", "slack"])
+    external = {"source": "external-mcp", "endpoint_id": "docs"}
+    choose("github", external)
+    sync_and_check(["slack"])
+    choose("slack", external)
+    sync_and_check([])
+    assert read_mapping(path)["integration_connections"] == {"github": external, "slack": external, "wordpress": BINDING}
+    assert load_env_file(home / ".env")["COMPOSIO_API_KEY"] == "ak_fixture"
 
 
 def test_external_only_integration_can_connect_and_sync_registered_endpoint(bundle, monkeypatch, tmp_path):
@@ -489,25 +532,21 @@ def test_external_only_integration_can_connect_and_sync_registered_endpoint(bund
         }, Lock())
 
     approved = {"source": "external-mcp", "endpoint_id": "docs"}
-    with pytest.raises(server.WorkspaceError, match="scoped Composio router"):
-        choose(approved)
-    assert not checked
-    # The guard also rejects a mixed disconnect, so isolate the external-only campaign selection.
-    atomic_config_replace(path, {**read_mapping(path), "integrations": [key]})
     with pytest.raises(server.WorkspaceError, match="operator-approved"):
         choose({**approved, "endpoint_id": "unregistered"})
     with pytest.raises(server.WorkspaceError, match="URLs and credentials"):
         choose({**approved, "url": url})
     choose(approved)
     assert checked == [(url, "docs", url)]
-    [saved] = server.campaign_tool_connections(source, "demo")["integrations"]
+    saved, unselected = server.campaign_tool_connections(source, "demo")["integrations"]
     assert saved["binding"] == approved and not saved["applied"]
+    assert unselected["effective_source"] is None
 
     sync_campaign(home, "demo")
     synced = read_user_config_raw(profile)
     assert synced["mcp_servers"] == {"manual": manual, f"oma-external-{key}": {"oma_approved_endpoint": "docs"}}
     assert f"mcp-oma-external-{key}" in synced["agent"]["enabled_toolsets"]
-    [applied] = server.campaign_tool_connections(source, "demo")["integrations"]
+    applied, _ = server.campaign_tool_connections(source, "demo")["integrations"]
     assert applied["applied"]
 
 
@@ -618,7 +657,7 @@ def test_selected_composio_failure_does_not_hide_running_wordpress(campaign, mon
 
     root, path = campaign
     path.write_text(safe_dump({"id": "test", "integrations": ["wordpress-com", "github"],
-                               "integration_connections": {"wordpress": None}}))
+                               "integration_connections": {"github": {"source": "composio"}}}))
     default = root / "agents/default/config.yaml"
     default.parent.mkdir(parents=True)
     default.write_text(safe_dump({"id": "default", "composio_router": {

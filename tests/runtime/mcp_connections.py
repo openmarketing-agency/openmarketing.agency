@@ -120,7 +120,11 @@ class ComposioConnectionsTest(unittest.TestCase):
             root = home / "oma"
             campaign = root / "campaigns" / "launch" / "config.yaml"
             campaign.parent.mkdir(parents=True)
-            campaign.write_text("id: launch\nname: Launch\nintegrations: [github, hacker-news]\n", encoding="utf-8")
+            campaign.write_text(
+                "id: launch\nname: Launch\nintegrations: [github, hacker-news]\n"
+                "integration_connections: {composio: {source: composio, integrations: [github]}}\n",
+                encoding="utf-8",
+            )
             agent = root / "agents" / "default" / "config.yaml"
             agent.parent.mkdir(parents=True)
             agent.write_text(json.dumps({"id": "default", "name": "Default", "composio_router": {
