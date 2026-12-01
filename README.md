@@ -40,10 +40,15 @@ make dev-background # Same stack in the background; returns when ready
 ./oma-cli/dist/oma status # Check the local supervisor
 ./oma-cli/dist/oma stop   # Stop either dev mode
 make dev-clean     # Stop and remove dev containers; keep .oma data and images
+make clean-docker-dry-run # Preview a Docker reset for this checkout
 make dev-console   # Standalone console development, without the local agent
 ```
 
 On Apple Silicon, `make dev-install` and `make dev` run the Agent natively on macOS and the console in local Docker. The Docker daemon must reach the Mac's loopback listeners via `host.docker.internal` (verified with Colima). The published binaries and stack bundles are still Linux-only. Use distinct ports and state for concurrent installations.
+
+Preview with `make clean-docker-dry-run`, then run `make clean-docker` by itself to apply. This stops the local dev stack and removes this checkout's identifiable Console, Camofox, and catalog containers, networks, volumes, and unused local Console builds. It leaves other projects, shared upstream images, unowned Docker resources, and host files under `.oma` alone. **Data stored only in a removed Docker volume is deleted.** For bind-backed catalog volumes, only the Docker registration is removed; the directory and any files are kept.
+
+If setup is blocked by stale catalog volume registrations and the original state and backing directories are already gone, this reset clears those registrations so you can retry setup from scratch. It does not recover missing data or reset a saved installation; use the app manager for normal lifecycle operations on existing apps.
 
 ### Data and existing installs
 
