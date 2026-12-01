@@ -230,3 +230,50 @@
   .reader-contents-toggle { display: none; }
   .reader-contents ul { display: grid; padding: 0; }
 }
+
+/* Editorial details: numbered sections, a tinted opening, and quieter structure that keeps the text in front. */
+.reader-article { counter-reset: reader-section; }
+.reader-section > h3::before {
+  counter-increment: reader-section;
+  content: counter(reader-section, decimal-leading-zero);
+  display: block;
+  margin-bottom: .5rem;
+  color: var(--accent);
+  font-size: .75rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .08em;
+}
+.reader-opening blockquote {
+  padding-inline-start: 1rem;
+  border-inline-start: 3px solid var(--accent);
+}
+.reader-opening:has(+ .reader-blocks, ~ .reader-section) { padding-bottom: clamp(1.25rem, 3cqi, 1.75rem); }
+.reader-article a { text-decoration-thickness: 1px; }
+.reader-article a:hover { text-decoration-thickness: 2px; }
+.reader-article strong { color: var(--text); font-weight: 600; }
+.reader-article .doc-points > li::marker,
+.reader-article .doc-steps > li::marker { color: var(--accent); font-variant-numeric: tabular-nums; }
+.reader-article .doc-steps > li::marker { font-weight: 600; }
+
+/* A Markdown blockquote is a pulled-out remark: a tinted panel with an accent edge instead of a glyph. */
+.reader-article .doc-callout {
+  padding: .875rem 1.125rem;
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 2px var(--radius) var(--radius) 2px;
+  background: var(--active);
+  font-weight: 500;
+}
+.reader-article .doc-callout::before { content: none; }
+
+.reader-article .doc-table { border-radius: var(--radius); }
+.reader-article .doc-table table { font-variant-numeric: tabular-nums; }
+.reader-article .doc-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--raised) 55%, var(--surface)); }
+.reader-article .doc-table tbody tr:hover { background: var(--active); }
+.reader-article .doc-stats div { border-inline-start: 3px solid var(--accent); border-radius: 2px 8px 8px 2px; background: var(--active); }
+.reader-article .doc-chips > li { border-color: color-mix(in srgb, var(--accent) 25%, var(--border)); background: var(--active); color: var(--accent-hover); }
+.reader-article .doc-code { border: 1px solid var(--border); }
+.reader-section[data-paired] .reader-groups > * { border-top: 2px solid color-mix(in srgb, var(--accent) 35%, var(--border)); }
+
+.reader-contents a { margin-inline-start: -.75rem; padding-inline-start: .75rem; border-inline-start: 2px solid transparent; }
+.reader-contents a:hover { border-inline-start-color: var(--accent); color: var(--text); text-decoration: none; }

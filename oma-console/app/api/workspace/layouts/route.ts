@@ -40,7 +40,7 @@ async function resolveDocument(input: unknown) {
   if (parsed.data.contentHash && parsed.data.contentHash !== documentHash(markdown)) {
     throw new WorkspaceRequestError(409, "The document changed. Reload to design the latest version.");
   }
-  return { markdown, reuseExisting: parsed.data.reuseExisting, retryHint: parsed.data.retryHint };
+  return { markdown, kind: parsed.data.kind, reuseExisting: parsed.data.reuseExisting, retryHint: parsed.data.retryHint };
 }
 
 function errorResponse(error: unknown) {
@@ -84,7 +84,7 @@ export async function POST(request: Request) {
       };
       try {
         // Generation continues if the reader leaves, so the finished design is still saved.
-        const layout = await generateDocumentLayout(user.id, doc.markdown, send, doc.reuseExisting, doc.retryHint);
+        const layout = await generateDocumentLayout(user.id, doc.markdown, send, doc.reuseExisting, doc.retryHint, doc.kind);
         send({ type: "saved", layout });
       } catch (error) {
         send({ type: "error", status: error instanceof WorkspaceRequestError ? error.status : 500,

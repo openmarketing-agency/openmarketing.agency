@@ -275,3 +275,23 @@ ul.doc-plain-list { list-style: disc; }
 ol.doc-plain-list { list-style: decimal; }
 .doc-plain-list li::marker { color: var(--muted); }
 .doc-quote { margin: 0; padding: 2px 0 2px 12px; border-left: 2px solid var(--border); color: var(--muted); }
+
+/* Trailing citations: compact source chips after the claim they support. */
+.doc-sources { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-inline-start: 6px; vertical-align: .08em; }
+:is(.workspace-document, .doc-prose) a.doc-source {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 500;
+  line-height: 1.6;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.workspace-document, .doc-prose) a.doc-source:hover { background: var(--active); color: var(--accent); }
