@@ -135,7 +135,15 @@ def _job_ids(value: object, context: str) -> list[str]:
     return _names([job.get("id") for job in value], f"{context}.jobs")
 
 
-def _read_agent(root: Path, campaign_id: str, agent_id: str, index: dict[str, list[Path]]) -> Agent:
+def resolve_agent_skills(names: object, agent_id: str, index: dict[str, list[Path]],
+                         *, defaults: tuple[str, ...] = ()) -> dict[str, Path]:
+    authored = _names(names, f"{agent_id}.oma_skills")
+    return resolve_skills([*authored, *(name for name in defaults if name not in authored)], agent_id, index,
+                          excluded=OMA_DEFAULT_ONLY_SKILLS | OMA_MAINTENANCE_ONLY_SKILLS)
+
+
+def _read_agent(root: Path, campaign_id: str, agent_id: str, index: dict[str, list[Path]],
+                *, default_skills: tuple[str, ...]) -> Agent:
     path = _member(root, agent_id)
     config_path = _member(path, "config.yaml")
     data = read_mapping(config_path)
@@ -155,13 +163,12 @@ def _read_agent(root: Path, campaign_id: str, agent_id: str, index: dict[str, li
     soul = _member(path, "SOUL.md").read_text(encoding="utf-8-sig")
     if not soul.strip():
         raise ValueError(f"{agent_id}: SOUL.md is empty")
-    skills = resolve_skills(data.pop("oma_skills", []), agent_id, index,
-                            excluded=OMA_DEFAULT_ONLY_SKILLS | OMA_MAINTENANCE_ONLY_SKILLS)
+    skills = resolve_agent_skills(data.pop("oma_skills", []), agent_id, index, defaults=default_skills)
     _job_ids(data.pop("jobs", []), agent_id)
     return Agent(agent_id, description, data, soul, skills)
 
 
-def resolve(home: Path, campaign_id: str, config: dict) -> Campaign:
+def resolve(home: Path, campaign_id: str, config: dict, *, default_skills: tuple[str, ...] = ()) -> Campaign:
     """Resolve authored campaign and agent records, not shipped templates."""
     oma = _member(home.resolve(), "oma")
     data = campaign_fields(config, checked_id(campaign_id))
@@ -171,5 +178,5 @@ def resolve(home: Path, campaign_id: str, config: dict) -> Campaign:
         raise ValueError(f"{campaign_id}: roster must contain the canonical publisher {publisher}")
     index = _skill_index(_member(bundle_dir(home.resolve()), "skills"))
     agents_root = _member(oma, "agents")
-    agents = tuple(_read_agent(agents_root, campaign_id, agent, index) for agent in ids)
+    agents = tuple(_read_agent(agents_root, campaign_id, agent, index, default_skills=default_skills) for agent in ids)
     return Campaign(**data, agents=agents)

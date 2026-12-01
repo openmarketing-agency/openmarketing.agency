@@ -10,11 +10,13 @@ import sys
 from tempfile import TemporaryDirectory
 
 from agent.runtime_scope import bind_profile_scope
+from hermes_cli.active_sessions import _FileLock
 from hermes_cli.config import atomic_config_replace, cfg_get, require_readable_config_before_write
 from hermes_cli.config_backend import config_version, supports_file_tooling
-from hermes_cli.oma_campaigns.bundle import seed_bundle, seed_role_skills
+from hermes_cli.oma_campaigns.bundle import HUMANIZER_SKILL, seed_bundle, seed_role_skills
 from hermes_cli.oma_campaigns.credentials import read_sync_env
 from hermes_cli.oma_campaigns.install import default_home
+from hermes_cli.oma_campaigns.role_skills import apply_role_skills, plan_initial_role_skill
 from hermes_cli.oma_campaigns.settings import ENV_REFERENCE
 from hermes_cli.oma_campaigns.source import _member
 from hermes_cli.oma_campaigns.sync import StaleRecord, profile_dir, record_dir, sync_agent
@@ -88,12 +90,15 @@ def _seed_record(home: Path, agent_id: str) -> bool:
     persona = _member(directory, "SOUL.md")
     if target.exists() and persona.exists():  # config-reader: ok — authored OMA record, not native config
         return False
-    profile = profile_dir(home, agent_id)
     name, description = _AGENTS[agent_id]
-    native = _member(profile, "config.yaml")
-    with bind_profile_scope(profile, hydrate_secrets=False):
-        config_version(native)  # Do not adopt an absent profile configuration.
-        saved = require_readable_config_before_write(native)
+    try:
+        profile = profile_dir(home, agent_id)
+        native = _member(profile, "config.yaml")
+        with bind_profile_scope(profile, hydrate_secrets=False):
+            config_version(native)  # Do not adopt an absent profile configuration.
+            saved = require_readable_config_before_write(native)
+    except FileNotFoundError:
+        return False
     record = {"id": agent_id, "name": name, "description": description, "campaign_id": None}
     model = _existing_model(saved.get("model"))
     if model is not None:
@@ -101,17 +106,24 @@ def _seed_record(home: Path, agent_id: str) -> bool:
     record.update(_seed_settings(saved))
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     seeded = False
-    # Publish missing files atomically and never replace an editor's concurrent save.
-    with TemporaryDirectory(prefix=".seed-", dir=directory) as tmp:
+    with _FileLock(_member(directory, ".sync.lock"), timeout=10), TemporaryDirectory(prefix=".seed-", dir=directory) as tmp:
         staging = Path(tmp)
-        if not target.exists():  # config-reader: ok — authored OMA record, not native config
-            atomic_config_replace(staging / target.name, record)
         if not persona.exists():
             with suppress(FileNotFoundError):
                 (staging / persona.name).write_bytes(_member(profile, persona.name).read_bytes())
-        for source in staging.iterdir():
             with suppress(FileExistsError):
-                os.link(source, directory / source.name)
+                if (staging / persona.name).exists():
+                    os.link(staging / persona.name, persona)
+                    seeded = True
+        if not target.exists():  # config-reader: ok — authored OMA record, not native config
+            selected, plan = plan_initial_role_skill(home, profile, HUMANIZER_SKILL)
+            if selected:
+                record["oma_skills"] = [HUMANIZER_SKILL]
+            atomic_config_replace(staging / target.name, record)
+            # Publish the config last, rolling back skill writes if an editor won the race
+            # or publication failed. Setup can then retry without applying an authored record.
+            with suppress(FileExistsError), apply_role_skills(plan):
+                os.link(staging / target.name, target)
                 seeded = True
     return seeded
 
@@ -126,9 +138,8 @@ def seed_standalone_agents(home: Path, *, install_dir: Path | None = None) -> di
         seed_role_skills(install_dir, home)
     seeded = []
     for agent_id in _AGENTS:
-        with suppress(FileNotFoundError):  # Do not recreate an absent or deleted native profile.
-            if _seed_record(home, agent_id):
-                seeded.append(agent_id)
+        if _seed_record(home, agent_id):
+            seeded.append(agent_id)
     return {"seeded": seeded}
 
 
@@ -143,7 +154,7 @@ def sync_standalone_agent(
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    seed = commands.add_parser("seed", help="Create missing standalone records without applying them")
+    seed = commands.add_parser("seed", help="Create missing standalone records and provision their initial skills")
     seed.add_argument("--install-dir", type=Path)
     seed.add_argument("--ensure-maintenance", action="store_true", help="Seed the native starter if missing")
     sync = commands.add_parser("sync", help="Apply saved settings, persona, skills, and schedules to one OMA profile")

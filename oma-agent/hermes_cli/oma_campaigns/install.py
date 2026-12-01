@@ -11,6 +11,7 @@ from agent.secret_scope import load_env_file
 from agent.skill_selection import OMA_DEFAULT_ONLY_SKILLS
 from agent.skill_utils import parse_config_string_list
 from hermes_cli import kanban_db
+from hermes_cli._startup_fast import project_root_str
 from hermes_cli.config import (
     atomic_config_replace, atomic_config_write, read_user_config_raw, require_env_writable, save_env_value,
 )
@@ -18,7 +19,7 @@ from hermes_cli.config_backend import require_file_tooling
 from hermes_cli.config_credential_values import refuse_redacted_env_value
 from hermes_cli.config_defaults import DEFAULT_CONFIG
 from hermes_cli.config_home import OMA_CAMPAIGN_SKILL
-from hermes_cli.oma_campaigns.bundle import HUMANIZER_SKILL
+from hermes_cli.oma_campaigns.bundle import HUMANIZER_SKILL, bundle_dir, seed_analytics_skills, seed_humanizer
 from hermes_cli.oma_campaigns.connection_state import role_routing
 from hermes_cli.oma_campaigns.defaults import agent_defaults, snapshot
 from hermes_cli.oma_campaigns.schema import validate_record
@@ -29,7 +30,8 @@ from hermes_cli.oma_campaigns.settings import (
 )
 from hermes_cli.oma_campaigns.source import (
     DEFAULT_CAMPAIGN_MODE, PUBLICATION_APPROVAL_GUIDANCE, PUBLICATION_DELIVERY_GUIDANCE,
-    Agent, Campaign, campaign_fields, campaign_role_id, checked_id, read_mapping, resolve,
+    Agent, Campaign, _member, _skill_index, campaign_fields, campaign_role_id, checked_id,
+    read_mapping, resolve, resolve_agent_skills,
 )
 from hermes_cli.profile_provision import ProfileCreateRequest, provision_profile
 from hermes_cli.profiles import get_profile_dir, profile_exists
@@ -191,6 +193,12 @@ def _readiness(agent: Agent, bundled: set[str]) -> dict:
     return {**skills, "disabled": sorted(disabled)}
 
 
+def _check_skill_policy(agent: Agent, bundled: set[str]) -> dict:
+    if set(agent.skills) & bundled:
+        raise ValueError(f"{agent.id}: an OMA dependency collides with a bundled skill")
+    return _readiness(agent, bundled)
+
+
 def _check_profiles(home: Path, campaign: Campaign) -> dict[str, dict]:
     policies = {}
     root = home / "profiles"
@@ -201,9 +209,7 @@ def _check_profiles(home: Path, campaign: Campaign) -> dict[str, dict]:
         path = get_profile_dir(agent.id)
         if path.resolve() != root / agent.id or path.is_symlink() or path.exists():
             raise ValueError(f"Profile {agent.id} already exists or does not resolve under this OMA home")
-        if set(agent.skills) & bundled:
-            raise ValueError(f"{agent.id}: an OMA dependency collides with a bundled skill")
-        policies[agent.id] = _readiness(agent, bundled)
+        policies[agent.id] = _check_skill_policy(agent, bundled)
     return policies
 
 
@@ -445,8 +451,7 @@ def _publish_profiles(campaign: Campaign, configs: dict[str, dict], paths: dict[
 def ensure_analyst(home: Path, config_path: Path, config: dict) -> dict:
     """Add a missing analyst without reinstalling the roster; caller owns the install lock."""
     from hermes_cli.oma_campaigns.analytics_cron import ensure_job
-    from hermes_cli._startup_fast import project_root_str
-    from hermes_cli.oma_campaigns.bundle import seed_analytics_skills
+
     from hermes_cli.oma_campaigns.credentials import remove_profile_credentials, retired_analytics_keys
 
     campaign_id = config["id"]
@@ -475,11 +480,18 @@ def ensure_analyst(home: Path, config_path: Path, config: dict) -> dict:
                           "Do not publish, message accounts, or guess missing metrics.\n",
                           create_mode=0o600)
     if not profile.exists():
+        seed_humanizer(home)
+        skills = resolve_agent_skills(authored.get("oma_skills", []), agent_id,
+                                      _skill_index(_member(bundle_dir(home), "skills")), defaults=(HUMANIZER_SKILL,))
+        write_record |= authored.get("oma_skills") != list(skills)
+        authored["oma_skills"] = list(skills)
+        agent = Agent(agent_id, authored["description"], authored, "", skills)
+        skill_policy = _check_skill_policy(agent, set(bundled_skill_names()))
         saved, inherited = snapshot(home, config)
         effective = {**settings_from(saved, campaign_id), **settings_from(authored, agent_id),
                      **role_routing(config, saved.get("mcp_servers", {}), authored, {})}
         policy = enforce_toolset_baseline({**authored, **effective}, agent_id)
-        native = _with_kanban({**effective, "agent": policy["agent"], "tools": policy["tools"], "skills": {},
+        native = _with_kanban({**effective, "agent": policy["agent"], "tools": policy["tools"], "skills": skill_policy,
                                "_config_version": DEFAULT_CONFIG["_config_version"]}, board, orchestrator, agent_id)
         configs = {agent_id: native}
         camofox, skipped = _configure_camofox(home, configs)
@@ -492,7 +504,11 @@ def ensure_analyst(home: Path, config_path: Path, config: dict) -> dict:
         members = tuple(dict.fromkeys([*roster, agent_id]))
         soul = campaign_soul(soul_path.read_text(encoding="utf-8-sig"), agent_id, orchestrator, members, board,
                              config_path, saves, scratch)
-        agent = Agent(agent_id, authored["description"], {}, soul, {})
+        # Commit the selection before publishing the profile so a retry never needs to
+        # infer whether an already-present analyst should receive a new dependency.
+        if write_record:
+            atomic_config_replace(record_path, authored)
+            write_record = False
         provision_profile(ProfileCreateRequest(name=agent_id, alias=False, mirror_credentials=False,
                                                description=agent.description, soul=soul),
                           initialize=partial(_initialize, agent, configs[agent_id], credentials))
@@ -555,7 +571,8 @@ def _install(home: Path, campaign_id: str, *, definition: dict | None = None) ->
             if record["state"] == "incomplete":
                 raise ValueError(f"Campaign {campaign_id!r} has an incomplete installation; no profiles were changed")
             validate_record("campaign", config, config_path)
-        campaign = resolve(home, campaign_id, config)
+        seed_humanizer(home)
+        campaign = resolve(home, campaign_id, config, default_skills=(HUMANIZER_SKILL,))
         policies = _check_profiles(home, campaign)
         paths = {agent.id: (_agent_data_dir(home, agent.id, "saves"), _agent_data_dir(home, agent.id, "tmp"))
                  for agent in campaign.agents}
@@ -602,10 +619,11 @@ def _install(home: Path, campaign_id: str, *, definition: dict | None = None) ->
             raise ValueError(f"Could not initialize campaign Kanban board {board!r}: {exc}") from exc
         _publish_profiles(campaign, configs, paths, board, config_path, credentials)
         all_keys, missing_keys = set(), set()
-        for agent_id, settings in effective.items():
+        for agent in campaign.agents:
+            agent_id, settings = agent.id, effective[agent.id]
             path, agent_record = read_agent_record(home, campaign_id, agent_id)
             policy = {key: authored[agent_id][key] for key in ("agent", "tools")}
-            updated = {**agent_record, **policy}
+            updated = {**agent_record, **policy, "oma_skills": list(agent.skills)}
             if agent_id in skipped_camofox:
                 updated = _without_camofox(updated)
             if reports_keys:

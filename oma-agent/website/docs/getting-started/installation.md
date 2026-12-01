@@ -136,7 +136,11 @@ existing layout; the installer does not move data. `--dir` / `HERMES_INSTALL_DIR
 and `--hermes-home` / `HERMES_HOME` override the POSIX paths. For a custom pair,
 pass both. Windows provides `-HermesHome` and `-InstallDir`.
 
-Direct OMA installs seed the shared campaign skill bundle and missing agent records for `default` and `maintenance` in the data directory without overwriting existing copies. A source-backed Desktop launch can find the same directory through the installed `oma-agent` wrapper, even when started without the shell's `PATH`.
+Direct OMA installs seed the shared campaign skill bundle and missing agent records for `default` and `maintenance`. New standalone records select Humanizer for on-demand use when setup can provision it without taking ownership of a local copy or changing an existing managed selection. Setup does not preload Humanizer, edit either profile's `SOUL.md`, or reapply existing records.
+
+New campaign profiles also get Humanizer for on-demand use, including the publisher and analyst. Installation adds it to each new profile's saved `oma_skills` list without reordering authored packages. It does not add Humanizer to profiles that are already provisioned or change what publishers and analysts are instructed to do.
+
+A source-backed Desktop launch can find the same data directory through the installed `oma-agent` wrapper, even when started without the shell's `PATH`.
 
 PM's tool store and per-install Python generations have separate lifetimes.
 See [Package management](../reference/package-management.md) for their locations.

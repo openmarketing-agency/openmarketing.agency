@@ -115,6 +115,21 @@ def plan_role_skills(home: Path, profile: Path, names: list[str] | None):
     return root, inventory, changes, {"owned": next_owned, "pruned": sorted(next_pruned)}
 
 
+def plan_initial_role_skill(home: Path, profile: Path, name: str) -> tuple[bool, tuple | None]:
+    """Seed a new record only when it would not claim or prune existing local state."""
+    root = _member(profile, "skills")
+    owned, pruned = _read_inventory(_member(root, OMA_SKILL_INVENTORY))
+    if owned or pruned:
+        # A setup interrupted after publishing the inventory can still finish the record.
+        return owned == {name: name} and not pruned, None
+    target = root / name
+    if target.exists() or target.is_symlink() or name in _skill_index(root):
+        return False, None
+    if name not in _skill_index(_member(bundle_dir(home), "skills")):
+        return False, None
+    return True, plan_role_skills(home, profile, [name])
+
+
 @contextmanager
 def apply_role_skills(plan):
     """Stage all copies before mutating the profile; roll back on a failed profile write."""
