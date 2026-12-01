@@ -1,4 +1,4 @@
-.PHONY: dev dev-native dev-background dev-console dev-clean dev-install _dev-cli _dev-image build-cli build-agent build-native-agent build-console
+.PHONY: dev dev-native dev-background dev-console dev-clean clean-docker clean-docker-dry-run dev-install _dev-cli _dev-image build-cli build-agent build-native-agent build-console
 compose = docker compose --project-directory .
 dev_cli = $${OMA_BIN:-$$(pwd -P)/oma-cli/dist/oma}
 
@@ -45,6 +45,23 @@ dev-background: _dev-cli _dev-image
 # Stop the installed dev stack and remove its containers without deleting images or .oma data.
 dev-clean: _dev-cli
 	"$(dev_cli)" dev-clean
+
+# Require an explicit standalone apply goal; never combine reset with other recipes.
+ifneq ($(filter clean-docker,$(MAKECMDGOALS)),)
+ifneq ($(origin MAKECMDGOALS):$(MAKECMDGOALS),default:clean-docker)
+$(error Run 'make clean-docker' by itself, or 'make clean-docker-dry-run' to preview)
+endif
+endif
+
+clean-docker:
+ifeq ($(origin MAKECMDGOALS):$(MAKECMDGOALS),default:clean-docker)
+	@bun oma/clean-docker.ts --apply
+else
+	@printf '%s\n' "Run 'make clean-docker' by itself, or 'make clean-docker-dry-run' to preview" >&2; exit 2
+endif
+
+clean-docker-dry-run:
+	@bun oma/clean-docker.ts --dry-run
 
 # Start only the console with live reload and data in OMA_CONSOLE_DATA (default: .oma/console-only).
 dev-console:

@@ -66,8 +66,8 @@ const noChown = { create_host_path: false };
 const serviceKey = (name: string) => ({ type: 'bind', source: `./.oma/keys/${name}.key`, target: `/run/oma-keys/${name}.key`, read_only: true, bind: noChown });
 const literal = (value: string) => value.replaceAll('$', () => '$$'); // prevent Compose re-interpolation
 
-export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, devSource, bridgeDev = false }: {
-  consoleImage: string; camofox?: string; uid: number; gid: number; settings: NativeSettings; devSource?: string; bridgeDev?: boolean;
+export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, devSource, bridgeDev = false, localDev = false }: {
+  consoleImage: string; camofox?: string; uid: number; gid: number; settings: NativeSettings; devSource?: string; bridgeDev?: boolean; localDev?: boolean;
 }) {
   if (devSource && !isAbsolute(devSource)) throw new Error('Console watch source must be absolute.');
   if (bridgeDev && !devSource) throw new Error('Host bridge networking is only for local development.');
@@ -97,10 +97,11 @@ export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, d
       } : {}),
     },
     ...(camofox ? { camofox: {
-      image: literal(camofox), profiles: ['browser'], init: true, restart: 'unless-stopped', shm_size: '512m',
+      image: literal(camofox), profiles: ['browser'], init: true, restart: localDev ? 'no' : 'unless-stopped', shm_size: '512m',
+      ...(localDev ? { networks: ['browser'] } : {}),
       ports: [`127.0.0.1:${ports.camofox}:9377`],
       environment: { CAMOFOX_API_KEY: '${OMA_CAMOFOX_API_KEY:-}', CAMOFOX_ACCESS_KEY: '${OMA_CAMOFOX_API_KEY:-}' },
       healthcheck: { test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:9377/health').then(async r=>{const b=await r.json();if(!r.ok||!b.ok||!b.browserConnected||!b.browserRunning)process.exit(1)}).catch(()=>process.exit(1))"], interval: '10s', timeout: '5s', retries: 15, start_period: '30s' },
     } } : {}),
-  } }, null, 2) + '\n';
+  }, ...(localDev && camofox ? { networks: { browser: {} } } : {}) }, null, 2) + '\n';
 }

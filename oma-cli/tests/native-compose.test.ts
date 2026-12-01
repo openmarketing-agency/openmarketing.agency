@@ -81,3 +81,18 @@ test('Mac development publishes only the console on loopback and keeps both keys
     ['/app/data', undefined], ['/run/oma-keys/gateway.key', true], ['/run/oma-keys/workspace.key', true], ['/run/oma-keys/app-manager.key', true],
   ]);
 }));
+
+test('local checkout browser is opt-in, loopback-published and isolated from Console', () => fixture(dir => {
+  const settings = nativeDeploymentSettings(dir, { OMA_CAMOFOX_PORT: '19377' });
+  for (const bridgeDev of [false, true]) {
+    const { services, networks } = JSON.parse(nativeComposeSpec({ consoleImage, camofox, uid: 1000, gid: 1000, settings,
+      devSource: '/checkout/oma-console', localDev: true, bridgeDev }));
+    expect(services.camofox).toMatchObject({ image: camofox, profiles: ['browser'], restart: 'no',
+      ports: ['127.0.0.1:19377:9377'], networks: ['browser'],
+      environment: { CAMOFOX_API_KEY: '${OMA_CAMOFOX_API_KEY:-}', CAMOFOX_ACCESS_KEY: '${OMA_CAMOFOX_API_KEY:-}' } });
+    expect(networks).toEqual({ browser: {} });
+    expect(services.console.networks).toBeUndefined();
+    expect(services.console.depends_on).toBeUndefined();
+    expect(JSON.stringify(services.console)).not.toContain('CAMOFOX');
+  }
+}));

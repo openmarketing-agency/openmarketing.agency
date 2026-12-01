@@ -46,6 +46,8 @@ For full-stack development on macOS or Linux, run `make dev-install` once from t
 
 `make dev-clean` stops the session and removes its Compose containers without deleting `.oma/` or images. Foreground Watch syncs console source, not dependencies, dotenv files, or state; the Agent runs from the prepared runtime and is not hot-reloaded. Set `OMA_BIN` to an absolute executable path to skip rebuilding the CLI. `make dev-console` is still available without the Agent.
 
+Camofox is off by default. To enable it, open **Apps → Camofox** in the full dev Console. It requires Docker Engine 28 or later and listens only on loopback (`OMA_CAMOFOX_PORT`, default `9377`). Enabling or disabling it briefly restarts Agent services. Stopping the stack or running `make dev-clean` keeps the setting for the next start; disable it in Apps to turn it off persistently.
+
 A stack tag `vX.Y.Z` must match `oma/versions.yaml`; a CLI tag `oma-cli-vX.Y.Z` must match `oma-cli/package.json`. CI verifies both Linux architectures and publishes each channel independently:
 
 | Channel | R2 index | Version directory in `R2_BUCKET` |
