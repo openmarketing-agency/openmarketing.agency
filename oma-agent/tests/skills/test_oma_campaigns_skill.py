@@ -503,12 +503,16 @@ def test_campaign_souls_separate_authoring_publishing_and_analytics(bundle, caps
     assert "## Campaign publications\n" not in soul
     assert "publications save" not in soul
     analyst_soul = (home / "profiles/demo__analyst/SOUL.md").read_text(encoding="utf-8")
-    assert all(marker in analyst_soul for marker in ("## Campaign analytics\n", "analytics-dataset", "analytics-read demo",
-                                                   "analytics-save demo", str(home / "oma/campaigns/demo/data.sqlite3")))
+    assert all(marker in analyst_soul for marker in ("## Campaign analytics\n", "analytics-dataset",
+                 "`hermes --run-module hermes_cli.oma_campaigns analytics-read demo`",
+                 "`hermes --run-module hermes_cli.oma_campaigns analytics-save demo`",
+                 str(home / "oma/campaigns/demo/data.sqlite3")))
     assert "## Campaign publications\n" not in analyst_soul
     assert "publications save" not in analyst_soul
     for role in ("orchestrator", "worker"):
         producer_soul = (home / f"profiles/demo__{role}/SOUL.md").read_text(encoding="utf-8")
+        assert "JSON on stdin to `hermes --run-module hermes_cli.oma_campaigns.publications save`" in producer_soul
+        assert "`hermes --run-module hermes_cli.oma_campaigns.publications show <id>`" in producer_soul
         assert "Do not check publishing credentials" in producer_soul
         assert "record its ID on the assigned Kanban task" in producer_soul
         assert "use the best available authorized resources and campaign context" in producer_soul

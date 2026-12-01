@@ -81,10 +81,10 @@ Every managed Analyst has access to the OMA analytics skills. They guide the Ana
 The [`analytics-dataset` skill](oma-bundle/skills/analytics/analytics-dataset/SKILL.md) gives Analysts the observation format and save/read workflow. The Analyst's CLI reads and writes its own campaign's `data.sqlite3`. The default profile can also read saved observations. These commands do not contact providers.
 
 ```bash
-python -m hermes_cli.oma_campaigns analytics-status <id>
-python -m hermes_cli.oma_campaigns analytics-read <id> --source google-analytics --metric sessions
-python -m hermes_cli.oma_campaigns analytics-breakdown <id> google-search-console page --metric clicks
-python -m hermes_cli.oma_campaigns analytics-save <id> < observations.json
+hermes --run-module hermes_cli.oma_campaigns analytics-status <id>
+hermes --run-module hermes_cli.oma_campaigns analytics-read <id> --source google-analytics --metric sessions
+hermes --run-module hermes_cli.oma_campaigns analytics-breakdown <id> google-search-console page --metric clicks
+hermes --run-module hermes_cli.oma_campaigns analytics-save <id> < observations.json
 ```
 
 `analytics-read` supports `--source`, `--account`, `--metric`, `--start`, `--end`, `--breakdown`, `--limit`, and `--before`. The existing HTTP observations endpoint continues to return totals separately. `analytics-save` accepts 1–100 observations as a JSON array on stdin. Each row supplies `source`, `account`, `metric`, `period_start`, `period_end`, `value`, `unit`, and `dimensions`. Repeat saves update the same series and period. See each row's `collected_at` for external data freshness. No old saved observations are deleted.

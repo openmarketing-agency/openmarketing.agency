@@ -49,7 +49,7 @@ import time
 
 from hermes_cli._startup_fast import project_root_str
 from hermes_platform.resolver import locate_command
-from pm.environments import payload_command_dir
+from pm.environments import payload_command_dir, project_python
 from ruamel.yaml import YAML
 from tools.skill_usage import skill_file_lock
 
@@ -102,8 +102,11 @@ class Graph:
 
     @property
     def values(self) -> dict:
+        # A bundled launcher can run this process on store Python with injected site-packages.
+        # Card terminals strip that environment, so render the dependency interpreter instead.
+        interpreter = project_python(Path(project_root_str()))
         return {"home": str(self.home), "brand": str(self.brand),
-                "board": str(Path(__file__).resolve()), "python": sys.executable,
+                "board": str(Path(__file__).resolve()), "python": str(interpreter) if interpreter.is_file() else sys.executable,
                 "collect": str(SKILLS / "oma-creatives" / "scripts" / "collect.py"),
                 "sources_template": str(SKILLS / "oma-creatives" / "references" / "sources.md"),
                 "validate_creatives": str(SKILLS / "oma-creatives" / "scripts" / "validate_creatives.py"),

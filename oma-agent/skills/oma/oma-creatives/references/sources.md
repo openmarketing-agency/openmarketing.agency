@@ -1,6 +1,6 @@
 # Sources Template
 
-Save as `<target-root>/sources.yaml` before collecting. For `own`, `collect.py sources` writes it; review it and add verified profiles it could not know about. For a competitor or reference, write it from the target's `profile.md` and `gtm.md`.
+Save as `<target-root>/sources.yaml` before collecting. For `own`, use the [OMA Creatives](../SKILL.md#how-to-run) `collect sources` launcher command, then review the file and add verified profiles it could not know about. For a competitor or reference, write it from the target's `profile.md` and `gtm.md`.
 
 ```yaml
 target: deckly                       # "own" or the competitor/reference id

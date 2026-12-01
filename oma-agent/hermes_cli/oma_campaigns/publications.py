@@ -272,7 +272,7 @@ def approve_publication(home: Path, campaign_id: str, publication_id: str, revis
 
 
 def _task_body(publication_id: str, revision: int, *, managed: bool) -> str:
-    command = "python -m hermes_cli.oma_campaigns.publications"
+    command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     intro = f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
     if managed:
         return (f"{intro}Queue this exact managed WordPress post with `{command} deliver {publication_id} {revision}`. "

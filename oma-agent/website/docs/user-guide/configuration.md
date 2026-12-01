@@ -141,12 +141,12 @@ rendering failures, not to retry a bot challenge or explicit access denial.
 
 Run from the default OMA home after saving your edits. Agent Sync accepts `default`,
 `maintenance`, or the full ID of a member of a fully installed campaign. Campaign Sync
-applies the same settings to the installed roster. From the source checkout use
-`scripts/sync-campaign` with that installation's `hermes` on `PATH`.
+applies the same settings to the installed roster. From the source checkout,
+give `just sync-campaign` the absolute path to the target installation's `hermes`.
 
 ```sh
-scripts/sync-campaign my-campaign
-python -m hermes_cli.oma_campaigns.standalone sync my-campaign__orchestrator
+just sync-campaign my-campaign /path/to/target/bin/hermes
+hermes --run-module hermes_cli.oma_campaigns.standalone sync my-campaign__orchestrator
 ```
 
 Both apply these settings from the saved OMA records:

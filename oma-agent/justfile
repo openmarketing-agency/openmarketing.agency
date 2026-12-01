@@ -157,11 +157,11 @@ docs-lint-diagrams:
     scripts/hermes-python -m scripts.ci.python_packages ascii-guard==2.3.0 ruamel.yaml==0.18.17 -- -m ascii_guard.cli lint --exclude-code-blocks website/docs
 
 
-# Sync model, MCP, and credential status for an installed OMA campaign
+# Sync an installed OMA campaign using its absolute Hermes launcher path
 [group('dev')]
 [positional-arguments]
-sync-campaign campaign_id:
-    scripts/sync-campaign "$1"
+sync-campaign campaign_id launcher *args:
+    if [[ "$2" != /* || ! -f "$2" || ! -x "$2" ]]; then printf '%s\n' 'Pass the absolute path to the executable Hermes launcher for the target installation.' >&2; exit 2; fi; exec "$2" --run-module hermes_cli.oma_campaigns.sync "$1" "${@:3}"
 
 # Refresh uv.lock after a pyproject.toml change, then re-sync the environment
 [group('deps')]

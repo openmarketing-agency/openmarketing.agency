@@ -1,6 +1,6 @@
 # Socials Procedure
 
-`collect.py organic` applies these rules; this page says what it collects and how to read the result.
+The [OMA Creatives](../SKILL.md#how-to-run) `collect organic` launcher command applies these rules; this page says what it collects and how to read the result.
 
 ## Selection (per platform, fixed)
 
