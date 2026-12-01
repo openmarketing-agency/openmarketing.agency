@@ -1,0 +1,10 @@
+{
+  "name": "oma-openscreen-bench",
+  "private": true,
+  "type": "module",
+  "description": "Timed OpenScreen pipeline on headless Ubuntu (Xvfb + lavapipe).",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "playwright": "1.65.1"
+  }
+}

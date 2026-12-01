@@ -34,6 +34,7 @@ def test_unmanaged_runtime_drops_session_config_bypass_flags(tmp_path, monkeypat
     monkeypatch.setenv('RUNTIME_TEST_SENTINEL', 'retained')
     monkeypatch.setattr(gateway_windows, 'windowless_gateway_restart_spec',
                         lambda command: (command, None, {'RUNTIME_TEST_OVERLAY': '1'}))
+    monkeypatch.setattr(start, 'start_gateway_job', lambda *args, **kwargs: None)
     captured = {}
     child = SimpleNamespace(pid=123)
     def spawn(command, **kwargs):
@@ -451,6 +452,51 @@ def test_named_profile_without_multiplex_evidence_starts_the_host_gateway(tmp_pa
     runtime.ensure_gateway_runtime(home, timeout=0.3)
 
     assert spawned == [(home if standalone else root).resolve()]
+
+
+@pytest.mark.parametrize("named_profile", [False, True])
+@pytest.mark.parametrize("registered_service", [False, True])
+def test_oma_managed_gateway_is_never_started_by_client(tmp_path, monkeypatch, named_profile, registered_service):
+    from hermes_cli import gateway_runtime as runtime, gateway_runtime_service as service, gateway_runtime_start as start
+
+    root = tmp_path / "oma-agent-home"
+    marker = root / ".oma" / "workspace.key"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    (root / "config.yaml").write_text("{}\n", encoding="utf-8")
+    home = root / "profiles" / "alpha" if named_profile else root
+    home.mkdir(parents=True, mode=0o700, exist_ok=True)
+    launched = []
+    registered = service.ExistingService("launchd", ("unused-launch-command",)) if registered_service else None
+    monkeypatch.setattr(runtime, "discover_gateway_endpoint", lambda *a, **k: runtime.GatewayDiscovery("absent"))
+    monkeypatch.setattr(service, "discover_existing_gateway_service",
+                        lambda target, **k: registered if target == root.resolve() else None)
+    monkeypatch.setattr(service, "start_existing_gateway_service",
+                        lambda target, **k: launched.append(target))
+    monkeypatch.setattr(start, "spawn_unmanaged_gateway", lambda target, **k: launched.append(target))
+
+    result = runtime.ensure_gateway_runtime(home, timeout=1, idle_exit=True)
+
+    assert (result.state, result.reason_code) == ("inaccessible", "gateway_managed_by_oma")
+    assert "make dev" in result.detail and "oma start" in result.detail
+    assert launched == []
+
+
+def test_oma_managed_gateway_accepts_an_owner_that_appears_during_startup(tmp_path, monkeypatch):
+    from hermes_cli import gateway_runtime as runtime, gateway_runtime_service as service
+
+    marker = tmp_path / ".oma" / "workspace.key"
+    marker.parent.mkdir()
+    marker.touch()
+    endpoint = runtime.GatewayEndpoint(str(tmp_path), "managed", 1, 1, "http://127.0.0.1:8642",
+                                       "external", frozenset())
+    ready = runtime.GatewayDiscovery("ready", endpoint)
+    probes = iter([runtime.GatewayDiscovery("absent"), runtime.GatewayDiscovery("starting"), ready])
+    monkeypatch.setattr(runtime, "discover_gateway_endpoint", lambda *a, **k: next(probes))
+    monkeypatch.setattr(service, "discover_existing_gateway_service", lambda *a, **k: None)
+    monkeypatch.setattr(service, "refresh_ready_owner_launcher", lambda *a: None)
+
+    assert runtime.ensure_gateway_runtime(tmp_path, timeout=1) == ready
 
 
 @pytest.mark.parametrize("flag,standalone,owner", [("false", False, "root"), ("true", True, "home")])

@@ -1,0 +1,26 @@
+model:
+  default: anthropic/claude-sonnet-5.5
+  provider: openrouter
+  base_url: https://openrouter.ai/api/v1
+
+agent:
+  max_turns: 120
+
+mcp_servers:
+  openscreen:
+    command: openscreen
+    args: ["--no-sandbox", "mcp"]
+    env:
+      DISPLAY: ":99"
+      HOME: /root
+      PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    timeout: 3600          # exports on CPU-only Vulkan (lavapipe) are slow
+    connect_timeout: 180
+
+skills:
+  # Where `npx skills add` may put the package, so skills_list can find it.
+  external_dirs:
+    - /work/.agents/skills
+    - /work/.claude/skills
+    - /root/.agents/skills
+    - /root/.claude/skills

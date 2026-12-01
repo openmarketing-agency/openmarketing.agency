@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from gateway.runtime_contract import RuntimeState
+    from hermes_cli.gateway_runtime_service import ExistingService
 
 # Total startup deadline a client waits for a cold daemon. A cold boot imports the whole
 # runtime, seeds the skill library and warms the turn machinery: ~10-20 s on a loaded
@@ -423,6 +424,19 @@ def _observe_replacing_stale(home: Path, deadline: float, replaced: set[Path]) -
     return GatewayDiscovery("draining", reason_code="replaced")
 
 
+def _gateway_start_target(home: Path, deadline: float) -> tuple[Path, ExistingService | None]:
+    """Resolve the home and any existing service for a cold client startup."""
+    from hermes_cli.gateway_runtime_multiplex import implied_host_root, multiplexer_serves_home
+    from hermes_cli.gateway_runtime_service import discover_existing_gateway_service
+
+    target = multiplexer_serves_home(home) or home
+    service = discover_existing_gateway_service(target, deadline=deadline)
+    if service is None and target == home and (host := implied_host_root(home)) is not None:
+        # A named profile without a standalone service still belongs to the multiplexer.
+        return host, discover_existing_gateway_service(host, deadline=deadline)
+    return target, service
+
+
 def ensure_gateway_runtime(profile_home: str | Path, *, timeout: float | None = None,
                            idle_exit: bool = False) -> GatewayDiscovery:
     """Ensure once; pending remains pending at deadline.
@@ -446,8 +460,7 @@ def ensure_gateway_runtime(profile_home: str | Path, *, timeout: float | None = 
     """
     import time
     from hermes_cli.gateway_runtime_service import (
-        RuntimeStartError, discover_existing_gateway_service, remaining,
-        start_existing_gateway_service,
+        RuntimeStartError, remaining, start_existing_gateway_service,
     )
     from hermes_constants import get_default_hermes_root, get_process_hermes_home
 
@@ -522,19 +535,17 @@ def ensure_gateway_runtime(profile_home: str | Path, *, timeout: float | None = 
                 # A named profile the default multiplexer serves has no daemon of its own: start
                 # (or await) the MULTIPLEXER. A per-profile spawn here would become a second owner
                 # that blocks the multiplexer's next all-or-nothing reserve.
-                from hermes_cli.gateway_runtime_multiplex import implied_host_root, multiplexer_serves_home
-                target = multiplexer_serves_home(home) or home
-                service = discover_existing_gateway_service(target, deadline=deadline)
-                if service is None and target == home and (host := implied_host_root(home)) is not None:
-                    # Main's guard refuses a named profile a gateway of its own unless it is standalone
-                    # or already installed; with no multiplexer evidence yet, the host is still its owner.
-                    target = host
-                    service = discover_existing_gateway_service(target, deadline=deadline)
+                target, service = _gateway_start_target(home, deadline)
                 # Runtime locks settle races remaining after this second probe.
                 observed = discover_gateway_endpoint(home, timeout=remaining(deadline))
                 if observed.state != "absent":
                     waiting.update(dict.fromkeys([home] if observed.state == "starting" else []))
                     continue
+                # Native OMA setup places this key only in its supervisor-managed home. A
+                # client-started gateway would take that home's owner lock and OMA's ports.
+                if (target / ".oma" / "workspace.key").is_file():
+                    return GatewayDiscovery("inaccessible", reason_code="gateway_managed_by_oma", detail=(
+                        "Start the OMA gateway with `make dev` from the checkout or `oma start` for an installation."))
                 if service is not None:
                     start_existing_gateway_service(service, deadline=deadline)
                 else:
