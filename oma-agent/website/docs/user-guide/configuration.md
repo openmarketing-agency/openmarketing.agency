@@ -91,7 +91,10 @@ installation marker is absent from the snapshot if installation hasn't finished
 when the record is created. The `default` profile gets `oma-agents`, `oma-brand`,
 `oma-campaigns`, `oma-onboarding`, and `oma-playbook`; `maintenance` gets `omactl`.
 These starter skills don't need `oma_skills` entries. Their source packages are
-placed under `oma-bundle/skills/oma/`. The general `open-webui`
+placed under `oma-bundle/skills/oma/`. New `default` and `maintenance` records
+also select `humanizer` in `oma_skills` when setup can install it without
+replacing an existing local copy or changing a managed selection. Humanizer
+loads on demand, and setup does not add it to existing records. The general `open-webui`
 integration is bundled separately under `skills/integrations/` and synced only
 to `default`.
 
@@ -1648,7 +1651,9 @@ The summary model **must** have a context window at least as large as your main 
 
 `gateway.oma_notifications.enabled` opts the OMA Agent profile in to channel alerts for open publication approvals and blocked Kanban tasks. `gateway.oma_notifications.console_url` is the OMA Console origin used to build review links. An approval alert shows the campaign, the post title, the platform and account, a caption preview of up to 700 characters, the release time and a review link. Where the platform supports it, the first image follows as a separate message. A blocker alert shows the task, its reason and a link. Everyone in each destination chat sees this content and can act on it. Telegram, Slack, Discord and WhatsApp Business show **Approve and queue**, **Comment** and **Unblock** buttons. On every platform, replying to an alert works too: reply `approve` to approve, reply with text to comment on a blocker, or reply `unblock` to resume it. Each alert also prints a typed command with its code, such as `approve 1a2b3c4d`. Actions from chats that are not destinations are ignored. `gateway.oma_notifications.destinations` is a list of explicitly selected chat destinations. Each entry requires `platform` and `chat_id` and may include `thread_id` and `scope_id` for routing. Use quoted strings for IDs.
 
-Set a destination's `user_id` to the identity shown by `/whoami` to allow that operator to use `/approval` and `/blockers` in that direct chat. The gateway's messaging and slash command access rules also apply. Shared chats receive short alerts with queue links.
+Set a destination's `user_id` to the identity shown by `/whoami` to allow that operator to use `/approval` and `/blockers` in that direct chat. The gateway's messaging and slash command access rules also apply.
+
+Set `allow_actions: true` on an authorized direct-chat destination to let that operator confirm reviewed publication approvals and add blocker replies with `/approval` and `/blockers`. This setting does not affect the alert buttons, replies and codes described above. Replies are task comments. Review confirmations expire after ten minutes and are tied to the sender, chat, publication revision, and schedule version.
 
 ## Gateway Turn Lease Timeout
 

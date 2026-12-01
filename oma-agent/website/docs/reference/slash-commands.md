@@ -306,8 +306,8 @@ The messaging gateway supports the following built-in commands inside Telegram, 
 | `/yolo` | Toggle YOLO mode — skip all dangerous command approval prompts. |
 | `/commands [page]` | Browse all commands and skills (paginated). |
 | `/approve [session\|always]` | Approve and execute a pending dangerous command. `session` approves for this session only; `always` adds to permanent allowlist. |
-| `/approval [page]` | List pending OMA campaign publication approvals in an authorized direct chat. |
-| `/blockers [page]` | List current OMA task blockers and their recorded reasons in an authorized direct chat. |
+| `/approval [page]` | List pending OMA publication approvals in an authorized direct chat. With chat actions enabled, `/approval review <campaign/publication>` shows the preview and `/approval confirm <code>` approves the reviewed revision. |
+| `/blockers [page]` | List current OMA task blockers in an authorized direct chat. With chat actions enabled, `/blockers reply <board/task> <message>` adds a comment to a blocked task. Aliases: `/blocker`, `/blockage`. |
 | `/deny` | Reject a pending dangerous command. |
 | `/update` | Update Hermes Agent to the latest version. |
 | `/restart` | Gracefully restart the gateway after draining active runs. When the gateway comes back online, it sends a confirmation to the requester's chat/thread. |

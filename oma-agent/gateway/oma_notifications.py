@@ -1,4 +1,4 @@
-"""Deliver opted-in OMA attention alerts and answer read-only commands in authorized DMs."""
+"""Deliver opted-in OMA attention alerts and handle workspace commands in authorized DMs."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from gateway.delivery import resolve_delivery_transport
 from gateway.oma_alert_actions import OmaAlert, build_alert, remember_alert
 from gateway.session_identity import identity_of
 from hermes_cli.config import cfg_get, read_raw_config_readonly
+from hermes_cli.oma_workspace.channel_actions import ChannelActions
 from hermes_cli.oma_workspace.paths import managed_path
 from utils import atomic_json_write
 
@@ -62,6 +63,7 @@ class Destination:
     thread_id: str = ""
     scope_id: str = ""
     user_id: str = ""
+    allow_actions: bool = False
 
     @classmethod
     def parse(cls, row: object) -> Destination | None:
@@ -73,7 +75,8 @@ class Destination:
             return None
         if any(key in row and not value for key, value in zip(("thread_id", "scope_id", "user_id"), optional)):
             return None
-        return cls(platform, chat_id, *optional)
+        return cls(platform, chat_id, *optional, allow_actions=row.get("allow_actions") is True
+                   and 0 < len(optional[-1]) <= 100)
 
     def admits(self, source) -> bool:
         return (
@@ -101,6 +104,7 @@ class Settings:
 class OmaNotifications:
     def __init__(self, home: Path):
         self.home = home
+        self.actions = ChannelActions(home)
 
     def settings(self) -> Settings:
         with bind_profile_scope(self.home, hydrate_secrets=False):
@@ -120,10 +124,16 @@ class OmaNotifications:
             return _DENIED
         try:
             settings = self.settings()
-            if not any(target.admits(event.source) for target in settings.destinations):
+            admitted = [target for target in settings.destinations if target.admits(event.source)]
+            if not admitted:
                 return _DENIED
+            can_act = any(target.allow_actions for target in admitted)
             args = event.get_command_args().strip()
-            if args and (not args.isascii() or not args.isdecimal() or len(args) > 6 or int(args) < 1):
+            if args and not args.isdecimal():
+                if not can_act:
+                    return "This chat has read-only access to OMA. Use the console to take action."
+                return self._run_action(event, kind, settings.console_url)
+            if args and (not args.isascii() or len(args) > 6 or int(args) < 1):
                 return f"Use /{event.get_command()} [page]."
             page = int(args) if args else 1
             from hermes_cli.oma_workspace.attention import read_attention
@@ -131,7 +141,26 @@ class OmaNotifications:
             items, partial = read_attention(self.home, kind)
         except (OSError, sqlite3.Error, ValueError):
             return "OMA could not load this list. Please try again."
-        return _format_list(kind, items, partial, page, settings.console_url)
+        return _format_list(kind, items, partial, page, settings.console_url, can_act)
+
+    def _run_action(self, event, kind: AttentionKind, console_url: str) -> str:
+        from hermes_cli.oma_campaigns.publications import PublicationError
+        from hermes_cli.oma_workspace.attention import _chat_text
+        from hermes_cli.oma_workspace.errors import WorkspaceError
+
+        source = event.source
+        actor = (source.platform.value, source.scope_id or "", source.chat_id,
+                 source.thread_id or "", source.user_id)
+        # Preserve punctuation and newlines in blocker replies.
+        raw = event.text.strip().split(maxsplit=1)[1]
+        try:
+            if kind == "approval":
+                return self.actions.approval(actor, raw.split(), console_url)
+            return self.actions.blocker(actor, raw.split(maxsplit=2))
+        except (PublicationError, WorkspaceError) as exc:
+            return _chat_text(str(exc), 200)
+        except (OSError, sqlite3.Error, ValueError):
+            return "Could not confirm the OMA action. Refresh the list and check its current state."
 
     def _receipts(self) -> tuple[Path, set[str]]:
         path = managed_path(self.home, "oma", "attention-receipts.json")
@@ -243,7 +272,7 @@ class OmaNotifications:
             await runner._sleep_between_ticks(_INTERVAL)
 
 
-def _format_list(kind, items, partial, page, url) -> str:
+def _format_list(kind, items, partial, page, url, can_act=False) -> str:
     start = (page - 1) * _PAGE_SIZE
     visible = items[start:start + _PAGE_SIZE]
     lines = [_TITLE[kind]]
@@ -254,6 +283,9 @@ def _format_list(kind, items, partial, page, url) -> str:
             lines.append("Some records could not be read." if partial else "None.")
     for item in visible:
         lines.append("• " + item.label + (" · " + item.reason if item.reason else ""))
+        if can_act:
+            ref = "/".join(item.key[:2])
+            lines.append(f"/approval review {ref}" if kind == "approval" else f"Reply with /blockers reply {ref} <message>")
         if url:
             lines.append(url + item.path)
     if partial and visible:

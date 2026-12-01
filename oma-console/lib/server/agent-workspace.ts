@@ -157,6 +157,19 @@ export function workspaceConfigured() {
   return Boolean(process.env.OMA_WORKSPACE_URL?.trim() || process.env.OMA_WORKSPACE_SOCKET);
 }
 
+export function externalMcpAdminHeaders(): Record<string, string> {
+  const path = process.env.OMA_EXTERNAL_MCP_ADMIN_KEY_FILE;
+  const url = URL.parse(process.env.OMA_WORKSPACE_URL?.trim() ?? "");
+  if (!path || url?.protocol !== "http:" || url.hostname !== "127.0.0.1") {
+    throw new WorkspaceRequestError(501, "External MCP registration requires a protected native Workspace.");
+  }
+  let key: string;
+  try { key = readFileSync(path, "utf8"); }
+  catch { throw new WorkspaceRequestError(503, "The protected External MCP registry is unavailable."); }
+  if (!/^[a-f0-9]{64}$/.test(key)) throw unavailable();
+  return { "X-OMA-External-MCP-Admin": key };
+}
+
 function workspaceTransport() {
   const raw = process.env.OMA_WORKSPACE_URL?.trim();
   if (!raw) {
@@ -557,9 +570,8 @@ async function campaignToolReadiness(campaign: SavedCampaign, start: boolean) {
 }
 
 const integrationConnectionUpdate = z.strictObject({
-  revision, integration_id: workspaceId, binding: integrationBinding.nullable(),
+  revision, integration_id: workspaceId, binding: integrationBinding,
 });
-const scopedComposioError = "This campaign needs a scoped Composio router before it can combine Composio with another source or an explicit disconnect.";
 
 /** Stage the desired connection only. The agent verifies the target and the expected revision. */
 export async function saveCampaignIntegrationConnection(id: string, input: unknown): Promise<CampaignConfigurationResult> {
@@ -569,13 +581,15 @@ export async function saveCampaignIntegrationConnection(id: string, input: unkno
   }
   return withCampaignEdit(id, async () => {
     try {
-      z.object({ revision }).parse(await workspaceRequest(`/workspace/campaigns/${id}/integration-connection`, parsed.data, "POST"));
+      const binding = parsed.data.binding;
+      const admin = binding?.source === "external-mcp" && /^workspace_[a-f0-9]{32}$/.test(binding.endpoint_id)
+        ? externalMcpAdminHeaders() : undefined;
+      z.object({ revision }).parse(await workspaceRequest(`/workspace/campaigns/${id}/integration-connection`, parsed.data, "POST", admin));
       return { staged: true };
     } catch (error) {
       // Show approved operator guidance, not raw upstream error bodies.
       const status = error instanceof WorkspaceRequestError ? error.status : 502;
-      const message = status === 422 && error instanceof WorkspaceRequestError && error.message === scopedComposioError ? scopedComposioError
-        : status === 409 ? "This campaign changed. Reload it and try again."
+      const message = status === 409 ? "This campaign changed. Reload it and try again."
         : status === 429 ? "Another connection check is running. Try again in a moment."
         : [404, 405, 501].includes(status) ? "This connection couldn’t be found or is no longer supported. Refresh the list and retry."
         : [400, 401, 403, 412, 422].includes(status) ? "Couldn’t verify the selected connection. Check its setup and status, then retry."

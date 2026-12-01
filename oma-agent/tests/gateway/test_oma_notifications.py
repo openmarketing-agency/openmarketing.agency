@@ -1,5 +1,6 @@
-"""Exercise OMA alerts and slash commands against real publication and Kanban state."""
+"""Exercise OMA alerts, chat approvals, and blocker replies against real workspace state."""
 
+import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -18,6 +19,9 @@ from gateway.session_identity import canonical_identity
 from hermes_cli import kanban_db
 from hermes_cli.config import atomic_config_write
 from hermes_cli.kanban_db_connect import connect_closing
+
+
+from hermes_cli.oma_campaigns import publications
 from hermes_cli.oma_campaigns.source import read_mapping
 from hermes_cli.oma_campaigns.storage import connect_campaign_data
 from hermes_cli.oma_workspace.attention import read_attention
@@ -53,11 +57,11 @@ def workspace(bundle):
     return home, source, task
 
 
-def configure(home, *, enabled=True):
+def configure(home, *, enabled=True, allow_actions=False):
     atomic_config_write(home / "config.yaml", {"gateway": {"oma_notifications": {
         "enabled": enabled, "console_url": CONSOLE,
         "destinations": [
-            {"platform": "telegram", "chat_id": USER, "user_id": USER},
+            {"platform": "telegram", "chat_id": USER, "user_id": USER, "allow_actions": allow_actions},
             {"platform": "telegram", "chat_id": "-100123456789", "thread_id": "22"},
         ],
     }}})
@@ -209,3 +213,86 @@ async def test_alert_chat_can_approve_comment_and_unblock(workspace, bundle):
         row = conn.execute("SELECT status, approved_by FROM publications WHERE id = ?", (PUBLICATION,)).fetchone()
     assert tuple(row) == ("approved", "Ana (telegram)")
     assert read_attention(home, "approval") == ([], False)
+
+
+@pytest.mark.asyncio
+async def test_channel_approval_confirms_the_reviewed_revision_and_schedule_once(bundle):
+    from gateway.run import GatewayRunner
+
+    home, root, cli = bundle
+    campaign_file = root / "campaigns/demo/config.yaml"
+    atomic_config_write(campaign_file, {**read_mapping(campaign_file), "model": "provider/test-model"})
+    assert cli(["install", "demo"]) == 0
+    assert cli(["lifecycle", "demo", "resumed"]) == 0
+    scheduled_at = "2035-01-01T05:00:00+00:00"
+    draft = {"kind": "post", "platform": "x", "account": {"id": "fixture"},
+             "content": {"text": "Exact text to review."}, "scheduled_at": scheduled_at}
+    saved = publications.save_publication(home, "demo", "demo__worker", draft)
+    ident = saved["id"]
+    runner = object.__new__(GatewayRunner)
+    runner.config = GatewayConfig(multiplex_profiles=False)
+    runner._check_slash_access = lambda *_: None
+
+    async def command(text, **source):
+        event = event_for(runner, home, text, **source)
+        handled, reply = await runner._hm_busy_slash_or_photo(event, event.source, "busy")
+        assert handled
+        return reply
+
+    configure(home)
+    review = f"/approval review demo/{ident}"
+    assert "read-only" in await command(review)
+    configure(home, allow_actions=True)
+    assert review in await command("/approval")
+    preview = await command(review)
+    assert "Exact text to review." in preview and scheduled_at in preview
+    code = re.search(r"/approval confirm ([\w-]+)", preview)[1]
+    assert "invalid or expired" in await command(f"/approval confirm {code}", thread="33")
+    assert "authorized direct chat" in await command(f"/approval confirm {code}", user="999")
+
+    new_time = "2035-01-01T06:00:00+00:00"
+    publications.change_publication_schedule(home, "demo", ident, 1, saved["schedule_version"],
+                                             "pending_approval", new_time)
+    assert "release time changed" in await command(f"/approval confirm {code}")
+
+    preview = await command(review)
+    code = re.search(r"/approval confirm ([\w-]+)", preview)[1]
+    assert new_time in preview
+    publications.save_publication(home, "demo", "demo__worker", {**draft, "scheduled_at": new_time},
+                                  publication_id=ident, revision=1)
+    assert "publication changed" in await command(f"/approval confirm {code}")
+
+    preview = await command(review)
+    assert "revision 2" in preview
+    code = re.search(r"/approval confirm ([\w-]+)", preview)[1]
+    assert "Approved revision 2" in await command(f"/approval confirm {code}")
+    assert "invalid or expired" in await command(f"/approval confirm {code}")
+    approved = publications.get_publication(home, "demo", "demo__worker", ident)
+    assert approved["approval"]["by"] == f"telegram:{USER}"
+    assert approved["scheduled_at"] == new_time
+    with connect_closing(board="campaign-demo") as conn:
+        assert [task.id for task in kanban_db.list_tasks(conn)] == [approved["task_id"]]
+
+
+@pytest.mark.asyncio
+async def test_channel_blocker_reply_preserves_message_and_does_not_resume(workspace):
+    from gateway.run import GatewayRunner
+
+    home, _, task_id = workspace
+    configure(home, allow_actions=True)
+    runner = object.__new__(GatewayRunner)
+    runner.config = GatewayConfig(multiplex_profiles=False)
+    runner._check_slash_access = lambda *_: None
+    message = "Use the main account — access is ready.\nThe owner confirmed."
+    event = event_for(runner, home, f"/blocker reply default/{task_id} {message}")
+    handled, reply = await runner._hm_busy_slash_or_photo(event, event.source, "busy")
+    assert handled and reply == "Reply added to the blocked task."
+    with connect_closing(board="default") as conn:
+        assert kanban_db.get_task(conn, task_id).status == "blocked"
+        [comment] = kanban_db.list_comments(conn, task_id)
+        assert comment.author == f"telegram:{USER}" and comment.body == message
+        assert kanban_db.unblock_task(conn, task_id)
+
+    assert "no longer blocked" in await runner._handle_blockers_command(event)
+    with connect_closing(board="default") as conn:
+        assert len(kanban_db.list_comments(conn, task_id)) == 1

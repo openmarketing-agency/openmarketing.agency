@@ -56,6 +56,9 @@ export function CampaignTools({ campaign, disabled }: { campaign: SavedCampaign;
             <h3 id="campaign-integrations">Integrations</h3>
             <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={() => void check()}>Refresh connections</Button>
           </div>
+          {rows.some(({ binding }) => binding?.source === "composio") && <p>
+            Composio uses a shared router. It can expose apps beyond those selected here.
+          </p>}
           {!rows.length && !campaign.integrationConfigInvalid && <p>This campaign doesn’t list any tools.</p>}
           <ul className="campaign-tools-list">
             {rows.map((row) => <CampaignIntegrationRow key={row.id} row={row} campaignId={id} revision={data.revision ?? revision}

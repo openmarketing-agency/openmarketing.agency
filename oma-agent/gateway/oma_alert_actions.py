@@ -216,7 +216,8 @@ def _approve(home: Path, record: dict, actor: str) -> ActionResult:
     version = record.get("schedule_version") or None
     try:
         with bind_profile_scope(home, hydrate_secrets=False):
-            result = approve_publication(home, campaign, publication, revision, actor, schedule_version=version)
+            result = approve_publication(home, campaign, publication, revision, actor, schedule_version=version,
+                                         require_pending=True)
     except PublicationError as exc:
         return ActionResult(False, str(exc), final=exc.status == 404)
     when = result.get("scheduled_at")

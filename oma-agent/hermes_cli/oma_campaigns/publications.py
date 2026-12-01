@@ -246,6 +246,16 @@ def get_publication(home: Path, campaign_id: str, agent_id: str, publication_id:
         return _view(_row(conn, publication_id))
 
 
+def review_pending_publication(home: Path, campaign_id: str, publication_id: str) -> dict:
+    """Return the current review snapshot for an already authorized workspace operator."""
+    directory, _ = _campaign(home, campaign_id)
+    with connect_campaign_data(directory) as conn:
+        row = _row(conn, publication_id)
+        if row["status"] != "pending_approval":
+            raise PublicationError(409, "This publication is no longer awaiting approval.")
+        return _view(row)
+
+
 def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *,
                      publication_id: str | None = None, revision: int | None = None) -> dict:
     directory, config = _campaign(home, campaign_id)
@@ -294,7 +304,8 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
 
 
 def approve_publication(home: Path, campaign_id: str, publication_id: str, revision: int, approver: str,
-                        *, schedule_version: int | None = None, post_now: bool = False) -> dict:
+                        *, schedule_version: int | None = None, post_now: bool = False,
+                        require_pending: bool = False) -> dict:
     directory, config = _campaign(home, campaign_id)
     if config.get("mode", DEFAULT_CAMPAIGN_MODE) not in ("approve", "control"):
         raise PublicationError(409, "This campaign does not use manual publication approval.")
@@ -308,7 +319,7 @@ def approve_publication(home: Path, campaign_id: str, publication_id: str, revis
         if row["status"] == "draft":
             raise PublicationError(409, "Set the publication's exact destination before approving it.")
         _check_schedule_version(row, schedule_version, allow_legacy=not post_now)
-        if post_now and row["status"] != "pending_approval":
+        if (post_now or require_pending) and row["status"] != "pending_approval":
             raise PublicationError(409, "This publication is no longer awaiting approval.")
         if row["status"] == "pending_approval" or (row["status"] == "approved" and row["approved_by"] is None):
             draft = json.loads(row["draft"])
