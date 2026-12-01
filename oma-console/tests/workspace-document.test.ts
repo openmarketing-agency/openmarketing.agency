@@ -238,6 +238,7 @@ test("renders palettes as color cards and single codes as inline swatches", () =
 
 - Palette: ink #171717, lime #C6EF53, rose #EAD6D1.
 - CTA uses #C6EF53 on dark text.
+- Links use \`#276392\`, and \`npm run dev\` stays code.
 
 ## Colors
 
@@ -247,6 +248,8 @@ test("renders palettes as color cards and single codes as inline swatches", () =
   assert.match(markup, /<p class="doc-palette-label">Palette<\/p>/);
   assert.match(markup, /<span class="doc-palette-tile" style="background:#C6EF53" aria-hidden="true"><\/span><span class="doc-palette-text"><span class="doc-palette-name">lime<\/span><code>#C6EF53<\/code>/);
   assert.match(markup, /CTA uses <span class="doc-swatch"><i style="background:#C6EF53"/);
+  assert.match(markup, /Links use <span class="doc-swatch"><i style="background:#276392" aria-hidden="true"><\/i>#276392<\/span>/);
+  assert.match(markup, /<code>npm run dev<\/code>/);
   assert.match(markup, /<span class="doc-palette-name">Forest<\/span><code>#2F4A3A<\/code>/);
   assert.doesNotMatch(markup, /doc-facts/);
 });
@@ -257,4 +260,13 @@ test("keeps authored copy as ordinary lists and quotes in plain mode", () => {
   assert.match(html, /<ul class="doc-plain-list"><li><strong>Sunrise<\/strong>: bright<\/li>/);
   assert.match(html, /<blockquote class="doc-quote">/);
   assert.doesNotMatch(html, /doc-facts|doc-callout/);
+});
+
+test("trailing citations become source chips and bare addresses drop their scheme", () => {
+  const markup = render("## Snapshot\n\n- Tagline: \"Comfort looks good.\" — https://clozva.shop/ , https://clozva.shop/about\n- Website: https://www.clozva.shop/\n- Price is $39 - not $49.\n");
+  assert.match(markup, /&quot;Comfort looks good\.&quot;<span class="doc-sources"><a class="doc-source" href="https:\/\/clozva\.shop\/" title="https:\/\/clozva\.shop\/"[^>]*>clozva\.shop<\/a><a class="doc-source" href="https:\/\/clozva\.shop\/about"[^>]*>clozva\.shop\/about<\/a><\/span>/);
+  assert.match(markup, />clozva\.shop<\/a>/);
+  // A dash in ordinary prose is not a citation.
+  assert.match(markup, /Price is \$39 - not \$49\./);
+  assert.doesNotMatch(markup, /— https|&gt;https:/);
 });

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { nativeComposeSpec, nativeDeploymentSettings } from '../src/native-compose';
@@ -67,8 +67,16 @@ test('dev Compose watches only console source and retains the same private conne
     'node', '--require', './scripts/compose-startup.cjs', 'node_modules/next/dist/bin/next', 'dev', '--hostname', '127.0.0.1',
   ]);
   expect(services.console.environment).toMatchObject({ OMA_ENVIRONMENT: 'development', PORT: '13000', OMA_AGENT_URL: 'http://127.0.0.1:8642' });
-  expect(services.console.develop.watch[0]).toMatchObject({ path: '/checkout/oma-console', target: '/app' });
-  expect(services.console.develop.watch[0].ignore).toContain('.env.*');
+  const sourcePaths = ['app', 'components', 'lib', 'public', 'scripts', 'next.config.ts', 'proxy.ts', 'tsconfig.json'];
+  expect(services.console.develop.watch).toEqual(sourcePaths.map(path => ({
+    action: 'sync', path: `/checkout/oma-console/${path}`, target: `/app/${path}`,
+  })));
+  const standalone = Bun.YAML.parse(readFileSync(new URL('../../oma-console/compose.dev.yaml', import.meta.url), 'utf8')) as {
+    services: { console: { develop: { watch: { action: string; path: string; target?: string }[] } } };
+  };
+  expect(standalone.services.console.develop.watch.filter(rule => rule.action === 'sync')).toEqual(sourcePaths.map(path => ({
+    action: 'sync', path: `./oma-console/${path}`, target: `/app/${path}`,
+  })));
 }));
 
 test('Mac development publishes only the console on loopback and mounts the External MCP admin key read-only', () => fixture(dir => {

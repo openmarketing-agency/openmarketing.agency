@@ -33,8 +33,96 @@ export const measurementField = z.object({
   source: z.string(), account: z.string(), metric: z.string(), unit: z.string(),
   path: z.array(z.union([z.string(), z.number().int().nonnegative()])),
   numeric: z.boolean(),
+  /** A readable name for headings and KPI labels. */
+  label: z.string().optional(),
+  /** Distinct saved periods in the generation sample. A trend needs at least three. */
+  periods: z.number().int().nonnegative().optional(),
+  /** Whether the newest sampled value is a nonzero number. Designs lead with active measurements. */
+  active: z.boolean().optional(),
 });
 export type MeasurementField = z.infer<typeof measurementField>;
+
+const metricNames: Record<string, string> = {
+  screenPageViews: "Page views", screenpageviews: "Page views", pageviews: "Page views", activeUsers: "Active users",
+  newUsers: "New users", totalUsers: "Total users", engagedSessions: "Engaged sessions", engagementRate: "Engagement rate",
+  bounceRate: "Bounce rate", averageSessionDuration: "Average session duration", userEngagementDuration: "Engagement time",
+  conversions: "Conversions", keyEvents: "Key events", totalRevenue: "Revenue", ctr: "CTR", position: "Average position",
+};
+const acronyms = /\b(ctr|cpc|cpm|cpa|roi|roas|seo|url|ga4|kpi|aov|ltv|mrr|arr)\b/g;
+
+/** A readable measurement name: a known metric name, or the last named path segment, or the metric in words. */
+export function measurementLabel(field: Pick<MeasurementField, "metric" | "path">) {
+  const tail = [...field.path].reverse().find((segment): segment is string => typeof segment === "string");
+  const key = tail ?? field.metric;
+  if (Object.hasOwn(metricNames, key)) return metricNames[key];
+  const words = key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_./-]+/g, " ").trim().toLowerCase()
+    .replace(acronyms, (acronym) => acronym.toUpperCase());
+  return words ? words[0].toUpperCase() + words.slice(1) : "Measurement";
+}
+
+/** Ranked results such as rows.0.page change meaning between observations. */
+export const rankedField = (field: Pick<MeasurementField, "path">) => field.path.some((segment) => typeof segment === "number");
+
+export type SnapshotGroup = { id: string; source: string; account: string; unit: string; label: string; fields: MeasurementField[] };
+
+const genericWords = new Set(["count", "counts", "total", "totals", "number", "num", "value", "values", "amount", "sum", "rate", "metric", "metrics", "daily", "lifetime"]);
+
+/** The words of a measurement's own name: its last named path segment, or its metric. */
+const metricWords = (field: Pick<MeasurementField, "metric" | "path">) => {
+  const name = [...field.path].reverse().find((segment): segment is string => typeof segment === "string") ?? field.metric;
+  return name.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase().split(/[_\s.\/-]+/).filter(Boolean);
+};
+
+/**
+ * Numeric measurements from one source, account, and unit, compared side by side at their latest period.
+ * Metrics that share a family word, such as comments_replied and comments_unreplied or link_karma and
+ * total_karma, form their own group; the rest of the source forms one general group. A group needs two members.
+ */
+export function snapshotGroups(fields: MeasurementField[]): SnapshotGroup[] {
+  const buckets = new Map<string, MeasurementField[]>();
+  for (const field of fields) {
+    if (!field.numeric || rankedField(field)) continue;
+    const key = JSON.stringify([field.source, field.account, field.unit]);
+    buckets.set(key, [...(buckets.get(key) ?? []), field]);
+  }
+  const groups: SnapshotGroup[] = [];
+  for (const [base, members] of buckets) {
+    const count = (word: string | undefined, at: "first" | "last") => word
+      ? members.filter((member) => (at === "first" ? metricWords(member)[0] : metricWords(member).at(-1)) === word).length : 0;
+    const families = new Map<string, MeasurementField[]>();
+    for (const field of members) {
+      const words = metricWords(field);
+      // A family word is shared by at least two metrics with more than one word, such as "comments" or "karma".
+      // Words such as "count" or "total" describe the number, not what it measures, so they never name a family.
+      const named = (word: string | undefined) => word && !genericWords.has(word) ? word : undefined;
+      const family = words.length > 1 && named(words[0]) && count(words[0], "first") >= 2 ? words[0]
+        : words.length > 1 && named(words.at(-1)) && count(words.at(-1), "last") >= 2 ? words.at(-1)! : "";
+      families.set(family, [...(families.get(family) ?? []), field]);
+    }
+    const [source] = JSON.parse(base) as [string];
+    for (const [family, grouped] of families) {
+      if (grouped.length < 2) continue;
+      // The general group keeps the original ID, so dashboards saved before families still bind.
+      const key = family ? JSON.stringify([...JSON.parse(base), family]) : base;
+      const id = "s" + createHash("sha256").update(key).digest("hex").slice(0, 16);
+      groups.push({ id, source, account: grouped[0].account, unit: grouped[0].unit,
+        label: family ? family[0].toUpperCase() + family.slice(1) : "", fields: grouped });
+    }
+  }
+  return groups;
+}
+
+const shortSourceNames: Record<string, string> = { "google-analytics": "GA4", "google-search-console": "Search Console", "wordpress-com": "Blog" };
+
+/** A source name short enough for a KPI label. */
+export function shortSourceName(source: string) {
+  return Object.hasOwn(shortSourceNames, source) ? shortSourceNames[source] : sourceName(source);
+}
+
+export function sourceName(source: string) {
+  return Object.hasOwn(sourceNames, source) ? sourceNames[source]
+    : source.split(/[-_]/).map((word) => word === "com" ? "com" : word[0]?.toUpperCase() + word.slice(1)).join(" ").replace(/ com$/, ".com");
+}
 
 const observationPromptBudget = 28 * 1024;
 const fieldPromptBudget = 6 * 1024;
@@ -59,6 +147,11 @@ const sourceNames: Record<string, string> = {
   "oma-publications": "OMA publications",
   "google-analytics": "Google Analytics 4",
   "google-search-console": "Google Search Console",
+  "wordpress-com": "WordPress.com",
+  reddit: "Reddit",
+  linkedin: "LinkedIn",
+  youtube: "YouTube",
+  tiktok: "TikTok",
 };
 
 function campaignAnalyticsPath(id: string) {
@@ -86,8 +179,22 @@ export async function readCampaignCollector(id: string, refresh: boolean) {
   return result.data;
 }
 
-function utcLabel(timestamp: string) {
-  return new Date(timestamp).toISOString().slice(0, 16).replace("T", " ");
+const shortDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const longDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** A saved period in words: "3 Nov – 1 Dec 2026", or one day as "1 Dec 2026". */
+export function periodLabel(start: string, end: string) {
+  const from = Date.parse(start);
+  // Period ends are exclusive, so a window that ends at a later midnight finishes the day before.
+  const to = Math.max(from, Date.parse(end) - 1);
+  if (Math.floor(from / day) === Math.floor(to / day)) return longDate.format(to);
+  const sameYear = new Date(from).getUTCFullYear() === new Date(to).getUTCFullYear();
+  return `${(sameYear ? shortDate : longDate).format(from)} – ${longDate.format(to)}`;
+}
+
+/** Dimensions in words, such as "hostname: clozva.shop". */
+function dimensionLabel(dimensions: Record<string, unknown>) {
+  return Object.entries(dimensions).map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`).join(" · ");
 }
 
 function observationWindow(range: AnalyticsDateRange, now: number) {
@@ -148,11 +255,19 @@ export async function campaignObservationContext(id: string, now: number) {
     }
   }
 
+  const fields = [...byPath.values()].map((field) => {
+    const periods = periodsOf(observations, field);
+    const latest = periods.length ? readValue(periods.at(-1)!.row.value, field.path) : null;
+    return { ...field, label: measurementLabel(field), periods: periods.length, active: typeof latest === "number" && latest !== 0 };
+  });
   return {
     ...page, observations,
     start: window.get("start"), end: window.get("end"),
     sample_truncated: page.next_cursor !== null || observations.length !== page.observations.length,
-    measurement_fields: [...byPath.values()],
+    measurement_fields: fields,
+    snapshot_groups: snapshotGroups(fields).map((group) => ({
+      id: group.id, source: group.source, unit: group.unit, ...(group.label && { family: group.label }), fields: group.fields.map((field) => field.id),
+    })),
   };
 }
 
@@ -169,26 +284,70 @@ function readValue(value: Observation["value"], path: ValuePath): Observation["v
   return value;
 }
 
-function projectMeasurements(rows: Observation[], fields: MeasurementField[], note: string) {
+type Period = { key: string; start: number; end: number; label: string; row: Observation };
+
+/**
+ * One value per saved period, oldest first. When a period was saved more than once, such as a site total
+ * and a per-hostname row, the row without dimensions is the measurement; otherwise the first row is.
+ */
+function periodsOf(rows: Observation[], field: MeasurementField) {
+  const periods = new Map<string, Period>();
+  for (const row of rows) {
+    if (row.source !== field.source || row.account !== field.account || row.metric !== field.metric || row.unit !== field.unit) continue;
+    const key = row.period_start + "|" + row.period_end;
+    const existing = periods.get(key);
+    const total = !Object.keys(row.dimensions).length;
+    if (!existing || (total && Object.keys(existing.row.dimensions).length)) {
+      periods.set(key, { key, start: Date.parse(row.period_start), end: Date.parse(row.period_end),
+        label: periodLabel(row.period_start, row.period_end), row });
+    }
+  }
+  return [...periods.values()].sort((a, b) => a.end - b.end || a.start - b.start);
+}
+
+const unitNotes: Record<string, string> = { count: "", ratio: "Share from 0 to 1", percent: "Percent" };
+
+function projectMeasurements(rows: Observation[], fields: MeasurementField[]) {
   if (!fields.length) return {};
-  const ordered = rows.map((row) => ({ row, start: Date.parse(row.period_start), end: Date.parse(row.period_end) }))
-    .sort((a, b) => a.start - b.start || a.end - b.end || a.row.id - b.row.id);
-  return Object.fromEntries(fields.map(({ id, source, account, metric, unit, path, numeric }) => {
+  return Object.fromEntries(fields.map((field) => {
+    const periods = periodsOf(rows, field);
     const labels: string[] = [];
     const values: (number | null)[] = [];
     const display: (string | null)[] = [];
-    for (const { row } of ordered) {
-      if (row.source !== source || row.account !== account || row.metric !== metric || row.unit !== unit) continue;
-      const value = readValue(row.value, path);
-      const dimensions = Object.keys(row.dimensions).length ? ` · ${JSON.stringify(row.dimensions)}` : "";
-      labels.push(`${utcLabel(row.period_start)} – ${utcLabel(row.period_end)} UTC${dimensions}`);
-      values.push(numeric && typeof value === "number" ? value : null);
+    for (const { label, row } of periods) {
+      const value = readValue(row.value, field.path);
+      const dimensions = Object.keys(row.dimensions).length ? ` · ${dimensionLabel(row.dimensions)}` : "";
+      labels.push(label + dimensions);
+      values.push(field.numeric && typeof value === "number" ? value : null);
       display.push(value !== null && typeof value !== "object" ? String(value) : null);
     }
-    return [id, {
-      labels, values, display, latest: values.at(-1) ?? null,
-      note: display.some((value) => value !== null) ? [!path.length && unit, note].filter(Boolean).join(" · ")
+    const last = periods.at(-1);
+    // The change baseline is the newest earlier period that doesn't overlap the latest one.
+    const before = last && periods.findLastIndex((period) => period.end <= last.start);
+    const previous = before !== undefined && before >= 0 ? values[before] : null;
+    const span = last ? Math.round((last.end - last.start) / day) : 0;
+    const window = span > 1 ? `${span}-day total` : span === 1 ? "Daily value" : "";
+    const unit = Object.hasOwn(unitNotes, field.unit) ? unitNotes[field.unit] : !field.path.length ? field.unit : "";
+    return [field.id, {
+      labels, values, display, latest: values.at(-1) ?? null, previous,
+      note: display.some((value) => value !== null)
+        ? [unit, window, last && `latest ${last.label}`].filter(Boolean).join(" · ")
         : "No saved values for this measurement in this period.",
+    }];
+  }));
+}
+
+/** The latest value of each measurement in a snapshot group, for side-by-side comparison. */
+function projectSnapshots(measurements: ReturnType<typeof projectMeasurements>, fields: MeasurementField[]) {
+  return Object.fromEntries(snapshotGroups(fields).map((group) => {
+    const members = group.fields.filter((field) => measurements[field.id]?.latest !== null && measurements[field.id]?.latest !== undefined);
+    // The note names the period only; dimensions belong to the individual measurements.
+    const periods = new Set(members.map((field) => measurements[field.id].labels.at(-1)?.split(" · ")[0]));
+    return [group.id, {
+      labels: members.map((field) => field.label ?? measurementLabel(field)),
+      values: members.map((field) => measurements[field.id].latest as number),
+      note: members.length ? `${sourceName(group.source)}${group.label ? " " + group.label.toLowerCase() : ""} · latest saved period${periods.size === 1 ? " · " + [...periods][0] : "s"}`
+        : "No saved values for these measurements in this period.",
     }];
   }));
 }
@@ -197,10 +356,15 @@ export async function queryCampaignObservations(
   id: string, range: AnalyticsDateRange, fields: MeasurementField[] = [], now = Date.now(),
 ): Promise<ObservationQueryResult> {
   const page = await readCampaignObservations(id, observationWindow(range, now));
+  return observationQueryResult(page, fields);
+}
+
+/** Project a page of saved observations into the live query's datasets. */
+export function observationQueryResult(page: Pick<z.infer<typeof observationPage>, "observations" | "last_collected_at" | "next_cursor">, fields: MeasurementField[] = []): ObservationQueryResult {
   const rows = page.observations;
   const countsBySource = new Map<string, number>();
   const source = rows.map((row) => {
-    const label = Object.hasOwn(sourceNames, row.source) ? sourceNames[row.source] : row.source;
+    const label = sourceName(row.source);
     countsBySource.set(label, (countsBySource.get(label) ?? 0) + 1);
     return label;
   });
@@ -208,6 +372,7 @@ export async function queryCampaignObservations(
     : page.next_cursor ? "Showing the 100 newest observations in this period."
       : `${rows.length} saved observation${rows.length === 1 ? "" : "s"} in this period.`;
 
+  const measurements = projectMeasurements(rows, fields);
   return {
     lastCollectedAt: page.last_collected_at,
     sources: {
@@ -220,11 +385,12 @@ export async function queryCampaignObservations(
       source,
       account: rows.map((row) => row.account || "—"),
       metric: rows.map((row) => row.metric),
-      period: rows.map((row) => `${utcLabel(row.period_start)} – ${utcLabel(row.period_end)} UTC`),
-      value: rows.map((row) => [JSON.stringify(row.value), row.unit].filter(Boolean).join(" ")),
-      dimensions: rows.map((row) => Object.keys(row.dimensions).length ? JSON.stringify(row.dimensions) : "—"),
+      period: rows.map((row) => periodLabel(row.period_start, row.period_end)),
+      value: rows.map((row) => [typeof row.value === "string" ? row.value : JSON.stringify(row.value), row.unit === "count" ? "" : row.unit].filter(Boolean).join(" ")),
+      dimensions: rows.map((row) => Object.keys(row.dimensions).length ? dimensionLabel(row.dimensions) : "—"),
       note,
     },
-    measurements: projectMeasurements(rows, fields, note),
+    measurements,
+    snapshots: projectSnapshots(measurements, fields),
   };
 }

@@ -4,10 +4,13 @@ import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import json
+
 import pytest
 
 from agent.runtime_scope import bind_profile_scope
 from gateway.config import GatewayConfig, Platform, PlatformConfig
+from gateway.oma_alert_actions import act, intercept, item_code
 from gateway.oma_notifications import OmaNotifications
 from gateway.platforms.base import SendResult
 from gateway.platforms.event import MessageEvent
@@ -16,6 +19,8 @@ from gateway.session_identity import canonical_identity
 from hermes_cli import kanban_db
 from hermes_cli.config import atomic_config_write
 from hermes_cli.kanban_db_connect import connect_closing
+
+
 from hermes_cli.oma_campaigns import publications
 from hermes_cli.oma_campaigns.source import read_mapping
 from hermes_cli.oma_campaigns.storage import connect_campaign_data
@@ -26,6 +31,14 @@ bundle = oma_campaign_fixtures.bundle
 PUBLICATION = "a" * 32
 CONSOLE = "https://oma.example.test"
 USER = "123456789"
+IMAGE = "https://cdn.example.test/clog.png"
+DRAFT = {
+    "platform": "instagram", "kind": "post", "account": {"id": "acct", "handle": "clozva"},
+    "content": {
+        "title": "Instagram charm keyword post", "text": "Charms, your mix.\n\nComment CHARM for the guide.",
+        "media": [{"asset_id": "img1", "kind": "image", "url": IMAGE}],
+    },
+}
 
 
 @pytest.fixture
@@ -37,8 +50,10 @@ def workspace(bundle):
             "VALUES (?, 1, 'pending_approval', '', ''), (?, 1, 'draft', '', '')",
             (PUBLICATION, "b" * 32),
         )
+        conn.execute("INSERT INTO publication_revisions VALUES (?, 1, ?)", (PUBLICATION, json.dumps(DRAFT)))
     with connect_closing(board="default") as conn:
-        task = kanban_db.create_task(conn, title="Confirm account access", assignee="worker")
+        task = kanban_db.create_task(conn, title="Confirm account access", assignee="worker",
+                                     body="Verify access to the brand account.")
         assert kanban_db.block_task(conn, task, kind="needs_input", reason="Choose the correct account.")
     return home, source, task
 
@@ -63,7 +78,8 @@ def event_for(runner, home, command, *, user=USER, chat=USER, chat_type="dm", th
 async def test_alerts_are_opt_in_retry_unsent_and_deduplicate_after_restart(workspace):
     home, source, task = workspace
     send = AsyncMock(return_value=SendResult(success=True))
-    adapter = SimpleNamespace(send=send)
+    send_image = AsyncMock(return_value=SendResult(success=True))
+    adapter = SimpleNamespace(send=send, send_image=send_image)
     runner = SimpleNamespace(
         config=GatewayConfig(platforms={Platform.TELEGRAM: PlatformConfig(enabled=True)}),
         adapters={Platform.TELEGRAM: adapter},
@@ -81,9 +97,19 @@ async def test_alerts_are_opt_in_retry_unsent_and_deduplicate_after_restart(work
     ]
     await service.tick(runner)
     assert send.await_count == 4
-    assert send.await_args_list[1].args == ("-100123456789", "A publication needs approval.\n" + CONSOLE + "/approvals")
+    chat, alert = send.await_args_list[1].args
+    assert chat == "-100123456789"
+    code = item_code("approval", read_attention(home, "approval")[0][0])
+    assert alert.startswith("📝 A publication needs approval\n\nDemo · Instagram charm keyword post")
+    assert "Instagram · Post · clozva" in alert and "No release time set." in alert
+    assert "Charms, your mix.\nComment CHARM for the guide." in alert and "1 media attachment" in alert
+    assert f"Review in OMA: {CONSOLE}/approvals#publication-demo-{PUBLICATION}" in alert
+    assert alert.endswith(f'Reply "approve" to this message, or send: approve {code}')
+    blocker = send.await_args_list[3].args[1]
+    assert blocker.startswith("⛔ A task is blocked\n\nConfirm account access (default)\n\nChoose the correct account.")
+    assert "send: comment " in blocker and "send: unblock " in blocker
+    assert send_image.await_count == 1 and send_image.await_args.args == ("-100123456789", IMAGE)
     assert send.await_args_list[1].kwargs["metadata"]["thread_id"] == "22"
-    assert all("Choose the correct account" not in call.args[1] for call in send.await_args_list)
 
     send.side_effect = None
     await OmaNotifications(home).tick(runner)
@@ -137,6 +163,145 @@ async def test_busy_slash_lists_use_current_workspace_and_check_identity(workspa
         foreign_event,
     ):
         assert "authorized direct chat" in await runner._handle_blockers_command(event)
+
+
+def chat_event(text, *, chat="-100123456789", reply_to=None):
+    source = SessionSource(platform=Platform.TELEGRAM, user_id="42", user_name="Ana", chat_id=chat, chat_type="group")
+    return MessageEvent(text=text, source=source, reply_to_message_id=reply_to)
+
+
+@pytest.mark.asyncio
+async def test_alert_chat_can_approve_comment_and_unblock(workspace, bundle):
+    home, source, task = workspace
+    config = source / "campaigns" / "demo" / "config.yaml"
+    atomic_config_write(config, {**read_mapping(config), "model": "provider/test-model"})
+    assert bundle[2](["install", "demo"]) == 0
+    configure(home)
+    ids = iter(range(1, 100))
+    send = AsyncMock(side_effect=lambda *a, **kw: SendResult(success=True, message_id=f"m{next(ids)}"))
+    runner = SimpleNamespace(
+        config=GatewayConfig(platforms={Platform.TELEGRAM: PlatformConfig(enabled=True)}),
+        adapters={Platform.TELEGRAM: SimpleNamespace(send=send)},
+        _thread_metadata_for_target=lambda platform, chat, thread, **kw: {"thread_id": thread} if thread else None,
+    )
+    await OmaNotifications(home).tick(runner)
+    approval = item_code("approval", read_attention(home, "approval")[0][0])
+    blocker = item_code("blocker", read_attention(home, "blocker")[0][0])
+    sent = {call.args[0] + call.args[1].split("\n")[0]: f"m{index}" for index, call in enumerate(send.await_args_list, 1)}
+    blocker_message = sent["-100123456789⛔ A task is blocked"]
+
+    # Chats that are not alert destinations, and ordinary messages, stay with the agent.
+    assert await intercept(chat_event(f"approve {approval}", chat="-100999")) is None
+    assert await intercept(chat_event("approve")) is None
+    assert await intercept(chat_event("hello", reply_to="unrelated")) is None
+    refused = await act("telegram", "-100999", "Ana", "approve", approval)
+    assert not refused.ok and "not set up" in refused.message
+
+    # A blocker code cannot approve, and a reply to the blocker alert becomes a comment.
+    assert "does not apply" in await intercept(chat_event(f"approve {blocker}"))
+    reply = await intercept(chat_event("Use the brand account.", reply_to=blocker_message))
+    assert reply.startswith("💬 Comment added by Ana (telegram)")
+    with connect_closing(board="default") as conn:
+        comments = kanban_db.list_comments(conn, task)
+    assert [(c.author, c.body) for c in comments] == [("Ana (telegram)", "Use the brand account.")]
+    assert (await intercept(chat_event(f"unblock {blocker}"))).startswith("▶️ Unblocked by Ana (telegram)")
+    again = await act("telegram", "-100123456789", "Ana", "unblock", blocker)
+    assert not again.ok and again.final and "no longer blocked" in again.message
+
+    approved = await act("telegram", "-100123456789", "Ana", "approve", approval, thread_id="22")
+    assert approved.ok and approved.final and approved.message.startswith("✅ Approved by Ana (telegram).")
+    with connect_campaign_data(source / "campaigns" / "demo") as conn:
+        row = conn.execute("SELECT status, approved_by FROM publications WHERE id = ?", (PUBLICATION,)).fetchone()
+    assert tuple(row) == ("approved", "Ana (telegram)")
+    assert read_attention(home, "approval") == ([], False)
+
+
+@pytest.mark.asyncio
+async def test_private_telegram_details_precede_existing_native_actions(workspace):
+    home, source, task = workspace
+    full_text = "Opening.\n\n" + ("Long draft text. " * 65) + "\nThe last paragraph."
+    draft = {**DRAFT, "content": {**DRAFT["content"], "text": full_text}}
+    with connect_campaign_data(source / "campaigns" / "demo", write=True) as conn:
+        conn.execute("UPDATE publication_revisions SET draft = ? WHERE publication_id = ?", (json.dumps(draft), PUBLICATION))
+    with connect_closing(board="default") as conn:
+        kanban_db.add_comment(conn, task, "Ana", "Ask the owner to grant access.")
+
+    timeline = []
+
+    async def send_details(chat, text, **kwargs):
+        timeline.append((chat, "detail", text))
+        return SendResult(success=True)
+
+    async def send_card(chat, alert, **kwargs):
+        timeline.append((chat, "card", alert))
+        return SendResult(success=True, message_id=str(len(timeline)))
+
+    runner = SimpleNamespace(
+        config=GatewayConfig(platforms={Platform.TELEGRAM: PlatformConfig(enabled=True)}),
+        adapters={Platform.TELEGRAM: SimpleNamespace(send=send_details, send_oma_alert=send_card)},
+        _thread_metadata_for_target=lambda platform, chat, thread, **kw: {"thread_id": thread} if thread else None,
+    )
+    configure(home)
+    await OmaNotifications(home).tick(runner)
+    assert len(timeline) == 4
+    assert all(kind == "card" and "The last paragraph." not in alert.text for _, kind, alert in timeline)
+
+    configure(home, allow_actions=True)
+    await OmaNotifications(home).tick(runner)
+    [publication, approve, blocker, controls] = timeline[4:]
+    assert all(entry[0] == USER for entry in (publication, approve, blocker, controls))
+    assert [entry[1] for entry in (publication, approve, blocker, controls)] == ["detail", "card", "detail", "card"]
+    assert full_text in publication[2] and "Destination: instagram · clozva" in publication[2]
+    assert approve[2].buttons[0].action == "approve"
+    assert "Verify access to the brand account." in blocker[2]
+    assert "Ask the owner to grant access." in blocker[2]
+    assert [button.action for button in controls[2].buttons] == ["comment", "unblock"]
+    await OmaNotifications(home).tick(runner)
+    assert len(timeline) == 8
+
+
+@pytest.mark.asyncio
+async def test_blockers_list_groups_boards_with_short_reasons_and_detail_commands(workspace):
+    from gateway.run import GatewayRunner
+    from plugins.platforms.telegram.telegram_markdown import to_markdown_v2
+
+    home, _, default_task = workspace
+    configure(home)
+    board = "campaign-social"
+    kanban_db.create_board(board, name="Social Community")
+    publication = "e" * 32
+    worker_log = (
+        "pid 2718 exited with code 130 [owner admission settled interrupted] "
+        "Worker's last output: 'Session: local-example-session'"
+    )
+    with connect_closing(board=board) as conn:
+        interrupted = kanban_db.create_task(conn, title=f"Publish publication {publication}", priority=3)
+        assert kanban_db.block_task(conn, interrupted, reason=worker_log)
+        blocked_post = kanban_db.create_task(conn, title=f"Publish publication {'f' * 32}", priority=2)
+        assert kanban_db.block_task(
+            conn, blocked_post, reason=f"Publication {'f' * 32} rev 1 is an Instagram feed post with no media asset.",
+        )
+        for title in ("Check channel access", "Review publishing scope"):
+            task = kanban_db.create_task(conn, title=title)
+            assert kanban_db.block_task(conn, task, reason="Check the account permissions before continuing.")
+
+    runner = object.__new__(GatewayRunner)
+    runner.config = GatewayConfig(multiplex_profiles=False)
+    first = await runner._handle_blockers_command(event_for(runner, home, "/blockers"))
+    assert first.startswith("**Blocked tasks (5)**\n\nPage 1 of 2")
+    assert f"**Default**\n\n**Confirm account access**\nChoose the correct account.\n`/blockers show default/{default_task}`" in first
+    assert first.count("**Social Community**") == 1
+    assert f"**Publish · eeeeeeee**\nThe worker was interrupted.\n`/blockers show {board}/{interrupted}`" in first
+    assert "An Instagram feed post with no media asset." in first
+    assert "local-example-session" not in first and publication not in first
+    assert "Next · `/blockers 2`" in first
+    assert "*Social Community*" in to_markdown_v2(first)
+
+    second = await runner._handle_blockers_command(event_for(runner, home, "/blockers 2"))
+    assert "Page 2 of 2" in second and "Previous · `/blockers 1`" in second
+    assert "Next ·" not in second
+    detail = await runner._handle_blockers_command(event_for(runner, home, f"/blockers show {board}/{interrupted}"))
+    assert worker_log in detail
 
 
 @pytest.mark.asyncio

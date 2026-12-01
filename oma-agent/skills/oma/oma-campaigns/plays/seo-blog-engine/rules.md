@@ -7,7 +7,7 @@ Two useful articles go live every week, each answering one search intent better 
 1. Monday, orchestrator: pick next week's topics from the keyword map and Search Console, and queue them.
 2. Researcher: a brief per topic within a day.
 3. Writer: a draft per brief within two days.
-4. The writer applies Humanizer and saves each finished article for the campaign's publication workflow. The publisher delivers the approved revision, requests indexing, and records the URL.
+4. The writer applies Humanizer and saves each finished article for the campaign's publication workflow. The publisher delivers the approved revision or hands off the draft, then verifies the live URL when it is available.
 5. Weekly review: compare 28-day windows, pick refreshes, adjust the map.
 
 ## Craft
@@ -21,8 +21,8 @@ Two useful articles go live every week, each answering one search intent better 
 ## Definition of done
 - Before handoff, the writer uses `humanizer` to polish the draft while preserving search intent, sourced claims, exact quotes, and links.
 - Every fact has a source, and nothing is invented.
-- Title, meta description, slug, schema and internal links are set.
-- Published, indexing requested, and the live URL recorded on the task.
+- Title, meta description, slug, applicable schema and assigned internal links are checked.
+- For a published page, record the live URL and confirm it is discoverable from internal links or an applicable sitemap. Inspect it in Search Console when connected and record the observed status. For assisted delivery, record the packaged draft or patch and its intended destination.
 
 ## Non-negotiables
 - No pages made only to rank, and no near-duplicates with swapped keywords.

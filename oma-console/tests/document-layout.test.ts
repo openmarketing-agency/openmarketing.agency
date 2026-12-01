@@ -128,13 +128,15 @@ test("rejects incomplete, interactive, or ungrounded layouts and allows source r
   for (const source of [
     reader, page(""), page('TextContent("]]>openui:")'), page("Form(\"f\", Buttons([]))"), page('TextContent($profile)'),
     page('TextContent("Hello")') + "\n$hidden = true", page("missing"), program + '\nunused = TextContent("orphan")',
-    page('ColorSwatches([{name: "Blue", hex: "#0000FF"}])'),
     page('ContextCardItem("id", "title", "body", "gray", "https://example.com/image")'),
     page('TextContent("Warm", "no-such-size")'), page('TextContent("<img src=remote>")'),
     page('MarkDownRenderer("![image][one]\\n\\n[one]: https://example.com/brand")'),
     page('MarkDownRenderer("[Guide](javascript:confirm)")'), page('Steps([StepsItem("Warm", "[Invented](https://example.com/other)")])'),
     page('{typeName: "Form", type: "element", props: {}, partial: false}'), program.slice(0, -1),
   ]) assert.throws(() => validateDocumentLayout(source, markdown), Error, source);
+  // An invented color never reaches a swatch, but it no longer costs the reader the whole page.
+  assert.equal(validateDocumentLayout(page('ColorSwatches([{name: "Blue", hex: "#0000FF"}])'), markdown),
+    'root = Stack([TextContent("- **Blue**")])');
 });
 
 test("matches source links through harmless rewrites and names a link that is not in the source", () => {

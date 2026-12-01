@@ -91,11 +91,12 @@ const campaign = record.extend({
   lifecycleState: z.string().optional(), mode: campaignMode.optional(),
   configuration: campaignConfiguration.optional(),
 });
+const savedAgentJob = z.object({
+  name: z.string(), schedule: z.string(), timezone: z.string().optional(), repeat: z.number().int().positive().optional(),
+});
 const agent = record.extend({
   campaignId: z.string(), toolsets: strings, skills: strings.optional(), model: z.string().optional(),
-  jobs: z.array(z.object({
-    name: z.string(), schedule: z.string(), timezone: z.string().optional(), repeat: z.number().int().positive().optional(),
-  })),
+  revision: revision.optional(), jobs: z.array(savedAgentJob.extend({ id: z.string().optional() })),
 });
 const reasoningEffort = z.enum(["", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]);
 const standaloneSelection = z.object({
@@ -144,6 +145,12 @@ export const brandUpdate = z.object({
 });
 export const knowledgeUpdate = z.object({ revision, knowledge_base: z.string().max(48_000) });
 export const playbookUpdate = z.object({ revision, strategy: z.string().max(48_000) });
+const scheduleJobId = z.string().regex(/\S/).refine((id) => id.isWellFormed());
+export const campaignJobUpdate = z.strictObject({
+  jobId: scheduleJobId, revision, schedule: z.string().max(1000).regex(/\S/),
+  timezone: z.string().max(128).regex(/\S/).nullable(), repeat: z.number().int().positive().nullable(),
+});
+const savedCampaignJob = z.object({ revision, job: savedAgentJob.extend({ id: scheduleJobId }) });
 
 export class WorkspaceRequestError extends Error {
   constructor(readonly status: number, message: string) {
@@ -499,7 +506,7 @@ async function editableCampaign(id: string, expectedRevision?: string) {
   if (expectedRevision && campaign.configuration.revision !== expectedRevision) {
     throw new WorkspaceRequestError(409, "This campaign changed. Reload it and try again.");
   }
-  return { campaign, configuration: campaign.configuration };
+  return { campaign, configuration: campaign.configuration, agents: workspace.records?.agents ?? [] };
 }
 
 const connectionId = z.string().min(1).max(128).regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/);
@@ -600,6 +607,12 @@ export async function saveCampaignIntegrationConnection(id: string, input: unkno
 }
 
 
+async function syncStoppedCampaign(id: string, campaignRevision: string) {
+  return campaignConfiguration.parse(await workspaceRequest(
+    `/workspace/campaigns/${id}/sync`, { revision: campaignRevision }, "POST",
+  ));
+}
+
 async function syncCampaignRecord(
   id: string, expectedRevision: string, write?: (revision: string) => Promise<string>, expectedMode?: CampaignMode,
 ): Promise<CampaignConfigurationResult & { configuration: CampaignConfiguration }> {
@@ -608,9 +621,7 @@ async function syncCampaignRecord(
   let synced: CampaignConfiguration;
   try {
     const latest = write ? await write(stopped.revision) : stopped.revision;
-    synced = campaignConfiguration.parse(await workspaceRequest(
-      "/workspace/campaigns/" + id + "/sync", { revision: latest }, "POST",
-    ));
+    synced = await syncStoppedCampaign(id, latest);
     if (expectedMode && synced.mode !== expectedMode) throw new Error("Unexpected synced mode");
   } catch {
     throw new WorkspaceRequestError(502, stopped.resume
@@ -705,6 +716,58 @@ async function resumeCampaignAfterSync(id: string, currentRevision: string) {
     throw new WorkspaceRequestError(412, "Campaign synced and is still stopped. Check the saved campaign settings before restarting.");
   }
   return lifecycle.revision;
+}
+
+/** Save draft job edits for first start, or sync installed jobs while the campaign is stopped. */
+export async function saveCampaignJobSchedule(id: string, agentId: string, update: z.infer<typeof campaignJobUpdate>):
+  Promise<z.infer<typeof savedCampaignJob> & { outcome?: "staged" | "paused" | "resumed" }> {
+  return withCampaignEdit(id, async () => {
+    const { campaign, configuration, agents } = await editableCampaign(id);
+    const { jobId, ...schedule } = update;
+    const agent = agents.find((item) => item.id === agentId && item.campaignId === id);
+    if (!agent || !campaign.agentIds.includes(agentId) || agentId === `${id}__analyst`) {
+      throw new WorkspaceRequestError(404, "This campaign job was not found.");
+    }
+    if (!agent.revision) throw new WorkspaceRequestError(412, "Update the agent runtime to edit saved schedules.");
+    if (agent.revision !== update.revision) {
+      throw new WorkspaceRequestError(409, "This agent’s schedules changed. Close and reopen the editor to load the latest schedule.");
+    }
+    const job = agent.jobs.find((item) => item.id === jobId);
+    if (!job) throw new WorkspaceRequestError(404, "This campaign job was not found.");
+    if (job.schedule === schedule.schedule && (job.timezone ?? null) === schedule.timezone && (job.repeat ?? null) === schedule.repeat) {
+      return { revision: agent.revision, job: { ...job, id: jobId } };
+    }
+    if (campaign.installationState === "installing" || campaign.installationState === "incomplete") {
+      throw new WorkspaceRequestError(412, "Wait for the campaign to finish setup before editing schedules.");
+    }
+
+    const state = campaign.lifecycleState || (campaign.installationState === "installed" ? "resumed" : "paused");
+    const installed = campaign.installationState === "installed" || state === "resumed" || state === "pausing";
+    const stopped = await pauseCampaignForSync(id, state, configuration.revision);
+    let saved: z.infer<typeof savedCampaignJob>;
+    try {
+      const path = `/workspace/campaigns/${id}/jobs/${agentId}/${encodeURIComponent(jobId)}`;
+      saved = savedCampaignJob.parse(await workspaceRequest(path, schedule, "PATCH"));
+      if (saved.job.id !== jobId) throw new WorkspaceRequestError(503, "The agent returned a different scheduled job.");
+    } catch (error) {
+      if (!stopped.resume) throw error;
+      if (error instanceof WorkspaceRequestError && [400, 404, 409, 412, 413, 415, 422].includes(error.status)) {
+        throw new WorkspaceRequestError(error.status, `${error.message} The campaign remains paused.`);
+      }
+      throw new WorkspaceRequestError(502, "The campaign is paused. Couldn’t confirm the schedule was saved. Review the schedule before resuming.");
+    }
+    if (!installed) return { ...saved, outcome: "staged" as const };
+
+    let synced: CampaignConfiguration;
+    try {
+      synced = await syncStoppedCampaign(id, stopped.revision);
+    } catch {
+      throw new WorkspaceRequestError(502, "Schedule saved, but campaign sync failed. The campaign is paused. Retry syncing from Agents before resuming.");
+    }
+    if (!stopped.resume) return { ...saved, outcome: "paused" as const };
+    await resumeCampaignAfterSync(id, synced.revision);
+    return { ...saved, outcome: "resumed" as const };
+  });
 }
 
 /** Save the campaign’s model settings, then sync the YAML and the campaign’s keys. */

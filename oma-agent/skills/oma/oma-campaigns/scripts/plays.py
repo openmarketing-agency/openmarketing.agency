@@ -1235,7 +1235,7 @@ def cmd_catalog(args) -> int:
     path = BUNDLED_DIR / "catalog.yaml"
     if args.write:
         assert yaml is not None
-        body = yaml.safe_dump(catalog, sort_keys=False, width=100)
+        body = yaml.safe_dump(catalog, sort_keys=False, width=yaml.ROUNDTRIP_YAML_WIDTH)
         path.write_text(CATALOG_HEADER + body, encoding="utf-8")
         print(f"wrote {path}")
         return 0

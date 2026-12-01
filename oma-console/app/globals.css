@@ -6,6 +6,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  /* A cooler, lighter page than the brand soft gray, so white cards read clearly against it. */
+  --ground: #f6f6f9;
   --workspace-ground: var(--ground);
   --radius: 0.625rem;
   --gap: 24px;

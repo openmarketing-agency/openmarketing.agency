@@ -115,6 +115,15 @@ def fast_forward_missed_recurring(d: Any, grace: int) -> bool:
     return False
 
 
+def retire_one_shot_record(job: dict[str, Any], scan: Any) -> None:
+    """Keep terminal OMA declarations visible so a later sync cannot schedule them again."""
+    job_id = job["id"]
+    if job.get("oma_job_id"):
+        scan.persist(job_id, state="completed", enabled=False, next_run_at=None, fire_claim=None, run_claim=None)
+    else:
+        scan.retire(job_id)
+
+
 def retire_expired_oneshot(d: Any) -> bool:
     """One-shot grace gate; True when the job must not fire this tick.
 
@@ -152,7 +161,7 @@ def retire_expired_oneshot(d: Any) -> bool:
         return False
     if not (claim or d.job.get("fire_claim")):
         write_missed(d.job, d.next_run)
-        d.scan.retire(d.job["id"])
+        retire_one_shot_record(d.job, d.scan)
         d.scan.on_saved.append(lambda job=d.job: record_cron_missed(job))
         d.scan.on_saved.append(lambda job=d.job, first=d.next_run: _book_missed(
             job, 1, first, "one-shot past its grace window; catch-up off", capped=False))

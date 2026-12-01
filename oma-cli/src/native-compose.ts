@@ -65,6 +65,8 @@ export function nativeDeploymentSettings(directory: string, env = process.env, b
 const noChown = { create_host_path: false };
 const serviceKey = (name: string) => ({ type: 'bind', source: `./.oma/keys/${name}.key`, target: `/run/oma-keys/${name}.key`, read_only: true, bind: noChown });
 const literal = (value: string) => value.replaceAll('$', () => '$$'); // prevent Compose re-interpolation
+// Watch can copy an entire changed directory without checking its descendants against ignores.
+const consoleWatchPaths = ['app', 'components', 'lib', 'public', 'scripts', 'next.config.ts', 'proxy.ts', 'tsconfig.json'];
 
 export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, devSource, bridgeDev = false, localDev = false }: {
   consoleImage: string; camofox?: string; uid: number; gid: number; settings: NativeSettings; devSource?: string; bridgeDev?: boolean; localDev?: boolean;
@@ -93,7 +95,7 @@ export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, d
       healthcheck: { test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:' + process.env.PORT + '/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"], interval: '5s', timeout: '4s', retries: 12, start_period: '60s' },
       ...(devSource ? {
         command: ['node', '--require', './scripts/compose-startup.cjs', 'node_modules/next/dist/bin/next', 'dev', '--hostname', consoleHost],
-        develop: { watch: [{ action: 'sync', path: literal(devSource), target: '/app', ignore: ['node_modules/', '.next/', 'data/', '.env', '.env.*', 'package.json', 'package-lock.json'] }] },
+        develop: { watch: consoleWatchPaths.map(path => ({ action: 'sync', path: literal(join(devSource, path)), target: `/app/${path}` })) },
       } : {}),
     },
     ...(camofox ? { camofox: {

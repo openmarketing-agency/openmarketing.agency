@@ -44,8 +44,12 @@ export type ObservationQueryResult = {
     values: (number | null)[];
     display: (string | null)[];
     latest: number | null;
+    /** The newest earlier period that doesn't overlap the latest one, for change badges. */
+    previous: number | null;
     note: string;
   }>;
+  /** Snapshot groups: one source's measurements compared at their latest period. */
+  snapshots: Record<string, { labels: string[]; values: number[]; note: string }>;
 };
 
 export type AnalyticsCollectorStatus = {
@@ -58,7 +62,9 @@ export type AnalyticsReport = {
   dataSource?: "observations";
   source: string;
   generatedAt: number;
-  generation?: { systemPrompt: string; userMessage?: string };
+  generation?: { systemPrompt: string; userMessage?: string; repairs?: string[] };
+  /** The agent's drafts failed validation, so the console saved the starter built from the campaign's measurements. */
+  fallback?: boolean;
 };
 export type AnalyticsView = {
   report: AnalyticsReport | null;

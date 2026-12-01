@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import os
 from pathlib import Path
+from secrets import token_hex
 import stat
 
 from .errors import WorkspaceError
@@ -40,3 +41,23 @@ def read_file(directory, name="config.yaml", *, max_size=MAX_FILE_SIZE):
         if len(source) > max_size:
             raise WorkspaceError(422, "This workspace file is too large.")
         return source, stat.S_IMODE(info.st_mode)
+
+
+def replace_file(directory, name, mode, content, still_current):
+    """Atomically replace a record after checking that the caller's snapshot is current."""
+    temp = ".workspace-" + token_hex(12) + ".tmp"
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+    try:
+        with os.fdopen(fd, "wb") as file:
+            file.write(content)
+            file.flush()
+            os.fchmod(file.fileno(), mode & 0o666)
+            os.fsync(file.fileno())
+        if not still_current():
+            raise WorkspaceError(409, "This record changed while you were editing. Reopen it and try again.")
+        os.replace(temp, name, src_dir_fd=directory, dst_dir_fd=directory)
+    finally:
+        try:
+            os.unlink(temp, dir_fd=directory)
+        except FileNotFoundError:
+            pass

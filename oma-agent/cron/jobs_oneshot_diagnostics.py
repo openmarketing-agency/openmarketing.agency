@@ -1,5 +1,4 @@
-"""Operator-visible traces left in a job's output dir when the due scan or the dispatch-limit
-guard removes a one-shot that never completed (``cron/jobs.py`` late-imports these)."""
+"""Operator-visible traces for one-shots retired before they finished (``cron/jobs.py`` imports these)."""
 import logging
 from typing import Any
 
@@ -19,7 +18,7 @@ def _write(job: dict[str, Any], text: str, what: str) -> bool:
 
 
 def write_wedged(job: dict[str, Any]) -> None:
-    """Trace for a wedged one-shot removal: dispatch was claimed but mark_job_run never ran
+    """Trace for a wedged one-shot: dispatch was claimed but mark_job_run never ran
     (interrupted mid-run); removing it silently would leave no output, error, or record.
 
     A finite one-shot whose dispatch was claimed (``repeat.completed`` >= ``repeat.times``) but which never
@@ -34,25 +33,26 @@ def write_wedged(job: dict[str, Any]) -> None:
         return  # a prior run was recorded — normal completion race, not a wedge
     repeat = job.get("repeat") or {}
     claim = job.get("run_claim") or {}
+    action = "retired" if job.get("oma_job_id") else "removed"
     written = _write(
         job,
-        "# Cron job removed without producing output\n\n"
+        f"# Cron job {action} without producing output\n\n"
         f"- job id: {job.get('id')}\n"
         f"- name: {job.get('name')}\n"
         f"- dispatch claimed: {repeat.get('completed', '?')}/{repeat.get('times', '?')}\n"
         f"- run claimed at: {claim.get('at', 'unknown')} by {claim.get('by', 'unknown')}\n"
-        f"- removed at: {_hermes_now().isoformat()}\n\n"
+        f"- {action} at: {_hermes_now().isoformat()}\n\n"
         "This one-shot job's dispatch was claimed, but the run never "
         "completed (`last_run_at` was never written) — the scheduler "
         "process was most likely killed or restarted mid-execution. The "
-        "job has been removed to stop it re-firing; recreate it to run "
+        f"job has been {action} to stop it re-firing; schedule it "
         "again.\n",
         "wedged-oneshot")
     if written:
         logger.warning(
-            "Job '%s': removed without a completed run — diagnostic written to "
+            "Job '%s': %s without a completed run — diagnostic written to "
             "its output directory",
-            job.get("name", job.get("id", "?")))
+            job.get("name", job.get("id", "?")), action)
 
 
 def write_missed(job: dict[str, Any], next_run: str) -> None:
@@ -60,18 +60,18 @@ def write_missed(job: dict[str, Any], next_run: str) -> None:
     """
     from cron.jobs import ONESHOT_GRACE_SECONDS, _hermes_now
 
+    action = "retired" if job.get("oma_job_id") else "removed"
     _write(
         job,
-        "# Cron job removed before firing (run time outside grace window)\n\n"
+        f"# Cron job {action} before firing (run time outside grace window)\n\n"
         f"- job id: {job.get('id')}\n"
         f"- name: {job.get('name')}\n"
         f"- scheduled run time: {next_run}\n"
         f"- grace window: {ONESHOT_GRACE_SECONDS}s\n"
-        f"- removed at: {_hermes_now().isoformat()}\n\n"
+        f"- {action} at: {_hermes_now().isoformat()}\n\n"
         "This one-shot's run time is more than the grace window in the "
         "past (scheduler down past the window, host asleep, or jobs.json "
         "edited), which is outside the 'will never fire' contract "
-        "enforced at create/update/resume time. The job was removed "
-        "without running; recreate it (or use the Run button) to "
-        "schedule it again.\n",
+        f"enforced at create/update/resume time. The job was {action} "
+        "without running. Choose a new time to schedule it again.\n",
         "missed-oneshot")

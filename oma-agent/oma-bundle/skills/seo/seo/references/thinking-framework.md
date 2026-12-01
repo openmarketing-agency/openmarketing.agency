@@ -26,7 +26,7 @@ not a recommendation.
 Collect signals without interpreting them. For a website audit this means:
 
 - Raw HTML + rendered HTML (via `"${SEO_BUNDLE}/seo/scripts/seo-tools" run render_page.py`)
-- Schema.org markup actually present (via `seo-schema`)
+- Schema.org markup actually present (via `marketingskills/schema`)
 - SERP visibility for the site's published topics (via `seo-dataforseo` /
   Google APIs when available)
 - Backlink + brand-mention landscape (via `seo-backlinks`)
@@ -106,7 +106,7 @@ Examples that frequently produce the highest-value recommendations:
 
 - `seo-content` thin-content finding × `seo-cluster` SERP-overlap data →
   consolidate three weak pages into one cluster hub.
-- `seo-schema` missing Product schema × `seo-ecommerce` UCP-not-declared
+- `marketingskills/schema` missing Product schema × `seo-ecommerce` UCP-not-declared
   → both close the same agent-era buying gap; bundle as one
   recommendation.
 - `seo-geo` low AI-citation rate × `seo-backlinks` brand-mention

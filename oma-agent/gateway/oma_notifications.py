@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 import hashlib
+from itertools import groupby
 import json
 import logging
 from pathlib import Path
@@ -14,7 +15,8 @@ from urllib.parse import urlsplit
 
 from agent.runtime_scope import bind_profile_scope
 from gateway.config import Platform
-from gateway.delivery import resolve_delivery_transport
+from gateway.delivery import looks_like_telegram_private_chat_id, resolve_delivery_transport
+from gateway.oma_alert_actions import build_alert, remember_alert
 from gateway.session_identity import identity_of
 from hermes_cli.config import cfg_get, read_raw_config_readonly
 from hermes_cli.oma_workspace.channel_actions import ChannelActions
@@ -27,9 +29,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 _PLATFORMS = frozenset(("telegram", "slack", "whatsapp_cloud", "whatsapp", "discord", "signal", "google_chat"))
 _KINDS: tuple[AttentionKind, ...] = ("approval", "blocker")
-_NOTICE = {"approval": "A publication needs approval.", "blocker": "A task is blocked."}
-_QUEUE = {"approval": "/approvals", "blocker": "/tasks"}
-_TITLE = {"approval": "Pending approvals", "blocker": "Blocked tasks"}
 _DENIED = "OMA attention lists are available in an authorized direct chat."
 _INTERVAL = 15
 _SEND_TIMEOUT = 12
@@ -93,7 +92,14 @@ class Destination:
     def receipt(self, kind: AttentionKind, item: AttentionItem) -> str:
         # Destination routing identifies a send. Changing the reader does not repeat an alert.
         payload = (self.platform, self.chat_id, self.thread_id, self.scope_id, kind, item.key)
+        if self.has_private_details():
+            payload += ("private-details",)
         return hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+
+    def has_private_details(self) -> bool:
+        # A Telegram DM is addressed by the recipient's own user ID.
+        return (self.platform == "telegram" and self.allow_actions and not self.scope_id
+                and self.chat_id == self.user_id and looks_like_telegram_private_chat_id(self.chat_id))
 
 
 @dataclass(frozen=True)
@@ -131,7 +137,7 @@ class OmaNotifications:
             can_act = any(target.allow_actions for target in admitted)
             args = event.get_command_args().strip()
             if args and not args.isdecimal():
-                if not can_act:
+                if not can_act and not (kind == "blocker" and args.split(maxsplit=1)[0] == "show"):
                     return "This chat has read-only access to OMA. Use the console to take action."
                 return self._run_action(event, kind, settings.console_url)
             if args and (not args.isascii() or len(args) > 6 or int(args) < 1):
@@ -146,7 +152,7 @@ class OmaNotifications:
 
     def _run_action(self, event, kind: AttentionKind, console_url: str) -> str:
         from hermes_cli.oma_campaigns.publications import PublicationError
-        from hermes_cli.oma_workspace.attention import _chat_text
+        from hermes_cli.oma_workspace.attention import _chat_text, show_blocker
         from hermes_cli.oma_workspace.errors import WorkspaceError
 
         source = event.source
@@ -157,6 +163,8 @@ class OmaNotifications:
         try:
             if kind == "approval":
                 return self.actions.approval(actor, raw.split(), console_url)
+            if raw.split(maxsplit=1)[0] == "show":
+                return show_blocker(self.home, raw.split())
             return self.actions.blocker(actor, raw.split(maxsplit=2))
         except (PublicationError, WorkspaceError) as exc:
             return _chat_text(str(exc), 200)
@@ -192,51 +200,123 @@ class OmaNotifications:
     async def _deliver(self, runner, kind, items, settings, path, receipts) -> None:
         if not items:
             return
-        # A shared-chat alert includes only the alert type and the authenticated OMA queue link.
-        message = _NOTICE[kind]
-        if settings.console_url:
-            message += "\n" + settings.console_url + _QUEUE[kind]
         for target in settings.destinations:
             sent = 0
             for item in items:
                 receipt = target.receipt(kind, item)
                 if receipt in receipts:
                     continue
-                if not await self._send(runner, target, message):
+                sent_id = await self._send_alert(runner, target, kind, item, settings.console_url)
+                if sent_id is None:
                     break
+                await asyncio.to_thread(remember_alert, self.home, kind, item, target.platform, target.chat_id, sent_id)
+                if item.image_url:
+                    await self._send_image(runner, target, item.image_url)
                 receipts.add(receipt)
                 await asyncio.to_thread(atomic_json_write, path, sorted(receipts), mode=0o600)
                 sent += 1
                 if sent >= _ALERT_LIMIT:
                     break
 
-    async def _send(self, runner, target: Destination, message: str) -> bool:
+    def _route(self, runner, target: Destination):
         from gateway.run import _interim_metadata
 
+        platform = Platform(target.platform)
+        transport = resolve_delivery_transport(platform, runner.config, runner.adapters)
+        if transport is None:
+            return None
+        # Relay must carry explicit recipient provenance across a restart.
+        if transport.is_relay and not (target.user_id or target.scope_id):
+            return None
+        metadata = runner._thread_metadata_for_target(
+            platform, target.chat_id, target.thread_id or None, adapter=transport.adapter,
+        )
+        metadata = _interim_metadata(metadata)
+        metadata["non_conversational"] = True
+        if target.user_id:
+            metadata["user_id"] = target.user_id
+        if target.scope_id:
+            metadata["scope_id"] = target.scope_id
+        return platform, transport, metadata
+
+    async def _send_alert(self, runner, target: Destination, kind: AttentionKind,
+                          item: AttentionItem, url: str) -> str | None:
+        """Send with native buttons when the adapter has them; returns the message id ("" if unknown) or None."""
         try:
-            platform = Platform(target.platform)
-            transport = resolve_delivery_transport(platform, runner.config, runner.adapters)
-            if transport is None:
-                return False
-            # Relay must carry explicit recipient provenance across a restart.
-            if transport.is_relay and not (target.user_id or target.scope_id):
-                return False
-            metadata = runner._thread_metadata_for_target(
-                platform, target.chat_id, target.thread_id or None, adapter=transport.adapter,
-            )
-            metadata = _interim_metadata(metadata)
-            metadata["non_conversational"] = True
-            if target.user_id:
-                metadata["user_id"] = target.user_id
-            if target.scope_id:
-                metadata["scope_id"] = target.scope_id
-            result = await asyncio.wait_for(
-                transport.send(platform, target.chat_id, message, metadata), timeout=_SEND_TIMEOUT,
-            )
-            return getattr(result, "success", False) is True
+            if (route := self._route(runner, target)) is None:
+                return None
+            platform, transport, metadata = route
+            native = getattr(transport.adapter, "send_oma_alert", None)
+            details = ""
+            if target.has_private_details() and not transport.is_relay:
+                details = await asyncio.to_thread(self._private_details, kind, item)
+                if details is None:
+                    return None  # Refresh a stale snapshot before sending the corresponding controls.
+                if details:
+                    # The normal text path can split a long draft or deliver it as a file.
+                    detail_send = await asyncio.wait_for(
+                        transport.send(platform, target.chat_id, details, metadata), timeout=_SEND_TIMEOUT,
+                    )
+                    if getattr(detail_send, "success", False) is not True:
+                        return None
+            alert = build_alert(kind, item, url, details_above=bool(details))
+            if not transport.is_relay and callable(native):
+                send = native(target.chat_id, alert, metadata=metadata)
+            else:
+                send = transport.send(platform, target.chat_id, alert.plain_text, metadata)
+            result = await asyncio.wait_for(send, timeout=_SEND_TIMEOUT)
+            if getattr(result, "success", False) is not True:
+                return None
+            return str(getattr(result, "message_id", None) or "")
         except Exception:
             logger.debug("OMA alert send failed on %s.", target.platform)
-            return False
+            return None
+
+    def _private_details(self, kind: AttentionKind, item: AttentionItem) -> str | None:
+        from hermes_cli.oma_campaigns.publications import PublicationError, review_pending_publication
+        from hermes_cli.oma_workspace.attention import detail_text, read_blocker
+        from hermes_cli.oma_workspace.errors import WorkspaceError
+
+        collection, key, revision = item.key
+        try:
+            if kind == "blocker":
+                event_id, detail = read_blocker(self.home, collection, key, 1)
+                return detail if event_id == revision else None
+            review = review_pending_publication(self.home, collection, key)
+            if review["revision"] != revision or review["schedule_version"] != item.schedule_version:
+                return None
+            content = review["content"]
+            account = review.get("account") or {}
+            target = review.get("target") or {}
+            platform = detail_text(review.get("platform") or "")
+            destination = detail_text(account.get("handle") or account.get("name") or account.get("id") or "")
+            release = review["scheduled_at"] or "After approval"
+            lines = [f"{item.label} · revision {revision}",
+                     f"Destination: {platform} · {destination}", f"Release time: {release}"]
+            if target:
+                lines.append("Reply target: " + detail_text(target.get("url") or target.get("id") or ""))
+            if content.get("media"):
+                lines.append(f"Attachments: {len(content['media'])} · review all attachments in OMA.")
+            return "\n".join([*lines, "", detail_text(content["text"])])
+        except (PublicationError, WorkspaceError) as exc:
+            if exc.status == 409:
+                return None
+            if exc.status == 404:
+                return ""  # Older workspace records may not have the full revision.
+            raise
+
+    async def _send_image(self, runner, target: Destination, image_url: str) -> None:
+        # Best effort: the text alert already went out, so a missing preview never repeats it.
+        try:
+            if (route := self._route(runner, target)) is None:
+                return
+            _, transport, metadata = route
+            send_image = getattr(transport.adapter, "send_image", None)
+            if transport.is_relay or not callable(send_image):
+                return
+            await asyncio.wait_for(send_image(target.chat_id, image_url, metadata=metadata), timeout=_SEND_TIMEOUT)
+        except Exception:
+            logger.debug("OMA alert image send failed on %s.", target.platform)
 
     async def run(self, runner) -> None:
         while runner._running:
@@ -249,24 +329,54 @@ class OmaNotifications:
 
 
 def _format_list(kind, items, partial, page, url, can_act=False) -> str:
+    if kind == "blocker":
+        return _format_blockers(items, partial, page, url)
     start = (page - 1) * _PAGE_SIZE
     visible = items[start:start + _PAGE_SIZE]
-    lines = [_TITLE[kind]]
+    lines = ["Pending approvals"]
     if not visible:
         if items:
             lines.append("No items on this page.")
         else:
             lines.append("Some records could not be read." if partial else "None.")
     for item in visible:
-        lines.append("• " + item.label + (" · " + item.reason if item.reason else ""))
+        lines.append("• " + item.label)
         if can_act:
             ref = "/".join(item.key[:2])
-            lines.append(f"/approval review {ref}" if kind == "approval" else f"Reply with /blockers reply {ref} <message>")
+            lines.append(f"/approval review {ref}")
         if url:
             lines.append(url + item.path)
     if partial and visible:
         lines.append("Some records could not be read. This list may be incomplete.")
     if start + _PAGE_SIZE < len(items):
-        command = "approval" if kind == "approval" else "blockers"
-        lines.append(f"More items · /{command} {page + 1}")
+        lines.append(f"More items · /approval {page + 1}")
     return "\n".join(lines)
+
+
+def _format_blockers(items: list[AttentionItem], partial: bool, page: int, url: str) -> str:
+    total = len(items)
+    pages = (total + _PAGE_SIZE - 1) // _PAGE_SIZE
+    sections = [f"**Blocked tasks ({total})**"]
+    if not total:
+        return "\n\n".join([*sections, "Some boards could not be read." if partial else "No blocked tasks."])
+    if page > pages:
+        return "\n\n".join([*sections, f"No tasks on this page. Open `/blockers {pages}` to see the last page."])
+    if pages > 1:
+        sections.append(f"Page {page} of {pages}")
+    start = (page - 1) * _PAGE_SIZE
+    for _, board_items in groupby(items[start:start + _PAGE_SIZE], key=lambda item: item.key[0]):
+        tasks = list(board_items)
+        sections.append(f"**{tasks[0].board_name}**")
+        for task in tasks:
+            ref = "/".join(task.key[:2])
+            row = [f"**{task.list_label}**", task.list_reason, f"`/blockers show {ref}`"]
+            if url:
+                row.append(f"[Open in OMA]({url + task.path})")
+            sections.append("\n".join(row))
+    if partial:
+        sections.append("Some boards could not be read. This list may be incomplete.")
+    if page > 1:
+        sections.append(f"Previous · `/blockers {page - 1}`")
+    if page < pages:
+        sections.append(f"Next · `/blockers {page + 1}`")
+    return "\n\n".join(sections)

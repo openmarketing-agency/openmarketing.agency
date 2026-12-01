@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import Module, { createRequire } from "node:module";
 import { test } from "node:test";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -95,17 +96,21 @@ test("shows campaign agents and scheduled work in the dedicated roster", () => {
     jobs: [{ name: "Review traffic", schedule: "Daily", timezone: "UTC", repeat: 2 }],
   };
   const data = { ...workspace, agents: [
-    researcher,
+    { ...researcher, revision: "a".repeat(64), jobs: [{ ...researcher.jobs[0], id: "review-traffic" }] },
     { ...researcher, id: "seo__orchestrator" },
     { ...researcher, id: "seo__writer", campaignId: "social-media" },
   ] };
   const declaredCampaign = { ...campaign, agentIds: ["seo__researcher", "seo__missing"] };
   const ids = campaignAgentIds(data, declaredCampaign);
   assert.deepEqual(ids, ["seo__researcher", "seo__missing", "seo__orchestrator"]);
-  const html = renderToStaticMarkup(createElement(CampaignAgents, { workspace: data, campaign: declaredCampaign, ids }));
+  const noop = () => {};
+  const html = renderToStaticMarkup(createElement(AppRouterContext.Provider, {
+    value: { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: "test" },
+  }, createElement(CampaignAgents, { workspace: data, campaign: declaredCampaign, ids })));
   assert.match(html, /href="\/workspace\/agents\/seo__researcher"/);
   assert.match(html, /Coordinator/);
-  assert.match(html, /<strong>Review traffic<\/strong><span>Daily · UTC · 2 runs<\/span>/);
+  assert.match(html, /<strong>Review traffic<\/strong><span title="Daily">Daily · UTC · 2 runs<\/span>/);
+  assert.equal(html.match(/aria-label="Edit schedule for Review traffic \(Retail insights\)"/g)?.length, 1);
   assert.match(html, /<p>3 agents · 2 scheduled jobs<\/p>/);
   assert.match(html, /<li class="campaign-agent-card" data-missing="true">/);
   // The coordinator comes first, with the readable name derived from its ID.

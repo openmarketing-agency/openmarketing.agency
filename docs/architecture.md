@@ -142,7 +142,7 @@ sequenceDiagram
     Next-->>User: Show launch progress on Campaigns
 ```
 
-The console uses the Kanban card keys to report research stages. The playbook card saves the playbook and the draft campaign IDs together. The user reviews those drafts before the deferred cards are created. Cron installs and resumes the campaigns after their agent briefs are complete.
+The console uses the Kanban card keys to report research stages. The playbook card saves the playbook and the draft campaign IDs together. It records decisions for the five areas in the [SEO capabilities reference](../oma-agent/skills/oma/oma-campaigns/references/seo-capabilities.md). When search is a priority, onboarding requires separate Content, Technical SEO, and Brand Authority drafts. Each can start with research, an audit, or a draft if write access is unavailable. The draft plan assigns each selected campaign its own first deliverable and external write targets. The user reviews the proposals before the deferred cards write the campaign definitions and role briefs. Cron installs new campaigns, syncs their authored jobs, then resumes them.
 
 **Try again** uses the saved link and reuses existing cards. **Skip setup** records a skip and opens Campaigns. The older interactive flow remains at **Onboarding backup**.
 
@@ -169,6 +169,8 @@ flowchart TD
 ```
 
 The campaign page reads the saved campaign, related agent records, required integrations, and current board summary. Board lookup prefers `kanban_board` and falls back to a unique `kanban_board_name` for older records. The Next.js server reads the summary counts through the private workspace API. The default **Progress** section requests `GET /api/campaigns/{id}/progress` while visible. The same route accepts a validated `task` query for the expanded row. The workspace service resolves the saved board for both calls, reads Hermes `/board` or `/tasks/{id}`, and projects task status, history, and results. It also reads saved runtime schedule status from the campaign profiles. Next.js adds a short list of native publication statuses. The browser receives neither the dashboard token nor any raw worker logs.
+
+The **Agents** and **Progress** schedule editors submit the job ID, agent record revision, schedule, timezone, and run limit to `PATCH /api/campaigns/{id}/jobs/{agentId}`. The console checks the saved agent revision and waits for a running campaign to pause before writing. The private workspace service verifies ownership and saves both the agent definition and its native schedule for installed campaigns, including jobs on hold in Control mode. The console syncs using the paused campaign revision and resumes campaigns it paused after sync succeeds. Draft edits are staged for first start. Saving changed timing starts a new run series. The managed analytics schedule uses its own lifecycle.
 
 The console layout renders the right-side chat panel through the `@conversation` parallel route, with entries for signed-in workspace paths. The panel shows the workspace conversation or the conversation for the campaign on the current detail page. It keeps the selected conversation while the operator switches campaign tabs. oma-agent stores each conversation in a Hermes session scoped by account and campaign. The console loads the native transcript and resumes that session when it is reopened.
 

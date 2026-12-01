@@ -257,7 +257,7 @@ Generate `MAPS-ANALYSIS-{domain}.md` with:
 
 - Website on-page local signals: recommend `skill_view("seo/seo-local")`
 - Full AI search visibility: recommend `skill_view("seo/seo-geo")`
-- Schema validation and fixes: recommend `skill_view("seo/seo-schema")`
+- Schema validation and fixes: recommend `skill_view("marketingskills/schema")`
 - Live SERP and keyword data: recommend `skill_view("seo/seo-dataforseo")`
 
 ---

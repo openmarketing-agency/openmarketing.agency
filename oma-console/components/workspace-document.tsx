@@ -1,6 +1,6 @@
 /** Renders agent-authored Markdown: workspace documents as section cards, and short text such as chat replies as prose. */
 
-import type { List, ListItem, PhrasingContent, RootContent, Table } from "mdast";
+import type { Link, List, ListItem, PhrasingContent, RootContent, Table } from "mdast";
 import { Fragment, type ReactNode } from "react";
 import { Square, SquareCheck } from "lucide-react";
 import { toString } from "mdast-util-to-string";
@@ -21,7 +21,57 @@ function text(value: string): ReactNode {
     : part);
 }
 
+/** A link written as its own address, such as an autolinked https://clozva.shop/about. */
+const writtenAsAddress = (link: Link) => toString(link).replace(/\/$/, "") === link.url.replace(/\/$/, "");
+function bareLink(node: PhrasingContent | undefined): node is Link {
+  return node?.type === "link" && writtenAsAddress(node);
+}
+
+/** An address without its scheme, www, or trailing slash: "clozva.shop/about". */
+function shortAddress(url: string) {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.replace(/^www\./, "") + (parsed.pathname === "/" ? "" : parsed.pathname.replace(/\/$/, "")) + parsed.search;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * Split a research-style trailing citation, "claim — https://a , https://b", into the claim and its sources,
+ * so the addresses read as compact source chips instead of a run of underlined URLs.
+ */
+function trailingCitations(nodes: PhrasingContent[]) {
+  let index = nodes.length - 1;
+  const last = nodes[index];
+  if (last?.type === "text" && /^[\s.;,]*$/.test(last.value)) index--;
+  const links: Link[] = [];
+  while (index >= 0 && bareLink(nodes[index])) {
+    links.unshift(nodes[index] as Link);
+    index--;
+    const separator = nodes[index];
+    if (separator?.type === "text" && /^\s*[,;]\s*$/.test(separator.value) && bareLink(nodes[index - 1])) index--;
+    else break;
+  }
+  const lead = nodes[index];
+  const dash = lead?.type === "text" ? /\s*[—–]\s*$|\s+-\s+$/.exec(lead.value) : null;
+  if (!links.length || !dash || lead.type !== "text" || !links.every((link) => safeLink(link.url))) return;
+  const claim = lead.value.slice(0, dash.index);
+  return { body: [...nodes.slice(0, index), ...(claim ? [{ ...lead, value: claim }] : [])], links };
+}
+
 function inline(nodes: PhrasingContent[]): ReactNode {
+  const cited = trailingCitations(nodes);
+  if (cited) {
+    return <>
+      {inline(cited.body)}
+      <span className="doc-sources">{cited.links.map((link, index) => (
+        <a key={index} className="doc-source" href={safeLink(link.url)} title={link.url} target="_blank" rel="noopener noreferrer nofollow">
+          {shortAddress(link.url)}
+        </a>
+      ))}</span>
+    </>;
+  }
   return nodes.map((node, index) => <Fragment key={index}>{phrase(node)}</Fragment>);
 }
 
@@ -31,11 +81,16 @@ function phrase(node: PhrasingContent): ReactNode {
     case "strong": return <strong>{inline(node.children)}</strong>;
     case "emphasis": return <em>{inline(node.children)}</em>;
     case "delete": return <del>{inline(node.children)}</del>;
-    case "inlineCode": return <code>{node.value}</code>;
+    // A brand guide often writes a color as `#276392`. Show it as the same swatch as a plain-text code.
+    case "inlineCode": return /^#[0-9a-f]{6}$/i.test(node.value.trim()) ? text(node.value.trim()) : <code>{node.value}</code>;
     case "break": return <br />;
     case "link": {
       const href = safeLink(node.url);
-      return href ? <a href={href} title={node.title ?? undefined} target="_blank" rel="noopener noreferrer nofollow">{inline(node.children)}</a> : inline(node.children);
+      if (!href) return inline(node.children);
+      // A bare address shows without its scheme; the full address stays in the link and its title.
+      return <a href={href} title={node.title ?? (writtenAsAddress(node) ? node.url : undefined)} target="_blank" rel="noopener noreferrer nofollow">
+        {writtenAsAddress(node) ? shortAddress(node.url) : inline(node.children)}
+      </a>;
     }
     case "linkReference": return inline(node.children);
     // Images stay disabled, as in the VM renderer, and raw HTML is shown as text.

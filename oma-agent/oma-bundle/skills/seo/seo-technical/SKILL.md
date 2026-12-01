@@ -160,10 +160,10 @@ Allow: /
 ### 7. Structured Data
 - Detection: JSON-LD (preferred), Microdata, RDFa
 - Validation against Google's supported types
-- See seo-schema skill for full analysis
+- Use `skill_view("marketingskills/schema")` for full analysis.
 
 ### 8. JavaScript Rendering
-- Method: `"${SEO_BUNDLE}/seo/scripts/seo-tools" run render_page.py <url> --mode always --json --max-text 2000` and read `js_gap`: report every entry in `reasons`, and treat `title_changed`, `canonical_changed` or `meta_robots_changed` as a conflict between the served and the rendered page. Its `significant` limits are this tool's heuristics, not Google rules. If `js_gap` is null (no Chromium), run `agentic_check.py <url> --json`, report the raw-HTML word count and say rendered content was not compared.
+- Method: `"${SEO_BUNDLE}/seo/scripts/seo-tools" run render_page.py <url> --mode always --json --max-text 2000` and read `js_gap`. Report every entry in `reasons` and treat `title_changed`, `canonical_changed`, or `meta_robots_changed` as a conflict between the served and rendered page. Its `significant` limits are tool heuristics. If `js_gap` is null, inspect available raw HTML and record that rendered comparison is unavailable.
 - Check if content visible in initial HTML vs requires JS
 - Identify client-side rendered (CSR) vs server-side rendered (SSR)
 - Flag SPA frameworks (React, Vue, Angular) that may cause indexing issues
@@ -198,27 +198,9 @@ Google updated its JavaScript SEO documentation in December 2025 with critical c
 - Supported by search engines other than Google
 - Recommend implementation for faster indexing on non-Google engines
 
-## Agent-Friendly Pages & Agentic Browsing
+## Optional agent interaction checks
 
-For agent readiness, load `skill_view("seo/seo-agentic")`.
-It owns the Lighthouse **Agentic Browsing** category (a fraction, X of N, not
-a 0-100 score), the accessibility tree for agents, AI agent access policy,
-llms.txt, Markdown delivery, ai-catalog.json, `/.well-known` discovery files,
-and WebMCP. During a technical audit, record only these two signals and point
-to `seo-agentic` for the rest:
-
-- JS rendering: primary content missing from the raw HTML also hides it from
-  agents that do not run JavaScript.
-- A 5xx robots.txt, which compliant crawlers read as "disallow everything".
-
-```bash
-"${SEO_BUNDLE}/seo/scripts/seo-tools" run agent_ux_check.py https://example.com --json
-```
-
-The Agent-UX 0-100 score above is a local heuristic. Keep it distinct from the
-Lighthouse fraction, and surface its findings as opportunities, not failures.
-A failing Lighthouse `agent-accessibility-tree` audit is different: `seo-agentic`
-rates it P0, because it is Google's own measured check.
+Use `skill_view("seo/seo-agentic")` when the task explicitly includes site interactions by agents, accessibility diagnostics for agents, or WebMCP. Keep findings separate from the site's crawl, rendering, and citation observations.
 
 ## Output
 
