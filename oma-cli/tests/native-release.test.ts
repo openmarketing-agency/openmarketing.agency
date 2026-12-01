@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { cliVersions, nativeAgentAsset, nativeRegistryManifest, nativeVersions, parseNativeManifest, releaseUrl, stageNativeAgent, withNativeAgentDownload, withNativeBundle } from '../src/release';
+import { cliAsset, cliVersions, hostNativePlatform, nativeAgentAsset, nativeAgentTarget, nativeRegistryManifest, nativeVersions,
+  parseNativeManifest, releaseUrl, stageNativeAgent, withNativeAgentDownload, withNativeBundle } from '../src/release';
 import { existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,6 +38,25 @@ test('native manifests reject noncanonical assets and digests', () => {
     { ...agent(platform), asset: '../agent.tar.gz' }, { ...agent(platform), asset: 'https://example.test/agent.tar.gz' }, agent(other)]) {
     const manifest = registry();
     expect(() => parse({ ...manifest, agent: { ...manifest.agent, [platform]: value } })).toThrow(/agent/i);
+  }
+});
+
+test('Darwin metadata preserves Linux registry compatibility and selects only the requested host', () => {
+  const manifest = registry();
+  const intel = 'darwin/amd64', arm = 'darwin/arm64';
+  // Older CLI binaries require exactly the two Linux agent entries and
+  // ignore new top-level metadata, so keep that object byte-compatible.
+  const expanded = { ...manifest, darwinAgent: { [intel]: agent(intel), [arm]: agent(arm) } };
+  expect(parse(expanded)).toEqual(expanded);
+  expect(parse(expanded, 'installed')).toEqual(expanded);
+  expect(() => parse({ ...manifest, darwinAgent: { [arm]: agent(arm) } })).toThrow(/platform/);
+  expect(() => parse({ ...expanded, darwinAgent: { ...expanded.darwinAgent, 'freebsd/amd64': agent('freebsd/amd64') } })).toThrow(/platform/);
+  for (const host of [intel, arm] as const) {
+    const bundle = { ...offline(), platform: host, agent: { [host]: agent(host) } };
+    expect(parse(bundle, 'bundle')).toEqual(bundle);
+    expect(parse(bundle, 'installed')).toEqual(bundle);
+    expect(nativeAgentAsset(version, host)).toBe(agent(host).asset);
+    expect(cliAsset(version, host)).toBe(`oma-cli-v${version}-${host.replace('/', '-')}.tar.gz`);
   }
 });
 
@@ -90,6 +110,22 @@ test('R2 errors and malformed indexes fail closed without fallback', async () =>
   for (const base of ['http://r2.example.test', 'https://user@r2.example.test', `${r2Base}?a=1`, `${r2Base}#a`]) {
     expect(() => releaseUrl('stack', version, 'oma-native-stack.json', base)).toThrow(/HTTPS/);
   }
+});
+
+test('Darwin catalogs omit Linux-only releases without changing the shared index URL or Linux ordering', async () => {
+  const versions = ['89.0.0', '90.0.0', '90.1.0'];
+  const urls: string[] = [];
+  let payload: unknown = { versions };
+  const request = (async (url: string) => { urls.push(url); return Response.json(payload); }) as typeof fetch;
+  expect(await nativeVersions('darwin/arm64', request, r2Base)).toEqual([]);
+  expect(await cliVersions('darwin/amd64', request, r2Base)).toEqual([]);
+  payload = { versions, darwin: ['90.0.0', '90.1.0', '90.0.0'] };
+  expect(await nativeVersions('darwin/amd64', request, r2Base)).toEqual(['90.1.0', '90.0.0']);
+  expect(await cliVersions('darwin/arm64', request, r2Base)).toEqual(['90.1.0', '90.0.0']);
+  expect(await nativeVersions('linux/arm64', request, r2Base)).toEqual(['90.1.0', '90.0.0', '89.0.0']);
+  payload = { versions, darwin: ['88.0.0'] };
+  await expect(nativeVersions('darwin/arm64', request, r2Base)).rejects.toThrow(/invalid.*index/i);
+  expect(urls).toEqual(['versions', 'oma-cli/versions', 'versions', 'oma-cli/versions', 'versions', 'versions'].map(prefix => `${r2Base}/${prefix}/releases.json`));
 });
 
 const hash = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
@@ -160,6 +196,20 @@ test('registry agent download checks the canonical URL and hides mismatched byte
   expect(calls).toBe(1);
 }));
 
+test('Darwin downloads use only Darwin registry metadata, never a Linux fallback', async () => fixture(async runtimeDir => {
+  const selected = 'darwin/arm64';
+  const payload = 'darwin agent';
+  const artifact = agent(selected, hash(payload));
+  const source = parse({ ...registry(), darwinAgent: { 'darwin/amd64': agent('darwin/amd64'), [selected]: artifact } });
+  const urls: string[] = [];
+  const request = (async (url: string) => { urls.push(url); return new Response(payload); }) as typeof fetch;
+  const use = (file: string) => readFileSync(file, 'utf8');
+  await expect(withNativeAgentDownload(parse(registry()), selected, runtimeDir, use, request, r2Base)).rejects.toThrow(/darwin\/arm64/);
+  expect(urls).toEqual([]);
+  expect(await withNativeAgentDownload(source, selected, runtimeDir, use, request, r2Base)).toBe(payload);
+  expect(urls).toEqual([`${r2Base}/versions/${version}/${artifact.asset}`]);
+}));
+
 const extractor = new URL('../runtime/extract_agent.py', import.meta.url).pathname;
 const buildPayload = `
 import io, json, tarfile, sys
@@ -192,9 +242,17 @@ with tarfile.open(archive, 'w:gz') as tar:
         add('./manifest.json', 'duplicate')
 `;
 
-const isLinuxRoot = process.platform === 'linux' && process.geteuid?.() === 0;
-const hostPlatform = process.arch === 'arm64' ? other : platform;
-const hostTarget = hostPlatform === other ? 'linux-arm64' : 'linux-x64';
+const rootPublisher = process.geteuid?.() === 0;
+const hostPlatform = hostNativePlatform();
+const hostTarget = nativeAgentTarget(hostPlatform);
+const runtimeId = process.platform === 'darwin' ? 4294967294 : 65534; // nobody on each supported host
+function releaseRegistry(sha256 = digest) {
+  const source = registry();
+  const darwinAgent = { 'darwin/amd64': agent('darwin/amd64'), 'darwin/arm64': agent('darwin/arm64') };
+  return hostPlatform === 'darwin/amd64' || hostPlatform === 'darwin/arm64'
+    ? { ...source, darwinAgent: { ...darwinAgent, [hostPlatform]: agent(hostPlatform, sha256) } }
+    : { ...source, darwinAgent, agent: { ...source.agent, [hostPlatform]: agent(hostPlatform, sha256) } };
+}
 
 test('payload extraction rejects devices, escaping links, duplicate paths, and mismatched targets', async () => fixture(async (runtimeDir, _pack, dir) => {
   const outside = join(dir, 'outside');
@@ -203,9 +261,9 @@ test('payload extraction rejects devices, escaping links, duplicate paths, and m
     ['directory-through-link', /collid/i], ['duplicate', /duplicate/i], ['wrong-target', /target/i]] as const) {
     const archive = join(dir, `${kind}.tar.gz`);
     expect(Bun.spawnSync(['python3', '-I', '-c', buildPayload, archive, kind, kind === 'wrong-target' ? 'incorrect' : hostTarget]).exitCode).toBe(0);
-    if (isLinuxRoot) {
-      const manifest = parse({ ...registry(), agent: { ...registry().agent, [hostPlatform]: agent(hostPlatform, hash(readFileSync(archive))) } });
-      await expect(stageNativeAgent(manifest, hostPlatform, archive, runtimeDir, 65534, 65534)).rejects.toThrow(error);
+    if (rootPublisher) {
+      const manifest = parse(releaseRegistry(hash(readFileSync(archive))));
+      await expect(stageNativeAgent(manifest, hostPlatform, archive, runtimeDir, runtimeId, runtimeId)).rejects.toThrow(error);
       expect(existsSync(join(runtimeDir, 'releases', version))).toBe(false);
     } else {
       const stage = join(dir, `stage-${kind}`);
@@ -221,15 +279,14 @@ test('payload extraction rejects devices, escaping links, duplicate paths, and m
 test('a valid agent retains internal links and its launcher is not executed during validation', async () => fixture(async (runtimeDir, pack, dir) => {
   const archive = join(dir, 'runtime.tar.gz');
   expect(Bun.spawnSync(['python3', '-I', '-c', buildPayload, archive, 'valid', hostTarget]).exitCode).toBe(0);
-  const source = registry();
-  const manifest = parse({ ...source, agent: { ...source.agent, [hostPlatform]: agent(hostPlatform, hash(readFileSync(archive))) } });
+  const manifest = parse(releaseRegistry(hash(readFileSync(archive))));
   let release = join(dir, 'stage');
-  if (isLinuxRoot) {
+  if (rootPublisher) {
     const contents = readFileSync(archive);
     const metadata = { ...offline(), platform: hostPlatform, agent: { [hostPlatform]: agent(hostPlatform, hash(contents)) } };
     const bundle = pack(nativeMembers, metadata, contents);
     release = await withNativeBundle(bundle, hostPlatform, runtimeDir, async (releaseManifest, files) => {
-      const path = await stageNativeAgent(releaseManifest, hostPlatform, files.agent, runtimeDir, 65534, 65534);
+      const path = await stageNativeAgent(releaseManifest, hostPlatform, files.agent, runtimeDir, runtimeId, runtimeId);
       expect(readFileSync(files.images, 'utf8')).toBe('console bytes');
       return path;
     });
@@ -237,10 +294,10 @@ test('a valid agent retains internal links and its launcher is not executed duri
     expect(initial.uid).toBe(0);
     expect(initial.mode & 0o222).toBe(0);
     expect(lstatSync(join(runtimeDir, 'releases')).mode & 0o777).toBe(0o755);
-    expect(await stageNativeAgent(manifest, hostPlatform, archive, runtimeDir, 65534, 65534)).toBe(release);
+    expect(await stageNativeAgent(manifest, hostPlatform, archive, runtimeDir, runtimeId, runtimeId)).toBe(release);
     expect(lstatSync(release).ino).toBe(initial.ino);
     expect(lstatSync(join(release, 'bin/hermes')).mode & 0o777).toBe(0o555);
-    await expect(stageNativeAgent(parse(registry()), hostPlatform, archive, runtimeDir, 65534, 65534)).rejects.toThrow(/SHA-256/);
+    await expect(stageNativeAgent(parse(releaseRegistry()), hostPlatform, archive, runtimeDir, runtimeId, runtimeId)).rejects.toThrow(/SHA-256/);
   } else {
     mkdirSync(release);
     const result = Bun.spawnSync(['python3', '-I', extractor, 'unpack', archive, release, hostTarget]);

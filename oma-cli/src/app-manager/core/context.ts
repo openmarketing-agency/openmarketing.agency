@@ -5,7 +5,8 @@ import { Secrets } from './secrets';
 import { Config, AppLock, AppId, type InstanceConfig, type InstalledApp } from '../schemas';
 import { OmaError } from './errors';
 import { omaHome } from '../platform';
-export type Options = {
+export type DockerOptions = { dockerEnv?: NodeJS.ProcessEnv; dockerBinary?: string };
+export type Options = DockerOptions & {
   json?: boolean;
   home?: string;
   plan?: boolean;

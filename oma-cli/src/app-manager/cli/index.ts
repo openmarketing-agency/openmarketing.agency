@@ -3,7 +3,7 @@ import { effectiveDiff } from '../apps/diff';
 import { readable } from './text';
 import { Command, CommanderError, InvalidArgumentError, Option } from 'commander';
 import { ZodError } from 'zod';
-import { Context, type Options } from '../core/context';
+import { Context, type DockerOptions, type Options } from '../core/context';
 import { OmaError, asError, assert } from '../core/errors';
 import { dataSchemas, envelopeSchema, type CommandName } from '../schemas';
 import { VERSION } from '../core/version';
@@ -66,7 +66,7 @@ const positive = (value: string) => {
     throw new InvalidArgumentError('Must be a positive number');
   return value;
 };
-export async function runApps(args: string[], defaultHome?: string) {
+export async function runApps(args: string[], defaultHome?: string, installedDocker?: () => DockerOptions | undefined) {
 const program = new Command()
   .name('oma apps')
   .description('Manage OMA catalog apps, backups, and routing')
@@ -87,7 +87,8 @@ let selected: CommandName = 'version';
 let active: Context | undefined;
 const makeContext = (cmd: Command) => {
   const opts = cmd.optsWithGlobals();
-  return new Context({ ...opts, home: opts.home ?? defaultHome, json: opts.output ? opts.output === 'json' : opts.json });
+  return new Context({ ...(opts.home ? undefined : installedDocker?.()), ...opts,
+    home: opts.home ?? defaultHome, json: opts.output ? opts.output === 'json' : opts.json });
 };
 function command(
   parent: Command,

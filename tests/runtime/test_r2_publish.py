@@ -28,7 +28,8 @@ class R2PublishTests(unittest.TestCase):
     def test_cli_assets_are_immutable_and_visible_before_index_is_created(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            names = ("oma-cli-v1.0.0-linux-amd64.tar.gz", "oma-cli-v1.0.0-linux-arm64.tar.gz", "SHA256SUMS")
+            names = tuple(f"oma-cli-v1.0.0-{os}-{arch}.tar.gz" for os in ("linux", "darwin")
+                          for arch in ("amd64", "arm64")) + ("SHA256SUMS",)
             for name in names:
                 (folder / name).write_bytes(b"fixture")
             events = []
@@ -42,7 +43,8 @@ class R2PublishTests(unittest.TestCase):
                     return result(stderr="(NoSuchKey)", code=1)
                 self.assertEqual(args[args.index("--if-none-match") + 1], "*")
                 if key.endswith("releases.json"):
-                    self.assertEqual(json.loads(Path(args[args.index("--body") + 1]).read_text()), {"versions": ["1.0.0"]})
+                    self.assertEqual(json.loads(Path(args[args.index("--body") + 1]).read_text()),
+                                     {"versions": ["1.0.0"], "darwin": ["1.0.0"]})
                     self.assertIn("no-cache", args)
                 return result()
 
@@ -83,3 +85,18 @@ class R2PublishTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "different contents"):
                     publisher.upload_asset("bucket", "endpoint", "versions/1.0.0/file", path)
             self.assertEqual([call.args[1] for call in aws.call_args_list], ["put-object", "head-object"])
+
+    def test_darwin_index_addition_preserves_the_existing_linux_history(self):
+        writes = []
+
+        def aws(_endpoint, op, *args):
+            if op == "get-object":
+                Path(args[-1]).write_text('{"versions":["1.1.0","1.0.0"],"darwin":["1.1.0"]}')
+                return result('{"ETag":"rev"}')
+            self.assertIn("--if-match", args)
+            writes.append(json.loads(Path(args[args.index("--body") + 1]).read_text()))
+            return result()
+
+        with patch.object(publisher, "aws", side_effect=aws):
+            publisher.update_index("bucket", "endpoint", "versions/releases.json", "1.2.0", darwin=True)
+        self.assertEqual(writes, [{"versions": ["1.2.0", "1.1.0", "1.0.0"], "darwin": ["1.2.0", "1.1.0"]}])

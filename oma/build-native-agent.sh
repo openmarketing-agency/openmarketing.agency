@@ -12,11 +12,16 @@ fi
 [[ $# == 2 ]] || fail "$usage"
 version=$1
 [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail 'expected a bare X.Y.Z version'
-[[ $(uname -s) == Linux ]] || fail 'build on Linux (inside the Linux VM on macOS)'
+[[ $(id -u) != 0 ]] || fail 'build as a non-root user'
+case $(uname -s) in
+  Linux) platform=linux ;;
+  Darwin) platform=darwin ;;
+  *) fail 'build on Linux or macOS' ;;
+esac
 case $(uname -m) in
-  x86_64) arch=amd64; target=linux-x64 ;;
-  aarch64) arch=arm64; target=linux-arm64 ;;
-  *) fail 'supported build architectures are x86_64 and aarch64' ;;
+  x86_64) arch=amd64; target=$platform-x64 ;;
+  aarch64|arm64) arch=arm64; target=$platform-arm64 ;;
+  *) fail 'supported build architectures are x86-64 and ARM64' ;;
 esac
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -60,7 +65,8 @@ UV_CACHE_DIR=$(cd "$UV_CACHE_DIR" && pwd -P)
   export CARGO_HOME=${CARGO_HOME:-$HOME/.cargo} RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}
   export HOME="$stage/home" XDG_CACHE_HOME="$stage/home/cache" XDG_CONFIG_HOME="$stage/home/config"
   export HERMES_HOME="$stage/home/state" HERMES_RUNTIME_DIR="$stage/payload/tools" HERMES_PYTHON_SRC_ROOT="$agent"
-  python3 -B -m scripts.bundles.native --out "$stage/payload" --source "$agent" --ref "$ref" --repo-name oma-agent "${args[@]}"
+  # macOS ships Bash 3.2, which treats an empty array as unbound under nounset.
+  python3 -B -m scripts.bundles.native --out "$stage/payload" --source "$agent" --ref "$ref" --repo-name oma-agent ${args[@]+"${args[@]}"}
 ) >&2
 
 python3 -I -c 'import json, sys
@@ -70,11 +76,16 @@ if (m["target"] != sys.argv[2] or m["repo"] != "oma-agent" or m["runtime"]["repo
         or m["runtime"]["commands"].get("hermes") != "bin/hermes"):
     sys.exit("native agent build: unexpected payload target, repo directory, or launcher")' "$stage/payload/manifest.json" "$target"
 test -x "$stage/payload/bin/hermes" || fail 'missing executable Hermes launcher'
-install -D -m 0644 "$stage/payload/oma-agent/LICENSE" "$stage/payload/notices/HERMES-LICENSE"
+mkdir -p "$stage/payload/notices"
+install -m 0644 "$stage/payload/oma-agent/LICENSE" "$stage/payload/notices/HERMES-LICENSE"
 printf '%s\n' "$provenance" > "$stage/payload/oma-source-revision"
-file=oma-agent-v${version}-linux-${arch}${suffix}.tar.gz
-tar -C "$stage/payload" -czf "$stage/$file" .
-(cd "$stage" && sha256sum "$file" > "$file.sha256")
-mv -fT -- "$stage/$file" "$dest/$file"
-mv -fT -- "$stage/$file.sha256" "$dest/$file.sha256"
+file=oma-agent-v${version}-${platform}-${arch}${suffix}.tar.gz
+# BSD tar must not add AppleDouble members to Linux-compatible archives.
+COPYFILE_DISABLE=1 tar -C "$stage/payload" -czf "$stage/$file" .
+(cd "$stage" && shasum -a 256 "$file" > "$file.sha256")
+python3 -I -c 'import os, sys
+from pathlib import Path
+source, dest = map(Path, sys.argv[1:3])
+for name in (sys.argv[3], sys.argv[3] + ".sha256"):
+    os.replace(source / name, dest / name)' "$stage" "$dest" "$file"
 printf '%s\n' "$dest/$file"

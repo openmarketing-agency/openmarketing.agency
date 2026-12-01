@@ -13,7 +13,7 @@ New to the codebase? See the [architecture and workflow diagrams](docs/architect
 
 ### Released stack
 
-Install the standalone [OMA CLI](oma-cli/README.md) on Linux amd64 or arm64 with Bubblewrap (`bubblewrap`), Python 3.12+, GNU tar, and local rootful Docker with Compose. The CLI uses `https://release.openmarketing.agency` for online installs, update checks, and upgrades. Prepare a root-owned installation directory and a dedicated non-root agent account. The Agent supervisor does not require systemd and is not registered to start at boot.
+Install the standalone [OMA CLI](oma-cli/README.md) with local Docker and Compose. The installer uses `https://release.openmarketing.agency` for online installs, update checks, and upgrades. Prepare a root-owned installation directory and a dedicated non-root Agent account. Installed Agents run natively without Bubblewrap or systemd. On macOS, use a release that includes a native macOS artifact and meet the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
 
 ```sh
 sudo OMA_AGENT_USER=oma-agent oma install
@@ -22,13 +22,13 @@ sudo oma updates
 sudo oma upgrade
 ```
 
-Pass an explicit `X.Y.Z` for a specific release. For offline use, keep the archive and its `.sha256` sidecar together and pass `--bundle /path/to/oma-vX.Y.Z-linux-arm64.tar.gz` (or the `amd64` equivalent) to `oma install` or `oma upgrade`. The bundle includes the native agent payload and console image, not the CLI, Camofox, or catalog apps. See the [bundle instructions](oma-cli/README.md#offline-bundles).
+Pass an explicit `X.Y.Z` for a specific release. For offline use, keep the archive for your OS and CPU architecture and its `.sha256` sidecar together and pass `--bundle /path/to/archive.tar.gz` to `oma install` or `oma upgrade`. The bundle includes the native agent payload and console image, not the CLI, Camofox, or catalog apps. See the [bundle instructions](oma-cli/README.md#offline-bundles).
 
 Run `oma` from the directory you want to own the installation. See [`.env.example`](.env.example) for `./.oma/.env`; on an installed stack, apply changes with `sudo oma stop` and `sudo oma setup` before starting again. The console defaults to `http://localhost:3000`. Gateway (`8642`), Workspace (`8643`), and Kanban (`9119`) listen on loopback. Run `sudo oma doctor` or `sudo oma logs console --follow` from the same directory.
 
 ### Build from source
 
-For full-stack checkout development on macOS or Linux, use Bun, uv, Git, and local Docker with Compose and Buildx. uv selects Python 3.14 for the dev build independently of the system `python3`. Run these from the repository root as your normal user, not with `sudo`. The production Agent archive still builds on Linux.
+For full-stack checkout development on macOS or Linux, use Bun, uv, Git, and local Docker with Compose and Buildx. uv selects Python 3.14 for the dev build independently of the system `python3`. Run these from the repository root as your normal user, not with `sudo`. Build a production Agent archive on the target OS and architecture.
 
 ```sh
 make build-cli     # Build the checkout CLI at oma-cli/dist/oma
@@ -44,7 +44,9 @@ make clean-docker-dry-run # Preview a Docker reset for this checkout
 make dev-console   # Standalone console development, without the local agent
 ```
 
-On Apple Silicon, `make dev-install` and `make dev` run the Agent natively on macOS and the console in local Docker. The Docker daemon must reach the Mac's loopback listeners via `host.docker.internal` (verified with Colima). The published binaries and stack bundles are still Linux-only. Use distinct ports and state for concurrent installations.
+On both macOS and Linux, `make dev-install` builds the Agent from the checkout and `make dev` runs it natively as the logged-in user, with the Console in local Docker. On macOS, Docker reaches the host Agent through `host.docker.internal` (verified with Colima); on Linux, the Console uses host networking. Use distinct ports and state for concurrent installations.
+
+Production uses the same install, start, stop, and upgrade flow on macOS and Linux. The Agent runs as a dedicated non-root user, not the developer's login user. On a Mac the Agent is a macOS process; only Docker's Linux containers run in the Docker VM. Use trusted Agent workloads: the production account is not a per-worker sandbox.
 
 After pulling Agent changes, stop `make dev`, run `make dev-install`, then start `make dev` again. `make dev-install` builds a fresh runtime without deleting the workspace, Console data, settings, or credentials. An ordinary `make dev` restart reuses the prepared runtime.
 
@@ -56,7 +58,7 @@ If setup is blocked by stale catalog volume registrations and the original state
 
 CLI installations store the versioned agent runtime in `./.oma/agent-runtime/releases/`, Hermes profiles and workspace records in `./.oma/agent`, console SQLite and keys in `./.oma/console`, and optional app state in `./.oma/catalog-apps`. The console gets its own data bind and two read-only service key files from `./.oma/keys/`; it does not mount agent state. Docker-agent installations and bundles are no longer supported; `oma` does not convert or remove their files.
 
-Catalog apps are separate from the stack. Initialize them from the host with `oma apps init --channel pinned --http-port 9080` if needed. The agent and console cannot manage the host Docker daemon.
+Initialize catalog apps from the host with `oma apps init --channel pinned --http-port 9080` if needed. A full `oma stop` (or Ctrl+C in `make dev`) stops this installation's catalog apps, including Traefik, without deleting their data. Startup restores apps marked to run; apps explicitly stopped with `oma apps stop` stay off. The Agent and Console cannot manage the host Docker daemon.
 
 Create the installation's single account at [http://localhost:3000/register](http://localhost:3000/register). On the first sign-in after setup is enabled, enter the provider, model, HTTPS base URL, and API key, and choose a shared reasoning effort. After both agents sync, enter a website or GitHub repository link. The console saves it in SQLite and starts the onboarding Kanban board. Follow brand, market, and social research on the progress page, then review the playbook and draft campaigns. Confirm to build the design system and start the campaigns. If the agent connection is unavailable, retry with the saved link. You can skip setup and go straight to Campaigns. The signed-in [agent onboarding backup](http://localhost:3000/onboarding-backup) retains the previous conversation flow.
 
@@ -124,6 +126,6 @@ sudo oma camofox status
 
 ## Release
 
-A `vX.Y.Z` stack tag must match [the build manifest](oma/versions.yaml). The release workflow verifies the Linux amd64 and arm64 builds, publishes the multi-platform console image to GHCR, and uploads the checksummed agent archives and `oma-native-stack.json` to Cloudflare R2. CLI binaries publish independently from `oma-cli-vX.Y.Z` tags. `oma` reads both release indexes from R2, not GitHub. See [release paths and publisher configuration](oma-cli/README.md#development-and-publishing). `bash oma/build.sh check vX.Y.Z` validates the build pins without publishing.
+A `vX.Y.Z` stack tag must match [the build manifest](oma/versions.yaml). The release workflow builds and checks native Agent archives for Linux and macOS (amd64 and arm64), publishes the Linux multi-platform Console image to GHCR, and uploads the checked Agent archives and `oma-native-stack.json` to Cloudflare R2. CLI binaries publish independently from `oma-cli-vX.Y.Z` tags. `oma` reads both release indexes from R2, not GitHub. See [release paths and publisher configuration](oma-cli/README.md#development-and-publishing). `bash oma/build.sh check vX.Y.Z` validates the build pins without publishing.
 
 OMA is distributed under the [Apache License 2.0](LICENSE). Individual skills may include their own license notices.

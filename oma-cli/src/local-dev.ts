@@ -8,6 +8,7 @@ import { nativeComposeSpec, nativeDeploymentSettings } from './native-compose';
 import { createForegroundSupervisor } from './foreground-supervisor';
 import { devSocket, listenForDevControl, queryDevSupervisor, type DevState } from './dev-control';
 import { createLocalCamofox } from './local-dev-camofox';
+import { catalogConfigured, syncCatalogRuntime } from './catalog-runtime';
 
 export const localDevMarker = 'local-dev';
 const consoleImage = (uid: number, gid: number) => `oma-console:dev-${uid}-${gid}`;
@@ -160,7 +161,7 @@ async function composeCommand(paths: Layout) {
       signal: options.signal, capture: options.capture });
   const compose = (args: string[], options?: { capture?: boolean; key?: string; signal?: AbortSignal }) => docker(['compose',
     '--project-name', paths.project, '--project-directory', paths.dir, '--env-file', '/dev/null', '-f', paths.composeFile, ...args], options);
-  return { endpoint, compose, docker };
+  return { compose, docker, env };
 }
 
 function checkoutCamofoxImage(dir: string) {
@@ -196,7 +197,7 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
     const abort = new AbortController();
     const supervisor = createForegroundSupervisor<NativeAgentService>();
     const { agent, settings } = localAgent(paths, supervisor, abort.signal);
-    const { compose, docker, endpoint } = await composeCommand(paths);
+    const { compose, docker, env } = await composeCommand(paths);
     const camofoxImage = checkoutCamofoxImage(paths.dir);
     const camofox = createLocalCamofox({ oma: paths.oma, uid: paths.account.uid, ports: settings.ports, signal: abort.signal,
       compose: (args, key, signal) => compose(['--profile', 'browser', ...args], { key, signal, capture: args[0] === 'ps' }),
@@ -232,9 +233,13 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
       progress('Starting native Gateway, Kanban, Workspace API, and host app manager');
       await agent.start();
       abort.signal.throwIfAborted();
-      process.env.DOCKER_HOST = endpoint;
-      delete process.env.DOCKER_CONTEXT;
-      bridge = startNativeAppManager({ oma: paths.oma, ports: settings.ports, credentials: await agent.appManagerCredentials(),
+      if (await catalogConfigured(paths.oma)) {
+        progress('Restoring catalog apps enabled for this checkout');
+        await syncCatalogRuntime(paths.oma, 'start', { dockerEnv: env }, abort.signal);
+      }
+      abort.signal.throwIfAborted();
+
+      bridge = startNativeAppManager({ oma: paths.oma, ports: settings.ports, credentials: await agent.appManagerCredentials(), docker: { dockerEnv: env },
         camofox: {
           status: camofox.status,
           async set(enabled, expected, report) {
@@ -265,13 +270,16 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
       finally {
         try { if (consoleStarted) await compose(['stop', 'console']); }
         finally {
-          try { await supervisor.shutdown(); }
+          try { await syncCatalogRuntime(paths.oma, 'stop', { dockerEnv: env }); }
           finally {
-            try { await camofox.stop(); }
+            try { await supervisor.shutdown(); }
             finally {
-              process.off('SIGINT', stop);
-              process.off('SIGTERM', stop);
-              await close();
+              try { await camofox.stop(); }
+              finally {
+                process.off('SIGINT', stop);
+                process.off('SIGTERM', stop);
+                await close();
+              }
             }
           }
         }
@@ -296,13 +304,17 @@ export async function localDevStatus() {
 export async function stopLocalDev() {
   const paths = layout();
   const state = await queryDevSupervisor('stop');
-  if (!state) {
-    if (stat(paths.lock)) throw new Error('OMA dev is busy or the supervisor exited without cleaning up. Check its logs.');
-    return;
+  if (state) {
+    const deadline = performance.now() + 120_000;
+    while (stat(paths.lock) && performance.now() < deadline) await Bun.sleep(100);
+    if (stat(paths.lock)) throw new Error('OMA dev did not stop in time. Check its logs.');
+  } else if (stat(paths.lock)) {
+    throw new Error('OMA dev is busy or the supervisor exited without cleaning up. Check its logs.');
   }
-  const deadline = performance.now() + 60_000;
-  while (stat(paths.lock) && performance.now() < deadline) await Bun.sleep(100);
-  if (stat(paths.lock)) throw new Error('OMA dev did not stop in time. Check its logs.');
+  // Also catch leftovers from older supervisors, which did not stop catalog apps.
+  if (await catalogConfigured(paths.oma)) await locked(paths, async () => {
+    await syncCatalogRuntime(paths.oma, 'stop', { dockerEnv: (await composeCommand(paths)).env });
+  });
 }
 
 export async function startLocalBackground(self: string[]) {

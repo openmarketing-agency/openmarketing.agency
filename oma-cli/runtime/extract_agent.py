@@ -165,14 +165,14 @@ def seal(path):
     if stat.S_ISDIR(mode):
         for child in path.iterdir():
             seal(child)
-    os.chown(path, 0, 0, follow_symlinks=False)
+    os.lchown(path, 0, 0)
     if not stat.S_ISLNK(mode):
         path.chmod(0o555 if mode & 0o111 or stat.S_ISDIR(mode) else 0o444)
 
 
 def publish(archive, stage, destination, target, uid, gid, digest):
-    if not sys.platform.startswith("linux") or os.geteuid() != 0 or min(uid, gid) <= 0:
-        raise ValueError("Native publication requires Linux root and a non-root runtime identity")
+    if sys.platform not in {"linux", "darwin"} or os.geteuid() != 0 or min(uid, gid) <= 0:
+        raise ValueError("Native publication requires Linux or macOS root and a non-root runtime identity")
     if not re.fullmatch("[a-f0-9]{64}", digest):
         raise ValueError("Invalid verified release digest")
     if destination.exists() or destination.is_symlink():
@@ -214,8 +214,12 @@ def publish(archive, stage, destination, target, uid, gid, digest):
 
 
 def main():
-    if sys.version_info < (3, 12):
-        raise ValueError("OMA native releases require host Python 3.12 or newer")
+    # The bundled parser uses no third-party code, tar extraction filters, or
+    # Agent packages. On macOS use Apple's trusted CLT Python, not a Homebrew
+    # interpreter (which can be writable by an unprivileged Homebrew owner).
+    minimum = (3, 9) if sys.platform == "darwin" else (3, 12)
+    if sys.version_info < minimum:
+        raise ValueError(f"OMA native release extraction requires host Python {minimum[0]}.{minimum[1]} or newer")
     os.umask(0o077)
     action, *args = sys.argv[1:]
     if action == "bundle":

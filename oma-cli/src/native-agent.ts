@@ -43,58 +43,81 @@ const validId = (id: number) => Number.isInteger(id) && id > 0 && id < 0xfffffff
 const validPort = (port: number) => Number.isInteger(port) && port >= 1024 && port <= 65535;
 const validPath = (path: string) => isAbsolute(path) && normalize(path) === path && !/[\p{Cc}%]/u.test(path);
 const projectPattern = /^oma-[a-f0-9]{16}$/;
+const accountPattern = /^[a-zA-Z_][a-zA-Z0-9_.-]*\$?$/;
+const numericIdPattern = /^[1-9][0-9]*$/;
+const privilegedGroup = /^(root|sudo|wheel|docker|admin)$/;
 
-function requireLinuxAdmin() {
-  if (process.platform !== 'linux' || process.getuid?.() !== 0) {
-    throw new Error('Installed OMA agent management requires Linux and root (sudo).');
+function requireNativeAdmin() {
+  if (!['linux', 'darwin'].includes(process.platform) || process.geteuid?.() !== 0) {
+    throw new Error('Installed OMA agent management requires Linux or macOS and root (sudo).');
   }
+}
+
+async function lookupAccount(user: string, runner: NativeAgentRunner) {
+  // Darwin id -P uses master.passwd format; Linux getent uses passwd format.
+  const darwin = process.platform === 'darwin';
+  const result = await runner(darwin ? ['/usr/bin/id', '-P', '--', user] : ['/usr/bin/getent', 'passwd', user]);
+  const record = result.stdout.trimEnd();
+  const fields = record.split(':');
+  const [name, , rawUid, rawGid] = fields;
+  const uid = Number(rawUid), gid = Number(rawGid);
+  if (result.code !== 0 || fields.length !== (darwin ? 10 : 7) || /[\r\n]/.test(record) || name === 'root' ||
+    !accountPattern.test(name) || !numericIdPattern.test(rawUid ?? '') || !numericIdPattern.test(rawGid ?? '') ||
+    !validId(uid) || !validId(gid) || (user !== name && user !== rawUid)) return undefined;
+  return { name, uid, gid, record };
 }
 
 /** Resolve by account name or pinned numeric UID. Never creates/changes an account. */
 export async function resolveNativeAgentUser(user: string, consoleUid: number, pinned?: NativeAgentIdentity,
   runner: NativeAgentRunner = run): Promise<NativeAgentIdentity> {
-  if (runner === run) requireLinuxAdmin();
-  if (!validId(consoleUid) || !/^(?:[a-zA-Z_][a-zA-Z0-9_.-]*\$?|[1-9][0-9]*)$/.test(user) || user === 'root') {
+  if (runner === run) requireNativeAdmin();
+  if (!validId(consoleUid) || !(accountPattern.test(user) || numericIdPattern.test(user)) || user === 'root') {
     throw new Error('Select a dedicated non-root OMA agent account and a distinct non-root console UID.');
   }
-  const result = await runner(['/usr/bin/getent', 'passwd', user]);
-  const fields = result.stdout.trimEnd().split(':');
-  const [name, , rawUid, rawGid] = fields;
-  const uid = Number(rawUid), gid = Number(rawGid);
-  if (result.code !== 0 || fields.length !== 7 || /[\r\n]/.test(result.stdout.trimEnd()) ||
-    !/^[a-zA-Z_][a-zA-Z0-9_.-]*\$?$/.test(name) || !/^[1-9][0-9]*$/.test(rawUid ?? '') ||
-    !/^[1-9][0-9]*$/.test(rawGid ?? '') || !validId(uid) || !validId(gid) || uid === consoleUid ||
-    (user !== name && user !== rawUid)) {
+  const account = await lookupAccount(user, runner);
+  if (!account || account.uid === consoleUid) {
     throw new Error('The OMA agent needs a dedicated non-root account distinct from the console UID.');
   }
+  const { name, uid, gid, record } = account;
   if (pinned && (uid !== pinned.uid || gid !== pinned.gid)) throw new Error('The pinned OMA agent UID/GID mapping changed.');
-  const canonical = await runner(['/usr/bin/getent', 'passwd', String(uid)]);
-  if (canonical.code !== 0 || canonical.stdout.trimEnd() !== result.stdout.trimEnd()) {
+  const canonical = await lookupAccount(user === name ? String(uid) : name, runner);
+  if (canonical?.record !== record) {
     throw new Error('The OMA agent UID must resolve unambiguously to the dedicated account.');
   }
   const [groups, names] = await Promise.all([
     runner(['/usr/bin/id', '-G', name]), runner(['/usr/bin/id', '-Gn', name]),
   ]);
   const groupIds = groups.stdout.trim().split(/\s+/);
-  if (groups.code !== 0 || names.code !== 0 || !groupIds.includes(rawGid) ||
-    groupIds.some(id => !/^[0-9]+$/.test(id) || Number(id) === 0) ||
-    names.stdout.trim().split(/\s+/).some(group => /^(root|sudo|wheel|docker)$/.test(group))) {
-    throw new Error('The dedicated OMA agent account must not belong to privileged groups (root, sudo, wheel, docker).');
+  const groupNames = names.stdout.trim().split(/\s+/);
+  if (groups.code !== 0 || names.code !== 0 || !groupIds.includes(String(gid)) || !groupNames[0] ||
+    groupIds.some(id => !numericIdPattern.test(id) || !validId(Number(id)) || (process.platform === 'darwin' && id === '80')) ||
+    groupNames.some(group => privilegedGroup.test(group))) {
+    throw new Error('The dedicated OMA agent account must not belong to privileged groups (root, sudo, wheel, docker, admin).');
   }
   return { uid, gid };
 }
 
-// The installed supervisor must not loosen the previous worker isolation.
-// The read-only host view still supplies the verified release and system libraries.
-export const installedAgentSandbox = '/usr/bin/bwrap';
-export function installedWorkerArgv(home: string, argv: readonly [string, ...string[]],
-  dockerSocket = '/run/docker.sock', maskedDirectories: readonly string[] = [], writablePrivate?: string): readonly [string, ...string[]] {
-  return [installedAgentSandbox, '--die-with-parent', '--unshare-pid', '--ro-bind', '/', '/', '--proc', '/proc',
-    '--dev', '/dev', '--perms', '01777', '--tmpfs', '/tmp', '--perms', '01777', '--tmpfs', '/var/tmp',
-    '--bind', home, home, '--ro-bind', '/dev/null', dockerSocket, '--chdir', home,
-    ...maskedDirectories.flatMap(path => ['--perms', '0000', '--tmpfs', path]),
-    ...(writablePrivate ? ['--bind', writablePrivate, writablePrivate] : []),
-    '--cap-add', 'CAP_SETUID', '--cap-add', 'CAP_SETGID', '--', ...argv];
+// macOS has no setpriv. Its system Ruby exposes the credential syscalls and
+// execs the final program in place (no shell, sudo policy, or monitor process).
+const darwinDropPrivileges = [
+  'uid, gid = ARGV.shift(2).map { |id| Integer(id, 10) }',
+  'abort "Invalid OMA agent identity." unless uid > 0 && gid > 0 && Process.euid == 0',
+  // Darwin treats the first group as effective; provide only the target GID,
+  // with no inherited or directory-service supplemental memberships.
+  'Process.groups = [gid]',
+  'Process::Sys.setgid(gid)',
+  'Process::Sys.setuid(uid)',
+  'abort "Could not select the OMA agent identity." unless Process.uid == uid && Process.euid == uid &&',
+  '  Process.gid == gid && Process.egid == gid && Process.groups.all? { |group| group == gid }',
+  'command = ARGV.shift',
+  'exec([command, command], *ARGV)',
+].join('\n');
+
+function installedAgentArgv({ uid, gid }: NativeAgentIdentity, argv: readonly [string, ...string[]]): readonly [string, ...string[]] {
+  if (process.platform === 'darwin') {
+    return ['/usr/bin/ruby', '--disable-gems', '-e', darwinDropPrivileges, '--', String(uid), String(gid), ...argv];
+  }
+  return ['/usr/bin/setpriv', `--reuid=${uid}`, `--regid=${gid}`, '--clear-groups', '--no-new-privs', '--', ...argv];
 }
 
 export interface NativeAgentOptions {
@@ -127,20 +150,6 @@ const bootstrapLoader = [
   'site.addsitedir(site_dir)',
   'sys.path.insert(0, repo_dir)',
   'exec(compile(sys.stdin.read(), "<oma-cli bootstrap>", "exec"), {"__name__": "__main__"})',
-].join('\n');
-
-// The pinned Workspace process can reopen its own regular fd as a file. Everything it
-// execs loses the descriptor and even same-UID children cannot reopen it through /proc.
-const workspaceProvisionLoader = [
-  'import ctypes, os, runpy, site, stat',
-  'key = os.fstat(0)',
-  'if not stat.S_ISREG(key.st_mode) or key.st_uid != os.getuid() or stat.S_IMODE(key.st_mode) != 0o400 or key.st_size != 64:',
-  '    raise SystemExit("Unsafe Workspace provisioning input.")',
-  'if ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) != 0:', // PR_SET_DUMPABLE
-  '    raise SystemExit("Could not isolate Workspace provisioning input.")',
-  'os.set_inheritable(0, False)',
-  'site.addsitedir(os.environ["HERMES_SITE"])',
-  'runpy.run_module("hermes_cli.oma_workspace.server", run_name="__main__", alter_sys=True)',
 ].join('\n');
 
 const keyLimit = 4096;
@@ -334,11 +343,10 @@ function checkProjectParent(projectDir: string) {
 
 /** Call before creating .oma, to avoid modifying an unsupported installation directory. */
 export async function validateNativeAgentProject(projectDir: string, identity: NativeAgentIdentity) {
-  requireLinuxAdmin();
+  requireNativeAdmin();
   if (![identity.uid, identity.gid].every(validId)) throw new Error('Invalid native OMA agent identity.');
   checkProjectParent(projectDir);
-  const access = await run(['/usr/bin/setpriv', `--reuid=${identity.uid}`, `--regid=${identity.gid}`, '--clear-groups', '--no-new-privs',
-    '--', '/usr/bin/test', '-x', projectDir]);
+  const access = await run(installedAgentArgv(identity, ['/usr/bin/test', '-x', projectDir]));
   if (access.code !== 0) throw new Error('The OMA installation directory must be traversable by the dedicated agent account.');
 }
 
@@ -380,7 +388,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
 
   function checkInstallation() {
     if (runner === run && !localDev) {
-      requireLinuxAdmin();
+      requireNativeAdmin();
       checkProjectParent(dirname(omaDir));
     }
     const stat = metadata(omaDir);
@@ -401,9 +409,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     HERMES_INSTALL_ROOT: release.repoDir, HERMES_RUNTIME_DIR: release.tools, XDG_CACHE_HOME: join(home, '.cache'),
     PYTHONPYCACHEPREFIX: join(home, '.cache', 'hermes-pycache'), OMA_GATEWAY_PORT: String(ports.gateway) });
 
-  const agentArgv = (command: readonly [string, ...string[]]): readonly [string, ...string[]] => localDev ? command : [
-    '/usr/bin/setpriv', `--reuid=${identity.uid}`, `--regid=${identity.gid}`, '--clear-groups', '--no-new-privs', '--', ...command,
-  ];
+  const agentArgv = (command: readonly [string, ...string[]]) => localDev ? command : installedAgentArgv(identity, command);
   const asAgent = (command: readonly [string, ...string[]], settings: CommandOptions) => runner(agentArgv(command), { cwd: home, ...settings });
 
   const bootstrap = (release: ReturnType<typeof runtime>, args: string[], extra: Record<string, string> = {}, timeout?: number) =>
@@ -436,49 +442,60 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     return true;
   }
 
-  function bridgeCredentials(provision = false) {
+  function bridgeCredentials(provision: boolean, originals: Record<CredentialName, string>) {
     checkInstallation();
     const adminGroup = { uid: adminUid, gid: identity.gid };
-    const directory = (path: string, owner: NativeAgentIdentity, permissions: number) => {
+    const directory = (path: string, owner: NativeAgentIdentity, permissions: number, allowLegacy = false) => {
       if (provision && !metadata(path)) {
         mkdirSync(path, { mode: 0o700 });
         if (!fileOwner(lstatSync(path), owner)) chownSync(path, owner.uid, owner.gid);
-        chmodSync(path, permissions);
+        chmodSync(path, allowLegacy ? 0o700 : permissions);
       }
       const stat = metadata(path);
-      if (!stat?.isDirectory() || !fileOwner(stat, owner) || mode(stat) !== permissions) {
+      if (!stat?.isDirectory() || !fileOwner(stat, owner) || (mode(stat) !== permissions && !(allowLegacy && mode(stat) === 0o700))) {
         throw new Error('Unsafe OMA workspace private directory.');
       }
+      return mode(stat);
     };
-    if (!localDev) {
-      directory(connectorPrivate, identity, 0o700);
-      directory(provisionPrivate, adminGroup, 0o700);
-    }
+    directory(connectorPrivate, identity, 0o700);
+    const provisionMode = directory(provisionPrivate, adminGroup, localDev ? 0o700 : 0o710, provision && !localDev);
     directory(inventoryPrivate, adminGroup, localDev ? 0o700 : 0o710);
     if (!privateDirectory(keys, adminUid, provision)) throw new Error('Missing OMA service credentials.');
     let credentialsChanged = false;
-    const key = (path: string, owner: NativeAgentIdentity, initial?: string) => {
-      if (provision && !metadata(path)) {
-        createOwnedFile(path, initial ?? randomBytes(32).toString('hex'), owner, 0o400);
-        credentialsChanged = true;
-      }
+    const readKey = (path: string, owner: NativeAgentIdentity) => {
       try {
         const token = readBounded(path, 64, info => info.nlink === 1 && fileOwner(info, owner) && mode(info) === 0o400);
         if (workspaceToken(token)) return token;
-      } catch { /* never expose filesystem or credential details */ }
+      } catch (error) { if (provision && isMissing(error)) return undefined; }
       throw new Error('Missing or invalid app-manager bridge credential.');
     };
+    const createKey = (path: string, owner: NativeAgentIdentity, token = randomBytes(32).toString('hex')) => {
+      createOwnedFile(path, token, owner, 0o400);
+      credentialsChanged = true;
+      return token;
+    };
+    const key = (path: string, owner: NativeAgentIdentity) => readKey(path, owner) ?? createKey(path, owner);
     const operatorKey = key(join(keys, 'app-manager.key'), consoleIdentity);
     const inventoryKey = key(inventoryPath, identity);
-    const provisionKey = localDev ? undefined : key(provisionPath, identity);
-    if (!localDev && provision) {
-      const externalKey = key(join(keys, 'external-mcp-admin.key'), consoleIdentity);
-      if (key(externalAdminPath, identity, externalKey) !== externalKey) {
-        throw new Error('The protected External MCP administration credentials do not match.');
-      }
+    const provisionKey = key(provisionPath, identity);
+    const consoleAdminPath = join(keys, 'external-mcp-admin.key');
+    const consoleAdmin = readKey(consoleAdminPath, consoleIdentity);
+    const agentAdmin = readKey(externalAdminPath, identity);
+    if (consoleAdmin && agentAdmin && consoleAdmin !== agentAdmin) {
+      throw new Error('The protected External MCP administration credentials do not match.');
     }
-    if (operatorKey === inventoryKey || provisionKey === operatorKey || provisionKey === inventoryKey) {
-      throw new Error('App-manager credential audiences must use different keys.');
+    const externalKey = consoleAdmin ?? agentAdmin ?? randomBytes(32).toString('hex');
+    const audiences = [operatorKey, inventoryKey, provisionKey, externalKey, originals.gateway, originals.workspace];
+    if (new Set(audiences).size !== audiences.length) {
+      throw new Error('OMA credential audiences must use different keys.');
+    }
+    if (!consoleAdmin) createKey(consoleAdminPath, consoleIdentity, externalKey);
+    if (!agentAdmin) createKey(externalAdminPath, identity, externalKey);
+    if (!localDev && provisionMode === 0o700) {
+      // Old Linux installs hand Workspace this file via stdin. Keep its bytes,
+      // inode and Agent-only 0400 mode; allow only group traversal of the root-owned parent.
+      chmodSync(provisionPrivate, 0o710);
+      credentialsChanged = true;
     }
     return { operatorKey, inventoryKey, provisionKey, credentialsChanged };
   }
@@ -494,10 +511,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     if (seed.code !== 0) throw new Error('Could not seed the native OMA agent workspace and maintenance profile.');
     const credentials = await originals(release);
     const credentialsChanged = mirror(credentials);
-    const bridge = ports.appManager === undefined ? undefined : bridgeCredentials(true);
-    if (bridge?.provisionKey === credentials.workspace || bridge?.provisionKey === credentials.gateway) {
-      throw new Error('App-manager credential audiences must use different keys.');
-    }
+    const bridge = ports.appManager === undefined ? undefined : bridgeCredentials(true, credentials);
     return { credentials, credentialsChanged: credentialsChanged || Boolean(bridge?.credentialsChanged) };
   }
 
@@ -648,24 +662,12 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
           if (service === 'workspace' && ports.appManager !== undefined) Object.assign(settings, {
             OMA_APP_MANAGER_URL: `http://127.0.0.1:${ports.appManager}`,
             OMA_APP_MANAGER_INVENTORY_KEY_FILE: inventoryPath,
-          });
-          // Same-UID checkout workers cannot protect publishing credentials from agent shell code.
-          const privateWorkspace = !localDev && service === 'workspace' && ports.appManager !== undefined;
-          if (privateWorkspace) Object.assign(settings, {
             OMA_CONNECTOR_PRIVATE_DIR: connectorPrivate,
             OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: externalAdminPath,
-            OMA_APP_MANAGER_PROVISION_KEY_FILE: '/proc/self/fd/0',
-            PYTHONPATH: `${release.repoDir}:${release.sitePackages}`, HERMES_SITE: release.sitePackages,
+            OMA_APP_MANAGER_PROVISION_KEY_FILE: provisionPath,
           });
-          const argv = agentArgv(privateWorkspace
-            ? [release.storePython, '-P', '-c', workspaceProvisionLoader] : command[service]);
-          const masked = ports.appManager === undefined ? [] : [provisionPrivate,
-            ...(service === 'workspace' ? [] : [connectorPrivate, inventoryPrivate])];
-          const worker = localDev ? argv : installedWorkerArgv(home, argv,
-            runner === run ? realpathSync('/var/run/docker.sock') : undefined, masked,
-            privateWorkspace ? connectorPrivate : undefined);
-          foreground.start(service, { argv: worker, cwd: home, env: { ...baseEnv, ...settings }, log: logFiles[i],
-            ...(privateWorkspace ? { privateInput: { path: provisionPath, uid: identity.uid } } : {}) });
+          foreground.start(service, { argv: agentArgv(command[service]), cwd: home,
+            env: { ...baseEnv, ...settings }, log: logFiles[i] });
           started.push(service);
         }
         let ready = false;
@@ -689,6 +691,10 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     }
   }
 
-  return { setup, start, status, readiness, logPath, credentialDiagnostics, configureCamofox,
-    appManagerCredentials: async () => ({ ...bridgeCredentials(), workspaceKey: (await originals(runtime())).workspace }) };
+  async function appManagerCredentials() {
+    const credentials = await originals(runtime());
+    return { ...bridgeCredentials(false, credentials), workspaceKey: credentials.workspace };
+  }
+
+  return { setup, start, status, readiness, logPath, credentialDiagnostics, configureCamofox, appManagerCredentials };
 }

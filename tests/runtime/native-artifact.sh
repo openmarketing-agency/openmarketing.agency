@@ -126,14 +126,15 @@ def smoke(root, scratch, runtime, local):
 
 def main():
     require(sys.version_info >= (3, 12), "gate needs Python 3.12 or newer")
-    host = {"x86_64": ("amd64", "linux-x64"), "aarch64": ("arm64", "linux-arm64")}.get(platform.machine())
-    require(sys.platform == "linux" and host, "run on Linux amd64 or arm64")
+    host = {"x86_64": ("amd64", "x64"), "aarch64": ("arm64", "arm64"), "arm64": ("arm64", "arm64")}.get(platform.machine())
+    require(sys.platform in {"darwin", "linux"} and host, "run on native Linux or macOS amd64 or arm64")
     require(os.geteuid() != 0, "run the artifact gate as a non-root user")
-    arch, target = host
+    arch, machine = host
+    target = f"{sys.platform}-{machine}"
     named = Path(sys.argv[1])
-    asset = re.fullmatch(r"oma-agent-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-linux-(amd64|arm64)(-local)?\.tar\.gz", named.name)
-    require(asset and asset[4] == arch, f"expected an OMA Agent archive for linux-{arch}")
-    local = bool(asset[5])
+    asset = re.fullmatch(rf"oma-agent-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-{sys.platform}-{arch}(-local)?\.tar\.gz", named.name)
+    require(asset, f"expected an OMA Agent archive for {sys.platform}-{arch}")
+    local = bool(asset[4])
     sidecar = named.with_name(named.name + ".sha256").read_text(encoding="ascii").strip()
     with named.open("rb") as stream, tempfile.TemporaryDirectory(prefix="oma-artifact-") as temp:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()

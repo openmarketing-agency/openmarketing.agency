@@ -14,7 +14,9 @@ if (!Array.isArray(keys) || !keys.every((key) => typeof key === "string")) throw
 const r2Base = process.env.OMA_R2_PUBLIC_URL || process.env.GITHUB_REF_TYPE === "tag" ? r2ReleaseBase() : "";
 console.error(`==> Compiling oma-cli ${version}`);
 mkdirSync("dist", { recursive: true });
-const build = Bun.spawnSync([process.execPath, "build", "--compile", ...(args.length ? [] : ["--target=bun-linux-x64-baseline"]),
+// Keep the historical Linux default; a Mac build must emit a Mach-O CLI.
+const explicitTarget = !args.length && process.platform === "linux" ? ["--target=bun-linux-x64-baseline"] : [];
+const build = Bun.spawnSync([process.execPath, "build", "--compile", ...explicitTarget,
   "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig",
   "--define", "OMA_COMPILED=true", "--define", `OMA_BUNDLED_CATALOG=${JSON.stringify(catalog)}`, "--define", `OMA_RELEASE_KEYS=${JSON.stringify(keys)}`,
   "--define", `OMA_BUILD_R2_PUBLIC_URL=${JSON.stringify(r2Base)}`,
