@@ -59,6 +59,8 @@ CARDS = Path(__file__).resolve().parents[1] / "references" / "cards"
 JUDGMENT = {"design-system", "landscape", "landscape-ads", "playbook", "playbook-refresh", "campaign"}
 CREATOR = "oma-onboarding"
 CAMPAIGN_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+SEO_CORE = ("content", "technical", "authority")
+SEO_AREAS = (*SEO_CORE, "ai-search", "local")
 CAMPAIGN_HELPER = SKILLS / "oma-campaigns" / "scripts" / "campaign.py"
 CRON_NAME, CRON_SCRIPT = "OMA onboarding: install campaigns", "oma-onboarding-provision.py"
 CRON_WRAPPER = '''"""Written by oma-onboarding board.py confirm: install the designed campaigns once their cards are done."""
@@ -423,12 +425,16 @@ def _resolve_creatives(graph: Graph, n: int) -> tuple[dict | None, str]:
 
 
 def _resolve_campaign(graph: Graph, n: int) -> tuple[dict | None, str]:
-    entry, why = _nth(list(_load(graph.state_path).get("campaigns") or []), n, "playbook's campaign")
-    if entry:
-        saved = _load(graph.home / "oma" / "campaigns" / entry / "config.yaml")
-        if saved.get("installation_state") == "installed":
-            return None, f"`{entry}` already has an installed campaign definition and team"
-    return ({"campaign": entry} if entry else None), why
+    state = _load(graph.state_path)
+    entry, why = _nth(list(state.get("campaigns") or []), n, "playbook's campaign")
+    if entry is None:
+        return None, why
+    saved = _load(graph.home / "oma" / "campaigns" / entry / "config.yaml")
+    if saved.get("installation_state") == "installed":
+        return None, f"`{entry}` already has an installed campaign definition and team"
+    execution = (state.get("campaign_execution") or {}).get(entry)
+    scope = f"## Proposed execution scope\n\n```json\n{json.dumps(execution, indent=2)}\n```\n" if execution else ""
+    return {"campaign": entry, "execution_scope": scope}, why
 
 
 RESOLVERS = {"profile": _resolve_profile, "creatives": _resolve_creatives, "campaign": _resolve_campaign}
@@ -451,26 +457,100 @@ def brief(graph: Graph, key: str) -> str:
     return render(spec.template, {**graph.values, **spec.values, **values})
 
 
-def _plan_problems(plan: list) -> list[str]:
-    problems = [] if 1 <= len(plan) <= CAMPAIGN_SLOTS else [f"give 1 to {CAMPAIGN_SLOTS} campaigns"]
-    ids = [c.get("id") for c in plan if isinstance(c, dict)]
-    if len(ids) != len(plan) or len(set(ids)) != len(ids):
-        problems.append("every campaign needs a distinct `id`")
-    for c in (c for c in plan if isinstance(c, dict)):
-        roles = c.get("agents") or []
-        if not CAMPAIGN_ID.match(str(c.get("id", ""))):
-            problems.append(f"{c.get('id')!r}: the id must be lowercase and hyphenated")
-        if not (str(c.get("name") or "").strip() and str(c.get("description") or "").strip()):
-            problems.append(f"{c.get('id')}: give a name and a one-line description")
-        if not {"orchestrator", "publisher"} <= set(roles) or not all(CAMPAIGN_ID.match(str(r)) for r in roles):
-            problems.append(f"{c.get('id')}: list agent roles in lowercase, including orchestrator and publisher")
+def _nonblank(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _execution_problems(execution: object, cid: str, write_owners: dict[str, str]) -> list[str]:
+    """Check the declared scope of an independent campaign before saving any drafts."""
+    if not isinstance(execution, dict):
+        return [f"{cid}: `execution` must be a mapping"]
+    problems = []
+    if not _nonblank(execution.get("first_deliverable")):
+        problems.append(f"{cid}: give an independent `execution.first_deliverable`")
+    evidence = execution.get("evidence")
+    if not isinstance(evidence, list) or not evidence or not all(_nonblank(item) for item in evidence):
+        problems.append(f"{cid}: give `execution.evidence` as a list of sources")
+    if execution.get("depends_on_campaigns", []) != []:
+        problems.append(f"{cid}: `execution.depends_on_campaigns` must be empty")
+    writes = execution.get("writes")
+    if not isinstance(writes, list) or not all(_nonblank(target) for target in writes):
+        problems.append(f"{cid}: give `execution.writes` as a list of write targets or an empty list")
+    else:
+        for target in writes:
+            target = target.strip()
+            owner = write_owners.setdefault(target, cid)
+            if owner != cid:
+                problems.append(f"{cid}: a write target is already assigned to {owner}")
     return problems
 
 
-def campaigns(graph: Graph, plan_path: Path) -> dict:
+def _plan_problems(plan: object) -> list[str]:
+    if not isinstance(plan, list) or not 1 <= len(plan) <= CAMPAIGN_SLOTS:
+        return [f"give 1 to {CAMPAIGN_SLOTS} campaigns"]
+    problems: list[str] = []
+    ids: set[str] = set()
+    write_owners: dict[str, str] = {}
+    for campaign in plan:
+        if not isinstance(campaign, dict):
+            problems.append("each campaign must be a mapping")
+            continue
+        cid = campaign.get("id")
+        if not isinstance(cid, str) or not CAMPAIGN_ID.fullmatch(cid):
+            problems.append(f"{cid!r}: the id must be lowercase and hyphenated")
+            continue
+        if cid in ids:
+            problems.append(f"{cid}: every campaign needs a distinct `id`")
+        ids.add(cid)
+        if not (_nonblank(campaign.get("name")) and _nonblank(campaign.get("description"))):
+            problems.append(f"{cid}: give a name and a one-line description")
+        roles = campaign.get("agents")
+        if (not isinstance(roles, list) or not all(isinstance(role, str) and CAMPAIGN_ID.fullmatch(role) for role in roles)
+                or not {"orchestrator", "publisher"} <= set(roles)):
+            problems.append(f"{cid}: list agent roles in lowercase, including orchestrator and publisher")
+        if "execution" in campaign:
+            problems.extend(_execution_problems(campaign["execution"], cid, write_owners))
+    return problems
+
+
+def _seo_problems(seo: object, plan: list[dict]) -> list[str]:
+    """Require concrete campaign ownership for each selected search capability."""
+    if not isinstance(seo, dict) or not isinstance(seo.get("priority"), bool):
+        return ["give `seo.priority` as true or false and record the decision for each SEO area"]
+    coverage = seo.get("coverage")
+    if not isinstance(coverage, dict) or set(coverage) != set(SEO_AREAS):
+        return [f"`seo.coverage` must include exactly {', '.join(SEO_AREAS)}"]
+    scoped = {campaign["id"] for campaign in plan if "execution" in campaign}
+    owners: dict[str, str] = {}
+    problems: list[str] = []
+    for area in SEO_AREAS:
+        decision = coverage[area]
+        if not isinstance(decision, dict) or not _nonblank(decision.get("rationale")):
+            problems.append(f"`seo.coverage.{area}` needs a rationale")
+            continue
+        owner = decision.get("campaign")
+        if owner is None:
+            if seo["priority"] and area in SEO_CORE:
+                problems.append(f"SEO is a priority. Assign {area} to its own campaign, using an audit or draft if needed")
+            continue
+        if not isinstance(owner, str) or owner not in scoped:
+            problems.append(f"`seo.coverage.{area}.campaign` must name a proposed campaign with an execution scope")
+        else:
+            owners[area] = owner
+    unique_owners = [owner for area, owner in owners.items()
+                     if area != "ai-search" or owner != owners.get("content")]
+    if len(set(unique_owners)) != len(unique_owners):
+        problems.append("Each SEO area needs its own campaign. AI Search may share the Content campaign")
+    return problems
+
+
+def campaigns(graph: Graph, plan_path: Path, *, require_seo_coverage: bool = False) -> dict:
     """Save the playbook's campaigns as drafts in ``oma/campaigns/``: a name, a description, and the agents' roles."""
-    plan = _load(plan_path).get("campaigns") or []
+    proposal = _load(plan_path)
+    plan = proposal.get("campaigns") if isinstance(proposal, dict) else None
     problems = _plan_problems(plan)
+    if not problems and (require_seo_coverage or "seo" in proposal):
+        problems = _seo_problems(proposal.get("seo"), plan)
     if problems:
         raise SystemExit("ERROR: " + "; ".join(problems))
     saved = []
@@ -483,41 +563,83 @@ def campaigns(graph: Graph, plan_path: Path) -> dict:
             if "error" in checked:
                 raise SystemExit(f"ERROR: the draft {record} does not validate: {checked['error']}")
         saved.append({"id": cid, "name": c["name"], "agents": [f"{cid}__{role}" for role in c["agents"]]})
-    _dump(graph.state_path, {**_load(graph.state_path), "campaigns": [c["id"] for c in plan]})
+    # Keep scope metadata in onboarding state so campaign records retain their existing schema.
+    execution = {c["id"]: {key: c["execution"][key] for key in ("first_deliverable", "evidence", "writes")}
+                 for c in plan if "execution" in c}
+    state = _load(graph.state_path)
+    state.update(campaigns=[c["id"] for c in plan], campaign_execution=execution)
+    if "seo" in proposal:
+        state["seo_coverage"] = proposal["seo"]
+    else:
+        state.pop("seo_coverage", None)
+    _dump(graph.state_path, state)
     return {"drafts": saved}
 
 
 def _campaign(home: Path, *args: str) -> dict:
     """The campaign helper against this onboarding's home: a cron script's environment carries no HERMES_HOME."""
-    done = subprocess.run([sys.executable, "-m", "hermes_cli.oma_campaigns", *args], capture_output=True, text=True, check=False,
-                          timeout=900, env={**os.environ, "HERMES_HOME": str(home)})
+    module = "hermes_cli.oma_campaigns"
+    invocation = [module + ".sync", *args[1:]] if args[0] == "sync" else [module, *args]
+    try:
+        done = subprocess.run([sys.executable, "-m", *invocation], capture_output=True, text=True, check=False,
+                              timeout=900, env={**os.environ, "HERMES_HOME": str(home)})
+    except subprocess.TimeoutExpired:
+        return {"error": f"Campaign operation {args[0]!r} timed out"}
+    if args[0] == "lifecycle" and done.returncode == 3:
+        return {"error": "Select a campaign or default agent model before starting the campaign"}
     if done.returncode != 0:
-        return {"error": (done.stderr or done.stdout).strip()[-600:]}
+        return {"error": (done.stderr or done.stdout).strip()[-600:]
+                or f"Campaign operation {args[0]!r} exited with status {done.returncode}"}
     return json.loads(done.stdout or "{}")
 
 
 def _install(graph: Graph, cid: str) -> dict:
-    """Install an enriched campaign: its staged definition replaces the draft, then it is installed and started."""
-    record = graph.home / "oma" / "campaigns" / cid / "config.yaml"
-    definition = graph.home / "oma" / "staging" / f"{cid}.yaml"
-    draft = record.is_file() and not _load(record).get("installation_state")
-    if not definition.is_file() and (draft or not record.is_file()):
-        return {"id": cid, "state": "draft" if draft else "missing",
-                "error": f"{definition} is missing; its card did not enrich it"}
-    if draft:
-        temp = record.with_name("config.yaml.part")
-        temp.write_text(definition.read_text(encoding="utf-8"), encoding="utf-8")
-        temp.replace(record)
+    """Sync authored settings and schedules while a new onboarding campaign is paused, then resume it."""
     home = graph.home
-    result = _campaign(home, "install", cid) if record.is_file() else _campaign(home, "create", str(definition))
-    status = _campaign(home, "status", cid)
-    if status.get("state") == "installed" and status.get("lifecycle_state") != "resumed":
-        result = _campaign(home, "lifecycle", cid, "resumed")
+    record = home / "oma" / "campaigns" / cid / "config.yaml"
+    definition = home / "oma" / "staging" / f"{cid}.yaml"
+    saved = _load(record)
+    state = _load(graph.state_path)
+    pending = set(state.get("launching_campaigns") or ())
+    if saved.get("installation_state") or "kanban_board" in saved:
         status = _campaign(home, "status", cid)
+        error = status.get("error")
+    else:
+        draft = record.is_file()
+        if not definition.is_file():
+            return {"id": cid, "state": "draft" if draft else "missing",
+                    "error": f"{definition} is missing; its card did not enrich it"}
+        # Persist intent before installation so a retry can distinguish a paused new campaign
+        # from a pre-existing one an operator paused.
+        pending.add(cid)
+        _dump(graph.state_path, {**state, "launching_campaigns": sorted(pending)})
+        if draft:
+            temp = record.with_name("config.yaml.part")
+            temp.write_text(definition.read_text(encoding="utf-8"), encoding="utf-8")
+            temp.replace(record)
+        status = _campaign(home, "install", cid) if draft else _campaign(home, "create", str(definition))
+        error = status.get("error")
+        if error:
+            status = _campaign(home, "status", cid)
+    if status.get("state") == "incomplete" and not error:
+        error = f"Campaign {cid!r} has an incomplete installation; repair its board and profiles before retrying"
+    if cid in pending and status.get("state") == "installed" and not error:
+        if status.get("lifecycle_state") != "resumed":
+            error = _campaign(home, "sync", cid).get("error")
+            if not error:
+                result = _campaign(home, "lifecycle", cid, "resumed")
+                status = _campaign(home, "status", cid)
+                error = result.get("error") or status.get("error")
+                if not error and status.get("state") != "installed":
+                    error = "Could not verify the campaign installation after resume"
+                elif not error and status.get("lifecycle_state") != "resumed":
+                    error = "Campaign has not resumed yet"
+        if not error:
+            pending.remove(cid)
+            _dump(graph.state_path, {**_load(graph.state_path), "launching_campaigns": sorted(pending)})
     return {"id": cid, "state": status.get("state", "unknown"), "lifecycle": status.get("lifecycle_state"),
             "kanban_board": status.get("kanban_board"), "agents": status.get("agents", []),
-            "integrations": status.get("integrations", []),
-            **({"error": result.get("error") or status.get("error")} if "error" in result or "error" in status else {})}
+            "integrations": status.get("integrations", []), **({"error": error} if error else {})}
 
 
 def provision(graph: Graph, when_ready: bool) -> dict:
@@ -536,7 +658,7 @@ def provision(graph: Graph, when_ready: bool) -> dict:
             return {"waiting": waiting}
         raise SystemExit(f"ERROR: not ready to provision; waiting for {', '.join(waiting)}")
     results = [_install(graph, cid) for cid in ids]
-    provisioned = {r["id"]: r["state"] if r["state"] != "installed" or r["lifecycle"] == "resumed" else "paused"
+    provisioned = {r["id"]: r["lifecycle"] or "unknown" if r["state"] == "installed" and "error" in r else r["state"]
                    for r in results}
     _dump(graph.state_path, {**_load(graph.state_path), "provisioned": provisioned})
     _end_job(graph)
@@ -604,7 +726,8 @@ COMMANDS = {
     "ads": ((), lambda graph, args: ads(graph)),
     "brief": ((("key", {}),), lambda graph, args: brief(graph, args.key)),
     "slots": ((), lambda graph, args: slots(graph)),
-    "campaigns": ((("plan", {"type": Path}),), lambda graph, args: campaigns(graph, args.plan)),
+    "campaigns": ((("plan", {"type": Path}), ("--require-seo-coverage", {"action": "store_true"})),
+                  lambda graph, args: campaigns(graph, args.plan, require_seo_coverage=args.require_seo_coverage)),
     "merge-config": ((("file", {"type": Path}),), lambda graph, args: merge_config(graph.home, args.file)),
     "provision": ((("--when-ready", {"action": "store_true"}),), lambda graph, args: provision(graph, args.when_ready)),
     "status": ((), lambda graph, args: status(graph)),
