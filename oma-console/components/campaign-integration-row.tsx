@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { saveCampaignIntegrationConnectionAction } from "@/app/actions/workspace";
 import { OperationProgress } from "@/components/apps-runtime";
@@ -9,9 +9,9 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { LocalApp } from "@/lib/apps";
 import { appsClient, appsError } from "@/lib/apps-client";
-import { campaignAppMissing, campaignInstallCandidate, connectionForSource, localAppPreview, localReadiness, toolSourceLabels, toolSourceOptions, type ToolSourceSelection } from "@/lib/campaign-tools-view";
+import { campaignAppMissing, campaignInstallCandidate, connectionForSource, externalMcpChoices, localAppPreview, localReadiness, toolSourceLabels, toolSourceOptions, type ToolSourceSelection } from "@/lib/campaign-tools-view";
 import { appProgressTitle, useAppOperation } from "@/lib/use-app-operation";
-import type { CampaignConfigurationResult, CampaignToolConnections, ToolIntegration } from "@/lib/server/agent-workspace";
+import type { CampaignToolConnections, ToolIntegration } from "@/lib/server/agent-workspace";
 
 const labels = toolSourceLabels;
 const dashboard = "https://app.composio.dev/";
@@ -38,6 +38,9 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
 }) {
   const [editing, setEditing] = useState(false);
   const [selection, setSelection] = useState<ToolSourceSelection>({ source: "" });
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string>();
+  const saving = useRef(false);
   const { operation, tracking, pollError, accept, dismiss, retry } = useAppOperation(refresh);
   const [checkAttempt, setCheckAttempt] = useState(0);
   const [installCheck, setInstallCheck] = useState<{ check: InstallCheck; app?: LocalApp; error?: string }>();
@@ -48,23 +51,54 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
   const local = localAppPreview(row);
   const current = row.binding;
   const currentExternal = current?.source === "external-mcp" ? row.external_endpoints.find(({ id }) => id === current.endpoint_id) : undefined;
-  const currentSource = current ? labels[current.source] : "Not connected";
+  const currentSource = currentExternal ? `${currentExternal.name} · External MCP` : current ? labels[current.source] : "Not connected";
   const composioState = composioStatus(status, row.composio, row.composio_status);
   const activeState = current?.source === "oma-managed" ? localReadiness[local.replaced ? "replaced" : local.state]
-    : current?.source === "external-mcp" ? (currentExternal ? `${currentExternal.name} · Approved endpoint` : "Saved endpoint is no longer approved")
+    : current?.source === "external-mcp" ? (currentExternal ? null : "Saved External MCP is no longer approved")
       : current?.source === "composio" ? composioState : null;
-  const binding = tracking && source === "oma-managed" ? undefined : connectionForSource(row, status, local, selection);
-  type Attempt = CampaignConfigurationResult & { selection?: ToolSourceSelection };
-  const [result, action, pending] = useActionState<Attempt>(async () => {
-    if (disabled || !revision || binding === undefined) return { error: "Select an available connection first.", selection };
-    const next = await saveCampaignIntegrationConnectionAction(campaignId, row.id, binding, revision);
-    if (next.staged) {
-      setEditing(false);
-      refresh();
-    }
-    return { ...next, selection };
-  }, {});
   const canEdit = Boolean(revision) && !disabled && !pending;
+  const externalChoices = externalMcpChoices(row);
+  const sources = toolSourceOptions(row).filter(({ source: option }) => option !== "external-mcp" || !externalChoices.length);
+
+  function availableConnection(choice: ToolSourceSelection) {
+    return tracking && choice.source === "oma-managed" ? undefined : connectionForSource(row, status, local, choice);
+  }
+
+  // A preview can become ready after a refresh (or a failed attempt). Restore the
+  // placeholder so the same source can be explicitly chosen without losing its preview.
+  const selectedValue = selection.source === "external-mcp"
+    ? externalChoices.find(({ selection: option }) => option.endpointId === selection.endpointId)?.value ?? (externalChoices.length ? "" : source)
+    : source;
+  const sourceValue = !pending && availableConnection(selection) ? "" : selectedValue;
+
+  async function chooseConnection(choice: ToolSourceSelection) {
+    if (!canEdit || !revision || saving.current || installReview) return;
+    setSelection(choice);
+    setError(undefined);
+    const binding = availableConnection(choice);
+    if (!binding) return;
+
+    // Send only the binding and revision from this change event, never from a refresh.
+    saving.current = true;
+    setPending(true);
+    const fallback = "Couldn’t confirm the campaign change. Refresh connections and try again.";
+    try {
+      const result = await saveCampaignIntegrationConnectionAction(campaignId, row.id, binding, revision);
+      if (result.staged) {
+        setEditing(false);
+        refresh();
+        return;
+      }
+      setError(result.error ?? fallback);
+    } catch {
+      setError(fallback);
+    } finally {
+      if (choice.source === "external-mcp") setSelection({ source: "" });
+      saving.current = false;
+      setPending(false);
+    }
+  }
+
   const canCheckInstall = canEdit && editing && source === "oma-managed" && campaignAppMissing(row) && !operation;
   // Scope the result to the selected source and the exact fresh campaign snapshot.
   const check = useMemo(() => canCheckInstall && revision ? { row, revision, attempt: checkAttempt } : undefined,
@@ -81,7 +115,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
   }, [check]);
   const availability = installCheck?.check === check ? installCheck : undefined;
   const waiting = source === "oma-managed" ? "Checking local access…"
-    : source === "external-mcp" ? "Checking endpoint…" : "Checking connection…";
+    : source === "external-mcp" ? "Checking External MCP…" : "Checking connection…";
 
   return (
     <li className="campaign-integration-row">
@@ -94,27 +128,36 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
           {!row.applied && <p className="campaign-integration-saved" role="status">Saved · sync required</p>}
         </div>
         <Button type="button" variant="outline" size="sm" disabled={!canEdit} aria-expanded={editing}
-          onClick={() => { setSelection({ source: "" }); setEditing(!editing); }}>
+          onClick={() => { setSelection({ source: "" }); setError(undefined); setEditing(!editing); }}>
           {editing ? "Cancel" : "Change source"}
         </Button>
       </div>
       {editing && <div className="campaign-integration-panel">
         <label>Connection source
-          <NativeSelect ref={sourcePicker} value={source} disabled={!canEdit} onChange={(event) => {
-            setSelection({ source: event.target.value as ToolSourceSelection["source"] });
-          }}>
+          <NativeSelect ref={sourcePicker} value={sourceValue} disabled={!canEdit}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              const named = externalChoices.find(({ value: option }) => option === value);
+              if (named) return void chooseConnection(named.selection);
+              const source = sources.find(({ source: option, enabled }) => enabled && option === value)?.source;
+              if (source || value === "") void chooseConnection({ source: source ?? "" });
+            }}>
             <option value="">Choose a source</option>
-            {toolSourceOptions(row).map(({ source: option, enabled }) => <option key={option} value={option} disabled={!enabled}>
+            {sources.map(({ source: option, enabled }) => <option key={option} value={option} disabled={!enabled}>
               {labels[option]}{!enabled && (option === "oma-managed" ? " — no connector yet" : " — no toolkit mapping")}
             </option>)}
+            {externalChoices.length > 0 && <optgroup label="External MCPs">
+              {externalChoices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </optgroup>}
           </NativeSelect>
         </label>
+        <p className="campaign-integration-confirm">Available selections are checked before saving. Use Sync tools to apply the saved source.</p>
         {source === "oma-managed" && <div className="campaign-integration-preview">
           <strong>{row.name}</strong>
           {local.url && <p className="campaign-tools-status">{local.url}</p>}
           {!(operation && local.state === "missing") && <p>{localReadiness[local.state]}</p>}
           {local.replaced && local.state !== "replaced" && <p className="campaign-tools-status">
-            {local.state === "ready" ? "This app replaces the saved installation. Select Connect to switch to it." : localReadiness.replaced}
+            {local.state === "ready" ? "This app replaces the saved installation. Choose OMA-managed (Local) to switch to it." : localReadiness.replaced}
           </p>}
           {local.state === "connected" && <p className="campaign-tools-status">This campaign already has a connection to this app.</p>}
           {check && (!availability ? <p role="status">Checking install availability…</p>
@@ -131,24 +174,11 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
         {source === "composio" && <p>{composioState}. {status.configured
           ? <a href={dashboard} target="_blank" rel="noreferrer">Open Composio dashboard</a>
           : <Link href="/settings">Open Settings</Link>}</p>}
-        {selection.source === "external-mcp" && (row.external_endpoints.length ? <label>Approved MCP endpoint
-          <NativeSelect value={selection.endpointId ?? ""} disabled={!canEdit}
-            onChange={(event) => setSelection({ source: "external-mcp", endpointId: event.target.value })}>
-            <option value="">Choose an endpoint</option>
-            {row.external_endpoints.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-          </NativeSelect>
-        </label> : <p className="campaign-integration-preview">
-          No approved MCP endpoints. Open <Link href="/external-mcps" prefetch={false}>External MCPs</Link> to register one, then refresh connections.
-        </p>)}
-        {(source === "external-mcp" || binding !== undefined || pending) && <form className="campaign-integration-confirm" action={action} aria-busy={pending}>
-          {binding !== undefined && <p>The agent checks the connection before saving. Use Sync tools to apply the saved source.</p>}
-          {source === "external-mcp" && binding === undefined && row.external_endpoints.length > 0 && <p>Choose an approved endpoint to continue.</p>}
-          <Button type="submit" size="sm" disabled={!canEdit || binding === undefined}>
-            {pending ? waiting : local.state === "needs-setup" && source === "oma-managed" ? "Reconnect" : "Connect"}
-          </Button>
-          {pending && <span className="sr-only" role="status">{waiting}</span>}
-        </form>}
-        {!pending && result.selection === selection && result.error && <p className="form-error" role="alert">{result.error}</p>}
+        {source === "external-mcp" && !externalChoices.length && <p className="campaign-integration-preview">
+          No approved External MCPs. Open <Link href="/external-mcps" prefetch={false}>External MCPs</Link> to add one, then refresh connections.
+        </p>}
+        <p className={pending ? undefined : "sr-only"} role="status">{pending && waiting}</p>
+        {!pending && error && <p className="form-error" role="alert">{error}</p>}
       </div>}
       {operation && <OperationProgress operation={operation.receipt} title={appProgressTitle(operation.choice, operation.receipt.status)}
         names={new Map([[row.id, row.name], ["traefik", "Traefik"]])} pollError={pollError} onRetry={retry} onDismiss={() => {

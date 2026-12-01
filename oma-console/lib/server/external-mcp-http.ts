@@ -5,7 +5,7 @@ import { json, readJson } from "./http";
 
 const id = z.string().regex(/^workspace_[a-f0-9]{32}$/);
 const command = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("register"), name: z.string().min(1).max(120), url: z.string().min(1).max(2048),
+  z.strictObject({ action: z.literal("register"), name: z.string().trim().min(1).max(120), url: z.string().min(1).max(2048),
     headers: z.record(z.string().max(64), z.string().min(1).max(1024)).optional() }),
   z.strictObject({ action: z.literal("test"), id }),
   z.strictObject({ action: z.literal("revoke"), id }),
@@ -20,7 +20,7 @@ const unavailable = "External MCP registration requires a protected native OMA i
 const errors: Record<number, string> = {
   404: "That endpoint is no longer available. Refresh the list.",
   409: "Could not save the endpoint. The registry may be full; revoke an unused entry and retry.",
-  422: "Check the endpoint name, public HTTPS URL (port 443), and optional authentication headers.",
+  422: "Check the External MCP name, public HTTPS URL (port 443), and optional authentication headers.",
   429: "Another connection check is running. Try again shortly.",
 };
 
