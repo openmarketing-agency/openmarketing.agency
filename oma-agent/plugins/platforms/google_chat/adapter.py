@@ -1083,14 +1083,16 @@ class GoogleChatAdapter(BasePlatformAdapter):
         patched in place (delete would leave a "Message deleted" tombstone) with the first
         chunk, further chunks are new messages; ``_keep_typing`` is paused meanwhile."""
         thread_id = self._resolve_thread_id(reply_to, metadata, chat_id=chat_id)
-        self.pause_typing_for_chat(chat_id)
+        non_conversational = bool(metadata and metadata.get("non_conversational"))
+        if not non_conversational:
+            self.pause_typing_for_chat(chat_id)
         try:
             # Format BEFORE chunking so the size limit applies to the rendered form.
             chunks = self._chunk_text(self.format_message(content))
             if not chunks:
                 return SendResult(success=False, error="empty message")
             last_result: Optional[SendResult] = None
-            typing_msg_name = self._typing_messages.pop(chat_id, None)
+            typing_msg_name = None if non_conversational else self._typing_messages.pop(chat_id, None)
             if typing_msg_name == _TYPING_CONSUMED_SENTINEL:
                 typing_msg_name = None
             patched_typing = False
@@ -1106,10 +1108,11 @@ class GoogleChatAdapter(BasePlatformAdapter):
                 except HttpError as exc:
                     status = _http_status(exc)
                     if status == 403:
-                        self._set_fatal_error(
-                            code="chat_forbidden", message="Bot lacks access (removed from space or perms revoked)",
-                            retryable=False,
-                        )
+                        if not non_conversational:
+                            self._set_fatal_error(
+                                code="chat_forbidden", message="Bot lacks access (removed from space or perms revoked)",
+                                retryable=False,
+                            )
                         return SendResult(success=False, error=str(exc))
                     if status == 404:
                         # Typing card deleted under us: fall back to a fresh message.
@@ -1133,7 +1136,8 @@ class GoogleChatAdapter(BasePlatformAdapter):
                 self._typing_messages[chat_id] = _TYPING_CONSUMED_SENTINEL
             return last_result
         finally:
-            self.resume_typing_for_chat(chat_id)
+            if not non_conversational:
+                self.resume_typing_for_chat(chat_id)
 
     async def send_card(self, chat_id: str, card: dict[str, Any], metadata: Optional[dict[str, Any]] = None) -> SendResult:
         body: dict[str, Any] = {"cardsV2": [card]}
@@ -1255,15 +1259,15 @@ class GoogleChatAdapter(BasePlatformAdapter):
                            chat_id: Optional[str] = None) -> Optional[str]:
         """Thread to reply under, or None: ``metadata['thread_id']`` → ``thread_name`` /
         ``thread_ts`` aliases → ``reply_to`` when already a ``spaces/X/threads/Y`` name →
-        ``_last_inbound_thread[chat_id]`` (else DM replies land top-level). Cron deliveries
-        (``job_id`` in metadata) skip the last fallback so output is not buried in a stale thread."""
+        ``_last_inbound_thread[chat_id]`` (else DM replies land top-level). Cron and non-conversational
+        deliveries skip the last fallback so alerts do not inherit an unrelated thread."""
         if metadata:
             for key in ("thread_id", "thread_name", "thread_ts"):
                 if metadata.get(key):
                     return str(metadata[key])
         if reply_to and "/threads/" in reply_to and "/messages/" not in reply_to:
             return reply_to
-        if metadata and metadata.get("job_id"):
+        if metadata and (metadata.get("job_id") or metadata.get("non_conversational")):
             return None
         return (self._last_inbound_thread.get(chat_id) or None) if chat_id else None
 
