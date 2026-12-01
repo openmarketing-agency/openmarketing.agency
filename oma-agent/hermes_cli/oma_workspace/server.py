@@ -2596,7 +2596,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         try:
             if self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "Channel settings require a JSON request.")
-            request = self.read_update(16 * 1024)
+            request = self.read_update(32 * 1024)
             with self.server.edit_lock:
                 result = update_channel_settings(self.server.root.parent, request)
         except (WorkspaceError, ChannelSettingsError) as error:

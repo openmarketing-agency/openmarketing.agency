@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from agent.secret_scope import load_env_file
 from gateway.config import load_gateway_config
 from hermes_cli.oma_workspace import channels
 from hermes_cli.oma_workspace.server import WorkspaceHTTPServer
@@ -74,6 +75,72 @@ def test_slack_requires_both_token_types_and_keeps_saved_tokens_private(home):
     channels.update_channel_settings(home, _connection("slack", allowedUsers="W012ABC3456"))
     assert f"SLACK_BOT_TOKEN={bot_token}" in env.read_text()
     assert f"SLACK_APP_TOKEN={app_token}" in env.read_text()
+
+
+def test_discord_saves_the_token_and_snowflake_allowlist(home):
+    token = "discord-fixture-" + "T" * 30
+    user = "284102345871466496"
+    result = channels.update_channel_settings(home, _connection("discord", botToken=token, allowedUsers=user))
+    assert result["connections"]["discord"]["configured"]
+    assert result["connections"]["discord"]["allowedUsers"] == user
+    assert token not in json.dumps(result)
+    assert load_env_file(home / ".env")["DISCORD_BOT_TOKEN"] == token
+    with pytest.raises(channels.ChannelSettingsError):
+        channels.update_channel_settings(home, _connection("discord", allowedUsers="test-user"))
+    assert load_env_file(home / ".env")["DISCORD_ALLOWED_USERS"] == user
+
+
+def test_signal_projects_the_local_endpoint_and_rejects_other_urls(home):
+    account = "+15551234567"
+    allowed = "+15557654321, a6d4cf7f-eeee-452b-abcc-8a6f6b7f5539"
+    url = "http://127.0.0.1:8080"
+    result = channels.update_channel_settings(home, _connection(
+        "signal", httpUrl=url, account=account, allowedUsers=allowed,
+    ))
+    assert result["connections"]["signal"]["publicFields"] == {"httpUrl": url, "account": account}
+    path = home / ".env"
+    assert load_env_file(path)["SIGNAL_ALLOWED_USERS"] == allowed.replace(" ", "")
+    before = path.read_bytes()
+    for invalid_url in ("http://example.test:8080", "http://localhost:99999", "http://localhost:8080/other"):
+        with pytest.raises(channels.ChannelSettingsError):
+            channels.update_channel_settings(home, _connection("signal", httpUrl=invalid_url, allowedUsers=allowed))
+        assert path.read_bytes() == before
+    path.write_text(path.read_text().replace(url, "https://user:private@signal.example.test"))
+    result = channels.update_channel_settings(home, _connection("signal", allowedUsers=account))
+    assert result["connections"]["signal"]["publicFields"] == {"account": account}
+    assert "private@signal.example.test" not in json.dumps(result)
+
+
+def test_google_chat_uses_pubsub_project_and_keeps_the_key_private(home):
+    key = {
+        "type": "service_account",
+        "client_email": "chat-bot@example-project.iam.gserviceaccount.com",
+        "private_key": "-----BEGIN PRIVATE KEY-----\nZml4dHVyZS1rZXk=\n-----END PRIVATE KEY-----\n",
+        "token_uri": "https://oauth2.googleapis.com/token",
+        "universe_domain": "googleapis.com",
+        "private_key_id": "ab12",
+    }
+    name = "projects/example-project/subscriptions/chat-events"
+    fields = {"subscriptionName": name, "allowedUsers": "user@example.test"}
+    path = home / ".env"
+    with pytest.raises(channels.ChannelSettingsError):
+        channels.update_channel_settings(home, _connection(
+            "google_chat", serviceAccountJson=json.dumps({**key, "token_uri": "https://example.test"}), **fields,
+        ))
+    assert not path.exists()
+    result = channels.update_channel_settings(home, _connection(
+        "google_chat", serviceAccountJson=json.dumps(key, indent=2), **fields,
+    ))
+    assert result["connections"]["google_chat"]["configured"]
+    assert result["connections"]["google_chat"]["publicFields"] == {"subscriptionName": name}
+    assert "Zml4dHVyZS1rZXk=" not in json.dumps(result)
+    assert key["client_email"] not in json.dumps(result)
+    assert load_env_file(path)["GOOGLE_CHAT_PROJECT_ID"] == "example-project"
+    stored = json.loads(load_env_file(path)["GOOGLE_CHAT_SERVICE_ACCOUNT_JSON"])
+    assert stored["private_key"] == key["private_key"]
+    assert stored["token_uri"] == key["token_uri"]
+    channels.update_channel_settings(home, _connection("google_chat", allowedUsers="other@example.test"))
+    assert json.loads(load_env_file(path)["GOOGLE_CHAT_SERVICE_ACCOUNT_JSON"]) == stored
 
 
 def test_save_cloud_requires_complete_signed_webhook_configuration(home):
