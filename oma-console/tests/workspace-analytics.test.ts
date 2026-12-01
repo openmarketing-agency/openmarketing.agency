@@ -241,7 +241,9 @@ test("generation saves the layout once and reads revised observations from the s
       userMessage = `Generate the campaign analytics dashboard.\n\n${JSON.stringify(context)}\n\nCampaign ID: ${sent.targetId}`;
       started.resolve();
       await release.promise;
-      const output = invalid-- > 0 ? sent.targetId === "seo" && recordedValue ? observationDashboard : "incomplete program" : source;
+      // A regenerate that repeats the saved arrangement is corrected with a taller chart row.
+      const corrected = String(sent.prompt).includes("repeated the saved dashboard") ? source.replace(/\], 320\)$/m, "], 400)") : source;
+      const output = invalid-- > 0 ? sent.targetId === "seo" && recordedValue ? observationDashboard : "incomplete program" : corrected;
       response.end(JSON.stringify({ source: output, userMessage }));
     } else {
       response.writeHead(404).end(JSON.stringify({ message: "Not found" }));
@@ -298,13 +300,16 @@ test("generation saves the layout once and reads revised observations from the s
   const firstData = await queryAnalytics(key, "7d");
   const measurementId = measurement!.id;
   const pageId = pageField!.id;
-  assert.deepEqual(firstData.observations.value, [`${JSON.stringify(rawValue(12))} count`]);
-  assert.deepEqual(firstData.observations.dimensions, ['{"country":"NP"}']);
+  // Counts need no unit, and dimensions read as words.
+  assert.deepEqual(firstData.observations.value, [JSON.stringify(rawValue(12))]);
+  assert.deepEqual(firstData.observations.dimensions, ["country: NP"]);
   assert.deepEqual(firstData.sources.labels, ["Google Search Console"]);
   assert.deepEqual(Object.keys(firstData.measurements), [measurementId, pageId]);
   assert.deepEqual(firstData.measurements[measurementId].values, [12]);
-  assert.match(firstData.measurements[measurementId].labels[0], /2026-11-23.*NP/);
+  // Periods and dimensions read as words; with one saved period there is no earlier value to compare.
+  assert.equal(firstData.measurements[measurementId].labels[0], "23 Nov 2026 · country: NP");
   assert.equal(firstData.measurements[measurementId].latest, 12);
+  assert.equal(firstData.measurements[measurementId].previous, null);
   assert.deepEqual(firstData.measurements[pageId].display, ["/pricing"]);
 
   const library = spec as LibrarySpec;
@@ -347,13 +352,17 @@ test("generation saves the layout once and reads revised observations from the s
 
   otherValue = rawValue(5);
   invalid = 2;
-  await assert.rejects(generateAnalytics(otherKey), { status: 502, message: /invalid OpenUI dashboard/ });
-  assert.deepEqual(readAnalytics(otherKey), { report: null, generating: false });
+  // Two unusable drafts save the console's starter instead of an error, and say why.
+  const fallback = await generateAnalytics(otherKey);
+  assert.equal(fallback.report?.fallback, true);
+  assert.match(fallback.report?.generation?.repairs?.[0] ?? "", /both drafts failed validation\. Last check: \S/);
+  assert.match(fallback.report?.source ?? "", /^section\d+ = Section\("Saved observations"/m);
+  assert.deepEqual(readAnalytics(otherKey).report?.source, fallback.report?.source);
   assert.deepEqual(readAnalytics(key), saved);
 
   taskCount++;
   assert.equal((await queryLegacyAnalytics(key.id, "7d")).timeline.counts.at(-1), 2);
-  db.prepare("UPDATE workspace_analytics SET layout = ? WHERE user_id = ? AND scope = 'campaigns' AND target_id = ?")
+  db.prepare("UPDATE workspace_analytics SET layout = ?, generated_at = 0 WHERE user_id = ? AND scope = 'campaigns' AND target_id = ?")
     .run(JSON.stringify(source), otherKey.userId, otherKey.id);
   const legacy = { report: { source, generatedAt: 0 }, generating: false };
   assert.deepEqual(readAnalytics(otherKey), legacy);
@@ -367,9 +376,23 @@ test("generation saves the layout once and reads revised observations from the s
 
   recordedValue = rawValue(18);
   invalid = 2;
-  await assert.rejects(generateAnalytics(key, true), { status: 502 });
-  assert.deepEqual(readAnalytics(key), saved);
+  // The first draft lacks measurements, so the model is asked again; the last draft is repaired rather than refused.
+  const repaired = await generateAnalytics(key, true);
+  assert.match((repaired.report?.generation?.repairs ?? []).join(" "), /added the campaign measurements/);
+  assert.match(repaired.report?.generation?.systemPrompt ?? "", /Show actual values from at least one of the measurement_fields/);
+  assert.equal(repaired.report?.fallback, undefined);
+  // One saved period: the measurements are compared side by side rather than drawn as a one-point trend.
+  assert.match(repaired.report?.source ?? "", /Bars\(activity\.snapshots\.s[0-9a-f]{16}\.labels/);
+  assert.doesNotMatch(repaired.report?.source ?? "", /TimeSeries/);
+
   const regenerated = await generateAnalytics(key, true);
-  assert.notDeepEqual(regenerated.report?.generation, saved.report?.generation);
+  assert.notDeepEqual(regenerated.report?.generation, repaired.report?.generation);
+  // The regenerate request is distinct and describes the saved dashboard.
+  assert.match(regenerated.report?.generation?.systemPrompt ?? "", /Regenerate \(request [0-9a-f]{12}\)\. The saved dashboard, in reading order:\nFilterBar\nSection "Campaign at a glance"/);
+  assert.match(regenerated.report?.generation?.systemPrompt ?? "", /A valid starter dashboard built from this campaign's measurement_fields/);
+  // A regenerate that repeats the saved arrangement is sent back once.
+  const again = await generateAnalytics(key, true);
+  assert.match(again.report?.generation?.systemPrompt ?? "", /repeated the saved dashboard's arrangement/);
+  assert.notEqual(again.report!.source, regenerated.report!.source);
   assert.equal((await queryAnalytics(key, "7d")).measurements[measurementId].latest, 18);
 });

@@ -5,6 +5,7 @@ import { ArrowRight, BookOpen, Tag } from "lucide-react";
 
 import type { AgentWorkspace, SavedCampaign } from "@/lib/server/agent-workspace";
 import { describeSchedule } from "@/lib/job-schedule";
+import { CampaignJobEditor } from "@/components/campaign-job-editor";
 import { MarkdownInline } from "@/components/workspace-document";
 import { agentDisplayName, agentInitials } from "@/lib/agent-name";
 
@@ -106,10 +107,16 @@ function AgentChips({ items }: { items: string[] }) {
   return <ul className="campaign-agent-chips">{items.map((item, index) => <li key={index}>{item}</li>)}</ul>;
 }
 
-function CampaignAgentCard({ id, agent, coordinator }: { id: string; agent?: CampaignAgent; coordinator: boolean }) {
+function CampaignAgentCard({ id, agent, campaign }: { id: string; agent?: CampaignAgent; campaign: SavedCampaign }) {
   const name = agent ? agentDisplayName(agent) : agentDisplayName({ id, name: id });
   const skills = agent?.skills ?? [];
   const toolsets = agent?.toolsets ?? [];
+  const coordinator = id === campaign.orchestrator;
+  const canEditSchedules = campaign.agentIds.includes(id) && id !== `${campaign.id}__analyst`;
+  const scheduleNote = campaign.installationState !== "installed" ? "This schedule will be used when the campaign starts."
+    : campaign.mode === "control" ? "Scheduled work is on hold in Control mode."
+    : campaign.lifecycleState === "paused" ? "Scheduled work stays paused until the campaign resumes."
+    : undefined;
   return (
     <li className="campaign-agent-card" data-coordinator={coordinator || undefined} data-missing={agent ? undefined : true}>
       <div className="campaign-agent-head">
@@ -136,12 +143,17 @@ function CampaignAgentCard({ id, agent, coordinator }: { id: string; agent?: Cam
         <div className="campaign-agent-jobs">
           <h4>Scheduled work</h4>
           <ul>
-            {agent.jobs.map(({ name: job, schedule, timezone, repeat }, index) => (
-              <li key={index} title={schedule || undefined}>
-                <strong>{job || "Scheduled job"}</strong>
-                <span>{[schedule && describeSchedule(schedule), timezone, repeat && repeat + (repeat === 1 ? " run" : " runs")].filter(Boolean).join(" · ")}</span>
-              </li>
-            ))}
+            {agent.jobs.map((job, index) => {
+              const { id: jobId, name: jobName, schedule, timezone, repeat } = job;
+              return <li key={jobId ?? index}>
+                <div className="campaign-agent-job-summary">
+                  <strong>{jobName || "Scheduled job"}</strong>
+                  <span title={schedule || undefined}>{[schedule && describeSchedule(schedule), timezone, repeat && repeat + (repeat === 1 ? " run" : " runs")].filter(Boolean).join(" · ")}</span>
+                </div>
+                {canEditSchedules && jobId && agent.revision && <CampaignJobEditor campaignId={campaign.id} agentId={id} agentName={name}
+                  job={{ ...job, id: jobId }} revision={agent.revision} note={scheduleNote} />}
+              </li>;
+            })}
           </ul>
         </div>
       )}
@@ -158,15 +170,17 @@ export function CampaignAgents({ workspace, campaign, ids }: {
   // The coordinator leads the team, so it comes first; the rest keep their saved order.
   const ordered = [...ids.filter((id) => id === campaign.orchestrator), ...ids.filter((id) => id !== campaign.orchestrator)];
   const jobs = ids.reduce((total, id) => total + (agentsById.get(id)?.jobs.length ?? 0), 0);
+  const legacySchedules = [...agentsById.values()].some((agent) => agent.jobs.length > 0 && !agent.revision);
   return (
     <section className="campaign-roster" aria-labelledby="campaign-agents-heading">
       <header className="campaign-roster-heading">
         <h2 id="campaign-agents-heading">Campaign agents</h2>
         {ids.length > 0 && <p>{plural(ids.length, "agent")} · {plural(jobs, "scheduled job")}</p>}
       </header>
+      {legacySchedules && <p className="notice">Update the agent runtime to edit saved schedules here.</p>}
       {ids.length === 0 ? <p className="campaign-placeholder">No agents saved for this campaign yet.</p> : (
         <ul className="campaign-agent-grid">
-          {ordered.map((id) => <CampaignAgentCard key={id} id={id} agent={agentsById.get(id)} coordinator={id === campaign.orchestrator} />)}
+          {ordered.map((id) => <CampaignAgentCard key={id} id={id} agent={agentsById.get(id)} campaign={campaign} />)}
         </ul>
       )}
     </section>

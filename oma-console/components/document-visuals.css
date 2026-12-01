@@ -22,6 +22,11 @@
 /* A chat pane or research sidebar can narrow a row even on a large screen. */
 @container document-row (min-width: 40rem) {
   .openui-document .doc-split-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  /* A hairline separates paired columns, so a shorter column reads as a sidebar rather than empty space. */
+  .openui-document .doc-split-column + .doc-split-column {
+    padding-inline-start: clamp(1.25rem, 3cqi, 2rem);
+    border-inline-start: 1px solid var(--border);
+  }
   .openui-document [data-widths="wide-left"] > .doc-split-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
   .openui-document [data-widths="wide-right"] > .doc-split-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
 }
@@ -33,13 +38,24 @@
   overflow-wrap: anywhere;
   container-type: inline-size;
 }
+/* Figure titles open a band like an InlineHeader does, with the same tint rule above the words. */
+.openui-document :is(.doc-visual-pair, .doc-visual-bars, .doc-visual-figures, .doc-visual-track) > figcaption::before {
+  content: "";
+  display: block;
+  width: 1.75rem;
+  height: 3px;
+  margin-bottom: .625rem;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.openui-document .openui-card :is(.doc-visual-pair, .doc-visual-bars, .doc-visual-figures, .doc-visual-track) > figcaption::before { content: none; }
 .openui-document :is(.doc-visual-pair, .doc-visual-bars, .doc-visual-figures, .doc-visual-track) > figcaption {
   margin-block: 0 .95rem;
   color: var(--document-ink);
-  font-size: clamp(1.2rem, 3cqi, 1.65rem);
+  font-size: var(--document-band-heading, 1.5rem);
   font-weight: 600;
   line-height: 1.2;
-  letter-spacing: -.035em;
+  letter-spacing: -.03em;
 }
 .openui-document .doc-visual-quote {
   --quote-surface: color-mix(in srgb, var(--document-tint, var(--accent)) 28%, var(--inverse-surface));

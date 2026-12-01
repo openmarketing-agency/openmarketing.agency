@@ -8,6 +8,7 @@ import { ChevronDown, RefreshCw, Search } from "lucide-react";
 import { CampaignAgentActivity } from "./campaign-agent-activity";
 import { useCampaignFeed } from "./use-campaign-feed";
 import { CampaignKanban } from "./campaign-kanban";
+import { CampaignJobEditor } from "./campaign-job-editor";
 import { KanbanBody } from "./kanban-body";
 import type { CampaignKanbanStatus } from "@/lib/server/agent-workspace";
 import type { CampaignProgressSnapshot, CampaignTask, CampaignTaskActivity } from "@/lib/server/campaign-progress";
@@ -76,6 +77,13 @@ const boardMessages = {
   missing: "The saved Kanban board is missing or archived.",
   ambiguous: "More than one Kanban board has the saved name. Set a specific board ID in the campaign configuration.",
   unavailable: "The Kanban board is unavailable. Refresh to try again.",
+};
+
+const scheduleNotes: Record<string, string> = {
+  draft: "This schedule will be used when the campaign starts.",
+  paused: "This job is currently paused.",
+  completed: "Saving a new schedule starts a new series of runs when scheduled work is active.",
+  expired: "This job missed its scheduled time. Choose a future schedule to run it again.",
 };
 
 function TaskDetail({ path, refresh, agents }: { path: string; refresh: number; agents: Record<string, string> }) {
@@ -236,20 +244,29 @@ export function CampaignProgress({ campaign, agents, kanban }: {
               <h3 id={id + "-schedule"}>Scheduled jobs</h3>
               {nextJob && <span className="campaign-progress-next">Next {ago(nextJob.job.nextRun)}</span>}
             </header>
-            {snapshot.schedule.state === "partial" && <p>Some schedule details are unavailable. Check the Agents tab for saved schedules.</p>}
+            {snapshot.schedule.state === "partial" && <p>Some schedule details are unavailable. <Link
+              className="campaign-progress-panel-link" href={`/campaigns/${encodeURIComponent(campaign)}?view=agents`}>Open saved schedules</Link></p>}
             {snapshot.schedule.state === "ready" && !jobs.length && <p className="campaign-progress-panel-empty">No scheduled jobs.</p>}
             {jobs.length > 0 && <ul className="campaign-progress-list">
-              {jobs.map((job) => <li key={job.id}>
-                <div className="campaign-progress-row">
+              {jobs.map((job) => <li key={job.id} className="campaign-progress-job">
+                <div className="campaign-progress-row campaign-progress-job-title">
                   <strong>{job.name}</strong>
                   <span className="campaign-progress-state" data-state={job.state}>{label(job.state)}</span>
                 </div>
                 <div className="campaign-progress-row campaign-progress-job-times">
                   <span>{agentName(agents, job.agent)}</span>
                   {job.schedule && <span title={job.schedule}>{describeSchedule(job.schedule)}</span>}
+                  {job.timezone && <span>{job.timezone}</span>}
+                  {job.repeat && <span>{job.repeat} {job.repeat === 1 ? "run" : "runs"}</span>}
                   {job.nextRun && <span>Next {ago(job.nextRun)}</span>}
                   {job.lastRun && <span>Last {ago(job.lastRun)} · {label(job.lastStatus)}</span>}
                 </div>
+                {job.jobId && job.revision && job.scheduleExpression !== undefined && <CampaignJobEditor
+                  campaignId={campaign} agentId={job.agent} agentName={agentName(agents, job.agent)}
+                  job={{ id: job.jobId, name: job.name, schedule: job.scheduleExpression,
+                    timezone: job.timezone ?? undefined, repeat: job.repeat ?? undefined }}
+                  revision={job.revision} note={Object.hasOwn(scheduleNotes, job.state) ? scheduleNotes[job.state] : undefined}
+                  onRefresh={() => setRefresh((value) => value + 1)} />}
               </li>)}
             </ul>}
           </section>

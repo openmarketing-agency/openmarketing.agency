@@ -27,7 +27,7 @@ import sqlite3
 import stat
 import subprocess
 import sys
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
 
 from hermes_constants import VALID_REASONING_EFFORTS, named_profile_is_live, parse_reasoning_effort
@@ -45,8 +45,9 @@ from . import integration_bindings as bindings
 from . import external_mcp, managed_mcp
 from .errors import WorkspaceError
 from .onboarding import confirm_onboarding, onboarding_progress, start_onboarding
-from .paths import MAX_FILE_SIZE, managed_path, open_directory, read_file
+from .paths import MAX_FILE_SIZE, managed_path, open_directory, read_file, replace_file
 from .process import run_campaign_command
+from .schedules import campaign_lifecycle_projection, campaign_schedule, project_schedule, update_campaign_schedule
 
 
 COLLECTIONS = ("brands", "playbooks", "campaigns", "agents")
@@ -405,7 +406,7 @@ def campaign_change_snapshot(root, campaign_id):
         raise WorkspaceError(404, "Campaign or agent records were not found.") from None
 
 
-def project(collection, source, directory, record_id=None):
+def project(collection, source, directory, record_id=None, *, home):
     data = parse_record(source, record_id)
     record_id = data["id"]
     record = {
@@ -426,31 +427,23 @@ def project(collection, source, directory, record_id=None):
             "brandId": string(data.get("brand_id")), "strategy": strategy,
         }
     if collection == "campaigns":
+        installation, lifecycle = campaign_lifecycle_projection(home, record_id, data)
         return {
             **record, "configuration": campaign_configuration(source), "playbookId": string(data.get("playbook")), "version": string(data.get("version")),
             "orchestrator": string(data.get("orchestrator")), "agentIds": strings(data.get("agents")),
             "goals": strings(data.get("goals")), "plans": strings(data.get("plans")),
             **campaign_integrations(data),
             "board": string(data.get("kanban_board_name")) or string(data.get("kanban_board")),
-            "installationState": string(data.get("installation_state")), "model": model_name(data.get("model")),
-            "mode": string(data.get("mode"), "approve"),
-            "lifecycleState": ("paused" if data.get("installation_state") == "installing" else
-                               string(data.get("lifecycle_state"), "resumed" if data.get("installation_state") == "installed" else "paused")),
+            "installationState": installation, "model": model_name(data.get("model")),
+            "mode": string(data.get("mode"), "approve"), "lifecycleState": lifecycle,
         }
     jobs = data.get("jobs")
     return {
-        **record, "campaignId": string(data.get("campaign_id")),
+        **record, "campaignId": string(data.get("campaign_id")), "revision": sha256(source).hexdigest(),
         "toolsets": strings(mapping(data.get("agent")).get("enabled_toolsets")),
         "skills": strings(data.get("oma_skills")),
         "model": model_name(mapping(data.get("effective")).get("model")) or model_name(data.get("model")),
-        "jobs": [
-            {
-                "name": string(job.get("name")) or string(job.get("id")), "schedule": string(job.get("schedule")),
-                **({"timezone": job["timezone"]} if string(job.get("timezone")) else {}),
-                **({"repeat": job["repeat"]} if type(job.get("repeat")) is int and job["repeat"] > 0 else {}),
-            }
-            for job in jobs if isinstance(job, dict)
-        ] if isinstance(jobs, list) else [],
+        "jobs": [project_schedule(job) for job in objects(jobs)],
     }
 
 
@@ -464,7 +457,7 @@ def records(root):
                 try:
                     with open_directory(path, workspace) as record:
                         source, _ = read_file(record)
-                        singletons[collection] = project(collection, source, record)
+                        singletons[collection] = project(collection, source, record, home=root.parent)
                 except FileNotFoundError:
                     continue
                 except (OSError, WorkspaceError):
@@ -478,7 +471,7 @@ def records(root):
                             try:
                                 with open_directory(record_id, directory) as record:
                                     source, _ = read_file(record)
-                                result[collection].append(project(collection, source, record, record_id))
+                                result[collection].append(project(collection, source, record, record_id, home=root.parent))
                             except (OSError, WorkspaceError):
                                 skipped += 1
                 except FileNotFoundError:
@@ -515,25 +508,6 @@ def open_editable_record(workspace, collection, record_id):
             source, mode = read_file(record)
             parse_record(source, record_id)
         yield record, source, mode
-
-
-def replace_file(directory, name, mode, content, still_current):
-    temp = ".workspace-" + token_hex(12) + ".tmp"
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
-    try:
-        with os.fdopen(fd, "wb") as file:
-            file.write(content)
-            file.flush()
-            os.fchmod(file.fileno(), mode & 0o666)
-            os.fsync(file.fileno())
-        if not still_current():
-            raise WorkspaceError(409, "This record changed while you were editing. Reopen it and try again.")
-        os.replace(temp, name, src_dir_fd=directory, dst_dir_fd=directory)
-    finally:
-        try:
-            os.unlink(temp, dir_fd=directory)
-        except FileNotFoundError:
-            pass
 
 
 def valid_toolkit_slug(value):
@@ -1577,12 +1551,7 @@ def sync_campaign_configuration(root, campaign_id, request, *, deploy=False):
 def campaign_lifecycle_status(root, campaign_id):
     """Read the saved lifecycle without performing a pause, sync, or resume."""
     with editable_record(root, "campaigns", campaign_id) as (_, source, _):
-        data = parse_record(source, campaign_id)
-        installed = data.get("installation_state")
-        state = "paused" if installed == "installing" else data.get(
-            "lifecycle_state", "resumed" if installed == "installed" else "paused")
-        if state not in ("paused", "pausing", "resumed"):
-            raise WorkspaceError(422, "The campaign's lifecycle state is invalid.")
+        _, state = campaign_lifecycle_projection(root.parent, campaign_id, parse_record(source, campaign_id))
         return {"state": state, "revision": sha256(source).hexdigest()}
 
 
@@ -2048,50 +2017,6 @@ def workspace_tasks(home):
               if KANBAN_SLUG.fullmatch(string(board.get("slug"))) and not board.get("archived")}
     with ThreadPoolExecutor(max_workers=6) as pool:
         return {"boards": list(pool.map(load_board, boards.values()))}
-
-
-def campaign_schedule(root, campaign_id, data):
-    """Read the scheduler's snapshot without invoking native cron store repair paths."""
-    if data.get("installation_state") != "installed":
-        return {"state": "ready", "jobs": []}
-    jobs = []
-    partial = False
-    for agent_id in dict.fromkeys(filter(valid_id, strings(data.get("agents")))):
-        try:
-            with open_directory(root) as workspace, open_directory("agents", workspace) as agents, \
-                    open_directory(agent_id, agents) as agent:
-                record = parse_record(read_file(agent)[0], agent_id)
-            if record.get("campaign_id") != campaign_id:
-                continue
-            declarations = {job["id"]: job for job in objects(record.get("jobs")) if isinstance(job.get("id"), str)}
-            if not declarations:
-                continue
-            with open_directory(root.parent) as home, open_directory("profiles", home) as profiles, \
-                    open_directory(agent_id, profiles) as profile, open_directory("cron", profile) as cron:
-                items = json.loads(read_file(cron, "jobs.json")[0])
-            items = items.get("jobs") if isinstance(items, dict) else items
-            if not isinstance(items, list):
-                raise ValueError("Invalid scheduled-job snapshot")
-            seen = set()
-            for job in objects(items):
-                name = string(job.get("name"))
-                source = string(job.get("oma_job_id")) or (name[4:] if name.startswith("oma:") else "")
-                if source not in declarations:
-                    continue
-                seen.add(source)
-                jobs.append({
-                    "id": agent_id + ":" + source, "agent": agent_id,
-                    "name": progress_text(declarations[source].get("name") or name, 160),
-                    "schedule": progress_text(job.get("schedule_display") or declarations[source].get("schedule"), 120),
-                    "state": progress_text(job.get("state"), 40),
-                    "nextRun": progress_text(job.get("next_run_at"), 48),
-                    "lastRun": progress_text(job.get("last_run_at"), 48),
-                    "lastStatus": progress_text(job.get("last_status"), 40),
-                })
-            partial |= declarations.keys() != seen
-        except (OSError, ValueError, WorkspaceError, YAMLError, RecursionError):
-            partial = True
-    return {"state": "partial" if partial else "ready", "jobs": jobs}
 
 
 def campaign_progress(root, campaign_id):
@@ -2587,6 +2512,25 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.reply(error.status, {"message": str(error)})
         except OSError:
             self.reply(503, {"message": "Could not read the agent workspace."})
+        else:
+            self.reply(200, result)
+
+    def do_PATCH(self):
+        path = re.fullmatch(r"/workspace/campaigns/([^/?]+)/jobs/([^/?]+)/([^/?]+)", self.path)
+        if not path:
+            return self.reply(404, {"message": "Unknown workspace request."})
+        try:
+            if self.headers.get_content_type() != "application/json":
+                raise WorkspaceError(415, "Schedule changes require a JSON request.")
+            request = self.read_update(4096)
+            with self.server.edit_lock:
+                result = update_campaign_schedule(self.server.root, path[1], path[2], unquote(path[3], errors="strict"), request)
+        except (ValueError, RecursionError):
+            self.reply(400, {"message": "Invalid schedule update."})
+        except WorkspaceError as error:
+            self.reply(error.status, {"message": str(error)})
+        except OSError:
+            self.reply(503, {"message": "Could not save the agent schedule."})
         else:
             self.reply(200, result)
 

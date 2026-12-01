@@ -6,7 +6,8 @@ import type { AnalyticsDateRange, AnalyticsReport, AnalyticsView } from "../anal
 import { getDb, writeTransaction } from "../db";
 import { loadAgentWorkspace, workspaceRequest, WorkspaceRequestError } from "./agent-workspace";
 import { analyticsQueryResult, summarizeAnalytics } from "./analytics-data";
-import { dashboardSystemPrompt, validateAnalyticsProgram } from "./analytics-program";
+import { dashboardOutline, dashboardSystemPrompt, validateAnalyticsProgram } from "./analytics-program";
+import { compactStatCards, repairDashboard, starterDashboard } from "./analytics-repair";
 import { campaignObservationContext, measurementField, queryCampaignObservations, type MeasurementField } from "./campaign-observations";
 import { readCampaignProgress } from "./campaign-progress";
 
@@ -16,7 +17,8 @@ const generatedDashboard = z.object({ source: z.string(), userMessage: z.string(
 const savedDashboard = z.object({
   source: z.string(),
   dataSource: z.literal("observations").optional(),
-  generation: z.object({ systemPrompt: z.string(), userMessage: z.string().optional() }),
+  generation: z.object({ systemPrompt: z.string(), userMessage: z.string().optional(), repairs: z.array(z.string()).optional() }),
+  fallback: z.boolean().optional(),
   measurementFields: z.array(measurementField).optional(),
 });
 
@@ -35,6 +37,17 @@ export async function queryLegacyAnalytics(id: string, dateRange: AnalyticsDateR
   return analyticsQueryResult(summarizeAnalytics(progress), dateRange);
 }
 
+/** Show single-number cards as KPI strips. Keeps the source when the compacted program would not validate. */
+function polishDashboard<T extends { source: string }>(dashboard: T, fields: MeasurementField[]): T {
+  const source = compactStatCards(dashboard.source, fields);
+  if (source === dashboard.source) return dashboard;
+  try {
+    return { ...dashboard, source: validateAnalyticsProgram(source, fields).source };
+  } catch {
+    return dashboard;
+  }
+}
+
 function readLayout(key: AnalyticsKey) {
   const db = getDb();
   const row = db.prepare(`
@@ -49,7 +62,9 @@ function readLayout(key: AnalyticsKey) {
   const dashboard = typeof layout === "string" ? { source: layout, measurementFields: undefined }
     : savedDashboard.safeParse(layout).data;
   if (!dashboard) return { report: null, generating, measurementFields: [] };
-  const { measurementFields = [], ...report } = dashboard;
+  const { measurementFields = [], ...saved } = dashboard;
+  // Dashboards saved before stat cards were compacted get the same layout when read.
+  const report = "dataSource" in saved && saved.dataSource === "observations" ? polishDashboard(saved, measurementFields) : saved;
   return { report: { ...report, generatedAt: Number(row.generated_at) }, generating, measurementFields };
 }
 
@@ -69,7 +84,7 @@ export async function generateAnalytics(key: AnalyticsKey, regenerate = false): 
   const savedKey = [key.userId, "campaigns", key.id] as const;
   const existing = writeTransaction(db, () => {
     const view = readAnalytics(key);
-    if (view.report && !regenerate) return view;
+    if (view.report && !regenerate) return { view };
     if (view.generating) throw new WorkspaceRequestError(409, "Analytics generation is already running.");
 
     db.prepare(`
@@ -77,8 +92,10 @@ export async function generateAnalytics(key: AnalyticsKey, regenerate = false): 
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(user_id, scope, target_id) DO UPDATE SET attempt = excluded.attempt, lease_until = excluded.lease_until
     `).run(...savedKey, attempt, now + 185_000);
+    return { previousSource: view.report?.dataSource === "observations" ? view.report.source : undefined };
   });
-  if (existing) return existing;
+  if (existing.view) return existing.view;
+  const previous = existing.previousSource ? dashboardOutline(existing.previousSource) : undefined;
 
   try {
     const observationContext = await campaignObservationContext(key.id, now);
@@ -88,10 +105,25 @@ export async function generateAnalytics(key: AnalyticsKey, regenerate = false): 
         "No observations have been collected for this campaign in the last 28 days. Refresh the data once a source has records, then generate the dashboard.");
     }
     const request = { scope: "campaigns", targetId: key.id, campaignIds: [key.id], observationContext };
+    // An identical request can be answered from a provider's response cache, and the same prompt and sample
+    // reliably produce the same layout. A regenerate names its request and describes the dashboard it replaces.
+    const regenerateInstruction = !regenerate ? "" : `\n\nThe reader chose Regenerate (request ${attempt.slice(-12)}).`
+      + (previous?.text ? " The saved dashboard, in reading order:\n" + previous.text.slice(0, 2400)
+        + "\nBuild a noticeably different dashboard from the same data. Lead with other offered measurements, show them with a different chart or a table, "
+        + "regroup or reorder the Sections and Rows, or change card widths and row heights. Keep the required live query, date filter, and observations table." : "");
+    const fields = observationContext.measurement_fields;
+    // A valid dashboard built from this campaign's own measurement IDs shows the model real bindings and sets a floor.
+    const starter = starterDashboard(fields);
+    const starterInstruction = "\n\nA valid starter dashboard built from this campaign's measurement_fields follows. Treat it as the minimum quality bar, "
+      + "not a template: keep bindings this valid, and improve which measurements lead, the grouping by source or channel, titles, and chart choices where the data supports it.\n\n" + starter;
     let correction = "";
+    let lastProblem = "";
+    let lastPrompt = "";
+    let lastUserMessage: string | undefined;
     let dashboard: (Omit<AnalyticsReport, "generatedAt"> & { measurementFields: MeasurementField[] }) | undefined;
     for (let attemptNo = 0; attemptNo < 2; attemptNo++) {
-      const systemPrompt = dashboardSystemPrompt + correction;
+      const systemPrompt = dashboardSystemPrompt + starterInstruction + regenerateInstruction + correction;
+      lastPrompt = systemPrompt;
       const reply = await workspaceRequest("/workspace/analytics", {
         ...request, prompt: systemPrompt,
       }, "POST", { "X-OMA-Analytics-Details": "1" });
@@ -99,18 +131,56 @@ export async function generateAnalytics(key: AnalyticsKey, regenerate = false): 
         // Older VMs return the OpenUI source without the exact serialized user message.
         const output = typeof reply === "string" ? { source: reply } : generatedDashboard.safeParse(reply).data;
         if (!output) throw new Error("Return OpenUI Lang source as plain text.");
+        if ("userMessage" in output) lastUserMessage = output.userMessage;
+        let validated: ReturnType<typeof validateAnalyticsProgram>;
+        let repairs: string[] | undefined;
+        try {
+          validated = validateAnalyticsProgram(output.source, fields);
+        } catch (error) {
+          // Rebuild the draft from its parsed components before asking the model again.
+          // On the first attempt, accept only repairs that keep the model's own design; ask again for missing content.
+          const fixed = repairDashboard(output.source, fields);
+          if (!fixed || (fixed.major && attemptNo === 0)) throw error;
+          try {
+            validated = validateAnalyticsProgram(fixed.source, fields);
+          } catch {
+            throw error;
+          }
+          repairs = fixed.changes.length ? fixed.changes : ["rewrote the program in canonical form"];
+        }
+        validated = polishDashboard(validated, fields);
+        if (previous?.shape && dashboardOutline(validated.source).shape === previous.shape) {
+          throw new Error("Regenerate repeated the saved dashboard's arrangement with new wording at most. Change which measurements lead, the chart types, or the Section and Row order.");
+        }
         dashboard = {
-          ...validateAnalyticsProgram(output.source, observationContext.measurement_fields),
+          ...validated,
           dataSource: "observations",
-          generation: { systemPrompt, ...("userMessage" in output && { userMessage: output.userMessage }) },
+          generation: { systemPrompt, ...("userMessage" in output && { userMessage: output.userMessage }), ...(repairs && { repairs }) },
         };
         break;
       } catch (error) {
-        const guidance = error instanceof Error ? error.message : "Follow the dashboard example.";
-        correction = "\n\nCorrect the following validation issue in a new complete program: " + guidance;
+        const guidance = error instanceof Error ? error.message.replace(/\s+/g, " ").trim().slice(0, 1000) : "Follow the dashboard example.";
+        lastProblem = guidance;
+        correction = "\n\nYour previous dashboard failed validation. Write a new complete program that keeps the example's query, "
+          + "filter and observations table and fixes this issue: " + guidance;
       }
     }
-    if (!dashboard) throw new WorkspaceRequestError(502, "The default agent returned an invalid OpenUI dashboard. Try regenerating.");
+    if (!dashboard) {
+      // Neither draft could be used. Save the starter built from this campaign's measurements instead of an error,
+      // and say so on the dashboard. The starter always validates; if it ever doesn't, report the model's problem.
+      const detail = lastProblem.length > 300 ? lastProblem.slice(0, 297) + "…" : lastProblem;
+      try {
+        dashboard = {
+          ...validateAnalyticsProgram(starter, fields),
+          dataSource: "observations",
+          fallback: true,
+          generation: { systemPrompt: lastPrompt, ...(lastUserMessage && { userMessage: lastUserMessage }),
+            repairs: ["used the starter dashboard because both drafts failed validation. Last check: " + detail] },
+        };
+      } catch {
+        throw new WorkspaceRequestError(502, "The default agent returned an invalid OpenUI dashboard twice. Last check: " + detail + " Try regenerating.");
+      }
+    }
     const { measurementFields, ...view } = dashboard;
     const report: AnalyticsReport = { ...view, generatedAt: Date.now() };
     const update = db.prepare(`

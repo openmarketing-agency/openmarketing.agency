@@ -3,6 +3,7 @@
 /** Renders saved OpenUI dashboards and connects their read-only queries to the active workspace record. */
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ThemeProvider, type ThemeProviderProps } from "@openuidev/dashboard-library";
 import { Renderer, useRendererQuery } from "@openuidev/react-lang";
 import { BarChart3, RefreshCw, Sparkles } from "lucide-react";
@@ -21,7 +22,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const chartTint = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, var(--surface))`;
 
-const theme: ThemeProviderProps["lightTheme"] = {
+export const analyticsTheme: ThemeProviderProps["lightTheme"] = {
   page: "var(--ground)", surface: "var(--surface)", surfaceSubtle: "var(--raised)",
   border: "var(--border)", borderStrong: "var(--control)", grid: "var(--border)",
   ink: "var(--text)", inkSecondary: "var(--muted)", inkMuted: "var(--muted)",
@@ -50,7 +51,12 @@ const theme: ThemeProviderProps["lightTheme"] = {
   bad: "var(--negative)", badMark: "var(--negative)",
   warning: "var(--warning)", warningSoft: "var(--warning-soft)", warningMark: "var(--brand-amber)",
   info: "var(--accent)", neutralSoft: "var(--raised)", mapLand: "var(--raised)",
-  radius: "var(--radius)", radiusMd: "var(--radius)", shadow: "none",
+  radius: "14px", radiusMd: "var(--radius)", radiusSm: "6px",
+  spaceSm: "12px", spaceMd: "18px", spaceLg: "22px", spaceXl: "26px", space2xl: "36px",
+  // Flat fills read cleaner than the default dotted bar texture on the console palette.
+  barInk: "0", texInk: "0.18", areaWash: "0.12",
+  // Cards sit on the ground color like the console's document cards; tooltips float above them.
+  shadow: "var(--panel-shadow)", shadowPop: "0 8px 24px #0000001f, 0 1px 3px #00000014",
 };
 
 async function requestAnalytics<T>(path: string, options?: RequestInit): Promise<T> {
@@ -68,6 +74,10 @@ export function WorkspaceAnalytics({ id }: { id: string }) {
   const [actionError, setActionError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [retry, setRetry] = useState(0);
+  // The collector toolbar lives inside the OpenUI renderer (it needs its query state) but shows in the page header.
+  const [metaSlot, setMetaSlot] = useState<HTMLElement | null>(null);
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
+  const headerSlots = useMemo(() => ({ meta: metaSlot, actions: actionsSlot }), [metaSlot, actionsSlot]);
 
   useEffect(() => {
     if (submitting) return;
@@ -111,22 +121,30 @@ export function WorkspaceAnalytics({ id }: { id: string }) {
   const busy = submitting || Boolean(view?.generating);
   const generateButton = view && (
     <Button type="button" variant={report ? "outline" : "default"} disabled={busy} onClick={generate}>
-      <Sparkles size={16} aria-hidden="true" />
+      <Sparkles size={15} aria-hidden="true" />
       {busy ? "Generating…" : report ? "Regenerate dashboard" : "Generate dashboard"}
     </Button>
   );
 
   return (
     <section className="workspace-analytics" aria-labelledby="analytics-heading">
-      <header className="analytics-heading">
-        <div>
+      <header className="analytics-header">
+        <div className="analytics-title">
           <h2 id="analytics-heading">Analytics</h2>
-          {report && (
-            <p>Dashboard generated <time dateTime={new Date(report.generatedAt).toISOString()}>{dateTime.format(report.generatedAt)}</time>
-            </p>
-          )}
+          <p className="analytics-meta">
+            <span className="analytics-meta-item">Campaign performance from saved observations</span>
+            <span ref={setMetaSlot} className="analytics-slot" />
+            {report && (
+              <span className="analytics-meta-item">
+                Layout generated <time dateTime={new Date(report.generatedAt).toISOString()}>{dateTime.format(report.generatedAt)}</time>
+              </span>
+            )}
+          </p>
         </div>
-        {generateButton}
+        <div className="analytics-actions">
+          <span ref={setActionsSlot} className="analytics-slot" />
+          {report && generateButton}
+        </div>
       </header>
 
       {readError && (
@@ -137,20 +155,23 @@ export function WorkspaceAnalytics({ id }: { id: string }) {
       )}
       {actionError && <p className="form-error" role="alert">{actionError}</p>}
       {!view && !readError && <Loading label="Loading analytics…" />}
-      {busy && <p className="analytics-notice" role="status">oma-agent is generating your dashboard. You can return to this tab when it’s ready.</p>}
+      {busy && <p className="analytics-notice analytics-banner" role="status">oma-agent is generating your dashboard. You can return to this tab when it’s ready.</p>}
 
       {view && !report && !busy && (
         <div className="analytics-empty">
-          <BarChart3 size={22} aria-hidden="true" />
-          <div>
-            <h3>Create your analytics dashboard</h3>
-            <p>View campaign measurements and their sources in a saved dashboard.</p>
-          </div>
+          <span className="analytics-title-icon" aria-hidden="true"><BarChart3 size={20} /></span>
+          <h3>Create your analytics dashboard</h3>
+          <p>oma-agent designs a saved dashboard from your campaign’s measurements and their sources.</p>
+          {generateButton}
         </div>
       )}
 
-      {view && <AnalyticsGenerationDetails report={report} />}
-
+      {report?.fallback && !busy && (
+        <p className="analytics-notice analytics-banner analytics-fallback" role="note">
+          oma-agent’s drafts didn’t pass validation, so this dashboard was designed by the console from your campaign’s measurements.
+          Regenerate to ask the agent again; details are under Generation details.
+        </p>
+      )}
       {report && (
         <>
           <OpenUIAnalytics
@@ -158,15 +179,23 @@ export function WorkspaceAnalytics({ id }: { id: string }) {
             source={report.dataSource === "observations" ? report.source : observationDashboard}
             path={path}
             collectorPath={`/api/campaigns/${id}/analytics`}
+            headerSlots={headerSlots}
           />
           {report.dataSource !== "observations" && <OpenUIAnalytics source={report.source} path={path} />}
         </>
       )}
+
+      {/* Prompts and source are for inspection, so they follow the dashboard rather than push it down. */}
+      {view && <AnalyticsGenerationDetails report={report} />}
     </section>
   );
 }
 
-function OpenUIAnalytics({ source, path, collectorPath }: { source: string; path: string; collectorPath?: string }) {
+type HeaderSlots = { meta: HTMLElement | null; actions: HTMLElement | null };
+
+function OpenUIAnalytics({ source, path, collectorPath, headerSlots }: {
+  source: string; path: string; collectorPath?: string; headerSlots?: HeaderSlots;
+}) {
   const [lastCollectedAt, setLastCollectedAt] = useState<string | null>(null);
   const tools = useMemo(() => ({
     async [collectorPath ? observationQueryTool : legacyAnalyticsQueryTool]({ dateRange }: Record<string, unknown>) {
@@ -183,9 +212,9 @@ function OpenUIAnalytics({ source, path, collectorPath }: { source: string; path
   }), [path, collectorPath]);
 
   return (
-    <ThemeProvider lightTheme={theme}>
+    <ThemeProvider lightTheme={analyticsTheme}>
       <Renderer response={source} library={analyticsLibrary} toolProvider={tools} publishObservability={false}>
-        {collectorPath && <DashboardToolbar path={collectorPath} lastCollectedAt={lastCollectedAt} />}
+        {collectorPath && headerSlots && <DashboardToolbar path={collectorPath} lastCollectedAt={lastCollectedAt} slots={headerSlots} />}
         <Renderer.QueryError>
           <div className="analytics-feedback" role="alert">
             <p className="form-error">Couldn’t load the dashboard data.</p>
@@ -198,7 +227,7 @@ function OpenUIAnalytics({ source, path, collectorPath }: { source: string; path
   );
 }
 
-function DashboardToolbar({ path, lastCollectedAt }: { path: string; lastCollectedAt: string | null }) {
+function DashboardToolbar({ path, lastCollectedAt, slots }: { path: string; lastCollectedAt: string | null; slots: HeaderSlots }) {
   const { retry, isLoading } = useRendererQuery();
   const reloadData = useEffectEvent(() => retry());
   const wasActive = useRef(false);
@@ -252,29 +281,39 @@ function DashboardToolbar({ path, lastCollectedAt }: { path: string; lastCollect
     }
   }
 
+  const tone = queueing || active ? "busy" : status?.state === "unavailable" || (status?.last_outcome && status.last_outcome !== "ok") ? "warning"
+    : lastCollectedAt ? "ok" : "idle";
+
   return (
     <>
-      <div className="analytics-toolbar">
-        <div className="analytics-notice">
-          <p role="status">
-            {queueing ? "Requesting refresh…" : status?.state === "queued" ? "Refresh queued."
-              : status?.state === "running" ? "Collecting analytics…" : status?.state === "unavailable" ? "Campaign analyst unavailable."
-                : isLoading ? "Loading saved observations…" : lastCollectedAt
-                  ? <>Latest observation saved <time dateTime={lastCollectedAt}>{dateTime.format(new Date(lastCollectedAt))}</time></>
-                  : "Waiting for saved observations."}
-          </p>
-          {status?.last_successful_refresh_at && (
-            <p>Last successful refresh <time dateTime={status.last_successful_refresh_at}>{dateTime.format(new Date(status.last_successful_refresh_at))}</time></p>
-          )}
-        </div>
-        <Button type="button" variant="outline" disabled={queueing || active || status?.state === "unavailable"} onClick={refresh}>
-          <RefreshCw size={15} aria-hidden="true" /> Refresh data
-        </Button>
-      </div>
+      {slots.meta && status?.last_successful_refresh_at && createPortal(
+        <span className="analytics-meta-item">
+          Last refresh <time dateTime={status.last_successful_refresh_at}>{dateTime.format(new Date(status.last_successful_refresh_at))}</time>
+        </span>,
+        slots.meta,
+      )}
+      {slots.actions && createPortal(
+        <>
+          <span className="analytics-status" data-tone={tone}>
+            <span className="analytics-status-dot" aria-hidden="true" />
+            <span role="status">
+              {queueing ? "Requesting refresh…" : status?.state === "queued" ? "Refresh queued"
+                : status?.state === "running" ? "Collecting analytics…" : status?.state === "unavailable" ? "Analyst unavailable"
+                  : isLoading ? "Loading observations…" : lastCollectedAt
+                    ? <>Updated <time dateTime={lastCollectedAt}>{dateTime.format(new Date(lastCollectedAt))}</time></>
+                    : "Waiting for observations"}
+            </span>
+          </span>
+          <Button type="button" variant="outline" disabled={queueing || active || status?.state === "unavailable"} onClick={refresh}>
+            <RefreshCw size={15} aria-hidden="true" className={active || queueing ? "analytics-spin" : undefined} /> Refresh data
+          </Button>
+        </>,
+        slots.actions,
+      )}
       {statusError && <p className="form-error" role="alert">{statusError}</p>}
       {refreshError && <p className="form-error" role="alert">{refreshError}</p>}
       {!queueing && !active && status?.last_outcome && status.last_outcome !== "ok" && (
-        <p className="analytics-notice">Previous collector result was {status.last_outcome}. Saved observations may include partial results.</p>
+        <p className="analytics-notice analytics-banner analytics-fallback">Previous collector result was {status.last_outcome}. Saved observations may include partial results.</p>
       )}
     </>
   );

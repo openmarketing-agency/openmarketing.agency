@@ -1,9 +1,119 @@
-/** Describes saved agent job schedules in plain language, keeping any schedule it cannot read unchanged. */
+/** Describes agent job schedules and maps simple schedules to editable presets without losing their saved syntax. */
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+export const scheduleWeekdays = DAYS;
+export const scheduleUnits = { m: "Minutes", h: "Hours", d: "Days" } as const;
+
+type ScheduleUnit = keyof typeof scheduleUnits;
+export type ScheduleDraft =
+  | { kind: "daily"; time: string }
+  | { kind: "weekly"; time: string; days: number[] }
+  | { kind: "monthly"; time: string; date: string }
+  | { kind: "interval" | "delay"; amount: string; unit: ScheduleUnit }
+  | { kind: "once"; original?: string; localTime?: string }
+  | { kind: "custom"; expression: string };
+
+const durationPattern = /^(?:(every|in)\s+)?(\d*)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$/i;
+const wallTimePattern = "\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}(?::\\d{2}(?:\\.0{1,6})?)?";
+const wallTimestampPattern = new RegExp(`^${wallTimePattern}$`);
+const explicitInstantPattern = new RegExp(`^${wallTimePattern}(?:Z|[+-]\\d{2}:?\\d{2})$`);
+
+/** Reads simple schedules into preset fields; advanced or legacy expressions stay editable verbatim. */
+export function readScheduleDraft(schedule: string, timezone?: string): ScheduleDraft {
+  const trimmed = schedule.trim();
+  const duration = durationPattern.exec(trimmed);
+  if (duration && Number.isSafeInteger(Number(duration[2] || 1)) && Number(duration[2] || 1) > 0) {
+    return {
+      kind: duration[1]?.toLowerCase() === "in" ? "delay" : "interval",
+      amount: String(Number(duration[2] || 1)), unit: duration[3][0].toLowerCase() as ScheduleUnit,
+    };
+  }
+  if ((explicitInstantPattern.test(trimmed) && Number.isFinite(Date.parse(trimmed)))
+    || (timezone && wallTimestampPattern.test(trimmed) && canonicalWallTime(trimmed))) {
+    return { kind: "once", original: trimmed };
+  }
+
+  const fields = trimmed.split(/\s+/);
+  if (fields.length === 5) {
+    const [minute, hour, date, month, day] = fields;
+    if (/^\d{1,2}$/.test(minute) && Number(minute) < 60 && /^\d{1,2}$/.test(hour) && Number(hour) < 24 && month === "*") {
+      const time = `${pad(Number(hour))}:${pad(Number(minute))}`;
+      if (date === "*" && day === "*") return { kind: "daily", time };
+      if (date === "*") {
+        const days = values(day, 0, 7, DAY_NAMES);
+        if (days) return { kind: "weekly", time, days: [...new Set(days.map((value) => value % 7))].sort((a, b) => a - b) };
+      }
+      if (day === "*" && /^\d{1,2}$/.test(date) && Number(date) >= 1 && Number(date) <= 31) {
+        return { kind: "monthly", time, date: String(Number(date)) };
+      }
+    }
+  }
+  return { kind: "custom", expression: schedule };
+}
+
+/** Returns true for one-shot presets and legacy one-shot expressions. */
+export function isOneTimeSchedule(draft: ScheduleDraft): boolean {
+  return draft.kind === "once" || draft.kind === "delay" || (draft.kind === "custom"
+    && /^(?:in\s|\d{4}-\d{2}-\d{2})/i.test(draft.expression.trim()));
+}
+
+function canonicalWallTime(entered: string): string {
+  if (!wallTimestampPattern.test(entered)) return "";
+  const wall = entered.replace(" ", "T").replace(/\.0+$/, "");
+  const normalized = wall.length === 16 ? `${wall}:00` : wall;
+  const time = new Date(`${normalized}Z`);
+  return Number.isFinite(time.getTime()) && time.toISOString().slice(0, 19) === normalized ? normalized : "";
+}
+
+/** Formats a stored one-time schedule for a wall-clock picker in its selected IANA zone. */
+export function localScheduleInput(schedule: string, timezone: string): string {
+  if (wallTimestampPattern.test(schedule)) return canonicalWallTime(schedule);
+  if (!explicitInstantPattern.test(schedule)) return "";
+  const date = new Date(schedule);
+  if (!Number.isFinite(date.getTime())) return "";
+  try {
+    const formatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone: timezone, calendar: "iso8601", numberingSystem: "latn", hourCycle: "h23",
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+    const { year, month, day, hour, minute, second } = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]));
+    return `${year.padStart(4, "0")}-${month}-${day}T${hour}:${minute}:${second}`;
+  } catch (error) {
+    if (error instanceof RangeError) return "";
+    throw error;
+  }
+}
+
+/** Serializes presets. The scheduler resolves wall times with its IANA data and checks DST transitions. */
+export function scheduleFromDraft(draft: ScheduleDraft, timezone = "UTC"): string {
+  switch (draft.kind) {
+    case "custom": return draft.expression;
+    case "interval":
+    case "delay": {
+      const amount = Number(draft.amount);
+      if (!Number.isSafeInteger(amount) || amount < 1) return "";
+      return `${draft.kind === "interval" ? "every" : "in"} ${amount}${draft.unit}`;
+    }
+    case "once": {
+      if (draft.localTime === undefined) return draft.original ?? "";
+      const entered = canonicalWallTime(draft.localTime);
+      // Keep an existing offset even when the picker shows the same wall clock in a repeated hour.
+      if (entered && draft.original && localScheduleInput(draft.original, timezone) === entered) return draft.original;
+      return entered;
+    }
+    case "daily":
+    case "weekly":
+    case "monthly": {
+      if (!draft.time || (draft.kind === "weekly" && !draft.days.length) || (draft.kind === "monthly" && !draft.date)) return "";
+      const [hour, minute] = draft.time.split(":").map(Number);
+      return `${minute} ${hour} ${draft.kind === "monthly" ? Number(draft.date) : "*"} * ${draft.kind === "weekly" ? draft.days.join(",") : "*"}`;
+    }
+  }
+}
 
 /** Returns a readable description of a five-field cron expression, or the schedule as saved. */
 export function describeSchedule(schedule: string): string {

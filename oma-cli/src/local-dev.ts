@@ -79,6 +79,50 @@ function command(args: string[], options: { cwd?: string; env?: NodeJS.ProcessEn
   });
 }
 
+/** Stop Compose Watch and its CLI plugin together before the development stack tears down. */
+export async function watchLocalCompose(args: readonly [string, ...string[]], options: {
+  cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal;
+}) {
+  const { cwd, env, signal } = options;
+  signal.throwIfAborted();
+  const child = spawn(args[0], args.slice(1), { cwd, env, detached: true, stdio: ['ignore', 'inherit', 'inherit'] });
+  const exited = new Promise<{ code: number | null; exitSignal: NodeJS.Signals | null }>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('exit', (code, exitSignal) => resolve({ code, exitSignal }));
+  });
+  let onAbort!: () => void;
+  const aborted = new Promise<void>(resolve => { onAbort = resolve; });
+  signal.addEventListener('abort', onAbort, { once: true });
+  function signalGroup(value: NodeJS.Signals | 0) {
+    if (!child.pid) return false;
+    try { return process.kill(-child.pid, value); }
+    catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if (code === 'ESRCH') return false;
+      // macOS can report EPERM when checking a group whose leader has just exited.
+      if (code === 'EPERM' && value === 0 && process.platform === 'darwin') {
+        return child.exitCode === null && child.signalCode === null;
+      }
+      throw error;
+    }
+  }
+  try {
+    const result = await Promise.race([exited, aborted]);
+    signal.throwIfAborted();
+    if (result && result.code !== 0) throw new Error(`${args[0]} exited with ${result.code ?? result.exitSignal}.`);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+    // The Docker CLI can exit before its Compose plugin. Drain the entire owned group.
+    if (signalGroup('SIGINT')) {
+      const deadline = performance.now() + 2_000;
+      while (performance.now() < deadline && signalGroup(0)) await Bun.sleep(25);
+      if (signalGroup(0)) signalGroup('SIGKILL');
+      const stopped = await Promise.race([exited.then(() => true, () => true), Bun.sleep(1_000).then(() => false)]);
+      if (!stopped) throw new Error('Could not stop Docker Compose Watch.');
+    }
+  }
+}
+
 const releaseDir = (oma: string) => join(oma, 'agent-runtime', 'releases', 'dev');
 function localAgent(paths: Layout, foreground: ReturnType<typeof createForegroundSupervisor<NativeAgentService>>, signal?: AbortSignal) {
   const settings = nativeDeploymentSettings(paths.dir);
@@ -144,9 +188,9 @@ export async function setupLocalDev() {
   });
 }
 
-async function composeCommand(paths: Layout) {
+async function composeCommand(paths: Layout, signal?: AbortSignal) {
   const endpoint = process.env.DOCKER_HOST && !process.env.DOCKER_CONTEXT ? process.env.DOCKER_HOST :
-    await command(['docker', 'context', 'inspect', '--format', '{{(index .Endpoints "docker").Host}}'], { capture: true });
+    await command(['docker', 'context', 'inspect', '--format', '{{(index .Endpoints "docker").Host}}'], { capture: true, signal });
   if (!endpoint.startsWith('unix:///') || !statSync(endpoint.slice('unix://'.length), { throwIfNoEntry: false })?.isSocket()) {
     throw new Error('Local OMA development requires a local Unix Docker socket.');
   }
@@ -158,9 +202,12 @@ async function composeCommand(paths: Layout) {
   const docker = (args: string[], options: { capture?: boolean; key?: string; signal?: AbortSignal } = {}) =>
     command(['docker', ...args], { cwd: paths.dir, env: options.key ? { ...env, OMA_CAMOFOX_API_KEY: options.key } : env,
       signal: options.signal, capture: options.capture });
-  const compose = (args: string[], options?: { capture?: boolean; key?: string; signal?: AbortSignal }) => docker(['compose',
-    '--project-name', paths.project, '--project-directory', paths.dir, '--env-file', '/dev/null', '-f', paths.composeFile, ...args], options);
-  return { endpoint, compose, docker };
+  const composeArgs = ['compose', '--project-name', paths.project, '--project-directory', paths.dir,
+    '--env-file', '/dev/null', '-f', paths.composeFile];
+  const compose = (args: string[], options?: { capture?: boolean; key?: string; signal?: AbortSignal }) => docker([...composeArgs, ...args], options);
+  const watchConsole = (signal: AbortSignal) => watchLocalCompose(['docker', ...composeArgs, 'watch', '--no-up', 'console'],
+    { cwd: paths.dir, env, signal });
+  return { endpoint, compose, docker, watchConsole };
 }
 
 function checkoutCamofoxImage(dir: string) {
@@ -191,35 +238,43 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
   const paths = layout();
   const devSource = realpathSync(source);
   if (!stat(join(devSource, 'scripts', 'compose-startup.cjs'))?.isFile()) throw new Error('Select the oma-console source directory.');
+  if (watch && await reuseLocalDev(paths)) return;
   await locked(paths, async () => {
-    localDirectory(join(paths.oma, 'console'), paths.account.uid);
     const abort = new AbortController();
     const supervisor = createForegroundSupervisor<NativeAgentService>();
-    const { agent, settings } = localAgent(paths, supervisor, abort.signal);
-    const { compose, docker, endpoint } = await composeCommand(paths);
-    const camofoxImage = checkoutCamofoxImage(paths.dir);
-    const camofox = createLocalCamofox({ oma: paths.oma, uid: paths.account.uid, ports: settings.ports, signal: abort.signal,
-      compose: (args, key, signal) => compose(['--profile', 'browser', ...args], { key, signal, capture: args[0] === 'ps' }),
-      async preparePort() {
-        // Older Docker engines may route localhost-published ports from the local network.
-        const version = await docker(['version', '--format', '{{.Server.Version}}'], { capture: true, signal: abort.signal });
-        if (Number(/^([0-9]+)\./.exec(version)?.[1] ?? 0) < 28) throw new Error('Local Camofox requires Docker Engine 28 or later for loopback publishing.');
-        if (!(await freeLoopbackPort(settings.ports.camofox))) throw new Error(`Camofox port ${settings.ports.camofox} is already in use on loopback.`);
-      },
-      verifyHost: () => verifyCamofoxLoopback(settings.ports.camofox, abort.signal),
-      configure: enabled => agent.configureCamofox(enabled),
-      async pause() { for (const name of [...nativeAgentServices].reverse()) await supervisor.stop(name); },
-      async resume() { abort.signal.throwIfAborted(); await agent.start(); },
-    });
     let state: DevState = 'starting';
     const stop = () => { state = 'stopping'; abort.abort(); };
-    const close = await listenForDevControl(() => state, stop);
     void supervisor.failure.then(error => { state = 'stopping'; abort.abort(error); });
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
     let consoleStarted = false;
+    let commands: Awaited<ReturnType<typeof composeCommand>> | undefined;
+    let stopCamofox: (() => Promise<void>) | undefined;
+    let close: (() => Promise<void>) | undefined;
     let bridge: ReturnType<typeof startNativeAppManager> | undefined;
     try {
+      localDirectory(join(paths.oma, 'console'), paths.account.uid);
+      close = await listenForDevControl(() => state, stop);
+      abort.signal.throwIfAborted();
+      const { agent, settings } = localAgent(paths, supervisor, abort.signal);
+      commands = await composeCommand(paths, abort.signal);
+      const { compose, docker, endpoint, watchConsole } = commands;
+      const camofoxImage = checkoutCamofoxImage(paths.dir);
+      const camofox = createLocalCamofox({ oma: paths.oma, uid: paths.account.uid, ports: settings.ports, signal: abort.signal,
+        compose: (args, key, signal) => compose(['--profile', 'browser', ...args], { key, signal, capture: args[0] === 'ps' }),
+        async preparePort() {
+          // Older Docker engines may route localhost-published ports from the local network.
+          const version = await docker(['version', '--format', '{{.Server.Version}}'], { capture: true, signal: abort.signal });
+          if (Number(/^([0-9]+)\./.exec(version)?.[1] ?? 0) < 28) throw new Error('Local Camofox requires Docker Engine 28 or later for loopback publishing.');
+          if (!(await freeLoopbackPort(settings.ports.camofox))) throw new Error(`Camofox port ${settings.ports.camofox} is already in use on loopback.`);
+        },
+        verifyHost: () => verifyCamofoxLoopback(settings.ports.camofox, abort.signal),
+        configure: enabled => agent.configureCamofox(enabled),
+        async pause() { for (const name of [...nativeAgentServices].reverse()) await supervisor.stop(name); },
+        async resume() { abort.signal.throwIfAborted(); await agent.start(); },
+      });
+      stopCamofox = camofox.stop;
+      abort.signal.throwIfAborted();
       const spec = nativeComposeSpec({ consoleImage: paths.image, camofox: camofoxImage, uid: paths.account.uid, gid: paths.account.gid,
         settings, devSource, bridgeDev: process.platform === 'darwin', localDev: true });
       const entry = stat(paths.composeFile);
@@ -254,7 +309,7 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
       await compose(['exec', '-T', 'console', 'node', '-e', consoleProbe], { signal: abort.signal });
       state = 'ready';
       progress(`Console ready at ${settings.console.OMA_APP_URL}`);
-      if (watch) await compose(['watch', '--no-up', 'console'], { signal: abort.signal });
+      if (watch) await watchConsole(abort.signal);
       else if (!abort.signal.aborted) await new Promise<void>(resolve => abort.signal.addEventListener('abort', () => resolve(), { once: true }));
       abort.signal.throwIfAborted();
     } catch (error) {
@@ -263,15 +318,17 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
       state = 'stopping';
       try { await bridge?.close(); }
       finally {
-        try { if (consoleStarted) await compose(['stop', 'console']); }
+        try { if (consoleStarted) await commands?.compose(['stop', 'console']); }
         finally {
           try { await supervisor.shutdown(); }
           finally {
-            try { await camofox.stop(); }
+            try { await stopCamofox?.(); }
             finally {
-              process.off('SIGINT', stop);
-              process.off('SIGTERM', stop);
-              await close();
+              try { await close?.(); }
+              finally {
+                process.off('SIGINT', stop);
+                process.off('SIGTERM', stop);
+              }
             }
           }
         }
@@ -293,6 +350,32 @@ export async function localDevStatus() {
   return await queryDevSupervisor('status') ?? (stat(paths.lock) ? 'busy' : 'stopped');
 }
 
+async function waitForLocalDevStop(paths: Layout) {
+  const deadline = performance.now() + 60_000;
+  while (stat(paths.lock) && performance.now() < deadline) await Bun.sleep(100);
+  if (stat(paths.lock)) throw new Error('OMA dev did not stop in time. Check its logs.');
+}
+
+async function reuseLocalDev(paths: Layout) {
+  let state = await queryDevSupervisor('status');
+  if (state === 'starting') {
+    const deadline = performance.now() + 60_000;
+    while (state === 'starting' && performance.now() < deadline) {
+      await Bun.sleep(100);
+      state = await queryDevSupervisor('status');
+    }
+    if (state === 'starting') throw new Error('OMA development is still starting. Check its status before retrying.');
+  }
+  // A second launch can arrive before the foreground owner's Ctrl+C has finished shutting down.
+  if (state === 'stopping') {
+    await waitForLocalDevStop(paths);
+    state = await queryDevSupervisor('status');
+  }
+  if (state !== 'ready') return false;
+  progress('Local OMA development is already running.');
+  return true;
+}
+
 export async function stopLocalDev() {
   const paths = layout();
   const state = await queryDevSupervisor('stop');
@@ -300,14 +383,12 @@ export async function stopLocalDev() {
     if (stat(paths.lock)) throw new Error('OMA dev is busy or the supervisor exited without cleaning up. Check its logs.');
     return;
   }
-  const deadline = performance.now() + 60_000;
-  while (stat(paths.lock) && performance.now() < deadline) await Bun.sleep(100);
-  if (stat(paths.lock)) throw new Error('OMA dev did not stop in time. Check its logs.');
+  await waitForLocalDevStop(paths);
 }
 
 export async function startLocalBackground(self: string[]) {
   const paths = layout();
-  if (await queryDevSupervisor('status') === 'ready') return;
+  if (await reuseLocalDev(paths)) return;
   if (stat(paths.lock) || stat(devSocket)) throw new Error('OMA dev is already starting or stopping; check oma status.');
   const logs = join(paths.oma, 'logs');
   localDirectory(logs, paths.account.uid, true);

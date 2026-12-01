@@ -801,10 +801,25 @@
 .campaign-agent-jobs { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 0.8125rem; }
 .campaign-agent-jobs h4 { margin: 0; color: var(--muted); font-size: 0.75rem; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; }
 .campaign-agent-jobs ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.campaign-agent-jobs li { display: grid; gap: 1px; padding: 7px 10px; border-radius: 7px; background: var(--raised); }
+.campaign-agent-jobs li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 7px 10px; border-radius: 7px; background: var(--raised); }
+.campaign-agent-job-summary { display: grid; flex: 1 1 9rem; min-width: 0; gap: 1px; overflow-wrap: anywhere; }
 .campaign-agent-jobs strong { font-weight: 600; }
-.campaign-agent-jobs span { color: var(--muted); }
-@media (prefers-reduced-motion: reduce) { .campaign-agent-card { transition: none; } }
+.campaign-agent-job-summary > span { color: var(--muted); }
+.campaign-job-editor { display: grid; justify-items: start; gap: 2px; }
+.campaign-job-editor > button { min-height: 44px; }
+.campaign-job-editor .campaign-job-saved { color: var(--positive); font-size: 0.75rem; margin: 0; }
+.campaign-job-sheet[data-slot="sheet-content"] { width: min(100%, 28rem); max-width: none; height: 100dvh; gap: 0; overflow-y: auto; overscroll-behavior: contain; }
+.campaign-job-sheet [data-slot="sheet-header"] { padding: 22px 24px 16px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.campaign-job-sheet [data-slot="sheet-title"] { font-size: 1.125rem; }
+.campaign-job-form { display: grid; align-content: start; gap: 16px; padding: 20px 24px max(20px, env(safe-area-inset-bottom)); }
+.campaign-job-form > .form-error { margin: 0; }
+.campaign-job-note { margin: 0; color: var(--muted); font-size: 0.875rem; }
+.campaign-job-form [data-slot="sheet-footer"] { flex-flow: row wrap; justify-content: flex-end; margin: 0; padding: 16px 0 0; border-top: 1px solid var(--border); }
+.campaign-job-form [data-slot="sheet-footer"] button { min-height: 44px; }
+@media (prefers-reduced-motion: reduce) {
+  .campaign-agent-card { transition: none; }
+  .campaign-job-sheet[data-slot="sheet-content"] { animation: none; transition: none; }
+}
 
 /* Progress: summary first, then tasks, schedules and publications */
 .campaign-progress-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
@@ -866,6 +881,14 @@
 .campaign-progress-panel-link { color: var(--accent); font-size: 0.8125rem; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .campaign-progress-next { padding: 2px 9px; border-radius: 999px; background: var(--active); color: var(--accent); font-size: 0.75rem; font-weight: 600; }
 .campaign-progress-panel .campaign-progress-list > li { padding: 9px 0; }
+.campaign-progress-job { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; }
+.campaign-progress-job-title, .campaign-progress-job-times { grid-column: 1; min-width: 0; overflow-wrap: anywhere; }
+.campaign-progress-job .campaign-job-editor { grid-column: 2; grid-row: 1 / span 2; }
+.campaign-progress-job .campaign-progress-state { white-space: normal; }
+@media (max-width: 420px) {
+  .campaign-progress-job { grid-template-columns: minmax(0, 1fr); }
+  .campaign-progress-job .campaign-job-editor { grid-column: 1; grid-row: auto; }
+}
 .campaign-progress-pill { margin-inline-start: auto; padding: 1px 8px; border-radius: 999px; background: var(--raised); font-size: 0.75rem; font-weight: 600; }
 .campaign-progress-row .campaign-progress-pill { color: var(--muted); }
 .campaign-progress-row .campaign-progress-pill:is([data-state="published"], [data-state="queued"], [data-state="approved"]) { color: var(--positive); background: var(--positive-soft); }

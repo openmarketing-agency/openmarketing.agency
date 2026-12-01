@@ -3,7 +3,8 @@
 @import "./document-visuals.css";
 
 .designed-document { --document-tint: var(--accent); display: grid; gap: 12px; min-width: 0; }
-.designed-document[data-kind="brand"] { --document-tint: var(--guide-brand, var(--accent)); }
+/* Brand pages keep the theme's ink and accent. A brand color can be too light to read as text or as a rule
+   (a lime or cream accent turns headings grey); it still appears in the cover and the swatches. */
 .designed-document-bar {
   display: flex;
   flex-wrap: wrap;
@@ -64,12 +65,21 @@
 .openui-document {
   container: document-design / inline-size;
   min-width: 0;
+  /* The page reads as one sheet on the canvas, like the reader and the console's record cards. */
+  padding: clamp(1.25rem, 3.6vw, 3rem);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--panel-shadow);
   color: var(--text);
   overflow-wrap: anywhere;
   --openui-background: var(--surface);
   --openui-foreground: var(--surface);
   --openui-popover-background: var(--surface);
-  --openui-sunk: color-mix(in srgb, var(--document-tint, var(--accent)) 9%, var(--surface));
+  --openui-sunk: var(--raised);
+  /* Large body text is for one opening sentence; keep it a step above body copy, not a headline. */
+  --openui-text-body-lg: 400 1.1875rem/1.55 var(--font);
+  --openui-text-body-lg-letter-spacing: -.01em;
   --openui-sunk-light: var(--raised);
   --openui-sunk-deep: var(--active);
   --openui-elevated: var(--surface);
@@ -105,7 +115,32 @@
   --openui-shadow-s: none;
   --openui-shadow-m: none;
   --openui-shadow-l: var(--panel-shadow);
-  --document-ink: color-mix(in srgb, var(--document-tint, var(--accent)) 34%, var(--text));
+  /* Emphasis, interactive, and inverse roles. Without these, callouts and tabs fall back to OpenUI's own blue and gray. */
+  --openui-border-accent-emphasis: var(--accent);
+  --openui-border-info-emphasis: var(--accent);
+  --openui-border-success-emphasis: var(--positive);
+  --openui-border-alert-emphasis: var(--brand-amber);
+  --openui-border-danger: var(--negative-border);
+  --openui-border-danger-emphasis: var(--negative);
+  --openui-border-interactive-emphasis: var(--accent);
+  --openui-border-interactive-selected: var(--accent);
+  --openui-highlight-strong: color-mix(in srgb, var(--brand-sky-blue) 24%, var(--surface));
+  --openui-highlight-intense: color-mix(in srgb, var(--brand-sky-blue) 36%, var(--surface));
+  --openui-elevated-strong: var(--raised);
+  --openui-inverted-background: var(--inverse-surface);
+  --openui-text-white: var(--inverse-text);
+  --openui-overlay: color-mix(in srgb, var(--brand-ink) 40%, transparent);
+  --openui-interactive-accent-hover: var(--accent-hover);
+  --openui-interactive-accent-pressed: var(--accent-hover);
+  --openui-interactive-accent-disabled: var(--control);
+  --openui-interactive-destructive-default: var(--negative-soft);
+  --openui-interactive-destructive-hover: var(--negative-border);
+  --openui-interactive-destructive-accent-default: var(--negative);
+  --openui-interactive-destructive-accent-hover: color-mix(in srgb, var(--negative) 80%, var(--brand-ink));
+  --openui-text-danger-tertiary: var(--negative);
+  /* Every band heading, whether an InlineHeader or a figure title, shares one size in any column. */
+  --document-band-heading: clamp(1.25rem, 1.05rem + .8vw, 1.5rem);
+  --document-ink: var(--text);
   --document-wash: color-mix(in srgb, var(--document-tint, var(--accent)) 7%, var(--surface));
   --document-line: color-mix(in srgb, var(--document-tint, var(--accent)) 27%, var(--border));
 }
@@ -145,9 +180,9 @@
 .openui-document .openui-card-card { background: var(--surface); }
 .openui-document :is(.openui-header-top-left, .openui-inline-header-heading) {
   color: var(--document-ink);
-  font-size: clamp(1.125rem, 3.2cqi, 1.5rem);
+  font-size: var(--document-band-heading);
   font-weight: 600;
-  letter-spacing: -.025em;
+  letter-spacing: -.03em;
   line-height: 1.2;
 }
 .openui-document .openui-card .openui-card .openui-inline-header-heading { font-size: 1.0625rem; }
@@ -219,14 +254,161 @@
 
 /* OpenUI's text tokens name Inter, so keep designed pages in the console's own typeface. */
 .openui-document *:not(code, pre, kbd) { font-family: var(--font); }
+/* OpenUI pins Inter's weight axis, which would override every font-weight below. Figtree takes weights directly. */
+.openui-document * { font-variation-settings: normal; }
 
 /* Give the hero statement and at-a-glance numbers real visual weight. */
-.openui-document { --openui-text-body-lg-heavy: 650 clamp(1.3rem, 2.4vw, 1.6rem)/1.3 sans-serif; }
+.openui-document { --openui-text-body-lg-heavy: 600 1.1875rem/1.45 var(--font); }
+.openui-document .openui-overview-card .openui-text-block__primary { font-size: clamp(1.3rem, 2.4vw, 1.6rem); font-weight: 650; line-height: 1.3; }
 .openui-document .openui-overview-card__slot--top .openui-text-block__primary * { color: var(--muted); font-size: 12.5px; font-weight: 500; letter-spacing: .01em; }
 .openui-document .openui-metric-indicator__main-value { font-size: clamp(1.25rem, 2.2vw, 1.5rem); font-weight: 650; line-height: 1.2; }
 .openui-document .openui-overview-card { background: var(--surface); }
 /* Let document tables wrap long notes instead of hiding them past the card edge. */
 .openui-document .openui-table-cell { min-width: 7rem; white-space: normal; vertical-align: top; }
+
+/* Section headings outside cards carry a short tint rule, so each band reads as the start of a new idea. */
+.openui-document .openui-inline-header-heading { text-wrap: balance; }
+.openui-document :not(.openui-card) > .openui-inline-header .openui-inline-header-heading:not(:empty) {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .625rem;
+}
+.openui-document :not(.openui-card) > .openui-inline-header .openui-inline-header-heading:not(:empty)::before {
+  content: "";
+  display: block;
+  width: 1.75rem;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* Body copy follows the reader's measure, rhythm, and link treatment. */
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) {
+  max-width: 72ch;
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1.7;
+}
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) :is(p, li) { color: inherit; font-size: inherit; line-height: inherit; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) :is(p + p, p + ul, p + ol, ul + p, ol + p) { margin-top: .75rem; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) :is(ul, ol) { display: grid; gap: .375rem; margin-bottom: 0; padding-inline-start: 1.25rem; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) li::marker { color: var(--document-tint, var(--accent)); }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) strong { color: var(--text); font-weight: 600; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) a,
+.openui-document .openui-markdown-renderer-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: .2em;
+}
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) a:hover { color: var(--accent-hover); text-decoration-thickness: 2px; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--raised);
+  font-size: .88em;
+}
+/* TextContent "large" sets its size through an inline token; keep that one opening statement a step above body copy. */
+.openui-document [style*="--openui-text-body-lg"] .openui-text-content-markdown { font-size: 1.1875rem; line-height: 1.55; letter-spacing: -.01em; }
+
+/* Headings, list cells, and other single-line slots wrap their text in an inline renderer. It takes its slot's type. */
+.openui-document .openui-inline-markdown-renderer .openui-markdown-renderer {
+  max-width: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) blockquote {
+  margin: 0;
+  padding-inline-start: 1rem;
+  border-inline-start: 3px solid var(--document-line);
+  color: var(--muted);
+}
+
+/* Callouts: a tinted panel with a semantic edge. The title carries the color; the body stays readable ink. */
+.openui-document .openui-text-callout {
+  padding: .875rem 1rem .875rem 1.125rem;
+  border-left-width: 3px;
+  border-radius: 2px var(--radius) var(--radius) 2px;
+  background: var(--raised);
+}
+.openui-document .openui-text-callout-info { background: var(--active); }
+.openui-document .openui-text-callout-success { background: var(--positive-soft); }
+.openui-document .openui-text-callout-warning { background: var(--warning-soft); }
+.openui-document .openui-text-callout-danger { background: var(--negative-soft); }
+.openui-document .openui-text-callout-info .openui-text-callout-content-title { color: var(--accent); }
+.openui-document .openui-text-callout-success .openui-text-callout-content-title { color: var(--positive); }
+.openui-document .openui-text-callout-warning .openui-text-callout-content-title { color: var(--warning); }
+.openui-document .openui-text-callout-danger .openui-text-callout-content-title { color: var(--negative); }
+.openui-document .openui-text-callout-content-title { font-size: .9375rem; font-weight: 650; }
+.openui-document .openui-text-callout-content-description { color: var(--text); font-size: .9375rem; line-height: 1.55; }
+
+/* Tables match the reader's tables: quiet labels, ruled rows, and tabular figures. */
+.openui-document .openui-table-container { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.openui-document .openui-table { font-size: .9rem; font-variant-numeric: tabular-nums; }
+.openui-document .openui-table-head { background: var(--raised); }
+.openui-document .openui-table-head-label {
+  color: var(--muted);
+  font-size: .72rem;
+  font-weight: 650;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.openui-document .openui-table-row:nth-child(even) { background: color-mix(in srgb, var(--raised) 55%, var(--surface)); }
+.openui-document .openui-table-row:hover { background: var(--active); }
+
+/* Tabs and accordions: a single accent marks the open choice. */
+.openui-document .openui-tabs-list { border-bottom: 1px solid var(--border); }
+.openui-document .openui-tabs-trigger { color: var(--muted); font-weight: 550; }
+.openui-document .openui-tabs-trigger:hover { color: var(--text); }
+.openui-document .openui-tabs-trigger[data-state=active] {
+  border: 0;
+  background: transparent;
+  box-shadow: inset 0 -2px 0 var(--accent);
+  color: var(--accent);
+}
+.openui-document .openui-tabs-content { padding-top: 1rem; }
+.openui-document .openui-accordion-item { border-bottom: 1px solid var(--border); }
+.openui-document .openui-accordion-trigger { font-weight: 600; }
+.openui-document .openui-accordion-trigger:hover { background: var(--raised); }
+.openui-document .openui-accordion-trigger[data-state=open] { color: var(--accent); }
+
+/* Tags and key-value rows. */
+.openui-document .openui-tag {
+  border: 1px solid var(--document-line);
+  border-radius: 999px;
+  background: var(--document-wash);
+  color: var(--document-ink);
+  font-weight: 550;
+}
+.openui-document .openui-entity-list__row { border-top: 1px solid var(--border); }
+.openui-document .openui-entity-list__row:first-child { border-top: 0; }
+.openui-document .openui-entity-list__row--header { color: var(--muted); font-size: .8125rem; font-weight: 650; }
+.openui-document .openui-entity-list .openui-entity-list__row { gap: 1rem; padding-block: .75rem; }
+.openui-document .openui-entity-list .openui-entity-list__cell-left {
+  flex: 0 0 min(36%, 12rem);
+  max-width: none;
+  color: var(--muted);
+  font: 550 .875rem/1.5 var(--font);
+}
+/* Values read as prose from the left at body size. Only numeric values align right, in tabular figures. */
+.openui-document .openui-entity-list .openui-entity-list__cell-right {
+  flex: 1 1 0;
+  max-width: none;
+  color: var(--text);
+  font: 400 1rem/1.55 var(--font);
+  text-align: start;
+  white-space: normal;
+}
+.openui-document .openui-entity-list .openui-entity-list__cell-right--number { font-weight: 600; font-variant-numeric: tabular-nums; text-align: end; }
+.openui-document .openui-entity-list .openui-entity-list__row--header :is(.openui-entity-list__cell-left, .openui-entity-list__cell-right) {
+  color: var(--muted);
+  font: 650 .72rem/1.4 var(--font);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.openui-document .openui-entity-list__cell-right--number { font-variant-numeric: tabular-nums; }
+.openui-document .openui-separator { background: var(--border); }
 
 /* Generation details mirror the analytics dashboard's prompt and source inspector. */
 .document-generation { min-width: 0; color: var(--muted); }
