@@ -17,6 +17,7 @@ from hermes_cli.config import atomic_config_write, read_user_config_raw
 from hermes_cli.config_backend import require_file_tooling
 from hermes_cli.kanban_db_connect import _dispatch_tick_lock, connect_closing
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _install_lock, _status, ensure_analyst
+from hermes_cli.oma_campaigns.role_jobs import AWAITING_ACTIVATION, WAIT_FOR_SCHEDULE
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.source import DEFAULT_CAMPAIGN_MODE, _member, campaign_role_id, read_mapping
 from utils.files import atomic_json_write
@@ -65,14 +66,16 @@ def _prepare_profile_schedule(now: datetime) -> None:
             continue
         last_run = job.get("last_run_at") or started.get(job["id"], {}).get("started_at")
         if not last_run:
-            if not queued(job):
+            if queued(job):
+                continue
+            if not job.get(WAIT_FOR_SCHEDULE):
                 trigger_job(job["id"])
-            continue
+                continue
         due = _parse_aware(job.get("next_run_at"))
         if due is None or due > now:
             continue
         schedule, zone = job["schedule"], job.get("timezone")
-        if schedule["kind"] == "interval":
+        if schedule["kind"] == "interval" and last_run:
             next_after_last = _parse_aware(compute_next_run(schedule, last_run, timezone=zone))
             if next_after_last is not None and next_after_last <= now:
                 # Reuse run-now admission to collapse all missed slots into one run.
@@ -156,8 +159,6 @@ def set_mode(home: Path, campaign_id: str, mode: str) -> dict:
 
 
 def _activate_new_jobs(profiles: list[Path]) -> None:
-    from hermes_cli.oma_campaigns.role_jobs import AWAITING_ACTIVATION
-
     for profile in profiles:
         with bind_profile_scope(profile), use_cron_store(profile):
             for job in list_jobs(include_disabled=True):

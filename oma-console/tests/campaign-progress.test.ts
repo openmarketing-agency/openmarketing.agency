@@ -14,6 +14,10 @@ test("loads task activity and current publication statuses, even when one source
   const previous = process.env.OMA_WORKSPACE_SOCKET;
   const calls: string[] = [];
   let publicationsAvailable = true;
+  const editableSchedule = { jobId: "weekly-review", revision: "a".repeat(64), scheduleExpression: "30 9 * * MON",
+    timezone: null, repeat: 4 };
+  const nativeJob = { id: "oma-123", agent: "example__writer", name: "Weekly review", schedule: "Mondays at 09:30",
+    state: "scheduled", nextRun: "2026-12-07T09:30:00Z", lastRun: "", lastStatus: "" };
   const publicationId = "a".repeat(32);
   const publication = { id: publicationId, revision: 1, status: "pending_approval", platform: "x", kind: "post",
     created_at: "test", updated_at: "test", account: { id: "fixture", name: "Campaign account" },
@@ -27,7 +31,10 @@ test("loads task activity and current publication statuses, even when one source
           id: "t_fixture", title: "Draft outline", status: "running", assignee: "writer", createdAt: 1,
           startedAt: 2, completedAt: null, summary: "", failure: "", claim_lock: "private",
         }] },
-        schedule: { state: "ready", jobs: [] },
+        schedule: { state: "ready", jobs: [
+          { ...nativeJob, ...editableSchedule, prompt: "private job prompt" },
+          { ...nativeJob, id: "native-managed", name: "Managed collector" },
+        ] },
       }));
     } else if (path.endsWith("/tasks/t_fixture")) {
       response.end(JSON.stringify({
@@ -53,6 +60,9 @@ test("loads task activity and current publication statuses, even when one source
   const snapshot = await readCampaignProgress("example");
   assert.equal(snapshot.board.state, "ready");
   assert.ok(snapshot.board.state === "ready" && snapshot.board.tasks[0].id === "t_fixture");
+  assert.deepEqual(snapshot.schedule.jobs, [
+    { ...nativeJob, ...editableSchedule }, { ...nativeJob, id: "native-managed", name: "Managed collector" },
+  ]);
   assert.deepEqual(snapshot.publications, {
     state: "ready", items: [{ id: publicationId, status: "pending_approval", platform: "x", account: "Campaign account" }],
     skipped: 0,

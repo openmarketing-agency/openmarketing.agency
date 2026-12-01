@@ -20,6 +20,8 @@ const schedule = z.object({
   jobs: z.array(z.object({
     id: z.string(), agent: z.string(), name: z.string(), schedule: z.string(), state: z.string(),
     nextRun: z.string(), lastRun: z.string(), lastStatus: z.string(),
+    jobId: z.string().optional(), revision: z.string().optional(), scheduleExpression: z.string().optional(),
+    timezone: z.string().nullish(), repeat: z.number().int().positive().nullish(),
   })),
 });
 const workspaceProgress = z.object({ board, schedule });

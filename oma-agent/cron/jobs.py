@@ -2568,25 +2568,19 @@ def claim_dispatch(job_id: str) -> bool:
         completed = repeat.get("completed", 0)
         label = job.get("name", job.get("id", "?"))
         if completed >= times:
-            if job.get("last_run_at") is not None:
-                # A prior run completed normally (mark_job_run raced this tick). Retain the terminal
-                # record, as mark_job_run's repeat-limit branch does, instead of deleting the
-                # status.
+            settled = job.get("last_run_at") is not None
+            # OMA sync needs a terminal record for a claimed occurrence even if the prior run wedged.
+            if settled or job.get("oma_job_id"):
                 _complete_job_record(job)
                 save_jobs(jobs)
-                logger.info(
-                    "Job '%s': dispatch limit reached (%d/%d) — marking completed",
-                    label, completed, times)
-                return False
-            # A prior tick claimed the dispatch then died — a genuinely wedged claim. Remove it so
-            # it stops appearing due, leaving an operator-visible diagnostic.
-            jobs.pop(i)
-            # See #73973.
-            save_jobs(jobs, removed_ids={job_id})
-            from cron.jobs_oneshot_diagnostics import write_wedged
-            write_wedged(job)
+            else:
+                jobs.pop(i)
+                save_jobs(jobs, removed_ids={job_id})
+            if not settled:
+                from cron.jobs_oneshot_diagnostics import write_wedged
+                write_wedged(job)
             logger.info(
-                "Job '%s': dispatch limit reached (%d/%d) — removing", label, completed, times)
+                "Job '%s': dispatch limit reached (%d/%d) — retiring", label, completed, times)
             return False
         # Claim this dispatch before the side effect runs.
         repeat["completed"] = completed + 1
@@ -2819,7 +2813,7 @@ def _sweep_completed_oneshots(
     """Prune completed one-shot records past retention (in place; True when anything was removed).
     Removed ids go into *removed_ids* so save_jobs's shrink-merge guard allows the delete. Age is
     measured from ``last_run_at``; a record without a parseable one is kept (never guess into
-    deletion)."""
+    deletion). OMA declarations retain terminal state so sync cannot re-create finished work."""
     retention_days = _completed_oneshot_retention_days()
     if retention_days <= 0:
         return False
@@ -2827,7 +2821,7 @@ def _sweep_completed_oneshots(
     removed = False
     for rj in list(raw_jobs):
         try:
-            if rj.get("state") != "completed":
+            if rj.get("state") != "completed" or rj.get("oma_job_id"):
                 continue
             schedule = rj.get("schedule")
             if (schedule.get("kind") if isinstance(schedule, dict) else None) != "once":
@@ -3128,17 +3122,17 @@ def _oneshot_dispatch_limit_reached(job: dict[str, Any], scan: _DueScan) -> bool
         # (old build or hand edit) — not the dead-tick case; warn so the removal leaves a trace.
         logger.warning(
             "Job '%s': one-shot dispatch limit reached (%d/%d) on a record that already completed "
-            "a run (last_run_at=%s) — removing it WITHOUT firing. This record was re-armed "
+            "a run (last_run_at=%s) — retiring it WITHOUT firing. This record was re-armed "
             "without a budget reset (pre-#93615 store or hand edit); re-run it with "
             "'hermes cron resume <job> --run-now' (#93524).",
             name, completed, times, job.get("last_run_at"))
     else:
         logger.info(
-            "Job '%s': one-shot dispatch limit reached (%d/%d) — removing stale due entry",
+            "Job '%s': one-shot dispatch limit reached (%d/%d) — retiring stale due entry",
             name, completed, times)
-    scan.retire(job["id"])
-    # The claimed run never completed here by definition — leave an operator-visible diagnostic.
+    from cron.missed_runs import retire_one_shot_record
     from cron.jobs_oneshot_diagnostics import write_wedged
+    retire_one_shot_record(job, scan)
     write_wedged(job)
     return True
 

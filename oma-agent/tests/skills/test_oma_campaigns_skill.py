@@ -795,10 +795,13 @@ def test_campaign_resume_catches_up_one_overdue_analyst_run(bundle, analyst_turn
 
 
 def test_campaign_control_removes_registered_cron_and_restores_operator_pause(bundle):
+    from hashlib import sha256
+
     from cron.jobs import create_job, list_jobs, use_cron_store
     from hermes_cli.config import atomic_config_write
     from hermes_cli.oma_campaigns.source import read_mapping
     from hermes_cli.oma_campaigns.sync import sync_campaign
+    from hermes_cli.oma_workspace.schedules import campaign_schedule, update_campaign_schedule
 
     home, source, main = bundle
     path = source / "campaigns" / "demo" / "config.yaml"
@@ -808,8 +811,15 @@ def test_campaign_control_removes_registered_cron_and_restores_operator_pause(bu
     with use_cron_store(profile):
         operator = create_job(prompt="Stay paused", schedule="1d", paused=True)
     assert main(["mode", "demo", "control"]) == 0
+    agent_record = source / "agents" / profile.name / "config.yaml"
+    update_campaign_schedule(source, "demo", profile.name, "sample", {
+        "revision": sha256(agent_record.read_bytes()).hexdigest(), "schedule": "every 2h",
+        "timezone": None, "repeat": 3,
+    })
     sync_campaign(home, "demo")
     assert main(["lifecycle", "demo", "resumed"]) == 0
+    parked, = campaign_schedule(source, "demo", read_mapping(path))["jobs"]
+    assert parked["scheduleExpression"] == "every 2h" and parked["state"] == "paused"
     with use_cron_store(profile):
         assert list_jobs(include_disabled=True) == []
         with pytest.raises(ValueError, match="control mode"):
@@ -822,7 +832,8 @@ def test_campaign_control_removes_registered_cron_and_restores_operator_pause(bu
     with use_cron_store(profile):
         jobs = {job["id"]: job for job in list_jobs(include_disabled=True)}
         assert not jobs[operator["id"]]["enabled"]
-        assert any(job.get("oma_job_id") == "sample" and job["enabled"] for job in jobs.values())
+        sample, = [job for job in jobs.values() if job.get("oma_job_id") == "sample"]
+        assert sample["enabled"] and sample["schedule"]["minutes"] == 120 and sample["repeat"]["times"] == 3
 
 
 @pytest.mark.parametrize("start_mode", ["approve", "control"])
