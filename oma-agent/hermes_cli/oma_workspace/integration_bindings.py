@@ -1,6 +1,6 @@
-"""Trusted workspace-only inventory access and WordPress connector credentials."""
+"""Trusted workspace-only inventory access and managed connector credentials."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from hashlib import sha256
 import http.client
@@ -16,12 +16,31 @@ from utils import atomic_write_text
 
 _MAX_INVENTORY = 1_048_576
 _MAX_CREDENTIAL = 4096
+_IDENTITY = ("instance_id", "app_id", "deployment_id")
+_BRIDGE_LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 
 @dataclass(frozen=True)
 class WordPressCredentials:
     username: str = field(repr=False)
     application_password: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class ListmonkCredentials:
+    username: str = field(repr=False)
+    api_token: str = field(repr=False)
+
+
+ManagedCredentials = WordPressCredentials | ListmonkCredentials
+
+
+class AppSetupRequired(ConnectionError):
+    """The installed app requires an owner action before issuing credentials."""
+
+
+class WordPressCredentialRejected(ConnectionError):
+    """WordPress explicitly rejected the supplied authentication, not the request transport."""
 
 
 def parse_wordpress_credentials(value: object) -> WordPressCredentials:
@@ -36,38 +55,81 @@ def parse_wordpress_credentials(value: object) -> WordPressCredentials:
     return WordPressCredentials(username, password)
 
 
-def load_inventory() -> dict:
-    """Read the supervisor-selected bridge directly, without redirects or environment proxies."""
-    base = os.environ.get("OMA_APP_MANAGER_URL", "")
-    key_file = os.environ.get("OMA_APP_MANAGER_INVENTORY_KEY_FILE", "")
-    try:
-        parts = urlsplit(base)
-        if (not key_file or parts.scheme not in ("http", "https") or not parts.hostname
-                or parts.username is not None or parts.password is not None or parts.path not in ("", "/")
-                or parts.query or parts.fragment):
+def _parse_listmonk_credentials(value: dict) -> ListmonkCredentials:
+    if (value.keys() != {"username", "api_token"} or not isinstance(value["username"], str)
+            or not isinstance(value["api_token"], str)
+            or not re.fullmatch(r"oma_connect_[a-f0-9]{32}", value["username"])
+            or not re.fullmatch(r"[A-Za-z0-9]{48}", value["api_token"])):
+        raise ValueError("The managed Listmonk credential was invalid.")
+    return ListmonkCredentials(value["username"], value["api_token"])
+
+
+def _bridge_json(method: str, route: str, key_env: str, *, limit: int, timeout: int, body: bytes | None = None,
+                 provision: bool = False) -> object:
+    """Call the supervisor-selected bridge directly, without redirects or environment proxies."""
+    parts = urlsplit(os.environ.get("OMA_APP_MANAGER_URL", ""))
+    key_file = os.environ.get(key_env, "")
+    if (not key_file or parts.scheme not in ("http", "https") or not parts.hostname
+            or parts.username is not None or parts.password is not None or parts.path not in ("", "/")
+            or parts.query or parts.fragment):
+        raise ValueError
+    if (provision or parts.scheme == "http") and parts.hostname not in _BRIDGE_LOOPBACK:
+        raise ValueError
+    if provision:
+        key_path = Path(key_file)
+        if not key_path.is_absolute():
             raise ValueError
-        if parts.scheme == "http" and parts.hostname not in ("127.0.0.1", "::1", "localhost"):
-            raise ValueError
+        key = (_read_private(key_path, provision_input=key_file == "/proc/self/fd/0") or "").strip()
+    else:
         with Path(key_file).open("rb") as stream:
             key = stream.read(257).decode("ascii").strip()
-        if not re.fullmatch(r"[a-f0-9]{64}", key):
+    if not re.fullmatch(r"[a-f0-9]{64}", key):
+        raise ValueError
+    connect = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+    host = "127.0.0.1" if provision and parts.hostname == "localhost" and parts.scheme == "http" else parts.hostname
+    client = connect(host, parts.port, timeout=timeout)
+    headers = {"Authorization": f"Bearer {key}", "Accept": "application/json"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    try:
+        client.request(method, route, body=body, headers=headers)
+        response = client.getresponse()
+        if provision and response.status == 422:
+            raise AppSetupRequired("Open the app and complete owner setup before retrying Connect.")
+        if response.status != 200:
             raise ValueError
-        connect = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
-        client = connect(parts.hostname, parts.port, timeout=4)
-        try:
-            client.request("GET", "/apps", headers={"Authorization": f"Bearer {key}", "Accept": "application/json"})
-            response = client.getresponse()
-            if response.status != 200:
-                raise ValueError
-            payload = response.read(_MAX_INVENTORY + 1)
-        finally:
-            client.close()
-        if len(payload) > _MAX_INVENTORY:
-            raise ValueError
-        result = json.loads(payload)
+        payload = response.read(limit + 1)
+    finally:
+        client.close()
+    if len(payload) > limit:
+        raise ValueError
+    return json.loads(payload)
+
+
+def load_inventory() -> dict:
+    try:
+        result = _bridge_json("GET", "/apps", "OMA_APP_MANAGER_INVENTORY_KEY_FILE", limit=_MAX_INVENTORY, timeout=4)
         return _validate_inventory(result)
     except (OSError, ValueError, http.client.HTTPException, RecursionError):
         raise ConnectionError("Could not read the host app inventory.") from None
+
+
+def _provision_app_credentials(binding: Mapping) -> dict:
+    result = _bridge_json("POST", "/apps/credentials", "OMA_APP_MANAGER_PROVISION_KEY_FILE",
+                          limit=_MAX_CREDENTIAL, timeout=70 if binding["app_id"] == "listmonk" else 30, provision=True,
+                          body=json.dumps({key: binding[key] for key in _IDENTITY}).encode())
+    if not isinstance(result, dict):
+        raise ValueError
+    return result
+
+
+def _provision_wordpress(binding: Mapping) -> WordPressCredentials:
+    try:
+        result = _provision_app_credentials(binding)
+        result.pop("credential_id", None)
+        return parse_wordpress_credentials(result)
+    except (OSError, ValueError, http.client.HTTPException, RecursionError):
+        raise ConnectionError("The trusted host could not provision a WordPress credential. Check the app and retry Connect.") from None
 
 
 def _validate_inventory(inventory: object) -> dict:
@@ -139,11 +201,8 @@ def deployment_row(instance_id: str, app: Mapping) -> dict | None:
     )
     if state not in ("running", "stopped", "starting", "unhealthy", "unavailable", "needs-setup"):
         state = "unavailable"
-    name = deployment.get("deployment_name")
-    if not isinstance(name, str) or not name.isprintable() or not 1 <= len(name) <= 120:
-        name = app["app_id"]
     return {"instance_id": instance_id, "app_id": app["app_id"], "deployment_id": deployment["deployment_id"],
-            "deployment_name": name, "state": state, "url": site_url(deployment.get("url"))}
+            "state": state, "url": site_url(deployment.get("url"))}
 
 
 def local_status(home, key, catalog, binding, inventory):
@@ -157,7 +216,7 @@ def local_status(home, key, catalog, binding, inventory):
     row = deployment_row(inventory["instance_id"], app) if app else None
     rows = [row] if row else []
     local = binding and binding["source"] == "oma-managed"
-    if local and (not row or any(row[field] != binding[field] for field in ("instance_id", "app_id", "deployment_id"))):
+    if local and (not row or any(row[field] != binding[field] for field in _IDENTITY)):
         return "replaced", rows
     if not row:
         return ("missing" if app and app.get("installable") is True else "unsupported"), rows
@@ -167,27 +226,38 @@ def local_status(home, key, catalog, binding, inventory):
         return "unhealthy", rows
     if local:
         try:
-            stored_credentials(home, binding, row["url"])
+            if key in {"ghost", "umami"}:
+                from .managed_mcp import upstream
+
+                ready = upstream(home, binding)
+            else:
+                ready = _read_credential_for_app(home, binding, row["url"])
+            if ready is None:
+                return "needs-setup", rows
         except ConnectionError:
             return "needs-setup", rows
         return "connected", rows
     return "running", rows
 
 
-def _wordpress_target(binding: Mapping) -> tuple[dict, dict]:
+def _managed_target(binding: Mapping, app_id: str, app_name: str) -> tuple[dict, dict]:
     checked = parse_binding(binding)
-    if not checked or checked["source"] != "oma-managed" or checked["app_id"] != "wordpress":
-        raise ValueError("Select an OMA-managed WordPress deployment.")
+    if not checked or checked["source"] != "oma-managed" or checked["app_id"] != app_id:
+        raise ValueError(f"Select the OMA-managed {app_name} app.")
     inventory = load_inventory()
     if not inventory["initialized"]:
-        raise ConnectionError("Set up the host app manager before connecting WordPress.")
+        raise ConnectionError(f"Set up the host app manager before connecting {app_name}.")
     app = next((item for item in inventory["apps"] if item["app_id"] == checked["app_id"]), None)
     row = deployment_row(inventory["instance_id"], app) if app else None
-    if not row or any(row[field] != checked[field] for field in ("instance_id", "app_id", "deployment_id")):
-        raise ConnectionError("The selected WordPress deployment was removed or replaced. Choose its replacement explicitly.")
+    if not row or any(row[field] != checked[field] for field in _IDENTITY):
+        raise ConnectionError(f"The selected {app_name} deployment was removed or replaced. Choose its replacement explicitly.")
     if row["state"] != "running" or not row["url"]:
-        raise ConnectionError("The selected WordPress deployment must be running with a reachable site URL.")
+        raise ConnectionError(f"The selected {app_name} deployment must be running with a reachable site URL.")
     return checked, row
+
+
+def _wordpress_target(binding: Mapping) -> tuple[dict, dict]:
+    return _managed_target(binding, "wordpress", "WordPress")
 
 
 def _private_path(home: Path, binding: Mapping) -> Path:
@@ -203,18 +273,21 @@ def _private_path(home: Path, binding: Mapping) -> Path:
             raise ValueError
     except (OSError, ValueError, RuntimeError):
         raise ConnectionError("The trusted workspace has no protected WordPress credential directory.") from None
-    identity = [binding[key] for key in ("instance_id", "app_id", "deployment_id")]
+    identity = [binding[key] for key in _IDENTITY]
     return resolved / (sha256(json.dumps(identity).encode()).hexdigest() + ".json")
 
 
-def _read_private(path: Path) -> str | None:
+def _read_private(path: Path, *, provision_input: bool = False, limit: int = _MAX_CREDENTIAL) -> str | None:
     try:
-        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        # A native Workspace inherits the masked key as stdin. Read the descriptor itself,
+        # without following a procfs link or changing the offset across requests.
+        fd = os.dup(0) if provision_input else os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.geteuid():
                 raise ValueError
-            data = stream.read(_MAX_CREDENTIAL + 1)
-            if len(data) > _MAX_CREDENTIAL:
+            data = os.pread(fd, limit + 1, 0) if provision_input else stream.read(limit + 1)
+            if len(data) > limit:
                 raise ValueError
             return data.decode("utf-8")
     except FileNotFoundError:
@@ -223,15 +296,43 @@ def _read_private(path: Path) -> str | None:
         raise ConnectionError("The WordPress credential store is not readable by the trusted workspace.") from None
 
 
-def stored_credentials(home: Path, binding: Mapping, url: str) -> WordPressCredentials:
+def _stored_payload(path: Path, url: str) -> dict | None:
+    raw = _read_private(path)
+    if raw is None:
+        return None
     try:
-        raw = _read_private(_private_path(home, binding))
-        data = json.loads(raw) if raw is not None else None
+        data = json.loads(raw)
         if not isinstance(data, dict) or data.pop("url", None) != url:
             raise ValueError
-        return parse_wordpress_credentials(data)
+        return data
+    except (ValueError, RecursionError):
+        raise ConnectionError("The saved app credential is invalid or belongs to a different site URL.") from None
+
+
+def _stored_credentials(path: Path, url: str) -> WordPressCredentials | None:
+    payload = _stored_payload(path, url)
+    try:
+        return parse_wordpress_credentials(payload) if payload is not None else None
     except ValueError:
-        raise ConnectionError("Reconnect WordPress with its dedicated application password for this site URL.") from None
+        raise ConnectionError("The saved WordPress credential is invalid.") from None
+
+
+def _read_credential_for_app(home: Path, binding: Mapping, url: str) -> ManagedCredentials | None:
+    path = _private_path(home, binding)
+    if binding["app_id"] == "wordpress":
+        return _stored_credentials(path, url)
+    payload = _stored_payload(path, url)
+    try:
+        return _parse_listmonk_credentials(payload) if payload is not None else None
+    except ValueError:
+        raise ConnectionError("The saved Listmonk credential is invalid.") from None
+
+
+def stored_credentials(home: Path, binding: Mapping, url: str) -> WordPressCredentials:
+    credentials = _stored_credentials(_private_path(home, binding), url)
+    if credentials is None:
+        raise ConnectionError("Connect WordPress in Campaign Tools before publishing.")
+    return credentials
 
 
 def probe_wordpress(url: str, username: str, application_password: str) -> None:
@@ -243,41 +344,127 @@ def probe_wordpress(url: str, username: str, application_password: str) -> None:
         with httpx.Client(timeout=5, trust_env=False, follow_redirects=False) as client:
             with client.stream("GET", target, params={**query, "context": "edit", "_fields": "capabilities"},
                                auth=(username, application_password), headers={**headers, "Accept-Encoding": "identity"}) as result:
-                if result.status_code != 200 or result.headers.get("Content-Encoding", "identity") != "identity":
+                status = result.status_code
+                if status not in (200, 401) or result.headers.get("Content-Encoding", "identity") != "identity":
                     raise ValueError
                 payload = bytearray()
                 for chunk in result.iter_raw():
                     payload.extend(chunk)
                     if len(payload) > 32_768:
                         raise ValueError
-        caps = json.loads(payload).get("capabilities")
+        data = json.loads(payload)
+        if status == 401 and data.get("code") in ("incorrect_password", "invalid_username", "invalid_email"):
+            raise WordPressCredentialRejected("WordPress rejected the saved application credential.")
+        caps = data.get("capabilities") if status == 200 else None
         if not isinstance(caps, dict) or caps.get("edit_posts") is not True or caps.get("publish_posts") is not True:
             raise ValueError
     except (httpx.HTTPError, ValueError, AttributeError, RecursionError):
         raise ConnectionError("WordPress did not verify the application password and publishing capability.") from None
 
 
-def preflight_wordpress(home: Path, binding: Mapping, credentials: WordPressCredentials | None) -> str:
+def _recheck_wordpress_target(binding: Mapping, url: str) -> None:
+    _, target = _wordpress_target(binding)
+    if target["url"] != url:
+        raise ConnectionError("The WordPress site URL changed during Connect. Reload its tools and retry.")
+
+
+def preflight_wordpress(home: Path, binding: Mapping, check_current: Callable[[], None]) -> tuple[str, WordPressCredentials | None]:
+    """Only explicit Workspace Connect calls this path; read-only resolution never issues credentials."""
     checked, target = _wordpress_target(binding)
-    _private_path(home, checked)
+    path = _private_path(home, checked)
     url = target["url"]
-    credentials = credentials or stored_credentials(home, checked, url)
+    credentials = _stored_credentials(path, url)
+    if credentials is not None:
+        try:
+            probe_wordpress(url, credentials.username, credentials.application_password)
+        except WordPressCredentialRejected:
+            _recheck_wordpress_target(checked, url)
+        else:
+            _recheck_wordpress_target(checked, url)
+            return url, None  # Legacy credentials remain byte-for-byte unchanged.
+    check_current()
+    credentials = _provision_wordpress(checked)
+    _recheck_wordpress_target(checked, url)
     probe_wordpress(url, credentials.username, credentials.application_password)
-    return url
+    _recheck_wordpress_target(checked, url)
+    return url, credentials
 
 
-def save_credentials(home: Path, binding: Mapping, url: str, credentials: WordPressCredentials):
+def _probe_listmonk(url: str, credential: ListmonkCredentials) -> bool:
+    """Verify the dedicated read-only API role, without sending or editing campaigns."""
+    import httpx
+
+    parsed = urlsplit(url)
+    headers = {"Accept-Encoding": "identity"}
+    if parsed.scheme == "http":
+        headers["Host"] = parsed.netloc
+        url = parsed._replace(netloc=f"127.0.0.1:{parsed.port or 80}").geturl()
+
+    def fetch(client, route):
+        with client.stream("GET", url + route) as response:
+            if response.status_code not in (200, 403) or response.headers.get("Content-Encoding", "identity") != "identity":
+                raise ValueError
+            payload = bytearray()
+            for chunk in response.iter_raw():
+                payload.extend(chunk)
+                if len(payload) > 32_768:
+                    raise ValueError
+            return response.status_code, json.loads(payload)
+
+    try:
+        with httpx.Client(timeout=5, trust_env=False, follow_redirects=False, headers=headers,
+                          auth=(credential.username, credential.api_token)) as client:
+            status, body = fetch(client, "/api/profile")
+            if status == 403 and body.get("message") == "invalid API credentials":
+                return False
+            user = body.get("data") if status == 200 else None
+            if (not isinstance(user, dict) or user.get("username") != credential.username or user.get("type") != "api"
+                    or user.get("status") != "enabled" or user.get("list_role") is not None
+                    or (user.get("user_role") or {}).get("permissions") != ["campaigns:get_all"]):
+                raise ValueError
+            status, body = fetch(client, "/api/campaigns?per_page=1&no_body=true")
+            rows = (body.get("data") or {}).get("results") if status == 200 else None
+            if not isinstance(rows, list) or len(rows) > 1 or any(not isinstance(row, dict) or row.get("body") for row in rows):
+                raise ValueError
+    except (httpx.HTTPError, ValueError, AttributeError, RecursionError):
+        raise ConnectionError("Listmonk did not verify read-only campaign access. Open Listmonk and check its connection.") from None
+    return True
+
+
+def preflight_listmonk(home: Path, binding: Mapping, check_current: Callable[[], None]) -> tuple[str, ListmonkCredentials | None]:
+    checked, target = _managed_target(binding, "listmonk", "Listmonk")
+    url = target["url"]
+    previous = _read_credential_for_app(home, checked, url)
+    if isinstance(previous, ListmonkCredentials) and _probe_listmonk(url, previous):
+        fresh = None
+    else:
+        check_current()
+        try:
+            fresh = _parse_listmonk_credentials(_provision_app_credentials(checked))
+        except AppSetupRequired:
+            raise ConnectionError("Open Listmonk Admin and complete owner setup, then retry Connect.") from None
+        except (OSError, ValueError, http.client.HTTPException, RecursionError):
+            raise ConnectionError("The trusted host could not provision Listmonk access. Check the app and retry Connect.") from None
+        if _managed_target(checked, "listmonk", "Listmonk")[1]["url"] != url or not _probe_listmonk(url, fresh):
+            raise ConnectionError("Listmonk or its credential changed during Connect. Refresh and retry.")
+    if _managed_target(checked, "listmonk", "Listmonk")[1]["url"] != url:
+        raise ConnectionError("The Listmonk site URL changed during Connect. Refresh and retry.")
+    return url, fresh
+
+
+def save_credentials(home: Path, binding: Mapping, url: str, credentials: ManagedCredentials):
     """Atomically replace one deployment credential; return rollback for a failed record write."""
     path = _private_path(home, binding)
     previous = _read_private(path)
-    atomic_write_text(path, json.dumps({"url": url, "username": credentials.username,
-                                      "application_password": credentials.application_password}), create_mode=0o600)
+    field, secret = ("application_password", credentials.application_password) if isinstance(credentials, WordPressCredentials) \
+        else ("api_token", credentials.api_token)
+    atomic_write_text(path, json.dumps({"url": url, "username": credentials.username, field: secret}), mode=0o600)
 
     def rollback():
         if previous is None:
             path.unlink(missing_ok=True)
         else:
-            atomic_write_text(path, previous, create_mode=0o600)
+            atomic_write_text(path, previous, mode=0o600)
 
     return rollback
 
@@ -286,5 +473,5 @@ def resolve_wordpress(home: Path, binding: Mapping) -> dict:
     """Resolve a previously pinned binding inside workspace, never from an agent CLI or HTTP response."""
     checked, target = _wordpress_target(binding)
     credentials = stored_credentials(home, checked, target["url"])
-    return {"deployment_name": target["deployment_name"], "url": target["url"],
+    return {"url": target["url"],
             "username": credentials.username, "application_password": credentials.application_password}

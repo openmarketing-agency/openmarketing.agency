@@ -13,10 +13,10 @@ model:
   provider: custom
   base_url: https://models.example.invalid/v1
   api_key: ${MODEL_API_KEY}
-mcp_servers:
+integrations: [docs]
+integration_connections:
   docs:
-    url: https://docs.example.invalid/mcp
-    headers:
-      Authorization: Bearer ${DOCS_TOKEN}
-all-keys: [DOCS_TOKEN, MODEL_API_KEY]
+    source: external-mcp
+    endpoint_id: docs-example
+all-keys: [MODEL_API_KEY]
 available-keys: [MODEL_API_KEY]

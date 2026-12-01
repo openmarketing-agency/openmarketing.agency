@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createForegroundSupervisor } from '../src/foreground-supervisor';
@@ -44,4 +44,28 @@ test('foreground supervisor reports exhaustion instead of restarting forever', a
     expect(failure?.message).toMatch(/workspace.*restart limit/i);
     expect(supervisor.state('workspace')).toBe('failed');
   } finally { await supervisor.shutdown(); }
+});
+
+test('foreground supervisor attaches only the checked private input as a regular descriptor', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oma-supervisor-'));
+  const path = join(dir, 'private-input');
+  const linked = join(dir, 'link');
+  const signal = join(dir, 'verified');
+  const supervisor = createForegroundSupervisor<'workspace'>({ stopTimeoutMs: 300 });
+  try {
+    const spec = { cwd: dir, env: {}, argv: ['/bin/sh', '-c',
+      'test -f /dev/fd/0 && test "$(wc -c </dev/fd/0)" -eq 64 || exit 1; printf verified > verified; exec /bin/sleep 60'] as const };
+    const attachment = (path: string) => ({ ...spec, privateInput: { path, uid: process.geteuid!() } });
+    writeFileSync(path, 'a'.repeat(64), { mode: 0o600 });
+    symlinkSync(path, linked);
+    expect(() => supervisor.start('workspace', attachment(linked))).toThrow();
+    expect(() => supervisor.start('workspace', attachment(path))).toThrow('Unsafe OMA private worker input');
+    chmodSync(path, 0o400);
+    supervisor.start('workspace', attachment(path));
+    await until(() => contents(signal) === 'verified');
+    expect(supervisor.state('workspace')).toBe('active');
+  } finally {
+    await supervisor.shutdown();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

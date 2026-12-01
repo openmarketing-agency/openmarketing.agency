@@ -211,9 +211,9 @@ def test_sync_applies_only_saved_settings_to_the_owning_profile(tmp_path, monkey
     record = source / "config.yaml"
     old_revision = sha256(record.read_bytes()).hexdigest()
     settings = {"model": {"default": "new-model", "api_key": "${MODEL_KEY}"},
-                "mcp_servers": {"example": {"url": "https://example.invalid/mcp"}}}
+                "integration_connections": {"docs": {"source": "external-mcp", "endpoint_id": "example"}}}
     atomic_config_replace(record, {**read_mapping(record), **settings,
-                                   "agent": {"enabled_toolsets": ["mcp-example"], "disabled_toolsets": ["tts"],
+                                   "agent": {"enabled_toolsets": ["mcp-oma-external-docs"], "disabled_toolsets": ["tts"],
                                              "reasoning_effort": "high", "max_turns": 99},
                                    "tools": {"tool_search": {"enabled": "off", "eager_toolsets": None}}})
     (source / "SOUL.md").write_text("Updated persona.\n", encoding="utf-8")
@@ -222,13 +222,14 @@ def test_sync_applies_only_saved_settings_to_the_owning_profile(tmp_path, monkey
     assert read_user_config_raw(native / "config.yaml")["model"] != settings["model"]
 
     assert set(sync_standalone_agent(tmp_path, role)["updated"]) == {
-        "model", "mcp_servers", "agent.enabled_toolsets", "agent.disabled_toolsets",
+        "model", "mcp_servers", "_oma_managed_mcp_servers", "agent.enabled_toolsets", "agent.disabled_toolsets",
         "agent.reasoning_effort", "SOUL.md",
     }
     applied = read_user_config_raw(native / "config.yaml")
-    assert {key: applied[key] for key in settings} == settings
-    # The record's explicit MCP map replaces the profile's, and its tools stay admitted.
-    assert set(applied["agent"]["enabled_toolsets"]) == {*BASE_TOOLSETS, "mcp-example"}
+    assert applied["model"] == settings["model"]
+    assert applied["mcp_servers"]["oma-external-docs"] == {"oma_approved_endpoint": "example"}
+    assert "integration_connections" not in applied and "mcp_servers" not in read_mapping(record)
+    assert "mcp-oma-external-docs" in applied["agent"]["enabled_toolsets"]
     assert applied["agent"]["disabled_toolsets"] == ["tts"]
     assert applied["agent"]["reasoning_effort"] == "high"
     assert applied["tools"]["tool_search"] == {"enabled": "on", "eager_toolsets": ["file", "skills", "memory"]}

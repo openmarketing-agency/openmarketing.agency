@@ -71,15 +71,24 @@ def human_approval_matches(conn: sqlite3.Connection, key: tuple[str, str, int], 
                         "AND draft_hash = ? AND approver = ?", (*key, digest, approver)).fetchone() is not None
 
 
-def record_wordpress_binding(home: Path, campaign: str, binding: dict | None, destination_revision: str | None) -> None:
-    """Mirror only the checked result of an authenticated connection change, never a queue payload."""
+@contextmanager
+def wordpress_binding_transaction(home: Path, campaign: str, binding: dict | None, destination_revision: str | None):
+    """Authorize only a checked connection change whose campaign write succeeds."""
     managed = binding if binding and binding.get("source") == "oma-managed" else None
     if not managed and not os.environ.get("OMA_CONNECTOR_PRIVATE_DIR"):
+        yield
         return
     with open_journal(private_directory(home)) as conn, conn:
         conn.execute("INSERT INTO campaign_policy (campaign, binding, destination_revision) VALUES (?, ?, ?) "
                      "ON CONFLICT(campaign) DO UPDATE SET binding = excluded.binding, destination_revision = excluded.destination_revision",
                      (campaign, json.dumps(managed, sort_keys=True) if managed else None, destination_revision))
+        yield
+
+
+def record_wordpress_binding(home: Path, campaign: str, binding: dict | None, destination_revision: str | None) -> None:
+    """Mirror only the checked result of an authenticated connection change, never a queue payload."""
+    with wordpress_binding_transaction(home, campaign, binding, destination_revision):
+        pass
 
 
 def record_wordpress_mode(home: Path, campaign: str, requested_mode: str) -> None:

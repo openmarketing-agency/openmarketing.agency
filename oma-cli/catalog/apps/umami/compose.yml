@@ -7,6 +7,7 @@ services:
       APP_SECRET: ${APP_SECRET}
       UMAMI_ADMIN_PASSWORD: ${UMAMI_ADMIN_PASSWORD}
       DISABLE_TELEMETRY: "1"
+      MCP_ENABLED: "1"
     depends_on:
       db:
         condition: service_healthy

@@ -35,10 +35,18 @@ async function fixture(t: import("node:test").TestContext) {
         app_id: "wordpress", name: "WordPress", description: "CMS", version: "1.0", installable: true,
         settings: [{ name: "SECRET", required: true, secret: true, default: "default-secret", injected: key }],
         deployment: { deployment_id: "dep-1", deployment_name: "Test Site", version: "1.0", state: "healthy", url: "https://user:password@site.test/" },
+      }, {
+        app_id: "ghost", name: "Ghost", description: "CMS", version: "2.0", installable: true, settings: [],
+        deployment: { deployment_id: "dep-2", version: "2.0", state: "running", url: "https://blog.test/" },
       }] },
       "/apps/plan": { plan_id: "plan-1", steps: ["Prepare dependencies", "echo install-secret"] },
+      "/apps/camofox": { enabled: false, running: false, healthy: false, privateKey: key },
       "/apps/operations": { operation_id: "op-1", status: "queued" },
-      "/apps/operations/op-1": { operation_id: "op-1", status: "failed", error: key },
+      "/apps/operations/op-1": { operation_id: "op-1", status: "failed", error: key, progress: [
+        { stage: "checking_capacity", status: "succeeded", output: key },
+        { stage: "pulling_images", app_id: "wordpress", status: "failed", error: key },
+        { stage: key, status: "failed" },
+      ] },
       "/workspace/app-deployments/dep-1/usage": { campaigns },
     };
     if (!(path in result)) res.statusCode = 404;
@@ -71,8 +79,25 @@ test("guards session, origin, query, payload, and direct execution before contac
   assert.equal((await call("?unexpected=1")).status, 422);
   assert.equal((await call("/plan", { ...remove, purge: true })).status, 422);
   assert.equal((await call("/plan", { ...remove, deployment_id: "../dep-1" })).status, 422);
+  assert.equal((await call("/plan", { ...remove, action: "rename", deployment_name: "New Site" })).status, 422);
   assert.equal((await call("/operations", { plan_id: "plan-1" })).status, 422);
   assert.deepEqual(calls, []);
+});
+
+test("Camofox uses the authenticated, same-origin host plan flow and exposes only status", async (t) => {
+  const { calls } = await fixture(t);
+  const enable = { action: "camofox", enabled: true };
+  assert.equal((await call("/camofox", undefined, { who: async () => null })).status, 401);
+  assert.equal((await call("/plan", enable, { origin: "https://other.test" })).status, 403);
+  assert.equal((await call("/plan", { ...enable, api_key: "untrusted" })).status, 422);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await (await call("/camofox")).json(), { enabled: false, running: false, healthy: false });
+  const { plan_id } = await (await call("/plan", enable)).json();
+  assert.equal((await call("/operations", { plan_id }, { who: async () => ({ id: "other" }) })).status, 422);
+  assert.equal((await call("/operations", { plan_id })).status, 202);
+  assert.deepEqual(calls.map(({ path, body }) => [path, body]), [
+    ["/apps/camofox", undefined], ["/apps/plan", enable], ["/apps/operations", { plan_id: "plan-1" }],
+  ]);
 });
 
 test("inventory, preview, confirmation and operation reads have a secret-free browser contract", async (t) => {
@@ -81,8 +106,10 @@ test("inventory, preview, confirmation and operation reads have a secret-free br
   assert.equal(get.status, 200);
   assert.equal(get.headers.get("cache-control"), "private, no-store");
   const inventory = await get.json();
-  assert.equal(inventory.apps[0].deployment.deployment_name, "Test Site");
-  assert.equal(inventory.apps[0].deployment.url, null);
+  assert.equal(inventory.apps[0].name, "WordPress");
+  assert.deepEqual(inventory.apps[0].deployment, { deployment_id: "dep-1", version: "1.0", state: "healthy", url: null });
+  assert.equal(inventory.apps[1].name, "Ghost");
+  assert.deepEqual(inventory.apps[1].deployment, { deployment_id: "dep-2", version: "2.0", state: "running", url: "https://blog.test/" });
   assert.deepEqual(inventory.apps[0].settings, [{ name: "SECRET", required: true, secret: true }]);
   const plan = await call("/plan", { action: "install", app_id: "wordpress", settings: { SECRET: "install-secret" } });
   assert.equal(plan.status, 200);
@@ -94,6 +121,10 @@ test("inventory, preview, confirmation and operation reads have a secret-free br
   assert.deepEqual(await started.json(), { operation_id: "op-1", status: "queued" });
   const status = await (await call("/operations/op-1")).json();
   assert.equal(status.status, "failed");
+  assert.deepEqual(status.progress, [
+    { stage: "checking_capacity", status: "succeeded" },
+    { stage: "pulling_images", app_id: "wordpress", status: "failed" },
+  ]);
   assert.doesNotMatch(JSON.stringify(status), new RegExp(key));
   assert.deepEqual(calls.map(({ path }) => path), ["/apps", "/apps/plan", "/apps/operations", "/apps/operations/op-1"]);
   assert(calls.every(({ auth }) => auth === `Bearer ${key}`));

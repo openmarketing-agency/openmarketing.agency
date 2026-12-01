@@ -62,7 +62,7 @@ with TemporaryDirectory() as temporary:
     assert saved["campaigns"][0]["goals"] == ["Qualified leads"]
     assert "toolSuggestions" not in saved["campaigns"][0]
     assert saved["campaigns"][0]["integrationConfigInvalid"] is False
-    wordpress = {"id": "wordpress", "name": "Wordpress", "slug": "wordpress_com", "local": True}
+    wordpress = {"id": "wordpress", "name": "WordPress", "slug": "wordpress_com", "local": True}
     assert [row for row in workspace.campaign_integration_catalog() if row["slug"] == "wordpress_com"] == [wordpress]
     assert saved["campaigns"][0]["requiredIntegrations"] == [
         {"id": "discord", "name": "Discord", "slug": "discord"},
@@ -127,7 +127,6 @@ with TemporaryDirectory() as temporary:
     new_campaign.write_text(base + "integrations: [wordpress]\n")
     saved_social = records(root)["campaigns"][1]
     assert saved_social["requiredIntegrations"] == [wordpress]
-    assert saved_social["manualIntegrations"] == []
     assert saved_social["integrationConfigInvalid"] is False
     new_campaign.write_text(base + "integrations: [wordpress-com, wordpress]\n")
     saved_social = records(root)["campaigns"][1]
@@ -275,13 +274,11 @@ with TemporaryDirectory() as temporary:
     campaign.write_text(
         "# Campaign notes\nid: seo\nname: Organic search\n"
         "model: {default: old-model, context_length: 2000}\n"
-        "mcp_servers: {other: {url: 'https://other.example.test/mcp'}}\n"
     )
     original = campaign.read_bytes()
     update = {
         "revision": sha256(original).hexdigest(), "provider": "litellm-proxy", "modelId": "proxy-model",
         "baseUrl": "https://proxy.example.test/v1", "setModelKey": True,
-        "composioUrl": "https://backend.composio.dev/tool_router/trs_example/mcp",
     }
     reject_call(422, update_campaign_configuration, root, "seo", {
         **update, "composioUrl": "https://backend.composio.dev.unrelated.test/tool_router/trs_example/mcp",
@@ -300,16 +297,12 @@ with TemporaryDirectory() as temporary:
         "default": "proxy-model", "context_length": 2000, "provider": "custom",
         "base_url": update["baseUrl"], "api_key": "${HERMES_MODEL_API_KEY}", "key_env": "HERMES_MODEL_API_KEY",
     }
-    assert saved["mcp_servers"] == {
-        "other": {"url": "https://other.example.test/mcp"},
-        "composio": {"url": update["composioUrl"], "headers": {"x-api-key": "${COMPOSIO_API_KEY}"}},
-    }
+    assert "mcp_servers" not in saved
     reject_call(409, update_campaign_configuration, root, "seo", update)
     reject_call(422, update_campaign_configuration, root, "seo", {
         **update, "revision": configuration["revision"], "baseUrl": "https://next.example.test", "setModelKey": False,
     })
-    keys = {"HERMES_MODEL_API_KEY": "fixture-model-key", "COMPOSIO_API_KEY": "fixture-composio-key",
-            "EXTRA_TOOL_TOKEN": "fixture-extra-key"}
+    keys = {"HERMES_MODEL_API_KEY": "fixture-model-key", "EXTRA_TOOL_TOKEN": "fixture-extra-key"}
     with patch.dict(os.environ, {"UNRELATED_TOKEN": "fixture-unrelated"}), patch.object(workspace, "ensure_bundled_campaign_routing"), patch.object(workspace.subprocess, "Popen") as native:
         worker = native.return_value.__enter__.return_value
         worker.returncode = 0
@@ -346,10 +339,10 @@ with TemporaryDirectory() as temporary:
         assert safe_load(campaign.read_text())["model"]["api_key"] == "${OMA_HERMES_API_KEY}"
     cleared = update_campaign_configuration(root, "seo", {
         **update, "revision": legacy_revision, "provider": "", "modelId": "",
-        "baseUrl": "", "setModelKey": False, "composioUrl": "",
+        "baseUrl": "", "setModelKey": False,
     })
-    assert cleared["modelId"] == "" and cleared["composioUrl"] == ""
+    assert cleared["modelId"] == "" and "composioUrl" not in cleared
     assert "model" not in safe_load(campaign.read_text())
-    assert safe_load(campaign.read_text())["mcp_servers"] == {"other": {"url": "https://other.example.test/mcp"}}
+    assert "mcp_servers" not in safe_load(campaign.read_text())
 
 print("Workspace record reads and edits passed")

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from hmac import compare_digest
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -33,6 +34,7 @@ _MAX_DRAFT_BYTES = 96 * 1024
 _SELECT = """SELECT p.*, r.draft FROM publications p JOIN publication_revisions r
     ON r.publication_id = p.id AND r.revision = p.revision"""
 _REVISE_DESTINATION = "The managed WordPress destination changed. Save and approve a new revision."
+_LOG = logging.getLogger(__name__)
 
 
 class PublicationError(ValueError):
@@ -236,7 +238,7 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
                          (revision, status, at, at if automatic else None, item_id))
         conn.execute("INSERT INTO publication_revisions VALUES (?, ?, ?)", (item_id, revision, payload))
         record = _view(_row(conn, item_id))
-    return _enqueue(home, directory, config, item_id, record["revision"]) if automatic else record
+    return _try_enqueue(home, directory, config, record) if automatic else record
 
 
 def approve_publication(home: Path, campaign_id: str, publication_id: str, revision: int, approver: str) -> dict:
@@ -265,7 +267,8 @@ def approve_publication(home: Path, campaign_id: str, publication_id: str, revis
                          (approver, at, at, publication_id))
         elif row["approved_by"] is None:
             raise PublicationError(409, "The publication is no longer awaiting approval.")
-    return _enqueue(home, directory, config, publication_id, revision)
+        record = _view(_row(conn, publication_id))
+    return _try_enqueue(home, directory, config, record)
 
 
 def _task_body(publication_id: str, revision: int, *, managed: bool) -> str:
@@ -283,13 +286,26 @@ def _task_body(publication_id: str, revision: int, *, managed: bool) -> str:
             "If claim refuses, do not publish. If delivery is uncertain, do not resend; report it for verification.")
 
 
+def _try_enqueue(home: Path, directory: Path, config: dict, record: dict) -> dict:
+    try:
+        return _enqueue(home, directory, config, record["id"], record["revision"])
+    except (OSError, sqlite3.Error):
+        # Approval is durable. Return the saved ID/revision so a caller doesn't submit a new post.
+        _LOG.warning("Publisher handoff pending for publication %s revision %d; workspace will retry.",
+                     record["id"], record["revision"])
+        return record
+
+
 def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, revision: int) -> dict:
-    # Approval commits before a task can run. A retry repairs an interrupted handoff without duplicating it.
+    # Serialize attempts for this revision across processes. If Kanban committed before we
+    # did, its idempotency key lets us link the original card instead of creating another.
     with connect_campaign_data(directory, write=True) as conn:
         row = _row(conn, publication_id)
         _check_revision(row, revision)
-        if row["status"] != "approved" or row["task_id"]:
+        if (row["status"] != "approved" or row["task_id"] or not row["approved_at"]
+                or (config.get("mode", DEFAULT_CAMPAIGN_MODE) != "yolo" and not row["approved_by"])):
             return _view(row)
+        _check_wordpress_destination(config, json.loads(row["draft"]))
         publisher, board = _publisher(home, config)
         with bind_profile_scope(home, hydrate_secrets=False), connect_closing(board=board) as board_conn:
             task_id = kanban_db.create_task(
@@ -375,13 +391,14 @@ def claim_publication(home: Path, campaign_id: str, agent_id: str, publication_i
         return {**_view(_row(conn, publication_id)), "claim_token": token}
 
 
-def human_approved_task(directory: Path, task_id: str) -> bool:
-    """Control only admits a Kanban task linked to a human-approved publication."""
+def linked_publication_task(directory: Path, task_id: str, *, require_human: bool = False) -> bool:
+    """Do not run a delivery card before the approved revision has linked it."""
     try:
         with connect_campaign_data(directory) as conn:
             return bool(conn and conn.execute(
-                "SELECT 1 FROM publications WHERE task_id = ? AND approved_by IS NOT NULL AND status = 'approved'",
-                (task_id,),
+                "SELECT 1 FROM publications WHERE task_id = ? AND approved_at IS NOT NULL "
+                "AND (NOT ? OR (approved_by IS NOT NULL AND status = 'approved'))",
+                (task_id, require_human),
             ).fetchone())
     except (OSError, ValueError, sqlite3.Error):
         return False

@@ -3,36 +3,25 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, RefreshCw } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, LoaderCircle, RefreshCw, Server } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { DEPLOYMENT_NAME_MAX, type AppAction, type AppInventory, type AppOperation, type AppPlanRequest, type LocalApp } from "@/lib/apps";
+import type { AppInventory, AppOperation, AppPlanRequest } from "@/lib/apps";
 import { AppsApiError, appsClient, appsError, type AppPreview } from "@/lib/apps-client";
 import { appCardActions, appState, type AppsSelection } from "@/lib/apps-view";
+import { appActionName, appActionTitle, appProgressTitle, type AppChoice, useAppOperation } from "@/lib/use-app-operation";
+import { OperationProgress, RuntimeSetup } from "./apps-runtime";
+import { InstallConfirm } from "./install-confirm";
 
-const actionName: Record<AppAction, string> = {
-  init: "Set up local apps", install: "Install", start: "Start", stop: "Stop", restart: "Restart", rename: "Rename", remove: "Remove",
-};
-const operationState = { queued: "Queued", running: "Running", succeeded: "Completed", failed: "Failed" };
-type ChosenAction = { action: "init" } | { action: Exclude<AppAction, "init">; app: LocalApp };
-type Tracking = { id: string; title: string };
-type Notice = { text: string; error: boolean };
-
-function actionTitle(choice: ChosenAction) {
-  return choice.action === "init" ? actionName.init : `${actionName[choice.action]} ${choice.app.deployment?.deployment_name ?? choice.app.name}`;
+function focusAppsHeading() {
+  document.querySelector<HTMLHeadingElement>(".local-apps h1")?.focus();
 }
 
 export function AppsManager({ selection }: { selection: AppsSelection }) {
   const [inventory, setInventory] = useState<AppInventory>();
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState<string>();
-  const [choice, setChoice] = useState<ChosenAction>();
-  const [tracking, setTracking] = useState<Tracking>();
-  const [operation, setOperation] = useState<AppOperation>();
-  const [pollError, setPollError] = useState<string>();
-  const [pollAttempt, setPollAttempt] = useState(0);
-  const [notice, setNotice] = useState<Notice>();
+  const [choice, setChoice] = useState<AppChoice>();
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -56,45 +45,23 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [load]);
 
-  const finish = useCallback(async (current: AppOperation, title: string, signal?: AbortSignal) => {
-    const error = current.status === "failed";
-    setNotice({ text: error ? `${title} failed. ${current.error ?? "Check the host app manager."} Operation: ${current.operation_id}` : `${title} completed.`, error });
-    await load(signal);
-    if (!signal?.aborted) setTracking(undefined);
-  }, [load]);
+  const { operation, tracking, pollError, accept, dismiss, retry } = useAppOperation(() => void load());
 
-  useEffect(() => {
-    if (!tracking) return;
-    const controller = new AbortController();
-    let timer = window.setTimeout(poll, 1000);
-    async function poll() {
-      if (!tracking || controller.signal.aborted) return;
-      try {
-        const current = await appsClient.status(tracking.id, controller.signal);
-        if (controller.signal.aborted) return;
-        setOperation(current);
-        if (current.status === "queued" || current.status === "running") timer = window.setTimeout(poll, 1500);
-        else await finish(current, tracking.title, controller.signal);
-      } catch (error) {
-        if (!controller.signal.aborted) setPollError(appsError(error, "Couldn’t check progress. The operation may still be running."));
-      }
-    }
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [finish, pollAttempt, tracking]);
-
-  function accepted(current: AppOperation, title: string) {
+  function accepted(current: AppOperation, selectedAction: AppChoice) {
     setChoice(undefined);
-    setPollError(undefined);
-    setOperation(current);
-    if (current.status === "queued" || current.status === "running") setTracking({ id: current.operation_id, title });
-    else void finish(current, title);
+    accept(current, selectedAction);
   }
 
-  const installed = inventory?.apps.filter((app) => app.deployment) ?? [];
+  const installed = inventory?.apps.filter((app) => app.deployment && app.app_id !== "traefik") ?? [];
+  const router = inventory?.apps.find((app) => app.app_id === "traefik")?.deployment;
+  const routerState = appState(router?.state ?? "unknown");
+  const names = new Map(inventory?.apps.map((app) => [app.app_id, app.name] as const));
+  names.set("traefik", "Traefik");
   const catalog = inventory?.apps.filter((app) => app.installable) ?? [];
   const selected = inventory?.apps.find((app) => app.app_id === selection.appId);
   const busy = loading || !!tracking || !!choice;
-  const choose = (next: ChosenAction) => { setNotice(undefined); setChoice(next); };
+  const setupInProgress = operation?.choice.action === "init" && Boolean(tracking);
+  const choose = (next: AppChoice) => setChoice(next);
   return (
     <div className="local-apps">
       {selection.backHref && <Link href={selection.backHref} className="local-apps-back"><ArrowLeft size={16} aria-hidden="true" /> Back to campaign tools</Link>}
@@ -104,21 +71,20 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
       </header>
       {selection.invalid && <p className="local-apps-note" role="status">Some details in the Apps link are invalid. You can still manage local apps here.</p>}
       {selection.backHref && <p className="local-apps-note">Installing or starting an app here does not connect it to your campaign. Return to campaign tools to connect it.</p>}
-      {notice && <p className="local-apps-note" role={notice.error ? "alert" : "status"}>{notice.text}</p>}
-      {tracking && operation && <section aria-label="App operation" className="local-apps-note">
-        <p role="status"><strong>{tracking.title}:</strong> {operationState[operation.status]} · Operation {operation.operation_id}</p>
-        {pollError && <><p role="alert">{pollError}</p><div className="local-apps-actions">
-          <Button type="button" variant="outline" onClick={() => { setPollError(undefined); setPollAttempt((n) => n + 1); }}>Retry status</Button>
-          <Button type="button" variant="ghost" onClick={() => { setTracking(undefined); void load(); }}>Stop watching</Button>
-        </div></>}
-      </section>}
-      {loading && <p role="status" className="local-apps-note">Checking local apps…</p>}
+      {operation && <OperationProgress operation={operation.receipt} title={appProgressTitle(operation.choice, operation.receipt.status)} names={names}
+        pollError={pollError} onRetry={retry} onDismiss={() => {
+          dismiss();
+          if (tracking) void load();
+        }} />}
+      {loading && !operation && <p role="status" className="local-apps-note">Checking local apps…</p>}
       {unavailable && <section className="local-apps-note" role="alert"><h2>Local apps unavailable</h2><p>{unavailable}</p></section>}
-      {inventory && !inventory.initialized && <section className="local-apps-note">
-        <h2>Set up local apps</h2><p>Initialize the app manager on this host before installing apps.</p>
-        <Button type="button" disabled={busy} onClick={() => choose({ action: "init" })}>Review setup</Button>
-      </section>}
+      {inventory && !inventory.initialized && !setupInProgress && <RuntimeSetup busy={busy} onReview={() => choose({ action: "init" })} />}
       {inventory?.initialized && <>
+        <section className="local-apps-runtime-status" aria-label="Apps runtime">
+          <span className="local-apps-icon"><Server aria-hidden="true" /></span>
+          <div><strong>Apps runtime</strong><p>Traefik · App routing{router ? ` · Version ${router.version}` : ""}</p></div>
+          <span className="local-apps-state" data-tone={routerState.tone}>{routerState.label}</span>
+        </section>
         {selection.appId && (!selected || (!selected.deployment && !selected.installable)) &&
           <p className="local-apps-note" role="status">The requested app is not available in this host’s catalog.</p>}
         {selection.intent === "start" && selected && !selected.deployment &&
@@ -132,13 +98,13 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
               const state = appState(deployment.state);
               const highlighted = app.app_id === selection.appId;
               return <article className="local-apps-card" key={deployment.deployment_id} data-selected={highlighted || undefined}>
-                <div className="local-apps-card-heading"><h3>{deployment.deployment_name}</h3><span className="local-apps-state" data-tone={state.tone}>{state.label}</span></div>
-                <p>{app.name} · Version {deployment.version}</p>
+                <div className="local-apps-card-heading"><h3>{app.name}</h3><span className="local-apps-state" data-tone={state.tone}>{state.label}</span></div>
+                <p>Version {deployment.version}</p>
                 <div className="local-apps-actions">
                   {deployment.url && state.open && <Button asChild variant="outline"><a href={deployment.url} target="_blank" rel="noopener noreferrer">Open app <ArrowUpRight aria-hidden="true" /></a></Button>}
                   {appCardActions(deployment.state).map((action) => action !== "init" && <Button key={action} type="button"
                     variant={highlighted && selection.intent === action ? "default" : action === "remove" ? "ghost" : "outline"}
-                    disabled={busy} onClick={() => choose({ action, app })}>{actionName[action]}</Button>)}
+                    disabled={busy} onClick={() => choose({ action, app })}>{appActionName[action]}</Button>)}
                 </div>
               </article>;
             })}
@@ -160,44 +126,56 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
           </div>
         </section>
       </>}
-      {choice && <AppReview choice={choice} onClose={() => setChoice(undefined)} onAccepted={accepted} />}
+      {choice?.action === "install" ? <InstallConfirm app={choice.app} onClose={() => setChoice(undefined)} restoreFocus={focusAppsHeading}
+        onAccepted={(receipt) => accepted(receipt, choice)} />
+        : choice && <AppReview choice={choice} onClose={() => setChoice(undefined)} onAccepted={accepted} />}
     </div>
   );
 }
 
-function AppReview({ choice, onClose, onAccepted }: { choice: ChosenAction; onClose: () => void; onAccepted: (operation: AppOperation, title: string) => void }) {
+function AppReview({ choice, onClose, onAccepted }: {
+  choice: Exclude<AppChoice, { action: "install" }>; onClose: () => void;
+  onAccepted: (operation: AppOperation, choice: AppChoice) => void;
+}) {
+  const autoPreview = choice.action === "init";
   const [plan, setPlan] = useState<AppPreview>();
   const [pending, setPending] = useState(false);
+  const [preparing, setPreparing] = useState(autoPreview);
   const [error, setError] = useState<{ text: string; campaigns?: { id: string; name: string }[] }>();
-  const title = actionTitle(choice);
-  const app = choice.action !== "init" ? choice.app : undefined;
-  const deployment = app?.deployment;
+  const title = appActionTitle(choice);
+  const deployment = choice.action !== "init" ? choice.app.deployment : undefined;
+
+  useEffect(() => {
+    if (!autoPreview) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const next = await appsClient.preview({ action: "init" }, controller.signal);
+        if (!controller.signal.aborted) setPlan(next);
+      } catch (err) {
+        if (!controller.signal.aborted) setError({ text: appsError(err, "Couldn’t load the host plan. Try again.") });
+      } finally {
+        if (!controller.signal.aborted) setPreparing(false);
+      }
+    }, 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [autoPreview, choice]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
-    const form = new FormData(event.currentTarget);
+    if (pending || preparing) return;
     setPending(true);
     setError(undefined);
     try {
       if (plan) {
-        onAccepted(await appsClient.execute(plan.plan_id), title);
+        onAccepted(await appsClient.execute(plan.plan_id), choice);
         return;
       }
       let request: AppPlanRequest;
       if (choice.action === "init") request = { action: "init" };
-      else if (choice.action === "install") {
-        const settings = Object.fromEntries(choice.app.settings.flatMap(({ name }) => {
-          const value = String(form.get(name) ?? "");
-          return value ? [[name, value]] : [];
-        }));
-        request = { action: "install", app_id: choice.app.app_id, settings };
-      } else {
+      else {
         if (!deployment) return;
-        const target = { app_id: choice.app.app_id, deployment_id: deployment.deployment_id };
-        request = choice.action === "rename"
-          ? { action: "rename", ...target, deployment_name: String(form.get("deployment_name") ?? "").trim() }
-          : { action: choice.action, ...target };
+        request = { action: choice.action, app_id: choice.app.app_id, deployment_id: deployment.deployment_id };
       }
       setPlan(await appsClient.preview(request));
     } catch (err) {
@@ -213,21 +191,17 @@ function AppReview({ choice, onClose, onAccepted }: { choice: ChosenAction; onCl
       <Dialog.Overlay className="local-apps-overlay" />
       <Dialog.Content className="local-apps-dialog" onCloseAutoFocus={(event) => {
         event.preventDefault();
-        document.querySelector<HTMLHeadingElement>(".local-apps h1")?.focus();
+        focusAppsHeading();
       }}>
         <Dialog.Title>{title}</Dialog.Title>
         <Dialog.Description>
           {choice.action === "remove" ? "The host will stop and remove this deployment without purging its data. Campaign connections must be switched or disconnected first."
+            : choice.action === "init" ? "Review what OMA will configure on this host. Nothing changes until you start setup."
             : "Preview the host changes, then confirm to apply them."}
         </Dialog.Description>
         <form onSubmit={submit}>
-          {!plan && choice.action === "rename" && <label>Deployment name<Input name="deployment_name" maxLength={DEPLOYMENT_NAME_MAX} defaultValue={deployment?.deployment_name} required /></label>}
-          {!plan && choice.action === "install" && app?.settings.map((setting) => <label key={setting.name}>{setting.name}
-            <Input name={setting.name} type={setting.secret ? "password" : "text"} placeholder={setting.default || undefined}
-              required={setting.required && !setting.default} autoComplete={setting.secret ? "new-password" : "off"} maxLength={4096} />
-            {setting.description && <small>{setting.description}</small>}
-          </label>)}
-          {plan && <div className="local-apps-plan" role="status"><h3>Plan</h3>
+          {preparing && <p className="local-apps-preview-loading" role="status"><LoaderCircle size={16} aria-hidden="true" className="local-apps-spin" /> Getting the plan from the host…</p>}
+          {plan && <div className="local-apps-plan" role="status"><h3>What will change</h3>
             {plan.steps.length ? <ol>{plan.steps.map((step, index) => <li key={index}>{step}</li>)}</ol> : <p>The host has no additional steps to show.</p>}
             {choice.action === "remove" && <p>No campaign connections were found. They will be checked again when you confirm.</p>}
           </div>}
@@ -236,9 +210,9 @@ function AppReview({ choice, onClose, onAccepted }: { choice: ChosenAction; onCl
           </ul> : null}</div>}
           <div className="local-apps-actions">
             <Button type="button" variant="outline" onClick={onClose} disabled={pending}>Cancel</Button>
-            <Button type="submit" variant={plan && choice.action === "remove" ? "destructive" : "default"} disabled={pending}>
-              {pending ? (plan ? "Confirming…" : "Preparing preview…") : plan ? "Confirm" : "Preview changes"}
-            </Button>
+            {!preparing && <Button type="submit" variant={plan && choice.action === "remove" ? "destructive" : "default"} disabled={pending}>
+              {pending ? (plan ? "Starting…" : "Preparing preview…") : plan ? (choice.action === "init" ? "Start setup" : "Confirm") : autoPreview ? "Retry preview" : "Preview changes"}
+            </Button>}
           </div>
         </form>
       </Dialog.Content>

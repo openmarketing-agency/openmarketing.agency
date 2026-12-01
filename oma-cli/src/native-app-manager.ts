@@ -1,11 +1,19 @@
 import { join } from 'node:path';
+import { z } from 'zod';
 import { Context } from './app-manager/core/context';
 import { inventory, migrateDeployments, type DeploymentTarget } from './app-manager/workspace-apps';
-import { AppBridgeError, serveHostAppManager, type AppManagerBackend } from './host-app-manager';
+import { AppBridgeError, defineCredentialAdapter, serveHostAppManager, wordpressCredentialSchema, type AppManagerBackend, type CamofoxControl } from './host-app-manager';
 import { loopbackRequest } from './native-agent';
 import { checkManagerHome, createAppOperations } from './native-app-operations';
 import { catalogMetadata } from './app-manager/catalog';
 import { DeploymentId } from './app-manager/schemas';
+import { OmaError } from './app-manager/core/errors';
+import { provisionWordPress } from './app-manager/wordpress-provision';
+import { provisionListmonk } from './app-manager/listmonk-provision';
+
+const listmonkCredentials = z.strictObject({
+  username: z.string().regex(/^oma_connect_[a-f0-9]{32}$/), api_token: z.string().regex(/^[A-Za-z0-9]{48}$/),
+});
 
 /** Private Workspace authority: all failures and older workers without the route deny removal. */
 export function workspaceRemovalGuard(port: number, workspaceKey: string) {
@@ -48,16 +56,42 @@ export function createNativeAppBackend(home: string, guard: (target: DeploymentT
       return result;
     },
     async preview(request) { await ensureReady(); return ops.preview(request); },
-    async execute(request, plan) { await ensureReady(); await ops.execute(request, plan); },
+    async execute(request, plan, report) { await ensureReady(); await ops.execute(request, plan, report); },
+    credentialAdapters: {
+      listmonk: defineCredentialAdapter('listmonk', listmonkCredentials, async target => {
+        await ensureReady();
+        const ctx = context();
+        checkManagerHome(ctx);
+        try { return await provisionListmonk(ctx, target); }
+        catch (error) {
+          if (error instanceof OmaError && error.code === 'LISTMONK_TARGET_CHANGED') throw new AppBridgeError('stale');
+          if (error instanceof OmaError && error.code === 'LISTMONK_SETUP_REQUIRED') throw new AppBridgeError('appSetup');
+          throw new AppBridgeError('unavailable');
+        }
+      }),
+      wordpress: defineCredentialAdapter('wordpress', wordpressCredentialSchema, async target => {
+        await ensureReady();
+        const ctx = context();
+        checkManagerHome(ctx);
+        try { return await provisionWordPress(ctx, target); }
+        catch (error) {
+          if (error instanceof OmaError && error.code === 'WORDPRESS_TARGET_CHANGED') throw new AppBridgeError('stale');
+          if (error instanceof OmaError && error.code === 'LOCK_HELD') throw new AppBridgeError('busy');
+          throw new AppBridgeError('unavailable');
+        }
+      }),
+    },
   };
 }
 
-export function startNativeAppManager({ oma, ports, credentials }: {
+export function startNativeAppManager({ oma, ports, credentials, camofox }: {
   oma: string; ports: { appManager: number; workspace: number };
-  credentials: { operatorKey: string; inventoryKey: string; workspaceKey: string };
+  credentials: { operatorKey: string; inventoryKey: string; workspaceKey: string; provisionKey?: string };
+  camofox?: CamofoxControl;
 }) {
-  const { operatorKey, inventoryKey, workspaceKey } = credentials;
+  const { operatorKey, inventoryKey, workspaceKey, provisionKey } = credentials;
+  if (provisionKey === workspaceKey) throw new Error('App-manager credential audiences must use different keys.');
   const adapter = createNativeAppBackend(join(oma, 'catalog-apps'), workspaceRemovalGuard(ports.workspace, workspaceKey));
-  try { return serveHostAppManager({ port: ports.appManager, operatorKey, inventoryKey, adapter }); }
+  try { return serveHostAppManager({ port: ports.appManager, operatorKey, inventoryKey, provisionKey, adapter, camofox }); }
   catch { throw new Error(`Could not start the host app manager on loopback port ${ports.appManager}.`); }
 }

@@ -4,18 +4,20 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import Ajv from 'ajv';
 import { Context } from '../../src/app-manager/core/context';
 import { acquireLock } from '../../src/app-manager/core/lock';
 import { writeJson } from '../../src/app-manager/core/fs';
 import { loadManifest } from '../../src/app-manager/catalog';
 import { renderApp } from '../../src/app-manager/apps/render';
-import { inventory, migrateDeployments, perform, planInstall, rename } from '../../src/app-manager/workspace-apps';
+import { inventory, migrateDeployments, perform, planInstall, type AppAction } from '../../src/app-manager/workspace-apps';
 import { restoreData } from '../../src/app-manager/backup';
 import { mutate, planFor } from '../../src/app-manager/core/operation';
-import { tar } from '../../src/app-manager/core/tar';
+import type { AppProgress } from '../../src/app-manager/core/progress';
+import { tar, untar } from '../../src/app-manager/core/tar';
 import { initGit, commit } from '../../src/app-manager/core/history';
 import { updateOne } from '../../src/app-manager/update';
-import { type InstalledApp } from '../../src/app-manager/schemas';
+import { envelopeSchema, type InstalledApp } from '../../src/app-manager/schemas';
 
 const dirs: string[] = [];
 const invalidId = '70ac0e92-590e-49a9-a815-d24a52a7b1fc';
@@ -30,6 +32,7 @@ async function home() {
 async function manager() {
   const ctx = await home();
   await fs.cp('catalog', ctx.p('catalog'), { recursive: true });
+  await fs.cp('tests/fixtures/catalog/apps', ctx.p('catalog', 'apps'), { recursive: true });
   await ctx.saveConfig({
     instance_id: 'inst_test', base_domain: 'localhost',
     ingress: { http_port: 18080, https_port: 18443, tls: 'off', acme_email: null },
@@ -40,7 +43,7 @@ async function manager() {
   await writeJson(ctx.p('state', 'catalog.lock.json'), { version: '1.0', channel: 'pinned', sha256: '', signature: false });
   return ctx;
 }
-async function slot(ctx: Context, id: string, fields: Partial<InstalledApp> = {}) {
+async function slot(ctx: Context, id: string, fields: Partial<InstalledApp> & { deployment_name?: unknown } = {}) {
   const manifest = await loadManifest(ctx.p('catalog'), id);
   await writeJson(ctx.p('apps', id, 'app.lock.json'), {
     id, manifest, version: manifest.version, catalog: '1.0', fingerprint: '',
@@ -49,9 +52,12 @@ async function slot(ctx: Context, id: string, fields: Partial<InstalledApp> = {}
   });
 }
 
-test('legacy inventory does not mutate or misreport a slot as not installed; migration waits for the lock and runs once', async () => {
+test('inventory does not backfill legacy locks; startup migration adds only missing IDs under lock', async () => {
   const ctx = await manager();
-  await slot(ctx, 'wordpress');
+  await slot(ctx, 'wordpress', { deployment_name: 'Old Alias' });
+  await slot(ctx, 'ghost', { deployment_id: randomUUID() });
+  const ghostFile = ctx.p('apps', 'ghost', 'app.lock.json');
+  const identified = await fs.readFile(ghostFile, 'utf8');
   const file = ctx.p('apps', 'wordpress', 'app.lock.json');
   const before = await fs.readFile(file, 'utf8');
   await expect(inventory(ctx)).rejects.toMatchObject({ code: 'DEPLOYMENT_MIGRATION_REQUIRED' });
@@ -66,28 +72,46 @@ test('legacy inventory does not mutate or misreport a slot as not installed; mig
   const other = new Context({ home: ctx.home });
   await Promise.all([migrateDeployments(ctx), migrateDeployments(other)]);
   const migrated = await fs.readFile(file, 'utf8');
-  const { deployment_id, deployment_name, ...unchanged } = JSON.parse(migrated);
+  const { deployment_id, ...unchanged } = JSON.parse(migrated);
   expect(deployment_id).toMatch(/^[a-f0-9-]{36}$/);
-  expect(deployment_name).toMatch(/^[a-z]+-[a-z]+$/);
   expect(unchanged).toEqual(JSON.parse(before));
+  expect(await fs.readFile(ghostFile, 'utf8')).toBe(identified);
   await migrateDeployments(ctx);
   expect(await fs.readFile(file, 'utf8')).toBe(migrated);
 });
 
-test('rename changes only the label, validates the deployment tuple and excludes case-insensitive collisions', async () => {
+test('inventory and parsed legacy locks ignore even invalid historical names without rewriting the lock', async () => {
   const ctx = await manager();
-  const target = { instance_id: 'inst_test', app_id: 'wordpress', deployment_id: randomUUID() };
-  await slot(ctx, 'wordpress', { deployment_id: target.deployment_id, deployment_name: 'calm-cedar' });
-  await slot(ctx, 'ghost', { deployment_id: randomUUID(), deployment_name: 'North Blog' });
-  const before = await ctx.app('wordpress');
-  for (const input of [
-    { deployment_name: 'north blog' }, { deployment_name: 'bad\nlabel' }, { deployment_name: 'ok\n' }, { deployment_name: 'x'.repeat(81) },
-    { deployment_name: 'company', deployment_id: invalidId }, { deployment_name: 'company', instance_id: 'other' },
-    { deployment_name: 'company', app_id: 'ghost' },
-  ]) await expect(rename(ctx, { ...target, ...input })).rejects.toBeDefined();
-  expect(await ctx.app('wordpress')).toEqual(before);
-  await rename(ctx, { ...target, deployment_name: '  Company Blog  ' });
-  expect(await ctx.app('wordpress')).toEqual({ ...before, deployment_name: 'Company Blog' });
+  const deployment_id = randomUUID();
+  await slot(ctx, 'wordpress', { deployment_id, deployment_name: { obsolete: true } });
+  const file = ctx.p('apps', 'wordpress', 'app.lock.json');
+  const before = await fs.readFile(file, 'utf8');
+  expect(await ctx.app('wordpress')).not.toHaveProperty('deployment_name');
+  const rows = (await inventory(ctx, async () => [])).apps.filter((app) => app.app_id === 'wordpress');
+  expect(rows).toHaveLength(1);
+  expect(rows[0].name).toBe('WordPress');
+  expect(rows[0].deployment).toEqual({ deployment_id, state: 'unknown', url: 'http://wordpress.localhost:18080', version: rows[0].version });
+  await migrateDeployments(ctx);
+  expect(await fs.readFile(file, 'utf8')).toBe(before);
+});
+
+test('inventory refuses duplicate catalog slots and mismatched manifest IDs', async () => {
+  const ctx = await manager();
+  const duplicate = ctx.p('catalog', 'system', 'wordpress');
+  await fs.cp(ctx.p('catalog', 'apps', 'wordpress'), duplicate, { recursive: true });
+  await expect(inventory(ctx, async () => [])).rejects.toMatchObject({ code: 'DUPLICATE_CATALOG_APP' });
+  await fs.rm(duplicate, { recursive: true });
+  const file = ctx.p('catalog', 'apps', 'wordpress', 'manifest.yml');
+  await fs.copyFile(ctx.p('catalog', 'apps', 'ghost', 'manifest.yml'), file);
+  await expect(inventory(ctx, async () => [])).rejects.toMatchObject({ code: 'CATALOG_APP_MISMATCH' });
+});
+
+test('inventory refuses the same deployment UUID in two app slots', async () => {
+  const ctx = await manager();
+  const deployment_id = randomUUID();
+  await slot(ctx, 'wordpress', { deployment_id });
+  await slot(ctx, 'ghost', { deployment_id });
+  await expect(inventory(ctx, async () => [])).rejects.toMatchObject({ code: 'DUPLICATE_DEPLOYMENT_ID' });
 });
 
 test('render preserves the current deployment; recreation of a slot gets a fresh ID', async () => {
@@ -95,12 +119,32 @@ test('render preserves the current deployment; recreation of a slot gets a fresh
   const manifest = await loadManifest(ctx.p('catalog'), 'wordpress');
   const original = await renderApp(ctx, manifest);
   expect(original.deployment_id).toMatch(/^[a-f0-9-]{36}$/);
-  await rename(ctx, { instance_id: 'inst_test', app_id: manifest.id, deployment_id: original.deployment_id!, deployment_name: 'Company Blog' });
+  expect(original).not.toHaveProperty('deployment_name');
+  await writeJson(ctx.p('apps', manifest.id, 'app.lock.json'), { ...original, deployment_name: 'Company Blog' });
   expect(await renderApp(ctx, { ...manifest, version: 'new' })).toMatchObject({
-    deployment_id: original.deployment_id, deployment_name: 'Company Blog', version: 'new',
+    deployment_id: original.deployment_id, version: 'new',
   });
+  expect(JSON.parse(await fs.readFile(ctx.p('apps', manifest.id, 'app.lock.json'), 'utf8'))).not.toHaveProperty('deployment_name');
   await fs.rm(ctx.appDir(manifest.id), { recursive: true });
-  expect((await renderApp(ctx, manifest)).deployment_id).not.toBe(original.deployment_id!);
+  expect((await renderApp(ctx, manifest, { restoredConfig: original })).deployment_id).not.toBe(original.deployment_id!);
+});
+
+test('published lock and status schemas accept the UUID without requiring it on legacy records', async () => {
+  const ctx = await manager();
+  const { deployment_id, ...legacy } = await renderApp(ctx, await loadManifest(ctx.p('catalog'), 'testclient'));
+  const ajv = new Ajv({ strict: false, validateFormats: false });
+  const validateLock = ajv.compile(await Bun.file('schemas/app-lock.schema.json').json());
+  const validateStatus = ajv.compile(await Bun.file('schemas/output/status.schema.json').json());
+  for (const fields of [{}, { deployment_id: null }, { deployment_id }]) {
+    const lock = { ...legacy, ...fields };
+    expect(validateLock(lock)).toBe(true);
+    const status = envelopeSchema('status').parse({
+      ok: true, command: 'status', op_id: null, warnings: [], error: null,
+      data: { apps: [{ ...lock, containers: [], override: false }], orphaned_volumes: [] },
+    });
+    expect(validateStatus(status)).toBe(true);
+  }
+  expect(validateLock({ ...legacy, deployment_id: 'not-a-uuid' })).toBe(false);
 });
 
 async function fakeDocker(ctx: Context, body: string) {
@@ -134,16 +178,16 @@ test('workspace install preview is non-mutating and rejects stale catalog or una
   await expect(perform(ctx, { ...action, settings: { WORDPRESS_SITE_TITLE: 'Changed' } })).rejects.toMatchObject({ code: 'INSTALL_PLAN_STALE' });
   await fs.appendFile(ctx.p('catalog', 'apps', 'wordpress', 'compose.yml'), '\n# catalog changed\n');
   await expect(perform(ctx, action)).rejects.toMatchObject({ code: 'INSTALL_PLAN_STALE' });
-  const existing = { deployment_id: randomUUID(), deployment_name: 'Another Installer' };
+  const existing = { deployment_id: randomUUID() };
   await slot(ctx, 'wordpress', existing);
-  expect(await perform(ctx, action)).toMatchObject({ deployment_id: existing.deployment_id });
+  expect(await perform(ctx, action)).toEqual({ ...base, deployment_id: existing.deployment_id, already_installed: true });
 });
 
-test('workspace lifecycle targets the current deployment, keeps names, and removes without purging volumes', async () => {
+test('workspace lifecycle preserves identity and removes without purging volumes; concurrent install confirms share a slot', async () => {
   const ctx = await manager();
   const installed = await renderApp(ctx, await loadManifest(ctx.p('catalog'), 'wordpress'));
   const target = { instance_id: 'inst_test', app_id: installed.id, deployment_id: installed.deployment_id! };
-  await slot(ctx, 'traefik', { deployment_id: randomUUID(), deployment_name: 'Quiet Harbor' });
+  await slot(ctx, 'traefik', { deployment_id: randomUUID() });
   const fake = await fakeDocker(ctx, `case " $* " in
     ' info --format json '*) printf '%s\\n' '{"MemTotal":17179869184}' ;;
     ' run --pull missing '*) printf '%s\\n' '{"memory_mb":16384,"disk_mb":65536}' ;;
@@ -161,9 +205,12 @@ test('workspace lifecycle targets the current deployment, keeps names, and remov
       await lock();
     }
     await ctx.saveApp(installed);
+    const legacyAction: unknown = { ...target, action: 'rename', deployment_name: 'Renamed' };
+    await expect(perform(ctx, legacyAction as AppAction)).rejects.toMatchObject({ code: 'INVALID_APP_ACTION' });
+    await expect(perform(ctx, { ...target, action: 'stop', deployment_id: invalidId })).rejects.toMatchObject({ code: 'DEPLOYMENT_MISMATCH' });
     for (const action of ['stop', 'start', 'restart'] as const) {
-      await perform(ctx, { ...target, action });
-      expect(await ctx.app(installed.id)).toMatchObject({ deployment_id: installed.deployment_id, deployment_name: installed.deployment_name,
+      expect(await perform(ctx, { ...target, action })).toEqual(target);
+      expect(await ctx.app(installed.id)).toMatchObject({ deployment_id: installed.deployment_id,
         desired_state: action === 'stop' ? 'stopped' : 'running' });
     }
     const env = await fs.readFile(ctx.p('apps', installed.id, '.env'), 'utf8');
@@ -174,21 +221,41 @@ test('workspace lifecycle targets the current deployment, keeps names, and remov
       throw bound;
     } })).rejects.toBe(bound);
     expect(await fake.calls()).toBe(previous);
-    await perform(ctx, { ...target, action: 'remove' });
-    expect(await ctx.appOrNull(installed.id)).toBeNull();
-    expect(await fs.readFile(ctx.p('apps', installed.id, '.env'), 'utf8')).toBe(env);
-    expect(await fake.calls()).toMatch(/\bdown\n/);
-    expect(await fake.calls()).not.toContain('--volumes');
     const request = { instance_id: target.instance_id, app_id: target.app_id };
     const { revision } = await planInstall(ctx, request);
-    const installedAgain = await perform(ctx, { ...request, action: 'install', revision });
+    const progress: AppProgress[] = [];
+    const confirm = { ...request, action: 'install' as const, revision };
+    const removing = Promise.withResolvers<void>();
+    const allowRemoval = Promise.withResolvers<void>();
+    const remove = perform(ctx, { ...target, action: 'remove' }, { beforeRemove: async () => {
+      removing.resolve();
+      await allowRemoval.promise;
+    } });
+    const install = async () => {
+      await Promise.race([removing.promise, remove]);
+      return perform(new Context({ home: ctx.home }), confirm, { report: (step) => progress.push(step) });
+    };
+    const [removed, first, second] = await Promise.all([remove, install(), install(),
+      Promise.race([removing.promise, remove]).finally(() => allowRemoval.resolve()),
+    ]);
+    const results = [first, second];
+    expect(removed).toEqual({ ...target, removed: true });
+    const installedAgain = results.find((result) => !result.already_installed)!;
+    expect(progress.filter(step => step.status === 'succeeded').map(step => step.stage)).toEqual([
+      'checking_capacity', 'configuring_app', 'pulling_images', 'starting_app', 'setting_up_app', 'verifying_app',
+    ]);
     expect(installedAgain.deployment_id).not.toBe(target.deployment_id);
+    expect(results).toContainEqual({ ...installedAgain, already_installed: true });
+    expect((await ctx.apps()).filter((app) => app.id === target.app_id)).toHaveLength(1);
+    expect(await fake.calls()).toMatch(/\bdown\n/);
+    expect(await fake.calls()).not.toContain('--volumes');
+    await expect(perform(ctx, { ...target, action: 'remove' })).rejects.toMatchObject({ code: 'DEPLOYMENT_MISMATCH' });
     expect(await fs.readFile(ctx.p('apps', installed.id, '.env'), 'utf8')).toBe(env);
     expect(await perform(ctx, { ...request, action: 'install', revision })).toMatchObject({ ...installedAgain, already_installed: true });
   } finally { fake.restore(); }
 });
 
-test('failed upgrade rolls back the version without restoring the historical display name', async () => {
+test.each([true, false])('upgrade preserves the deployment ID when successful: %s', async (succeeds) => {
   const ctx = await manager();
   const config = await ctx.config();
   await ctx.saveConfig({ ...config, backup: { ...config.backup, repository: ctx.p('backup') } });
@@ -198,20 +265,27 @@ test('failed upgrade rolls back the version without restoring the historical dis
   const original = await renderApp(ctx, manifest);
   await initGit(ctx);
   await commit(ctx, 'fixture version');
-  await rename(ctx, { instance_id: config.instance_id, app_id: original.id, deployment_id: original.deployment_id!, deployment_name: 'Current Name' });
-  await fs.writeFile(ctx.p('snapshot.json'), JSON.stringify(original));
+  await writeJson(ctx.p('apps', original.id, 'app.lock.json'), { ...original, deployment_name: 'Current Name' });
+  await writeJson(ctx.p('snapshot.json'), { ...original, deployment_id: randomUUID(), deployment_name: 'Snapshot Name' });
   const file = ctx.p('catalog', 'apps', original.id, 'manifest.yml');
   await fs.writeFile(file, (await fs.readFile(file, 'utf8')).replace(/^version:.*$/m, 'version: 99.0.0'));
   const fake = await fakeDocker(ctx, `case " $* " in
+    *' tar -xf - -C /target '*) cat > '${ctx.p('backup.tar')}' ;;
     *' backup --json '*) printf '%s\\n' '{"message_type":"summary","snapshot_id":"before-update","data_added":0}' ;;
     *' dump '*) cat '${ctx.p('snapshot.json')}' ;;
     *' ps --all --format json '*) printf '%s\\n' '[{"Service":"testclient","State":"running"}]' ;;
-    *' config --format json '*) exit 1 ;;
+    *' config --format json '*) exit ${succeeds ? 0 : 1} ;;
     esac`);
   try {
     const result = await mutate(ctx, planFor('update', [original.id], []), {}, (op) => updateOne(ctx, original.id, op));
-    expect(result).toMatchObject({ ok: false, error: 'Update failed; previous version and data restored' });
-    expect(await ctx.app(original.id)).toMatchObject({ version: original.version, deployment_id: original.deployment_id, deployment_name: 'Current Name' });
+    expect(result).toMatchObject(succeeds ? { ok: true } : { ok: false, error: 'Update failed; previous version and data restored' });
+    const latest = await ctx.app(original.id);
+    expect(latest).toMatchObject({ version: succeeds ? '99.0.0' : original.version, deployment_id: original.deployment_id });
+    expect(latest).not.toHaveProperty('deployment_name');
+    const backup = untar(await fs.readFile(ctx.p('backup.tar')));
+    const savedLock = JSON.parse(Buffer.from(backup[`${original.id}/app.lock.json`]).toString('utf8'));
+    expect(savedLock.deployment_id).toBe(original.deployment_id!);
+    expect(savedLock).not.toHaveProperty('deployment_name');
   } finally { fake.restore(); }
 });
 
@@ -228,17 +302,19 @@ test('restore with config publishes only the target identity even when the snaps
     *' ps --all --format json '*) printf '%s\\n' '[{"Service":"testclient","State":"running"}]' ;;
     esac`);
   try {
-    for (const old of [{ deployment_id: randomUUID(), deployment_name: 'Snapshot Name' }, { deployment_id: undefined, deployment_name: undefined }]) {
+    for (const old of [{ deployment_id: randomUUID(), deployment_name: 'Snapshot Name' }, { deployment_id: undefined, deployment_name: { obsolete: true } }]) {
       const snapshot = JSON.stringify({ ...target, version: 'old', ...old });
       await fs.writeFile(ctx.p('snapshot.json'), snapshot);
       await fs.writeFile(ctx.p('snapshot.tar'), tar({
         'app.lock.json': snapshot, '.env': 'DEMO=fixture\n',
-        'compose.yml': await fs.readFile('catalog/apps/testclient/compose.yml'),
+        'compose.yml': await fs.readFile('tests/fixtures/catalog/apps/testclient/compose.yml'),
         'compose.generated.yml': await fs.readFile(ctx.p('apps', target.id, 'compose.generated.yml')),
-        'hooks/verify.sh': await fs.readFile('catalog/apps/testclient/hooks/verify.sh'),
+        'hooks/verify.sh': await fs.readFile('tests/fixtures/catalog/apps/testclient/hooks/verify.sh'),
       }));
       await mutate(ctx, planFor('restore', [target.id], []), {}, (op) => restoreData(ctx, target.id, 'test', true, op));
-      expect(await ctx.app(target.id)).toMatchObject({ version: 'old', deployment_id: target.deployment_id, deployment_name: target.deployment_name });
+      const restored = JSON.parse(await fs.readFile(ctx.p('apps', target.id, 'app.lock.json'), 'utf8'));
+      expect(restored).toMatchObject({ version: 'old', deployment_id: target.deployment_id });
+      expect(restored).not.toHaveProperty('deployment_name');
     }
   } finally { fake.restore(); }
 });

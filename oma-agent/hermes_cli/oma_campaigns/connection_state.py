@@ -9,12 +9,12 @@ from hermes_cli.oma_campaigns.integrations import canonical_integration_id, inte
 
 CONNECTIONS = "integration_connections"
 APPLIED = "integration_connections_applied"
-CUSTOM_PREFIX = "oma-custom-"
 EXTERNAL_PREFIX = "oma-external-"
+MANAGED_MCP = "_oma_managed_mcp_servers"
 IDENTIFIER = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 INSTANCE = re.compile(r"inst_[a-f0-9]{12}")
 DEPLOYMENT = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
-CONNECTORS = {"wordpress"}
+CONNECTORS = {"wordpress", "listmonk", "ghost", "umami"}
 MIXED_SOURCE_ERROR = "This campaign needs a scoped Composio router before it can combine Composio with another source or an explicit disconnect."
 _FIELDS = {
     "oma-managed": {"instance_id": INSTANCE, "app_id": IDENTIFIER, "deployment_id": DEPLOYMENT},
@@ -66,7 +66,7 @@ def effective_sources(campaign: Mapping) -> dict[str, str | None]:
     bindings = saved_bindings(campaign)
     catalog = integration_catalog()
     return {key: (bindings[key]["source"] if bindings[key] else None) if key in bindings else (
-        "composio" if catalog.get(key, {}).get("composio") else "legacy-mcp"
+        "composio" if catalog.get(key, {}).get("composio") else None
     ) for key in selected_ids(campaign)}
 
 
@@ -85,7 +85,9 @@ def validate_routing(campaign: Mapping) -> dict[str, str | None]:
     sources = effective_sources(campaign)
     catalog = integration_catalog()
     for key, binding in saved_bindings(campaign).items():
-        if key not in sources or binding is None:
+        if key not in sources:
+            raise ValueError("Declare each connection in the campaign's integrations list.")
+        if binding is None:
             continue
         if binding["source"] == "composio" and not catalog.get(key, {}).get("composio"):
             raise ValueError("The selected integration has no Composio toolkit.")
@@ -113,9 +115,8 @@ def routed_servers(campaign: Mapping, servers: Mapping, *, managed: bool = True)
     bindings = saved_bindings(campaign)
     effective = {
         name: config for name, config in servers.items()
-        if not (name.startswith(EXTERNAL_PREFIX) and "oma_approved_endpoint" in config)
+        if not name.startswith((EXTERNAL_PREFIX, "oma-custom-"))
         and ("composio" in sources.values() or not _composio_server(name, config))
-        and not (name.startswith(CUSTOM_PREFIX) and canonical_integration_id(name[len(CUSTOM_PREFIX):]) in bindings)
     }
     if managed:
         for key, source in sources.items():
@@ -126,15 +127,35 @@ def routed_servers(campaign: Mapping, servers: Mapping, *, managed: bool = True)
     return effective
 
 
-def role_routing(campaign: dict, resolved: dict, record: dict, native: dict) -> tuple[dict, dict]:
-    if CONNECTIONS not in campaign:
-        return resolved, resolved
-    managed = routed_servers(campaign, resolved.get("mcp_servers", {}))
-    previous = record.get("effective", {}).get("mcp_servers", {})
+def _role_connections(campaign: Mapping | None, agent: Mapping) -> dict:
+    overrides = saved_bindings(agent)
+    if campaign is None:
+        return {"integrations": list(overrides), **({CONNECTIONS: overrides} if CONNECTIONS in agent else {})}
+    allowed = saved_bindings(campaign)
+    for key, binding in overrides.items():
+        original = allowed.get(key)
+        # Private credentials and publishing approvals are tied to the campaign's
+        # exact managed destination, never to an agent-authored replacement.
+        if any(item and item["source"] == "oma-managed" for item in (original, binding)) and binding != original:
+            raise ValueError("Change OMA-managed app connections in Campaign → Tools, not in an agent override.")
+    return dict(campaign) if CONNECTIONS not in agent else {**campaign, CONNECTIONS: {**allowed, **overrides}}
+
+
+def role_routing(campaign: Mapping | None, defaults: Mapping, record: Mapping, native: Mapping) -> dict:
+    """Compile bindings into the native profile without copying authored selections."""
+    routes = _role_connections(campaign, record)
+    managed = routed_servers(routes, defaults)
+    previous = set(native.get(MANAGED_MCP, []))
     unmanaged = {name: server for name, server in native.get("mcp_servers", {}).items()
-                 if name not in previous or server != previous[name]}
-    unmanaged = routed_servers(campaign, unmanaged, managed=False)
-    if any(name.startswith(EXTERNAL_PREFIX) and name in managed for name in unmanaged):
-        raise ValueError("An operator MCP server conflicts with a managed external integration name.")
+                 if name not in previous and not name.startswith((EXTERNAL_PREFIX, "oma-custom-"))}
+    if campaign is None and record.get("id") == "default" and "composio_router" in record:
+        unmanaged.pop("composio", None)
+        # Setup owns the workspace router; campaign profiles opt in separately.
+        if record["composio_router"] is not None:
+            managed["composio"] = record["composio_router"]
+    unmanaged = routed_servers(routes, unmanaged, managed=False)
     servers = {**unmanaged, **managed}
-    return {**resolved, "mcp_servers": servers}, {**resolved, "mcp_servers": managed}
+    return {
+        **({"mcp_servers": servers} if servers or "mcp_servers" in native else {}),
+        **({MANAGED_MCP: sorted(managed)} if managed or MANAGED_MCP in native else {}),
+    }

@@ -149,9 +149,9 @@ def test_managed_wordpress_queues_and_reads_back_verified_receipt(bundle, wordpr
     monkeypatch.setattr(integration_bindings, "load_inventory", lambda: {
         "initialized": True, "instance_id": BINDING["instance_id"], "apps": [{"app_id": "wordpress", "deployment": deployment}],
     })
+    integration_bindings.save_credentials(home, BINDING, url, integration_bindings.WordPressCredentials("fixture-user", "fixture-password"))
     server.update_campaign_integration_connection(source, "demo", {
         "revision": sha256(path.read_bytes()).hexdigest(), "integration_id": "wordpress", "binding": BINDING,
-        "credentials": {"username": "fixture-user", "application_password": "fixture-password"},
     }, Lock())
     assert cli(["lifecycle", "demo", "resumed"]) == 0
     saved = saved_and_queued(home, mode)
@@ -186,8 +186,7 @@ def install_resolver(monkeypatch, url):
 
     def resolve(_home, binding):
         assert binding == BINDING
-        return {"deployment_name": "Renamed Site", "url": url, "username": "fixture-user",
-                "application_password": "fixture-password"}
+        return {"url": url, "username": "fixture-user", "application_password": "fixture-password"}
 
     monkeypatch.setattr(wordpress_worker, "resolve_wordpress", resolve)
     return wordpress_worker

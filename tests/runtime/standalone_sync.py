@@ -258,7 +258,7 @@ with TemporaryDirectory(prefix="oma-agent-sync-") as temporary:
             status, staged = request(address, "POST", endpoint, {**composio, "setComposioKey": "x-consumer-api-key"})
             assert status == 200, staged
             server_config = {"url": composio_url, "headers": {"x-consumer-api-key": "${COMPOSIO_API_KEY}"}}
-            assert safe_load(record.read_bytes())["mcp_servers"] == {"composio": server_config}
+            assert safe_load(record.read_bytes())["composio_router"] == server_config
             assert "mcp_servers" not in safe_load(saved_maintenance.read_bytes())
             composio_env = {"env": {"COMPOSIO_API_KEY": consumer_key}}
             assert post(address, "maintenance", {"revision": staged["revisions"]["maintenance"], **composio_env})[0] == 422
@@ -278,14 +278,14 @@ with TemporaryDirectory(prefix="oma-agent-sync-") as temporary:
                                                        "composioUrl": "https://other.example.com/mcp"})[0] == 422
             status, staged = request(address, "POST", endpoint, {**composio, "revision": settings["revision"]})
             assert status == 200, staged
-            assert safe_load(record.read_bytes())["mcp_servers"] == {"composio": server_config}
+            assert safe_load(record.read_bytes())["composio_router"] == server_config
             # A project key replaces the consumer header with x-api-key.
             settings = request(address, "GET", "/workspace")[1]["standaloneModels"]
             status, staged = request(address, "POST", endpoint, {**composio, "revision": settings["revision"],
                                                                  "setComposioKey": "x-api-key"})
             assert status == 200, staged
             project_config = {"url": composio_url, "headers": {"x-api-key": "${COMPOSIO_API_KEY}"}}
-            assert safe_load(record.read_bytes())["mcp_servers"] == {"composio": project_config}
+            assert safe_load(record.read_bytes())["composio_router"] == project_config
             project_key = "ak_fixture-project-key"
             assert post(address, "default", {"revision": staged["revisions"]["default"],
                                              "env": {"COMPOSIO_API_KEY": project_key}})[0] == 200
@@ -297,18 +297,19 @@ with TemporaryDirectory(prefix="oma-agent-sync-") as temporary:
             status, staged = request(address, "POST", endpoint, {**composio, "revision": settings["revision"],
                                                                  "composioUrl": ""})
             assert status == 200, staged
-            assert safe_load(record.read_bytes())["mcp_servers"] == {}
+            assert safe_load(record.read_bytes())["composio_router"] is None
             assert post(address, "default", {"revision": staged["revisions"]["default"]})[0] == 200
             assert not safe_load(native.read_bytes()).get("mcp_servers")
             assert request(address, "GET", "/workspace")[1]["standaloneModels"]["composioUrl"] == ""
 
             config = safe_load(saved_maintenance.read_bytes())
             config["model"] = {"default": expected["default"], "api_key": "${TEST_MODEL_KEY}"}
-            config["mcp_servers"] = {
+            servers = {
                 "example": {"url": "https://example.invalid/mcp", "headers": {"X-Key": "${TEST_MCP_KEY}"}},
                 "disabled": {"enabled": False, "headers": {"X-Key": "${TEST_DISABLED_KEY}"}},
             }
             atomic_config_replace(saved_maintenance, config)
+            atomic_config_replace(maintenance, {**safe_load(maintenance.read_bytes()), "mcp_servers": servers})
             default_env = (home / ".env").read_bytes()
             profile_env = maintenance.parent / ".env"
             profile_env.write_text("KEEP_KEY=keep-me\n", encoding="utf-8")
@@ -328,7 +329,7 @@ with TemporaryDirectory(prefix="oma-agent-sync-") as temporary:
                 **config, "all-keys": sorted(expected), "available-keys": sorted(expected),
             }
             assert safe_load(maintenance.read_bytes())["model"] == config["model"]
-            assert safe_load(maintenance.read_bytes())["mcp_servers"] == config["mcp_servers"]
+            assert safe_load(maintenance.read_bytes())["mcp_servers"] == servers
             assert post(address, "maintenance", {"env": {}})[0] == 200
             assert load_env_file(profile_env)["TEST_MODEL_KEY"] == "new-model-secret"
 

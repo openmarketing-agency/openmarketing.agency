@@ -31,9 +31,9 @@ export function appState(state: string) {
 
 export function appCardActions(state: string): AppAction[] {
   if (["starting", "stopping"].includes(state)) return [];
-  if (state === "stopped") return ["start", "rename", "remove"];
+  if (state === "stopped") return ["start", "remove"];
   if (["healthy", "running", "degraded", "unhealthy", "failed", "needs_human"].includes(state)) {
-    return ["stop", "restart", "rename", "remove"];
+    return ["stop", "restart", "remove"];
   }
-  return ["rename", "remove"];
+  return ["remove"];
 }

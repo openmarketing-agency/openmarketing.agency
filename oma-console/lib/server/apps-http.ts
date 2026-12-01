@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 
-import { appInventory, appOperation, appPlanRequest, appResourceId, campaignId } from "../apps";
+import { appInventory, appOperation, appResourceId, campaignId, camofoxStatus, hostPlanRequest } from "../apps";
 import { workspaceRequest } from "./agent-workspace";
 import { ApiError } from "./common/api-error";
 import { json, readJson } from "./http";
@@ -14,7 +14,7 @@ const BRIDGE_ERRORS: Record<number, string> = {
   400: "The app manager rejected this request. Refresh Apps and check your settings.",
   404: "This app or operation is no longer available. Refresh Apps and try again.",
   409: "The app or plan has changed, or another operation is in progress. Refresh Apps and preview the change again.",
-  422: "The app manager rejected these settings. Check the deployment name or install settings and try again.",
+  422: "The app manager rejected the request. Check the app settings or refresh Apps and try again.",
   429: "The app manager is busy. Try again shortly.",
 };
 const bridgePlan = z.object({ plan_id: appResourceId, steps: z.array(z.string()) });
@@ -110,18 +110,23 @@ function originAllowed(request: Request, url: URL) {
   return origin ? [url.origin, publicOrigin, appOrigin].includes(origin) : request.method !== "POST";
 }
 
-function publicOperation({ operation_id, status, error }: z.infer<typeof appOperation>) {
+function publicOperation({ operation_id, status, error, progress }: z.infer<typeof appOperation>) {
   // Host errors may include command output, paths, and settings. Use a correlation ID instead.
-  if (status !== "failed") return { operation_id, status };
+  const receipt = { operation_id, status, ...(progress?.length && { progress }) };
+  if (status !== "failed") return receipt;
   switch (error) {
+    case "Camofox could not be changed. Check the OMA supervisor log.":
+      return { ...receipt, error };
+    case "App manager is busy. Try again shortly.":
+      return { ...receipt, error };
     case "The app plan is stale. Review a new plan.":
-      return { operation_id, status, error: "The app changed while this action was queued. Refresh and preview the change again." };
+      return { ...receipt, error: "The app changed while this action was queued. Refresh and preview the change again." };
     case "Disconnect this deployment from campaigns before removing it.":
-      return { operation_id, status, error: "A campaign is still connected. Disconnect or switch it before removing this app." };
+      return { ...receipt, error: "A campaign is still connected. Disconnect or switch it before removing this app." };
     case "Could not verify campaign bindings. The deployment was not removed.":
-      return { operation_id, status, error: BINDING_ERROR };
+      return { ...receipt, error: BINDING_ERROR };
     default:
-      return { operation_id, status, error: "The host app manager could not complete this change. Check the host logs for this operation." };
+      return { ...receipt, error: "The host app manager could not complete this change. Check the host app manager history for details." };
   }
 }
 
@@ -135,6 +140,15 @@ export async function appsResponse(request: Request, path: string[], session: ()
     const [route, operationId] = path;
     if (request.method === "GET" || request.method === "HEAD") {
       if (!path.length) return json(await managerRequest(await appManager(), "/apps", appInventory));
+      if (route === "camofox" && path.length === 1) {
+        try { return json(await managerRequest(await appManager(), "/apps/camofox", camofoxStatus)); }
+        catch (error) {
+          if (error instanceof ApiError && error.status === 404) {
+            return json({ error: "Camofox management isn’t available on this host." }, 404);
+          }
+          throw error;
+        }
+      }
       if (route === "operations" && path.length === 2 && appResourceId.safeParse(operationId).success) {
         const operation = await managerRequest(await appManager(), `/apps/operations/${operationId}`, appOperation);
         if (operation.operation_id !== operationId) throw new ApiError(503, CONFIG_ERROR);
@@ -146,8 +160,8 @@ export async function appsResponse(request: Request, path: string[], session: ()
       }
       const body = await readJson(request, 16 * 1024);
       if (route === "plan") {
-        const parsed = appPlanRequest.safeParse(body);
-        if (!parsed.success) return json({ error: "Invalid app action, settings or deployment name." }, 422);
+        const parsed = hostPlanRequest.safeParse(body);
+        if (!parsed.success) return json({ error: "Invalid app action, target or settings." }, 422);
         const removed = parsed.data.action === "remove" ? parsed.data.deployment_id : undefined;
         if (removed) {
           const campaigns = await requireUnused(removed);

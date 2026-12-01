@@ -64,8 +64,9 @@ oma-agent-workspace:
   OMA_WORKSPACE_HOST: "127.0.0.1" # Workspace API bind address set by oma.
   OMA_WORKSPACE_PORT:             # Resolved from the CLI's OMA_WORKSPACE_PORT; default 8643.
   OMA_WORKSPACE_API_KEY_FILE:     # Host path to ./.oma/agent/.oma/workspace.key, the original bearer key.
-  OMA_APP_MANAGER_URL:           # oma sets http://127.0.0.1:<OMA_APP_MANAGER_PORT> for inventory reads.
+  OMA_APP_MANAGER_URL:           # oma sets http://127.0.0.1:<OMA_APP_MANAGER_PORT> for inventory and trusted app credential provisioning.
   OMA_APP_MANAGER_INVENTORY_KEY_FILE: # Read-only audience; oma supplies ./.oma/app-inventory-private/inventory.key.
+  OMA_APP_MANAGER_PROVISION_KEY_FILE: # Supervisor-managed, Workspace-only key for app credential provisioning on sandboxed native installs.
   OMA_CONNECTOR_PRIVATE_DIR:     # Workspace-only connector state at ./.oma/connector-private, outside HERMES_HOME.
   OMA_EXTERNAL_MCP_ENDPOINTS_FILE: # Optional absolute path to the operator-owned external MCP registry, also readable by MCP runtimes.
   HERMES_DASHBOARD_PORT:          # Resolved from OMA_DASHBOARD_PORT; Workspace uses it to call Kanban.
@@ -75,8 +76,8 @@ oma-agent-kanban:
   # oma passes the bind address and port as --host and --port, not as service env vars.
 
 oma-agent-profiles:
-  CAMOFOX_URL:          # Loopback Camofox URL written to managed default and maintenance profiles when enabled.
-  CAMOFOX_API_KEY:      # Matching Camofox key written to those managed profile .env files.
+  CAMOFOX_URL:          # Loopback Camofox URL written to eligible OMA profile .env files on enable.
+  CAMOFOX_API_KEY:      # Matching Camofox key written to those profiles on enable and removed on disable.
   HERMES_MODEL_API_KEY: # Profile credential for a custom model endpoint, set through Agent setup.
   OPENROUTER_API_KEY:   # Profile credential when OpenRouter is selected.
   COMPOSIO_API_KEY:     # Profile credential for the optional Composio MCP integration.
@@ -88,7 +89,20 @@ To enable **External MCP** for campaigns, the host administrator can place `./.o
 
 Keep endpoint IDs stable; don’t reuse an ID for a different service. Native OMA passes the registry path to Workspace, Gateway, and Kanban. Standalone launches must configure the same `OMA_EXTERNAL_MCP_ENDPOINTS_FILE` in all processes that validate or open the connection. Only port 443 is supported; the pinned transport doesn’t use a proxy or runtime DNS lookup.
 
-Managed WordPress publishing is available on sandboxed native installations, not in same-user checkout development. It uses a dedicated application password. Connect through a verified HTTPS site, or the app manager's explicitly configured private localhost mode with a `localhost` or `*.localhost` URL. Existing HTTP deployments must use HTTPS or be deliberately upgraded and rerendered to private localhost; Workspace does not change or restart them. Never place application passwords in profile env files or campaign YAML.
+Managed WordPress publishing is available on sandboxed native installations, not in same-user checkout development. In **Campaign → Tools**, select **OMA-managed** and click **Connect**. OMA reuses a working publishing credential or provisions a dedicated application password internally; you do not enter the WordPress admin login. Connect through a verified HTTPS site, or the app manager's explicitly configured private localhost mode with a `localhost` or `*.localhost` URL. Existing HTTP deployments must use HTTPS or be deliberately upgraded and rerendered to private localhost; Workspace does not change or restart them. Never place application passwords in profile env files or campaign YAML.
+
+Managed Listmonk Connect verifies read-only access to the installed app's campaign list for its native REST connector. That credential does not grant subscriber, send, or admin access. Managed app MCP access uses a separately configured upstream as described below.
+
+### MCP for OMA-managed apps
+
+On a sandboxed native installation, a host administrator can register an existing Streamable HTTP MCP endpoint for a specific WordPress, Umami, Ghost, or Listmonk deployment. This is separate from the unauthenticated External MCP registry. Use the Workspace app inventory for all three IDs. On the host, `.oma/catalog-apps/omactl.yml` holds `instance_id`, and `oma apps status --output json` lists each app's `id` and `deployment_id`. For each deployment, create `.oma/connector-private/mcp-<deployment_id>.json` with mode `0600`, owned by the Workspace service user. The fields are `instance_id`, `app_id`, `url` (the full HTTPS MCP URL, or a numeric loopback HTTP URL), and `authorization` (the upstream HTTP `Authorization` header, or an empty string for a trusted endpoint that does not require one). Supply the file through the host's secret-handling process; don't put it in Git or an agent profile. OMA does not install every upstream plugin or sidecar for you.
+
+- **WordPress:** Activate the official [WordPress MCP Adapter](https://github.com/WordPress/mcp-adapter), expose the abilities you need, and configure its HTTP endpoint with Basic Auth using a dedicated WordPress username and Application Password. This registration does not replace OMA's existing publishing credential or worker.
+- **Umami:** New catalog deployments enable `/mcp`. Existing installations need the updated catalog configuration applied or `MCP_ENABLED=1` set on the app. Use an Umami API key as a bearer token. Umami MCP itself is read-only.
+- **Ghost:** Run [TryGhost `ghst`](https://github.com/TryGhost/ghst#readme) in HTTP MCP mode as a private service pinned to the intended Ghost installation. Configure its bearer token in Workspace; keep the Ghost Admin API key in the upstream service.
+- **Listmonk:** Deploy a compatible Streamable HTTP MCP server for the intended Listmonk site and register its endpoint and auth. OMA's existing read-only Listmonk credential is independent of the service's own credentials.
+
+After registering the endpoint, choose **Campaign → Tools → OMA-managed → Connect**, then **Sync tools** or **Start campaign**. Sync creates one `OMA_MCP_KEY` in each campaign agent's Hermes profile `.env` and reuses it across that profile's managed MCP entries. Every campaign role receives all tools exposed by each registered upstream. An unconfigured endpoint does not generate an MCP entry. Start a fresh agent session to see updated tooling. Workspace stores only hashes of the agent keys and checks the current campaign membership, app binding, and live deployment on each request. Upstream credentials and privileges are separate: **if the upstream MCP exposes publish, send, delete, or other write operations, all campaign agents can invoke them. Those direct MCP writes do not pass through OMA's publication approval queue.** Select upstream credentials and tools accordingly.
 
 ## OMA Console — Next.js container
 
@@ -132,7 +146,7 @@ The console receives the Gateway and Workspace key **copies** and its app-manage
 
 ## Camofox — optional Docker service
 
-Camofox is enabled with `oma camofox enable`. The port is controlled by the CLI's `OMA_CAMOFOX_PORT`; the key handoff is managed automatically.
+Camofox is enabled with `oma camofox enable`. The CLI's `OMA_CAMOFOX_PORT` controls the loopback port. The managed URL and API key are provisioned in eligible OMA agent profiles' `.env` files on enable and removed on disable; they are never saved in OMA agent records or passed to the Console.
 
 ```yaml
 camofox:

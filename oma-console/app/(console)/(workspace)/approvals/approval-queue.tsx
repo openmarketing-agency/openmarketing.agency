@@ -28,7 +28,8 @@ type Entry = { campaignId: string; publication: CampaignPublication };
 type Filter = "pending" | "all";
 
 const entryKey = ({ campaignId, publication }: Entry) => campaignId + "/" + publication.id;
-const statusLabel = (status: string) => statusLabels[status] ?? status.replaceAll("_", " ");
+const statusLabel = ({ status, awaitingPublisher }: CampaignPublication) => awaitingPublisher
+  ? "Approved · waiting for publisher" : statusLabels[status] ?? status.replaceAll("_", " ");
 
 function describe(publication: CampaignPublication) {
   const { account, platform, kind } = publication;
@@ -84,7 +85,7 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
             <h3 id={`publication-${id}-title`}>{content.title || accountName}</h3>
             <p>{meta}{account.handle && account.handle !== accountName ? ` · ${account.handle}` : ""}</p>
           </div>
-          <span className="approval-status" data-status={status}>{statusLabel(status)}</span>
+          <span className="approval-status" data-status={status}>{statusLabel(publication)}</span>
         </div>
         <div className="publication-review-actions">
           {position && onMove && position.total > 1 && <div className="publication-stepper">
@@ -212,7 +213,7 @@ export function ApprovalQueue({ groups, selected, error }: {
                         <span className="approval-list-text">
                           <span className="approval-list-title">
                             <strong>{accountName}</strong>
-                            <span className="approval-status" data-status={publication.status}>{statusLabel(publication.status)}</span>
+                            <span className="approval-status" data-status={publication.status}>{statusLabel(publication)}</span>
                           </span>
                           <span className="approval-list-meta">{meta}</span>
                           {preview && <span className="approval-list-preview">{preview}</span>}

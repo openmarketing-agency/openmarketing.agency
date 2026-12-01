@@ -6,6 +6,8 @@ export type ForegroundCommand = {
   cwd: string;
   env: Record<string, string>;
   log?: string;
+  /** A verified regular file delivered as fd 0, never as argv or an env value. */
+  privateInput?: { path: string; uid: number };
 };
 type State = 'inactive' | 'active' | 'activating' | 'failed';
 type Worker = {
@@ -55,6 +57,7 @@ export function createForegroundSupervisor<Name extends string>({ retries = 3, r
   function launch(name: Name, worker: Worker) {
     const { spec } = worker;
     let fd: number | undefined;
+    let input: number | undefined;
     let child: ChildProcess;
     try {
       if (spec.log) {
@@ -64,9 +67,18 @@ export function createForegroundSupervisor<Name extends string>({ retries = 3, r
           throw new Error('Unsafe OMA worker log.');
         }
       }
+      if (spec.privateInput) {
+        input = openSync(spec.privateInput.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        const stat = fstatSync(input);
+        if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== spec.privateInput.uid ||
+            (stat.mode & 0o7777) !== 0o400 || stat.size !== 64) throw new Error('Unsafe OMA private worker input.');
+      }
       child = spawn(spec.argv[0], spec.argv.slice(1), { cwd: spec.cwd, env: spec.env, detached: true,
-        stdio: ['ignore', fd ?? 'ignore', fd ?? 'ignore'] });
-    } finally { if (fd !== undefined) closeSync(fd); }
+        stdio: [input ?? 'ignore', fd ?? 'ignore', fd ?? 'ignore'] });
+    } finally {
+      if (input !== undefined) closeSync(input);
+      if (fd !== undefined) closeSync(fd);
+    }
     worker.child = child;
     worker.state = 'activating';
     worker.ended = new Promise(resolve => {
