@@ -19,7 +19,7 @@ async function fixture(docker: DockerOptions = {}) {
   const ctx = new Context({ home, ...docker });
   await ctx.saveConfig({
     instance_id: 'inst_unit', base_domain: 'localhost', channel: 'stable',
-    ingress: { http_port: 18080, https_port: 18443, tls: 'off', acme_email: null },
+    ingress: { http_port: 18080, https_port: 18443, private_port: 8090, tls: 'off', acme_email: null },
     release_url: 'https://example.com', updates: 'off',
     backup: { repository: null, policy: 'self-managed', nightly_window: '01:00-05:00' },
     heartbeat: { url: null },
