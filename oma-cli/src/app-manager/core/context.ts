@@ -14,6 +14,7 @@ export type Options = DockerOptions & {
   confirm?: string;
   lockTimeout?: string;
   timeout?: string;
+  imagePullTimeoutMs?: number;
   verbose?: boolean;
   quiet?: boolean;
 };
