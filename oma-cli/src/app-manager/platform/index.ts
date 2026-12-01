@@ -36,10 +36,10 @@ export const systemdAvailable = () =>
     () => false,
   );
 export const memoryMb = () => os.freemem() / 1048576;
-export function schedulerDir() {
-  return process.platform === 'darwin'
-    ? path.join(homeDir(), 'Library', 'LaunchAgents')
-    : rootUser()
+export function schedulerDir(kind: string = osKind(), root = rootUser(), home = homeDir()) {
+  return kind === 'darwin'
+    ? root ? '/Library/LaunchDaemons' : path.join(home, 'Library', 'LaunchAgents')
+    : root
       ? '/etc/systemd/system'
-      : path.join(homeDir(), '.config', 'systemd', 'user');
+      : path.join(home, '.config', 'systemd', 'user');
 }
