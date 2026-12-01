@@ -106,6 +106,28 @@ For the WhatsApp linked-device bridge, pair the account through Hermes. [Linked-
 3. In the Google Chat API configuration, enable 1:1 messages, select **Cloud Pub/Sub** as the connection, enter the topic’s full name, and allow your Workspace test users to find the app.
 4. In OMA, enter the full Pub/Sub subscription name, such as `projects/my-project/subscriptions/chat-events`, upload the service account JSON key, and enter allowed email addresses. Select **Connect Google Chat**. When connected, send the app a direct message from one of the allowed Workspace accounts.
 
+### Get approval and blocker alerts
+
+Connect a bot in **Settings → Channels** and send it a message from the chat you want to use. In that chat, use `/whoami` to find your user ID. Hermes records the chat and thread IDs in the home channel entry when you run `/sethome`. If you already have a home channel, you can also use the destination’s IDs from your messaging app.
+
+Add the destinations to the default OMA Agent profile’s `config.yaml`. Quote IDs and replace the example origin with the address where your team opens OMA.
+
+```yaml
+gateway:
+  oma_notifications:
+    enabled: true
+    console_url: https://oma.example.com
+    destinations:
+      - platform: telegram
+        chat_id: "123456789"
+        user_id: "123456789"
+```
+
+- Add one entry for each chat that should get alerts. Use `telegram`, `slack`, `whatsapp_cloud`, `whatsapp`, `discord`, `signal`, or `google_chat`. Copy `thread_id` and `scope_id` from `platforms.<platform>.home_channel` if they are needed for routing. Relay destinations require a `user_id` or `scope_id`.
+- In a configured direct chat, type `/approval` for pending campaign publications or `/blockers` for blocked tasks. Set `user_id` to the ID shown by `/whoami` and allow both commands if the bot uses a restricted slash command policy. Use `/approval 2` or `/blockers 2` for the next page. In Slack, you can also type `!approval` or `!blockers` as a regular message.
+- Team chats receive a short alert and a link to the OMA queue. Approve publications and resolve blockers in OMA. Hermes tool approvals still use the existing `/approve` flow.
+- Alerts are checked about every 15 seconds. Existing open items can alert a newly configured destination. WhatsApp Business requires an open customer service window for these free-form messages. [WhatsApp Business delivery limits](../oma-agent/website/docs/user-guide/messaging/whatsapp-cloud.md#24-hour-conversation-window)
+
 ## Campaign publishing and approvals
 
 Choose a publishing mode in the campaign’s **Settings**. **Approve** is the default and sends public posts and replies for review. **Control** keeps analytics collection available, pauses other scheduled work, and runs explicitly approved publications. **Yolo** runs automation and auto-approves new publication drafts. **Approvals** shows saved campaign publications with their account, content, media, and reply target. Approving a revision queues the campaign’s publisher agent on its Kanban board. The agent records the result against the reviewed revision. Publication reviews use the native workflow in oma-agent v0.1.20 through the private workspace API.

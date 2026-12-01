@@ -821,6 +821,20 @@ class TestSend:
         from plugins.platforms.google_chat.adapter import _TYPING_CONSUMED_SENTINEL
         assert adapter._typing_messages["spaces/S"] == _TYPING_CONSUMED_SENTINEL
 
+    @pytest.mark.asyncio
+    async def test_non_conversational_send_does_not_consume_the_active_reply(self, adapter):
+        adapter._typing_messages["spaces/S"] = "spaces/S/messages/THINK"
+        adapter._last_inbound_thread["spaces/S"] = "spaces/S/threads/T"
+        adapter._patch_message = AsyncMock()
+        adapter._create_message = AsyncMock(return_value=types.SimpleNamespace(success=True))
+
+        result = await adapter.send("spaces/S", "A task is blocked.", metadata={"non_conversational": True})
+
+        assert result.success
+        adapter._create_message.assert_awaited_once_with("spaces/S", {"text": "A task is blocked."})
+        adapter._patch_message.assert_not_awaited()
+        assert adapter._typing_messages["spaces/S"] == "spaces/S/messages/THINK"
+
 
     @pytest.mark.asyncio
     async def test_send_clarify_posts_choice_card(self, adapter):
