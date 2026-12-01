@@ -31,7 +31,14 @@ export function AnalyticsGenerationDetails({ report }: { report?: AnalyticsRepor
                 </GenerationText>
               </>
             ) : <p>Prompts were unavailable when this dashboard was saved.</p>}
-            <GenerationText label="Agent-generated OpenUI source" text={report.source} />
+            {report.generation?.repairs?.length ? (
+              <div className="analytics-generation-repairs">
+                <h3>Console repairs</h3>
+                <p>The agent’s draft didn’t pass validation, so the console rebuilt it before saving:</p>
+                <ul>{report.generation.repairs.map((repair, index) => <li key={index}>{repair}</li>)}</ul>
+              </div>
+            ) : null}
+            <GenerationText label={report.fallback ? "Starter OpenUI source" : "Agent-generated OpenUI source"} text={report.source} />
           </div>
         ) : <p>Generate a dashboard to inspect its prompts and source.</p>}
       </div>
