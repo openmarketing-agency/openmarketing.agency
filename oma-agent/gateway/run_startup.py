@@ -1629,9 +1629,7 @@ class GatewayStartupMixin:
         except Exception:
             logger.debug("scale-to-zero: arm check failed at startup", exc_info=True)
         self._start_status_report_watcher()
-        from gateway.oma_notifications import OmaNotifications
-        from hermes_constants import get_routing_process_hermes_home
-        notifications = OmaNotifications(get_routing_process_hermes_home())
+        notifications = self._oma_channel_service()
         self._spawn_supervised(lambda: notifications.run(self), "oma_notifications")
         # Drain-control watcher: reconciles new-turn acceptance with the dashboard's ``.drain_request.json``
         # marker (prior-instantiation markers are ignored via epoch).

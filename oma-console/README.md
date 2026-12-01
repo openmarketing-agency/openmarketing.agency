@@ -121,11 +121,14 @@ gateway:
       - platform: telegram
         chat_id: "123456789"
         user_id: "123456789"
+        allow_actions: true
 ```
 
 - Add one entry for each chat that should get alerts. Use `telegram`, `slack`, `whatsapp_cloud`, `whatsapp`, `discord`, `signal`, or `google_chat`. Copy `thread_id` and `scope_id` from `platforms.<platform>.home_channel` if they are needed for routing. Relay destinations require a `user_id` or `scope_id`.
 - In a configured direct chat, type `/approval` for pending campaign publications or `/blockers` for blocked tasks. Set `user_id` to the ID shown by `/whoami` and allow both commands if the bot uses a restricted slash command policy. Use `/approval 2` or `/blockers 2` for the next page. In Slack, you can also type `!approval` or `!blockers` as a regular message.
-- Team chats receive a short alert and a link to the OMA queue. Approve publications and resolve blockers in OMA. Hermes tool approvals still use the existing `/approve` flow.
+- Set `allow_actions: true` only for a direct chat with a user you trust to approve publications and add task comments. A direct chat with only `user_id` can still read both lists. Team chats receive short alerts with a link to the OMA queue.
+- Select a pending publication with `/approval review <campaign/publication>`, using the reference shown by `/approval`. Review the destination and content, and open the full OMA preview for attachments or longer drafts. Send the `/approval confirm <code>` command from the same chat within 10 minutes. A change to the revision or release time requires a new review.
+- Use `/blockers reply <board/task> <message>` to add your input to a blocked task. The task stays blocked until it is resumed in OMA. Hermes tool approvals still use the existing `/approve` flow.
 - Alerts are checked about every 15 seconds. Existing open items can alert a newly configured destination. WhatsApp Business requires an open customer service window for these free-form messages. [WhatsApp Business delivery limits](../oma-agent/website/docs/user-guide/messaging/whatsapp-cloud.md#24-hour-conversation-window)
 
 ## Campaign publishing and approvals

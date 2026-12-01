@@ -350,17 +350,19 @@ class GatewaySlashCommandsMixin(
         runnable_str = ", ".join(f"/{c}" for c in runnable) if runnable else t("gateway.shared.none_marker")
         return head + t("gateway.whoami.tier_user", commands=runnable_str)
 
-    async def _handle_approval_command(self, event: MessageEvent) -> str:
+    def _oma_channel_service(self):
         from gateway.oma_notifications import OmaNotifications
         from hermes_constants import get_routing_process_hermes_home
 
-        return await asyncio.to_thread(OmaNotifications(get_routing_process_hermes_home()).command, event, "approval")
+        if (service := getattr(self, "_oma_notifications", None)) is None:
+            service = self._oma_notifications = OmaNotifications(get_routing_process_hermes_home())
+        return service
+
+    async def _handle_approval_command(self, event: MessageEvent) -> str:
+        return await asyncio.to_thread(self._oma_channel_service().command, event, "approval")
 
     async def _handle_blockers_command(self, event: MessageEvent) -> str:
-        from gateway.oma_notifications import OmaNotifications
-        from hermes_constants import get_routing_process_hermes_home
-
-        return await asyncio.to_thread(OmaNotifications(get_routing_process_hermes_home()).command, event, "blocker")
+        return await asyncio.to_thread(self._oma_channel_service().command, event, "blocker")
 
     async def _handle_kanban_command(self, event: MessageEvent) -> str:
         """Handle /kanban — delegate to the shared kanban CLI (DB work in a thread pool). Allowed

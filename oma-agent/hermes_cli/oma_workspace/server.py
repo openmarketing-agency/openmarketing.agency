@@ -2180,7 +2180,7 @@ def workspace_task_detail(home, slug, task_id):
     }
 
 
-def update_workspace_task(slug, task_id, request):
+def update_workspace_task(slug, task_id, request, *, require_blocked=False):
     from hermes_cli import kanban_db
     from hermes_cli.kanban_db_connect import connect_closing
 
@@ -2203,6 +2203,8 @@ def update_workspace_task(slug, task_id, request):
                     task = kanban_db.get_task(conn, task_id)
                     if task is None or task.status == "archived":
                         raise WorkspaceError(404, "Task not found on this board.")
+                    if require_blocked and task.status != "blocked":
+                        raise WorkspaceError(409, "This task is no longer blocked.")
                     kanban_db.add_comment(conn, task_id, author, body)
                 return {"ok": True}
 

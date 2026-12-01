@@ -1650,6 +1650,8 @@ The summary model **must** have a context window at least as large as your main 
 
 Set a destination's `user_id` to the identity shown by `/whoami` to allow that operator to use `/approval` and `/blockers` in that direct chat. The gateway's messaging and slash command access rules also apply. Shared chats receive short alerts with queue links.
 
+Set `allow_actions: true` on an authorized direct-chat destination to let that operator confirm reviewed publication approvals and add blocker replies. Replies are task comments. Review confirmations expire after ten minutes and are tied to the sender, chat, publication revision, and schedule version.
+
 ## Gateway Turn Lease Timeout
 
 The gateway serializes turns by their resolved session ID so two routing keys
