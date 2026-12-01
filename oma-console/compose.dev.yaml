@@ -28,10 +28,31 @@ services:
       OMA_DOCS_ENABLED: ${OMA_DOCS_ENABLED:-true}
     develop:
       watch:
+        # Compose can copy an entire directory when it receives a directory-level event.
         - action: sync
-          path: ./oma-console
-          target: /app
-          ignore: [Dockerfile, .dockerignore, package.json, package-lock.json, node_modules/, .next/, data/, .env*]
+          path: ./oma-console/app
+          target: /app/app
+        - action: sync
+          path: ./oma-console/components
+          target: /app/components
+        - action: sync
+          path: ./oma-console/lib
+          target: /app/lib
+        - action: sync
+          path: ./oma-console/public
+          target: /app/public
+        - action: sync
+          path: ./oma-console/scripts
+          target: /app/scripts
+        - action: sync
+          path: ./oma-console/next.config.ts
+          target: /app/next.config.ts
+        - action: sync
+          path: ./oma-console/proxy.ts
+          target: /app/proxy.ts
+        - action: sync
+          path: ./oma-console/tsconfig.json
+          target: /app/tsconfig.json
         - action: rebuild
           path: ./oma-console/Dockerfile
         - action: rebuild

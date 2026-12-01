@@ -14,7 +14,10 @@ export function queryDevSupervisor(command: 'status' | 'stop'): Promise<DevState
     const client = createConnection(devSocket);
     client.setTimeout(2_000, () => client.destroy(new Error('OMA dev supervisor did not respond.')));
     client.once('connect', () => client.write(`${command}\n`));
-    client.once('error', reject);
+    client.once('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') resolve(null);
+      else reject(error);
+    });
     client.once('end', () => reject(new Error('Incomplete OMA dev supervisor reply.')));
     let result = '';
     client.on('data', chunk => {
