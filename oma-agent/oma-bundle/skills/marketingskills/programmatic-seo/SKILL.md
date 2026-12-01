@@ -190,6 +190,8 @@ Check that the platform can hold the page count, refresh the data, render server
 - [ ] Crawlable
 - [ ] No conflicting noindex
 
+For scaled launches, sample pages across templates before publishing and expand in batches after reviewing indexing and quality. Compare unique main content across the sample, leaving sitewide navigation out and keeping repeated template copy in the comparison. Thin pages that only substitute a location, product name, or keyword need a substantiated reason to exist. Check generated titles and descriptions separately. With the optional OMA SEO runtime, use `metadata_template.py --pairs-file <file> --json` from `seo/seo` and review any `site_risk` finding before expanding. Recheck that sitemap entries are canonical and indexable after each batch.
+
 ### Post-Launch Monitoring
 
 Track: Indexation rate, Rankings, Traffic, Engagement, Conversion

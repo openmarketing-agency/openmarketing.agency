@@ -31,27 +31,27 @@ roster:
     toolsets: [file, web, skills, memory, session_search, kanban, integrations]
     reads: [search_console, analytics]
     untrusted_input: true
-    skills: [content-strategy, seo-audit]
+    skills: [content-strategy, seo-cluster]
   - role: researcher
     does: Studies what ranks for each target query and turns it into a brief a writer can work from without re-researching.
     per_run: One complete brief per task, with target query and intent, the top five ranking pages and what they miss, an outline, sources, internal links and the call to action.
     toolsets: [file, web, browser, skills, memory, kanban, integrations]
     reads: [search_console]
     untrusted_input: true
-    skills: [seo-audit, competitors, ai-seo, programmatic-seo]
+    skills: [seo-cluster, seo-sxo, seo-content-brief, competitors]
   - role: writer
     does: Writes articles, comparison pages and refreshes from briefs in the brand voice, with every fact sourced and first-hand material added.
     per_run: One finished draft per task, either an article of 1,500 to 2,500 words, a comparison page, or a refresh with the changes marked, humanized and with title, meta description and image notes.
     toolsets: [file, web, skills, memory, kanban]
     untrusted_input: true
-    skills: [copywriting, copy-editing, competitors, writing-style-and-tone, humanizer]
+    skills: [copywriting, copy-editing, seo-content, competitors, writing-style-and-tone, humanizer]
   - role: publisher
     does: Publishes approved drafts with metadata, schema and internal links, reads each page back, and records the live URL.
-    per_run: Every approved draft published in the CMS with its slug, meta, schema and internal links, indexing requested, and the live URL recorded on the task.
+    per_run: The authorized update with its live URL, verified page fields, and discovery checked, or a packaged draft or patch for assisted delivery.
     toolsets: [file, web, skills, memory, kanban, integrations]
     writes: [blog, site]
     untrusted_input: false
-    skills: [schema]
+    skills: [schema, seo-page]
 
 deliverables:
   - {id: article, what: "New article for one keyword cluster", cadence: 2/week, owner: writer, approval: per_item, standing_ok: true}
@@ -91,7 +91,7 @@ slots:
 kickoff:
   - {owner: researcher, task: "Write the briefs for the first two articles from the keyword map saved at creation."}
   - {owner: writer, task: "Draft the first article and hand it off to the publisher."}
-  - {owner: orchestrator, task: "Pull the Search Console baseline for the last 3 months."}
+  - {owner: orchestrator, task: "Record a Search Console baseline for the last 3 months if connected. Otherwise save a dated public search sample and note the missing performance data."}
 
 plan:
   - Publish the first two articles from the keyword map built at creation.

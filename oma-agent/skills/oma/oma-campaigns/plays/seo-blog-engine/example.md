@@ -22,7 +22,7 @@ integration_categories: [analytics, "content & files", "artificial intelligence"
 goals:
   - Office managers and founders at 20 to 200 person US companies find Ledgerline through non-brand search and start a trial; track non-brand clicks and organic trials, with targets after a four-week baseline.
 plans:
-  - "Reuse customer-proof's payroll-time-study before starting dependent work."
+  - "Use the saved payroll time study when available. Otherwise build a worked example from the product documentation or independently reproduce the calculation."
   - "Use approved existing visuals first. If an article needs an original illustration or hero image, use authorized Replicate access; finish the text even if generation is unavailable."
   - "Publish \"How to run payroll for the first time\" and \"Gusto alternatives for growing teams\" from the keyword map built at creation."
   - "Then two articles a week across the first-payroll, compliance and switching clusters, one comparison page a month, and two refreshes a month."
@@ -35,12 +35,12 @@ plans:
 ## Team
 | Agent | Per run | Toolsets | Skills |
 |---|---|---|---|
-| search__orchestrator | Next week's two topics and any refresh, queued as tasks, plus a five-line review note | file, web, skills, memory, session_search, kanban, integrations | content-strategy, seo-audit |
-| search__researcher | One brief per task: query, intent, what the top five miss, outline, sources, links, call to action | file, web, browser, skills, memory, kanban, integrations | seo-audit, competitors, ai-seo, programmatic-seo |
-| search__writer | One finished draft: a 1,500 to 2,500 word article, a comparison page or a marked-up refresh | file, web, skills, memory, kanban | copywriting, copy-editing, competitors, writing-style-and-tone, humanizer |
-| search__publisher | Every approved draft live in WordPress with meta, schema and links, indexing requested, URL recorded | file, web, skills, memory, kanban, integrations | schema |
+| search__orchestrator | Next week's two topics and any refresh, queued as tasks, plus a five-line review note | file, web, skills, memory, session_search, kanban, integrations | content-strategy, seo-cluster |
+| search__researcher | One brief per task: query, intent, what the top five miss, outline, sources, links, call to action | file, web, browser, skills, memory, kanban, integrations | seo-cluster, seo-sxo, seo-content-brief, competitors |
+| search__writer | One finished draft: a 1,500 to 2,500 word article, a comparison page or a marked-up refresh | file, web, skills, memory, kanban | copywriting, copy-editing, seo-content, competitors, writing-style-and-tone, humanizer |
+| search__publisher | Each approved article with a verified live URL and discovery check, or an assisted delivery package | file, web, skills, memory, kanban, integrations | schema, seo-page |
 
 ## First week
 - Two briefs and two drafts: the first-payroll guide and the Gusto alternatives page.
-- Both published under the campaign's publication mode, with indexing requested.
+- Both published under the campaign's publication mode, with their live URLs and discovery paths recorded.
 - A Search Console baseline for the last three months, attached to the first review.

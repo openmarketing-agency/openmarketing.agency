@@ -634,7 +634,7 @@ def _inherit_context(node: dict[str, Any], context: Any) -> dict[str, Any]:
     A ``@graph`` container is not an entity: it declares the document's
     ``@context`` and its entries inherit it. Flattening the container used to
     drop that ``@context``, so every entry came out looking like a block with
-    an ``@type`` but no ``@context``, which the seo-schema instructions read as
+    an ``@type`` but no ``@context``, which the schema guidance read as
     broken markup. An entry that declares its own ``@context`` keeps it. The
     input node is never mutated, so the parsed document stays intact.
     """

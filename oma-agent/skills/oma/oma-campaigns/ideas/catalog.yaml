@@ -177,7 +177,7 @@ ideas:
   example: seo-blog-engine
 - id: 18
   name: Rank-drop rescue
-  what: Spots pages losing clicks, rewrites them and resubmits them for indexing.
+  what: Investigates pages losing clicks, prepares focused updates, and checks live results and index status.
   integrations:
   - Search Console
   - WordPress
@@ -207,25 +207,27 @@ ideas:
   example: seo-blog-engine
 - id: 21
   name: Technical SEO sweep
-  what: Fixes speed, images, alt text, schema and broken links.
+  what: Finds crawl, indexing, rendering, or performance problems and prepares verified fixes.
   integrations:
-  - WordPress
-  - Hermes browser
-  for:
-  - All
-  section: Website, SEO and blog
-  example: seo-blog-engine
-- id: 22
-  name: AI answer-engine seeding
-  what: Builds the pages and community presence AI assistants cite.
-  integrations:
-  - WordPress
-  - Reddit
+  - Search Console
+  - GitHub
   - Hermes web
   for:
   - All
   section: Website, SEO and blog
-  example: seo-blog-engine
+  example: null
+  note: See references/seo-capabilities.md for technical crawl and fix workflows.
+- id: 22
+  name: AI search and citations
+  what: Samples answers, identifies cited-source gaps, and improves owned pages with first-hand evidence.
+  integrations:
+  - SerpApi
+  - Hermes web
+  for:
+  - All
+  section: Website, SEO and blog
+  example: null
+  note: See references/seo-capabilities.md for AI search scope and when to combine it with content SEO.
 - id: 23
   name: Analytics-driven page fixes
   what: Finds weak pages in analytics and ships copy and call-to-action fixes.
@@ -276,6 +278,18 @@ ideas:
   - All
   section: Website, SEO and blog
   example: seo-blog-engine
+- id: 151
+  name: Local SEO and Maps
+  what: Audits eligible locations, map visibility, reviews, and directory records and prepares verified corrections.
+  integrations:
+  - Google Business Profile
+  - SerpApi
+  - Hermes web
+  for:
+  - Local
+  section: Website, SEO and blog
+  example: null
+  note: See references/seo-capabilities.md for eligibility, location ownership, and assisted delivery.
 - id: 28
   name: Unlinked mentions
   what: Asks sites that mention you without a link to add one.
@@ -337,9 +351,10 @@ ideas:
   example: podcast-tour
 - id: 34
   name: Directory submissions
-  what: Fills SaaS, AI and open-source directory forms; you clear the CAPTCHAs.
+  what: Finds relevant directories and prepares listings for an authorized integration or operator to submit.
   integrations:
-  - Camofox browser
+  - Hermes web
+  - Toolfound for supported listings
   for:
   - SaaS
   - OSS

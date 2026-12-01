@@ -135,7 +135,7 @@ Approximate costs:
 
 - **seo-images** (analysis) feeds into **seo-image-gen** (generation): audit results from `skill_view("seo/seo-images")` identify missing or low-quality images; use those findings to brief image generation.
 - `skill_view("seo/seo-site-audit")` uses the audit guidance for a prioritized OG and social image plan.
-- **seo-schema** can consume generated images: after generation, suggest `ImageObject` schema markup pointing to the new assets
+- **marketingskills/schema** can consume generated images: after generation, suggest `ImageObject` schema markup pointing to the new assets
 
 ## Reference Documentation
 

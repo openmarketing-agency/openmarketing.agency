@@ -534,6 +534,30 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             bounded_put(self._approval_request_ids(), approval_id, prompt.request_id, INTERACTIVE_STATE_CACHE_SIZE)
         return result
 
+    async def send_oma_alert(self, chat_id: str, alert: Any, metadata: Optional[dict[str, Any]] = None) -> SendResult:
+        """OMA approval/blocker alert with quick-reply buttons (``oma:<action>:<code>``)."""
+        buttons = [(button.data, self._truncate_button_label(button.label)) for button in alert.buttons[:3]]
+        interactive = self._button_interactive(self._truncate_body(alert.button_text), *buttons)
+        return await self._post_message_result(
+            self._outbound_payload(chat_id, "interactive", interactive, _reply_to_from(metadata)),
+            fail_log="[whatsapp_cloud] OMA alert send failed",
+            reject_log="[whatsapp_cloud] OMA alert rejected (status=%d): %s",
+        )
+
+    async def _handle_oma_alert_tap(self, to: str, inner: dict[str, Any], parts: list) -> bool:
+        from gateway.oma_alert_actions import act, comment_prompt, parse_callback
+        parsed = parse_callback(":".join(parts))
+        if parsed is None:
+            return False
+        action, code = parsed
+        if action == "comment":
+            prompt = await comment_prompt("whatsapp_cloud", to, code)
+            text = "Reply to the alert message with your comment." if prompt.ok else prompt.message
+        else:
+            text = (await act("whatsapp_cloud", to, to, action, code)).message
+        await self._reply_best_effort(to, text, "[whatsapp_cloud] OMA alert reply failed")
+        return True
+
     async def send_slash_confirm(
         self, chat_id: str, title: str, message: str, session_key: str, confirm_id: str, metadata: Optional[dict[str, Any]] = None,
     ) -> SendResult:
@@ -1003,7 +1027,8 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             await self._reply_best_effort(to, result_text, "[whatsapp_cloud] slash_confirm reply failed")
         return True
 
-    _INTERACTIVE_HANDLERS = {"cl:": _handle_clarify_tap, "appr:": _handle_approval_tap, "sc:": _handle_slash_confirm_tap}
+    _INTERACTIVE_HANDLERS = {"cl:": _handle_clarify_tap, "appr:": _handle_approval_tap, "sc:": _handle_slash_confirm_tap,
+                             "oma:": _handle_oma_alert_tap}
 
     async def _collect_inbound_media(self, msg_type_str: str, raw_message: dict[str, Any], body: str) -> tuple[list[str], list[str], str]:
         """Download inbound media by ``media_id``; returns ``(media_urls, media_types, body)``."""

@@ -3792,6 +3792,42 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         """2-per-row layout keeps labels readable on mobile (a 4-button row truncates)."""
         return [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
 
+    async def send_oma_alert(self, chat_id: str, alert: Any, metadata: Optional[dict[str, Any]] = None) -> SendResult:
+        """OMA approval/blocker alert with inline buttons (``oma:<action>:<code>``, see ``gateway.oma_alert_actions``)."""
+        def build():
+            buttons = [InlineKeyboardButton(button.label, callback_data=button.data) for button in alert.buttons]
+            return _html.escape(alert.button_text), InlineKeyboardMarkup(self._rows_of_two(buttons)), None
+        return await self._send_prompt(
+            "send_oma_alert", chat_id, metadata, build, parse_mode=ParseMode.HTML,
+            thread_id=self._metadata_thread_id(metadata))
+
+    async def _handle_oma_alert_callback(self, query, data: str, cb: dict[str, Any]) -> None:
+        """``oma:<action>:<code>``: anyone in a configured alert chat may act (checked by the gateway)."""
+        from gateway.oma_alert_actions import act, comment_prompt, parse_callback, remember_message
+        parsed = parse_callback(data)
+        if parsed is None or cb["chat_id"] is None:
+            return await answer_callback(query)
+        action, code = parsed
+        chat_id, thread_id = str(cb["chat_id"]), str(cb["thread_id"]) if cb["thread_id"] is not None else ""
+        if action == "comment":
+            prompt = await comment_prompt("telegram", chat_id, code, thread_id=thread_id)
+            if not prompt.ok:
+                return await answer_callback(query, prompt.message[:_TOAST_LIMIT], show_alert=True)
+            from telegram import ForceReply
+            try:
+                msg = await self._send_control_message(
+                    chat_id, _html.escape(prompt.message), parse_mode=ParseMode.HTML, thread_id=thread_id or None,
+                    metadata=None, reply_markup=ForceReply(input_field_placeholder="Your comment"))
+                await remember_message("telegram", chat_id, code, str(msg.message_id))
+            except Exception as exc:
+                logger.warning("[%s] OMA comment prompt failed: %s", self.name, _redact_telegram_error_text(exc))
+            return await answer_callback(query)
+        user = getattr(query.from_user, "first_name", None) or getattr(query.from_user, "username", None) or ""
+        result = await act("telegram", chat_id, str(user), action, code, thread_id=thread_id)
+        await answer_callback(query, result.message[:_TOAST_LIMIT], show_alert=not result.ok)
+        if result.ok or result.final:
+            await edit_keeping_prompt(self, query, result.message)
+
     async def send_update_prompt(
         self, chat_id: str, prompt: str, default: str = "", session_key: str = "", metadata: Optional[dict[str, Any]] = None) -> SendResult:
         """Send an inline-keyboard Yes/No prompt for the gateway ``/update`` watcher."""
@@ -4327,6 +4363,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 return
         for prefix, handler in (
             ("gt:", self._handle_gmail_triage_callback), ("ea:", self._handle_exec_approval_callback),
+            ("oma:", self._handle_oma_alert_callback),
             ("sc:", self._handle_slash_confirm_callback), ("cl:", self._handle_clarify_callback),
             ("update_prompt:", self._handle_update_prompt_callback)):
             if data.startswith(prefix):

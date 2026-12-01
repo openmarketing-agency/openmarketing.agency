@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from agent.runtime_scope import bind_profile_scope
 from gateway.config import Platform
 from gateway.delivery import resolve_delivery_transport
+from gateway.oma_alert_actions import OmaAlert, build_alert, remember_alert
 from gateway.session_identity import identity_of
 from hermes_cli.config import cfg_get, read_raw_config_readonly
 from hermes_cli.oma_workspace.channel_actions import ChannelActions
@@ -27,8 +28,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 _PLATFORMS = frozenset(("telegram", "slack", "whatsapp_cloud", "whatsapp", "discord", "signal", "google_chat"))
 _KINDS: tuple[AttentionKind, ...] = ("approval", "blocker")
-_NOTICE = {"approval": "A publication needs approval.", "blocker": "A task is blocked."}
-_QUEUE = {"approval": "/approvals", "blocker": "/tasks"}
 _TITLE = {"approval": "Pending approvals", "blocker": "Blocked tasks"}
 _DENIED = "OMA attention lists are available in an authorized direct chat."
 _INTERVAL = 15
@@ -192,51 +191,76 @@ class OmaNotifications:
     async def _deliver(self, runner, kind, items, settings, path, receipts) -> None:
         if not items:
             return
-        # A shared-chat alert includes only the alert type and the authenticated OMA queue link.
-        message = _NOTICE[kind]
-        if settings.console_url:
-            message += "\n" + settings.console_url + _QUEUE[kind]
         for target in settings.destinations:
             sent = 0
             for item in items:
                 receipt = target.receipt(kind, item)
                 if receipt in receipts:
                     continue
-                if not await self._send(runner, target, message):
+                sent_id = await self._send_alert(runner, target, build_alert(kind, item, settings.console_url))
+                if sent_id is None:
                     break
+                await asyncio.to_thread(remember_alert, self.home, kind, item, target.platform, target.chat_id, sent_id)
+                if item.image_url:
+                    await self._send_image(runner, target, item.image_url)
                 receipts.add(receipt)
                 await asyncio.to_thread(atomic_json_write, path, sorted(receipts), mode=0o600)
                 sent += 1
                 if sent >= _ALERT_LIMIT:
                     break
 
-    async def _send(self, runner, target: Destination, message: str) -> bool:
+    def _route(self, runner, target: Destination):
         from gateway.run import _interim_metadata
 
+        platform = Platform(target.platform)
+        transport = resolve_delivery_transport(platform, runner.config, runner.adapters)
+        if transport is None:
+            return None
+        # Relay must carry explicit recipient provenance across a restart.
+        if transport.is_relay and not (target.user_id or target.scope_id):
+            return None
+        metadata = runner._thread_metadata_for_target(
+            platform, target.chat_id, target.thread_id or None, adapter=transport.adapter,
+        )
+        metadata = _interim_metadata(metadata)
+        metadata["non_conversational"] = True
+        if target.user_id:
+            metadata["user_id"] = target.user_id
+        if target.scope_id:
+            metadata["scope_id"] = target.scope_id
+        return platform, transport, metadata
+
+    async def _send_alert(self, runner, target: Destination, alert: OmaAlert) -> str | None:
+        """Send with native buttons when the adapter has them; returns the message id ("" if unknown) or None."""
         try:
-            platform = Platform(target.platform)
-            transport = resolve_delivery_transport(platform, runner.config, runner.adapters)
-            if transport is None:
-                return False
-            # Relay must carry explicit recipient provenance across a restart.
-            if transport.is_relay and not (target.user_id or target.scope_id):
-                return False
-            metadata = runner._thread_metadata_for_target(
-                platform, target.chat_id, target.thread_id or None, adapter=transport.adapter,
-            )
-            metadata = _interim_metadata(metadata)
-            metadata["non_conversational"] = True
-            if target.user_id:
-                metadata["user_id"] = target.user_id
-            if target.scope_id:
-                metadata["scope_id"] = target.scope_id
-            result = await asyncio.wait_for(
-                transport.send(platform, target.chat_id, message, metadata), timeout=_SEND_TIMEOUT,
-            )
-            return getattr(result, "success", False) is True
+            if (route := self._route(runner, target)) is None:
+                return None
+            platform, transport, metadata = route
+            native = getattr(transport.adapter, "send_oma_alert", None)
+            if not transport.is_relay and callable(native):
+                send = native(target.chat_id, alert, metadata=metadata)
+            else:
+                send = transport.send(platform, target.chat_id, alert.plain_text, metadata)
+            result = await asyncio.wait_for(send, timeout=_SEND_TIMEOUT)
+            if getattr(result, "success", False) is not True:
+                return None
+            return str(getattr(result, "message_id", None) or "")
         except Exception:
             logger.debug("OMA alert send failed on %s.", target.platform)
-            return False
+            return None
+
+    async def _send_image(self, runner, target: Destination, image_url: str) -> None:
+        # Best effort: the text alert already went out, so a missing preview never repeats it.
+        try:
+            if (route := self._route(runner, target)) is None:
+                return
+            _, transport, metadata = route
+            send_image = getattr(transport.adapter, "send_image", None)
+            if transport.is_relay or not callable(send_image):
+                return
+            await asyncio.wait_for(send_image(target.chat_id, image_url, metadata=metadata), timeout=_SEND_TIMEOUT)
+        except Exception:
+            logger.debug("OMA alert image send failed on %s.", target.platform)
 
     async def run(self, runner) -> None:
         while runner._running:

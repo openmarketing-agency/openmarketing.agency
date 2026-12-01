@@ -18,35 +18,35 @@ Use this workflow to crawl a site, collect specialist findings, and produce a sc
 
 1. **Inspect the homepage** using `"${SEO_BUNDLE}/seo/scripts/seo-tools" run render_page.py <url> --mode auto --json` when the runtime is ready. Otherwise use `web_extract` for page content and the available browser tool for rendered evidence. Record which data each tool could verify.
 2. **Detect business type** using the homepage signals in `skill_view("seo/seo")`.
-3. **Crawl site**: follow internal links up to 500 pages and respect robots.txt. For a store the user administers, use `skill_view("seo/seo-shopify")` if `"${SEO_BUNDLE}/seo/scripts/seo-tools" run shopify_env.py precheck <url>` reports `"mode": "signed"`. Its `summary.json` and `sample.json` replace the link crawl as audit input.
+3. **Sample the site**: limit the crawl to the authorized hosts and page budget, respect robots.txt, and cover the important templates. If no page budget was specified, sample key URLs from the sitemap and internal links. Check `seo-shopify` only when the operator has authorized a signed crawl of the store and the runtime is configured. Its `summary.json` and `sample.json` can supply audit input.
 4. **Delegate to specialists** using `delegate_task` when available. For each applicable role, load `references/agents/<role>.md` with `skill_view("seo/seo", file_path)`. Pass the role guidance, target, crawl evidence and expected findings to the child. Work inline when delegation or a required tool is unavailable.
    - `seo-technical` -- robots.txt, sitemaps, canonicals, Core Web Vitals, security headers
    - `seo-content` -- E-E-A-T, readability, thin content, AI citation readiness
-   - `seo-schema` -- detection, validation, generation recommendations
+   - `schema` -- detection, validation, generation recommendations. Load `marketingskills/schema` and the hub's `references/agents/schema.md`.
    - `seo-sitemap` -- structure analysis, quality gates, missing pages
    - `seo-performance` -- LCP, INP, CLS measurements
    - `seo-visual` -- screenshots, mobile testing, above-fold analysis
    - `seo-geo` -- AI crawler access, llms.txt, citability, brand mention signals
-   - `seo-agentic` -- Lighthouse Agentic Browsing fraction (X/N), accessibility tree for agents, AI agent access policy, Markdown and discovery files, WebMCP (always include in full audits; its findings feed AI Search Readiness)
+   - `seo-agentic` -- optional, for an explicitly scoped agent-interaction or WebMCP audit. Its measurements are separate from AI search accessibility and citation evidence.
    - `seo-local` -- GBP signals, NAP consistency, reviews, local schema, industry-specific local factors (spawn when Local Service industry detected: brick-and-mortar, SAB, or hybrid business type)
    - `seo-maps` -- Geo-grid rank tracking, GBP audit, review intelligence, and competitor radius mapping for local businesses. Use the available data tier. When the specialist lacks access to an authorized DataForSEO connection, pass relevant results collected by the parent or use free sources.
-   - `seo-google` -- CWV field data (CrUX), URL indexation (GSC), organic traffic (GA4) (spawn when Google API credentials detected via `"${SEO_BUNDLE}/seo/scripts/seo-tools" run google_auth.py --check`)
+   - `seo-google` -- CWV field data (CrUX) and URL index status (GSC) when configured for this task. In OMA, report campaign search performance and organic traffic through the managed Analyst role.
    - `seo-matomo` -- Matomo Reporting API: organic traffic, landing pages, device / country splits, referrer analysis (spawn when Matomo credentials detected via `"${SEO_BUNDLE}/seo/scripts/seo-tools" run matomo_auth.py --check`; runs alongside `seo-google` when both are configured, or as a GA4 alternative when GA4 is not)
    - `seo-posthog` -- Read-only organic traffic reports when the active profile has a PostHog MCP connection.
-   - `seo-backlinks` -- Backlink profile data: DA/PA, referring domains, anchor text, toxic links (spawn when Moz or Bing API credentials detected via `"${SEO_BUNDLE}/seo/scripts/seo-tools" run backlinks_auth.py --check`, or always include Common Crawl domain-level metrics)
+   - `seo-backlinks` -- Backlink profile findings when a configured provider or a reviewed link set supplies data. Record the source and verify sampled links on their public pages.
    - `seo-cluster` -- Semantic clustering analysis (spawn when content strategy signals detected: blog, pillar pages, topic clusters)
    - `seo-sxo` -- Search experience analysis: page-type mismatch, user stories, persona scoring (always include in full audits)
    - `seo-drift` -- Drift analysis: compare against stored baseline (spawn when drift baseline exists for the URL via `"${SEO_BUNDLE}/seo/scripts/seo-tools" run drift_history.py <url>`)
    - `seo-ecommerce` -- Product schema, marketplace intelligence (spawn when E-commerce industry detected)
    - `seo-image-gen` -- OG and social image planning when image gaps merit a dedicated pass.
 5. **Score** using the hub's category weights. Report unverified checks as unavailable and explain their effect on coverage. Label a score based on partial evidence as provisional, or omit it when coverage is too limited.
-6. **Persist audit artifacts** -- write all outputs under `{domain}-audit/`
-7. **Report** -- generate prioritized action plan and optional PDF/HTML report
+6. **Persist audit artifacts** -- write findings and the verification plan in the assigned campaign task's artifact directory. For a standalone audit, use `{domain}-audit/`.
+7. **Report** -- generate a prioritized action plan and produce a PDF or HTML report if requested.
 
 ## Crawl Configuration
 
 ```
-Max pages: 500
+Max pages: approved scope and page budget
 Respect robots.txt: Yes
 Follow redirects: Yes (max 3 hops)
 Timeout per page: 30 seconds
@@ -56,12 +56,14 @@ Delay between requests: 1 second
 
 ## Output Files
 
+For campaign work, use the task's assigned artifact directory in place of `{domain}-audit/` below.
+
 - `{domain}-audit/FULL-AUDIT-REPORT.md`: Comprehensive findings
 - `{domain}-audit/ACTION-PLAN.md`: Prioritized recommendations (Critical > High > Medium > Low)
 - `{domain}-audit/audit-data.json`: Structured audit envelope for report generation
 - `{domain}-audit/findings/*.md`: Per-category specialist findings (`technical.md`, `content.md`, `schema.md`, `performance.md`, `visual.md`, etc.)
 - `{domain}-audit/screenshots/`: Desktop + mobile captures (if Playwright available)
-- **PDF Report** (recommended): Generate a professional A4 PDF using `"${SEO_BUNDLE}/seo/scripts/seo-tools" run google_report.py --type full --data {domain}-audit/audit-data.json --domain <domain> --output-dir {domain}-audit/`. This produces a white-cover enterprise report with TOC, executive summary, charts (Lighthouse gauges, query bars, index donut), metric cards, threshold tables, prioritized recommendations with effort estimates, and implementation roadmap. Always offer PDF generation after completing an audit.
+- **PDF report** (on request): Run `"${SEO_BUNDLE}/seo/scripts/seo-tools" run google_report.py --type full --data {domain}-audit/audit-data.json --domain <domain> --output-dir {domain}-audit/`.
 
 ## Structured Audit Data Envelope
 

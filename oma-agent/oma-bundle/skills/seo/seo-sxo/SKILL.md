@@ -185,7 +185,7 @@ The SXO score is **separate** from the main SEO Health Score.
 | Finding | Hand Off To |
 |---------|-------------|
 | E-E-A-T gaps in persona scoring | `skill_view("seo/seo-content")` for deep E-E-A-T audit |
-| Missing schema types | `skill_view("seo/seo-schema")` for generation |
+| Missing schema types | `skill_view("marketingskills/schema")` for generation |
 | Local intent detected in SERP | `skill_view("seo/seo-local")` for GBP analysis |
 | Content depth gaps | `skill_view("seo/seo-page")` for deep page analysis |
 | Technical issues found during fetch | `skill_view("seo/seo-technical")` for full audit |

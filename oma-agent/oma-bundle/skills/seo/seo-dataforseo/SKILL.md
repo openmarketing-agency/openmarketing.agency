@@ -382,7 +382,7 @@ When DataForSEO MCP tools are available, other skills in the SEO collection can 
 - **seo-page**: Use `serp_organic_live_advanced` for real SERP positions, `backlinks_summary` for link data
 - **seo-images**: No Google Images SERP tool on the pinned MCP server; use any `images` element from `serp_organic_live_advanced`, cross-referenced with the on-page image audit
 - **seo-geo**: Use `ai_optimization_chat_gpt_scraper` for real ChatGPT visibility, `ai_opt_llm_ment_search` for LLM mention tracking
-- **seo-plan**: Use `dataforseo_labs_google_competitors_domain`, `dataforseo_labs_google_domain_intersection`, `dataforseo_labs_bulk_traffic_estimation` for real competitive intelligence
+- **Campaign competitive research**: Use `dataforseo_labs_google_competitors_domain`, `dataforseo_labs_google_domain_intersection`, and `dataforseo_labs_bulk_traffic_estimation` when supported by the authorized connection. Identify traffic estimates as vendor estimates.
 
 ## Error Handling
 

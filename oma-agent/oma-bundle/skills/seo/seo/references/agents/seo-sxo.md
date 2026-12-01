@@ -60,7 +60,7 @@ Score the target page across 7 dimensions (100 points total):
 ## Cross-Skill References
 
 - For E-E-A-T gaps, use `skill_view("seo/seo-content")`.
-- For missing schema types, use `skill_view("seo/seo-schema")`.
+- For missing schema types, use `skill_view("marketingskills/schema")`.
 - For local search intent, use `skill_view("seo/seo-local")`.
 - For thin content, use `skill_view("seo/seo-page")`.
 

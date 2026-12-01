@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import sqlite3
 from typing import Literal
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 from agent.redact import redact_credential_shapes
 from agent.runtime_scope import bind_profile_scope
@@ -25,6 +25,9 @@ class AttentionItem:
     label: str
     path: str
     reason: str = ""
+    preview: str = ""
+    image_url: str = ""
+    schedule_version: int = 0
 
 
 def _chat_text(value: object, limit: int) -> str:
@@ -34,6 +37,53 @@ def _chat_text(value: object, limit: int) -> str:
     return " ".join(redacted.translate(str.maketrans("@<>`", "＠＜＞｀")).split())[:limit]
 
 
+def _chat_block(value: object, limit: int) -> str:
+    """Like ``_chat_text`` but keeps paragraph breaks so a caption preview stays readable."""
+    if not isinstance(value, str):
+        return ""
+    text = "\n".join(part for part in (_chat_text(line, limit) for line in value.split("\n")) if part)
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def _https_url(value: object) -> str:
+    if not isinstance(value, str) or len(value) > 2048 or any(ch.isspace() for ch in value):
+        return ""
+    try:
+        url = urlsplit(value)
+    except ValueError:
+        return ""
+    return value if url.scheme == "https" and url.hostname and url.username is None and url.password is None else ""
+
+
+def _publication_item(campaign_id: str, campaign: str, row: sqlite3.Row) -> AttentionItem:
+    try:
+        draft = json.loads(row["draft"]) if row["draft"] else {}
+    except ValueError:
+        draft = {}
+    draft = draft if isinstance(draft, dict) else {}
+    content = draft.get("content") if isinstance(draft.get("content"), dict) else {}
+    account = draft.get("account") if isinstance(draft.get("account"), dict) else {}
+    title = _chat_text(content.get("title"), 160)
+    platform = _chat_text(draft.get("platform"), 64).replace("_", " ").replace("-", " ").title()
+    kind = {"post": "Post", "reply": "Reply"}.get(draft.get("kind"), "")
+    handle = _chat_text(account.get("handle") or account.get("name"), 80)
+    meta = " · ".join(part for part in (platform, kind, handle) if part)
+    media = [item for item in content.get("media") or [] if isinstance(item, dict)]
+    image = next((url for item in media if item.get("kind") == "image" and (url := _https_url(item.get("url")))), "")
+    attachments = f"{len(media)} media attachment{'' if len(media) == 1 else 's'}" if media else ""
+    columns = row.keys()
+    scheduled = row["scheduled_at"] if "scheduled_at" in columns else None
+    release = f"Release time: {_chat_text(scheduled, 40)}" if isinstance(scheduled, str) and scheduled else "No release time set."
+    return AttentionItem(
+        (campaign_id, row["id"], row["revision"]),
+        f"{campaign} · {title}" if title else f"{campaign} · publication {row['id'][:8]}",
+        "/approvals#publication-" + quote(campaign_id + "-" + row["id"], safe=""),
+        preview="\n\n".join(part for part in (meta, _chat_block(content.get("text"), 700), attachments, release) if part),
+        image_url=image,
+        schedule_version=row["schedule_version"] if "schedule_version" in columns else 0,
+    )
+
+
 def _pending_approvals(home: Path, directory: Path) -> list[AttentionItem]:
     if not directory.is_dir() or directory.is_symlink() or not campaign_data_exists(directory):
         return []
@@ -41,20 +91,15 @@ def _pending_approvals(home: Path, directory: Path) -> list[AttentionItem]:
         if conn is None:
             return []
         pending = conn.execute(
-            "SELECT id, revision FROM publications WHERE status = 'pending_approval' ORDER BY seq"
+            "SELECT p.*, r.draft FROM publications p LEFT JOIN publication_revisions r "
+            "ON r.publication_id = p.id AND r.revision = p.revision "
+            "WHERE p.status = 'pending_approval' ORDER BY p.seq"
         ).fetchall()
     if not pending:
         return []
     _, config = _campaign(home, directory.name)
     name = _chat_text(config["name"], 100) or directory.name
-    return [
-        AttentionItem(
-            (directory.name, row["id"], row["revision"]),
-            f"{name} · publication {row['id'][:8]}",
-            "/approvals#publication-" + quote(directory.name + "-" + row["id"], safe=""),
-        )
-        for row in pending
-    ]
+    return [_publication_item(directory.name, name, row) for row in pending]
 
 
 def _blocked_tasks(board: dict) -> list[AttentionItem]:

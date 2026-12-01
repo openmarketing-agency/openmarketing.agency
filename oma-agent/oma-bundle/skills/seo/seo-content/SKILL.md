@@ -256,9 +256,9 @@ If DataForSEO MCP tools are available, use `kw_data_google_ads_search_volume` fo
 | Content behind paywall (402/403, login wall) | Report that the content is not publicly accessible. Analyze only the visible portion (meta tags, headers) and note the limitation. |
 | Thin content (fewer than 100 words retrievable) | Report the findings as-is rather than guessing. Flag the page as potentially JavaScript-rendered or gated, and suggest the user provide the full text directly. |
 
-## FLOW Framework Integration
+## Campaign evidence
 
-For prompt-guided content optimization, load `skill_view("seo/seo-flow")` and use its Optimize and Win stages for E-E-A-T and conversion workflows.
+Record the audience, surface, source-backed claims, conversion goal, and proposed verification for each improvement. When one campaign owns both organic and AI search, report observed search results, citation samples, and conversion evidence separately.
 
 ## Security
 

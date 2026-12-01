@@ -13,7 +13,7 @@ Use this hub to choose an SEO workflow, run a site audit, or locate shared refer
 
 ## Choose a workflow
 
-Use `skills_search(query="seo")` and look for the `seo` category. Call `skill_view` with the qualified name from this table, including when a profile contains a copy of the same skill. For example, load `seo/seo-site-audit` for a site audit.
+Use `skills_search(query="seo")` and look for the `seo` category. Call `skill_view` with the name from this table. Within an OMA campaign, load only the skills assigned to your role. Use `oma-campaigns` and `oma-playbook` for campaign design and strategy.
 
 | Request | Skill |
 | --- | --- |
@@ -23,22 +23,25 @@ Use `skills_search(query="seo")` and look for the `seo` category. Call `skill_vi
 | XML sitemap validation or generation | `seo/seo-sitemap` |
 | Image analysis and optimization | `seo/seo-images` |
 | International and hreflang checks | `seo/seo-hreflang` |
-| Scaled-page design and quality controls | `seo/seo-programmatic` |
+| Scaled-page design and quality controls | `marketingskills/programmatic-seo` |
 | Baseline, comparison, or SEO change history | `seo/seo-drift` |
 | E-E-A-T and content quality review | `seo/seo-content` |
 | Content brief and internal link suggestions | `seo/seo-content-brief` |
 | SERP-based clustering and content architecture | `seo/seo-cluster` |
 | Search intent and page experience | `seo/seo-sxo` |
-| Evidence-led FLOW workflow | `seo/seo-flow` |
-| Competitor comparison pages | `seo/seo-competitor-pages` |
-| Structured data analysis or generation | `seo/seo-schema` |
+| Competitor comparison pages | `marketingskills/competitors` |
+| Structured data analysis or generation | `marketingskills/schema` |
 | AI search visibility and citation readiness | `seo/seo-geo` |
-| Agent readiness, accessibility, discovery files, and WebMCP | `seo/seo-agentic` |
-| Strategic roadmap | `seo/seo-plan` |
 | Local search, citations, and Business Profile | `seo/seo-local` |
 | Maps, reviews, and geogrid analysis | `seo/seo-maps` |
-| Google Search Console, CrUX, GA4, and reports | `seo/seo-google` |
+| Technical Google checks such as URL Inspection, PageSpeed, and CrUX | `seo/seo-google` |
 | Backlink profile analysis | `seo/seo-backlinks` |
+
+Select these extensions only when their use applies to the task and the campaign has the required access and budget.
+
+| Request or capability | Skill |
+| --- | --- |
+| Agent workflows, accessibility diagnostics, or WebMCP review | `seo/seo-agentic` |
 | E-commerce SEO and product schema | `seo/seo-ecommerce` |
 | DataForSEO live data | `seo/seo-dataforseo` |
 | SEO image generation with a connected provider | `seo/seo-image-gen` |
@@ -56,7 +59,7 @@ For an audit, detect the business type from the homepage and record the evidence
 | Publisher | Article archives, author profiles, and publication dates |
 | Agency | Services, portfolio, case studies, and client work |
 
-Use the performance and visual roles for measurements and screenshots, the technical, content, schema, sitemap, GEO, and agentic roles for core coverage, and the audit skill to choose the remaining checks. Use Firecrawl for URL discovery when the operator has already connected it. Load `references/agents/seo-matomo.md` for Matomo reporting when the profile has a configured instance.
+Use the performance and visual roles for measurements and screenshots and the technical, content, schema, sitemap, and GEO roles for core coverage. Use the audit skill to choose the remaining checks. Use Firecrawl for URL discovery when the operator has already connected it. Load `references/agents/seo-matomo.md` for Matomo reporting when the profile has a configured instance.
 
 ## Run the optional helpers
 
@@ -95,8 +98,9 @@ Read only the references needed for the current check. Open them with `skill_vie
 
 - `references/thinking-framework.md` and `references/thinking-framework-validate-act.md` cover audit synthesis.
 - `references/quality-gates.md` covers scaled pages and page-type thresholds.
+- `references/site-architecture.md` gives starting points for sitemap structure by business type.
 - `references/cwv-thresholds.md` covers Core Web Vitals measurement.
-- `references/schema-types.md` covers structured data types and deprecation status.
+- `references/schema-types.md` and `references/deprecated-types-2024-2026.md` cover structured data types and deprecation status.
 - `references/eeat-framework.md` and `references/eeat-scoring-guide.md` cover evidence and scoring.
 - `references/backlink-quality.md` and `references/free-backlink-sources.md` cover link appraisal and public data sources.
 - `references/local-seo-signals.md`, `references/local-search-behavior.md`, `references/local-schema-types.md`, and `references/local-schema-multilocation.md` cover local search.

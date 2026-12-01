@@ -142,20 +142,76 @@ def test_seeded_seo_skills_are_discoverable_and_keep_distinct_audit_ids(tmp_path
     rows = json.loads(skills_tool.skills_search("seo"))["skills"]
     names = {row["name"] for row in rows if row["source"] == "oma-bundle" and row["category"] == "seo"}
     assert {"seo", "seo-site-audit", "seo-technical", "seo-shopify"} <= names
-    assert len(names) == 29
+    assert names == {path.parent.name for path in collection.glob("*/SKILL.md")}
+    assert names.isdisjoint({"seo-flow", "seo-plan", "seo-competitor-pages", "seo-programmatic", "seo-schema"})
     for name in names:
         skill = json.loads(skills_tool.skill_view(f"seo/{name}", preprocess=False))
         assert skill["success"], skill
         assert Path(skill["skill_dir"]) == collection / name
 
-    marketingskills_audit = json.loads(skills_tool.skill_view("seo-audit", preprocess=False))
-    assert marketingskills_audit["success"], marketingskills_audit
-    assert Path(marketingskills_audit["skill_dir"]) == shared / "marketingskills" / "seo-audit"
-    reference = json.loads(skills_tool.skill_view(
-        "seo/seo", "references/agents/seo-performance.md", preprocess=False,
-    ))
-    assert reference["success"], reference
+    for name in ("seo-audit", "competitors", "programmatic-seo", "schema"):
+        skill = json.loads(skills_tool.skill_view(f"marketingskills/{name}", preprocess=False))
+        assert skill["success"], skill
+        assert Path(skill["skill_dir"]) == shared / "marketingskills" / name
+    for path in ("references/agents/seo-performance.md", "references/agents/schema.md",
+                 "references/deprecated-types-2024-2026.md", "references/site-architecture.md"):
+        reference = json.loads(skills_tool.skill_view("seo/seo", path, preprocess=False))
+        assert reference["success"], reference
     assert "seo-site-audit" not in build_skills_system_prompt()
+
+
+def test_bundle_upgrade_adds_missing_seo_skills_and_preserves_custom_packages(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    shared = tmp_path / "oma-bundle" / "skills"
+    technical = _skill(shared, "seo", "seo-technical", "Local technical checks.")
+    custom_geo = _skill(shared, "custom", "seo-geo", "Custom citation checks.")
+    legacy = _skill(shared, "seo", "seo-plan", "Legacy local strategy.")
+    source = Path(__file__).resolve().parents[2] / "oma-bundle"
+
+    seed_bundle(source, tmp_path)
+    seed_bundle(source, tmp_path)
+
+    assert "Local technical checks." in (technical / "SKILL.md").read_text(encoding="utf-8")
+    assert "Legacy local strategy." in (legacy / "SKILL.md").read_text(encoding="utf-8")
+    geo = json.loads(skills_tool.skill_view("seo-geo", preprocess=False))
+    assert geo["success"], geo
+    assert Path(geo["skill_dir"]) == custom_geo
+    assert not (shared / "seo" / "seo-geo").exists()
+    maps = json.loads(skills_tool.skill_view("seo/seo-maps", preprocess=False))
+    assert maps["success"], maps
+    assert Path(maps["skill_dir"]) == shared / "seo" / "seo-maps"
+    assert (shared / "seo" / "LICENSE").read_text(encoding="utf-8") == (
+        source / "skills" / "seo" / "LICENSE"
+    ).read_text(encoding="utf-8")
+
+
+@pytest.mark.platforms("posix")
+def test_bundle_upgrade_refuses_a_symlinked_seo_collection(tmp_path):
+    shared = tmp_path / "oma-bundle" / "skills"
+    shared.mkdir(parents=True)
+    outside = tmp_path / "operator-owned"
+    outside.mkdir()
+    (shared / "seo").symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(ValueError, match="symlinked OMA SEO skill destination"):
+        seed_bundle(Path(__file__).resolve().parents[2] / "oma-bundle", tmp_path)
+
+    assert list(outside.iterdir()) == []
+
+
+@pytest.mark.platforms("posix")
+def test_bundle_upgrade_preserves_a_symlink_at_the_seo_seed_lock(tmp_path):
+    bundle = tmp_path / "oma-bundle"
+    bundle.mkdir()
+    outside = tmp_path / "operator-owned"
+    lock = bundle / ".seo-seed.lock"
+    lock.symlink_to(outside)
+
+    with pytest.raises(ValueError, match="symlinked OMA SEO skill lock"):
+        seed_bundle(Path(__file__).resolve().parents[2] / "oma-bundle", tmp_path)
+
+    assert lock.is_symlink()
+    assert not outside.exists()
 
 
 def test_brand_can_load_qualified_bundle_skill_with_profile_namesake(tmp_path, monkeypatch):
