@@ -7,13 +7,15 @@ import tempfile
 from pathlib import Path
 
 from agent.skill_selection import OMA_ANALYST_SKILLS, OMA_DEFAULT_STARTER_SKILLS, OMA_MAINTENANCE_ONLY_SKILLS
+from hermes_cli._startup_fast import project_root_str
 from hermes_constants import get_default_hermes_root, get_hermes_home
 from tools.skill_usage import read_skill_name
 
 HUMANIZER_SKILL = "humanizer"
 CINETIC_SKILL = "cinetic"
+_HUMANIZER_PACKAGE = Path("writing") / HUMANIZER_SKILL
 # Packages added to existing bundles on upgrade, by path under skills/.
-SHARED_PACKAGES = (Path("writing") / HUMANIZER_SKILL, Path("video") / CINETIC_SKILL)
+SHARED_PACKAGES = (_HUMANIZER_PACKAGE, Path("video") / CINETIC_SKILL)
 
 
 def shared_skill_dir() -> Path | None:
@@ -81,6 +83,11 @@ def _seed_shared_package(source: Path, bundle: Path, relative: Path) -> None:
 def _seed_shared_packages(source: Path, bundle: Path) -> None:
     for relative in SHARED_PACKAGES:
         _seed_shared_package(source, bundle, relative)
+
+
+def seed_humanizer(home: Path) -> None:
+    """Make the package available when provisioning against an older shared bundle."""
+    _seed_shared_package(Path(project_root_str()) / "oma-bundle", bundle_dir(home), _HUMANIZER_PACKAGE)
 
 
 def seed_bundle(source: Path, home: Path) -> None:

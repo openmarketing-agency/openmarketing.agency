@@ -32,6 +32,8 @@ def test_startup_adopts_existing_profiles_and_bundles_default_only_skills(tmp_pa
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     _profile(tmp_path, "openrouter/test-model", "Custom default persona")
     maintenance = _profile(tmp_path / "profiles" / "maintenance", {"api_key": "fixture-private-value"}, "Custom ops persona")
+    native_files = {p: p.read_bytes() for profile in (tmp_path, maintenance)
+                    for p in (profile / "config.yaml", profile / "SOUL.md")}
     source = Path(__file__).resolve().parents[2]
     seed_standalone_agents(tmp_path, install_dir=source)
     assert not list((tmp_path / "oma-bundle" / "skills").rglob("open-webui"))
@@ -40,8 +42,18 @@ def test_startup_adopts_existing_profiles_and_bundles_default_only_skills(tmp_pa
     refs = OMA_DEFAULT_ONLY_SKILLS - OMA_RETIRED_SKILLS
     saved = read_mapping(default / "config.yaml")
     assert saved["model"] == "openrouter/test-model" and saved["campaign_id"] is None
-    assert "oma_skills" not in saved
-    assert "oma_skills" not in read_mapping(ops / "config.yaml")
+    for profile, record in ((tmp_path, default), (maintenance, ops)):
+        assert read_mapping(record / "config.yaml")["oma_skills"] == ["humanizer"]
+        with bind_profile_scope(profile, hydrate_secrets=False):
+            loaded = json.loads(skills_tool.skill_view("humanizer", preprocess=False))
+        assert loaded["success"], loaded
+        installed = profile / "skills" / "humanizer"
+        assert Path(loaded["skill_dir"]) == installed
+        canonical = source / "oma-bundle" / "skills" / "writing" / "humanizer"
+        for name in ("SKILL.md", "LICENSE"):
+            assert (installed / name).read_bytes() == (canonical / name).read_bytes()
+        assert "humanizer" not in read_user_config_raw(profile / "config.yaml").get("skills", {}).get("auto_load", [])
+    assert {p: p.read_bytes() for p in native_files} == native_files
     assert "model" not in read_mapping(ops / "config.yaml") and "mcp_servers" not in saved
     assert (default / "SOUL.md").read_bytes() == b"Custom default persona"
     assert (ops / "SOUL.md").read_bytes() == b"Custom ops persona"
@@ -86,6 +98,74 @@ def test_startup_provides_analytics_skills_to_an_existing_campaign_analyst(tmp_p
         with bind_profile_scope(writer, hydrate_secrets=False):
             assert not json.loads(skill_view(name, preprocess=False))["success"]
     assert (analyst / "SOUL.md").read_text(encoding="utf-8") == "Analyst persona"
+
+
+def test_startup_retry_keeps_local_collision_and_retries_failed_record_publish(tmp_path, monkeypatch):
+    from agent.skill_selection import OMA_SKILL_INVENTORY
+    from hermes_cli.oma_campaigns import standalone
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    _profile(tmp_path, "root-model", "Default persona")
+    maintenance = _profile(tmp_path / "profiles/maintenance", "ops-model", "Maintenance persona")
+    local = maintenance / "skills/custom/editor/SKILL.md"
+    local.parent.mkdir(parents=True)
+    custom = b"---\nname: humanizer\n---\nKeep this local version.\n"
+    local.write_bytes(custom)
+    source = Path(__file__).resolve().parents[2]
+    default_record = tmp_path / "oma/agents/default/config.yaml"
+    link = standalone.os.link
+
+    def interrupted(src, dst):
+        if dst == default_record:
+            raise OSError("interrupted publication")
+        return link(src, dst)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(standalone.os, "link", interrupted)
+        with pytest.raises(OSError, match="interrupted publication"):
+            standalone.seed_standalone_agents(tmp_path, install_dir=source)
+    assert not default_record.exists()
+    assert not (tmp_path / "skills/humanizer").exists()
+    assert not (tmp_path / "skills" / OMA_SKILL_INVENTORY).exists()
+
+    assert standalone.seed_standalone_agents(tmp_path, install_dir=source)["seeded"] == ["default", "maintenance"]
+    assert read_mapping(default_record)["oma_skills"] == ["humanizer"]
+    assert (tmp_path / "skills/humanizer/SKILL.md").is_file()
+    assert local.read_bytes() == custom
+    assert not (maintenance / "skills" / OMA_SKILL_INVENTORY).exists()
+    assert "oma_skills" not in read_mapping(tmp_path / "oma/agents/maintenance/config.yaml")
+
+
+def test_startup_does_not_restore_removed_humanizer_or_tombstoned_maintenance(tmp_path, monkeypatch):
+    import json
+
+    from agent.skill_selection import OMA_SKILL_INVENTORY
+    from hermes_cli.oma_campaigns.standalone import main, sync_standalone_agent
+    from hermes_constants import mark_named_profile_deleted
+    from tools.skills_tool import skill_view
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    _profile(tmp_path, "root-model", "Default persona")
+    maintenance = tmp_path / "profiles/maintenance"
+    mark_named_profile_deleted(maintenance)
+    args = ["seed", "--install-dir", str(Path(__file__).resolve().parents[2]), "--ensure-maintenance"]
+    assert main(args) == 0
+    record = tmp_path / "oma/agents/default/config.yaml"
+    atomic_config_replace(record, {**read_mapping(record), "oma_skills": ["humanizer", "social-strategy"]})
+    sync_standalone_agent(tmp_path, "default")
+    atomic_config_replace(record, {**read_mapping(record), "oma_skills": ["social-strategy"]})
+    sync_standalone_agent(tmp_path, "default")
+    inventory = tmp_path / "skills" / OMA_SKILL_INVENTORY
+    skill = tmp_path / "skills/social-strategy/SKILL.md"
+    skill.write_bytes(skill.read_bytes() + b"\nKeep my local edit.\n")
+    before = {p: p.read_bytes() for p in (record, inventory, skill, tmp_path / "config.yaml", tmp_path / "SOUL.md")}
+
+    assert main(args) == 0
+    assert {p: p.read_bytes() for p in before} == before
+    assert not json.loads(skill_view("humanizer", preprocess=False))["success"]
+    assert not (tmp_path / "skills/humanizer").exists()
+    assert not maintenance.exists()
+    assert not (tmp_path / "oma/agents/maintenance").exists()
 
 
 @pytest.mark.parametrize("existing_bundle", [False, True], ids=["fresh", "existing"])
@@ -346,7 +426,7 @@ def test_sync_updates_and_prunes_managed_packages_without_touching_unrelated_ski
     sync_standalone_agent(tmp_path, "default")
     assert (installed / "extra.md").read_text(encoding="utf-8") == "Edited source package"
 
-    atomic_config_replace(record, config)
+    atomic_config_replace(record, {key: value for key, value in config.items() if key != "oma_skills"})
     assert sync_standalone_agent(tmp_path, "default")["updated"] == []
     assert installed.is_dir()
 
@@ -417,7 +497,7 @@ def test_docker_seed_command_keeps_omactl_outside_extra_skill_sync(tmp_path, mon
     record = tmp_path / "oma" / "agents" / "maintenance" / "config.yaml"
     config = read_mapping(record)
     atomic_config_replace(record, {**config, "oma_skills": ["omactl"]})
-    assert sync_standalone_agent(tmp_path, "maintenance")["updated"] == []
+    assert sync_standalone_agent(tmp_path, "maintenance")["updated"] == ["oma_skills"]
     atomic_config_replace(record, {**config, "oma_skills": []})
     assert sync_standalone_agent(tmp_path, "maintenance")["updated"] == []
     assert installed.is_file()

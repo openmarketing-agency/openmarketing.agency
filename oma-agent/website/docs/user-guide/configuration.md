@@ -91,7 +91,10 @@ installation marker is absent from the snapshot if installation hasn't finished
 when the record is created. The `default` profile gets `oma-agents`, `oma-brand`,
 `oma-campaigns`, `oma-onboarding`, and `oma-playbook`; `maintenance` gets `omactl`.
 These starter skills don't need `oma_skills` entries. Their source packages are
-placed under `oma-bundle/skills/oma/`. The general `open-webui`
+placed under `oma-bundle/skills/oma/`. New `default` and `maintenance` records
+also select `humanizer` in `oma_skills` when setup can install it without
+replacing an existing local copy or changing a managed selection. Humanizer
+loads on demand, and setup does not add it to existing records. The general `open-webui`
 integration is bundled separately under `skills/integrations/` and synced only
 to `default`.
 
