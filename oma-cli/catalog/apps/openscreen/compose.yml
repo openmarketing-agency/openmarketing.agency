@@ -1,7 +1,7 @@
 services:
   openscreen:
     # Built from oma/images/openscreen with `oma/build.sh openscreen` (linux/amd64 only).
-    image: ghcr.io/openmarketing-agency/oma-openscreen:2.4.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    image: ghcr.io/openmarketing-agency/oma-openscreen:2.4.0@sha256:ae0d237bfa6848bda296b6fb9036c86bf749d9f68c7a880414b965ccf6636573
     init: true
     shm_size: 2gb
     environment:
