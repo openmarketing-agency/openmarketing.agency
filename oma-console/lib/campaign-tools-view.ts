@@ -2,7 +2,7 @@ import type { AppInventory } from "./apps";
 import type { CampaignToolConnections, IntegrationBinding, ToolIntegration } from "./server/agent-workspace";
 
 type Source = IntegrationBinding["source"];
-export type ToolSourceSelection = { source: "" | Exclude<Source, "external-mcp"> | "disconnect" }
+export type ToolSourceSelection = { source: "" | Exclude<Source, "external-mcp"> }
   | { source: "external-mcp"; endpointId?: string };
 
 export const toolSourceLabels = { "oma-managed": "OMA-managed (Local)", composio: "Composio", "external-mcp": "External MCP" } as const;
@@ -89,9 +89,8 @@ export function campaignInstallCandidate(row: ToolIntegration, inventory: AppInv
 /** The editable source and its target never borrow values from the saved source or another method. */
 export function connectionForSource(
   row: ToolIntegration, status: CampaignToolConnections, local: LocalPreview, selection: ToolSourceSelection,
-): IntegrationBinding | null | undefined {
+): IntegrationBinding | undefined {
   switch (selection.source) {
-    case "disconnect": return null;
     case "oma-managed": return local.binding;
     case "external-mcp": {
       const endpoint = row.external_endpoints.find(({ id }) => id === selection.endpointId);

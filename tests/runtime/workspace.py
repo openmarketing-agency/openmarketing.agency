@@ -45,6 +45,8 @@ with TemporaryDirectory() as temporary:
         "goals: [Qualified leads]\nplans: [Publish research]\n"
         "tool_suggestions: [google_analytics, github, github, invalid/path, 42]\n"
         "integrations: [discord, facebook, x, google-analytics, wordpress-com]\n"
+        "integration_connections:\n"
+        "  composio: {source: composio, integrations: [discord, facebook, x, google-analytics, wordpress]}\n"
     )
     agent = root / "agents" / "seo__researcher" / "config.yaml"
     agent.parent.mkdir(parents=True)
@@ -126,13 +128,15 @@ with TemporaryDirectory() as temporary:
         assert saved_social["integrationConfigInvalid"] is False
     new_campaign.write_text(base + "integrations: [wordpress]\n")
     saved_social = records(root)["campaigns"][1]
-    assert saved_social["requiredIntegrations"] == [wordpress]
+    assert saved_social["requiredIntegrations"] == []
     assert saved_social["integrationConfigInvalid"] is False
-    new_campaign.write_text(base + "integrations: [wordpress-com, wordpress]\n")
+    new_campaign.write_text(base + "integrations: [wordpress-com, wordpress]\n"
+                            "integration_connections: {wordpress: {source: composio}}\n")
     saved_social = records(root)["campaigns"][1]
     assert saved_social["requiredIntegrations"] == [wordpress]
     assert saved_social["integrationConfigInvalid"] is True
-    new_campaign.write_text(base + "integrations: [slack, slack, https://example.test, {id: discord}, 42, made-up]\n")
+    new_campaign.write_text(base + "integrations: [slack, slack, https://example.test, {id: discord}, 42, made-up]\n"
+                            "integration_connections: {slack: {source: composio}}\n")
     saved_social = records(root)["campaigns"][1]
     assert saved_social["requiredIntegrations"] == [{"id": "slack", "name": "Slack", "slug": "slack"}]
     assert saved_social["integrationConfigInvalid"] is True

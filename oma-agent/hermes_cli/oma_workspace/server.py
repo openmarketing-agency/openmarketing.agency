@@ -355,11 +355,7 @@ def campaign_integrations(data):
             continue
         seen.add(key)
         item = catalog.get(key, {})
-        if key in explicit:
-            if explicit[key] and explicit[key]["source"] == "composio" and item.get("composio"):
-                required.append(_catalog_tool(key, item))
-            continue
-        if item.get("composio"):
+        if (explicit.get(key) or {}).get("source") == "composio" and item.get("composio"):
             required.append(_catalog_tool(key, item))
     return {
         "requiredIntegrations": required,
@@ -1085,7 +1081,9 @@ def update_campaign_configuration(root, campaign_id, update):
             if connection_state.CONNECTIONS in document:
                 try:
                     saved = connection_state.saved_bindings(document)
-                    document[connection_state.CONNECTIONS] = {key: value for key, value in saved.items() if key in integrations}
+                    document[connection_state.CONNECTIONS] = connection_state.pack_bindings(
+                        {key: value for key, value in saved.items() if key in integrations}
+                    )
                     if (saved.get("wordpress") or {}).get("source") == "oma-managed" and "wordpress" not in integrations:
                         document["integration_connections_edit"] = token_hex(16)
                         removed_wordpress = True
@@ -1875,7 +1873,8 @@ def update_campaign_integration_connection(root, campaign_id, request, edit_lock
             raise WorkspaceError(422, "Choose an integration required by this campaign.")
         try:
             saved = connection_state.saved_bindings(current)
-            proposed = {**current, "integrations": selected, connection_state.CONNECTIONS: {**saved, key: binding}}
+            proposed = {**current, "integrations": selected,
+                        connection_state.CONNECTIONS: connection_state.pack_bindings({**saved, key: binding})}
             connection_state.validate_routing(proposed)
         except ValueError as error:
             raise WorkspaceError(422, str(error)) from None

@@ -15,10 +15,12 @@ from hermes_cli.config import (
 )
 from hermes_cli.config_backend import config_version, require_file_tooling
 from hermes_cli.oma_campaigns.bundle import HUMANIZER_SKILL
-from hermes_cli.oma_campaigns.connection_state import APPLIED, CONNECTIONS, MANAGED_MCP, role_routing, route_digest, routing_applied
+from hermes_cli.oma_campaigns.connection_state import (
+    APPLIED, CONNECTIONS, MANAGED_MCP, pack_bindings, role_routing, route_digest, routing_applied, saved_bindings,
+)
 from hermes_cli.oma_campaigns.credentials import (
-    apply_credential_updates, key_status, plan_credential_updates, read_sync_env, validate_sync_env,
-    remove_retired_analytics_keys, retired_analytics_keys,
+    COMPOSIO_KEY, apply_credential_updates, key_status, plan_credential_updates,
+    read_sync_env, remove_profile_credentials, retired_analytics_keys, validate_sync_env,
 )
 from hermes_cli.oma_campaigns.defaults import InheritedCredentials, snapshot
 from hermes_cli.oma_campaigns.install import (
@@ -182,8 +184,10 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
             env[managed_mcp.KEY_NAME] = managed_mcp.key_for(home, campaign.status["id"], agent_id, stored.get(managed_mcp.KEY_NAME))
         elif managed_apps == {} and managed_mcp.KEY_NAME in stored:
             retired.add(managed_mcp.KEY_NAME)
-    credentials = plan_credential_updates(profile, set(env), stored, env)
     required = credential_keys(settings_from(next_native, agent_id))
+    if campaign and COMPOSIO_KEY not in env and _retired_composio_key(native, required, stored):
+        retired.add(COMPOSIO_KEY)
+    credentials = plan_credential_updates(profile, set(env), stored, env)
     names, available = key_status(required, {key: value for key, value in {**stored, **credentials}.items()
                                               if key not in retired})
     next_record = dict(record)
@@ -206,6 +210,16 @@ def _remove_obsolete_toolsets(native: dict, updated: dict) -> bool:
     agent = updated["agent"]
     updated["agent"] = {**agent, "enabled_toolsets": [name for name in agent["enabled_toolsets"] if name not in obsolete]}
     return True
+
+
+def _retired_composio_key(native: dict, required: set[str], stored: dict[str, str]) -> bool:
+    if COMPOSIO_KEY not in stored or COMPOSIO_KEY in required:
+        return False
+    # Only remove a key that the previous OMA-managed MCP config used. Leave
+    # operator-supplied credentials and keys still referenced by another tool alone.
+    servers = native.get("mcp_servers", {})
+    inherited = {name: servers[name] for name in native.get(MANAGED_MCP, []) if name in servers}
+    return COMPOSIO_KEY in credential_keys({"mcp_servers": inherited})
 
 
 def _merge_managed_mcp(resolved: dict, native: dict, campaign_id: str, apps: dict | None) -> None:
@@ -247,13 +261,15 @@ def _plan_inheritance(home: Path, agent_id: str, campaign: _Campaign) -> _AgentU
             next_native.pop("model", None)
     inherited = campaign.inherited_credentials.for_agent(campaign.saved, record, native=next_native)
     credentials = plan_credential_updates(profile, set(inherited), stored, inherited)
-    names, available = key_status(credential_keys(settings_from(next_native, agent_id)), {**stored, **credentials})
+    required = credential_keys(settings_from(next_native, agent_id))
+    retired = {COMPOSIO_KEY} if _retired_composio_key(native, required, stored) else set()
+    names, available = key_status(required, {key: value for key, value in {**stored, **credentials}.items() if key not in retired})
     next_record = {**record, "all-keys": sorted(names), "available-keys": sorted(available)}
     updated = tuple(key for key in ("model", "mcp_servers", MANAGED_MCP, "agent") if native.get(key) != next_native.get(key))
     return _AgentUpdate(
         agent_id, record_path, digest, native_path, before, next_record if next_record != record else None,
         next_native, _read_soul(_member(directory, "SOUL.md")), _read_soul(_member(profile, "SOUL.md")),
-        None, updated, names, available, credentials, set(), None, None,
+        None, updated, names, available, credentials, retired, None, None,
     )
 
 
@@ -281,7 +297,7 @@ def _apply(update: _AgentUpdate) -> tuple[list[str], str]:
         _verify_plan(update)
         with apply_role_skills(update.skills) as skills_changed:
             if update.credentials or update.retired_keys:
-                remove_retired_analytics_keys(profile, update.retired_keys)
+                remove_profile_credentials(profile, update.retired_keys)
                 apply_credential_updates(profile, update.credentials)
                 changed.append("env")
             if update.updated:
@@ -359,8 +375,11 @@ def sync_campaign(home: Path, campaign_id: str, *, env: dict[str, str] | None = 
             keys = {agent: load_env_file(_member(profile_dir(home, agent), ".env"))[managed_mcp.KEY_NAME]
                     for agent in config["agents"]} if managed_apps else {}
             managed_mcp.save_access(home, campaign_id, managed_apps, keys)
-        if CONNECTIONS in config and not routing_applied(config):
-            atomic_config_write(campaign_path, {**config, APPLIED: route_digest(config)})
+        if CONNECTIONS in config:
+            packed = pack_bindings(saved_bindings(config))
+            if packed != config[CONNECTIONS] or not routing_applied(config):
+                applied = {**config, CONNECTIONS: packed}
+                atomic_config_replace(campaign_path, {**applied, APPLIED: route_digest(applied)})
         agents = config["agents"]
         message = f"updated {len(updates)} profile(s)" if updates else "no agent changes"
         print(f"OMA sync: {message}", file=sys.stderr)

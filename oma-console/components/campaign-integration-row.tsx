@@ -48,12 +48,11 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
   const local = localAppPreview(row);
   const current = row.binding;
   const currentExternal = current?.source === "external-mcp" ? row.external_endpoints.find(({ id }) => id === current.endpoint_id) : undefined;
-  const legacyComposio = !current && !row.explicit && (row.effective_source === "composio" || Boolean(row.composio));
-  const currentSource = current ? labels[current.source] : legacyComposio ? "Composio (default)" : "Not connected";
+  const currentSource = current ? labels[current.source] : "Not connected";
   const composioState = composioStatus(status, row.composio, row.composio_status);
   const activeState = current?.source === "oma-managed" ? localReadiness[local.replaced ? "replaced" : local.state]
     : current?.source === "external-mcp" ? (currentExternal ? `${currentExternal.name} · Approved endpoint` : "Saved endpoint is no longer approved")
-      : current?.source === "composio" || legacyComposio ? composioState : null;
+      : current?.source === "composio" ? composioState : null;
   const binding = tracking && source === "oma-managed" ? undefined : connectionForSource(row, status, local, selection);
   type Attempt = CampaignConfigurationResult & { selection?: ToolSourceSelection };
   const [result, action, pending] = useActionState<Attempt>(async () => {
@@ -81,7 +80,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
     return () => controller.abort();
   }, [check]);
   const availability = installCheck?.check === check ? installCheck : undefined;
-  const waiting = source === "disconnect" ? "Saving disconnect…" : source === "oma-managed" ? "Checking local access…"
+  const waiting = source === "oma-managed" ? "Checking local access…"
     : source === "external-mcp" ? "Checking endpoint…" : "Checking connection…";
 
   return (
@@ -108,7 +107,6 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
             {toolSourceOptions(row).map(({ source: option, enabled }) => <option key={option} value={option} disabled={!enabled}>
               {labels[option]}{!enabled && (option === "oma-managed" ? " — no connector yet" : " — no toolkit mapping")}
             </option>)}
-            {(current || legacyComposio) && <option value="disconnect">Disconnect</option>}
           </NativeSelect>
         </label>
         {source === "oma-managed" && <div className="campaign-integration-preview">
@@ -143,11 +141,10 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
           No approved MCP endpoints. Open <Link href="/external-mcps" prefetch={false}>External MCPs</Link> to register one, then refresh connections.
         </p>)}
         {(source === "external-mcp" || binding !== undefined || pending) && <form className="campaign-integration-confirm" action={action} aria-busy={pending}>
-          {binding !== undefined && <p>{source === "disconnect" ? "This clears the saved connection. Use Sync tools to apply the disconnect."
-            : "The agent checks the connection before saving. Use Sync tools to apply the saved source."}</p>}
+          {binding !== undefined && <p>The agent checks the connection before saving. Use Sync tools to apply the saved source.</p>}
           {source === "external-mcp" && binding === undefined && row.external_endpoints.length > 0 && <p>Choose an approved endpoint to continue.</p>}
           <Button type="submit" size="sm" disabled={!canEdit || binding === undefined}>
-            {pending ? waiting : source === "disconnect" ? "Confirm disconnect" : local.state === "needs-setup" && source === "oma-managed" ? "Reconnect" : "Connect"}
+            {pending ? waiting : local.state === "needs-setup" && source === "oma-managed" ? "Reconnect" : "Connect"}
           </Button>
           {pending && <span className="sr-only" role="status">{waiting}</span>}
         </form>}

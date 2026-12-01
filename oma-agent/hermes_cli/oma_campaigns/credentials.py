@@ -15,13 +15,14 @@ from hermes_cli.oma_campaigns.source import _member
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _MAX_SYNC_ENV_BYTES = 256 * 1024
 _RETIRED_ANALYTICS_KEY = re.compile(r"OMA_ANALYTICS_GOOGLE_[A-Z_0-9]{1,48}")
+COMPOSIO_KEY = "COMPOSIO_API_KEY"
 
 
 def retired_analytics_keys(values) -> set[str]:
     return {key for key in values if _RETIRED_ANALYTICS_KEY.fullmatch(key)}
 
 
-def remove_retired_analytics_keys(profile: Path, keys: set[str]) -> None:
+def remove_profile_credentials(profile: Path, keys: set[str]) -> None:
     if not keys:
         return
     env = _member(profile, ".env")
@@ -31,7 +32,7 @@ def remove_retired_analytics_keys(profile: Path, keys: set[str]) -> None:
             require_env_writable(key, "remove")
             remove_env_value(key)
     if keys & load_env_file(env).keys():
-        raise ValueError(f"{profile.name}: could not remove retired analytics credentials")
+        raise ValueError(f"{profile.name}: could not remove retired profile credentials")
 
 
 def validate_sync_env(env: object) -> dict[str, str]:
