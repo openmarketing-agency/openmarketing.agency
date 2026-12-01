@@ -1644,6 +1644,12 @@ auxiliary:
 The summary model **must** have a context window at least as large as your main agent model's. The compressor sends the full middle section of the conversation to the summary model — if that model's context window is smaller than the main model's, the summarization call will fail with a context length error. When this happens, the middle turns are **dropped without a summary**, losing conversation context silently. If you override the model, verify its context length meets or exceeds your main model's.
 :::
 
+## OMA Channel Notifications
+
+`gateway.oma_notifications.enabled` opts the OMA Agent profile in to channel alerts for open publication approvals and blocked Kanban tasks. `gateway.oma_notifications.console_url` is the OMA Console origin used to build review links. `gateway.oma_notifications.destinations` is a list of explicitly selected chat destinations. Each entry requires `platform` and `chat_id` and may include `thread_id` and `scope_id` for routing. Use quoted strings for IDs.
+
+Set a destination's `user_id` to the identity shown by `/whoami` to allow that operator to use `/approval` and `/blockers` in that direct chat. The gateway's messaging and slash command access rules also apply. Shared chats receive short alerts with queue links.
+
 ## Gateway Turn Lease Timeout
 
 The gateway serializes turns by their resolved session ID so two routing keys

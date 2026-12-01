@@ -1,0 +1,240 @@
+"""Deliver opted-in OMA attention alerts and answer read-only commands in authorized DMs."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+import hashlib
+import json
+import logging
+from pathlib import Path
+import sqlite3
+from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
+
+from agent.runtime_scope import bind_profile_scope
+from gateway.config import Platform
+from gateway.delivery import resolve_delivery_transport
+from gateway.session_identity import identity_of
+from hermes_cli.config import cfg_get, read_raw_config_readonly
+from hermes_cli.oma_workspace.paths import managed_path
+from utils import atomic_json_write
+
+if TYPE_CHECKING:
+    from hermes_cli.oma_workspace.attention import AttentionItem, AttentionKind
+
+logger = logging.getLogger(__name__)
+_PLATFORMS = frozenset(("telegram", "slack", "whatsapp_cloud", "whatsapp", "discord", "signal", "google_chat"))
+_KINDS: tuple[AttentionKind, ...] = ("approval", "blocker")
+_NOTICE = {"approval": "A publication needs approval.", "blocker": "A task is blocked."}
+_QUEUE = {"approval": "/approvals", "blocker": "/tasks"}
+_TITLE = {"approval": "Pending approvals", "blocker": "Blocked tasks"}
+_DENIED = "OMA attention lists are available in an authorized direct chat."
+_INTERVAL = 15
+_SEND_TIMEOUT = 12
+_ALERT_LIMIT = 10
+_PAGE_SIZE = 4
+
+
+def _identifier(value: object) -> str:
+    if isinstance(value, str) and 0 < len(value) <= 320 and all(ch.isprintable() and not ch.isspace() for ch in value):
+        return value
+    return ""
+
+
+def _console_url(value: object) -> str:
+    if not isinstance(value, str) or len(value) > 300 or any(ch.isspace() or ch in '\\<>"' for ch in value):
+        return ""
+    try:
+        url = urlsplit(value)
+        url.port  # Reject invalid ports rather than emitting an unusable link.
+    except ValueError:
+        return ""
+    supported = url.scheme == "https" or (url.scheme == "http" and url.hostname in {"127.0.0.1", "localhost", "::1"})
+    if supported and url.hostname and url.username is None and url.path in {"", "/"} and not url.query and not url.fragment:
+        return value.rstrip("/")
+    return ""
+
+
+@dataclass(frozen=True)
+class Destination:
+    platform: str
+    chat_id: str
+    thread_id: str = ""
+    scope_id: str = ""
+    user_id: str = ""
+
+    @classmethod
+    def parse(cls, row: object) -> Destination | None:
+        if not isinstance(row, dict):
+            return None
+        platform, chat_id = _identifier(row.get("platform")), _identifier(row.get("chat_id"))
+        optional = tuple(_identifier(row.get(key)) for key in ("thread_id", "scope_id", "user_id"))
+        if platform not in _PLATFORMS or not chat_id:
+            return None
+        if any(key in row and not value for key, value in zip(("thread_id", "scope_id", "user_id"), optional)):
+            return None
+        return cls(platform, chat_id, *optional)
+
+    def admits(self, source) -> bool:
+        return (
+            source.chat_type == "dm"
+            and bool(self.user_id)
+            and self.user_id == source.user_id
+            and self.platform == source.platform.value
+            and self.chat_id == source.chat_id
+            and (not self.thread_id or self.thread_id == source.thread_id)
+            and (not self.scope_id or self.scope_id == source.scope_id)
+        )
+
+    def receipt(self, kind: AttentionKind, item: AttentionItem) -> str:
+        # Destination routing identifies a send. Changing the reader does not repeat an alert.
+        payload = (self.platform, self.chat_id, self.thread_id, self.scope_id, kind, item.key)
+        return hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Settings:
+    console_url: str
+    destinations: tuple[Destination, ...]
+
+
+class OmaNotifications:
+    def __init__(self, home: Path):
+        self.home = home
+
+    def settings(self) -> Settings:
+        with bind_profile_scope(self.home, hydrate_secrets=False):
+            raw = cfg_get(read_raw_config_readonly(), "gateway", "oma_notifications")
+        if not isinstance(raw, dict) or raw.get("enabled") is not True:
+            return Settings("", ())
+        rows = raw.get("destinations")
+        destinations = tuple(dict.fromkeys(
+            target for row in rows if (target := Destination.parse(row)) is not None
+        )) if isinstance(rows, list) else ()
+        return Settings(_console_url(raw.get("console_url")), destinations)
+
+    def command(self, event, kind: AttentionKind) -> str:
+        identity = identity_of(event.source)
+        if (identity is None or event.source.is_bot or identity.authorization_home != self.home
+                or identity.runtime_home != self.home):
+            return _DENIED
+        try:
+            settings = self.settings()
+            if not any(target.admits(event.source) for target in settings.destinations):
+                return _DENIED
+            args = event.get_command_args().strip()
+            if args and (not args.isascii() or not args.isdecimal() or len(args) > 6 or int(args) < 1):
+                return f"Use /{event.get_command()} [page]."
+            page = int(args) if args else 1
+            from hermes_cli.oma_workspace.attention import read_attention
+
+            items, partial = read_attention(self.home, kind)
+        except (OSError, sqlite3.Error, ValueError):
+            return "OMA could not load this list. Please try again."
+        return _format_list(kind, items, partial, page, settings.console_url)
+
+    def _receipts(self) -> tuple[Path, set[str]]:
+        path = managed_path(self.home, "oma", "attention-receipts.json")
+        try:
+            receipts = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            receipts = []
+        if not isinstance(receipts, list) or any(not isinstance(value, str) for value in receipts):
+            raise ValueError("Invalid OMA attention receipt file.")
+        return path, set(receipts)
+
+    async def tick(self, runner) -> None:
+        settings = await asyncio.to_thread(self.settings)
+        if not settings.destinations:
+            return
+        from hermes_cli.oma_workspace.attention import read_attention
+
+        path, receipts = await asyncio.to_thread(self._receipts)
+        for kind in _KINDS:
+            try:
+                items, partial = await asyncio.to_thread(read_attention, self.home, kind)
+                if partial:
+                    logger.warning("OMA %s notification scan could not read every source.", kind)
+                await self._deliver(runner, kind, items, settings, path, receipts)
+            except (OSError, sqlite3.Error, ValueError):
+                logger.warning("OMA %s notification scan could not finish.", kind)
+
+    async def _deliver(self, runner, kind, items, settings, path, receipts) -> None:
+        if not items:
+            return
+        # A shared-chat alert includes only the alert type and the authenticated OMA queue link.
+        message = _NOTICE[kind]
+        if settings.console_url:
+            message += "\n" + settings.console_url + _QUEUE[kind]
+        for target in settings.destinations:
+            sent = 0
+            for item in items:
+                receipt = target.receipt(kind, item)
+                if receipt in receipts:
+                    continue
+                if not await self._send(runner, target, message):
+                    break
+                receipts.add(receipt)
+                await asyncio.to_thread(atomic_json_write, path, sorted(receipts), mode=0o600)
+                sent += 1
+                if sent >= _ALERT_LIMIT:
+                    break
+
+    async def _send(self, runner, target: Destination, message: str) -> bool:
+        from gateway.run import _interim_metadata
+
+        try:
+            platform = Platform(target.platform)
+            transport = resolve_delivery_transport(platform, runner.config, runner.adapters)
+            if transport is None:
+                return False
+            # Relay must carry explicit recipient provenance across a restart.
+            if transport.is_relay and not (target.user_id or target.scope_id):
+                return False
+            metadata = runner._thread_metadata_for_target(
+                platform, target.chat_id, target.thread_id or None, adapter=transport.adapter,
+            )
+            metadata = _interim_metadata(metadata)
+            metadata["non_conversational"] = True
+            if target.user_id:
+                metadata["user_id"] = target.user_id
+            if target.scope_id:
+                metadata["scope_id"] = target.scope_id
+            result = await asyncio.wait_for(
+                transport.send(platform, target.chat_id, message, metadata), timeout=_SEND_TIMEOUT,
+            )
+            return getattr(result, "success", False) is True
+        except Exception:
+            logger.debug("OMA alert send failed on %s.", target.platform)
+            return False
+
+    async def run(self, runner) -> None:
+        while runner._running:
+            try:
+                with runner._standalone_launch_scope():
+                    await self.tick(runner)
+            except (OSError, sqlite3.Error, ValueError):
+                logger.warning("OMA notification delivery state is unavailable.")
+            await runner._sleep_between_ticks(_INTERVAL)
+
+
+def _format_list(kind, items, partial, page, url) -> str:
+    start = (page - 1) * _PAGE_SIZE
+    visible = items[start:start + _PAGE_SIZE]
+    lines = [_TITLE[kind]]
+    if not visible:
+        if items:
+            lines.append("No items on this page.")
+        else:
+            lines.append("Some records could not be read." if partial else "None.")
+    for item in visible:
+        lines.append("• " + item.label + (" · " + item.reason if item.reason else ""))
+        if url:
+            lines.append(url + item.path)
+    if partial and visible:
+        lines.append("Some records could not be read. This list may be incomplete.")
+    if start + _PAGE_SIZE < len(items):
+        command = "approval" if kind == "approval" else "blockers"
+        lines.append(f"More items · /{command} {page + 1}")
+    return "\n".join(lines)
