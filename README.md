@@ -34,7 +34,7 @@ For full-stack checkout development on macOS or Linux, use Bun, uv, Git, and loc
 make build-cli     # Build the checkout CLI at oma-cli/dist/oma
 make build-console # Build only the console; no agent or CLI build
 OMA_BUILD_VERSION=X.Y.Z OMA_BUILD_OUT=/path/to/output make build-agent
-make dev-install   # Build and prepare the local native Agent without starting it
+make dev-install   # Rebuild the stopped dev Agent from the checkout; keep dev data
 make dev           # Foreground stack with console hot reload; Ctrl+C to stop
 make dev-background # Same stack in the background; returns when ready
 ./oma-cli/dist/oma status # Check the local supervisor
@@ -45,6 +45,8 @@ make dev-console   # Standalone console development, without the local agent
 ```
 
 On Apple Silicon, `make dev-install` and `make dev` run the Agent natively on macOS and the console in local Docker. The Docker daemon must reach the Mac's loopback listeners via `host.docker.internal` (verified with Colima). The published binaries and stack bundles are still Linux-only. Use distinct ports and state for concurrent installations.
+
+After pulling Agent changes, stop `make dev`, run `make dev-install`, then start `make dev` again. `make dev-install` builds a fresh runtime without deleting the workspace, Console data, settings, or credentials. An ordinary `make dev` restart reuses the prepared runtime.
 
 Preview with `make clean-docker-dry-run`, then run `make clean-docker` by itself to apply. This stops the local dev stack and removes this checkout's identifiable Console, Camofox, and catalog containers, networks, volumes, and unused local Console builds. It leaves other projects, shared upstream images, unowned Docker resources, and host files under `.oma` alone. **Data stored only in a removed Docker volume is deleted.** For bind-backed catalog volumes, only the Docker registration is removed; the directory and any files are kept.
 

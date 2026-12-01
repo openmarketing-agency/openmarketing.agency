@@ -90,7 +90,6 @@ function localAgent(paths: Layout, foreground: ReturnType<typeof createForegroun
 export async function setupLocalDev() {
   const paths = layout(true);
   await locked(paths, async () => {
-    if (stat(paths.marker)) { progress('Local OMA development is already prepared.'); return; }
     const source = join(paths.dir, 'oma-agent');
     const tools = join(paths.dir, 'oma');
     if (!stat(join(source, 'scripts', 'bundles', 'native.py'))?.isFile() || !stat(join(tools, 'pyproject.toml'))?.isFile()) {
@@ -100,27 +99,47 @@ export async function setupLocalDev() {
       localDirectory(join(paths.oma, dir), paths.account.uid, true);
     }
     const target = releaseDir(paths.oma);
-    if (!stat(target)) {
-      if (!Bun.which('uv')) throw new Error('Install uv and make it available on PATH, then rerun make dev-install.');
-      const stage = mkdtempSync(join(paths.oma, 'agent-runtime', 'releases', '.build-'));
-      const payload = join(stage, 'payload');
-      try {
-        // npm resolves its pinned Node dependency through the PM runtime store.
-        const env: NodeJS.ProcessEnv = { ...process.env, HERMES_HOME: join(stage, 'home'),
-          HERMES_RUNTIME_DIR: join(payload, 'tools'),
-          UV_CACHE_DIR: join(paths.oma, 'dev-cache'), UV_PROJECT_ENVIRONMENT: join(paths.oma, 'build-venv') };
-        progress('Building the native Agent for this host');
-        await command(['uv', 'run', '--project', tools, '--locked', 'python', '-B', '-m', 'scripts.bundles.native', '--out', payload,
-          '--source', source, '--repo-name', 'oma-agent', '--local-candidate'], { cwd: source, env });
-        renameSync(payload, target);
-      } finally { rmSync(stage, { recursive: true, force: true }); }
+    const previous = stat(target);
+    if (previous && (!previous.isDirectory() || previous.uid !== paths.account.uid || (previous.mode & 0o022))) {
+      throw new Error('Unsafe local OMA dev runtime directory.');
     }
-    const env = join(paths.oma, '.env');
-    if (!stat(env)) writeFileSync(env, '# Local OMA development settings\n', { flag: 'wx', mode: 0o600 });
-    const { agent } = localAgent(paths, createForegroundSupervisor<NativeAgentService>());
-    progress('Preparing the Agent workspace and local service credentials');
-    await agent.setup({ provisionMissing: true });
-    writeFileSync(paths.marker, '1\n', { flag: 'wx', mode: 0o600 });
+    if (!Bun.which('uv')) throw new Error('Install uv and make it available on PATH, then rerun make dev-install.');
+    const stage = mkdtempSync(join(paths.oma, 'agent-runtime', 'releases', '.build-'));
+    const payload = join(stage, 'payload'), backup = join(stage, 'previous');
+    let keepBackup = false;
+    try {
+      // Build separately so an interrupted or failed build leaves the active runtime intact.
+      const env: NodeJS.ProcessEnv = { ...process.env, HERMES_HOME: join(stage, 'home'),
+        HERMES_RUNTIME_DIR: join(payload, 'tools'),
+        UV_CACHE_DIR: join(paths.oma, 'dev-cache'), UV_PROJECT_ENVIRONMENT: join(paths.oma, 'build-venv') };
+      progress('Building a fresh native Agent runtime from the checkout');
+      await command(['uv', 'run', '--project', tools, '--locked', 'python', '-B', '-m', 'scripts.bundles.native', '--out', payload,
+        '--source', source, '--repo-name', 'oma-agent', '--local-candidate'], { cwd: source, env });
+
+      if (previous) renameSync(target, backup);
+      let installedCandidate = false;
+      try {
+        renameSync(payload, target);
+        installedCandidate = true;
+        const settings = join(paths.oma, '.env');
+        if (!stat(settings)) writeFileSync(settings, '# Local OMA development settings\n', { flag: 'wx', mode: 0o600 });
+        const { agent } = localAgent(paths, createForegroundSupervisor<NativeAgentService>());
+        progress(paths.installed ? 'Preparing the replacement runtime with the existing dev workspace' : 'Preparing the Agent workspace and local service credentials');
+        await agent.setup({ provisionMissing: !paths.installed });
+        if (!paths.installed) writeFileSync(paths.marker, '1\n', { flag: 'wx', mode: 0o600 });
+      } catch (error) {
+        try {
+          if (installedCandidate) renameSync(target, payload);
+          if (previous) renameSync(backup, target);
+        } catch (rollbackError) {
+          keepBackup = true;
+          throw new AggregateError([error, rollbackError], `Could not restore the previous dev runtime. Check ${stage}.`);
+        }
+        throw error;
+      }
+    } finally {
+      if (!keepBackup) rmSync(stage, { recursive: true, force: true });
+    }
     progress('Local development prepared. Run make dev or make dev-background.');
   });
 }

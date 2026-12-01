@@ -23,7 +23,7 @@ _dev-cli:
 	@if [ -z "$${OMA_BIN:-}" ]; then $(MAKE) build-cli; fi
 	@case "$(dev_cli)" in /*) ;; *) printf '%s\n' 'Set OMA_BIN to the absolute path to oma.' >&2; exit 1;; esac
 
-# Build the native Agent from the checkout and prepare the stopped dev stack.
+# Rebuild the native Agent for the stopped dev stack without resetting its data.
 dev-install: _dev-cli
 	"$(dev_cli)" dev-setup
 
