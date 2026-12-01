@@ -5,7 +5,7 @@ import type { Context } from './core/context';
 import { EXIT, OmaError } from './core/errors';
 import { fs, now } from './core/fs';
 import { acquireLock } from './core/lock';
-import { composeArgs, containers } from './docker';
+import { composeArgs, containers, spawnDocker } from './docker';
 import { DeploymentId } from './schemas';
 
 const targetSchema = z.strictObject({
@@ -76,7 +76,7 @@ export async function provisionListmonk(ctx: Context, input: ListmonkTarget): Pr
     const args = await composeArgs(ctx, 'listmonk');
     // The runner sees only the canonical service on the Compose network. Its fixed name serializes a retry
     // even if an interrupted Docker client left a worker alive. Neither credential crosses a pipe or argv.
-    const child = Bun.spawn(['docker', ...args, 'run', '--rm', '--no-deps', '-T', '--interactive=false', '--pull', 'never',
+    const child = spawnDocker(ctx, [...args, 'run', '--rm', '--no-deps', '-T', '--interactive=false', '--pull', 'never',
       '--name', `${ctx.appProject('listmonk')}-provision`, '--entrypoint', 'bun', '--user', `${process.geteuid?.()}:${process.getegid?.()}`,
       '--cap-drop', 'ALL', '-e', 'NO_PROXY=listmonk', '-e', 'no_proxy=listmonk',
       '--volume', `${dir}:/run/oma-listmonk`, 'verify', '-e', recipe, '--', JSON.stringify(target)], {

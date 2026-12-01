@@ -132,7 +132,8 @@ oma-console:
 
   OMA_AGENT_URL:                   # oma sets http://127.0.0.1:<OMA_GATEWAY_PORT>.
   OMA_AGENT_API_KEY_FILE:          # /run/oma-keys/gateway.key, mounted read-only from ./.oma/keys/gateway.key.
-  OMA_WORKSPACE_URL:               # oma sets http://127.0.0.1:<OMA_WORKSPACE_PORT>.
+  OMA_WORKSPACE_URL:               # oma sets http://127.0.0.1:<OMA_WORKSPACE_PORT> on Linux or http://host.docker.internal:<OMA_WORKSPACE_PORT> on macOS.
+  OMA_WORKSPACE_DOCKER_BRIDGE:      # Set to 1 by oma only for the macOS native Compose bridge; allows External MCP admin requests to the exact host.docker.internal origin.
   OMA_WORKSPACE_API_KEY_FILE:      # /run/oma-keys/workspace.key, mounted read-only from ./.oma/keys/workspace.key.
   OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: # /run/oma-keys/external-mcp-admin.key; native-only proof for Console External MCP administration and Connect.
   OMA_APP_MANAGER_URL:            # Host app-manager URL for the server-side Console Apps handlers.

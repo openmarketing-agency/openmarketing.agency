@@ -6,7 +6,7 @@ import type { Context } from './core/context';
 import { OmaError } from './core/errors';
 import { fs, now } from './core/fs';
 import { acquireLock } from './core/lock';
-import { composeArgs, containers } from './docker';
+import { composeArgs, containers, spawnDocker } from './docker';
 import { DeploymentId } from './schemas';
 
 const targetSchema = z.strictObject({
@@ -139,7 +139,7 @@ const wordpress: WordPressProvisionRuntime = {
     const args = await composeArgs(ctx, 'wordpress');
     // Only static code in the command; per-issuance data goes through a private stdin pipe.
     // Skip the ordinary image entrypoint, tools dependencies, pulling, and optional WP plugins/themes.
-    const child = Bun.spawn(['docker', ...args, 'run', '--rm', '--no-deps', '-T', '--pull', 'never',
+    const child = spawnDocker(ctx, [...args, 'run', '--rm', '--no-deps', '-T', '--pull', 'never',
       '--entrypoint', '/usr/bin/timeout', '-e', 'WORDPRESS_ADMIN_PASSWORD=', '-w', '/tmp',
       'wpcli', '-s', 'KILL', '15', '/usr/local/bin/wp', '--path=/var/www/html',
       '--quiet', '--skip-plugins', '--skip-themes', '--skip-packages', 'eval', wpRecipe], {

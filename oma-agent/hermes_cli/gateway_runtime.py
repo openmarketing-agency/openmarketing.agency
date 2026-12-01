@@ -437,6 +437,12 @@ def _gateway_start_target(home: Path, deadline: float) -> tuple[Path, ExistingSe
     return target, service
 
 
+def _oma_supervises_gateway(home: Path) -> bool:
+    # Native OMA bootstrap marks the installation root, including all named profiles.
+    root = home.parent.parent if home.parent.name == "profiles" else home
+    return (root / ".oma" / "supervised-gateway").is_file()
+
+
 def ensure_gateway_runtime(profile_home: str | Path, *, timeout: float | None = None,
                            idle_exit: bool = False) -> GatewayDiscovery:
     """Ensure once; pending remains pending at deadline.
@@ -457,6 +463,7 @@ def ensure_gateway_runtime(profile_home: str | Path, *, timeout: float | None = 
     ``idle_exit``: an unmanaged daemon this call starts ends itself once idle (client entrypoints:
     chat, TUI, cron/kanban/ACP clients). A gateway that is ending that way reports ``draining``
     (``idle_exit``); this call waits for it to go and starts the replacement transparently.
+    Native OMA clients only discover the gateway; the OMA CLI owns its lifecycle.
     """
     import time
     from hermes_cli.gateway_runtime_service import (
@@ -497,7 +504,13 @@ def ensure_gateway_runtime(profile_home: str | Path, *, timeout: float | None = 
             # published its owner a moment later. A winning racer shows up as starting/ready instead.
             status = child.poll() if child is not None else None
             # The home as given too: resolving a link can lead out of the root, past its marker.
-            observed = run_elsewhere_verdict(profile_home) or _observe_replacing_stale(home, deadline, replaced)
+            oma_supervised = _oma_supervises_gateway(home)
+            observed = run_elsewhere_verdict(profile_home)
+            if observed is None:
+                if oma_supervised:
+                    observed = discover_gateway_endpoint(home, timeout=remaining(deadline))
+                else:
+                    observed = _observe_replacing_stale(home, deadline, replaced)
             if observed.reason_code == "control_timeout":
                 continue  # the probe used its whole budget; the next one raises unless extended
             if observed.state == "draining" and observed.reason_code in _RETIRING:
@@ -541,8 +554,10 @@ def ensure_gateway_runtime(profile_home: str | Path, *, timeout: float | None = 
                 if observed.state != "absent":
                     waiting.update(dict.fromkeys([home] if observed.state == "starting" else []))
                     continue
-                # Native OMA setup places this key only in its supervisor-managed home. A
-                # client-started gateway would take that home's owner lock and OMA's ports.
+                if oma_supervised or _oma_supervises_gateway(target):
+                    return GatewayDiscovery("absent", reason_code="oma_supervisor_required", detail=(
+                        "Start the OMA gateway with `make dev` from the checkout or `oma start` for an installation."))
+                # Existing installations may still have only the workspace key.
                 if (target / ".oma" / "workspace.key").is_file():
                     return GatewayDiscovery("inaccessible", reason_code="gateway_managed_by_oma", detail=(
                         "Start the OMA gateway with `make dev` from the checkout or `oma start` for an installation."))

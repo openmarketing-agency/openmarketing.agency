@@ -35,7 +35,9 @@ def restartable(exc) -> bool:
     if isinstance(exc, GatewayRPCError):
         return str(exc) in OWNER_RESTART_REASONS
     if isinstance(exc, GatewayUnavailableError):
-        return exc.state in _TRANSIENT_OWNER_STATES or exc.reason_code in _RESTART_CONTROL_REASONS
+        return (exc.state in _TRANSIENT_OWNER_STATES or exc.reason_code in _RESTART_CONTROL_REASONS
+                or (exc.state, exc.reason_code) in {('absent', 'oma_supervisor_required'),
+                                                   ('inaccessible', 'gateway_managed_by_oma')})
     return True
 
 
