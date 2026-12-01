@@ -65,6 +65,7 @@ const errors = {
   settings: [422, 'Check the app and its required settings.'], tooLarge: [413, 'App-manager request is too large.'],
   busy: [429, 'App manager is busy. Try again shortly.'], unavailable: [503, 'App manager is unavailable.'],
   workspace: [503, 'Could not verify campaign bindings. The deployment was not removed.'],
+  orphanedData: [409, 'Existing app data requires its saved configuration and credentials. Restore the matching app manager backup; do not delete the Docker volumes.'],
   failed: [500, 'The app operation failed. Check the host app-manager history.'],
 } as const;
 export class AppBridgeError extends Error {
@@ -128,7 +129,7 @@ function appRequest(data: Record<string, unknown>): BridgeRequest {
   throw new AppBridgeError('invalid');
 }
 
-type Operation = { operation_id: string; status: 'queued' | 'running' | 'succeeded' | 'failed'; error?: string; progress?: AppProgress[] };
+type Operation = { operation_id: string; status: 'queued' | 'running' | 'succeeded' | 'failed'; error?: string; error_code?: 'ORPHANED_DATA'; progress?: AppProgress[] };
 const MAX_PROGRESS = 64;
 type Plan = { request?: BridgeRequest; preview?: AppPreview; expires: number; operation?: Operation };
 const PLAN_TTL = 5 * 60_000, RECEIPT_TTL = 60 * 60_000, MAX_PLANS = 64, MAX_QUEUE = 8, MAX_READS = 8;
@@ -197,6 +198,7 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
           op.status = 'succeeded';
         } catch (error) {
           op.status = 'failed';
+          if (error instanceof AppBridgeError && error.kind === 'orphanedData') op.error_code = 'ORPHANED_DATA';
           op.error = error instanceof AppBridgeError ? error.message : request.action === 'camofox'
             ? 'Camofox could not be changed. Check the OMA supervisor log.' : errors.failed[1];
         } finally {

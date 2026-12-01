@@ -48,6 +48,8 @@ export const appPlanRequest = z.discriminatedUnion("action", [
   z.strictObject({ action: z.enum(["start", "stop", "restart", "remove"]), ...target }),
 ]);
 const stepStatus = z.enum(["running", "succeeded", "failed"]);
+export const CAMOFOX_MANAGEMENT_UNSUPPORTED = "camofox_management_unsupported";
+export const CAMOFOX_MANAGEMENT_GUIDANCE = "Manage Camofox from the Console on a supported native OMA installation.";
 export const camofoxStatus = z.object({ enabled: z.boolean(), running: z.boolean(), healthy: z.boolean() });
 export type CamofoxStatus = z.infer<typeof camofoxStatus>;
 const camofoxPlan = z.strictObject({ action: z.literal("camofox"), enabled: z.boolean() });
