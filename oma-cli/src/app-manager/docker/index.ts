@@ -3,6 +3,16 @@ import { Context } from '../core/context';
 import { OmaError } from '../core/errors';
 export const MINIMUM = { engine: '24.0.0', compose: '2.24.0' };
 export type ProcessResult = { stdout: string; stderr: string; exitCode: number };
+
+export function spawnDocker<
+  const In extends Bun.Spawn.Writable = 'ignore',
+  const Out extends Bun.Spawn.Readable = 'pipe',
+  const Err extends Bun.Spawn.Readable = 'inherit',
+>(ctx: Context, args: string[], options: Omit<Bun.Spawn.SpawnOptions<In, Out, Err>, 'env'>) {
+  // Use the supervisor's configured environment as-is: an ambient DOCKER_CONTEXT can override DOCKER_HOST.
+  return Bun.spawn([ctx.opts.dockerBinary ?? 'docker', ...args], { ...options, env: ctx.opts.dockerEnv });
+}
+
 export async function docker(
   ctx: Context,
   args: string[],
@@ -23,9 +33,8 @@ export async function docker(
   const started = Date.now();
   let child;
   try {
-    child = Bun.spawn([ctx.opts.dockerBinary ?? 'docker', ...args], {
+    child = spawnDocker(ctx, args, {
       cwd: options.cwd,
-      env: ctx.opts.dockerEnv,
       stdin: options.input !== undefined ? 'pipe' : 'ignore',
       stdout: 'pipe',
       stderr: 'pipe',
@@ -166,8 +175,9 @@ export async function ensureVolume(ctx: Context, name: string) {
 }
 
 export async function followLogs(ctx: Context, app: string, args: string[]) {
-  const child = Bun.spawn(
-    ['docker', ...(await composeArgs(ctx, app)), 'logs', '--follow', ...args],
+  const child = spawnDocker(
+    ctx,
+    [...(await composeArgs(ctx, app)), 'logs', '--follow', ...args],
     { cwd: ctx.appDir(app), stdout: 'pipe', stderr: 'pipe', timeout: ctx.timeout },
   );
   const stop = () => child.kill();
