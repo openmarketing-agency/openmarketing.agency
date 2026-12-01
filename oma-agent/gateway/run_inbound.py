@@ -1373,6 +1373,13 @@ class GatewayInboundMixin(
         if _paused_notice is not None:
             return _paused_notice
 
+        if not is_internal:
+            # A reply to an OMA approval/blocker alert (or a typed `approve <code>`) acts on it directly.
+            from gateway.oma_alert_actions import intercept as _oma_alert_intercept
+            _oma_reply = await _oma_alert_intercept(event)
+            if _oma_reply is not None:
+                return _oma_reply
+
         _quick_key = self._session_key_for_source(source)
         _reply = None if is_internal else await self._hm_pending_reply_intercepts(event, source, _quick_key)
         if _reply is not None:
