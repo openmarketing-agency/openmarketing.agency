@@ -1,0 +1,15 @@
+model:
+  default: anthropic/claude-sonnet-5.5
+  provider: openrouter
+  base_url: https://openrouter.ai/api/v1
+
+agent:
+  max_turns: 120
+
+mcp_servers:
+  openscreen:
+    url: http://openscreen:8931/mcp
+    headers:
+      Authorization: "Bearer ${OPENSCREEN_API_KEY}"
+    timeout: 3600          # exports on CPU-only Vulkan are slow
+    connect_timeout: 120
