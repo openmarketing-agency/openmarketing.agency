@@ -2,15 +2,20 @@
 
 import { z } from "zod";
 
-export const channel = z.enum(["telegram", "slack", "whatsapp_cloud", "whatsapp"]);
+const routeChannel = z.enum(["telegram", "slack", "whatsapp_cloud", "whatsapp"]);
 const profile = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
-const route = z.object({ platform: channel, chatId: z.string().min(1).max(64), profile });
+const route = z.object({ platform: routeChannel, chatId: z.string().min(1).max(64), profile });
 const connection = z.object({
   configured: z.boolean(),
   disabled: z.boolean(),
   state: z.enum(["connecting", "connected", "retrying", "fatal"]).nullable(),
   allowedUsers: z.string(),
   savedFields: z.array(z.string()),
+  publicFields: z.object({
+    httpUrl: z.string().optional(),
+    account: z.string().optional(),
+    subscriptionName: z.string().optional(),
+  }).optional(),
 });
 const knownChats = z.array(z.object({ id: z.string().min(1).max(64), name: z.string().max(100) }));
 
@@ -21,6 +26,9 @@ export const channelSettings = z.object({
     slack: connection.optional(),
     whatsapp_cloud: connection,
     whatsapp: connection,
+    discord: connection.optional(),
+    signal: connection.optional(),
+    google_chat: connection.optional(),
   }),
   phoneNumberId: z.string(),
   routes: z.array(route),
@@ -63,8 +71,31 @@ export const channelUpdate = z.union([
     }),
   }),
   z.strictObject({
+    kind: z.literal("connection"),
+    platform: z.literal("discord"),
+    values: z.strictObject({ allowedUsers, botToken: z.string().trim().max(512).optional() }),
+  }),
+  z.strictObject({
+    kind: z.literal("connection"),
+    platform: z.literal("signal"),
+    values: z.strictObject({
+      allowedUsers,
+      httpUrl: z.string().trim().max(32).optional(),
+      account: z.string().trim().max(16).optional(),
+    }),
+  }),
+  z.strictObject({
+    kind: z.literal("connection"),
+    platform: z.literal("google_chat"),
+    values: z.strictObject({
+      allowedUsers,
+      subscriptionName: z.string().trim().max(320).optional(),
+      serviceAccountJson: z.string().max(8192).optional(),
+    }),
+  }),
+  z.strictObject({
     kind: z.literal("route"),
-    platform: channel,
+    platform: routeChannel,
     chatId: z.string().trim().min(1).max(64),
     expectedProfile: profile.nullable(),
     profile: profile.nullable(),
@@ -72,6 +103,6 @@ export const channelUpdate = z.union([
 ]);
 
 export type ChannelSettings = z.infer<typeof channelSettings>;
-export type Channel = z.infer<typeof channel>;
+export type Channel = keyof ChannelSettings["connections"];
 export type ChannelUpdate = z.infer<typeof channelUpdate>;
 export type ConnectableChannel = Extract<ChannelUpdate, { kind: "connection" }>["platform"];

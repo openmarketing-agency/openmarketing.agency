@@ -35,6 +35,9 @@ test("an agent without Slack support still supplies existing connections and rou
   assert.deepEqual(settings.connections, beforeSlack.connections);
   assert.deepEqual(settings.routes, beforeSlack.routes);
   assert.deepEqual(settings.chats, { ...beforeSlack.chats, slack: [] });
+  assert.equal(settings.connections.discord, undefined);
+  assert.equal(settings.connections.signal, undefined);
+  assert.equal(settings.connections.google_chat, undefined);
 });
 
 test("a Slack-enabled agent supplies its connection and known chats", () => {
@@ -73,13 +76,23 @@ test("Channels shows connections and setup help when the agent has saved routes"
   const { ChannelsSettings } = require("../components/channels-settings") as typeof import("../components/channels-settings");
   const settings = channelSettings.parse({
     ...beforeSlack,
-    connections: { ...beforeSlack.connections, slack: unconfigured },
+    connections: {
+      ...beforeSlack.connections,
+      slack: unconfigured,
+      discord: unconfigured,
+      signal: unconfigured,
+      google_chat: unconfigured,
+    },
   });
   const html = renderToStaticMarkup(createElement(ChannelsSettings, { initial: settings }));
   assert.match(html, /Connections/);
   assert.match(html, /Allowed Telegram user IDs/);
   assert.match(html, /Connect Slack/);
   assert.match(html, /Connect WhatsApp/);
+  assert.match(html, /Connect Discord/);
+  assert.match(html, /Connect Signal/);
+  assert.match(html, /Connect Google Chat/);
+  assert.match(html, /Service account JSON key/);
   assert.match(html, /Setup guide/);
   assert.doesNotMatch(html, /Chat routing|Chat ID|Add route/);
 });

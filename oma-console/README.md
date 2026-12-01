@@ -87,6 +87,25 @@ If Slack shows **Agent update required**, update the OMA Agent runtime and selec
 
 For the WhatsApp linked-device bridge, pair the account through Hermes. [Linked-device setup](../oma-agent/website/docs/user-guide/messaging/whatsapp.md)
 
+### Connect Discord
+
+1. Create a Discord application. Open **Bot**, enable **Server Members Intent** and **Message Content Intent**, then copy the bot token. [Discord Developer Portal](https://discord.com/developers/applications)
+2. Install the bot in a server and grant permissions to view channels, read and send messages, and create and reply in threads. Enable **Developer Mode** in **Settings → Advanced** in Discord, then right-click your profile and choose **Copy User ID**. [Discord setup](../oma-agent/website/docs/user-guide/messaging/discord.md)
+3. Paste the token and allowed user IDs in OMA. Select **Connect Discord** and refresh its status. DM the bot or mention it in the server to test.
+
+### Connect Signal
+
+1. Install signal-cli on the OMA Agent host and run `signal-cli link -n OMA`. Link the device from **Signal → Settings → Linked Devices** on your phone. [Signal setup](../oma-agent/website/docs/user-guide/messaging/signal.md)
+2. Start the daemon with `signal-cli --account +15551234567 daemon --http 127.0.0.1:8080`, replacing the example with your linked phone number. Keep signal-cli running.
+3. Enter the daemon’s loopback URL, the linked account’s phone number, and the allowed senders’ international phone numbers or UUIDs. Select **Connect Signal**. To test with your personal account, allow your own number and send a **Note to Self**.
+
+### Connect Google Chat
+
+1. In a Google Cloud project with a Google Workspace account, enable **Google Chat API** and **Cloud Pub/Sub API**. Create a service account and download its JSON key. [Google Chat Pub/Sub setup](https://developers.google.com/workspace/chat/quickstart/pub-sub)
+2. Create a Pub/Sub topic and a pull subscription. Give `chat-api-push@system.gserviceaccount.com` the **Pub/Sub Publisher** role on the topic. Give your service account **Pub/Sub Subscriber** and **Pub/Sub Viewer** on the subscription. [Hermes Google Chat setup](../oma-agent/website/docs/user-guide/messaging/google_chat.md)
+3. In the Google Chat API configuration, enable 1:1 messages, select **Cloud Pub/Sub** as the connection, enter the topic’s full name, and allow your Workspace test users to find the app.
+4. In OMA, enter the full Pub/Sub subscription name, such as `projects/my-project/subscriptions/chat-events`, upload the service account JSON key, and enter allowed email addresses. Select **Connect Google Chat**. When connected, send the app a direct message from one of the allowed Workspace accounts.
+
 ## Campaign publishing and approvals
 
 Choose a publishing mode in the campaign’s **Settings**. **Approve** is the default and sends public posts and replies for review. **Control** keeps analytics collection available, pauses other scheduled work, and runs explicitly approved publications. **Yolo** runs automation and auto-approves new publication drafts. **Approvals** shows saved campaign publications with their account, content, media, and reply target. Approving a revision queues the campaign’s publisher agent on its Kanban board. The agent records the result against the reviewed revision. Publication reviews use the native workflow in oma-agent v0.1.20 through the private workspace API.

@@ -4,6 +4,7 @@ The private API only projects connection status and presence flags for credentia
 """
 
 from io import StringIO
+import json
 import os
 from pathlib import Path
 import re
@@ -28,8 +29,12 @@ from hermes_constants import named_profile_is_live, reset_hermes_home_override, 
 from .paths import managed_path
 
 
-# OMA connects the official Cloud adapter. An existing linked-device bridge can also be routed.
-PLATFORMS = ("telegram", "slack", "whatsapp_cloud", "whatsapp")
+ROUTABLE_PLATFORMS = ("telegram", "slack", "whatsapp_cloud", "whatsapp")
+SIGNAL_NUMBER = r"\+[1-9][0-9]{1,14}"
+SIGNAL_URL = r"http://(?:localhost|127\.0\.0\.1|\[::1\]):([0-9]{1,5})/?"
+GOOGLE_CHAT_SUBSCRIPTION = r"projects/([a-z][a-z0-9-]{4,28}[a-z0-9])/subscriptions/[A-Za-z][A-Za-z0-9._~+%-]{2,254}"
+GOOGLE_KEY_ENV = "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON"
+GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
 CONNECTION_FIELDS = {
     "telegram": {
         "botToken": ("TELEGRAM_BOT_TOKEN", r"[1-9][0-9]{4,19}:[A-Za-z0-9_-]{20,128}"),
@@ -38,6 +43,17 @@ CONNECTION_FIELDS = {
         "botToken": ("SLACK_BOT_TOKEN", r"xoxb-[A-Za-z0-9-]{1,4091}"),
         "appToken": ("SLACK_APP_TOKEN", r"xapp-[A-Za-z0-9-]{1,4091}"),
     },
+    "discord": {
+        "botToken": ("DISCORD_BOT_TOKEN", r"[A-Za-z0-9_.-]{20,512}"),
+    },
+    "signal": {
+        "httpUrl": ("SIGNAL_HTTP_URL", SIGNAL_URL),
+        "account": ("SIGNAL_ACCOUNT", SIGNAL_NUMBER),
+    },
+    "google_chat": {
+        "subscriptionName": ("GOOGLE_CHAT_SUBSCRIPTION_NAME", GOOGLE_CHAT_SUBSCRIPTION),
+        "serviceAccountJson": (GOOGLE_KEY_ENV, r"[\s\S]{1,8192}"),
+    },
     "whatsapp_cloud": {
         "phoneNumberId": ("WHATSAPP_CLOUD_PHONE_NUMBER_ID", r"[1-9][0-9]{4,24}"),
         "accessToken": ("WHATSAPP_CLOUD_ACCESS_TOKEN", r"[A-Za-z0-9._~-]{16,4096}"),
@@ -45,9 +61,13 @@ CONNECTION_FIELDS = {
         "verifyToken": ("WHATSAPP_CLOUD_VERIFY_TOKEN", r"[A-Za-z0-9._~-]{16,256}"),
     },
 }
+PUBLIC_FIELDS = {"signal": ("httpUrl", "account"), "google_chat": ("subscriptionName",)}
 USER_IDS = {
     "telegram": r"[1-9][0-9]{0,19}",
     "slack": r"[UW][A-Z0-9]{1,63}",
+    "discord": r"[1-9][0-9]{16,19}",
+    "signal": rf"(?:{SIGNAL_NUMBER}|[0-9a-fA-F]{{8}}(?:-[0-9a-fA-F]{{4}}){{3}}-[0-9a-fA-F]{{12}})",
+    "google_chat": r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,189}\.[A-Za-z]{2,63}",
     "whatsapp_cloud": r"[1-9][0-9]{4,14}",
 }
 CHAT_IDS = {
@@ -123,7 +143,7 @@ def _simple_route(entry):
         return None
     platform = entry.get("platform")
     profile = entry.get("profile")
-    if platform not in PLATFORMS or not isinstance(profile, str):
+    if platform not in ROUTABLE_PLATFORMS or not isinstance(profile, str):
         return None
     chat = _chat_id(platform, entry.get("chat_id"))
     if chat is None:
@@ -145,7 +165,7 @@ def _known_chats(home):
     finally:
         reset_hermes_home_override(token)
     chats = {}
-    for platform in PLATFORMS:
+    for platform in ROUTABLE_PLATFORMS:
         seen = {}
         entries = directory.get(platform)
         for entry in entries if isinstance(entries, list) else ():
@@ -202,7 +222,7 @@ def read_channel_settings(home: Path):
         live = {}
     states = profile_platforms_from_multiplexer(live, "default")
     connections = {}
-    for platform in PLATFORMS:
+    for platform in (*CONNECTION_FIELDS, "whatsapp"):
         upper = platform.upper()
         fields = CONNECTION_FIELDS.get(platform, {})
         configured = all(stored.get(key) for key, _pattern in fields.values()) if fields else (
@@ -217,6 +237,15 @@ def read_channel_settings(home: Path):
             "allowedUsers": stored.get(f"{upper}_ALLOWED_USERS") or "",
             "savedFields": [field for field, (key, _) in fields.items() if stored.get(key)],
         }
+        if platform in PUBLIC_FIELDS:
+            # A manually configured endpoint can contain userinfo. Only echo values the form can save.
+            public_fields = {}
+            for field in PUBLIC_FIELDS[platform]:
+                key, pattern = fields[field]
+                value = stored.get(key)
+                if value and re.fullmatch(pattern, value):
+                    public_fields[field] = value
+            connections[platform]["publicFields"] = public_fields
     return {
         "connections": connections,
         "phoneNumberId": stored.get("WHATSAPP_CLOUD_PHONE_NUMBER_ID") or "",
@@ -228,10 +257,32 @@ def read_channel_settings(home: Path):
     }
 
 
+def _google_service_account(value):
+    """Keep the fields Google auth uses and pin the endpoint that receives signed assertions."""
+    try:
+        document = _mapping(json.loads(value.lstrip("\ufeff")))
+    except (ValueError, RecursionError):
+        document = {}
+    email, private_key = document.get("client_email"), document.get("private_key")
+    key_id = document.get("private_key_id", "")
+    if (document.get("type") != "service_account" or document.get("token_uri") != GOOGLE_TOKEN_URI
+            or document.get("universe_domain", "googleapis.com") != "googleapis.com"
+            or not isinstance(email, str)
+            or not re.fullmatch(r"[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.gserviceaccount\.com", email)
+            or not isinstance(private_key, str)
+            or not re.fullmatch(r"-----BEGIN PRIVATE KEY-----\n[A-Za-z0-9+/=\n]+\n-----END PRIVATE KEY-----\n?", private_key)
+            or not isinstance(key_id, str) or (key_id and not re.fullmatch(r"[a-fA-F0-9]{1,64}", key_id))):
+        raise ChannelSettingsError(422, "Upload the Google Cloud service account JSON key for your Chat app.")
+    credential = {"type": "service_account", "client_email": email, "private_key": private_key, "token_uri": GOOGLE_TOKEN_URI}
+    if key_id:
+        credential["private_key_id"] = key_id
+    return json.dumps(credential, separators=(",", ":"))
+
+
 def _save_connection(home, config, request):
     platform = request.get("platform")
     if not isinstance(platform, str) or platform not in CONNECTION_FIELDS:
-        raise ChannelSettingsError(422, "Choose Telegram, Slack, or WhatsApp Business.")
+        raise ChannelSettingsError(422, "Choose a supported channel.")
     fields = CONNECTION_FIELDS[platform]
     values = request.get("values")
     if not isinstance(values, dict) or values.keys() - (fields.keys() | {"allowedUsers"}):
@@ -248,9 +299,16 @@ def _save_connection(home, config, request):
         value = values.get(field, "")
         if value == "":
             continue
-        if not isinstance(value, str) or not re.fullmatch(pattern, value):
+        match = re.fullmatch(pattern, value) if isinstance(value, str) else None
+        if match is None:
+            if key == "SIGNAL_HTTP_URL":
+                raise ChannelSettingsError(422, "Enter a loopback signal-cli HTTP URL with a port.")
+            if key == "GOOGLE_CHAT_SUBSCRIPTION_NAME":
+                raise ChannelSettingsError(422, "Enter the full Pub/Sub subscription name from Google Cloud.")
             raise ChannelSettingsError(422, f"Check the format of the {field} field.")
-        updates[key] = value
+        if key == "SIGNAL_HTTP_URL" and not 1 <= int(match[1]) <= 65535:
+            raise ChannelSettingsError(422, "Enter a valid signal-cli port from 1 through 65535.")
+        updates[key] = _google_service_account(value) if key == GOOGLE_KEY_ENV else value
     path = managed_path(home, ".env")
     managed_path(home, ".env.lock")
     with _env_write_lock(path):
@@ -258,6 +316,13 @@ def _save_connection(home, config, request):
         stored = _stored_env(source)
         if any(not (updates.get(key) or stored.get(key)) for key, _pattern in fields.values()):
             raise ChannelSettingsError(422, "Enter all required credentials for this channel.")
+        if platform == "google_chat":
+            name = updates.get("GOOGLE_CHAT_SUBSCRIPTION_NAME") or stored["GOOGLE_CHAT_SUBSCRIPTION_NAME"]
+            subscription = re.fullmatch(GOOGLE_CHAT_SUBSCRIPTION, name)
+            if subscription is None:
+                raise ChannelSettingsError(422, "Enter the full Pub/Sub subscription name from Google Cloud.")
+            # The adapter requires the project to match the name of the pull subscription.
+            updates["GOOGLE_CHAT_PROJECT_ID"] = subscription[1]
         if platform == "whatsapp_cloud" and not stored.get("WHATSAPP_CLOUD_PHONE_NUMBER_ID"):
             # Keep the first-install webhook listener on the host's loopback interface.
             if not stored.get("WHATSAPP_CLOUD_WEBHOOK_HOST"):
@@ -281,7 +346,7 @@ def _save_connection(home, config, request):
 
 def _save_route(home, config, request):
     platform = request.get("platform")
-    if platform not in PLATFORMS or not isinstance(request.get("chatId"), str):
+    if platform not in ROUTABLE_PLATFORMS or not isinstance(request.get("chatId"), str):
         raise ChannelSettingsError(422, "Choose a channel and enter a chat ID.")
     chat = _chat_id(platform, request["chatId"])
     profile = request.get("profile")
