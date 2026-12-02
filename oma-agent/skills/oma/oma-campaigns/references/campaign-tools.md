@@ -1,14 +1,14 @@
 # Plan the tools a campaign needs
 
-Use this guide to turn each campaign deliverable into a task an agent can run. Keep the native workflow visible and identify the provider actions that would improve research, measurement, or delivery after connection and approval.
+Use the campaign’s goals and ordered plan to choose optional Composio toolkits. Keep native work and any authorized provider actions with the plan step they support.
 
 ## Choose tools from the work
 
 1. Read the saved brand channels and integration evidence. Run `campaign.py integrations` from the default Hermes profile to find Composio toolkit matches for observed apps and verified accounts. Use the [Composio toolkit catalog](https://docs.composio.dev/toolkits) to confirm additional candidates. A public account, vendor script or signup form establishes an observation. Check the intended account and live capability before relying on it.
-2. Start with the deliverable and its assignee. Give the role enough native `file`, `web`, or other toolsets to finish a useful first task and record the evidence. List the smallest set of connectors that would advance that task or a later delivery step. Name exact actions or read paths in the ordered campaign plan and role instructions after verifying their current schemas. Use `tool_search` and toolkit-scoped `COMPOSIO_SEARCH_TOOLS` when connected. For a managed provider, check the tools actually exposed by that deployment.
-3. Preserve the campaign’s existing selected integrations. For a new plan, put each optional Composio toolkit in the task’s `connectors` list with a runnable fallback. Cover future delivery steps too. For example, name a credible outreach mailbox or opt-in email provider when the plan will eventually send. The Plan tab explains the suggestion, and Tools connects it after the operator chooses it. Use native tools or an existing connection when the catalog has no suitable toolkit.
+2. Start with the plan step and its deliverable. Give the role enough native `file`, `web`, or other toolsets to finish a useful first step and record the evidence. Suggest the smallest set of Composio toolkits that advances a concrete step. Confirm any named action’s schema with `tool_search` or toolkit-scoped `COMPOSIO_SEARCH_TOOLS` when connected. For an existing managed provider, check the tools exposed by that deployment.
+3. Preserve the campaign’s selected integrations. Base optional Composio suggestions on work already written in the plan, including later delivery. Use native tools or an existing connection when the catalog has no suitable toolkit. Use the Tools tab to connect an optional suggestion.
 4. Plan tasks to run with the other campaigns paused. Read saved facts or collect the evidence directly. Separate connection, permissions, and approval. Keep an internal draft or handoff ready when a mailbox, publishing account, storefront, or other destination is unavailable. Verify the exact account, content, recipient, and authorization before any direct external write. Sending through a connector does not use OMA's publication approval queue.
-5. For an existing campaign tool-plan refresh, use the saved campaign scope and the roles and native toolsets already available to it. Keep existing campaign identity, approved write scope, and selected connections. Give each covered workstream a first task, a saved result, and a repeat check. An unavailable optional provider leaves a scoped task with an explicit fallback.
+5. Refresh suggestions from the saved plan. Keep its steps, existing selected connections and approval scope. Give the operator an empty suggestion list when native tools or selected sources cover the work.
 
 ## Example choices by deliverable
 
@@ -22,62 +22,29 @@ Use this guide to turn each campaign deliverable into a task an agent can run. K
 
 For Content and Local SEO choices, follow [SEO capabilities](seo-capabilities.md). For external social and email activity, follow the [channel rules](../channels/README.md).
 
+### Prelaunch and first release
+
+Choose the measurable conversion available today and the conversion the launch will open. Write the applicable stages in the campaign’s primary plan. Give each stage an owner, a deliverable, acceptance evidence, and the next action or fallback.
+
+1. **Verify capture.** Audit the landing page and signup path. Test an approved signup into the intended list and record the response, consent record, confirmation and unsubscribe path. When capture fails, document the error and queue a scoped fix or patch proposal before increasing traffic. Prefer the verified email provider. Suggest one fitting Composio option, such as Mailchimp or Klaviyo, when a provider decision is part of the plan.
+2. **Prepare the release.** Validate the available storefront or product, mobile experience, offer, date, fulfillment or onboarding, sender and test delivery. Prepare the landing page, announcement sequence, campaign links and a testable launch checklist. Leave unavailable purchase or signup events unmeasured. Suggest GitHub for a verified source repository or Google Analytics for a verified property when a step uses it.
+3. **Choose where to launch.** Name the audience, distribution channel, asset, date or launch condition, and tracking link for each chosen venue. Evaluate the owned list, partner or creator placements, and venues with relevant buyers. For a suitable digital product, consider `product-hunt-mcp` for research and an authorized launch draft and submission. Product Hunt’s homepage criteria exclude commerce sites and off-topic non-tech submissions. Plan consumer retail drops around their own buyer channels. [Product Hunt Featuring Guidelines](https://help.producthunt.com/en/articles/9883485-product-hunt-featuring-guidelines) · [Product Hunt MCP actions](https://docs.composio.dev/toolkits/product_hunt_mcp)
+4. **Launch and verify.** After the release conditions and approvals are met, follow the handoff for the exact sender, audience, content and venue. Verify the live URL and a successful conversion through the release path. Record delivery, link, checkout or onboarding failures and who handles them.
+5. **Measure and follow up.** Compare new signups, sends and relevant purchases or activations by source against the baseline. Handle unsubscribes and support questions through approved paths. Save the launch recap, follow-up decisions, and the next review date.
+
 ### When Toolfound fits
 
 Toolfound is a software-product directory and launch board. Composio exposes its tools through the canonical OMA connector `toolfound-mcp`. For an eligible software product, `TOOLFOUND_MCP_TOOLFOUND_DIRECTORY_MATCHER` can find relevant launch directories and `TOOLFOUND_MCP_TOOLFOUND_INSPECT_PUBLIC_LINK` can inspect a public placement. Toolfound submissions and verification apply to its own venue and require the appropriate authority. Choose footwear editors, creators, retailers, or other relevant venues for a physical-product campaign. [About Toolfound](https://toolfound.com/about) · [Toolfound directory tools](https://toolfound.com/mcp/tools/directory) · [Composio Toolfound actions](https://docs.composio.dev/toolkits/toolfound_mcp)
 
-## Record the tool plan during onboarding
+## Record tool suggestions during onboarding
 
-Write `oma/staging/<campaign-id>.tools.yaml` alongside the staged campaign definition. Give every task a unique name, an exact agent ID on the campaign roster, native toolsets enabled in that agent's authored config, `work` describing the actual method, and `verification` describing the observable evidence that completes it. Use the `connectors` list for relevant saved integrations and optional Composio toolkits. Give connector-dependent steps a fallback the agent can produce. Use `connectors: []` for work that needs only native tools.
-
-The example shows a brand with a primary Instagram workflow and verified Reddit and X accounts. Work remains scoped to listening or approved publishing per channel. Reviewable drafts stay local until the operator authorizes an external action.
+Write `oma/staging/<campaign-id>.tools.yaml` alongside the staged campaign definition. Use a one-based index from the authored `plans` array for each optional Composio toolkit. Give a reason that explains how it advances that step. Write `suggestions: []` when the plan can use native tools and existing connections.
 
 ```yaml
-tasks:
-  - task: Triage Instagram comments
-    agent: community__listener
-    toolsets: [web, file]
-    connectors: [instagram]
-    fallback: Save a review brief from permitted public comments and identify any missing evidence.
-    work: Group new product questions and identify any posts that need a response draft.
-    verification: Record the account, time window, and links for all examples in the brief.
-  - task: Review Reddit buyer questions
-    agent: community__listener
-    toolsets: [web, file]
-    connectors: [reddit]
-    fallback: Save sourced product questions and applicable subreddit rules from accessible public threads.
-    work: Read a bounded set of relevant threads and collect recurring buyer questions.
-    verification: Cite each thread and state which venues allow brand participation.
-  - task: Review mentions on X
-    agent: community__listener
-    toolsets: [web, file]
-    connectors: [x]
-    fallback: Save a dated brief from accessible public evidence and mark gaps in coverage.
-    work: Monitor mentions of the verified account and collect questions the campaign can answer.
-    verification: Save dated message references and mark anything unavailable in public results.
-channels:
-  instagram:
-    mode: use
-    reason: Owned account and primary channel for customer questions.
-    task: Triage Instagram comments
-  reddit:
-    mode: listen
-    reason: Public buyer threads can inform the response plan while posting access is unverified.
-    task: Review Reddit buyer questions
-  x:
-    mode: listen
-    reason: The verified brand account gives the team a precise starting point for mention checks.
-    task: Review mentions on X
+suggestions:
+  - step: 2
+    connector: mailchimp
+    reason: Verify the opted-in audience before the launch send in plan step 2.
 ```
-
-For broad social or community scope, cover each verified owned platform. Use `use` with a task and the platform's supported connector. Use `listen` with a task and either a relevant connector or a native public research path. Give relevant secondary accounts a bounded listening or baseline task while access is pending. Use `defer` with a reason and no task when the platform falls outside the deliverable, serves a different audience, or lacks useful permitted coverage. Keep `channels: {}` when no owned social channels need a decision.
-
-Use `checks` to map each required check ID to the exact name of a distinct task. Cover the checks even when an unavailable provider limits the evidence, and label the measurements the campaign can actually make.
-
-- Content uses `content-demand`, `content-build`, `content-qa`, and `content-measure`.
-- Technical uses `page-speed`, `crawl-index`, `render-canonicals`, `structured-data`, and `regression`. Page speed is its first task.
-- Authority uses `authority-baseline`, `authority-prospects`, `authority-outreach`, and `authority-verify`.
-- The AI Search owner uses `ai-baseline`, `ai-source-gap`, `ai-asset-improvement`, and `ai-resample` in addition to any other work it owns.
-- Local uses `local-profile`, `local-maps-citations`, `local-plan`, and `local-measure`.
 
 Run onboarding's `validate-tools <home> <campaign-id>` after writing the campaign and agent configs. Fix reported gaps in the staged files before completing the campaign card.

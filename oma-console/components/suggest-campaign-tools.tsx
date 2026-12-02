@@ -1,4 +1,4 @@
-/** Refreshes paused campaign tool plans and checks GEO coverage during a dashboard batch. */
+/** Requests tool suggestions from saved campaign plans and checks GEO coverage during a dashboard batch. */
 
 "use client";
 
@@ -7,9 +7,10 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 
 type Target = { id: string; name: string; revision: string };
-type RefreshResult = {
+type SuggestionResult = {
   saved: number;
   total: number;
+  suggestionCount: number;
   errors: { id: string; message: string }[];
   geoSuggested?: boolean;
   geoError?: string;
@@ -28,7 +29,7 @@ async function postRefresh(path: string, body: Record<string, string>, fallback:
   return data;
 }
 
-export function RegenerateCampaignToolPlans({ campaigns, disabled, bulk }: {
+export function SuggestCampaignTools({ campaigns, disabled, bulk }: {
   campaigns: Target[];
   disabled?: boolean;
   bulk?: boolean;
@@ -36,29 +37,31 @@ export function RegenerateCampaignToolPlans({ campaigns, disabled, bulk }: {
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
   const [current, setCurrent] = useState<number | "geo">(0);
-  const [result, setResult] = useState<RefreshResult>();
+  const [result, setResult] = useState<SuggestionResult>();
   if (!campaigns.length) return null;
 
   const single = campaigns.length === 1;
-  async function regenerate() {
+  async function suggest() {
     setResult(undefined);
     let saved = 0;
-    const errors: RefreshResult["errors"] = [];
+    let suggestionCount = 0;
+    const errors: SuggestionResult["errors"] = [];
     for (const [index, { id, name, revision }] of campaigns.entries()) {
       setCurrent(index + 1);
       try {
-        const fallback = "Couldn’t confirm the saved tool plan.";
+        const fallback = "Couldn’t confirm the saved tool suggestions.";
         const data = await postRefresh(`/api/campaigns/${encodeURIComponent(id)}/tools`, { revision }, fallback);
-        if (typeof data.revision !== "string") throw new Error(fallback);
+        if (typeof data.revision !== "string" || typeof data.suggestionCount !== "number") throw new Error(fallback);
         saved += 1;
+        suggestionCount += data.suggestionCount;
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Couldn’t regenerate the tool plan.";
+        const message = error instanceof Error ? error.message : "Couldn’t suggest tools from the plan.";
         errors.push({ id, message: single ? message : `${name} · ${message}` });
       }
     }
-    const next: RefreshResult = { saved, total: campaigns.length, errors };
+    const next: SuggestionResult = { saved, total: campaigns.length, suggestionCount, errors };
     if (bulk) {
-      // The Workspace model lock is shared with per-campaign regeneration.
+      // Both requests use the same Workspace model lock.
       setCurrent("geo");
       const fallback = "Couldn’t check GEO coverage.";
       try {
@@ -75,15 +78,16 @@ export function RegenerateCampaignToolPlans({ campaigns, disabled, bulk }: {
 
   return <div className="grid gap-2">
     <Button type="button" variant="outline" size="sm" className="justify-self-start"
-      disabled={disabled || current !== 0 || refreshing} onClick={() => void regenerate()}>
-      {bulk ? "Regenerate paused tool plans" : "Regenerate planned tasks"}
+      disabled={disabled || current !== 0 || refreshing} onClick={() => void suggest()}>
+      {bulk ? "Suggest tools from paused plans" : "Suggest tools from plan"}
     </Button>
     {current !== 0 && <p role="status" className="text-sm text-muted-foreground">
       {current === "geo" ? "Reviewing AI search coverage…" :
-        single ? "Regenerating planned tasks…" : `Regenerating ${current} of ${campaigns.length}…`}
+        single ? "Reviewing plan for tool suggestions…" : `Reviewing plan ${current} of ${campaigns.length}…`}
     </p>}
     {!!result?.saved && <p role="status" className="text-sm text-muted-foreground">
-      {!bulk ? "Planned tasks saved." : `${result.saved} of ${result.total} tool plans saved.`}
+      {bulk ? `Checked ${result.saved} of ${result.total} campaigns for tool suggestions.`
+        : result.suggestionCount > 0 ? "Tool suggestions saved." : "No Composio toolkit suggestions for this plan."}
     </p>}
     {!!result?.errors.length && <ul role="alert" className="form-error grid gap-1">
       {result.errors.map(({ id, message }) => <li key={id}>{message}</li>)}

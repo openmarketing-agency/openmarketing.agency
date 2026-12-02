@@ -49,8 +49,7 @@ export function CampaignTools({ campaign, agentToolsets, disabled }: {
     slug && !rows.some((row) => row.id === id)) ?? [];
   const hasSuggestions = suggested.length > 0 || legacySuggestions.length > 0;
   const savedRevision = data?.revision ?? revision;
-  const legacyHint = loading ? "Checking connection options…"
-    : error ? "Connection status unavailable." : "Update OMA Agent to connect this suggestion.";
+  const needsAgentUpdate = Boolean(data && !loading && !error && legacySuggestions.length);
   return (
     <div className="campaign-tools">
       <header className="campaign-tools-heading">
@@ -70,7 +69,9 @@ export function CampaignTools({ campaign, agentToolsets, disabled }: {
           {selected.some(({ binding }) => binding?.source === "composio") && <p>
             Composio uses a shared router. It can expose apps beyond those selected here.
           </p>}
-          {!selected.length && !campaign.integrationConfigInvalid && <p>No integrations selected.</p>}
+          {!selected.length && !campaign.integrationConfigInvalid && <p>
+            No integrations selected.{hasSuggestions && " A suggested toolkit is added here after you choose Connect."}
+          </p>}
           {selected.length > 0 && <ul className="campaign-tools-list">
             {selected.map((row) => <CampaignIntegrationRow key={row.id} row={row} campaignId={id} revision={savedRevision}
               status={data} disabled={disabled || loading || Boolean(error)} refresh={() => void check()} />)}
@@ -84,13 +85,17 @@ export function CampaignTools({ campaign, agentToolsets, disabled }: {
         <section className="campaign-tools-section" aria-labelledby="campaign-tool-suggestions">
           <h3 id="campaign-tool-suggestions">Suggested integrations</h3>
           {suggested.length > 0 && <p>Connect an optional Composio toolkit to add it to this campaign.</p>}
+          {needsAgentUpdate && <p role="status">
+            The running OMA Agent did not provide connection controls for some suggestions. Update the Agent to connect them.
+            For a source checkout, stop the dev stack, run <code>make dev-install</code> from the repository root,
+            then start <code>make dev</code> again.
+          </p>}
           <ul className="campaign-tools-list">
             {data && suggested.map((row) => <CampaignIntegrationRow key={row.id} row={row} campaignId={id} revision={savedRevision}
               status={data} disabled={disabled || loading || Boolean(error)} refresh={() => void check()} />)}
             {legacySuggestions.map(({ id, name }) => <li key={id}>
               <div>
                 <strong className="campaign-tools-name">{name}</strong>
-                <p className="campaign-tools-status">{legacyHint}</p>
               </div>
             </li>)}
           </ul>

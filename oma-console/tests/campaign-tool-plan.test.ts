@@ -1,4 +1,4 @@
-/** Verifies authenticated planning request contracts and the Console’s projection of saved tool plans and GEO suggestions. */
+/** Verifies tool suggestions from saved campaign plans and the independent GEO proposal contract. */
 
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -6,15 +6,15 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loadAgentWorkspace, regenerateCampaignToolPlan, requestCampaignSuggestion } from "../lib/server/agent-workspace";
+import { loadAgentWorkspace, requestCampaignSuggestion, suggestToolsFromCampaignPlan } from "../lib/server/agent-workspace";
 import { sameOriginPost } from "../lib/server/http";
 
-test("refreshes an existing tool plan and requests a standalone GEO suggestion through separate Workspace endpoints", async (t) => {
+test("requests tool suggestions from the saved plan and checks for a separate GEO campaign", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "oma-"));
   const socket = join(dir, "ws");
   const previous = process.env.OMA_WORKSPACE_SOCKET;
   const revision = "a".repeat(64);
-  const result = { revision: "b".repeat(64), taskCount: 1, suggestionCount: 0 };
+  const result = { revision: "b".repeat(64), taskCount: 0, suggestionCount: 1 };
   const task = {
     task: "Establish page-speed baseline", agent: "lead__auditor", toolsets: ["browser"],
     work: "Run mobile and desktop tests.", verification: "Save the public metrics for each tested URL.",
@@ -56,26 +56,25 @@ test("refreshes an existing tool plan and requests a standalone GEO suggestion t
   process.env.OMA_WORKSPACE_SOCKET = socket;
 
   assert.equal((await loadAgentWorkspace()).records?.campaigns[0]?.id, "demo");
-  assert.equal((await loadAgentWorkspace()).records?.campaigns[0]?.toolPlan, undefined);
   assert.equal((await loadAgentWorkspace()).records?.campaignSuggestion, undefined);
-  await assert.rejects(regenerateCampaignToolPlan("demo", { revision, integrations: [] }), { status: 422 });
+  await assert.rejects(suggestToolsFromCampaignPlan("demo", { revision, integrations: [] }), { status: 422 });
   assert.deepEqual(writes, []);
-  assert.deepEqual(await regenerateCampaignToolPlan("demo", { revision }), result);
+  assert.deepEqual(await suggestToolsFromCampaignPlan("demo", { revision }), result);
   assert.deepEqual(writes, [{ method: "POST", url: "/workspace/campaigns/demo/tool-plan", body: { revision } }]);
 
   savedPlan = plan;
-  assert.deepEqual((await loadAgentWorkspace()).records?.campaigns[0]?.toolPlan, {
-    ...plan, tasks: [{ ...task, connectors: [] }],
-  });
+  const campaign = (await loadAgentWorkspace()).records?.campaigns[0];
+  assert.ok(campaign);
+  assert.equal("toolPlan" in campaign, false, "an older runtime's obsolete task plan is ignored");
 
   status = 409;
-  const message = "This campaign changed. Refresh before regenerating its tool plan.";
+  const message = "This campaign changed. Refresh before suggesting tools from its plan.";
   response = { message };
-  await assert.rejects(regenerateCampaignToolPlan("demo", { revision }), { status: 409, message });
+  await assert.rejects(suggestToolsFromCampaignPlan("demo", { revision }), { status: 409, message });
 
   status = 200;
   response = { taskCount: 1 };
-  await assert.rejects(regenerateCampaignToolPlan("demo", { revision }), { status: 502 });
+  await assert.rejects(suggestToolsFromCampaignPlan("demo", { revision }), { status: 502 });
 
   writes.length = 0;
   await assert.rejects(requestCampaignSuggestion({ campaignId: "demo" }), { status: 422 });

@@ -459,7 +459,7 @@ def project(collection, source, directory, record_id=None, *, home):
         return {
             **record, "configuration": campaign_configuration(source), "playbookId": string(data.get("playbook")), "version": string(data.get("version")),
             "orchestrator": string(data.get("orchestrator")), "agentIds": strings(data.get("agents")),
-            "goals": strings(data.get("goals")), "plans": strings(data.get("plans")),
+            "goals": strings(data.get("goals")), "plans": _campaign_plan_steps(data),
             **campaign_integrations(data),
             "board": string(data.get("kanban_board_name")) or string(data.get("kanban_board")),
             "installationState": installation, "model": model_name(data.get("model")),
@@ -780,65 +780,55 @@ TOOL_PLAN_REVIEW = (
 )
 
 
+def _campaign_plan_steps(data):
+    # Earlier refreshes inserted this synthetic step to direct agents to the legacy task list.
+    return [step for step in strings(data.get("plans")) if step != TOOL_PLAN_REVIEW]
+
+
 def _check_tool_plan_target(data, source, revision):
     if sha256(source).hexdigest() != revision:
-        raise WorkspaceError(409, "This campaign changed. Refresh before regenerating its tool plan.")
+        raise WorkspaceError(409, "This campaign changed. Reload its plan before suggesting tools.")
     if data.get("installation_state") != "installed" or data.get("lifecycle_state") != "paused":
-        raise WorkspaceError(409, "Pause the installed campaign before regenerating its tool plan.")
+        raise WorkspaceError(409, "Pause the installed campaign before refreshing its tool suggestions.")
 
 
 def regenerate_campaign_tool_plan(root, campaign_id, request, edit_lock):
-    """Use the workspace model to refresh an existing paused campaign's tasks and suggestions."""
-    from hermes_cli.oma_workspace.campaign_tool_replan import generate_tool_plan, validate_generated_tool_plan
+    """Refresh optional integrations from the saved campaign plan through the existing API."""
+    from hermes_cli.oma_workspace.campaign_tool_replan import generate_tool_suggestions
 
     if (not isinstance(request, dict) or set(request) != {"revision"}
             or not isinstance(request["revision"], str) or not re.fullmatch(r"[a-f0-9]{64}", request["revision"])):
-        raise WorkspaceError(422, "Include the current campaign revision to regenerate tools.")
+        raise WorkspaceError(422, "Include the current campaign revision to refresh tool suggestions.")
     home = root.parent.resolve()
     revision = request["revision"]
     with edit_lock, editable_record(root, "campaigns", campaign_id) as (_, source, _):
         saved = parse_record(source, campaign_id)
         _check_tool_plan_target(saved, source, revision)
-        snapshot = campaign_change_snapshot(root, campaign_id)["revision"]
     try:
-        plan = generate_tool_plan(home, saved)
+        suggested = generate_tool_suggestions(home, {**saved, "plans": _campaign_plan_steps(saved)})
     except ValueError:
-        raise WorkspaceError(502, "OMA couldn’t generate a complete tool plan. Try again.") from None
+        raise WorkspaceError(502, "OMA couldn’t suggest tools from the campaign plan. Try again.") from None
 
     with edit_lock, editable_record(root, "campaigns", campaign_id) as (record, source, mode):
         current = parse_record(source, campaign_id)
         _check_tool_plan_target(current, source, revision)
-        if campaign_change_snapshot(root, campaign_id)["revision"] != snapshot:
-            raise WorkspaceError(409, "The campaign team changed. Refresh before regenerating its tool plan.")
-        try:
-            suggestions = validate_generated_tool_plan(home, current, plan)
-        except ValueError:
-            raise WorkspaceError(409, "This tool plan no longer matches the campaign. Try again.") from None
+        suggestions = _suggested_integration_ids(suggested, composio_integration_ids(integration_catalog()),
+                                                 set(connection_state.selected_ids(current)))
         yaml = roundtrip_yaml()
         document = yaml.load(source)
-        bindings = connection_state.saved_bindings(current)
-        declared = strings(current.get("integrations"))
-        composio_ids = composio_integration_ids(integration_catalog())
-        unbound = _suggested_integration_ids(declared, composio_ids, bindings)
-        routed = [key for key in declared if canonical_integration_id(key) not in unbound]
-        if routed != declared:
-            # Earlier proposals could list Composio candidates as required without saving a connection choice.
-            document["integrations"] = routed
-        suggestions = _suggested_integration_ids([*suggestions, *unbound], composio_ids,
-                                                 {canonical_integration_id(key) for key in routed})
-        steps = strings(current.get("plans"))
-        if TOOL_PLAN_REVIEW not in steps and len(steps) < 32:
-            document["plans"] = [TOOL_PLAN_REVIEW, *steps]
-        document["tool_plan"] = plan
+        if isinstance(document.get("plans"), list):
+            for index in reversed(range(len(document["plans"]))):
+                if document["plans"][index] == TOOL_PLAN_REVIEW:
+                    del document["plans"][index]
         document["tool_suggestions"] = suggestions
         output = StringIO()
         yaml.dump(document, output)
         updated = output.getvalue().encode()
         if len(updated) > MAX_FILE_SIZE:
-            raise WorkspaceError(422, "The generated tool plan is too large to save.")
+            raise WorkspaceError(422, "The tool suggestions are too large to save.")
         if updated != source:
             replace_file(record, "config.yaml", mode, updated, lambda: read_file(record)[0] == source)
-    return {"revision": sha256(updated).hexdigest(), "taskCount": len(plan["tasks"]), "suggestionCount": len(suggestions)}
+    return {"revision": sha256(updated).hexdigest(), "taskCount": 0, "suggestionCount": len(suggestions)}
 
 
 GEO_SUGGESTION_FILE = ".geo-campaign-suggestion.json"

@@ -7,7 +7,7 @@ import Link from "next/link";
 import { ArrowRight, Bot, ClipboardList, Link2, Megaphone, Search, Users } from "lucide-react";
 
 import { CampaignKanban } from "@/components/campaign-kanban";
-import { RegenerateCampaignToolPlans } from "@/components/regenerate-campaign-tool-plans";
+import { SuggestCampaignTools } from "@/components/suggest-campaign-tools";
 import type { CampaignKanbanStatus, CampaignSuggestion } from "@/lib/server/agent-workspace";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -21,7 +21,7 @@ type SavedCampaignSummary = {
   version: string;
   agentCount: number;
   status?: string;
-  toolPlanRevision?: string;
+  toolSuggestionRevision?: string;
   kanban?: CampaignKanbanStatus;
   playbook?: { id: string; name: string };
   brand?: { id: string; name: string };
@@ -41,8 +41,8 @@ export function CampaignLibrary({ setup, onboarding, sidebar, error, saved, sugg
   const filtered = saved?.filter(({ name, description, brand, playbook }) =>
     [name, description, brand?.name, playbook?.name].join(" ").toLowerCase().includes(normalizedQuery),
   ) ?? [];
-  const refreshable = saved?.flatMap(({ id, name, toolPlanRevision }) => toolPlanRevision
-    ? [{ id, name, revision: toolPlanRevision }] : []) ?? [];
+  const refreshable = saved?.flatMap(({ id, name, toolSuggestionRevision }) => toolSuggestionRevision
+    ? [{ id, name, revision: toolSuggestionRevision }] : []) ?? [];
 
   return (
     <div className="agent-library-page campaign-page">
@@ -50,7 +50,7 @@ export function CampaignLibrary({ setup, onboarding, sidebar, error, saved, sugg
         <h1>Campaigns</h1>
         <p>Plan work, configure your agents, and review what’s ready to deploy.</p>
         {refreshable.length > 0 && <div className="mt-3">
-          <RegenerateCampaignToolPlans campaigns={refreshable} bulk />
+          <SuggestCampaignTools campaigns={refreshable} bulk />
         </div>}
       </header>
       {onboarding}

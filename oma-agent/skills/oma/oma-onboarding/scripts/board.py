@@ -11,7 +11,7 @@ Run by the cards:
   board.py brief <home> <card-key>       a slot card prints its instructions once its target is known
   board.py slots <home>                  the discovery card checks the index and records each slot's target
   board.py campaigns <home> <plan.yaml>  the playbook card saves its campaigns, with their agents, as drafts
-  board.py validate-tools <home> <campaign>  check the staged campaign's task and tool plan
+  board.py validate-tools <home> <campaign>  check tool suggestions against the staged campaign plan
   board.py merge-config <home> <file>    merge a YAML fragment into oma/brand/config.yaml under a lock
   board.py provision <home> [--when-ready]  install and start the enriched campaigns (run by the cron job)
 
@@ -621,14 +621,26 @@ def _definition_with_tools(graph: Graph, cid: str, definition: Path, state: dict
         raise ValueError("The staged campaign definition must have the same ID as its draft")
     scope = (state.get("campaign_execution") or {}).get(cid, {})
     if state.get("require_tool_plan"):
-        from hermes_cli.oma_workspace.campaign_tool_replan import validate_generated_tool_plan
-
         # Task planners can propose tools. Only the saved draft can supply prior connection choices.
         draft = _load(graph.home / "oma" / "campaigns" / cid / "config.yaml")
         campaign["integrations"] = draft.get("integrations", [])
         campaign.pop("integration_connections", None)
         if "integration_connections" in draft:
             campaign["integration_connections"] = draft["integration_connections"]
+
+    if isinstance(plan, dict) and "suggestions" in plan:
+        from hermes_cli.oma_workspace.campaign_tool_replan import validate_plan_tool_suggestions
+
+        steps = campaign.get("plans")
+        if not isinstance(steps, list) or not steps or any(not isinstance(step, str) or not step.strip() for step in steps):
+            raise ValueError("Write the ordered campaign plan before suggesting tools.")
+        campaign.pop("tool_plan", None)
+        return {**campaign, "tool_suggestions": validate_plan_tool_suggestions(campaign, plan)}
+
+    # An older staged campaign may already refer to its original task file in its scheduled job.
+    if state.get("require_tool_plan"):
+        from hermes_cli.oma_workspace.campaign_tool_replan import validate_generated_tool_plan
+
         suggestions = validate_generated_tool_plan(graph.home, campaign, plan)
     else:
         suggestions = validate_tool_plan(graph.home, campaign, plan, require_social=scope.get("social_scope") is True)

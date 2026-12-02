@@ -80,16 +80,6 @@ const campaignConfiguration = z.object({
 const toolkitSlug = z.string().regex(/^(?=[a-z0-9]|_[0-9])[a-z0-9_-]{1,128}$/);
 // Integrations with a Composio toolkit are connected in Composio; the others need a custom MCP endpoint.
 const campaignIntegration = z.object({ id: workspaceId, name: z.string(), slug: toolkitSlug.nullable() });
-const toolPlanTask = z.object({
-  task: z.string(), agent: workspaceId, toolsets: strings, connectors: strings.default([]),
-  fallback: z.string().optional(), work: z.string().optional(), verification: z.string().optional(),
-});
-const toolPlan = z.object({
-  tasks: z.array(toolPlanTask), checks: stringMap.optional(),
-  channels: z.record(z.string(), z.object({
-    mode: z.enum(["use", "listen", "defer"]), reason: z.string(), task: z.string().optional(),
-  })).optional(),
-});
 const suggestionText = z.string().trim().min(1);
 const campaignSuggestion = z.object({
   name: suggestionText, description: suggestionText, cadence: suggestionText,
@@ -109,7 +99,6 @@ const campaign = record.extend({
   requiredIntegrations: z.array(campaignIntegration).optional(),
   suggestedIntegrations: z.array(campaignIntegration).optional(),
   integrationCategories: strings.optional(),
-  toolPlan: toolPlan.optional().catch(undefined),
 
   installationState: z.string().optional(), model: z.string().optional(),
   lifecycleState: z.string().optional(), mode: campaignMode.optional(),
@@ -594,16 +583,16 @@ function parseCampaignToolConnections(value: unknown): CampaignToolConnections {
   return result.data;
 }
 
-const toolPlanRefresh = z.strictObject({ revision });
-const savedToolPlan = z.object({ revision, taskCount: z.number().int().nonnegative(), suggestionCount: z.number().int().nonnegative() });
+const toolSuggestionRequest = z.strictObject({ revision });
+const toolSuggestionReceipt = z.object({ revision, taskCount: z.number().int().nonnegative(), suggestionCount: z.number().int().nonnegative() });
 
-/** Ask the Workspace to generate and save a new tool plan with the current campaign revision. */
-export async function regenerateCampaignToolPlan(id: string, input: unknown) {
+/** Ask the Workspace to suggest and save tools using the current campaign plan revision. */
+export async function suggestToolsFromCampaignPlan(id: string, input: unknown) {
   if (!workspaceId.safeParse(id).success) throw new WorkspaceRequestError(404, "Campaign not found.");
-  const parsed = toolPlanRefresh.safeParse(input);
-  if (!parsed.success) throw new WorkspaceRequestError(422, "Reload the campaign before regenerating its tool plan.");
-  const result = savedToolPlan.safeParse(await workspaceRequest(`/workspace/campaigns/${id}/tool-plan`, parsed.data, "POST"));
-  if (!result.success) throw new WorkspaceRequestError(502, "Couldn’t confirm the saved plan. Reload the campaign and check its tools.");
+  const parsed = toolSuggestionRequest.safeParse(input);
+  if (!parsed.success) throw new WorkspaceRequestError(422, "Reload the campaign before suggesting tools from its plan.");
+  const result = toolSuggestionReceipt.safeParse(await workspaceRequest(`/workspace/campaigns/${id}/tool-plan`, parsed.data, "POST"));
+  if (!result.success) throw new WorkspaceRequestError(502, "Couldn’t confirm the saved tool suggestions. Reload the campaign and check its plan.");
   return result.data;
 }
 

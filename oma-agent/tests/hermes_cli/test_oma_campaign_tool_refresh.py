@@ -61,11 +61,16 @@ def _workspace_http(root):
             thread.join()
 
 
-def test_tool_plan_refresh_saves_model_tasks_without_changing_campaign_connections(workspace, monkeypatch):
-    root, record, agent, plan = workspace
+def test_tool_refresh_saves_suggestions_without_changing_the_plan_or_connections(workspace, monkeypatch):
+    root, record, agent, _ = workspace
     original = safe_load(record.read_text())
     original_agent = agent.read_bytes()
-    monkeypatch.setattr(campaign_tool_replan, "generate_tool_plan", lambda home, saved: plan)
+
+    def suggest(_home, saved):
+        assert saved["plans"] == original["plans"]
+        return ["bing-webmaster-tools"]
+
+    monkeypatch.setattr(campaign_tool_replan, "generate_tool_suggestions", suggest)
 
     with _workspace_http(root) as request:
         refresh = request("/workspace/campaigns/authority/tool-plan", json.dumps({"revision": _revision(record)}).encode())
@@ -73,44 +78,50 @@ def test_tool_plan_refresh_saves_model_tasks_without_changing_campaign_connectio
             result = json.load(response)
 
     saved = safe_load(record.read_text())
-    assert result == {"revision": _revision(record), "taskCount": 1, "suggestionCount": 1}
-    assert saved.pop("tool_plan") == plan
+    assert result == {"revision": _revision(record), "taskCount": 0, "suggestionCount": 1}
     assert saved.pop("tool_suggestions") == ["bing-webmaster-tools"]
-    assert saved["plans"].pop(0) == server.TOOL_PLAN_REVIEW
     assert saved == original
     assert agent.read_bytes() == original_agent
-    assert server.records(root)["campaigns"][0]["toolPlan"] == plan
 
 
-def test_refresh_rejects_roster_changes_during_model_generation(workspace, monkeypatch):
-    root, record, agent, plan = workspace
-    original = record.read_bytes()
+def test_refresh_rejects_plan_changes_during_model_generation(workspace, monkeypatch):
+    root, record, _, _ = workspace
+    changed = record.read_text().replace("Review the brand's approved scope before outreach.", "Audit secured mentions.")
 
-    def edit_role(home, saved):
-        agent.write_text(agent.read_text().replace("[web, file]", "[file]"))
-        return plan
+    def edit_plan(_home, _saved):
+        record.write_text(changed)
+        return ["bing-webmaster-tools"]
 
-    monkeypatch.setattr(campaign_tool_replan, "generate_tool_plan", edit_role)
-    with pytest.raises(WorkspaceError, match="campaign team changed") as error:
+    monkeypatch.setattr(campaign_tool_replan, "generate_tool_suggestions", edit_plan)
+    with pytest.raises(WorkspaceError, match="campaign changed") as error:
         server.regenerate_campaign_tool_plan(root, "authority", {"revision": _revision(record)}, Lock())
     assert error.value.status == 409
-    assert record.read_bytes() == original
+    assert record.read_text() == changed
 
 
-def test_refresh_demotes_unbound_composio_and_keeps_other_declared_tools(workspace, monkeypatch):
-    root, record, _, plan = workspace
+def test_refresh_hides_old_review_directive_and_preserves_declared_routes(workspace, monkeypatch):
+    root, record, _, legacy = workspace
     record.write_text(record.read_text().replace("integrations: [gmail]", "integrations: [gmail, serpapi, listmonk]"))
-    plan["tasks"][0]["connectors"].extend(["serpapi", "listmonk"])
-    monkeypatch.setattr(campaign_tool_replan, "generate_tool_plan", lambda home, saved: plan)
+    original = safe_load(record.read_text())
+    plan = original["plans"]
+    record.write_text(json.dumps({**original, "plans": [server.TOOL_PLAN_REVIEW, *plan], "tool_plan": legacy}))
+    assert server.records(root)["campaigns"][0]["plans"] == plan
+
+    def suggest(_home, saved):
+        assert saved["plans"] == plan
+        return ["bing-webmaster-tools"]
+
+    monkeypatch.setattr(campaign_tool_replan, "generate_tool_suggestions", suggest)
 
     result = server.regenerate_campaign_tool_plan(root, "authority", {"revision": _revision(record)}, Lock())
 
     saved = safe_load(record.read_text())
-    assert result["suggestionCount"] == 2
-    assert saved["tool_suggestions"] == ["bing-webmaster-tools", "serpapi"]
-    assert saved["integrations"] == ["gmail", "listmonk"]
+    assert result["suggestionCount"] == 1
+    assert saved["tool_suggestions"] == ["bing-webmaster-tools"]
+    assert saved["integrations"] == ["gmail", "serpapi", "listmonk"]
     assert saved["integration_connections"] == {"gmail": {"source": "composio"}}
-    assert "listmonk" in server.records(root)["campaigns"][0]["toolPlan"]["tasks"][0]["connectors"]
+    assert saved["plans"] == plan
+    assert saved["tool_plan"] == legacy  # Older saved schedules may still reference these notes.
 
 
 @pytest.mark.parametrize("reason", ["running", "stale"])
@@ -123,7 +134,7 @@ def test_refresh_checks_pause_and_revision_before_calling_model(workspace, monke
     def generate(*args):
         pytest.fail("A stale or running campaign must not call the model.")
 
-    monkeypatch.setattr(campaign_tool_replan, "generate_tool_plan", generate)
+    monkeypatch.setattr(campaign_tool_replan, "generate_tool_suggestions", generate)
     with pytest.raises(WorkspaceError) as error:
         server.regenerate_campaign_tool_plan(root, "authority", {"revision": revision}, Lock())
     assert error.value.status == 409

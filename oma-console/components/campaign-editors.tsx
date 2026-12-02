@@ -5,7 +5,7 @@
 import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { saveCampaignPlanAction, syncCampaignAgentsAction } from "@/app/actions/workspace";
-import { RegenerateCampaignToolPlans } from "@/components/regenerate-campaign-tool-plans";
+import { SuggestCampaignTools } from "@/components/suggest-campaign-tools";
 import type { CampaignConfigurationResult, SavedCampaign } from "@/lib/server/agent-workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -200,7 +200,7 @@ export function CampaignPlanEditor({ campaign, revision, refreshDisabled, childr
       {notice ? <p className="workspace-save-status" role="status">{notice}</p> : <span />}
       <div className="flex flex-wrap items-start gap-2">
         {campaign.installationState === "installed" && campaign.lifecycleState === "paused" &&
-          <RegenerateCampaignToolPlans campaigns={[{ id: campaign.id, name: campaign.name, revision }]}
+          <SuggestCampaignTools campaigns={[{ id: campaign.id, name: campaign.name, revision }]}
             disabled={refreshDisabled} />}
         <Button type="button" variant="outline" size="sm" onClick={() => { setNotice(undefined); setEditing(true); }}>
           Edit plan

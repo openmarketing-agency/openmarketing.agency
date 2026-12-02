@@ -1,4 +1,4 @@
-"""Check model-driven refresh and SEO coverage using saved records and a stubbed planner."""
+"""Check plan-derived tools and legacy SEO coverage with a stubbed planner."""
 
 from contextlib import nullcontext
 import json
@@ -192,3 +192,87 @@ def test_model_failures_do_not_surface_provider_message(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="OMA couldn’t return a tool plan") as error:
         replan.generate_tool_plan(tmp_path, campaign)
     assert "Provider details" not in str(error.value)
+
+
+def _suggestion(step, connector, reason="Provides evidence for this plan step."):
+    return {"step": step, "connector": connector, "reason": reason}
+
+
+def test_tool_suggestions_use_all_saved_step_positions_and_exclude_selected_tools(tmp_path, monkeypatch):
+    campaign = {
+        "id": "prelaunch", "name": "Prelaunch list and first drop", "description": "Build the Comfort Club list.",
+        "goals": ["Measure opt-ins and first-drop sales."],
+        "plans": ["Audit the signup form and prepare the welcome sequence.", "", "Verify the inbox reply workflow.",
+                  *[f"Review launch readiness checkpoint {index}." for index in range(4, 32)],
+                  "Compare signup and purchase events after the drop. token=omit-private-token"],
+        "integrations": ["gmail"], "tool_suggestions": ["omit-stale-suggestion"],
+        "tool_plan": {"tasks": [{"task": "omit-parallel-task"}]}, "model": {"api_key": "omit-model-secret"},
+    }
+    brand = tmp_path / "oma" / "brand" / "config.yaml"
+    _write_record(brand, {
+        "name": "CLOZVA", "description": "Makes everyday clogs.", "knowledge_base": "omit-private-knowledge",
+        "website": {"status": "verified", "url": "https://example.com/shop?token=omit-url-secret"},
+        "integrations": {"google_analytics": {"status": "observed"}, "listmonk": {"status": "observed"}},
+    })
+    original = json.dumps(campaign), brand.read_bytes()
+    proposal = {"suggestions": [_suggestion(32, "google-analytics"), _suggestion(3, "gmail"),
+                                 _suggestion(1, "mailchimp"), _suggestion(32, "mailchimp")]}
+    captured = {}
+
+    def reply(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(proposal)))])
+
+    monkeypatch.setattr(replan, "bind_profile_scope", lambda home: nullcontext())
+    monkeypatch.setattr(replan, "call_llm", reply)
+
+    assert replan.generate_tool_suggestions(tmp_path, campaign) == ["mailchimp", "google-analytics"]
+    assert (json.dumps(campaign), brand.read_bytes()) == original
+    assert captured["tools"] == []
+    instruction, facts = [message["content"] for message in captured["messages"]]
+    assert "Product Hunt only" in instruction
+    assert "omit-" not in facts
+    context = json.loads(facts)
+    assert context["goals"] == campaign["goals"]
+    assert [step["step"] for step in context["plans"]] == [1, *range(3, 33)]
+    assert context["plans"][-1]["text"].startswith("Compare signup and purchase events")
+    assert context["selected_connectors"] == ["gmail"]
+    assert context["brand_facts"]["website"] == "https://example.com/shop"
+    [provider] = context["composio_catalog_matches"]
+    assert provider == "google-analytics"
+    assert context["composio_catalog_matches"][provider]["toolkit"] == "google_analytics"
+
+
+@pytest.mark.parametrize(("proposal", "message"), [
+    ({"tasks": []}, "only tool suggestions"),
+    ({"suggestions": [_suggestion(2, "mailchimp")]}, "existing campaign plan step"),
+    ({"suggestions": [_suggestion(4, "mailchimp")]}, "existing campaign plan step"),
+    ({"suggestions": [_suggestion(True, "mailchimp")]}, "existing campaign plan step"),
+    ({"suggestions": [_suggestion(1, "unknown-provider")]}, "canonical Composio toolkit"),
+    ({"suggestions": [_suggestion(1, "listmonk")]}, "canonical Composio toolkit"),
+    ({"suggestions": [_suggestion(1, "composio")]}, "canonical Composio toolkit"),
+    ({"suggestions": [_suggestion(1, "mailchimp", "")]}, "concise reason"),
+])
+def test_tool_suggestions_reject_invalid_rows(proposal, message):
+    with pytest.raises(ValueError, match=message):
+        replan.validate_plan_tool_suggestions({"plans": ["Plan launch delivery.", "", "Review engagement."]}, proposal)
+
+
+def test_tool_suggestions_may_be_empty_and_skip_model_if_there_is_no_plan(tmp_path, monkeypatch):
+    def fail(**kwargs):
+        pytest.fail("A campaign without a saved plan should not call the model.")
+
+    monkeypatch.setattr(replan, "call_llm", fail)
+    assert replan.generate_tool_suggestions(tmp_path, {"plans": ["", " "]}) == []
+    assert replan.validate_plan_tool_suggestions({"plans": ["Record public results."]}, {"suggestions": []}) == []
+
+
+def test_tool_suggestions_sanitize_unreadable_model_output(tmp_path, monkeypatch):
+    def reply(**kwargs):
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="private provider diagnostic"))])
+
+    monkeypatch.setattr(replan, "bind_profile_scope", lambda home: nullcontext())
+    monkeypatch.setattr(replan, "call_llm", reply)
+    with pytest.raises(ValueError, match="OMA couldn’t return tool suggestions") as error:
+        replan.generate_tool_suggestions(tmp_path, {"plans": ["Verify the launch signup form."]})
+    assert "private provider diagnostic" not in str(error.value)

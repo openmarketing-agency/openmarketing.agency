@@ -583,7 +583,7 @@ def test_parallel_cards_merge_their_own_config_keys(board):
     assert not (home / "oma/brand/.config.lock").exists()
 
 
-def test_provision_requires_new_tool_plan_and_saves_only_optional_suggestions(board):
+def test_provision_saves_suggestions_from_primary_plan_without_duplicate_tasks(board):
     run, home = board.run, board.home
     board.env.update(HERMES_KANBAN_HOME=str(home), HERMES_DISABLE_LAZY_INSTALLS="1")
     board.env.pop("HERMES_KANBAN_DB", None)
@@ -603,7 +603,9 @@ def test_provision_requires_new_tool_plan_and_saves_only_optional_suggestions(bo
     staging = home / "oma/staging/prelaunch.yaml"
     yaml = YAML(typ="safe")
     original = record.read_text()
-    _write(staging, {**yaml.load(original), "model": "provider/test-model", "integrations": ["mailchimp"],
+    plans = ["Audit the signup form and confirm a successful server response.",
+             "Draft the welcome and launch sequence. Review the connected opt-in audience before sending."]
+    _write(staging, {**yaml.load(original), "model": "provider/test-model", "plans": plans, "integrations": ["mailchimp"],
                      "integration_connections": {"composio": {"source": "composio", "integrations": ["mailchimp"]}}})
     fail = json.loads(run("provision", str(home), "--when-ready", worker=False))["campaigns"][0]
     assert fail["state"] == "draft" and "prelaunch.tools.yaml is missing" in fail["error"]
@@ -615,11 +617,8 @@ def test_provision_requires_new_tool_plan_and_saves_only_optional_suggestions(bo
                                         "description": "Prepare a launch sequence.",
                                         "agent": {"enabled_toolsets": ["file", "kanban"]}})
         (owner / "SOUL.md").write_text(f"Prepare launch work as the {role}.\n")
-    _write(staging.with_name("prelaunch.tools.yaml"), {"tasks": [
-        {"task": "Opt-in campaign draft", "agent": "prelaunch__publisher", "toolsets": ["file"],
-         "connectors": ["mailchimp"], "fallback": "Save the draft sequence and consent checklist for review.",
-         "work": "Draft the welcome, launch, and follow-up messages for the existing opt-in flow.",
-         "verification": "Each message maps to an opt-in event and names a sending prerequisite."},
+    _write(staging.with_name("prelaunch.tools.yaml"), {"suggestions": [
+        {"step": 2, "connector": "mailchimp", "reason": "Verify the opted-in audience before launch delivery."},
     ]})
     read_only = json.loads(run("validate-tools", str(home), "prelaunch"))
     assert read_only["tool_suggestions"] == ["mailchimp"]
@@ -630,7 +629,8 @@ def test_provision_requires_new_tool_plan_and_saves_only_optional_suggestions(bo
     assert result["state"] == "installed" and "error" not in result, result
     saved = yaml.load(record.read_text())
     assert saved["tool_suggestions"] == ["mailchimp"]
-    assert saved["tool_plan"]["tasks"][0]["task"] == "Opt-in campaign draft"
+    assert saved["plans"] == plans
+    assert "tool_plan" not in saved
     assert saved["integrations"] == [] and not saved.get("integration_connections")
 
 

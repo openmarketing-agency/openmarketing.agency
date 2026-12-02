@@ -1,8 +1,8 @@
-/** Reads or refreshes campaign tool sources and requests model-generated tool plans. */
+/** Reads campaign tool sources, refreshes their connections, and requests suggestions from the saved plan. */
 
 import { getSessionUser } from "@/lib/dal";
 import {
-  readCampaignToolConnections, refreshCampaignToolConnections, regenerateCampaignToolPlan, workspaceId, WorkspaceRequestError,
+  readCampaignToolConnections, refreshCampaignToolConnections, suggestToolsFromCampaignPlan, workspaceId, WorkspaceRequestError,
 } from "@/lib/server/agent-workspace";
 import { ApiError } from "@/lib/server/common/api-error";
 import { json, readText, sameOriginPost } from "@/lib/server/http";
@@ -45,7 +45,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/camp
     if (input !== null && typeof input === "object" && !Array.isArray(input) && Object.keys(input).length === 0) {
       return json(await refreshCampaignToolConnections(id));
     }
-    return json(await regenerateCampaignToolPlan(id, input));
+    return json(await suggestToolsFromCampaignPlan(id, input));
   } catch (error) {
     if (error instanceof ApiError) return json({ error: error.message }, error.status);
     if (error instanceof WorkspaceRequestError && [400, 404, 409, 422, 429, 502].includes(error.status) &&

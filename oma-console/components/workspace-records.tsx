@@ -53,15 +53,10 @@ export function campaignLifecycleLabel(campaign: SavedCampaign) {
 export function CampaignOverview({ workspace, campaign }: { workspace: AgentWorkspace; campaign: SavedCampaign }) {
   const playbook = workspace.playbooks.find((item) => item.id === campaign.playbookId);
   const brand = workspace.brands.find((item) => item.id === playbook?.brandId);
-  const { toolPlan, suggestedIntegrations = [], requiredIntegrations = [], integrationCategories = [] } = campaign;
-  const hasPlan = campaign.goals.length > 0 || campaign.plans.length > 0 || Boolean(toolPlan) ||
-    suggestedIntegrations.length > 0 || integrationCategories.length > 0;
+  const suggestedIntegrations = campaign.suggestedIntegrations?.filter(({ slug }) => slug) ?? [];
+  const showToolLink = suggestedIntegrations.length > 0 || Boolean(campaign.requiredIntegrations?.length);
+  const hasPlan = campaign.goals.length > 0 || campaign.plans.length > 0 || showToolLink;
   const hasDetails = Boolean(playbook?.brandId || campaign.playbookId || campaign.board || campaign.model);
-  const agentNames = new Map(workspace.agents.map((agent) => [agent.id, agentDisplayName(agent)]));
-  const connectorNames = new Map([...suggestedIntegrations, ...requiredIntegrations].map(({ id, name }) => [id, name]));
-  const channels = Object.entries(toolPlan?.channels ?? {});
-  const showToolLink = Boolean(suggestedIntegrations.length || requiredIntegrations.length ||
-    toolPlan?.tasks.some(({ connectors }) => connectors.length > 0));
   return (
     <div className="campaign-overview">
       {hasPlan && (
@@ -82,50 +77,12 @@ export function CampaignOverview({ workspace, campaign }: { workspace: AgentWork
               ))}</ol>
             </section>
           )}
-          {toolPlan && (
-            <section aria-labelledby="campaign-tasks-heading">
-              <h2 id="campaign-tasks-heading">Planned tasks</h2>
-              <ol className="campaign-step-list" role="list">
-                {toolPlan.tasks.map(({ task, agent, toolsets, connectors, work, verification, fallback }) => (
-                  <li key={task}>
-                    <div className="grid min-w-0 gap-1">
-                      <h3 className="font-semibold">{task}</h3>
-                      <p className="text-sm text-muted-foreground">
-                        {agentNames.get(agent) ?? agent} · {toolsets.join(", ")}
-                      </p>
-                      {work && <p>{work}</p>}
-                      {connectors.length > 0 && <p className="text-sm">
-                        <strong>Integration options</strong> {connectors.map((id) => connectorNames.get(id) ?? id).join(", ")}
-                      </p>}
-                      {verification && <p className="text-sm"><strong>Verify</strong> {verification}</p>}
-                      {fallback && <p className="text-sm"><strong>Fallback</strong> {fallback}</p>}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          )}
-          {channels.length > 0 && (
-            <section aria-labelledby="campaign-channels-heading">
-              <h2 id="campaign-channels-heading">Social channels</h2>
-              <ul className="campaign-goal-list">
-                {channels.map(([channel, { mode, reason, task }]) => (
-                  <li key={channel}>
-                    <strong>{connectorNames.get(channel) ?? channel} · {mode}</strong> {reason}
-                    {task && <p className="text-sm text-muted-foreground">{task}</p>}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {(suggestedIntegrations.length > 0 || integrationCategories.length > 0) && (
+          {suggestedIntegrations.length > 0 && (
             <section aria-labelledby="campaign-suggested-tools-heading">
               <h2 id="campaign-suggested-tools-heading">Suggested integrations</h2>
-              {suggestedIntegrations.length > 0 ? (
-                <ul className="campaign-goal-list">
-                  {suggestedIntegrations.map(({ id, name }) => <li key={id}>{name}</li>)}
-                </ul>
-              ) : <p>Ask campaign chat for tool suggestions for {integrationCategories.join(", ")}.</p>}
+              <ul className="campaign-goal-list">
+                {suggestedIntegrations.map(({ id, name }) => <li key={id}>{name}</li>)}
+              </ul>
             </section>
           )}
           {showToolLink && <p className="mt-4">

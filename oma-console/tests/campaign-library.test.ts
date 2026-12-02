@@ -157,24 +157,27 @@ test("renders Markdown inside campaign goals and plan steps", () => {
   assert.match(html, /&lt;b&gt;raw&lt;\/b&gt;/);
 });
 
-test("shows generated tasks, optional tools, and channel decisions in the campaign plan", () => {
-  const agent = { id: "seo__auditor", campaignId: "seo", name: "Site auditor", description: "", revision: "", toolsets: ["browser"], jobs: [] };
-  const saved: SavedCampaign = {
+test("shows only the primary campaign plan and its optional Composio suggestions", () => {
+  const saved = {
     ...campaign,
-    suggestedIntegrations: [{ id: "page-vitals", name: "PageVitals", slug: "page_vitals" }],
+    goals: ["Understand the mobile checkout experience."],
+    plans: ["Record page speed and mobile metrics on the storefront."],
+    suggestedIntegrations: [
+      { id: "page-vitals", name: "PageVitals", slug: "page_vitals" },
+      { id: "local-only", name: "Local-only option", slug: null },
+    ],
     toolPlan: {
       tasks: [{
-        task: "Measure mobile speed", agent: agent.id, toolsets: ["browser"], connectors: ["page-vitals"],
+        task: "Measure mobile speed", agent: "seo__auditor", toolsets: ["browser"], connectors: ["page-vitals"],
         work: "Sample the storefront.", verification: "Save mobile metrics.", fallback: "Run the public speed test.",
       }],
       channels: { reddit: { mode: "listen", reason: "Record buyer questions." } },
     },
   };
-  const html = renderToStaticMarkup(createElement(CampaignOverview, { workspace: { ...workspace, agents: [agent] }, campaign: saved }));
-  assert.match(html, /Planned tasks.*Measure mobile speed.*Site auditor · browser.*Sample the storefront/);
-  assert.match(html, /Integration options<\/strong> PageVitals.*Verify<\/strong> Save mobile metrics/);
-  assert.match(html, /Fallback<\/strong> Run the public speed test/);
-  assert.match(html, /Social channels.*reddit · listen.*Record buyer questions/);
+  const html = renderToStaticMarkup(createElement(CampaignOverview, { workspace, campaign: saved }));
+  assert.match(html, /<li>Understand the mobile checkout experience\.<\/li>/);
+  assert.match(html, /<span>Record page speed and mobile metrics on the storefront\.<\/span>/);
+  assert.doesNotMatch(html, /Planned tasks|Measure mobile speed|Sample the storefront|Social channels|Record buyer questions|Local-only option/);
   assert.match(html, /Suggested integrations.*<li>PageVitals<\/li>/);
   assert.match(html, /href="\/campaigns\/seo\?view=tools"[^>]*>Manage tool connections/);
 });
@@ -199,14 +202,26 @@ test("shows the saved plan with an Edit plan action instead of a hidden form", (
   assert.match(html, /class="campaign-plan-toolbar"/);
   assert.match(html, /Edit plan<\/button><\/div><\/div><p>Saved plan<\/p>$/);
   assert.doesNotMatch(html, /<form|<details|textarea/);
-  assert.doesNotMatch(html, /Regenerate planned tasks/);
+  assert.doesNotMatch(html, /Suggest tools from plan/);
 
   const noop = () => {};
   const paused = { ...campaign, installationState: "installed", lifecycleState: "paused" };
   const pausedHtml = renderToStaticMarkup(createElement(AppRouterContext.Provider, {
     value: { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: "test" },
   }, createElement(CampaignPlanEditor, { campaign: paused, revision: "r1", refreshDisabled: false }, content)));
-  assert.match(pausedHtml, /Regenerate planned tasks.*Edit plan.*Saved plan/);
+  assert.match(pausedHtml, /Suggest tools from plan.*Edit plan.*Saved plan/);
+  assert.doesNotMatch(pausedHtml, /Regenerate planned tasks/);
+});
+
+test("offers a clearly labeled tool suggestion batch for paused campaigns", () => {
+  const noop = () => {};
+  const html = renderToStaticMarkup(createElement(AppRouterContext.Provider, {
+    value: { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: "test" },
+  }, createElement(CampaignLibrary, {
+    saved: [{ id: "seo", name: "Retail search", description: "", version: "", agentCount: 1, toolSuggestionRevision: "r1" }],
+  })));
+  assert.match(html, />Suggest tools from paused plans<\/button>/);
+  assert.doesNotMatch(html, /Regenerate paused tool plans/);
 });
 
 test("derives readable agent names and initials from profile IDs", async () => {
