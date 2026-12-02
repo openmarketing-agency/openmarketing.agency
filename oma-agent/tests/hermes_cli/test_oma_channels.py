@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent.secret_scope import load_env_file
-from gateway.config import load_gateway_config
+from gateway.config import Platform, load_gateway_config
 from hermes_cli.oma_workspace import channels
 from hermes_cli.oma_workspace.server import WorkspaceHTTPServer
 
@@ -249,6 +249,53 @@ def test_known_chats_and_live_status_come_from_the_default_gateway(home, monkeyp
     assert "private details" not in json.dumps(settings)
 
 
+@pytest.mark.parametrize(("platform", "credentials"), [
+    ("telegram", {"TELEGRAM_BOT_TOKEN": "123456:" + "T" * 30}),
+    ("discord", {"DISCORD_BOT_TOKEN": "discord-fixture-" + "T" * 30}),
+    ("signal", {"SIGNAL_HTTP_URL": "http://127.0.0.1:8080", "SIGNAL_ACCOUNT": "+15551234567"}),
+    ("whatsapp", {"WHATSAPP_ENABLED": "true", "WHATSAPP_MODE": "self-chat"}),
+    ("slack", {"SLACK_BOT_TOKEN": "xoxb-BOT-FIXTURE", "SLACK_APP_TOKEN": "xapp-APP-FIXTURE"}),
+])
+def test_disconnect_and_reconnect_preserve_saved_setup(home, monkeypatch, platform, credentials):
+    env = home / ".env"
+    original = "".join(f"{name}={value}\n" for name, value in credentials.items())
+    env.write_text(original)
+    for name, value in credentials.items():
+        monkeypatch.setenv(name, value)
+
+    config = home / "config.yaml"
+    # A top-level adapter setting wins over the nested block.
+    config.write_text(f"# Keep this comment\nplatforms:\n  {platform}:\n    enabled: true\n{platform}:\n  enabled: true\n")
+    request = {"kind": "enabled", "platform": platform, "enabled": False}
+    result = channels.update_channel_settings(home, request)
+    assert result["connections"][platform]["disabled"]
+    assert result["connections"][platform]["configured"]
+    assert not load_gateway_config().platforms[Platform(platform)].enabled
+    assert f"platforms:\n  {platform}:\n    enabled: true" in config.read_text()
+
+    result = channels.update_channel_settings(home, {**request, "enabled": True})
+    assert not result["connections"][platform]["disabled"]
+    assert load_gateway_config().platforms[Platform(platform)].enabled
+    assert env.read_text() == original
+    assert "# Keep this comment" in config.read_text()
+
+
+def test_connection_toggle_rejects_unknown_channels_and_managed_settings(home, monkeypatch):
+    config = home / "config.yaml"
+    original = config.read_text()
+    request = {"kind": "enabled", "platform": "telegram", "enabled": False}
+    for invalid in ({**request, "platform": "google_chat"}, {**request, "enabled": 0}, {**request, "profile": "ops"}):
+        with pytest.raises(channels.ChannelSettingsError) as error:
+            channels.update_channel_settings(home, invalid)
+        assert error.value.status == 422
+
+    monkeypatch.setattr(channels.managed_scope, "is_key_managed", lambda key: key == "gateway.telegram.enabled")
+    with pytest.raises(channels.ChannelSettingsError) as error:
+        channels.update_channel_settings(home, request)
+    assert error.value.status == 409
+    assert config.read_text() == original
+
+
 def test_private_workspace_channel_endpoint_requires_auth_and_redacts_updates(home):
     key = "a" * 64
     token = "123456:" + "T" * 30
@@ -274,6 +321,11 @@ def test_private_workspace_channel_endpoint_requires_auth_and_redacts_updates(ho
             assert status == 200 and token not in response
             assert json.loads(response)["connections"]["telegram"]["configured"]
             assert token not in request("GET", headers=headers)[1]
+            toggle = json.dumps({"kind": "enabled", "platform": "telegram", "enabled": False})
+            assert request("PUT", toggle)[0] == 401
+            status, response = request("PUT", toggle, headers)
+            assert status == 200 and token not in response
+            assert json.loads(response)["connections"]["telegram"]["disabled"]
         finally:
             server.shutdown()
             worker.join()

@@ -19,7 +19,7 @@ from gateway.profile_routing import _whatsapp_user_chat_ids_match
 from gateway.status import profile_platforms_from_multiplexer, read_runtime_status, resolve_gateway_liveness
 from hermes_cli import managed_scope
 from hermes_cli.config import (
-    _env_write_lock, _quote_env_value, _write_env_lines, is_managed,
+    _env_write_lock, _quote_env_value, _write_env_lines, cfg_get, is_managed,
     require_env_writable, require_readable_config_before_write,
 )
 from hermes_cli.config_backend import write_config_key
@@ -78,6 +78,7 @@ CHAT_IDS = {
 }
 SIMPLE_ROUTE_KEYS = {"name", "platform", "chat_id", "profile", "bot_profile", "enabled"}
 RUNTIME_STATES = {"connecting", "connected", "retrying", "fatal"}
+TOGGLE_PLATFORMS = frozenset(("telegram", "discord", "signal", "whatsapp", "slack"))
 
 
 class ChannelSettingsError(Exception):
@@ -200,12 +201,37 @@ def _profiles(home):
     return installed
 
 
+def _enabled_paths(platform):
+    # Match gateway.config_loader's precedence, including its top-level adapter keys.
+    return (f"gateway.platforms.{platform}.enabled", f"platforms.{platform}.enabled",
+            f"gateway.{platform}.enabled", f"{platform}.enabled")
+
+
 def _enabled_override(config, legacy, platform):
-    gateway = _mapping(config.get("gateway"))
-    enabled = _mapping(_mapping(legacy.get("platforms")).get(platform)).get("enabled")
-    for section in (gateway.get("platforms"), config.get("platforms"), gateway):
-        enabled = _mapping(_mapping(section).get(platform)).get("enabled", enabled)
+    enabled = cfg_get(legacy, "platforms", platform, "enabled")
+    for key in _enabled_paths(platform):
+        enabled = cfg_get(config, *key.split("."), default=enabled)
     return enabled
+
+
+def _set_channel_enabled(home, config, request):
+    platform = request.get("platform")
+    enabled = request.get("enabled")
+    if (set(request) != {"kind", "platform", "enabled"} or not isinstance(platform, str)
+            or platform not in TOGGLE_PLATFORMS or not isinstance(enabled, bool)):
+        raise ChannelSettingsError(422, "Choose a channel to connect or disconnect.")
+    paths = _enabled_paths(platform)
+    if is_managed() or any(managed_scope.is_key_managed(path) for path in paths):
+        raise ChannelSettingsError(409, "Your administrator manages this connection.")
+
+    # Update the winning setting in place so other adapter options keep their precedence.
+    missing = object()
+    key = next((path for path in reversed(paths) if cfg_get(config, *path.split("."), default=missing) is not missing),
+               f"platforms.{platform}.enabled")
+    try:
+        write_config_key(managed_path(home, "config.yaml"), key, enabled)
+    except RuntimeError:
+        raise ChannelSettingsError(409, "Could not update this connection. Reload Channels and try again.") from None
 
 
 def read_channel_settings(home: Path):
@@ -394,6 +420,8 @@ def update_channel_settings(home: Path, request):
     config = _config(home)
     if request.get("kind") == "connection":
         _save_connection(home, config, request)
+    elif request.get("kind") == "enabled":
+        _set_channel_enabled(home, config, request)
     elif request.get("kind") == "route":
         _save_route(home, config, request)
     else:
