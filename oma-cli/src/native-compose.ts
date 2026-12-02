@@ -4,8 +4,8 @@ import { parseEnv } from './app-manager/core/fs';
 
 export const defaultAppManagerPort = 8644;
 const portKeys = {
-  gateway: ['OMA_GATEWAY_PORT', 8642], workspace: ['OMA_WORKSPACE_PORT', 8643],
-  dashboard: ['OMA_DASHBOARD_PORT', 9119], console: ['OMA_CONSOLE_PORT', 3000], camofox: ['OMA_CAMOFOX_PORT', 9377],
+  gateway: ['OMA_GATEWAY_PORT', 18642], workspace: ['OMA_WORKSPACE_PORT', 18643],
+  dashboard: ['OMA_DASHBOARD_PORT', 19119], console: ['OMA_CONSOLE_PORT', 3000], camofox: ['OMA_CAMOFOX_PORT', 9377],
   appManager: ['OMA_APP_MANAGER_PORT', defaultAppManagerPort],
 } as const;
 export type NativePorts = Record<keyof typeof portKeys, number>;

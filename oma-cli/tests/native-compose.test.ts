@@ -16,22 +16,30 @@ function fixture(use: (dir: string) => void) {
 test('only selected operator inputs are resolved, including shell-over-file ports', () => fixture(dir => {
   writeFileSync(join(dir, '.oma', '.env'), 'OMA_GATEWAY_PORT=18000\nOMA_WORKSPACE_PORT=18001\nOMA_COOKIE_SECURE=true\nCOMPOSE_FILE=/tmp/foreign\n');
   expect(nativeDeploymentSettings(dir, { OMA_GATEWAY_PORT: '18002', OMA_WORKSPACE_PORT: '' })).toMatchObject({
-    ports: { gateway: 18002, workspace: 18001, dashboard: 9119, console: 3000, camofox: 9377, appManager: 8644 },
+    ports: { gateway: 18002, workspace: 18001, dashboard: 19119, console: 3000, camofox: 9377, appManager: 8644 },
     console: { OMA_COOKIE_SECURE: 'true', OMA_APP_URL: 'http://localhost:3000' },
   });
   expect(nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '3400' }).console.OMA_APP_URL).toBe('http://localhost:3400');
 }));
 
+test('OMA defaults avoid the standalone Hermes ports and still accept explicit legacy ports', () => fixture(dir => {
+  expect(nativeDeploymentSettings(dir, {}).ports).toMatchObject({ gateway: 18642, workspace: 18643, dashboard: 19119 });
+  writeFileSync(join(dir, '.oma', '.env'), 'OMA_GATEWAY_PORT=8642\nOMA_WORKSPACE_PORT=8643\nOMA_DASHBOARD_PORT=9119\n');
+  expect(nativeDeploymentSettings(dir, {}).ports).toMatchObject({ gateway: 8642, workspace: 8643, dashboard: 9119 });
+  expect(nativeDeploymentSettings(dir, { OMA_GATEWAY_PORT: '18002', OMA_DASHBOARD_PORT: '18003' }).ports)
+    .toMatchObject({ gateway: 18002, dashboard: 18003 });
+}));
+
 test('bad/non-decimal, colliding or non-loopback listener inputs are refused', () => fixture(dir => {
-  for (const env of [{ OMA_CONSOLE_PORT: '0' }, { OMA_CONSOLE_PORT: '03000' }, { OMA_WORKSPACE_PORT: '8642' }, { OMA_BIND_ADDRESS: '0.0.0.0' }]) {
+  for (const env of [{ OMA_CONSOLE_PORT: '0' }, { OMA_CONSOLE_PORT: '03000' }, { OMA_WORKSPACE_PORT: '18642' }, { OMA_BIND_ADDRESS: '0.0.0.0' }]) {
     expect(() => nativeDeploymentSettings(dir, env)).toThrow();
   }
   expect(() => nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '9377' }, true)).toThrow(/distinct/);
-  expect(() => nativeDeploymentSettings(dir, { OMA_APP_MANAGER_PORT: '8643' })).toThrow(/distinct/);
+  expect(() => nativeDeploymentSettings(dir, { OMA_APP_MANAGER_PORT: '18643' })).toThrow(/distinct/);
 }));
 
 test('native Compose configuration is console and optional browser only, with separate read-only key binds', () => fixture(dir => {
-  const settings = nativeDeploymentSettings(dir, { OMA_WORKSPACE_PORT: '18643' });
+  const settings = nativeDeploymentSettings(dir, {});
   const config = nativeComposeSpec({ consoleImage, camofox, uid: 1000, gid: 1000, settings });
   const { services } = JSON.parse(config);
   expect(Object.keys(services)).toEqual(['console', 'camofox']);
@@ -67,7 +75,7 @@ test('dev Compose watches only console source and retains the same private conne
   expect(services.console.command).toEqual([
     'node', '--require', './scripts/compose-startup.cjs', 'node_modules/next/dist/bin/next', 'dev', '--hostname', '127.0.0.1',
   ]);
-  expect(services.console.environment).toMatchObject({ OMA_ENVIRONMENT: 'development', PORT: '13000', OMA_AGENT_URL: 'http://127.0.0.1:8642' });
+  expect(services.console.environment).toMatchObject({ OMA_ENVIRONMENT: 'development', PORT: '13000', OMA_AGENT_URL: 'http://127.0.0.1:18642' });
   const sourcePaths = ['app', 'components', 'lib', 'public', 'scripts', 'next.config.ts', 'proxy.ts', 'tsconfig.json'];
   expect(services.console.develop.watch).toEqual(sourcePaths.map(path => ({
     action: 'sync', path: `/checkout/oma-console/${path}`, target: `/app/${path}`,
@@ -87,8 +95,8 @@ test('Mac development publishes only the console on loopback and mounts the Exte
   expect(Object.keys(services)).toEqual(['console']);
   expect(services.console.network_mode).toBeUndefined();
   expect(services.console.ports).toEqual(['127.0.0.1:13000:13000']);
-  expect(services.console.environment).toMatchObject({ OMA_AGENT_URL: 'http://host.docker.internal:8642',
-    OMA_WORKSPACE_URL: 'http://host.docker.internal:8643', OMA_APP_MANAGER_URL: 'http://host.docker.internal:8644',
+  expect(services.console.environment).toMatchObject({ OMA_AGENT_URL: 'http://host.docker.internal:18642',
+    OMA_WORKSPACE_URL: 'http://host.docker.internal:18643', OMA_APP_MANAGER_URL: 'http://host.docker.internal:8644',
     OMA_WORKSPACE_DOCKER_BRIDGE: '1', OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key' });
   expect(services.console.volumes.map((volume: { target: string; read_only?: boolean }) => [volume.target, volume.read_only])).toEqual([
     ['/app/data', undefined], ['/run/oma-keys/gateway.key', true], ['/run/oma-keys/workspace.key', true], ['/run/oma-keys/app-manager.key', true],
@@ -120,7 +128,8 @@ test('installed macOS Compose keeps production mode and publishes only the Conso
   const settings = nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '13000' });
   const { services } = JSON.parse(nativeComposeSpec({ consoleImage, camofox, uid: 1000, gid: 1000, settings, bridgeDev: true }));
   expect(services.console).toMatchObject({ ports: ['127.0.0.1:13000:13000'], environment: {
-    OMA_ENVIRONMENT: 'production', OMA_WORKSPACE_URL: 'http://host.docker.internal:8643',
+    OMA_ENVIRONMENT: 'production', OMA_AGENT_URL: 'http://host.docker.internal:18642',
+    OMA_WORKSPACE_URL: 'http://host.docker.internal:18643',
     OMA_WORKSPACE_DOCKER_BRIDGE: '1', OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key',
   } });
   expect(services.console.command).toBeUndefined();
