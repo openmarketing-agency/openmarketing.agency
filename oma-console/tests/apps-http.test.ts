@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { appsClient } from "../lib/apps-client";
-import { appsResponse } from "../lib/server/apps-http";
+import { appsResponse, consoleDomainResponse } from "../lib/server/apps-http";
 
 const user = async () => ({ id: "operator" });
 const origin = "http://console.test";
@@ -25,6 +25,16 @@ function call(path = "", body?: unknown, options?: { origin?: string; who?: () =
 const publicRoutes = { routes: [{ name: "web", host: "wordpress.localhost", domains: ["blog.example.test"] }] };
 const domainsPath = "/wordpress/domains";
 
+function consoleDomain(body?: unknown, options?: { origin?: string; fetchSite?: string; who?: () => Promise<{ id: string } | null> }) {
+  return consoleDomainResponse(new Request(`${origin}/api/settings/console-domain`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: body === undefined ? {} : {
+      origin: options?.origin ?? origin, "sec-fetch-site": options?.fetchSite ?? "same-origin", "content-type": "application/json",
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }), options?.who ?? user);
+}
+
 async function fixture(t: import("node:test").TestContext, camofox?: { status: number; body: unknown }) {
   const calls: Array<{ path: string; auth?: string; body?: unknown }> = [];
   let campaigns: unknown = [];
@@ -39,6 +49,15 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
     if (path === "/apps/camofox" && camofox) {
       res.statusCode = camofox.status;
       res.end(JSON.stringify(camofox.body));
+      return;
+    }
+    if (path === "/console/domain") {
+      if (body?.url === "https://claimed.example.test") {
+        res.statusCode = 409;
+        res.end(JSON.stringify({ error: key }));
+        return;
+      }
+      res.end(JSON.stringify({ url: body?.url ?? "http://localhost:3000", applied: !body, internal: key }));
       return;
     }
     if (path === `/apps${domainsPath}`) {
@@ -97,6 +116,41 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
   }
   return { calls, setCampaigns: (value: unknown) => { campaigns = value; } };
 }
+
+test("reads and stages the Console URL using only the private operator bridge", async (t) => {
+  const { calls } = await fixture(t);
+  const status = await consoleDomain();
+  assert.equal(status.status, 200);
+  assert.equal(status.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual(await status.json(), { url: "http://localhost:3000", applied: true });
+  const url = "https://console.example.test";
+  const saved = await consoleDomain({ url });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), { url, applied: false });
+  assert.deepEqual(calls, [
+    { path: "/console/domain", auth: `Bearer ${key}`, body: undefined },
+    { path: "/console/domain", auth: `Bearer ${key}`, body: { url } },
+  ]);
+});
+
+test("Console URL settings require a session, same-origin writes, and a bounded URL-only body", async (t) => {
+  const { calls } = await fixture(t);
+  const change = { url: "https://console.example.test" };
+  assert.equal((await consoleDomain(undefined, { who: async () => null })).status, 401);
+  assert.equal((await consoleDomain(change, { who: async () => null })).status, 401);
+  assert.equal((await consoleDomain(change, { origin: "https://other.example.test" })).status, 403);
+  assert.equal((await consoleDomain(change, { fetchSite: "cross-site" })).status, 403);
+  assert.equal((await consoleDomain({ ...change, settings: true })).status, 422);
+  assert.equal((await consoleDomain({ url: "x".repeat(2048) })).status, 413);
+  assert.equal(calls.length, 0);
+});
+
+test("Console URL settings do not forward private host diagnostics", async (t) => {
+  await fixture(t);
+  const response = await consoleDomain({ url: "https://claimed.example.test" });
+  assert.equal(response.status, 409);
+  assert.doesNotMatch(await response.text(), new RegExp(key));
+});
 
 test("reads only the public domains contract through the authenticated bridge", async (t) => {
   const { calls } = await fixture(t);

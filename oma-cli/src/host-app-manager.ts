@@ -20,6 +20,11 @@ export type CamofoxControl = {
   status(): Promise<{ enabled: boolean; running: boolean; healthy: boolean }>;
   set(enabled: boolean, expected: boolean, report: ReportAppProgress): Promise<void>;
 };
+export type ConsoleDomainStatus = { url: string; applied: boolean };
+export type ConsoleDomainControl = {
+  status(): Promise<ConsoleDomainStatus>;
+  stage(url: string): Promise<ConsoleDomainStatus>;
+};
 type BridgeRequest = AppRequest | { action: 'camofox'; enabled: boolean };
 export type AppCredentialApplication = 'wordpress' | 'ghost' | 'listmonk' | 'umami' | 'openscreen';
 export type AppCredentialTarget<App extends string = string> = { instance_id: string; app_id: App; deployment_id: string };
@@ -72,6 +77,10 @@ const errors = {
   workspace: [503, 'Could not verify campaign bindings. The deployment was not removed.'],
   orphanedData: [409, 'Existing app data requires its saved configuration and credentials. Restore the matching app manager backup; do not delete the Docker volumes.'],
   domainClaimed: [409, 'This hostname is already assigned to a public route on this ingress.'],
+  consoleDomainBusy: [409, 'Another OMA operation is in progress. Try again shortly.'],
+  consoleDomainOverride: [409, 'The Console URL is set by the command environment. Remove that override before changing it here.'],
+  consoleDomainInvalid: [422, 'Check the Console URL and host ingress settings.'],
+  consoleDomainClaimed: [422, 'This hostname is already assigned to a public route on this ingress.'],
   failed: [500, 'The app operation failed. Check the host app-manager history.'],
 } as const;
 export class AppBridgeError extends Error {
@@ -143,9 +152,10 @@ const PLAN_TTL = 5 * 60_000, RECEIPT_TTL = 60 * 60_000, MAX_PLANS = 64, MAX_QUEU
 const opaqueId = () => randomBytes(16).toString('hex');
 
 /** Capabilities are process-local and belong to this listener's single configured backend. */
-export function serveHostAppManager({ port, operatorKey, inventoryKey, provisionKey, adapter, camofox, now = () => performance.now() }: {
+export function serveHostAppManager({ port, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain, now = () => performance.now() }: {
   port: number; operatorKey: string; inventoryKey: string; provisionKey?: string; adapter: AppManagerBackend; now?: () => number;
   camofox?: CamofoxControl;
+  consoleDomain?: ConsoleDomainControl;
 }) {
   const keys = [operatorKey, inventoryKey, ...(provisionKey === undefined ? [] : [provisionKey])];
   if (keys.some(key => !tokenPattern.test(key)) || new Set(keys).size !== keys.length) {
@@ -158,6 +168,7 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
   let active: Promise<void> | undefined, scheduled = false, closing = false, reads = 0;
   const provisioning = new Set<Promise<Response>>();
   const domainWrites = new Set<Promise<Response>>();
+  let consoleDomainWrite: Promise<Response> | undefined;
 
   async function preview(request: BridgeRequest): Promise<AppPreview> {
     if (request.action !== 'camofox') return adapter.preview(request);
@@ -263,6 +274,21 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
         try { return await work; } finally { provisioning.delete(work); }
       }
       if (isInventory) return reply(await bounded(() => adapter.inventory()));
+      if (pathname === '/console/domain' && consoleDomain) {
+        if (request.method === 'GET') return reply(await bounded(() => consoleDomain.status()));
+        if (request.method === 'POST') {
+          if (consoleDomainWrite) throw new AppBridgeError('consoleDomainBusy');
+          consoleDomainWrite = (async () => {
+            const input = await parseJson(request, 4096);
+            if (!only(input, ['url']) || typeof input.url !== 'string' || input.url.length > 2048) {
+              throw new AppBridgeError('consoleDomainInvalid');
+            }
+            if (closing) throw new AppBridgeError('unavailable');
+            return reply(await consoleDomain.stage(input.url));
+          })();
+          try { return await consoleDomainWrite; } finally { consoleDomainWrite = undefined; }
+        }
+      }
       const domainApp = /^\/apps\/([a-z][a-z0-9-]{1,30})\/domains$/.exec(pathname)?.[1];
       const domains = adapter.domains;
       if (domainApp && domains) {
@@ -331,6 +357,7 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
     await active;
     await Promise.allSettled(provisioning);
     await Promise.allSettled(domainWrites);
+    await consoleDomainWrite?.catch(() => {});
     plans.clear();
     operations.clear();
   } };

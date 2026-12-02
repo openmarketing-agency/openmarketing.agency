@@ -38,7 +38,10 @@ function operatorEnv(directory: string): Record<string, string> {
 }
 
 export function nativeDeploymentSettings(directory: string, env = process.env, browser = false, previous?: NativeSettings): NativeSettings {
-  const file = operatorEnv(directory);
+  return resolveNativeSettings(operatorEnv(directory), env, browser, previous);
+}
+
+export function resolveNativeSettings(file: Record<string, string>, env: NodeJS.ProcessEnv, browser = false, previous?: NativeSettings): NativeSettings {
   const setting = (name: string, fallback: string) => env[name] || file[name] || fallback;
   const ports = {} as NativePorts;
   for (const [role, [key, fallback]] of Object.entries(portKeys)) {

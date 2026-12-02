@@ -6,6 +6,8 @@ import { Context, type DockerOptions } from './app-manager/core/context';
 import { exists, fs, now, write, writeJson } from './app-manager/core/fs';
 import { init } from './app-manager/core/init';
 import { acquireLock } from './app-manager/core/lock';
+import { OmaError } from './app-manager/core/errors';
+import { AppBridgeError } from './host-app-manager';
 import { compose, containers, docker as dockerCommand, parseDockerJson, up } from './app-manager/docker';
 import { refreshTraefikCompose } from './app-manager/apps/render';
 import { configureTraefik, consoleNetwork, consoleRouteFile, consoleRoutes, renderRoutes, syncRoutes, templateContext } from './app-manager/routing';
@@ -25,9 +27,9 @@ function routePeers(reservation?: string): unknown {
     return value.external_https === true ? value.trusted_peers ?? null : [];
   } catch { return null; }
 }
-const runtimeLock = (ctx: Context, command: string) => acquireLock(ctx.home, {
+const runtimeLock = (ctx: Context, command: string, timeout = 5_000) => acquireLock(ctx.home, {
   pid: process.pid, opId: randomUUID(), command, started_at: now(),
-}, 5_000);
+}, timeout);
 
 /** Snapshot only ingress, never catalog desired state, data, or credentials. */
 export async function snapshotCatalogIngress(oma: string, docker?: DockerOptions) {
@@ -88,12 +90,35 @@ async function checkConsoleClaims(ctx: Context, plan: ReturnType<typeof planCons
     for (const route of app.manifest.routes.filter(route => !route.private)) {
       for (const host of [templates.routes![route.name].host, ...(app.domains[route.name] ?? [])]) {
         if (hosts.has(host.toLowerCase().replace(/\.$/, ''))) {
-          throw new Error(`Console hostname ${host} is already used by catalog app ${app.id}/${route.name}.`);
+          throw new ConsoleHostnameClaimed(`Console hostname ${host} is already used by catalog app ${app.id}/${route.name}.`);
         }
       }
     }
-    if (app.tunnel && webHosts.has(new URL(app.tunnel.url).hostname)) throw new Error(`Console hostname is already used by the ${app.id} tunnel.`);
+    if (app.tunnel && webHosts.has(new URL(app.tunnel.url).hostname)) throw new ConsoleHostnameClaimed(`Console hostname is already used by the ${app.id} tunnel.`);
   }
+}
+
+class ConsoleHostnameClaimed extends Error {}
+
+/** Check claims and save under the catalog mutation lock; this does not reserve a route. */
+export async function stageConsoleIngress(oma: string, settings: NativeSettings, persist: () => Promise<void>) {
+  const ctx = consoleContext(oma);
+  checkManagerHome(ctx);
+  const release = await runtimeLock(ctx, 'stage-console-domain', 0).catch(error => {
+    if (error instanceof OmaError && error.code === 'LOCK_HELD') throw new AppBridgeError('consoleDomainBusy');
+    throw error;
+  });
+  try {
+    const current = await catalogConfigured(oma) ? await ctx.config() : undefined;
+    let plan: ReturnType<typeof planConsoleIngress>;
+    try { plan = planConsoleIngress(settings, current); }
+    catch { throw new AppBridgeError('consoleDomainInvalid'); }
+    if (current) await checkConsoleClaims(ctx, plan).catch(error => {
+      if (error instanceof ConsoleHostnameClaimed) throw new AppBridgeError('consoleDomainClaimed');
+      throw error;
+    });
+    await persist();
+  } finally { await release(); }
 }
 
 export async function prepareConsoleBackend(oma: string, settings: NativeSettings, docker?: DockerOptions): Promise<ConsoleBackend> {

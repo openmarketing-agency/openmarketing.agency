@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, chmodSync, chownSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
+import { isDeepStrictEqual } from 'node:util';
 
 import { freeLoopbackPort, nativeAgent, nativeAgentServices, resolveNativeAgentUser, resolveNativeInstallUser, validateNativeAgentProject, type NativeAgentIdentity, type NativeAgentService } from './native-agent';
 import { createForegroundSupervisor } from './foreground-supervisor';
@@ -11,6 +12,7 @@ import { nativeComposeSpec, nativeDeploymentSettings, defaultAppManagerPort, typ
 import { startNativeAppManager } from './native-app-manager';
 import { catalogConfigured, prepareConsoleBackend, probeConsoleIngress, snapshotCatalogIngress, syncCatalogRuntime, validateCatalogIngress } from './catalog-runtime';
 import { prepareRelayDirectory, startConsoleRelay } from './console-relay';
+import { createConsoleDomainControl } from './console-domain';
 import { HELPER_IMAGE, TRAEFIK_IMAGE } from './app-manager/docker/images';
 import { dockerImagePlatform, installedBaseEnv, installedDocker, type NativeDockerPin } from './native-docker';
 import { AppBridgeError } from './host-app-manager';
@@ -23,7 +25,8 @@ export type StackRow = { name: string; state: string; health: string };
 export type StackStatus = { version: string | null; ready: boolean; services: StackRow[]; credentials?: Record<string, string> };
 type Container = { Service: string; State: string; Health?: string };
 
-type NativePin = { schema: 1; agentUser: string; identity: NativeAgentIdentity; consoleIdentity: NativeAgentIdentity; settings: NativeSettings; docker?: NativeDockerPin; dev?: boolean };
+type NativePin = { schema: 1; agentUser: string; identity: NativeAgentIdentity; consoleIdentity: NativeAgentIdentity; settings: NativeSettings;
+  docker?: NativeDockerPin; dev?: boolean; consoleUrlOverride?: true };
 const progress = (text: string) => console.error(`==> ${text}`);
 const active = (state: string) => ['running', 'restarting', 'paused', 'active', 'activating', 'deactivating', 'refreshing', 'reloading', 'maintenance'].includes(state);
 const read = (path: string) => {
@@ -331,10 +334,13 @@ export function nativeStack(dir: string, project: string) {
         await syncCatalogRuntime(oma, 'start', catalogDocker(), abort.signal, pin.settings);
       }
       abort.signal.throwIfAborted();
-      bridge = startNativeAppManager({ oma, ports: pin.settings.ports, credentials: await agent.appManagerCredentials(), docker: catalogDocker(), camofox: {
-        status: () => browserStatus(),
-        set: (enabled, expected, report) => setSupervisedBrowser(enabled, { expected, report }),
-      } });
+      bridge = startNativeAppManager({ oma, ports: pin.settings.ports, credentials: await agent.appManagerCredentials(), docker: catalogDocker(),
+        consoleDomain: createConsoleDomainControl(dir, {
+          running: pin.settings, environmentOverride: pin.consoleUrlOverride === true, browser, ready: () => phase === 'ready',
+          isCurrent: () => installedNative(oma)?.version === version && isDeepStrictEqual(readPin(oma), pin),
+        }),
+        camofox: { status: () => browserStatus(), set: (enabled, expected, report) => setSupervisedBrowser(enabled, { expected, report }) },
+      });
       // This supervisor already holds the installation's primary socket, so a
       // matching Camofox socket left by an earlier process is stale.
       if (browserSocketEntry()) rmSync(browserSocket);
@@ -426,6 +432,8 @@ export function nativeStack(dir: string, project: string) {
       const settings = nativeDeploymentSettings(dir, process.env, browser(), beforePin?.settings);
       await validateCatalogIngress(oma, settings);
       const pin: NativePin = { schema: 1, agentUser, identity, consoleIdentity, settings, dev: beforePin?.dev ?? args.dev,
+        // The detached supervisor is intentionally started with a clean environment.
+        consoleUrlOverride: process.env.OMA_APP_URL ? true : undefined,
         ...(process.platform === 'darwin' ? { docker: hostDocker().pin } : {}) };
       const prior = current?.version;
       const stage = async (manifest: NativeManifest, archive: string, images?: string) => {
@@ -519,7 +527,8 @@ export function nativeStack(dir: string, project: string) {
       if (command === 'setup') {
         await assertNoUnmanagedAgent(manifest.version, pin);
         if ((await running(manifest)).length) throw new Error('Stop OMA services before running oma setup.');
-        const next = { ...pin, settings: nativeDeploymentSettings(dir, process.env, browser()) };
+        const next: NativePin = { ...pin, settings: nativeDeploymentSettings(dir, process.env, browser()),
+          consoleUrlOverride: process.env.OMA_APP_URL ? true : undefined };
         await validateCatalogIngress(oma, next.settings);
         const prepared = withAgent(manifest.version, next);
         const { credentialsChanged } = await prepared.setup();

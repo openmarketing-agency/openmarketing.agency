@@ -5,12 +5,24 @@ import { z } from "zod";
 import { appDomainChange, appDomains, appId, appInventory, appOperation, appResourceId, campaignId, CAMOFOX_MANAGEMENT_GUIDANCE, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, hostPlanRequest } from "../apps";
 import { workspaceRequest } from "./agent-workspace";
 import { ApiError } from "./common/api-error";
-import { json, readJson } from "./http";
+import { json, readJson, sameOriginPost } from "./http";
 
 const CONFIG_ERROR = "Local apps are unavailable. Ask your operator to check the host app manager connection (OMA_APP_MANAGER_URL and OMA_APP_MANAGER_API_KEY_FILE).";
 const PLAN_ERROR = "This app plan is invalid or expired. Preview the change again.";
 const BINDING_ERROR = "Couldn’t verify campaign connections. Removal is blocked until the workspace can be checked.";
 const CAMOFOX_PATH = "/apps/camofox";
+const CONSOLE_DOMAIN_PATH = "/console/domain";
+const CONSOLE_DOMAIN_ERRORS: Record<number, string> = {
+  400: "Enter a Console URL without credentials, a path, a query, or a fragment.",
+  404: "This installation doesn’t support changing the Console URL here. Use the OMA CLI or update the host runtime.",
+  409: "The host couldn’t save this URL. It may be in use, overridden by the command environment, or blocked by a running operation.",
+  422: "The URL isn’t valid for this installation. Check the URL, hostname, and host ingress settings.",
+};
+const consoleDomainInput = z.strictObject({ url: z.string().trim().min(1).max(512) });
+const consoleDomainStatus = z.object({ url: z.string().max(512).refine((value) => {
+  const url = URL.parse(value);
+  return !!url && ["http:", "https:"].includes(url.protocol) && url.origin === value;
+}), applied: z.boolean() });
 const bridgeMissing = z.object({ error: z.literal("App-manager request not found or expired.") });
 const BRIDGE_ERRORS: Record<number, string> = {
   400: "The app manager rejected this request. Refresh Apps and check your settings.",
@@ -151,6 +163,28 @@ function publicOperation({ operation_id, status, error, error_code, progress }: 
       return { ...receipt, error: BINDING_ERROR };
     default:
       return { ...receipt, error: "The host app manager could not complete this change. Check the host app manager history for details." };
+  }
+}
+
+export async function consoleDomainResponse(request: Request, session: () => Promise<{ id: string } | null>) {
+  try {
+    if (!await session()) return json({ error: "Sign in to manage the Console URL." }, 401);
+    if (new URL(request.url).search) return json({ error: "This endpoint doesn’t take query parameters." }, 422);
+    if (request.method === "POST") {
+      if (!sameOriginPost(request)) return json({ error: "Change the Console URL from Settings." }, 403);
+      if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+        return json({ error: "Send an application/json request." }, 415);
+      }
+      const input = consoleDomainInput.safeParse(await readJson(request, 1024));
+      if (!input.success) return json({ error: "Enter a Console URL." }, 422);
+      return json(await managerRequest(await appManager(), CONSOLE_DOMAIN_PATH, consoleDomainStatus, input.data, { errors: CONSOLE_DOMAIN_ERRORS }));
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "Method not allowed." }, 405);
+    return json(await managerRequest(await appManager(), CONSOLE_DOMAIN_PATH, consoleDomainStatus, undefined, { errors: CONSOLE_DOMAIN_ERRORS }));
+  } catch (error) {
+    if (error instanceof ApiError) return json({ error: error.status === 503
+      ? "Console URL settings are unavailable. Check that the OMA host app manager is running." : error.detail }, error.status);
+    return json({ error: "Couldn’t manage the Console URL. Try again or contact your operator." }, 503);
   }
 }
 
