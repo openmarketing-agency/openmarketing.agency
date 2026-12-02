@@ -21,6 +21,7 @@
     "integration_connections": { "$ref": "#/$defs/integration_connections" },
     "integration_connections_applied": { "type": "string", "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "readOnly": true },
     "integration_connections_edit": { "type": "string", "pattern": "^[a-f0-9]{32}(?![\\s\\S])", "readOnly": true },
+    "ghost_connection_edit": { "type": "string", "pattern": "^[a-f0-9]{32}(?![\\s\\S])", "readOnly": true },
     "integration_categories": {
       "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/text" },
       "description": "Suggested Composio toolkit category labels for tool discovery. Does not select or connect integrations."

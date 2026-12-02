@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 
 const platformLabels: Record<string, string> = {
   x: "X", twitter: "X", linkedin: "LinkedIn", discord: "Discord", facebook: "Facebook",
-  instagram: "Instagram", reddit: "Reddit", slack: "Slack", email: "Email", wordpress: "WordPress",
+  instagram: "Instagram", reddit: "Reddit", slack: "Slack", email: "Email", wordpress: "WordPress", ghost: "Ghost",
 };
 const statusLabels: Partial<Record<string, string>> = {
   draft: "Draft", pending_approval: "Needs approval", approved: "Approved", queued: "Queued",
@@ -33,7 +33,8 @@ const statusLabel = ({ status, awaitingPublisher, scheduledHold }: CampaignPubli
 
 function describe(publication: CampaignPublication) {
   const { account, platform, kind } = publication;
-  const accountName = account.displayName || account.handle || (platform === "wordpress" ? "WordPress" : account.id);
+  const managedCms = platform === "wordpress" || platform === "ghost";
+  const accountName = account.displayName || account.handle || (managedCms ? platformLabels[platform] : account.id);
   const platformName = platformLabels[platform] ?? platform.replaceAll("-", " ");
   return { accountName, meta: `${platformName} · ${kindLabels[kind] ?? kind}` };
 }

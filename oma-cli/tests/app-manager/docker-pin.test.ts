@@ -61,6 +61,10 @@ async function fixture(app: string) {
       writeFileSync(file, JSON.stringify({ version: 1, target, marker: '${uid}', role_id: 2, user_id: 3,
         api_token: 'x'.repeat(48) }), { mode: 0o600 });
     }
+    if (args[0] === 'compose' && command === 'exec' && app === 'ghost') {
+      if (args.at(-1) !== '${uid}' || !/^[a-f0-9]{32}$/.test(args.at(-2))) process.exit(99);
+      console.log(JSON.stringify({ admin_api_key: 'a'.repeat(24) + ':' + 'b'.repeat(64) }));
+    }
     if (args.includes('dump')) process.stdout.write(await Bun.file(home + '/snapshot.json').bytes());
     if (command === 'cp') process.stdout.write(await Bun.file(home + '/snapshot.tar').bytes());
   `);
@@ -186,6 +190,26 @@ for (const [app, options, source, resultKey] of [
     expect((await stat(journal)).mode & 0o777).toBe(0o600);
   });
 }
+
+test('Ghost provisions only the matching deployment through the pinned Docker service', async () => {
+  const f = await fixture('ghost');
+  await saveApp(f.ctx, 'ghost');
+  const result = await f.run(`
+    import { provisionGhost } from './src/app-manager/ghost-provision';
+    const ctx = new Context({ home, ...installed });
+    const target = { instance_id: 'inst_fixture', app_id: 'ghost', deployment_id: '${uid}' };
+    const stale = await provisionGhost(ctx, { ...target, instance_id: 'other' }).catch(error => error.code);
+    if (stale !== 'GHOST_TARGET_CHANGED') process.exit(1);
+    const credentials = await provisionGhost(ctx, target);
+    console.log('admin_api_key' in credentials);
+  `);
+  expect(result).toEqual({ stdout: 'true\n', stderr: '' });
+  const calls = await f.calls();
+  expect(calls.map(({ source, socket, command }) => ({ source, socket, command }))).toEqual(
+    ['ps', 'exec'].map(command => ({ source: 'custom', socket: f.host, command })),
+  );
+  expect(calls[1].args.slice(9)).toEqual(['exec', '-T', '--user', 'node', '--workdir', '/var/lib/ghost/current']);
+});
 
 async function saveApp(ctx: Context, id: string) {
   const version = '6.2.0';

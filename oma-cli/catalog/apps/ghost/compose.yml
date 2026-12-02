@@ -1,6 +1,6 @@
 services:
   ghost:
-    image: ghost:6.78.0-alpine@sha256:baa6dbff91a28ba36c526d1f6e761deb2efe3c238c630c3f318b62f258c2d76e
+    image: &ghost_image ghost:6.78.0-alpine@sha256:baa6dbff91a28ba36c526d1f6e761deb2efe3c238c630c3f318b62f258c2d76e
     environment:
       NODE_ENV: production
       url: ${PUBLIC_URL}
@@ -27,6 +27,18 @@ services:
       timeout: 5s
       retries: 36
       start_period: 15s
+  ghost-setup:
+    profiles:
+      - tools
+    image: *ghost_image
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL}
+      GHOST_ADMIN_EMAIL: ${GHOST_ADMIN_EMAIL}
+      GHOST_ADMIN_PASSWORD: ${GHOST_ADMIN_PASSWORD}
+      GHOST_SITE_TITLE: ${GHOST_SITE_TITLE}
+    depends_on:
+      ghost:
+        condition: service_healthy
   db:
     image: mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
     environment:
