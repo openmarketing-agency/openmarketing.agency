@@ -3,7 +3,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { Bot, Plus, RefreshCw, Send } from "lucide-react";
 
 import { answerChatPrompt, readChatTurn, readOlderChatMessages, sendChatMessage, steerChatMessage, syncCompletedCampaignChat } from "@/app/actions/chat";
@@ -13,6 +13,7 @@ import { AgentActivity } from "./agent-activity";
 import { ChatMessageText } from "./chat-message-text";
 import { ChatProgress } from "./chat-progress";
 import { useChatRunEvents, useChatSessionActivity } from "./chat-session-activity";
+import { ChatErrorToastContext } from "./console-shell";
 import { HermesPrompt } from "./hermes-prompt";
 import "./hermes-chat.css";
 import "./workspace-document.css";
@@ -82,6 +83,7 @@ export function HermesChat({
   campaignId?: string;
 }) {
   const router = useRouter();
+  const showChatError = useContext(ChatErrorToastContext);
   const headingId = useId();
   const [navigating, startTransition] = useTransition();
   const [draft, setDraft] = useState<string>();
@@ -198,7 +200,11 @@ export function HermesChat({
             setGuidanceError("The turn finished before using your guidance. You can send it as a follow-up.");
           }
         }
-        setError(syncError ?? (result.ok ? (result.data.status === "failed" ? "oma-agent couldn’t finish this turn." : "") : result.message));
+        if (result.ok && result.data.status === "failed" && result.data.failureReason) {
+          showChatError(result.data.failureReason);
+        }
+        setError(syncError ?? (!result.ok ? result.message :
+          result.data.status === "failed" && !result.data.failureReason ? "oma-agent couldn’t finish this turn." : ""));
         // Attaching the first turn to saved history remounts the composer under the native thread ID.
         if (key && key !== storageKey) handOffDraft(key, latestDraft.current ?? "");
         router.refresh();
@@ -210,7 +216,7 @@ export function HermesChat({
     }
     void poll(handle);
     return () => { cancelled = true; clearTimeout(retry); };
-  }, [campaignId, handle, router, setMessage, status.ready, storageKey]);
+  }, [campaignId, handle, router, setMessage, showChatError, status.ready, storageKey]);
 
   function openChat(id: string) {
     const url = new URL(window.location.href);
@@ -261,6 +267,7 @@ export function HermesChat({
     setPending(turn);
     setMessage("");
     setSending(true);
+    showChatError("");
     setError("");
     setGuidanceError("");
     setGuidance([]);

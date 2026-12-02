@@ -2,10 +2,10 @@
 
 "use client";
 
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { createContext, Suspense, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { ChevronRight, ClipboardCheck, LayoutGrid, ListTodo, LogOut, Menu, MessageSquare, Megaphone, PanelLeft, Plug, Settings } from "lucide-react";
+import { ChevronRight, CircleAlert, ClipboardCheck, LayoutGrid, ListTodo, LogOut, Menu, MessageSquare, Megaphone, PanelLeft, Plug, Settings, X } from "lucide-react";
 
 import { logoutAction } from "@/app/actions/auth";
 import { Brand } from "@/components/brand";
@@ -23,12 +23,26 @@ const destinations = [
 ];
 
 type ConsoleProps = { email?: string; children: ReactNode; conversation?: ReactNode };
+export const ChatErrorToastContext = createContext<(message: string) => void>(() => {});
 
 export function ConsoleShell(props: ConsoleProps) {
+  const [chatError, setChatError] = useState("");
   return (
-    <Suspense fallback={<ConsoleFrame {...props} pathname="" />}>
-      <PathAwareConsole {...props} />
-    </Suspense>
+    <ChatErrorToastContext.Provider value={setChatError}>
+      <Suspense fallback={<ConsoleFrame {...props} pathname="" />}>
+        <PathAwareConsole {...props} />
+      </Suspense>
+      {chatError && <div className="workbench-chat-toast">
+        <CircleAlert size={20} aria-hidden="true" />
+        <div role="alert">
+          <strong>Chat message failed</strong>
+          <p>{chatError}</p>
+        </div>
+        <Button type="button" variant="ghost" size="icon" aria-label="Dismiss chat error" onClick={() => setChatError("")}>
+          <X aria-hidden="true" />
+        </Button>
+      </div>}
+    </ChatErrorToastContext.Provider>
   );
 }
 

@@ -38,10 +38,18 @@ const activityFields = {
   tool: z.string().regex(/^[a-zA-Z0-9_.-]{1,96}$/).optional().catch(undefined),
   progress_at: z.number().positive().max(8.64e12).optional().catch(undefined),
 };
+const failureFields = {
+  error: z.union([z.string(), z.object({
+    code: z.union([z.string(), z.number()]).optional().catch(undefined),
+    message: z.string().optional().catch(undefined),
+  })]).optional().catch(undefined),
+  turn_exit_reason: z.string().optional().catch(undefined),
+};
 const statusSchema = z.object({
   status: z.string(), output: z.string().nullish(), pending_controls: z.array(z.unknown()).optional(),
   pending_steer: z.string().trim().min(1).optional().catch(undefined),
   ...activityFields,
+  ...failureFields,
 });
 const activitySchema = z.object({
   api_server: z.object({ active_runs: z.number().int().nonnegative() }),
@@ -53,11 +61,7 @@ const progressSchema = z.object({
   ...activityFields,
   pending_controls: z.array(z.unknown()).optional(),
   output: z.string().optional().catch(undefined),
-  error: z.union([z.string(), z.object({
-    code: z.union([z.string(), z.number()]).optional().catch(undefined),
-    message: z.string().optional().catch(undefined),
-  })]).optional().catch(undefined),
-  turn_exit_reason: z.string().optional().catch(undefined),
+  ...failureFields,
   usage: z.object({
     output_tokens: tokenCount, completion_tokens: tokenCount, reasoning_tokens: tokenCount,
   }).optional().catch(undefined),
@@ -198,6 +202,7 @@ function projectRun(payload: unknown, key: string): AgentRun {
   const run = parsed.data;
   const pendingSteer = run.pending_steer ? { pendingSteer: run.pending_steer.replaceAll(key, "[redacted]") } : {};
   if (run.status === "completed") return { status: "completed", answer: (run.output ?? "").replaceAll(key, "[redacted]"), ...pendingSteer };
+  if (run.status === "failed") return { status: "failed", failureReason: describeRunFailure(run, "chat"), ...pendingSteer };
   if (!runningStatuses.has(run.status)) return { status: "failed", ...pendingSteer };
   const prompt = pendingRunPrompt(run.pending_controls, key);
   const phase = prompt?.kind === "approval" ? "waiting_for_approval"
@@ -308,12 +313,16 @@ export async function getAgentActivityCounts() {
   return { activeRuns: parsed.data.api_server.active_runs, activeAgents: parsed.data.active_agents };
 }
 
-function describeRunFailure(progress: z.infer<typeof progressSchema>) {
+function describeRunFailure(progress: Pick<z.infer<typeof statusSchema>, "error" | "output" | "turn_exit_reason">,
+  activity: "chat" | "setup") {
   const { error, output, turn_exit_reason: exitReason } = progress;
   const fields = typeof error === "string" ? [error] : [error?.code, error?.message];
   // Provider errors can embed credentials and internal data. Match known failure signals and return fixed copy.
   const details = [...fields, exitReason, output].join("\n");
+  const retry = activity === "setup" ? "Retry setup." : "Send your message again.";
   const reasons: ReadonlyArray<readonly [RegExp, string]> = [
+    [/\b(?:api key|access token) (?:has )?expired\b/i,
+      "The model provider’s API key has expired. Replace it in Settings, then try again."],
     [/\b401\b|authentication[_ -](?:error|failed|required)|unauthorized|invalid[_ -]api[_ -]key|incorrect api key|missing api key/i,
       "The model provider rejected authentication. Check the provider API key in Settings."],
     [/\b403\b|(?:provider|model).{0,30}(?:permission denied|forbidden)/i,
@@ -321,17 +330,18 @@ function describeRunFailure(progress: z.infer<typeof progressSchema>) {
     [/\b402\b|insufficient[_ -](?:quota|credits?|funds|balance)|payment required|budget exceeded/i,
       "The model provider reported a billing or quota issue. Check your balance and usage limits."],
     [/\b429\b|rate[_ -]limit|too many requests/i,
-      "The model provider rate-limited the request. Wait a moment and retry setup."],
+      activity === "setup" ? "The model provider rate-limited the request. Wait a moment and retry setup."
+        : "The model provider rate-limited the request. Wait a moment, then send your message again."],
     [/model[_ -]not[_ -]found|no such model|invalid[_ -]model|no endpoints found/i,
       "The model provider could not serve the selected model. Check the model ID in Settings."],
     [/context[_ -](?:length|compression[_ -]exhausted)|maximum context|prompt is too long/i,
       "The run exceeded the model’s context limit."],
     [/max[_ -]iterations|iteration[_ -](?:budget|limit)|maximum iterations/i,
-      "oma-agent reached its iteration limit before setup finished."],
+      `oma-agent reached its iteration limit before ${activity === "setup" ? "setup" : "the turn"} finished.`],
     [/timed? ?out|timeout/i,
-      "The agent or model provider timed out. Retry setup."],
+      `The agent or model provider timed out. ${retry}`],
     [/\b(?:502|503|504)\b|service unavailable|overloaded/i,
-      "The model provider was temporarily unavailable. Retry setup."],
+      `The model provider was temporarily unavailable. ${retry}`],
     [/connection[_ -](?:refused|reset|failed|error)/i,
       "oma-agent could not connect to the model provider. Check the provider base URL in Settings."],
   ];
@@ -361,7 +371,7 @@ export async function getAgentRunProgress(userId: string, handle: unknown, scope
     status,
     ...(message ? { message } : {}),
     ...(prompt ? { prompt } : {}),
-    ...(status === "failed" ? { failureReason: describeRunFailure(parsed.data) } : {}),
+    ...(status === "failed" ? { failureReason: describeRunFailure(parsed.data, "setup") } : {}),
     ...(outputTokens === undefined ? {} : { outputTokens }),
     ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
     ...runActivity(parsed.data, config.key, status === "running"),
