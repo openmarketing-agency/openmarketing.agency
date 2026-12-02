@@ -1,7 +1,7 @@
 id: ghost
 name: Ghost
 version: 6.78.0
-description: Publishing platform with MySQL 8, persistent content and logical database backups
+description: Publishing platform with MySQL 8, unattended owner setup, persistent content and logical database backups
 resources:
   memory_mb: 1536
   disk_mb: 2048
@@ -28,11 +28,18 @@ env:
   - name: MYSQL_ROOT_PASSWORD
     generate: password:32
     secret: true
+  - name: GHOST_ADMIN_PASSWORD
+    generate: password:32
+    secret: true
+  - name: GHOST_ADMIN_EMAIL
+    value: admin@{appId}.{base_domain}
+  - name: GHOST_SITE_TITLE
+    value: OMA Ghost
   - name: PUBLIC_URL
     value: "{url:web}"
 hooks:
   setup:
-    service: ghost
+    service: ghost-setup
     script: hooks/setup.sh
     timeout: 120
   verify:

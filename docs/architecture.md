@@ -298,7 +298,7 @@ sequenceDiagram
 
 This flow requires an agent image that supports native publications. The private API lists previews with `GET /workspace/campaigns/{id}/publications` and approves with `POST /workspace/campaigns/{id}/publications/{publication-id}/approve`. The browser submits the displayed revision. The Next.js server derives the operator ID from the session. The agent owns the publication record, queue, and result, so a queued approval can be tracked separately from provider publication success.
 
-Managed WordPress delivery is handled by the trusted Workspace worker. The publisher requests delivery of the approved revision, without receiving a WordPress credential. The worker checks the pinned deployment before a write, reuses the remote post ID for the delivery attempt, and records the verified post ID and permalink. An ambiguous delivery is reconciled rather than sent as a new post.
+The trusted Workspace worker handles managed WordPress and Ghost delivery. The publisher requests delivery of the approved revision through the publication queue. Workspace keeps the publishing credentials private, checks the pinned deployment before a write, and records the verified remote post ID and permalink. If a write response is lost, Workspace uses the recorded draft ID to check the outcome by reading the post.
 
 **Code to read** · [Approvals route](<../oma-console/app/(console)/(workspace)/approvals/page.tsx>) · [Publication response validation](../oma-console/lib/server/agent-publications.ts) · [Approval action](../oma-console/app/actions/workspace.ts) · [Agent workspace routes](../oma-agent/hermes_cli/oma_workspace/server.py)
 

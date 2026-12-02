@@ -13,24 +13,17 @@ omactl verify ghost
 
 For an existing instance, apply a catalog release containing this entry first. Rerunning `init --catalog` does not refresh an initialized instance's catalog.
 
-For the example above, open `http://ghost.localhost:18080/ghost/` and create the site owner using Ghost's signup screen. **Owner signup is a required browser step.** The setup hook checks readiness and reports whether an owner exists; it never creates or resets owner credentials. `omactl credentials ghost` exposes the generated database passwords, not the password chosen in Ghost Admin.
+The setup hook checks whether the site has an owner and creates one only for a fresh site. To sign in at `/ghost/`, retrieve the initial owner email and password with `omactl credentials ghost` (or `oma apps credentials ghost`). Set `GHOST_ADMIN_EMAIL` to a real address with `install --set GHOST_ADMIN_EMAIL=you@example.com` if you plan to receive staff verification or account recovery mail. Setup preserves an existing owner's sign-in credentials. The saved install password is the initial password for an OMA-created owner.
 
 Choose the public URL, DNS, and TLS configuration before installing on a server. Production publishing and administration should use HTTPS. `PUBLIC_URL` is rendered from the web route, including any nonstandard ingress port, and is passed to Ghost as its canonical `url`. If the site address changes later, update the app environment and restart Ghost.
 
-Ghost applies its database migrations at startup and seeds the content volume with the bundled theme. Repeated setup preserves users, settings, posts, themes, and uploads. Content stays at `/var/lib/ghost/content` for this pinned image; other image variants can use a different path and need a planned migration.
+Ghost applies its database migrations at startup and seeds the content volume with the bundled theme. Content stays at `/var/lib/ghost/content` for this pinned image. Other image variants can use a different path and need a planned migration.
 
-## Campaign Tools: Ghost owner authorization
+## Campaign publishing
 
-OMA-managed Ghost Connect is not implemented. Ghost 6.78.0 does not support unattended creation of a dedicated Custom Integration on an initialized site without a privileged Ghost staff identity. The [integration creation route](https://github.com/TryGhost/Ghost/blob/273faf0d34682a112211884980005945bef80d8b/ghost/core/server/web/api/endpoints/admin/routes.js#L80-L91) requires Admin API authentication and permissions; the [integration-token allowlist](https://github.com/TryGhost/Ghost/blob/273faf0d34682a112211884980005945bef80d8b/ghost/core/server/web/api/endpoints/admin/middleware.js#L54-L100) excludes integration management. Neither the setup status nor the health check grants access.
+In **Campaign → Tools**, select **Ghost → OMA-managed → Connect**. The app manager provisions a dedicated `OMA Publishing` integration inside the pinned Ghost container. Workspace verifies its Admin API key, stores it privately for the selected deployment, and reuses it on later connections and deliveries. Existing installations with an owner can connect using their current Ghost data. If a deployment installed under an older catalog still has no owner, update it to this catalog version to run automatic setup.
 
-The supported owner step and proposed OMA handoff are:
-
-1. **Open Ghost Admin** at `/ghost/` on the selected installation. If owner setup is incomplete, finish signup there; otherwise sign in as the existing owner (or an authorized Ghost administrator). Only Ghost receives the sign-in credentials.
-2. In Ghost Admin, open **Settings**, search for **Integrations**, and select **Add custom integration**. Create a dedicated integration such as `OMA Campaign Tools`. Ghost creates two keys; use only the **Content API Key** for read access. Do not share the **Admin API Key** with OMA. The [Content API](https://docs.ghost.org/content-api/) reads published content, not drafts, and does not grant publishing access.
-3. Before Console can offer **Retry Connect**, OMA needs a host-only credential import, which is not shipped. The host operator would transfer just the Content API key through a masked input over a trusted host session. The import must associate it with the exact manager instance, `ghost` app ID, and deployment ID in protected storage. It must not take a site URL from the user or put the key in Console, command arguments, campaign configuration, operation history, or agent-visible state. Until that handoff exists, show **Ghost owner authorization required**, not **Connected**.
-4. On retry, the trusted connector must read `GET /ghost/api/content/posts/?limit=1&fields=id&key=<content-key>` with `Accept-Version: v6.0` on the trusted deployment route, without following redirects. Require HTTP 200 with a `posts` array (which can be empty) before saving the binding. Only expose verification status, never the request URL or response body. Ghost takes the key in the query string and the pinned image's default request logging can record it. Verify redaction of `key` in Ghost, any proxy, and OMA logs and traces before enabling the handoff; loopback alone does not prevent logging.
-
-To revoke OMA access, regenerate the **Content API Key** or delete only the dedicated integration in Ghost Admin. Regeneration requires importing the replacement and explicitly reconnecting; it does not change the Ghost owner's account.
+Agents can submit a title and plain-text body for a new Ghost post. Workspace publishes the approved revision through the Ghost Admin API and verifies the published URL. Use the campaign's normal scheduling and approval controls. You can remove the dedicated publishing integration from Ghost Admin to revoke its key. An explicit Connect can issue it again.
 
 ## Mail and optional services
 

@@ -1,4 +1,4 @@
-"""Workspace-only authorization and remote-operation records for managed WordPress."""
+"""Workspace-only authorization and remote-operation records for managed publishing."""
 
 from contextlib import closing, contextmanager
 from hashlib import sha256
@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS operations (
 CREATE TABLE IF NOT EXISTS campaign_policy (
     campaign TEXT PRIMARY KEY, binding TEXT, destination_revision TEXT, mode TEXT
 );
+CREATE TABLE IF NOT EXISTS ghost_policy (
+    campaign TEXT PRIMARY KEY, binding TEXT, destination_revision TEXT
+);
 """
 
 
@@ -36,7 +39,7 @@ def private_directory(home: Path) -> Path:
                 or info.st_uid != os.geteuid() or info.st_mode & 0o077):
             raise ValueError
     except (OSError, ValueError, RuntimeError):
-        raise ConnectionError("The workspace has no protected WordPress publication directory.") from None
+        raise ConnectionError("The workspace has no protected publication directory.") from None
     return directory
 
 
@@ -47,7 +50,7 @@ def open_journal(directory: Path):
     with os.fdopen(descriptor, "rb") as handle:
         info = os.fstat(handle.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
-            raise ConnectionError("The WordPress delivery journal is not private.")
+            raise ConnectionError("The publication delivery journal is not private.")
     with closing(sqlite3.connect(path)) as conn:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA synchronous = FULL")
@@ -72,29 +75,32 @@ def human_approval_matches(conn: sqlite3.Connection, key: tuple[str, str, int], 
 
 
 @contextmanager
-def wordpress_binding_transaction(home: Path, campaign: str, binding: dict | None, destination_revision: str | None):
+def wordpress_binding_transaction(home: Path, campaign: str, binding: dict | None, destination_revision: str | None,
+                                  platform: str = "wordpress"):
     """Authorize only a checked connection change whose campaign write succeeds."""
     managed = binding if binding and binding.get("source") == "oma-managed" else None
     if not managed and not os.environ.get("OMA_CONNECTOR_PRIVATE_DIR"):
         yield
         return
+    table = {"wordpress": "campaign_policy", "ghost": "ghost_policy"}[platform]
     with open_journal(private_directory(home)) as conn, conn:
-        conn.execute("INSERT INTO campaign_policy (campaign, binding, destination_revision) VALUES (?, ?, ?) "
+        conn.execute(f"INSERT INTO {table} (campaign, binding, destination_revision) VALUES (?, ?, ?) "
                      "ON CONFLICT(campaign) DO UPDATE SET binding = excluded.binding, destination_revision = excluded.destination_revision",
                      (campaign, json.dumps(managed, sort_keys=True) if managed else None, destination_revision))
         yield
 
 
-def record_wordpress_binding(home: Path, campaign: str, binding: dict | None, destination_revision: str | None) -> None:
+def record_wordpress_binding(home: Path, campaign: str, binding: dict | None, destination_revision: str | None,
+                             *, platform: str = "wordpress") -> None:
     """Mirror only the checked result of an authenticated connection change, never a queue payload."""
-    with wordpress_binding_transaction(home, campaign, binding, destination_revision):
+    with wordpress_binding_transaction(home, campaign, binding, destination_revision, platform=platform):
         pass
 
 
 def record_wordpress_mode(home: Path, campaign: str, requested_mode: str) -> None:
     """Take mode from the authenticated request, not the agent-writable campaign file."""
     if requested_mode not in ("approve", "control", "yolo"):
-        raise ValueError("Invalid WordPress publication policy.")
+        raise ValueError("Invalid publication policy.")
     if not os.environ.get("OMA_CONNECTOR_PRIVATE_DIR"):
         return
     with open_journal(private_directory(home)) as conn, conn:
@@ -104,8 +110,13 @@ def record_wordpress_mode(home: Path, campaign: str, requested_mode: str) -> Non
 
 def policy_matches(conn: sqlite3.Connection, campaign: str, binding: dict, destination_revision: str | None,
                    *, automatic: bool) -> bool:
-    row = conn.execute("SELECT binding, destination_revision, mode FROM campaign_policy WHERE campaign = ?",
-                       (campaign,)).fetchone()
+    if binding["app_id"] == "ghost":
+        row = conn.execute("SELECT ghost_policy.binding, ghost_policy.destination_revision, campaign_policy.mode "
+                           "FROM ghost_policy LEFT JOIN campaign_policy USING (campaign) WHERE ghost_policy.campaign = ?",
+                           (campaign,)).fetchone()
+    else:
+        row = conn.execute("SELECT binding, destination_revision, mode FROM campaign_policy WHERE campaign = ?",
+                           (campaign,)).fetchone()
     # Only an explicitly authorized yolo campaign can skip the private approval record.
     return bool(row and row["binding"] == json.dumps(binding, sort_keys=True) and row["destination_revision"] == destination_revision
                 and (not automatic or row["mode"] == "yolo"))

@@ -343,7 +343,7 @@ export async function validateNativeAgentProject(projectDir: string, identity: N
   requireNativeAdmin();
   if (![identity.uid, identity.gid].every(validId)) throw new Error('Invalid native OMA agent identity.');
   checkProjectParent(projectDir);
-  const access = await run(installedAgentArgv(identity, ['/usr/bin/test', '-x', projectDir]));
+  const access = await run(installedAgentArgv(identity, ['/bin/test', '-x', projectDir]));
   if (access.code !== 0) throw new Error('The OMA installation directory must be traversable by the Agent account.');
 }
 

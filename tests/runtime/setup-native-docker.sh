@@ -4,7 +4,16 @@
 set -euo pipefail
 
 version='29.9.3-ubuntu24.04u2'
-sudo apt-get update -qq
+# Retry the whole index refresh so a mirror rolling over can supply matching metadata and indexes.
+for attempt in 1 2 3; do
+  if sudo apt-get -o Acquire::http::No-Cache=true update -qq --error-on=any; then
+    break
+  else
+    status=$?
+  fi
+  if (( attempt == 3 )); then exit "$status"; fi
+  sleep "$((attempt * 10))"
+done
 sudo apt-get install -y --no-install-recommends --allow-downgrades \
   "moby-engine=$version" "moby-cli=$version" moby-buildx=0.39.1-ubuntu24.04u1 moby-compose=5.8.0-ubuntu24.04u1
 sudo systemctl restart docker

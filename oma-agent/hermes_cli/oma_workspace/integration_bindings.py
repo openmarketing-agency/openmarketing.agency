@@ -32,7 +32,12 @@ class ListmonkCredentials:
     api_token: str = field(repr=False)
 
 
-ManagedCredentials = WordPressCredentials | ListmonkCredentials
+@dataclass(frozen=True)
+class GhostCredentials:
+    admin_api_key: str = field(repr=False)
+
+
+ManagedCredentials = WordPressCredentials | ListmonkCredentials | GhostCredentials
 
 
 class AppSetupRequired(ConnectionError):
@@ -62,6 +67,16 @@ def _parse_listmonk_credentials(value: dict) -> ListmonkCredentials:
             or not re.fullmatch(r"[A-Za-z0-9]{48}", value["api_token"])):
         raise ValueError("The managed Listmonk credential was invalid.")
     return ListmonkCredentials(value["username"], value["api_token"])
+
+
+def valid_ghost_admin_key(value: object) -> bool:
+    return isinstance(value, str) and bool(re.fullmatch(r"[a-f0-9]{24}:[a-f0-9]{64}", value))
+
+
+def _parse_ghost_credentials(value: dict) -> GhostCredentials:
+    if value.keys() != {"admin_api_key"} or not valid_ghost_admin_key(value["admin_api_key"]):
+        raise ValueError("The managed Ghost credential was invalid.")
+    return GhostCredentials(value["admin_api_key"])
 
 
 def _bridge_json(method: str, route: str, key_env: str, *, limit: int, timeout: int, body: bytes | None = None,
@@ -235,7 +250,7 @@ def local_status(home, key, catalog, binding, inventory):
         return "unhealthy", rows
     if local:
         try:
-            if key in {"ghost", "umami", "openscreen"}:
+            if key in {"umami", "openscreen"}:
                 from .managed_mcp import upstream
 
                 ready = upstream(home, binding)
@@ -281,7 +296,7 @@ def _private_path(home: Path, binding: Mapping) -> Path:
                 or info.st_uid != os.geteuid() or info.st_mode & 0o077):
             raise ValueError
     except (OSError, ValueError, RuntimeError):
-        raise ConnectionError("The trusted workspace has no protected WordPress credential directory.") from None
+        raise ConnectionError("The trusted workspace has no protected app credential directory.") from None
     identity = [binding[key] for key in _IDENTITY]
     return resolved / (sha256(json.dumps(identity).encode()).hexdigest() + ".json")
 
@@ -302,7 +317,7 @@ def _read_private(path: Path, *, provision_input: bool = False, limit: int = _MA
     except FileNotFoundError:
         return None
     except (OSError, ValueError):
-        raise ConnectionError("The WordPress credential store is not readable by the trusted workspace.") from None
+        raise ConnectionError("The app credential store is not readable by the trusted workspace.") from None
 
 
 def _stored_payload(path: Path, url: str) -> dict | None:
@@ -331,10 +346,19 @@ def _read_credential_for_app(home: Path, binding: Mapping, url: str) -> ManagedC
     if binding["app_id"] == "wordpress":
         return _stored_credentials(path, url)
     payload = _stored_payload(path, url)
+    if binding["app_id"] == "ghost":
+        return _stored_ghost_credentials(payload)
     try:
         return _parse_listmonk_credentials(payload) if payload is not None else None
     except ValueError:
         raise ConnectionError("The saved Listmonk credential is invalid.") from None
+
+
+def _stored_ghost_credentials(payload: dict | None) -> GhostCredentials | None:
+    try:
+        return _parse_ghost_credentials(payload) if payload is not None else None
+    except ValueError:
+        raise ConnectionError("The saved Ghost credential is invalid.") from None
 
 
 def stored_credentials(home: Path, binding: Mapping, url: str) -> WordPressCredentials:
@@ -396,6 +420,40 @@ def preflight_wordpress(home: Path, binding: Mapping, check_current: Callable[[]
     _recheck_wordpress_target(checked, url)
     probe_wordpress(url, credentials.username, credentials.application_password)
     _recheck_wordpress_target(checked, url)
+    return url, credentials
+
+
+def preflight_ghost(home: Path, binding: Mapping, check_current: Callable[[], None]) -> tuple[str, GhostCredentials | None]:
+    from .ghost_connector import GhostCredentialRejected, GhostPosts
+
+    checked, target = _managed_target(binding, "ghost", "Ghost")
+    url = target["url"]
+
+    def recheck():
+        if _managed_target(checked, "ghost", "Ghost")[1]["url"] != url:
+            raise ConnectionError("The Ghost site URL changed during Connect. Reload its tools and retry.")
+
+    credentials = _read_credential_for_app(home, checked, url)
+    if credentials is not None:
+        try:
+            with GhostPosts(url, credentials.admin_api_key) as posts:
+                posts.probe()
+        except GhostCredentialRejected:
+            recheck()
+        else:
+            recheck()
+            return url, None
+    check_current()
+    try:
+        credentials = _parse_ghost_credentials(_provision_app_credentials(checked))
+    except AppSetupRequired:
+        raise ConnectionError("Open Ghost Admin and complete owner setup before retrying Connect.") from None
+    except (OSError, ValueError, http.client.HTTPException, RecursionError):
+        raise ConnectionError("The trusted host could not provision a Ghost credential. Check the app and retry Connect.") from None
+    recheck()
+    with GhostPosts(url, credentials.admin_api_key) as posts:
+        posts.probe()
+    recheck()
     return url, credentials
 
 
@@ -498,9 +556,13 @@ def save_credentials(home: Path, binding: Mapping, url: str, credentials: Manage
     """Atomically replace one deployment credential; return rollback for a failed record write."""
     path = _private_path(home, binding)
     previous = _read_private(path)
-    field, secret = ("application_password", credentials.application_password) if isinstance(credentials, WordPressCredentials) \
-        else ("api_token", credentials.api_token)
-    atomic_write_text(path, json.dumps({"url": url, "username": credentials.username, field: secret}), mode=0o600)
+    if isinstance(credentials, GhostCredentials):
+        payload = {"admin_api_key": credentials.admin_api_key}
+    elif isinstance(credentials, WordPressCredentials):
+        payload = {"username": credentials.username, "application_password": credentials.application_password}
+    else:
+        payload = {"username": credentials.username, "api_token": credentials.api_token}
+    atomic_write_text(path, json.dumps({"url": url, **payload}), mode=0o600)
 
     def rollback():
         if previous is None:
@@ -517,3 +579,11 @@ def resolve_wordpress(home: Path, binding: Mapping) -> dict:
     credentials = stored_credentials(home, checked, target["url"])
     return {"url": target["url"],
             "username": credentials.username, "application_password": credentials.application_password}
+
+
+def resolve_ghost(home: Path, binding: Mapping) -> dict:
+    checked, target = _managed_target(binding, "ghost", "Ghost")
+    credentials = _stored_ghost_credentials(_stored_payload(_private_path(home, checked), target["url"]))
+    if credentials is None:
+        raise ConnectionError("Connect Ghost in Campaign Tools before publishing.")
+    return {"url": target["url"], "admin_api_key": credentials.admin_api_key}

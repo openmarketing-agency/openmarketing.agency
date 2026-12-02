@@ -665,6 +665,10 @@ export async function saveCampaignIntegrationConnection(id: string, input: unkno
     } catch (error) {
       // Show approved operator guidance, not raw upstream error bodies.
       const status = error instanceof WorkspaceRequestError ? error.status : 502;
+      if (status === 422 && error instanceof WorkspaceRequestError && parsed.data.binding?.source === "oma-managed"
+        && parsed.data.binding.app_id === "ghost" && error.message === "Open Ghost Admin and complete owner setup before retrying Connect.") {
+        throw new WorkspaceRequestError(status, error.message);
+      }
       const message = status === 409 ? "This campaign changed. Reload it and try again."
         : status === 429 ? "Another connection check is running. Try again in a moment."
         : [404, 405, 501].includes(status) ? "This connection couldn’t be found or is no longer supported. Refresh the list and retry."

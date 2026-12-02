@@ -1,4 +1,4 @@
-"""Workspace-owned executor for approved, publisher-claimed WordPress deliveries."""
+"""Workspace-owned executor for approved, publisher-claimed managed CMS deliveries."""
 
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -13,7 +13,8 @@ from gateway.status import _release_file_lock, _try_acquire_file_lock
 from hermes_cli.oma_campaigns import publications as records
 from hermes_cli.oma_campaigns.source import DEFAULT_CAMPAIGN_MODE
 from hermes_cli.oma_campaigns.storage import connect_campaign_data
-from hermes_cli.oma_workspace.integration_bindings import resolve_wordpress
+from hermes_cli.oma_workspace.ghost_connector import GhostError, GhostPosts
+from hermes_cli.oma_workspace.integration_bindings import resolve_ghost, resolve_wordpress
 from hermes_cli.oma_workspace.wordpress_connector import WordPressError, WordPressPosts
 from hermes_cli.oma_workspace.wordpress_journal import (
     draft_hash, human_approval_matches, open_journal, policy_matches, private_directory,
@@ -21,9 +22,9 @@ from hermes_cli.oma_workspace.wordpress_journal import (
 
 _LOG = logging.getLogger(__name__)
 _POLL_SECONDS = 2
-_VERIFY_CREATE = "WordPress draft creation could not be confirmed. Verify the site manually; no second draft was sent."
-_VERIFY_POST = "WordPress delivery could not be verified. Check the recorded post on the original deployment; no write was retried."
-_BLOCKED = "The workspace could not authorize or connect to this managed WordPress delivery. Check the campaign task and connection."
+_VERIFY_CREATE = "{platform} draft creation could not be confirmed. Verify the site manually; no second draft was sent."
+_VERIFY_POST = "{platform} delivery could not be verified. Check the recorded post on the original deployment; no write was retried."
+_BLOCKED = "The workspace could not authorize or connect to this managed publication delivery. Check the campaign task and connection."
 
 
 @dataclass(frozen=True)
@@ -55,9 +56,9 @@ def _authorize(job: Request, journal: sqlite3.Connection, expected: sqlite3.Row 
         raise records.PublicationError(409, _BLOCKED)
     records._validate_publish_authority(config, row)
     draft = json.loads(row["draft"])
-    if not records._wordpress_platform(draft) or not draft.get("destination"):
+    if not records._managed_platform(draft) or not draft.get("destination"):
         raise records.PublicationError(409, _BLOCKED)
-    records._check_wordpress_destination(config, draft)
+    records._check_managed_destination(config, draft)
     automatic = not row["approved_by"] and config.get("mode", DEFAULT_CAMPAIGN_MODE) == "yolo"
     if not policy_matches(journal, job.directory.name, draft["destination"], draft.get("destination_revision"), automatic=automatic):
         raise records.PublicationError(409, _BLOCKED)
@@ -87,10 +88,17 @@ def _save_outcome(job: Request, status: str, result: dict, expected: sqlite3.Row
                          (status, settled, json.dumps(result), records._now(), job.publication))
 
 
-def _record_post(journal: sqlite3.Connection, job: Request, stage: str, post_id: int, receipt: dict | None = None) -> None:
+def _record_post(journal: sqlite3.Connection, job: Request, stage: str, post_id: int | str, receipt: dict | None = None) -> None:
+    # Keep Ghost's opaque IDs as text even when every character happens to be a digit.
+    stored_id = "ghost:" + post_id if isinstance(post_id, str) else post_id
     with journal:
         journal.execute("UPDATE operations SET stage = ?, post_id = ?, receipt = ? WHERE campaign = ? AND publication = ? "
-                        "AND revision = ?", (stage, post_id, json.dumps(receipt) if receipt else None, *job.key))
+                        "AND revision = ?", (stage, stored_id, json.dumps(receipt) if receipt else None, *job.key))
+
+
+def _post_id(operation: sqlite3.Row) -> int | str | None:
+    value = operation["post_id"]
+    return value.removeprefix("ghost:") if isinstance(value, str) else value
 
 
 def _operation(journal: sqlite3.Connection, job: Request) -> sqlite3.Row | None:
@@ -99,40 +107,45 @@ def _operation(journal: sqlite3.Connection, job: Request) -> sqlite3.Row | None:
 
 def _deliver(job: Request, journal: sqlite3.Connection, edit_lock) -> None:
     operation = _operation(journal, job)
+    label = "Publication"
     try:
         row, draft = _authorize(job, journal)
+        platform = draft["destination"]["app_id"]
+        label = records.MANAGED_PUBLISHERS[platform]
         digest = draft_hash(row["draft"])
         if operation and (operation["revision"] != job.revision or operation["draft_hash"] != digest):
-            raise WordPressError(_VERIFY_POST)
+            raise ValueError
         if operation and operation["stage"] == "verified":
             _save_outcome(job, "published", json.loads(operation["receipt"]), row)
             return
         if operation and operation["stage"] == "creating":
-            raise WordPressError(_VERIFY_CREATE)
-        target = resolve_wordpress(job.home, draft["destination"])
+            raise ValueError
+        resolve, posts = {"wordpress": (resolve_wordpress, WordPressPosts), "ghost": (resolve_ghost, GhostPosts)}[platform]
+        target = resolve(job.home, draft["destination"])
         if operation and operation["url"] != target["url"]:
-            raise WordPressError(_VERIFY_POST)
-        with WordPressPosts(target["url"], target["username"], target["application_password"]) as client:
-            _deliver_to_site(job, journal, edit_lock, row, draft, client, target["url"], operation)
+            raise ValueError
+        with posts(**target) as client:
+            _deliver_to_site(job, journal, edit_lock, row, draft, client, target["url"], operation, resolve)
     except records.PublicationError as exc:
-        _stop_delivery(job, journal, moved=str(exc) == records._REVISE_DESTINATION)
+        moved = str(exc) if isinstance(exc, records.PublicationDestinationChanged) else None
+        _stop_delivery(job, journal, label, moved=moved)
     except (ConnectionError, ValueError):
-        _stop_delivery(job, journal)
+        _stop_delivery(job, journal, label)
 
 
-def _stop_delivery(job: Request, journal: sqlite3.Connection, *, moved: bool = False) -> None:
+def _stop_delivery(job: Request, journal: sqlite3.Connection, label: str, *, moved: str | None = None) -> None:
     stored = _operation(journal, job)
     if stored:
         message = _VERIFY_CREATE if stored["stage"] == "creating" else _VERIFY_POST
-        result = {"error": message}
-        if stored["post_id"] is not None:
-            result["remote_post_id"] = str(stored["post_id"])
+        result = {"error": message.format(platform=label)}
+        if (post_id := _post_id(stored)) is not None:
+            result["remote_post_id"] = str(post_id)
     else:
-        result = {"error": records._REVISE_DESTINATION if moved else _BLOCKED}
+        result = {"error": moved or _BLOCKED}
     _save_outcome(job, "failed" if moved and not stored else "publishing", result)
 
 
-def _deliver_to_site(job, journal, edit_lock, row, draft, client, url, operation) -> None:
+def _deliver_to_site(job, journal, edit_lock, row, draft, client, url, operation, resolve) -> None:
     content = draft["content"]
     title, body = content["title"], content["text"]
     if operation is None:
@@ -145,22 +158,22 @@ def _deliver_to_site(job, journal, edit_lock, row, draft, client, url, operation
             _record_post(journal, job, "draft", post_id)
         stage = "draft"
     else:
-        post_id, stage = operation["post_id"], operation["stage"]
+        post_id, stage = _post_id(operation), operation["stage"]
     status, link = client.read(post_id, title, body)
     if stage == "draft" and status == "draft":
         with edit_lock:
-            if resolve_wordpress(job.home, draft["destination"])["url"] != url:
-                raise WordPressError(_VERIFY_POST)
+            if resolve(job.home, draft["destination"])["url"] != url:
+                raise ValueError
             _authorize(job, journal, row)
             _record_post(journal, job, "publishing", post_id)
             try:
                 client.publish(post_id)
-            except WordPressError:
+            except (WordPressError, GhostError):
                 # The write may have landed. Reconcile the durable ID by read only.
                 pass
         status, link = client.read(post_id, title, body)
     if status != "publish" or link is None:
-        raise WordPressError(_VERIFY_POST)
+        raise ValueError
     receipt = {"provider_id": str(post_id), "url": link, "published_at": records._now()}
     _record_post(journal, job, "verified", post_id, receipt)
     _save_outcome(job, "published", receipt, row)
@@ -205,7 +218,7 @@ def run_wordpress_delivery_pass(root: Path, *, stop: Event | None = None, edit_l
                                 return
                             _deliver(job, journal, edit_lock if edit_lock is not None else nullcontext())
                 except (OSError, sqlite3.Error, ValueError):
-                    _LOG.warning("A WordPress publication delivery could not access its workspace state.")
+                    _LOG.warning("A managed publication delivery could not access its workspace state.")
         finally:
             _release_file_lock(handle)
 
@@ -221,7 +234,7 @@ class WordPressWorker:
             try:
                 run_wordpress_delivery_pass(root, stop=self._stop, edit_lock=edit_lock)
             except (OSError, ValueError, RuntimeError):
-                _LOG.warning("The WordPress publication worker could not read its workspace.")
+                _LOG.warning("The managed publication worker could not read its workspace.")
             self._stop.wait(_POLL_SECONDS)
 
     def stop(self) -> None:

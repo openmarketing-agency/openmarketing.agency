@@ -115,7 +115,9 @@ function chownFixture(path: string, gid: number, uid = 0) {
 }
 
 function fixture(agentIdentity?: NativeAgentIdentity) {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), 'oma native test '));
+  // The real launcher probe needs a parent traversable by a different user on macOS.
+  const parent = agentIdentity && process.platform === 'darwin' ? '/private/var' : realpathSync(tmpdir());
+  const root = mkdtempSync(join(parent, 'oma native test '));
   const omaDir = join(root, '.oma');
   const releaseDir = join(omaDir, 'agent-runtime', 'releases', '1.2.3');
   const agentHome = join(omaDir, 'agent');
@@ -436,10 +438,10 @@ describe('native lifecycle', () => {
         spawnSync(argv[0], [...argv.slice(1, index), command, ...args], { env, encoding: 'utf8' });
       expect(runAsAgent('/usr/bin/id', '-u').stdout.trim()).toBe(String(agent.uid));
       expect(runAsAgent('/usr/bin/id', '-G').stdout.trim().split(/\s+/)).toContain(String(agent.gid));
-      for (const path of [provision, agentInventory, agentAdmin]) expect(runAsAgent('/usr/bin/test', '-r', path).status).toBe(0);
-      for (const path of [consoleOperator, consoleAdmin]) expect(runAsAgent('/usr/bin/test', '-r', path).status).toBe(1);
+      for (const path of [provision, agentInventory, agentAdmin]) expect(runAsAgent('/bin/test', '-r', path).status).toBe(0);
+      for (const path of [consoleOperator, consoleAdmin]) expect(runAsAgent('/bin/test', '-r', path).status).toBe(1);
       // The Console runs with numeric container IDs, not a native passwd entry.
-      expect(spawnSync('/usr/bin/test', ['-r', provision], { ...f.options.consoleIdentity, env }).status).toBe(1);
+      expect(spawnSync('/bin/test', ['-r', provision], { ...f.options.consoleIdentity, env }).status).toBe(1);
     } finally { rmSync(f.root, { recursive: true, force: true }); }
   });
 

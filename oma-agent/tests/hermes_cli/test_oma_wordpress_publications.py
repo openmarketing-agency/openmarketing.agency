@@ -123,7 +123,7 @@ def saved_and_queued(home, mode):
     if mode != "yolo":
         assert saved["status"] == "pending_approval"
         with pytest.raises(publications.PublicationError):
-            publications.queue_wordpress_delivery(home, "demo", PUBLISHER, ident, 1)
+            publications.queue_managed_delivery(home, "demo", PUBLISHER, ident, 1)
         saved = publications.approve_publication(home, "demo", ident, 1, "human-owner")
     else:
         assert saved["approval"]["source"] == "automatic"
@@ -157,9 +157,9 @@ def test_managed_wordpress_queues_and_reads_back_verified_receipt(bundle, wordpr
     saved = saved_and_queued(home, mode)
     ident = saved["id"]
     with pytest.raises(publications.PublicationError, match="publisher"):
-        publications.queue_wordpress_delivery(home, "demo", AUTHOR, ident, 1)
+        publications.queue_managed_delivery(home, "demo", AUTHOR, ident, 1)
     with pytest.raises(publications.PublicationError, match="changed"):
-        publications.queue_wordpress_delivery(home, "demo", PUBLISHER, ident, 2)
+        publications.queue_managed_delivery(home, "demo", PUBLISHER, ident, 2)
     with bind_profile_scope(home / "profiles/demo__publisher", hydrate_secrets=False):
         assert publications.main(["deliver", ident, "1"]) == 0
     assert not requests
@@ -179,6 +179,107 @@ def test_managed_wordpress_queues_and_reads_back_verified_receipt(bundle, wordpr
                         ("POST", "/wp/v2/posts/1", {"status": "publish"}),
                         ("GET", "/wp/v2/posts/1", None)]
     assert "fixture-password" not in capsys.readouterr().out + json.dumps(receipt)
+
+
+def test_managed_ghost_connect_reuses_credential_and_delivers_approved_revision(
+    bundle, private_directory, monkeypatch,
+):
+    from hermes_cli.oma_workspace import integration_bindings as bindings, server, wordpress_worker
+
+    ghost = {**BINDING, "app_id": "ghost"}
+    key = "a" * 24 + ":" + "b" * 64
+    post_id = "123456789012345678901234"
+    requests, issued, remote = [], [], {}
+    prefix = "/blog/ghost/api/admin/posts/"
+
+    class Handler(BaseHTTPRequestHandler):
+        def route(self):
+            assert self.headers["Authorization"].startswith("Ghost ")
+            assert self.headers["Accept-Version"] == "v6.0"
+            path = urlsplit(self.path)
+            requests.append((self.command, path.path))
+            status = 200
+            if self.command == "GET" and path.path == prefix:
+                posts = []
+            elif self.command == "POST" and path.path == prefix:
+                [draft] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["posts"]
+                assert draft["status"] == "draft"
+                remote.update(draft, id=post_id, updated_at="2026-12-02T00:00:00.000Z", url=url + "/approved/")
+                posts, status = [remote], 201
+            elif self.command == "GET" and path.path == f"{prefix}{post_id}/":
+                posts = [remote]
+            elif self.command == "PUT" and path.path == f"{prefix}{post_id}/":
+                [edit] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["posts"]
+                assert edit == {"status": "published", "updated_at": remote["updated_at"]}
+                remote.update(edit)
+                # The write succeeded, but Workspace must reconcile by ID after a lost response.
+                return
+            else:
+                self.send_error(404)
+                return
+            data = json.dumps({"posts": posts}).encode()
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        do_GET = do_POST = do_PUT = route
+
+        def log_message(self, format, *args):
+            pass
+
+    home, source, cli = bundle
+    path = source / "campaigns/demo/config.yaml"
+    atomic_config_write(path, {**read_mapping(path), "model": "provider/test-model", "integrations": ["ghost", "wordpress"],
+                              "integration_connections": {"wordpress": BINDING}, "integration_connections_edit": "f" * 32})
+    assert cli(["install", "demo"]) == 0
+    monkeypatch.setenv("PYTHONPATH", str(Path(server.__file__).resolve().parents[2]))
+    server.update_campaign_mode(source, "demo", {"revision": sha256(path.read_bytes()).hexdigest(), "mode": "approve"})
+
+    def provision(binding):
+        issued.append(binding)
+        return {"admin_api_key": key}
+
+    monkeypatch.setattr(bindings, "_provision_app_credentials", provision)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as listener:
+        url = f"http://ghost.localhost:{listener.server_port}/blog"
+        thread = Thread(target=listener.serve_forever, daemon=True)
+        thread.start()
+        try:
+            inventory = {"initialized": True, "instance_id": ghost["instance_id"], "apps": [{"app_id": "ghost",
+                         "deployment": {"deployment_id": ghost["deployment_id"], "state": "running", "url": url}}]}
+            monkeypatch.setattr(bindings, "load_inventory", lambda: inventory)
+            for _ in range(2):
+                server.update_campaign_integration_connection(source, "demo", {
+                    "revision": sha256(path.read_bytes()).hexdigest(), "integration_id": "ghost", "binding": ghost,
+                }, Lock())
+            assert issued == [ghost]
+            assert key not in path.read_text()
+            assert read_mapping(path)["integration_connections_edit"] == "f" * 32
+            [credential] = private_directory.glob("*.json")
+            assert credential.stat().st_mode & 0o777 == 0o600
+            assert cli(["lifecycle", "demo", "resumed"]) == 0
+            draft = {**POST, "platform": "ghost", "content": {"title": "Approved", "text": "Plain <text>\n\nAnother line."}}
+            saved = publications.save_publication(home, "demo", AUTHOR, draft)
+            ident = saved["id"]
+            assert saved["destination"] == ghost and saved["status"] == "pending_approval"
+            with pytest.raises(publications.PublicationError):
+                publications.queue_managed_delivery(home, "demo", PUBLISHER, ident, 1)
+            assert requests == [("GET", prefix), ("GET", prefix)]
+            saved = publications.approve_publication(home, "demo", ident, 1, "human-owner")
+            with connect_closing(board="campaign-demo") as conn:
+                assert kanban_db.claim_task(conn, saved["task_id"]).assignee == PUBLISHER
+            publications.queue_managed_delivery(home, "demo", PUBLISHER, ident, 1)
+            for _ in range(2):
+                wordpress_worker.run_wordpress_delivery_pass(home / "oma")
+            receipt = publications.get_publication(home, "demo", PUBLISHER, ident)
+            assert receipt["status"] == "published" and receipt["result"]["provider_id"] == post_id
+            assert receipt["result"]["url"] == remote["url"]
+            assert requests[2:] == [("POST", prefix), ("GET", f"{prefix}{post_id}/"),
+                                    ("PUT", f"{prefix}{post_id}/"), ("GET", f"{prefix}{post_id}/")]
+        finally:
+            listener.shutdown()
+            thread.join()
 
 
 def install_resolver(monkeypatch, url):
@@ -208,7 +309,7 @@ def test_changing_release_time_keeps_the_exact_managed_wordpress_approval(bundle
     with open_journal(private_directory) as journal:
         assert human_approval_matches(journal, ("demo", ident, 1), draft_hash(draft), "owner")
     with pytest.raises(publications.PublicationError):
-        publications.queue_wordpress_delivery(home, "demo", PUBLISHER, ident, 1)
+        publications.queue_managed_delivery(home, "demo", PUBLISHER, ident, 1)
     config = read_mapping(path)
     atomic_config_write(path, {**config, "integration_connections_edit": "0" * 32})
     with pytest.raises(publications.PublicationError, match="destination changed"):
@@ -223,7 +324,7 @@ def test_lost_wordpress_write_response_never_replays_the_write(bundle, wordpress
     worker = install_resolver(monkeypatch, url)
     faults[fault] = True
     for _ in range(2):
-        publications.queue_wordpress_delivery(home, "demo", PUBLISHER, saved["id"], 1)
+        publications.queue_managed_delivery(home, "demo", PUBLISHER, saved["id"], 1)
         worker.run_wordpress_delivery_pass(home / "oma")
     [result] = publications.list_publications(home, "demo")["publications"]
     assert len(posts) == 1
@@ -244,7 +345,7 @@ def test_worker_stops_before_any_request_when_approval_route_or_run_no_longer_ma
     saved = saved_and_queued(home, "approve")
     ident = saved["id"]
     config = read_mapping(path)
-    publications.queue_wordpress_delivery(home, "demo", PUBLISHER, ident, 1)
+    publications.queue_managed_delivery(home, "demo", PUBLISHER, ident, 1)
     url, requests, _, _ = wordpress
     worker = install_resolver(monkeypatch, "http://example.invalid/blog" if change == "remote-http" else url)
     if change == "binding":

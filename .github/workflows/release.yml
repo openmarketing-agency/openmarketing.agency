@@ -16,6 +16,7 @@ jobs:
   build:
     if: github.repository == 'openmarketing-agency/openmarketing.agency' && !github.event.deleted
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { runner: ubuntu-24.04, arch: amd64 }
