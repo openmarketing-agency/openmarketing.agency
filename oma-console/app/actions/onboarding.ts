@@ -13,20 +13,17 @@ import { readProjectSetup } from "@/lib/server/project-setup";
 
 export type ConfirmState = { error?: string };
 
-export async function confirmPlan(_state: ConfirmState, formData: FormData): Promise<ConfirmState> {
+export async function confirmPlan(): Promise<ConfirmState> {
   const user = await requireUser();
   requireAgentSetup(user.id);
   if (readProjectSetup(user.id)?.setup.status !== "done") return { error: "Add your project link first." };
-  const choice = formData.get("startCampaigns");
-  if (choice !== "start" && choice !== "paused") return { error: "Choose whether to start your campaigns." };
-  const startCampaigns = choice === "start";
   try {
-    await confirmOnboarding(startCampaigns);
+    await confirmOnboarding();
   } catch (error) {
     if (error instanceof WorkspaceRequestError) return { error: error.message };
     console.error("Onboarding confirmation failed", error instanceof Error ? error.name : "Unknown error");
     return { error: "Couldn’t confirm your plan. Try again." };
   }
   revalidatePath("/dashboard");
-  redirect(`/dashboard?onboarding=${startCampaigns ? "started" : "saved"}`, "replace");
+  redirect("/dashboard", "replace");
 }

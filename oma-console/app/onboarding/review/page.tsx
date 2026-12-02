@@ -125,7 +125,7 @@ export default function ReviewPage() {
       <header className="flow-review-heading flow-rise">
         <p className="flow-eyebrow">Step 3 of 3</p>
         <h1>Review your plan</h1>
-        <p>Here’s what oma-agent found and what it recommends. Review the plan, then choose whether to start your campaigns or keep them paused.</p>
+        <p>Here’s what oma-agent found and what it recommends. Confirm the plan to set up your campaigns without starting them.</p>
       </header>
       <Suspense fallback={<div className="flow-skeleton flow-skeleton-tall" aria-busy="true" />}>
         <Review />

@@ -36,8 +36,8 @@ export function OnboardingBanner() {
               sawLaunch.current = true;
               setLaunchSeen(true);
             }
-            // Refresh the list when the campaigns finish installing, even if paused.
-            if ((next.phase === "live" || next.phase === "saved") && sawLaunch.current) {
+            // Refresh the list when the paused campaigns finish installing.
+            if (next.phase === "saved" && sawLaunch.current) {
               sawLaunch.current = false;
               router.refresh();
             }
@@ -48,7 +48,7 @@ export function OnboardingBanner() {
           // The next poll tries again; the banner keeps its last state.
         }
       }
-      if (!disposed && phase !== "live" && phase !== "saved") timer = setTimeout(poll, pollMs);
+      if (!disposed && phase !== "saved") timer = setTimeout(poll, pollMs);
     }
     void poll();
     const resume = () => { if (!document.hidden) void poll(); };
@@ -60,36 +60,27 @@ export function OnboardingBanner() {
     };
   }, [router]);
 
-  if (!progress || dismissed || ((progress.phase === "live" || progress.phase === "saved") && !launchSeen)) return null;
+  if (!progress || dismissed || (progress.phase === "saved" && !launchSeen)) return null;
   const { phase, launch, steps } = progress;
 
   if (phase === "saved") {
     return (
       <Banner tone="done" icon={<Check size={18} aria-hidden="true" />} title="Your plan is saved"
-        text="Your campaigns were set up paused. Open a campaign and choose Resume campaign when you’re ready."
+        text="Your campaigns are set up and paused. Connect any tools you need, then choose Resume campaign when you’re ready."
         onDismiss={() => setDismissed(true)} />
     );
   }
-  if (phase === "live") {
-    return (
-      <Banner tone="done" icon={<Check size={18} aria-hidden="true" />} title="Your campaigns are running"
-        text="Every new post waits for you in Approvals before it goes out."
-        action={{ href: "/approvals", label: "Open Approvals" }} onDismiss={() => setDismissed(true)} />
-    );
-  }
+
   if (phase === "review") {
     return (
       <Banner tone="ready" icon={<Sparkles size={18} aria-hidden="true" />} title="Your plan is ready to review"
-        text="Look through your brand, playbook, and campaigns, then choose whether to start or keep them paused."
+        text="Review the plan and confirm to set up your campaigns. They’ll stay paused until you resume them."
         action={{ href: "/onboarding/review", label: "Review and confirm" }} />
     );
   }
   if (phase === "launching") {
-    const installing = progress.startCampaigns
-      ? "Installing and starting your campaigns. This can take up to 10 minutes."
-      : "Installing your campaigns without starting them. This can take up to 10 minutes.";
     const text = launch.problem || launch.current[0]
-      || (launch.installing ? installing : "Lining up the next step…");
+      || (launch.installing ? "Installing your campaigns without starting them. This can take up to 10 minutes." : "Lining up the next step…");
     return (
       <Banner tone={launch.problem ? "warning" : "busy"} title="Setting up your campaigns" text={text}
         icon={launch.problem ? <TriangleAlert size={18} aria-hidden="true" /> : <LoaderCircle className="flow-spin" size={18} aria-hidden="true" />}

@@ -63,7 +63,7 @@ export function ProgressView({ initial, site }: { initial?: OnboardingProgress; 
   // Sections already on screen at load aren't news; ones that land while the page is open are.
   const [seen] = useState(() => new Set(initial?.findings?.map(({ step }) => step) ?? []));
   const ready = progress?.phase === "review";
-  const confirmed = progress?.phase === "launching" || progress?.phase === "live" || progress?.phase === "saved";
+  const confirmed = progress?.phase === "launching" || progress?.phase === "saved";
 
   useEffect(() => {
     let disposed = false;

@@ -2833,9 +2833,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = start_onboarding(home, url)
             else:
                 if (not isinstance(request, dict) or request.keys() - {"startCampaigns"}
-                        or not isinstance(request.get("startCampaigns", True), bool)):
-                    raise WorkspaceError(422, "Onboarding confirmation accepts only a boolean startCampaigns option.")
-                result = confirm_onboarding(home, start_campaigns=request.get("startCampaigns", True))
+                        or request.get("startCampaigns", False) is not False):
+                    raise WorkspaceError(422, "Onboarding confirmation only sets up paused campaigns.")
+                result = confirm_onboarding(home)
         except (ValueError, RecursionError):
             self.reply(400, {"message": "Invalid onboarding request."})
         except WorkspaceError as error:

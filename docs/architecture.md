@@ -136,15 +136,15 @@ sequenceDiagram
         Next-->>User: Show current cards and blockers
     end
     Next-->>User: Review the saved plan and campaign teams
-    User->>Next: Confirm the plan and choose whether to start campaigns
+    User->>Next: Confirm the plan
     Next->>WS: POST /workspace/onboarding/confirm
-    WS->>Agent: Save the start choice, add setup cards, and schedule provisioning
+    WS->>Agent: Add setup cards and schedule paused provisioning
     Next-->>User: Show setup progress on Campaigns
 ```
 
 The console uses the Kanban card keys to report research stages. The playbook card saves the playbook and the draft campaign IDs together. It records decisions for the five areas in the [SEO capabilities reference](../oma-agent/skills/oma/oma-campaigns/references/seo-capabilities.md). When search is a priority, onboarding requires separate Content, Technical SEO, and Brand Authority drafts. Each can start with research, an audit, or a draft if write access is unavailable. The draft plan assigns each selected campaign its own first deliverable and external write targets. The user reviews the proposals before the deferred cards write the campaign definitions and role briefs. Each card writes a primary plan with owners, deliverables and review checks. Onboarding validates optional Composio suggestions against the steps they support and saves them separately from selected connections.
 
-Cron installs the validated campaigns and syncs their authored jobs while they’re paused. It resumes new campaigns only if the user selected auto-start during confirmation. Otherwise the campaigns stay paused until the user manually resumes them. Retrying confirmation does not change the saved choice.
+Cron installs the validated campaigns, creates their Kanban boards and agent profiles, and syncs their authored jobs without activating them. New campaigns stay paused so the user can connect any required tools before manually resuming them. Onboarding does not change the lifecycle of existing campaigns.
 
 **Try again** uses the saved link and reuses existing cards. **Skip setup** records a skip and opens Campaigns. The older interactive flow remains at **Onboarding backup**.
 

@@ -5,7 +5,7 @@ import { mergeActivity, onboardingView, type OnboardingCard, type OnboardingSnap
 
 const initial: OnboardingSnapshot = {
   board: "ready", campaignIds: ["search"], cards: [],
-  confirmed: false, startCampaigns: true, provisioningComplete: false, provisioningFailed: false,
+  confirmed: false, provisioningComplete: false, provisioningFailed: false,
 };
 
 const card = (key: string, status: string, fields?: Partial<OnboardingCard>): OnboardingCard => ({
@@ -35,7 +35,7 @@ test("review requires all four cards, and the playbook card completes both prese
   assert.ok(view.feed.some(({ id, text }) => id === "campaigns:done" && text.startsWith("1 campaign drafted")));
 });
 
-test("confirmation and provisioning are separate milestones, and a failed startup stays visible", () => {
+test("confirmation and provisioning are separate milestones, and a failed installation stays visible", () => {
   const cards = [
     ...research.map((key) => card(key, "done")),
     ...["visuals", "design-system", "playbook-refresh", "campaign-1", "campaign-2"].map((key) => card(key, "done")),
@@ -48,16 +48,14 @@ test("confirmation and provisioning are separate milestones, and a failed startu
   const failed = onboardingView({ ...launching, provisioningFailed: true }, "example.com");
   assert.equal(failed.phase, "launching");
   assert.equal(failed.launch.installing, false);
-  assert.match(failed.launch.problem, /startup needs attention/);
-  assert.equal(onboardingView({ ...launching, provisioningComplete: true }, "example.com").phase, "live");
+  assert.match(failed.launch.problem, /installation needs attention/);
 });
 
-test("setup completed without auto-start is shown as saved, not live", () => {
-  const confirmed = { ...initial, confirmed: true, startCampaigns: false };
+test("completed campaign setup is shown as saved, not running", () => {
+  const confirmed = { ...initial, confirmed: true };
   assert.equal(onboardingView(confirmed, "example.com").phase, "launching");
   const saved = onboardingView({ ...confirmed, provisioningComplete: true }, "example.com");
   assert.equal(saved.phase, "saved");
-  assert.equal(saved.startCampaigns, false);
 });
 
 test("worker actions sit between the board's milestones, oldest first", () => {
