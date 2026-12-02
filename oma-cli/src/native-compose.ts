@@ -14,7 +14,7 @@ const portKeys = {
 } as const;
 export type NativePorts = Record<keyof typeof portKeys, number>;
 type IngressConfig = InstanceConfig['ingress'];
-export type NativeSettings = { ports: NativePorts; console: Record<string, string>; ingress?: {
+export type NativeSettings = { ports: NativePorts; console: Record<string, string>; incidentMonitoring?: boolean; ingress?: {
   listeners: Partial<IngressConfig>; backendPort: number; trustedPeers: string[];
 } };
 export type ConsoleBackend = { network: string };
@@ -63,11 +63,14 @@ export function resolveNativeSettings(file: Record<string, string>, env: NodeJS.
     if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) throw new Error();
   } catch { throw new Error('OMA_CORS_ORIGINS must be a JSON array of strings.'); }
   const console = { OMA_APP_URL: url.origin, OMA_CORS_ORIGINS: cors } as Record<string, string>;
+  const booleanSetting = (key: string, fallback: string) => {
+    const value = setting(key, fallback).trim().toLowerCase();
+    if (['1', 'true', 't', 'yes', 'y', 'on'].includes(value)) return true;
+    if (['0', 'false', 'f', 'no', 'n', 'off'].includes(value)) return false;
+    throw new Error(`${key} must be a boolean.`);
+  };
   for (const [key, fallback] of Object.entries({ OMA_COOKIE_SECURE: url.protocol === 'https:' ? 'true' : 'false', OMA_REGISTRATION_ENABLED: 'true', OMA_DOCS_ENABLED: 'true' })) {
-    const value = setting(key, key === 'OMA_COOKIE_SECURE' ? fallback : previous?.console[key] ?? fallback).trim().toLowerCase();
-    if (['1', 'true', 't', 'yes', 'y', 'on'].includes(value)) console[key] = 'true';
-    else if (['0', 'false', 'f', 'no', 'n', 'off'].includes(value)) console[key] = 'false';
-    else throw new Error(`${key} must be a boolean.`);
+    console[key] = String(booleanSetting(key, key === 'OMA_COOKIE_SECURE' ? fallback : previous?.console[key] ?? fallback));
   }
   const port = (name: string, text: string) => {
     if (!/^[1-9][0-9]{0,4}$/.test(text) || Number(text) > 65535) throw new Error(`${name} must be a decimal port from 1 to 65535.`);
@@ -101,7 +104,8 @@ export function resolveNativeSettings(file: Record<string, string>, env: NodeJS.
   }
   const backendPort = port('OMA_CONSOLE_BACKEND_PORT', setting('OMA_CONSOLE_BACKEND_PORT', String(previous?.ingress?.backendPort ?? 13000)));
   if (backendPort < 1024) throw new Error('OMA_CONSOLE_BACKEND_PORT must be at least 1024.');
-  return { ports, console, ingress: { listeners, backendPort, trustedPeers } };
+  return { ports, console, incidentMonitoring: booleanSetting('OMA_INCIDENT_MONITORING', String(previous?.incidentMonitoring ?? true)),
+    ingress: { listeners, backendPort, trustedPeers } };
 }
 
 export function planConsoleIngress(settings: NativeSettings, previous?: Pick<InstanceConfig, 'ingress' | 'base_domain'>) {
@@ -167,10 +171,11 @@ export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, d
         ...(bridgeDev ? { OMA_WORKSPACE_DOCKER_BRIDGE: '1' } : {}),
         OMA_AGENT_API_KEY_FILE: '/run/oma-keys/gateway.key', OMA_WORKSPACE_API_KEY_FILE: '/run/oma-keys/workspace.key',
         OMA_APP_MANAGER_URL: `http://${agentHost}:${ports.appManager}`, OMA_APP_MANAGER_API_KEY_FILE: '/run/oma-keys/app-manager.key',
+        OMA_INCIDENTS_API_KEY_FILE: '/run/oma-keys/incidents.key',
         OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key',
       },
       volumes: [{ type: 'bind', source: './.oma/console', target: '/app/data', bind: noChown },
-        serviceKey('gateway'), serviceKey('workspace'), serviceKey('app-manager'), serviceKey('external-mcp-admin')],
+        serviceKey('gateway'), serviceKey('workspace'), serviceKey('app-manager'), serviceKey('incidents'), serviceKey('external-mcp-admin')],
       healthcheck: { test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:' + process.env.PORT + '/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"], interval: '5s', timeout: '4s', retries: 12, start_period: '60s' },
       ...(devSource ? {
         command: ['node', '--require', './scripts/compose-startup.cjs', 'node_modules/next/dist/bin/next', 'dev', '--hostname', consoleHost],

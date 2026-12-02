@@ -1,0 +1,164 @@
+"""Native Maintenance admission over the real named HTTP routes and Kanban DB."""
+import asyncio
+from pathlib import Path
+import os
+import subprocess
+import sys
+from types import SimpleNamespace
+import threading
+
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+import pytest
+
+from gateway.config import PlatformConfig
+from gateway.platforms.api_server import APIServerAdapter
+from hermes_cli import kanban_db as kb
+from hermes_cli.kanban_db_connect import connect_closing
+from hermes_cli.kanban_db_dispatch import dispatch_once
+from tests.waiting import async_wait_until
+
+pytestmark = pytest.mark.platforms("linux", "macos")
+
+
+@pytest.fixture
+def native(tmp_path, monkeypatch):
+    from hermes_cli.oma_maintenance import ensure
+
+    home = tmp_path / "agent"
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("HERMES_KANBAN_HOME", str(home))
+    monkeypatch.setenv("OMA_MAINTENANCE_QUEUE", "1")
+    profile = home / "profiles" / "maintenance"
+    profile.mkdir(parents=True)
+    (profile / "config.yaml").write_text("{}\n")
+    ensure()
+    return home
+
+
+def tick(conn, board, spawned):
+    return dispatch_once(conn, board=board, spawn_fn=lambda task, cwd: spawned.append(task.id))
+
+
+def test_off_board_assignment_stays_ready_and_has_a_migration_event(native):
+    with connect_closing(board="default") as conn:
+        task = kb.create_task(conn, title="Move this card", assignee="maintenance")
+        spawned = []
+        tick(conn, "default", spawned)
+        assert not spawned
+        assert kb.get_task(conn, task).status == "ready"
+        tick(conn, "default", spawned)
+        events = conn.execute("SELECT kind FROM task_events WHERE task_id=?", (task,)).fetchall()
+        assert [e[0] for e in events].count("maintenance_off_board") == 1
+
+
+def test_slot_survives_dispatcher_close_and_reclaims_killed_process(native):
+    from hermes_cli.oma_maintenance_slot import try_admission
+
+    reservation = try_admission()
+    assert reservation is not None
+    stack, fd = reservation
+    with stack, subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+                                 pass_fds=(fd,), stdin=subprocess.PIPE, env=dict(os.environ)) as submitter:
+        stack.close()
+        try:
+            assert try_admission(chat=True) is None
+        finally:
+            submitter.kill()
+            submitter.wait(timeout=5)
+    admission = try_admission(chat=True)
+    assert admission is not None
+    admission[0].close()
+
+
+@pytest.mark.asyncio
+async def test_named_chat_and_real_dispatcher_share_slot_until_execution_returns(native, monkeypatch):
+    from hermes_cli.oma_maintenance_slot import try_execution
+    from tools.hosted_tool_policy import hosted_tool_refusal, host_feature_enabled
+
+    adapter = APIServerAdapter(PlatformConfig(enabled=True, extra={"key": "test-gateway-key"}))
+    adapter.gateway_runner = SimpleNamespace(config=SimpleNamespace(multiplex_profiles=True), session_authority=None)
+    entered, finish, interrupt, tool_checks = threading.Event(), threading.Event(), threading.Event(), []
+
+    class Agent:
+        session_id = "oma_incident_chat"
+
+        def run_conversation(self, **kwargs):
+            tool_checks.extend([hosted_tool_refusal("terminal"), hosted_tool_refusal("write_file"),
+                                not host_feature_enabled("skill_inline_shell")])
+            entered.set()
+            assert finish.wait(10)
+            return {"final_response": "diagnosis"}
+
+        def interrupt(self, *_args, **_kwargs):
+            interrupt.set()
+
+    def create_agent(**kwargs):
+        return Agent()
+
+    monkeypatch.setattr(adapter, "_create_agent", create_agent)
+    monkeypatch.setattr(adapter._memory_sessions, "checkin", lambda agent: None)
+    app = web.Application(middlewares=[adapter._make_profile_prefix_middleware()])
+    for method, path, handler in adapter._http_route_table():
+        app.router.add_route(method, f"/p/{{profile}}{path}", handler)
+    prefix = "/p/maintenance/v1"
+    headers = {"Authorization": "Bearer test-gateway-key"}
+    draft = {"input": "Discuss the evidence", "session_id": "oma_incident_chat"}
+    async with TestClient(TestServer(app), headers=headers) as client:
+        # Represents the actual managed worker, independently of the Kanban card's status.
+        worker = try_execution()
+        assert worker is not None
+        with worker:
+            busy = await client.post(prefix + "/runs", json=draft)
+            assert busy.status == 409
+            assert (await busy.json())["error"]["code"] == "maintenance_busy"
+        forbidden = await client.post(prefix + "/chat/completions", json={"messages": [{"role": "user", "content": "hello"}]})
+        assert forbidden.status == 403
+        # The prefix resolver intentionally returns None for standalone owner aliases;
+        # the named native route must never turn into an unprotected generic API route.
+        with monkeypatch.context() as alternate:
+            alternate.setattr(adapter, "_resolve_request_profile", lambda request: None)
+            assert (await client.post(prefix + "/runs", json=draft)).status == 404
+        response = await client.post(prefix + "/runs", json=draft)
+        assert response.status == 202, await response.text()
+        run_id = (await response.json())["run_id"]
+        response.close()
+        try:
+            assert await asyncio.to_thread(entered.wait, 5)
+            assert all(tool_checks) and len(tool_checks) == 3
+            with connect_closing(board="maintenance") as conn:
+                task = kb.create_task(conn, title="Investigate", assignee="maintenance")
+                spawned = []
+                tick(conn, "maintenance", spawned)
+                assert not spawned and kb.get_task(conn, task).status == "ready"
+                await client.post(f"{prefix}/runs/{run_id}/stop", json={})
+                assert await asyncio.to_thread(interrupt.wait, 5)
+                assert try_execution() is None
+                finish.set()
+
+                async def exited():
+                    gate = try_execution()
+                    if gate is not None:
+                        gate.close()
+                        return True
+                    return False
+
+                await async_wait_until(exited, timeout=5)
+                tick(conn, "maintenance", spawned)
+                assert spawned == [task]
+        finally:
+            finish.set()
+
+
+def test_monitor_worker_tool_policy_allows_card_handoff_not_host_actions():
+    from hermes_cli.oma_maintenance_slot import incident_worker_scope
+    from tools.hosted_tool_policy import hosted_tool_refusal, host_feature_enabled
+
+    with incident_worker_scope(True):
+        assert not hosted_tool_refusal("kanban_block")
+        for forbidden in ("terminal", "execute_code", "write_file", "delegate_task", "kanban_create", "skills"):
+            assert hosted_tool_refusal(forbidden)
+        assert not host_feature_enabled("skill_inline_shell")
+    assert not hosted_tool_refusal("terminal")

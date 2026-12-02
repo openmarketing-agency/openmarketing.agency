@@ -10,13 +10,14 @@ import { Context } from '../src/app-manager/core/context';
 import { loadManifest } from '../src/app-manager/catalog';
 
 const credentials = { operatorKey: 'a'.repeat(64), inventoryKey: 'b'.repeat(64),
-  provisionKey: 'c'.repeat(64), workspaceKey: 'd'.repeat(64) };
+  provisionKey: 'c'.repeat(64), workspaceKey: 'd'.repeat(64), incidentKey: 'e'.repeat(64) };
 const runningUrl = 'http://localhost:3000';
 const newUrl = 'http://console.example.test:3000';
 const original = '# operator settings\nOMA_REGISTRATION_ENABLED=false\n';
 
 type Options = Partial<Parameters<typeof createConsoleDomainControl>[1]>;
-async function fixture(run: (fixture: { dir: string; oma: string; file: string; request: (data?: unknown, key?: string) => Promise<Response> }) => Promise<void>,
+type BridgeRequest = (data?: unknown, key?: string, path?: '/console/domain' | '/incidents') => Promise<Response>;
+async function fixture(run: (fixture: { dir: string; oma: string; file: string; request: BridgeRequest }) => Promise<void>,
   options: Options = {}, dev = false) {
   const dir = await mkdtemp(join(tmpdir(), 'oma-console-domain-bridge-'));
   const oma = join(dir, '.oma'), file = join(oma, '.env');
@@ -25,14 +26,28 @@ async function fixture(run: (fixture: { dir: string; oma: string; file: string; 
     await writeFile(file, original, { mode: 0o600 });
     const exercise = async (control: (options: Parameters<typeof createConsoleDomainControl>[1]) => ReturnType<typeof createConsoleDomainControl>) => {
       const consoleDomain = control({ running: nativeDeploymentSettings(dir, options.env ?? {}), ...options });
-      const bridge = startNativeAppManager({ oma, ports: { appManager: 0, workspace: 18643 }, credentials, consoleDomain });
+      const bridge = startNativeAppManager({ oma, ports: { appManager: 0, workspace: 18643 }, credentials, consoleDomain,
+        incidents: { list: () => ({ incidents: [], next_cursor: null }), get: () => null } });
       try {
         expect(bridge.hostname).toBe('127.0.0.1');
-        const request = (data?: unknown, key = credentials.operatorKey) => fetch(`http://127.0.0.1:${bridge.port}/console/domain`, {
-          proxy: '', signal: AbortSignal.timeout(3000),
-          headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), 'Content-Type': 'application/json' },
-          ...(data === undefined ? {} : { method: 'POST', body: JSON.stringify(data) }),
-        });
+        const request: BridgeRequest = async (data, key = credentials.operatorKey, path = '/console/domain') => {
+          // Bun can retain the proxy from the native-agent readiness test even after it restores process.env.
+          const proc = Bun.spawn(['curl', '--disable', '--noproxy', '*', '--silent', '--show-error', '--max-time', '3',
+            '--include', '--header', 'Content-Type: application/json',
+            ...(key ? ['--header', `Authorization: Bearer ${key}`] : []),
+            ...(data === undefined ? [] : ['--data', JSON.stringify(data)]),
+            `http://127.0.0.1:${bridge.port}${path}`], { stderr: 'inherit' });
+          const reply = await new Response(proc.stdout).text();
+          expect(await proc.exited).toBe(0);
+          const split = reply.indexOf('\r\n\r\n');
+          const [statusLine, ...headerLines] = reply.slice(0, split).split('\r\n');
+          const headers = new Headers();
+          for (const line of headerLines) {
+            const colon = line.indexOf(':');
+            headers.append(line.slice(0, colon), line.slice(colon + 1).trim());
+          }
+          return new Response(reply.slice(split + 4), { status: Number(statusLine.split(' ')[1]), headers });
+        };
         await run({ dir, oma, file, request });
       } finally { await bridge.close(); }
     };
@@ -42,7 +57,7 @@ async function fixture(run: (fixture: { dir: string; oma: string; file: string; 
 }
 
 test('only the operator can read or stage the Console domain through the private listener', async () => fixture(async ({ oma, file, request }) => {
-  for (const [key, status] of [['', 401], [credentials.inventoryKey, 403], [credentials.provisionKey, 403]] as const) {
+  for (const [key, status] of [['', 401], [credentials.inventoryKey, 403], [credentials.provisionKey, 403], [credentials.incidentKey, 403]] as const) {
     expect((await request(undefined, key)).status).toBe(status);
     expect((await request({ url: newUrl }, key)).status).toBe(status);
   }
@@ -59,6 +74,13 @@ test('only the operator can read or stage the Console domain through the private
   expect((await lstat(file)).mode & 0o777).toBe(0o600);
   expect(await (await request({ url: runningUrl })).json()).toEqual({ url: runningUrl, applied: true });
   expect(await lstat(join(oma, 'compose.native.yaml')).catch(error => error.code)).toBe('ENOENT');
+}));
+
+test('the Console domain and maintenance incident routes have separate audiences on the same native listener', async () => fixture(async ({ request }) => {
+  expect((await request(undefined, credentials.operatorKey, '/incidents')).status).toBe(403);
+  const incidents = await request(undefined, credentials.incidentKey, '/incidents');
+  expect(incidents.status).toBe(200);
+  expect(await incidents.json()).toEqual({ incidents: [], next_cursor: null });
 }));
 
 test('the dev supervisor stages under its lifetime lock but the standalone CLI cannot', async () => fixture(async ({ dir, oma, file, request }) => {

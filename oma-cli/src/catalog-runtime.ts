@@ -2,21 +2,21 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { stringify } from 'yaml';
+import { ensureDeploymentId } from './app-manager/apps/deployments';
 import { Context, type DockerOptions } from './app-manager/core/context';
-import { exists, fs, now, write, writeJson } from './app-manager/core/fs';
+import { fs, now, write, writeJson } from './app-manager/core/fs';
 import { init } from './app-manager/core/init';
 import { acquireLock } from './app-manager/core/lock';
 import { OmaError } from './app-manager/core/errors';
 import { AppBridgeError } from './host-app-manager';
-import { compose, containers, docker as dockerCommand, parseDockerJson, up } from './app-manager/docker';
+import { compose, composeArgs, containers, docker as dockerCommand, parseDockerJson, spawnDocker, up } from './app-manager/docker';
 import { refreshTraefikCompose } from './app-manager/apps/render';
 import { configureTraefik, consoleNetwork, consoleRouteFile, consoleRoutes, renderRoutes, syncRoutes, templateContext } from './app-manager/routing';
-import type { InstalledApp } from './app-manager/schemas';
+import { AppId, type InstalledApp } from './app-manager/schemas';
 import { stopQuickTunnel } from './app-manager/tunnel';
 import { checkManagerHome } from './native-app-operations';
 import { consoleBackendName, planConsoleIngress, type ConsoleBackend, type NativeSettings } from './native-compose';
 
-export const catalogConfigured = (oma: string) => exists(join(oma, 'catalog-apps', 'omactl.yml'));
 const consoleContext = (oma: string, docker?: DockerOptions) => new Context({ ...docker, home: join(oma, 'catalog-apps'), quiet: true, timeout: '25' });
 const coreFiles = (ctx: Context) => [ctx.p('system', 'traefik', 'dynamic', consoleRouteFile), ctx.p('system', 'traefik', 'console-host.json')] as const;
 const readOptional = (file: string) => fs.readFile(file, 'utf8').catch(error => { if (error.code === 'ENOENT') return undefined; throw error; });
@@ -27,9 +27,10 @@ function routePeers(reservation?: string): unknown {
     return value.external_https === true ? value.trusted_peers ?? null : [];
   } catch { return null; }
 }
-const runtimeLock = (ctx: Context, command: string, timeout = 5_000) => acquireLock(ctx.home, {
-  pid: process.pid, opId: randomUUID(), command, started_at: now(),
-}, timeout);
+async function runtimeLock(ctx: Context, command: string, timeout = 5_000) {
+  await checkCatalogLock(ctx);
+  return acquireLock(ctx.home, { pid: process.pid, opId: randomUUID(), command, started_at: now() }, timeout);
+}
 
 /** Snapshot only ingress, never catalog desired state, data, or credentials. */
 export async function snapshotCatalogIngress(oma: string, docker?: DockerOptions) {
@@ -62,7 +63,7 @@ export async function snapshotCatalogIngress(oma: string, docker?: DockerOptions
       const replaceAppRoutes = current.ingress.tls !== before.config.ingress.tls ||
         !isDeepStrictEqual(routePeers(currentFiles[1]), routePeers(before.files[1]));
       if (changed) await ctx.saveConfig({ ...current, ingress: before.config.ingress });
-      if (replaceAppRoutes) for (const app of await ctx.apps()) await renderRoutes(ctx, app);
+      if (replaceAppRoutes) for (const app of await readCatalogApps(ctx)) await renderRoutes(ctx, app);
       if (!changed) { await syncRoutes(ctx, false); return; }
       await refreshTraefikCompose(ctx);
       await configureTraefik(ctx, false);
@@ -85,7 +86,7 @@ async function checkConsoleClaims(ctx: Context, plan: ReturnType<typeof planCons
   if (plan.entrypoint === 'web') webHosts.add(plan.origin.hostname);
   if (plan.config.console_port === plan.config.http_port) webHosts.add('localhost');
   const hosts = directEntry === 'web' ? webHosts : new Set(plan.entrypoint === 'websecure' ? [plan.origin.hostname] : []);
-  for (const app of await ctx.apps()) {
+  for (const app of await readCatalogApps(ctx)) {
     const templates = await templateContext(ctx, app.manifest, {}, {}, false);
     for (const route of app.manifest.routes.filter(route => !route.private)) {
       for (const host of [templates.routes![route.name].host, ...(app.domains[route.name] ?? [])]) {
@@ -124,7 +125,8 @@ export async function stageConsoleIngress(oma: string, settings: NativeSettings,
 export async function prepareConsoleBackend(oma: string, settings: NativeSettings, docker?: DockerOptions): Promise<ConsoleBackend> {
   await validateCatalogIngress(oma, settings);
   const ctx = consoleContext(oma, docker);
-  const version = await dockerCommand(ctx, ['version', '--format', '{{.Server.Version}}']);
+  const version = await dockerCommand(ctx, ['version', '--format', '{{.Server.Version}}'], { allowFailure: true });
+  checkDockerVersionResult(version.exitCode, version.stderr || version.stdout);
   if (Number(/^([0-9]+)\./.exec(version.stdout.trim())?.[1] ?? 0) < 28) {
     throw new Error('Unified ingress requires Docker Engine 28 or later for safe loopback-only port publishing.');
   }
@@ -142,7 +144,8 @@ export async function prepareConsoleBackend(oma: string, settings: NativeSetting
   return { network };
 }
 
-async function applyConsoleIngress(ctx: Context, plan: ReturnType<typeof planConsoleIngress>, settings: NativeSettings) {
+async function applyConsoleIngress(ctx: Context, plan: ReturnType<typeof planConsoleIngress>, settings: NativeSettings,
+  startTraefik: () => Promise<void>) {
   await checkConsoleClaims(ctx, plan);
   const previous = await ctx.config();
   const [file, reservation] = coreFiles(ctx);
@@ -155,11 +158,11 @@ async function applyConsoleIngress(ctx: Context, plan: ReturnType<typeof planCon
     ...(plan.trustedPeers.length ? { trusted_peers: plan.trustedPeers } : {}) };
   const tlsChanged = previous.ingress.tls !== plan.config.tls;
   const policyChanged = !isDeepStrictEqual(routePeers(oldReservation), plan.trustedPeers);
-  const appRoutes = tlsChanged || policyChanged ? (await ctx.apps()).filter(app =>
+  const appRoutes = tlsChanged || policyChanged ? (await readCatalogApps(ctx)).filter(app =>
     app.manifest.routes.some(route => !route.private && (tlsChanged || app.domains[route.name]?.length))) : [];
   if (!staticChanged && spec === oldRoute && !appRoutes.length) {
     if (oldReservation !== JSON.stringify(nextReservation, null, 2) + '\n') await writeJson(reservation, nextReservation);
-    return;
+    return false;
   }
 
   let running = false, candidateStarting = false;
@@ -177,7 +180,7 @@ async function applyConsoleIngress(ctx: Context, plan: ReturnType<typeof planCon
     else await syncRoutes(ctx, false);
     // Loading static configuration and checking the existing Traefik health
     // check are part of the transaction; the Console container comes later.
-    if (staticChanged) { candidateStarting = true; await up(ctx, 'traefik'); }
+    if (staticChanged) { candidateStarting = true; await startTraefik(); }
   } catch (cause) {
     try {
       if (candidateStarting) await compose(ctx, 'traefik', ['stop']);
@@ -193,6 +196,7 @@ async function applyConsoleIngress(ctx: Context, plan: ReturnType<typeof planCon
     } catch (cleanup) { throw new AggregateError([cause, cleanup], 'Could not apply or restore Console ingress.'); }
     throw cause;
   }
+  return staticChanged;
 }
 
 export async function probeConsoleIngress(oma: string, signal?: AbortSignal, timeout = 15_000) {
@@ -215,15 +219,62 @@ export async function probeConsoleIngress(oma: string, signal?: AbortSignal, tim
   throw new Error(`Traefik could not reach the Console on http://localhost:${ingress.console_port}.`);
 }
 
-function startOrder(apps: InstalledApp[], core = false) {
-  const enabled = new Map(apps.filter(app => app.desired_state === 'running' || (core && app.id === 'traefik')).map(app => [app.id, app]));
+async function checkEntry(path: string, kind: 'directory' | 'file') {
+  const entry = await fs.lstat(path).catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (entry && ((kind === 'directory' ? !entry.isDirectory() : !entry.isFile()) ||
+    entry.uid !== process.geteuid?.() || (entry.mode & 0o022))) {
+    throw new Error('Unsafe catalog manager state.');
+  }
+  return !!entry;
+}
+
+export async function catalogConfigured(oma: string) {
+  const home = join(oma, 'catalog-apps');
+  return await checkEntry(home, 'directory') && await checkEntry(join(home, 'omactl.yml'), 'file');
+}
+
+export async function checkCatalogLock(ctx: Context) {
+  await checkEntry(ctx.p('state'), 'directory');
+  await checkEntry(ctx.p('state', 'lock'), 'directory');
+}
+
+export async function readCatalogApps(ctx: Context) {
+  if (await checkEntry(ctx.p('apps'), 'directory')) {
+    for (const id of await fs.readdir(ctx.p('apps'))) {
+      if (!AppId.safeParse(id).success) continue;
+      await checkEntry(ctx.appDir(id), 'directory');
+      await checkEntry(ctx.p('apps', id, 'app.lock.json'), 'file');
+    }
+  }
+  return ctx.apps();
+}
+
+export async function catalogComposeArgs(ctx: Context, id: string) {
+  for (const file of ['compose.yml', 'compose.generated.yml', '.env', 'compose.override.yml']) {
+    if (!(await checkEntry(ctx.p('apps', id, file), 'file')) && file !== 'compose.override.yml') {
+      throw new Error(`Incomplete catalog Compose state for ${id}.`);
+    }
+  }
+  return composeArgs(ctx, id);
+}
+
+export function catalogDependencies(app: InstalledApp) {
+  return new Set([...app.manifest.requires, ...Object.values(app.links),
+    ...(app.id !== 'traefik' && app.manifest.routes.length ? ['traefik'] : [])]);
+}
+
+export function catalogStartOrder(apps: InstalledApp[]) {
+  const enabled = new Map(apps.filter(app => app.desired_state === 'running').map(app => [app.id, app]));
   const visiting = new Set<string>(), sorted = new Set<string>();
   function visit(id: string) {
     if (!enabled.has(id) || sorted.has(id)) return;
     if (visiting.has(id)) throw new Error(`Catalog app dependency cycle at ${id}.`);
     const app = enabled.get(id)!;
     visiting.add(id);
-    for (const provider of new Set([...app.manifest.requires, ...Object.values(app.links)])) visit(provider);
+    for (const provider of catalogDependencies(app)) visit(provider);
     visiting.delete(id);
     sorted.add(id);
   }
@@ -233,30 +284,140 @@ function startOrder(apps: InstalledApp[], core = false) {
   return sorted;
 }
 
+export type CatalogStartupFailure = { instanceId: string; appId: string; deploymentId: string; blockedBy?: string };
+type StartupFailureHandler = (failure: CatalogStartupFailure) => void;
+
+export class CatalogDockerUnavailable extends Error {
+  constructor() {
+    super('Catalog Docker backend is unavailable.');
+    this.name = 'CatalogDockerUnavailable';
+  }
+}
+
+const denied = /permission denied|access denied|authorization denied|refus(?:e|ing)\b|unsafe/i;
+const unavailable = /cannot connect to (?:the )?docker daemon|connection refused|dial unix .*no such file/i;
+
+function checkDockerVersionResult(code: number, output: string) {
+  if (code === 0) return;
+  if (!denied.test(output) && unavailable.test(output)) throw new CatalogDockerUnavailable();
+  throw new Error('Could not verify the catalog Docker backend.');
+}
+
+export async function runCatalogDocker(ctx: Context, args: string[], options: {
+  cwd?: string; signal?: AbortSignal; timeout?: number; capture: 'stdout' | 'stderr';
+}) {
+  const { cwd, signal, timeout, capture } = options;
+  signal?.throwIfAborted();
+  const spawn = () => spawnDocker(ctx, args, { cwd, detached: true, killSignal: 'SIGKILL', maxBuffer: 256 * 1024,
+    stdin: 'ignore', stdout: capture === 'stdout' ? 'pipe' : 'ignore', stderr: capture === 'stderr' ? 'pipe' : 'ignore' });
+  let child: ReturnType<typeof spawn>;
+  try { child = spawn(); }
+  catch { throw new Error('Could not launch the catalog Docker CLI.'); }
+
+  // Docker runs Compose as a child that inherits its pipes. Kill the whole
+  // process group on cancellation; killing the CLI alone can leave Compose running.
+  const kill = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } };
+  const timer = timeout === undefined ? undefined : setTimeout(kill, timeout);
+  signal?.addEventListener('abort', kill, { once: true });
+  if (signal?.aborted) kill();
+  try {
+    const [code, output] = await Promise.all([child.exited, new Response(child[capture]).text()]);
+    signal?.throwIfAborted();
+    return { code, output };
+  } catch {
+    kill();
+    await child.exited.catch(() => {});
+    signal?.throwIfAborted();
+    throw new Error('Could not run the catalog Docker command.');
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', kill);
+  }
+}
+
+const startCommand = (ctx: Context, args: string[], timeout: number, signal?: AbortSignal, cwd?: string) =>
+  runCatalogDocker(ctx, args, { timeout, signal, cwd, capture: 'stderr' });
+
+// A nonzero `up` becomes an app-local failure only after Docker and Compose are verified.
+async function startCheckedApp(ctx: Context, app: InstalledApp, args: string[], signal?: AbortSignal) {
+  const { id, manifest: { ready_timeout: readyTimeout } } = app;
+  const result = await startCommand(ctx, [...args, 'up', '-d', '--wait', '--wait-timeout', String(readyTimeout)],
+    Math.max(ctx.timeout, (readyTimeout + 15) * 1000), signal, ctx.appDir(id));
+  if (result.code === 0) return true;
+  // A successful daemon check cannot rule out a denied mutating API call.
+  if (denied.test(result.output)) throw new Error(`Catalog Docker startup was denied for ${id}.`);
+  const server = await startCommand(ctx, ['version', '--format', '{{.Server.Version}}'], 5_000, signal);
+  checkDockerVersionResult(server.code, server.output);
+  const config = await startCommand(ctx, [...args, 'config', '--quiet'], 5_000, signal, ctx.appDir(id));
+  if (config.code !== 0) throw new Error(`Could not validate catalog Compose configuration for ${id}.`);
+  return false;
+}
+
+async function startIsolated(ctx: Context, apps: InstalledApp[], order: ReadonlySet<string>, signal: AbortSignal | undefined, onFailure: StartupFailureHandler) {
+  if (!order.size) return;
+  const { instance_id: instanceId } = await ctx.config();
+  const byId = new Map(apps.map(app => [app.id, app]));
+  const failed = new Set<string>();
+  for (const id of order) {
+    signal?.throwIfAborted();
+    const app = byId.get(id)!;
+    const args = await catalogComposeArgs(ctx, id);
+    const blockedBy = [...catalogDependencies(app)].find(provider => failed.has(provider));
+    if (!blockedBy && await startCheckedApp(ctx, app, args, signal)) continue;
+    const deploymentId = await ensureDeploymentId(ctx, app);
+    signal?.throwIfAborted();
+    failed.add(id);
+    onFailure({ instanceId, appId: id, deploymentId, ...(blockedBy ? { blockedBy } : {}) });
+  }
+}
+
 // Stack operations are temporary; only explicit `oma apps start/stop` changes app preferences.
-export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', docker?: DockerOptions, signal?: AbortSignal, settings?: NativeSettings) {
-  const core = action === 'start' && settings?.ingress;
+export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', docker?: DockerOptions, signal?: AbortSignal,
+  settings?: NativeSettings, onFailure?: StartupFailureHandler) {
+  const core = action === 'start' && settings?.ingress ? settings : undefined;
+  if (action === 'start') signal?.throwIfAborted();
   if (!core && !(await catalogConfigured(oma))) return;
   const ctx = consoleContext(oma, docker);
   checkManagerHome(ctx);
   signal?.throwIfAborted();
-  if (core) await prepareConsoleBackend(oma, settings!, docker);
-  if (core && !(await catalogConfigured(oma))) {
-    await init(ctx, {}, undefined, planConsoleIngress(settings!).config);
+  if (core) {
+    await prepareConsoleBackend(oma, core, docker);
+    signal?.throwIfAborted();
+    if (!(await catalogConfigured(oma))) {
+      await checkCatalogLock(ctx);
+      await init(ctx, {}, undefined, planConsoleIngress(core).config);
+    }
   }
   const release = await runtimeLock(ctx, `stack-${action}`);
   try {
-    const apps = await ctx.apps();
+    const apps = await readCatalogApps(ctx);
     if (action === 'start') {
       signal?.throwIfAborted();
+      const order = catalogStartOrder(apps);
       if (core) {
-        if (!apps.some(app => app.id === 'traefik')) throw new Error('The catalog has no installed Traefik. Repair it before starting OMA.');
-        await applyConsoleIngress(ctx, planConsoleIngress(settings!, await ctx.config()), settings!);
+        const traefik = apps.find(app => app.id === 'traefik');
+        if (!traefik) throw new Error('The catalog has no installed Traefik. Repair it before starting OMA.');
+        // Core ingress is required even when no catalog apps are enabled; it
+        // must be healthy before startup can isolate optional app failures.
+        const args = await catalogComposeArgs(ctx, traefik.id);
+        const startTraefik = async () => {
+          if (!await startCheckedApp(ctx, traefik, args, signal)) throw new Error('Could not start catalog app traefik.');
+        };
+        if (!await applyConsoleIngress(ctx, planConsoleIngress(core, await ctx.config()), core, startTraefik)) await startTraefik();
+        order.delete(traefik.id);
       }
-      for (const id of startOrder(apps, Boolean(core))) {
+      if (onFailure) {
+        await startIsolated(ctx, apps, order, signal, onFailure);
+        return;
+      }
+      for (const id of order) {
         signal?.throwIfAborted();
         try { await up(ctx, id); }
-        catch (cause) { throw new Error(`Could not start catalog app ${id}.`, { cause }); }
+        catch {
+          signal?.throwIfAborted();
+          throw new Error(`Could not start catalog app ${id}.`);
+        }
+        signal?.throwIfAborted();
       }
       return;
     }

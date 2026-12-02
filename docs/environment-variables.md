@@ -29,6 +29,7 @@ oma-cli:
   OMA_GATEWAY_PORT: 18642         # Gateway listener port; also used in the console's Gateway URL.
   OMA_WORKSPACE_PORT: 18643       # Workspace listener port; also used in the console's Workspace URL and generated MCP routes.
   OMA_APP_MANAGER_PORT: 8644      # Private host app-manager listener port, distinct from the Workspace API.
+  OMA_INCIDENT_MONITORING: true   # Installed host only. False pauses incident detection and delivery, preserving history and tasks.
   OMA_DASHBOARD_PORT: 19119       # Kanban listener port; passed to hermes serve as --port.
   OMA_CAMOFOX_PORT: 9377          # Optional Camofox host port; maps to container port 9377.
   OMA_APP_URL:                    # Canonical console origin; defaults to http://localhost:<OMA_CONSOLE_PORT>.
@@ -147,6 +148,7 @@ oma-console:
   OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: # /run/oma-keys/external-mcp-admin.key; native-only proof for Console External MCP administration and Connect.
   OMA_APP_MANAGER_URL:            # Host app-manager URL for the server-side Console Apps handlers.
   OMA_APP_MANAGER_API_KEY_FILE:   # /run/oma-keys/app-manager.key, mounted read-only; authorizes app operations.
+  OMA_INCIDENTS_API_KEY_FILE:     # /run/oma-keys/incidents.key, mounted read-only; can only read incident history.
   OMA_SECRET_KEY:                  # Startup loads or creates /app/data/.signing-key for session signing.
   OMA_INTEGRATION_ENCRYPTION_KEY:  # With Workspace configured, startup loads or creates /app/data/.integration-key.
 

@@ -1,0 +1,113 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import type { CatalogHealthSample, CatalogObservation } from './catalog-health';
+import type { Incident, IncidentInput, ServiceEvidence, incidentJournal } from './incidents';
+
+type Journal = ReturnType<typeof incidentJournal>;
+type Service = CatalogObservation['services'][number];
+type Observed = { bad: number; good: number; services: Map<string, number>;
+  restarts: { at: number; count: number }[]; };
+const fresh = (): Observed => ({ bad: 0, good: 0, services: new Map(), restarts: [] });
+export const dockerFailure = { source: 'infrastructure', target: 'docker', app_id: null, instance_id: null, deployment_id: null,
+  evidence: { reason: 'docker_unavailable' } } as const satisfies IncidentInput;
+const inspectState = new Set<ServiceEvidence['state']>(['running', 'exited', 'dead', 'created', 'restarting', 'paused', 'removing', 'missing']);
+const healthState = new Set<NonNullable<ServiceEvidence['health']>>(['healthy', 'unhealthy', 'starting', 'none']);
+const member = <T extends string>(set: ReadonlySet<T>, item: string): item is T => (set as ReadonlySet<string>).has(item);
+
+function safeService(service: Service): ServiceEvidence {
+  const { state, health, exit_code, oom_killed, restarts } = service;
+  return { service: service.service, state: member(inspectState, state) ? state : 'unknown',
+    ...(health && member(healthState, health) ? { health } : {}),
+    ...(typeof exit_code === 'number' && Number.isInteger(exit_code) && exit_code >= 0 && exit_code <= 255 ? { exit_code } : {}),
+    ...(typeof oom_killed === 'boolean' ? { oom_killed } : {}),
+    ...(typeof restarts === 'number' && Number.isInteger(restarts) && restarts >= 0 && restarts <= 0x7fffffff ? { restarts } : {}),
+  };
+}
+
+export const catalogSubject = (instanceId: string, appId: string, deploymentId: string) => ({
+  source: 'catalog', target: appId, app_id: appId, instance_id: instanceId, deployment_id: deploymentId,
+} as const);
+export const coreSubject = (worker: string) => ({ source: 'core', target: worker, app_id: null, instance_id: null, deployment_id: null } as const);
+
+function trackRestarts(previous: Observed, services: Service[], at: number) {
+  previous.restarts = previous.restarts.filter(event => at - event.at < 5 * 60_000);
+  const current = new Map<string, number>();
+  for (const service of services) {
+    if (!service.container_id || service.restarts === undefined) continue;
+    const before = previous.services.get(service.container_id);
+    if (before !== undefined && service.restarts > before) previous.restarts.push({ at, count: service.restarts - before });
+    current.set(service.container_id, service.restarts);
+  }
+  previous.services = current;
+  return previous.restarts.reduce((sum, event) => sum + event.count, 0) >= 3;
+}
+
+export function incidentMonitor(journal: Journal, warn: (message: string) => void = () => {}) {
+  let previous = new Map<string, Observed>(), instance = '';
+  let dockerMisses = 0, dockerHits = 0, publishing = false;
+  function unavailable(at = Date.now()) {
+    previous.clear();
+    dockerHits = 0;
+    if (++dockerMisses >= 2) journal.record(dockerFailure, at);
+  }
+  function observe(sample: CatalogHealthSample | null, at = Date.now()) {
+    if (!sample) { previous.clear(); dockerHits = dockerMisses = 0; return; }
+    dockerMisses = 0;
+    if (++dockerHits >= 2) journal.recover(dockerFailure, at);
+    if (instance !== sample.instanceId) { previous.clear(); instance = sample.instanceId; }
+    const next = new Map<string, Observed>();
+    for (const app of sample.observations) {
+      if (app.state === 'unknown' || app.state === 'inactive' || app.reason === 'dependency') continue;
+      const current = previous.get(app.deploymentId) ?? fresh();
+      next.set(app.deploymentId, current);
+      const loop = trackRestarts(current, app.services, at);
+      const subject = catalogSubject(sample.instanceId, app.appId, app.deploymentId);
+      if (app.state === 'healthy' && !loop) {
+        current.bad = 0;
+        if (++current.good >= 2) journal.recover(subject, at);
+      } else {
+        current.good = 0;
+        if (++current.bad >= 2 || loop) {
+          const reason = loop ? 'restart_loop' : app.reason;
+          if (reason === 'healthy' || reason === 'inactive') continue;
+          journal.record({ ...subject, evidence: { reason, services: app.services.slice(0, 32).map(safeService) } }, at);
+        }
+      }
+    }
+    previous = next;
+  }
+  async function deliver(publish: (incident: Incident) => Promise<string | null>, at = Date.now()) {
+    if (publishing) return;
+    const pending = journal.due(at);
+    if (!pending) return;
+    publishing = true;
+    try { journal.delivered(pending, await publish(pending.incident), at); }
+    catch {
+      journal.retry(pending, at);
+      warn('Maintenance board delivery is pending. Check the Maintenance profile and board, then run oma doctor.');
+    } finally { publishing = false; }
+  }
+  async function run({ signal, blocked, probe, publish }: { signal: AbortSignal; blocked(): boolean;
+    probe(): Promise<CatalogHealthSample | null>; publish(incident: Incident): Promise<string | null> }) {
+    let nextSample = 0, nextPrune = 0;
+    while (!signal.aborted) {
+      try {
+        if (!blocked()) {
+          const at = Date.now();
+          if (at >= nextSample) {
+            nextSample = at + 30_000;
+            const sample = await probe().then(value => ({ value }), () => null);
+            if (signal.aborted) break;
+            if (!blocked()) {
+              if (sample) observe(sample.value, at);
+              else unavailable(at);
+            }
+          }
+          if (!blocked()) await deliver(publish);
+          if (at >= nextPrune) { journal.prune(at); nextPrune = at + 60 * 60_000; }
+        } else observe(null);
+      } catch { warn('The OMA incident journal could not be updated. Check host storage and permissions.'); }
+      await delay(5_000, undefined, { signal }).catch(() => {});
+    }
+  }
+  return { observe, unavailable, deliver, run };
+}
