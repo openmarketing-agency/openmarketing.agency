@@ -1257,9 +1257,20 @@ def standalone_model(value):
     }
 
 
+def legacy_default_composio_router(record):
+    servers = mapping(record.get("mcp_servers"))
+    router = mapping(servers.get("composio"))
+    headers = mapping(router.get("headers"))
+    if (servers.keys() == {"composio"} and router.keys() == {"url", "headers"}
+            and configuration_url(router.get("url")) and len(headers) == 1
+            and any(headers.get(name) == "${" + COMPOSIO_KEY + "}" for name in COMPOSIO_HEADERS)):
+        return router
+    return None
+
+
 def default_composio_server(record):
     """Return the default agent's setup-managed Composio server, if its record has one."""
-    server = mapping(record.get("composio_router"))
+    server = mapping(record.get("composio_router", legacy_default_composio_router(record)))
     url = configuration_url(server.get("url"))
     if not url:
         return None
@@ -1403,8 +1414,13 @@ def update_standalone_model(root, request):
                     if not isinstance(agent, dict):
                         raise WorkspaceError(422, "The saved agent settings must be a YAML mapping.")
                     agent["reasoning_effort"] = reasoning
-                if agent_id == "default" and "composioUrl" in request:
-                    update_default_composio_server(document, composio_url, composio_header, credential_revision)
+                if agent_id == "default":
+                    legacy_router = legacy_default_composio_router(document)
+                    if legacy_router is not None:
+                        document.setdefault("composio_router", legacy_router)
+                        del document["mcp_servers"]
+                    if "composioUrl" in request:
+                        update_default_composio_server(document, composio_url, composio_header, credential_revision)
                 text = StringIO()
                 yaml.dump(document, text)
                 updated = text.getvalue().encode()

@@ -726,3 +726,19 @@ def test_external_mcp_runtime_uses_same_policy_as_probes(tmp_path, monkeypatch):
 
     anyio.run(check)
     assert set(seen) == {"initialize", "notifications/initialized", "tools/list"}
+
+
+def test_default_agent_reads_the_legacy_composio_router_layout_only_when_exact():
+    from hermes_cli.oma_workspace.server import default_composio_server, legacy_default_composio_router
+
+    router = {"url": "https://backend.composio.dev/tool_router/abc/mcp", "headers": {"x-api-key": "${COMPOSIO_API_KEY}"}}
+    legacy = {"mcp_servers": {"composio": router}}
+    assert legacy_default_composio_router(legacy) == router
+    assert default_composio_server(legacy) == {"url": router["url"], "hasKey": True, "header": "x-api-key"}
+    # The current field wins, and near-miss layouts are not taken for setup's router.
+    assert default_composio_server({**legacy, "composio_router": {**router, "headers": {}}})["hasKey"] is False
+    for record in ({"mcp_servers": {"composio": router, "other": router}},
+                   {"mcp_servers": {"composio": {**router, "timeout": 5}}},
+                   {"mcp_servers": {"composio": {**router, "headers": {"x-api-key": "literal-key"}}}},
+                   {"mcp_servers": {"composio": {**router, "headers": {**router["headers"], "x-extra": "1"}}}}):
+        assert legacy_default_composio_router(record) is None
