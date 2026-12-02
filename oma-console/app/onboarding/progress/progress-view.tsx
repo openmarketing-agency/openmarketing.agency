@@ -6,7 +6,7 @@
 "use client";
 
 import {
-  Bell, BellRing, BookOpen, Check, ChevronDown, FileText, Fingerprint, Globe, Heart, Image as ImageIcon, LoaderCircle, Megaphone,
+  BookOpen, Check, ChevronDown, FileText, Fingerprint, Globe, Heart, Image as ImageIcon, LoaderCircle, Megaphone,
   MessageCircle, MessagesSquare, Search, Sparkles, Star, TrendingUp, TriangleAlert, type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -125,7 +125,6 @@ export function ProgressView({ initial, site }: { initial?: OnboardingProgress; 
   const left = progress?.phase === "researching" && now !== null ? remainingLabel(researchRemaining(steps, now)) : "";
 
   useTabTitle(ready ? `✓ Your plan is ready · ${name}` : `(${done}/5) Researching ${name}`);
-  useReadyNotification(ready, name);
 
   const findings = new Map((progress?.findings ?? []).map((finding) => [finding.step, finding]));
   const stepOf = (id: StepId) => steps.find((step) => step.id === id);
@@ -161,7 +160,6 @@ export function ProgressView({ initial, site }: { initial?: OnboardingProgress; 
           </div>
         </section>
 
-        {!ready && <NotifyMe />}
         <p className="flow-footnote">
           {ready ? "Next, review what oma-agent found and confirm the campaigns you want to run."
             : "You can close this tab. oma-agent keeps working, and this page picks up where it left off."}
@@ -194,33 +192,6 @@ function useTabTitle(title: string) {
   useEffect(() => {
     document.title = title;
   }, [title]);
-}
-
-/** Tells someone who looked away that the plan is ready, once they've allowed notifications. */
-function useReadyNotification(ready: boolean, name: string) {
-  useEffect(() => {
-    if (!ready || typeof Notification === "undefined" || Notification.permission !== "granted" || !document.hidden) return;
-    const notice = new Notification("Your plan is ready", { body: `oma-agent finished researching ${name}. Review it now.`, tag: "oma-onboarding" });
-    notice.onclick = () => { window.focus(); notice.close(); };
-  }, [ready, name]);
-}
-
-function NotifyMe() {
-  const [permission, setPermission] = useState<NotificationPermission | "unsupported" | null>(null);
-  useEffect(() => {
-    const read = () => setPermission(typeof Notification === "undefined" ? "unsupported" : Notification.permission);
-    const first = setTimeout(read, 0);
-    return () => clearTimeout(first);
-  }, []);
-  if (permission === null || permission === "unsupported" || permission === "denied") return null;
-  if (permission === "granted") {
-    return <p className="flow-notify is-on"><BellRing size={15} aria-hidden="true" />We’ll notify you when your plan is ready.</p>;
-  }
-  return (
-    <button type="button" className="flow-notify" onClick={async () => setPermission(await Notification.requestPermission())}>
-      <Bell size={15} aria-hidden="true" />Notify me when it’s ready
-    </button>
-  );
 }
 
 function RailStep({ step, now }: { step: ResearchStep; now: number | null }) {
