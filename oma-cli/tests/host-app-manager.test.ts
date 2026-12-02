@@ -205,3 +205,31 @@ test('polling reports the current stage and keeps the failed stage in the receip
     throw new Error('private docker output');
   } }));
 });
+
+test('app settings: the Console changes them as the operator, Workspace only on behalf of a named agent', async () => {
+  const changes: unknown[] = [];
+  const snapshot = { deployment_id: 'd', fields: [], last_config: null };
+  const adapter = backend({ config: {
+    read: async () => snapshot,
+    change: async (_id, input) => { changes.push(input); return snapshot; },
+  } });
+  await withBridge(async request => {
+    const change = { deployment_id: 'd', values: { SMTP_HOST: 'smtp.example.com' } };
+    expect((await request('/apps/listmonk/config', reader)).status).toBe(403);
+    expect((await request('/apps/listmonk/config', reader, change)).status).toBe(403);
+    expect((await request('/apps/listmonk/config', operator)).status).toBe(200);
+    expect((await request('/apps/listmonk/config', provisioner)).status).toBe(200);
+    expect((await request('/apps/listmonk/config', operator, change)).status).toBe(200);
+    expect((await request('/apps/listmonk/config', operator, { ...change, by: 'agent:demo__publisher' })).status).toBe(400);
+    expect((await request('/apps/listmonk/config', provisioner, change)).status).toBe(400);
+    expect((await request('/apps/listmonk/config', provisioner, { ...change, by: 'agent:demo__publisher' })).status).toBe(200);
+    expect((await request('/apps/listmonk/config', provisioner, { ...change, by: 'operator' })).status).toBe(400);
+    // The provision key still reaches nothing else.
+    expect((await request('/apps', provisioner)).status).toBe(403);
+    expect((await request('/apps/listmonk/domains', provisioner)).status).toBe(403);
+  }, adapter, undefined, provisioner);
+  expect(changes).toEqual([
+    { deployment_id: 'd', values: { SMTP_HOST: 'smtp.example.com' } },
+    { deployment_id: 'd', values: { SMTP_HOST: 'smtp.example.com' }, by: 'agent:demo__publisher' },
+  ]);
+});

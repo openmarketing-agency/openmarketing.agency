@@ -9,6 +9,7 @@ import { perform, planInstall, type DeploymentTarget } from './app-manager/works
 import { DeploymentId } from './app-manager/schemas';
 import { AppBridgeError, type AppPreview, type AppRequest } from './host-app-manager';
 import { changeDomains, listDomains, type DomainChange } from './app-manager/apps/domains';
+import { changeConfig, readConfig, type ConfigChange } from './app-manager/apps/config';
 
 const revision = (state: unknown) => createHash('sha256').update(JSON.stringify(state)).digest('hex');
 function check(ok: unknown, kind: AppBridgeError['kind']): asserts ok {
@@ -35,6 +36,14 @@ function safeError(error: unknown): unknown {
     if (error.code === 'ORPHANED_DATA') return new AppBridgeError('orphanedData');
   }
   return error;
+}
+function safeConfigError(error: unknown) {
+  if (error instanceof OmaError) {
+    if (['APP_NOT_FOUND', 'CONFIG_UNSUPPORTED', 'NOT_INITIALIZED'].includes(error.code)) return new AppBridgeError('missing');
+    if (error.code === 'INVALID_CONFIG') return new AppBridgeError('configInvalid');
+    if (['CONFIG_REJECTED', 'HOOK_SERVICE_NOT_RUNNING'].includes(error.code)) return new AppBridgeError('configRejected');
+  }
+  return safeError(error);
 }
 function safeDomainError(error: unknown) {
   if (error instanceof OmaError) {
@@ -88,6 +97,21 @@ export function createAppOperations(context: () => Context, guard: (target: Depl
         check('routes' in result, 'unavailable');
         return { routes: result.routes };
       } catch (error) { throw safeDomainError(error); }
+    },
+    async readConfig(id: string) {
+      const ctx = context();
+      checkManagerHome(ctx);
+      try { return await readConfig(ctx, id); }
+      catch (error) { throw safeConfigError(error); }
+    },
+    async changeConfig(id: string, input: ConfigChange) {
+      const ctx = context();
+      checkManagerHome(ctx);
+      try {
+        const result = await changeConfig(ctx, id, input);
+        check('fields' in result, 'unavailable');
+        return result;
+      } catch (error) { throw safeConfigError(error); }
     },
     async preview(input: AppRequest): Promise<AppPreview> {
       try { const { steps, revision } = await prepare(context(), input); return { steps, revision }; }

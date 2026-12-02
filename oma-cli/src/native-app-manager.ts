@@ -62,6 +62,10 @@ export function createNativeAppBackend(home: string, guard: (target: DeploymentT
     },
     async preview(request) { await ensureReady(); return ops.preview(request); },
     async execute(request, plan, report) { await ensureReady(); await ops.execute(request, plan, report); },
+    config: {
+      async read(id) { await ensureReady(); return ops.readConfig(id); },
+      async change(id, input) { await ensureReady(); return ops.changeConfig(id, input); },
+    },
     domains: {
       async list(id) { await ensureReady(); return ops.listDomains(id); },
       async change(id, input) { await ensureReady(); return ops.changeDomains(id, input); },

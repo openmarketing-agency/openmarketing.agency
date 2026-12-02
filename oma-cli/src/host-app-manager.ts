@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { AppProgress, ReportAppProgress } from './app-manager/core/progress';
 import { DeploymentId } from './app-manager/schemas';
 import type { AppDomains, DomainChange } from './app-manager/apps/domains';
+import type { ConfigChange, ConfigSnapshot } from './app-manager/apps/config';
 import { incidentId, InvalidIncidentQuery, type IncidentReader } from './incidents';
 
 export type AppAction = 'init' | 'install' | 'start' | 'stop' | 'restart' | 'remove';
@@ -13,6 +14,7 @@ export type AppInventory = {
   instance_id: string | null; initialized: boolean; apps: {
     app_id: string; name: string; description: string; version: string; installable: boolean;
     settings: { name: string; required: boolean; description?: string; default?: string; secret?: boolean }[];
+    configurable?: boolean;
     deployment: null | { deployment_id: string; version: string; state: string; url: string | null };
   }[];
 };
@@ -64,6 +66,11 @@ export interface AppManagerBackend {
     list(appId: string): Promise<AppDomains>;
     change(appId: string, input: DomainChange): Promise<AppDomains>;
   };
+  // Operator-edited app settings. Snapshots carry no password values, only whether each is set.
+  config?: {
+    read(appId: string): Promise<ConfigSnapshot>;
+    change(appId: string, input: ConfigChange): Promise<ConfigSnapshot>;
+  };
   credentialAdapters?: AppCredentialAdapters;
 }
 
@@ -83,6 +90,8 @@ const errors = {
   consoleDomainInvalid: [422, 'Check the Console URL and host ingress settings.'],
   consoleDomainClaimed: [422, 'This hostname is already assigned to a public route on this ingress.'],
   failed: [500, 'The app operation failed. Check the host app-manager history.'],
+  configInvalid: [422, 'Check the settings: a value is missing, too long, or not the expected type.'],
+  configRejected: [422, 'The app did not accept these settings, so it keeps its previous ones. Check the values and try again.'],
 } as const;
 export class AppBridgeError extends Error {
   constructor(readonly kind: keyof typeof errors) { super(errors[kind][1]); }
@@ -97,6 +106,12 @@ const bodyLimit = 16 * 1024;
 const record = (data: unknown): data is Record<string, unknown> => !!data && typeof data === 'object' && !Array.isArray(data);
 const matches = (data: unknown, pattern: RegExp): data is string => typeof data === 'string' && pattern.test(data);
 const only = (data: Record<string, unknown>, names: string[]) => Object.keys(data).every(key => names.includes(key));
+const configChange = z.strictObject({
+  deployment_id: z.string().min(1).max(128),
+  by: z.string().regex(/^agent:[a-z0-9][a-z0-9_-]{0,63}$/).optional(),
+  values: z.record(z.string().regex(/^[A-Z][A-Z0-9_]{0,47}$/), z.string().max(512).nullable())
+    .refine(values => Object.keys(values).length <= 32),
+});
 const domainChange = z.strictObject({ action: z.enum(['add', 'remove']), route: z.string().regex(/^[a-z][a-z0-9-]*$/), host: z.string().min(1).max(254) });
 
 async function parseJson(request: Request, limit = bodyLimit) {
@@ -171,6 +186,7 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
   let active: Promise<void> | undefined, scheduled = false, closing = false, reads = 0;
   const provisioning = new Set<Promise<Response>>();
   const domainWrites = new Set<Promise<Response>>();
+  const configWrites = new Set<Promise<Response>>();
   let consoleDomainWrite: Promise<Response> | undefined;
 
   async function preview(request: BridgeRequest): Promise<AppPreview> {
@@ -277,13 +293,34 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
       catch (error) { return errorReply(error instanceof AppBridgeError ? error : new AppBridgeError('unavailable')); }
     }
     const wordpressAlias = pathname === '/apps/wordpress/credentials';
-    const provisioningPath = wordpressAlias || pathname === '/apps/credentials';
+    const configApp = /^\/apps\/([a-z][a-z0-9-]{1,30})\/config$/.exec(pathname)?.[1];
+    // Workspace may also read and change app settings for a campaign agent, through the same configurator.
+    const provisioningPath = wordpressAlias || pathname === '/apps/credentials' || (canProvision && !!configApp);
     if (provisioningPath !== canProvision) return errorReply(new AppBridgeError('provisionForbidden'));
     const isInventory = request.method === 'GET' && pathname === '/apps' && !search;
     if (!canWrite && !canProvision && !isInventory) return errorReply(new AppBridgeError('forbidden'));
     try {
       if (closing) throw new AppBridgeError('unavailable');
       if (search) throw new AppBridgeError('missing');
+      const config = adapter.config;
+      if (configApp && config && (canWrite || canProvision)) {
+        if (request.method === 'GET') return reply(await bounded(() => config.read(configApp)));
+        if (request.method === 'POST') {
+          if (configWrites.size >= 2) throw new AppBridgeError('busy');
+          const work = (async () => {
+            const parsed = configChange.safeParse(await parseJson(request, 32 * 1024));
+            // An agent change must name its agent; the Console's operator change must not claim to be one.
+            if (!parsed.success || canProvision !== !!parsed.data.by) throw new AppBridgeError('invalid');
+            if (closing) throw new AppBridgeError('unavailable');
+            // The configure hook signs in to the app and reads its settings back; allow it two minutes.
+            server.timeout(request, 150);
+            return reply(await config.change(configApp, parsed.data));
+          })();
+          configWrites.add(work);
+          try { return await work; } finally { configWrites.delete(work); }
+        }
+        throw new AppBridgeError('missing');
+      }
       if (canProvision) {
         if (request.method !== 'POST') throw new AppBridgeError('missing');
         if (provisioning.size >= 2) throw new AppBridgeError('busy');

@@ -8,7 +8,7 @@ import type { Operation } from '../core/operation';
 import type { AppManifest } from '../schemas';
 export type HookName = keyof AppManifest['hooks'];
 const quote = (v: string) => `'${v.replace(/'/g, "'\\''")}'`;
-export async function hook(ctx: Context, id: string, name: HookName, op?: Operation) {
+export async function hook(ctx: Context, id: string, name: HookName, op?: Operation, extra: Record<string, string> = {}) {
   const app = await ctx.app(id),
     h = app.manifest.hooks[name];
   if (!h) return [];
@@ -21,6 +21,8 @@ export async function hook(ctx: Context, id: string, name: HookName, op?: Operat
     OMA_BASE_URL: Object.values(t.routes ?? {})[0]?.url ?? '',
   };
   for (const key of app.outputs) if (env[key] !== undefined) injected[key] = env[key];
+  // Config values reach the hook only through its stdin script, never argv or the hook log.
+  Object.assign(injected, extra);
   const script =
     Object.entries(injected)
       .map(([k, v]) => `export ${k}=${quote(v)}`)

@@ -11,6 +11,7 @@ import { AppsApiError, appsClient, appsError, type AppPreview } from "@/lib/apps
 import { appCardActions, appState, type AppsSelection } from "@/lib/apps-view";
 import { appActionName, appActionTitle, appProgressTitle, type AppChoice, useAppOperation } from "@/lib/use-app-operation";
 import { OperationProgress, RuntimeSetup } from "./apps-runtime";
+import { AppConfigDialog } from "./app-config";
 import { AppDomainsDialog } from "./app-domains";
 import { InstallConfirm } from "./install-confirm";
 
@@ -25,6 +26,8 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
   const [choice, setChoice] = useState<AppChoice>();
   const [domainApp, setDomainApp] = useState<LocalApp>();
   const domainsTrigger = useRef<HTMLButtonElement>(null);
+  const [configApp, setConfigApp] = useState<LocalApp>();
+  const configTrigger = useRef<HTMLButtonElement>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -109,6 +112,10 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
                     domainsTrigger.current = event.currentTarget;
                     setDomainApp(app);
                   }}>Domains</Button>
+                  {app.configurable && <Button type="button" variant="outline" disabled={busy} onClick={(event) => {
+                    configTrigger.current = event.currentTarget;
+                    setConfigApp(app);
+                  }}>Settings</Button>}
                   {appCardActions(deployment.state).map((action) => action !== "init" && <Button key={action} type="button"
                     variant={highlighted && selection.intent === action ? "default" : action === "remove" ? "ghost" : "outline"}
                     disabled={busy} onClick={() => choose({ action, app })}>{appActionName[action]}</Button>)}
@@ -136,6 +143,11 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
       {choice?.action === "install" ? <InstallConfirm app={choice.app} onClose={() => setChoice(undefined)} restoreFocus={focusAppsHeading}
         onAccepted={(receipt) => accepted(receipt, choice)} />
         : choice && <AppReview choice={choice} onClose={() => setChoice(undefined)} onAccepted={accepted} />}
+      {configApp && <AppConfigDialog app={configApp} onClose={() => setConfigApp(undefined)} restoreFocus={() => {
+        const trigger = configTrigger.current;
+        if (trigger?.isConnected && !trigger.disabled) trigger.focus();
+        else focusAppsHeading();
+      }} />}
       {domainApp && <AppDomainsDialog app={domainApp} onClose={() => setDomainApp(undefined)} restoreFocus={() => {
         const trigger = domainsTrigger.current;
         if (trigger?.isConnected && !trigger.disabled) trigger.focus();

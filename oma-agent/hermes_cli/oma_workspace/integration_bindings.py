@@ -92,7 +92,7 @@ def _parse_ghost_credentials(value: dict) -> GhostCredentials:
 
 
 def _bridge_json(method: str, route: str, key_env: str, *, limit: int, timeout: int, body: bytes | None = None,
-                 provision: bool = False) -> object:
+                 provision: bool = False, accept: tuple[int, ...] = (200,)) -> object:
     """Call the supervisor-selected bridge directly, without redirects or environment proxies."""
     parts = urlsplit(os.environ.get("OMA_APP_MANAGER_URL", ""))
     key_file = os.environ.get(key_env, "")
@@ -121,9 +121,9 @@ def _bridge_json(method: str, route: str, key_env: str, *, limit: int, timeout: 
     try:
         client.request(method, route, body=body, headers=headers)
         response = client.getresponse()
-        if provision and response.status == 422:
+        if provision and response.status == 422 and 422 not in accept:
             raise AppSetupRequired("Open the app and complete owner setup before retrying Connect.")
-        if response.status != 200:
+        if response.status not in accept:
             raise ValueError
         payload = response.read(limit + 1)
     finally:
@@ -147,6 +147,29 @@ def _provision_app_credentials(binding: Mapping) -> dict:
                           body=json.dumps({key: binding[key] for key in _IDENTITY}).encode())
     if not isinstance(result, dict):
         raise ValueError
+    return result
+
+
+def app_config(binding: Mapping, agent: str, values: Mapping | None = None) -> dict:
+    """Read, or change for a campaign agent, the operator settings of the binding's pinned deployment.
+
+    The host's configure hook applies and verifies a change; password values never come back.
+    A host refusal returns {"error": message}.
+    """
+    checked, _ = _managed_target(binding, binding.get("app_id", ""), binding.get("app_id", "app"))
+    route = f"/apps/{checked['app_id']}/config"
+    accept = (200, 400, 404, 409, 422, 429)
+    if values is None:
+        result = _bridge_json("GET", route, "OMA_APP_MANAGER_PROVISION_KEY_FILE", limit=64 * 1024, timeout=10,
+                              provision=True, accept=accept)
+    else:
+        body = json.dumps({"deployment_id": checked["deployment_id"], "values": dict(values), "by": f"agent:{agent}"})
+        result = _bridge_json("POST", route, "OMA_APP_MANAGER_PROVISION_KEY_FILE", limit=64 * 1024, timeout=160,
+                              provision=True, accept=accept, body=body.encode())
+    if not isinstance(result, dict):
+        raise ValueError
+    if "error" not in result and result.get("deployment_id") != checked["deployment_id"]:
+        return {"error": "The app deployment changed. Reconnect it in Campaign → Tools."}
     return result
 
 

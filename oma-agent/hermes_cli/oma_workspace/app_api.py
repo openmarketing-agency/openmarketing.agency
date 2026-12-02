@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from . import integration_bindings
 from .integration_bindings import resolve_listmonk, resolve_wordpress, site_url
 from .openscreen_files import _NAME, _saves_dir
 
@@ -49,9 +50,37 @@ APPS = {
 }
 
 
-def tools(app: str) -> list[dict]:
+def _settings_tool(app: str) -> dict:
+    return {
+        "name": f"{app}_settings",
+        "description": (
+            f"Read or change this campaign's {app} app settings, such as its email sending (SMTP) server. "
+            "Call with no `values` to read them: each field's name, label, type, help, whether it is set, and its "
+            "value (password fields only say whether they are set). To change, pass `values` mapping field names to "
+            "new values, or null to clear one; fields you leave out keep their saved value. OMA applies the change "
+            "to the app, tests it (an email setting sends a test email to the sender), and keeps the previous settings "
+            "if the app refuses. Only use a password the user gave you for this purpose."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"values": {"type": "object", "additionalProperties": {"type": ["string", "null"]}}},
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True},
+    }
+
+
+def _configurable(binding: dict) -> bool:
+    try:
+        return "error" not in integration_bindings.app_config(binding, "")
+    except (ConnectionError, ValueError, OSError):
+        return False
+
+
+def tools(app: str, binding: dict | None = None) -> list[dict]:
     spec = APPS[app]
-    return [{
+    settings = [_settings_tool(app)] if binding and _configurable(binding) else []
+    return [*settings, {
         "name": spec["tool"],
         "description": spec["description"],
         "inputSchema": {
@@ -121,7 +150,26 @@ def _upload(home: Path, agent: str, relative: object) -> tuple[bytes, str, str]:
     return data, name, mimetypes.guess_type(name)[0] or "application/octet-stream"
 
 
+def settings(app: str, binding: dict, agent: str, arguments: dict) -> dict:
+    values = arguments.get("values")
+    if values is not None and (not isinstance(values, dict) or len(values) > 32 or any(
+            not isinstance(key, str) or not (value is None or isinstance(value, str)) for key, value in values.items())):
+        return _message("values must map setting names to strings, or null to clear one.")
+    try:
+        result = integration_bindings.app_config(binding, agent, values)
+    except (ConnectionError, ValueError, OSError):
+        return _message(f"The host could not reach the campaign's {app} settings. Check the app and retry.")
+    if "error" in result:
+        return _message(str(result["error"]))
+    fields = [{key: field[key] for key in ("name", "label", "type", "options", "default", "required", "help", "set", "value")
+               if key in field and not (key == "value" and field.get("type") == "password")}
+              for field in result.get("fields", []) if isinstance(field, dict)]
+    return _result({"fields": fields, "last_change": result.get("last_config")})
+
+
 def call(home: Path, app: str, binding: dict, agent: str, name: str, arguments: dict) -> dict:
+    if name == f"{app}_settings":
+        return settings(app, binding, agent, arguments)
     method, path, query = arguments.get("method"), arguments.get("path"), arguments.get("query", {})
     if (method not in _METHODS or not isinstance(path, str) or len(path) > 2048 or not _PATH.fullmatch(path)
             or "//" in path or any(part in (".", "..") for part in path.split("/"))

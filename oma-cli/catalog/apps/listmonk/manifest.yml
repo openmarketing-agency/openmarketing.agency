@@ -32,6 +32,45 @@ env:
     secret: true
   - name: PUBLIC_URL
     value: "{url:web}"
+config:
+  - name: FROM_EMAIL
+    label: Sender
+    type: text
+    required: true
+    help: The From address for campaigns, for example "Acme News <news@acme.com>". Your SMTP provider must allow it. Saving sends a test email to this address first.
+    group: Email sending
+  - name: SMTP_HOST
+    label: SMTP host
+    required: true
+    help: For example smtp.postmarkapp.com or email-smtp.us-east-1.amazonaws.com.
+    group: Email sending
+  - name: SMTP_PORT
+    label: SMTP port
+    type: number
+    default: "587"
+    required: true
+    group: Email sending
+  - name: SMTP_TLS
+    label: Encryption
+    type: select
+    options: [STARTTLS, TLS, none]
+    default: STARTTLS
+    group: Email sending
+  - name: SMTP_USERNAME
+    label: SMTP username
+    group: Email sending
+  - name: SMTP_AUTH
+    label: Authentication
+    type: select
+    options: [LOGIN, PLAIN, CRAM-MD5]
+    default: LOGIN
+    help: Used when a username is set. Most providers accept LOGIN or PLAIN.
+    group: Email sending
+  - name: SMTP_PASSWORD
+    label: SMTP password
+    type: password
+    help: Saved on the host only. Leave blank to keep the saved password.
+    group: Email sending
 hooks:
   setup:
     service: verify
@@ -45,6 +84,10 @@ hooks:
     service: verify
     script: hooks/app.sh
     timeout: 60
+  configure:
+    service: verify
+    script: hooks/app.sh
+    timeout: 120
   pre_backup:
     service: db
     script: hooks/dump.sh
