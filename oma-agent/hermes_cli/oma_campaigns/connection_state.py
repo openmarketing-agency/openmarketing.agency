@@ -78,13 +78,13 @@ def _add_binding(bindings: dict, key: object, binding: object) -> None:
 
 
 def pack_bindings(bindings: Mapping) -> dict:
-    """Write one shared route while retaining which apps explicitly selected it."""
+    """Write one shared Composio route and retain explicit disconnects."""
     result = {}
     composio = []
     for key, binding in bindings.items():
         if binding and binding["source"] == COMPOSIO:
             composio.append(key)
-        elif binding:
+        else:
             result[key] = binding
     if composio:
         result[COMPOSIO] = {"source": COMPOSIO, "integrations": sorted(composio)}
@@ -126,7 +126,7 @@ def validate_routing(campaign: Mapping) -> dict[str, str | None]:
 def _composio_server(name: str, server: Mapping) -> bool:
     url = server.get("url")
     return name.casefold() == "composio" or (
-        isinstance(url, str) and bool(re.match(r"https://(?:backend\.composio\.dev/tool_router/|connect\.composio\.dev/)", url, re.I))
+        isinstance(url, str) and bool(re.match(r"https://(?:backend\.composio\.dev/tool_router/|connect\.composio\.dev/)", url, re.IGNORECASE))
     )
 
 

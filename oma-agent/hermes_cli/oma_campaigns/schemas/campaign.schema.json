@@ -57,7 +57,7 @@
   },
   "$defs": {
     "integration_connections": {
-      "type": "object", "description": "Explicit sources by integration, with one shared Composio entry. Older per-app Composio selections and nulls are accepted for compatibility.",
+      "type": "object", "description": "Explicit sources by integration, with one shared Composio entry. Null entries preserve explicit disconnects. Older per-app Composio selections are accepted for compatibility.",
       "propertyNames": { "$ref": "#/properties/id", "maxLength": 64 },
       "properties": {
         "composio": {

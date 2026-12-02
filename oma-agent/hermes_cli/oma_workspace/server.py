@@ -1854,7 +1854,51 @@ def read_saved_campaign(root, campaign_id):
         return parse_record(source, campaign_id)
 
 
-def campaign_tool_connections(root, campaign_id):
+def campaign_tool_connections(root, campaign_id, edit_lock=None):
+    """Report each integration's source and status.
+
+    With ``edit_lock``, an integration that has no saved source and whose Composio toolkit has an
+    active connection defaults to Composio: the binding is saved like a Change source choice.
+    """
+    result = _campaign_tool_connections(root, campaign_id)
+    if edit_lock is None or not result["configured"]:
+        return result
+    defaults = [row["id"] for row in result["integrations"]
+                if not row["explicit"] and row["composio"] and result["connections"].get(row["composio"]) is True]
+    if defaults and default_composio_bindings(root, campaign_id, defaults, edit_lock):
+        result = _campaign_tool_connections(root, campaign_id, probe=(True, result["connections"], None))
+    return result
+
+
+def default_composio_bindings(root, campaign_id, keys, edit_lock):
+    """Save Composio as the source of each integration that still has no saved source. Never overrides a choice."""
+    binding = {"source": connection_state.COMPOSIO}
+    saved_any = False
+    for key in keys:
+        def revised(source, key=key):
+            current = parse_record(source, campaign_id)
+            selected = connection_state.selected_ids(current)
+            try:
+                saved = connection_state.saved_bindings(current)
+                if key not in selected or key in saved:
+                    raise WorkspaceError(409, "This campaign changed. Reload its tools and try again.")
+                proposed = {**current, "integrations": selected,
+                            connection_state.CONNECTIONS: connection_state.pack_bindings({**saved, key: binding})}
+                connection_state.validate_routing(proposed)
+            except ValueError as error:
+                raise WorkspaceError(422, str(error)) from None
+            return proposed
+
+        try:
+            persist_integration_connection(root, campaign_id, edit_lock, revised, key, binding, None, None)
+            saved_any = True
+        except WorkspaceError:
+            # A concurrent edit or invalid campaign wins; the row keeps showing no source.
+            continue
+    return saved_any
+
+
+def _campaign_tool_connections(root, campaign_id, *, probe=None):
     with editable_record(root, "campaigns", campaign_id) as (_, source, _):
         data = parse_record(source, campaign_id)
     try:
@@ -1871,9 +1915,10 @@ def campaign_tool_connections(root, campaign_id):
             inventory = bindings.load_inventory()
         except ConnectionError:
             pass
-    slugs = [catalog[key]["composio"] for key, selected in effective.items()
-             if selected == "composio" and catalog.get(key, {}).get("composio")]
-    configured, connections, error = query_campaign_composio(root, slugs)
+    # Check every mapped toolkit, not only the rows already routed through Composio, so the
+    # console can show which tools are connected in Composio before a source is chosen.
+    slugs = sorted({catalog[key]["composio"] for key in effective if catalog.get(key, {}).get("composio")})
+    configured, connections, error = query_campaign_composio(root, slugs) if probe is None else probe
     rows = []
     for key, selected in effective.items():
         item = catalog.get(key, {})
@@ -1924,8 +1969,8 @@ def query_campaign_composio(root, slugs):
         return False, {}, None
     if not slugs:
         return True, {}, None
-    # Don't hold the workspace edit lock over remote I/O, and run one check at a time.
-    if not COMPOSIO_STATUS_PROBE.acquire(blocking=False):
+    # Leave time for the 20-second probe and local I/O within the Console's 25-second read deadline.
+    if not COMPOSIO_STATUS_PROBE.acquire(timeout=2):
         return True, {}, "Another Composio connection check is running. Try again in a moment."
     try:
         found = toolkit_connections(composio["url"], {composio["header"]: key}, [slug.lower() for slug in slugs])
@@ -2597,7 +2642,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         approval = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/(approve|schedule|post-now)", self.path)
         connection = re.fullmatch(r"/workspace/campaigns/([^/]+)/integration-connection", self.path)
         activity = re.fullmatch(r"/workspace/campaigns/([^/]+)/activity", self.path)
-        path = re.fullmatch(r"/workspace/(campaigns|agents)/([^/]+)/(sync|deploy|plan-chat|tool-plan)", self.path)
+        path = re.fullmatch(r"/workspace/(campaigns|agents)/([^/]+)/(sync|deploy|plan-chat|tool-plan|tool-connections)", self.path)
         shared_model = self.path == "/workspace/agents/model"
         campaign_suggestion = self.path == "/workspace/campaign-suggestions"
         selection_import = self.path == "/workspace/tool-selections/import"
@@ -2609,11 +2654,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         try:
             tool_plan = path and path[3] == "tool-plan"
-            if (approval or connection or tool_plan or campaign_suggestion) and self.headers.get_content_type() != "application/json":
+            connection_refresh = path and path[3] == "tool-connections"
+            if (approval or connection or tool_plan or connection_refresh or campaign_suggestion) and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "This update requires a JSON request.")
             if task and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "Task updates require a JSON request.")
-            request = self.read_update(1024 if approval or tool_plan or campaign_suggestion
+            request = self.read_update(1024 if approval or tool_plan or connection_refresh or campaign_suggestion
                                        else 4096 if connection else 32 * 1024 if task else MAX_FILE_SIZE)
             if connection:
                 binding = request.get("binding") if isinstance(request, dict) else None
@@ -2621,6 +2667,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 accepted = private and external_mcp.admin_allowed(self.server.root.parent, self.headers.get_all(external_mcp.ADMIN_HEADER, []))
                 result = update_campaign_integration_connection(self.server.root, connection[1], request, self.server.edit_lock,
                                                                   external_admin=accepted)
+            elif connection_refresh:
+                if request != {}:
+                    raise WorkspaceError(422, "Refresh campaign tools without supplying connection settings.")
+                result = campaign_tool_connections(self.server.root, path[2], self.server.edit_lock)
             elif activity:
                 result = campaign_agent_activity(self.server.root, activity[1], request)
             elif task:

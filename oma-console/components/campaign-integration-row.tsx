@@ -51,11 +51,14 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
   const local = localAppPreview(row);
   const current = row.binding;
   const currentExternal = current?.source === "external-mcp" ? row.external_endpoints.find(({ id }) => id === current.endpoint_id) : undefined;
-  const currentSource = currentExternal ? `${currentExternal.name} · External MCP` : current ? labels[current.source] : "Not connected";
+  const unsetSource = row.explicit ? "Disconnected" : "No source chosen";
+  const currentSource = currentExternal ? `${currentExternal.name} · External MCP` : current ? labels[current.source] : unsetSource;
   const composioState = composioStatus(status, row.composio, row.composio_status);
   const activeState = current?.source === "oma-managed" ? localReadiness[local.replaced ? "replaced" : local.state]
     : current?.source === "external-mcp" ? (currentExternal ? null : "Saved External MCP is no longer approved")
       : current?.source === "composio" ? composioState : null;
+  // Composio reports this toolkit connected, but the campaign doesn't route it through Composio yet.
+  const composioReady = Boolean(row.composio && status.connections[row.composio] === true) && current?.source !== "composio";
   const canEdit = Boolean(revision) && !disabled && !pending;
   const externalChoices = externalMcpChoices(row);
   const sources = toolSourceOptions(row).filter(({ source: option }) => option !== "external-mcp" || !externalChoices.length);
@@ -123,7 +126,10 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
         <div>
           <strong className="campaign-tools-name">{row.name}</strong>
           <p className="campaign-tools-status">{row.applied ? "Current source" : "Saved source"}: {currentSource}</p>
-          {activeState && <p className="campaign-tools-status">{activeState}</p>}
+          {activeState && <p className="campaign-tools-status" data-connected={activeState === "Connected" || undefined}>{activeState}</p>}
+          {composioReady && <p className="campaign-tools-status" data-connected>
+            Connected in Composio{editing ? "" : " · Change source to use it"}
+          </p>}
           {current?.source === "oma-managed" && !local.replaced && local.url && <p className="campaign-tools-status">{local.url}</p>}
           {!row.applied && <p className="campaign-integration-saved" role="status">Saved · sync required</p>}
         </div>
@@ -145,6 +151,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
             <option value="">Choose a source</option>
             {sources.map(({ source: option, enabled }) => <option key={option} value={option} disabled={!enabled}>
               {labels[option]}{!enabled && (option === "oma-managed" ? " — no connector yet" : " — no toolkit mapping")}
+              {option === "composio" && enabled && row.composio && status.connections[row.composio] === true ? " — connected" : ""}
             </option>)}
             {externalChoices.length > 0 && <optgroup label="External MCPs">
               {externalChoices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}

@@ -9,6 +9,8 @@ import sqlite3
 import subprocess
 import sys
 from threading import Event, Lock, Thread
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 import pytest
 from hermes_yaml import safe_dump, safe_load
@@ -348,17 +350,18 @@ def test_failed_journal_commit_restores_previous_deployment_binding(campaign, ma
     assert bindings.resolve_wordpress(root.parent, BINDING) == previous
 
 
-def test_legacy_clear_removes_the_saved_binding_and_checks_revision(campaign):
+def test_clear_preserves_an_explicit_disconnect_and_checks_revision(campaign):
     root, path = campaign
     original = server.campaign_tool_connections(root, "test")
     result = server.update_campaign_integration_connection(root, "test", {
         "revision": original["revision"], "integration_id": "wordpress-com", "binding": None,
     }, Lock())
     assert result["revision"] != original["revision"]
-    assert safe_load(path.read_text())["integration_connections"] == {}
+    assert safe_load(path.read_text())["integration_connections"] == {"wordpress": None}
     assert safe_load(path.read_text())["integrations"] == ["wordpress"]
     current = server.campaign_tool_connections(root, "test")
     assert current["integrations"][0]["binding"] is None
+    assert current["integrations"][0]["explicit"]
     assert not current["integrations"][0]["applied"]
     with pytest.raises(server.WorkspaceError) as stale:
         server.update_campaign_integration_connection(root, "test", {
@@ -669,7 +672,7 @@ def test_selected_composio_failure_does_not_hide_running_wordpress(campaign, mon
                   "deployment_name": "Blog", "url": "https://blog.example.test"}}]})
 
     def unavailable(_url, _headers, toolkits):
-        assert toolkits == ["github"]
+        assert toolkits == ["github", "wordpress_com"]
         raise server.MCPCheckError("Unavailable")
 
     monkeypatch.setattr(server, "toolkit_connections", unavailable)
@@ -742,3 +745,72 @@ def test_default_agent_reads_the_legacy_composio_router_layout_only_when_exact()
                    {"mcp_servers": {"composio": {**router, "headers": {"x-api-key": "literal-key"}}}},
                    {"mcp_servers": {"composio": {**router, "headers": {**router["headers"], "x-extra": "1"}}}}):
         assert legacy_default_composio_router(record) is None
+
+
+def test_composio_is_the_default_source_for_connected_toolkits(campaign, monkeypatch):
+    from threading import Lock
+    from yaml import safe_load
+
+    root, path = campaign
+    path.write_text(safe_dump({
+        "id": "test", "integrations": ["github", "google-search-console", "google-analytics", "gmail", "hacker-news"],
+        "integration_connections": {
+            "google-analytics": {"source": "external-mcp", "endpoint_id": "docs"},
+            "google-search-console": None,
+        },
+    }))
+    default = root / "agents/default/config.yaml"
+    default.parent.mkdir(parents=True)
+    default.write_text(safe_dump({"id": "default", "composio_router": {
+        "url": "https://connect.composio.dev/mcp", "headers": {"x-consumer-api-key": "${COMPOSIO_API_KEY}"},
+    }}))
+    (root.parent / ".env").write_text("COMPOSIO_API_KEY=ck_fixture\n")
+    reported = {"github": True, "google_search_console": True, "google_analytics": True, "gmail": False}
+    probes = []
+
+    def check(_url, _headers, toolkits):
+        probes.append(toolkits)
+        return {slug: reported[slug] for slug in toolkits if slug in reported}
+
+    monkeypatch.setattr(server, "toolkit_connections", check)
+
+    before = path.read_bytes()
+    token = "c" * 64
+    with server.WorkspaceHTTPServer(("127.0.0.1", 0), root, token) as http:
+        thread = Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+        url = f"http://127.0.0.1:{http.server_port}/workspace/campaigns/test/tool-connections"
+        headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        try:
+            with urlopen(Request(url, headers=headers), timeout=5) as response:
+                assert not json.load(response)["integrations"][0]["explicit"]
+            assert path.read_bytes() == before
+            with pytest.raises(HTTPError) as invalid:
+                urlopen(Request(url, headers=headers, data=b'{"integration_id":"github"}'), timeout=5)
+            assert invalid.value.code == 422
+            assert path.read_bytes() == before
+            with urlopen(Request(url, headers=headers, data=b"{}"), timeout=5) as response:
+                refreshed = json.load(response)
+        finally:
+            http.shutdown()
+            thread.join()
+    assert len(probes) == 2, "the refresh reuses the initial lookup after persisting defaults"
+    rows = {row["id"]: row for row in refreshed["integrations"]}
+    # Connected and unset: defaults to Composio.
+    assert rows["github"]["binding"] == {"source": "composio"} and rows["github"]["composio_status"] == "connected"
+    # Not connected in Composio, no toolkit, or an explicit saved choice: left alone.
+    assert rows["google-search-console"]["binding"] is None
+    assert rows["google-search-console"]["explicit"]
+    assert rows["gmail"]["binding"] is None
+    assert rows["hacker-news"]["binding"] is None
+    assert rows["google-analytics"]["binding"] == {"source": "external-mcp", "endpoint_id": "docs"}
+    assert safe_load(path.read_text())["integration_connections"]["composio"] == {"source": "composio", "integrations": ["github"]}
+
+    server.update_campaign_integration_connection(
+        root, "test", {"revision": refreshed["revision"], "integration_id": "github", "binding": None}, Lock()
+    )
+    disconnected = path.read_bytes()
+    rows = {row["id"]: row for row in server.campaign_tool_connections(root, "test", Lock())["integrations"]}
+    assert rows["github"]["binding"] is None and rows["github"]["explicit"]
+    assert rows["google-search-console"]["binding"] is None and rows["google-search-console"]["explicit"]
+    assert path.read_bytes() == disconnected

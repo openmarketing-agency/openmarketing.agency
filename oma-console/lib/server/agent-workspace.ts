@@ -571,7 +571,25 @@ export type CampaignToolConnections = z.infer<typeof toolConnections>;
 /** Read saved source and per-source readiness; older agents return only the Composio check. */
 export async function readCampaignToolConnections(id: string): Promise<CampaignToolConnections> {
   if (!workspaceId.safeParse(id).success) throw new WorkspaceRequestError(404, "Campaign not found.");
-  const result = toolConnections.safeParse(await workspaceRequest("/workspace/campaigns/" + id + "/tool-connections"));
+  return parseCampaignToolConnections(await workspaceRequest(`/workspace/campaigns/${id}/tool-connections`));
+}
+
+/** Refresh source status and let the agent save eligible connection defaults. */
+export async function refreshCampaignToolConnections(id: string): Promise<CampaignToolConnections> {
+  if (!workspaceId.safeParse(id).success) throw new WorkspaceRequestError(404, "Campaign not found.");
+  try {
+    return parseCampaignToolConnections(await workspaceRequest(`/workspace/campaigns/${id}/tool-connections`, {}, "POST"));
+  } catch (error) {
+    if (error instanceof WorkspaceRequestError &&
+        (error.status === 405 || (error.status === 404 && error.message === "Unknown workspace request."))) {
+      return readCampaignToolConnections(id);
+    }
+    throw error;
+  }
+}
+
+function parseCampaignToolConnections(value: unknown): CampaignToolConnections {
+  const result = toolConnections.safeParse(value);
   if (!result.success) throw new WorkspaceRequestError(502, "The agent workspace returned invalid tool connections.");
   return result.data;
 }

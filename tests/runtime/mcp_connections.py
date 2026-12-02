@@ -87,25 +87,27 @@ class ComposioConnectionsTest(unittest.TestCase):
             if method == "initialize":
                 result = initialized(body)
             elif method == "tools/list":
-                result = {"tools": [{"name": "COMPOSIO_SEARCH_TOOLS", "inputSchema": {"type": "object"}}]}
+                result = {"tools": [{"name": "COMPOSIO_MANAGE_CONNECTIONS", "inputSchema": {"type": "object"}}]}
             else:
-                self.assertEqual((method, body["params"]["name"]), ("tools/call", "COMPOSIO_SEARCH_TOOLS"))
-                self.queries = body["params"]["arguments"]["queries"]
+                self.assertEqual((method, body["params"]["name"]), ("tools/call", "COMPOSIO_MANAGE_CONNECTIONS"))
+                self.queries = body["params"]["arguments"]["toolkits"]
                 result = {"content": [{"type": "text", "text": json.dumps(payload)}], "isError": error}
             return httpx2.Response(200, json=rpc(body, result))
 
         return toolkit_connections(COMPOSIO_URL, {"x-consumer-api-key": "ck_fixture"}, toolkits,
                                    transport=httpx2.MockTransport(respond))
 
-    def test_reads_active_connections_from_the_search_tool(self):
-        payload = {"successful": True, "data": {"toolkit_connection_statuses": [
-            {"toolkit": "github", "has_active_connection": True},
-            {"toolkit": "slack", "has_active_connection": False},
-            {"toolkit": "notion", "has_active_connection": True},
-        ]}}
-        self.assertEqual(self.search(["slack", "github"], payload), {"github": True, "slack": False})
+    def test_reads_active_connections_by_exact_slug(self):
+        payload = {"successful": True, "data": {"results": {
+            "github": {"toolkit": "github", "status": "active", "accounts": [{"id": "a", "status": "active"}]},
+            "slack": {"toolkit": "slack", "status": "initiated", "accounts": []},
+            "gmail": {"toolkit": "gmail", "status": "active", "accounts": [{"id": "b", "status": "EXPIRED"}]},
+            "notion": {"toolkit": "notion", "status": "active", "accounts": [{"id": "c", "status": "active"}]},
+        }}}
+        self.assertEqual(self.search(["slack", "github", "gmail"], payload), {"github": True, "slack": False, "gmail": False})
         self.assertEqual(set(self.calls), {"ck_fixture"})
-        self.assertEqual(len(self.queries), 2)
+        # Only the side-effect-free "list" action, one entry per requested slug.
+        self.assertEqual(self.queries, [{"name": name, "action": "list"} for name in ("github", "gmail", "slack")])
         self.assertEqual(toolkit_connections(COMPOSIO_URL, {}, []), {})
 
     def test_failures_do_not_reflect_the_response(self):
@@ -113,6 +115,10 @@ class ComposioConnectionsTest(unittest.TestCase):
             with self.assertRaisesRegex(MCPCheckError, "Couldn’t check Composio connections") as caught:
                 self.search(["github"], payload, error=error)
             self.assertNotIn("secret-detail", str(caught.exception))
+
+    def test_malformed_account_lists_do_not_count_as_active(self):
+        payload = {"data": {"results": {"github": {"accounts": 1}}}}
+        self.assertEqual(self.search(["github"], payload), {"github": False})
 
     def test_endpoint_uses_the_default_agent_router_and_profile_key(self):
         with TemporaryDirectory() as temporary:

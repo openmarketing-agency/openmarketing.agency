@@ -4,7 +4,9 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { readCampaignToolConnections, saveCampaignIntegrationConnection, saveCampaignConfiguration } from "../lib/server/agent-workspace";
+import {
+  readCampaignToolConnections, refreshCampaignToolConnections, saveCampaignIntegrationConnection, saveCampaignConfiguration,
+} from "../lib/server/agent-workspace";
 
 const revision = "a".repeat(64);
 const binding = { source: "oma-managed", instance_id: "inst_0123456789ab", app_id: "wordpress",
@@ -28,9 +30,22 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   const configuration = { revision, provider: "", modelId: "", baseUrl: "", hasModelKey: false };
   let returned: unknown = legacy;
   let error: { status: number; message: string } | undefined;
+  let refreshError: { status: number; message: string } | undefined;
+  const connectionCalls: { method?: string; body?: unknown }[] = [];
   const writes: { method?: string; url?: string; body: unknown }[] = [];
   const server = createServer(async (req, res) => {
     if (req.url === `${path}/tool-connections`) {
+      if (req.method === "POST") {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        connectionCalls.push({ method: req.method, body: JSON.parse(body) });
+        if (refreshError) {
+          res.writeHead(refreshError.status).end(JSON.stringify({ message: refreshError.message }));
+          return;
+        }
+      } else {
+        connectionCalls.push({ method: req.method });
+      }
       res.end(JSON.stringify(returned));
       return;
     }
@@ -75,6 +90,20 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   assert.equal(modern.integrations?.[1]?.composio_status, "not-selected");
   assert.equal(modern.revision, revision);
   assert.doesNotMatch(JSON.stringify(modern), /synthetic app password/);
+  assert.deepEqual(connectionCalls.splice(0), [{ method: "GET" }, { method: "GET" }]);
+
+  assert.deepEqual(await refreshCampaignToolConnections("demo"), modern);
+  assert.deepEqual(connectionCalls.splice(0), [{ method: "POST", body: {} }]);
+  refreshError = { status: 404, message: "Unknown workspace request." };
+  assert.deepEqual(await refreshCampaignToolConnections("demo"), modern);
+  assert.deepEqual(connectionCalls.splice(0), [{ method: "POST", body: {} }, { method: "GET" }]);
+  refreshError = { status: 405, message: "Method not allowed." };
+  assert.deepEqual(await refreshCampaignToolConnections("demo"), modern);
+  assert.deepEqual(connectionCalls.splice(0), [{ method: "POST", body: {} }, { method: "GET" }]);
+  refreshError = { status: 404, message: "Campaign not found." };
+  await assert.rejects(refreshCampaignToolConnections("demo"), refreshError);
+  assert.deepEqual(connectionCalls.splice(0), [{ method: "POST", body: {} }]);
+  refreshError = undefined;
 
   const input = { revision, integration_id: "wordpress", binding };
   assert.deepEqual(await saveCampaignIntegrationConnection("demo", input), { staged: true });
@@ -93,6 +122,7 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   const model = { ...configuration, modelKey: "" };
   assert.match((await saveCampaignConfiguration("demo", model, true)).error ?? "", /Choose a connection in Tools for: GitHub/);
   assert.deepEqual(writes, []);
+  assert.deepEqual(connectionCalls.splice(0), [{ method: "GET" }]);
   returned = { ...legacy, integrations: [integration] };
   assert.equal((await saveCampaignConfiguration("demo", model, true)).deployed, true, "local selection doesn't need a legacy MCP URL");
   assert.deepEqual(writes.splice(0).map(({ url }) => url), ["config", "sync", "deploy", "lifecycle"].map((part) => `${path}/${part}`));

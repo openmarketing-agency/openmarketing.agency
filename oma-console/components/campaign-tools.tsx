@@ -28,7 +28,9 @@ export function CampaignTools({ campaign, agentNames, agentToolsets, disabled, r
     current.current = controller;
     setStatus((previous) => ({ ...previous, loading: true, error: undefined }));
     try {
-      const response = await fetch(`/api/campaigns/${encodeURIComponent(id)}/tools`, { cache: "no-store", signal: controller.signal });
+      const response = await fetch(`/api/campaigns/${encodeURIComponent(id)}/tools`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal: controller.signal,
+      });
       if (!response.ok) throw new Error("Couldn’t check tool connections");
       const data: CampaignToolConnections = await response.json();
       if (!controller.signal.aborted) setStatus({ loading: false, data });

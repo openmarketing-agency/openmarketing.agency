@@ -1000,6 +1000,11 @@
 .campaign-integration-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .campaign-integration-summary > div { display: grid; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
 .campaign-integration-summary p { margin: 0; }
+.campaign-tools-status[data-connected] { display: inline-flex; align-items: center; gap: 6px; color: var(--positive); font-weight: 600; }
+.campaign-tools-status[data-connected]::before {
+  content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--positive);
+  box-shadow: 0 0 0 3px var(--positive-soft);
+}
 .campaign-integration-saved { justify-self: start; color: var(--warning); font-size: 0.8125rem; font-weight: 600; }
 .campaign-integration-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: start; min-width: 0; }
 .campaign-integration-panel > label { display: grid; gap: 5px; width: min(100%, 26rem); font-size: 0.875rem; }
