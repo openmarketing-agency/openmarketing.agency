@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Run on a disposable Linux or macOS host with Docker and a dedicated test account.
+# Run from an existing non-root account on a disposable Linux or macOS host with Docker.
 set -euo pipefail
-[[ $# -ge 2 && $# -le 3 && $(id -u) == 0 ]] || { printf 'Usage (as root): OMA_TEST_AGENT_USER=user bash tests/runtime/smoke-native.sh OMA FIRST_BUNDLE [SECOND_BUNDLE]\n' >&2; exit 2; }
+[[ $# -ge 2 && $# -le 3 && $(id -u) == 0 && ${SUDO_UID:-} =~ ^[1-9][0-9]*$ ]] || { printf 'Usage (from an existing non-root account): sudo bash tests/runtime/smoke-native.sh OMA FIRST_BUNDLE [SECOND_BUNDLE]\n' >&2; exit 2; }
 site=$(cd "$(dirname "$0")" && pwd -P)
 oma=$(realpath "$1")
 first=$(realpath "$2")
 second=
 if [[ $# == 3 ]]; then second=$(realpath "$3"); fi
-export OMA_AGENT_USER=${OMA_TEST_AGENT_USER:?Use a dedicated test account outside production}
+agent_ids=$(id -u "$SUDO_USER"):$(id -g "$SUDO_USER")
 # The directory must meet OMA's ownership checks and, on macOS, be shared
 # with the Docker VM. The macOS system root is read-only.
 if [[ $(uname -s) == Darwin ]]; then
@@ -49,13 +49,14 @@ check_status() {
 first_version=$(version "$first")
 
 "$oma" install --bundle "$first"
+python3 -c 'import json, os, sys; uid, gid = map(int, sys.argv[1].split(":")); pin = json.load(open(".oma/native-install.json")); assert os.stat(".oma/agent").st_uid == uid and pin["identity"] == {"uid": uid, "gid": gid} and pin["consoleIdentity"]["uid"] != uid' "$agent_ids"
 check_status "$first_version" 0
 test "$("${compose[@]}" config --services)" = console
 "$oma" start
 check_status "$first_version" 1
 test -S .oma/agent.sock
 python3 -c 'import os,stat; s=os.stat(".oma/agent.sock"); assert stat.S_IMODE(s.st_mode)==0o600 and s.st_uid==0'
-agent_ids=$(id -u "$OMA_AGENT_USER"):$(id -g "$OMA_AGENT_USER")
+
 install -d -m 0700 -o "${agent_ids%:*}" -g "${agent_ids#*:}" .oma/agent/oma/brands .oma/agent/oma/brands/qa-native
 printf 'id: qa-native\nname: Before edit\ndescription: Fixture\nknowledge_base: Before edit\n' > .oma/agent/oma/brands/qa-native/config.yaml
 chown "$agent_ids" .oma/agent/oma/brands/qa-native/config.yaml

@@ -6,13 +6,12 @@ For an editable wiring diagram, see [OMA environment wiring](oma-environment-var
 
 ## OMA CLI
 
-The CLI reads these settings on the host. Set `OMA_AGENT_USER` in the command environment on first install, for example `sudo OMA_AGENT_USER=oma-agent oma install`. The Agent account must already exist. Identity settings are saved at installation time; they are not changed by editing `./.oma/.env`.
+The CLI reads these settings on the host. On first install, run `sudo oma install` from the existing non-root account that should run the Agent. The CLI uses sudo's caller UID (`SUDO_UID`), not an OMA account setting. Identity settings are pinned at installation time; they are not changed by editing `./.oma/.env` or rerunning an upgrade as a different user.
 
 ```yaml
 oma-cli:
   # Command environment; not read from ./.oma/.env.
-  OMA_AGENT_USER:      # Existing non-root account for Gateway, Workspace API, and Kanban.
-  OMA_CONSOLE_UID:     # Console container UID and owner of its data and key copies; default 1000.
+  OMA_CONSOLE_UID:     # Console container UID and owner of its data and key copies; defaults to 1000, or 10001 if the Agent uses 1000.
   OMA_CONSOLE_GID:     # Console container GID; default 1000.
   OMA_R2_PUBLIC_URL:   # Optional HTTPS release base for source tools or builds without an embedded URL; default https://release.openmarketing.agency.
 

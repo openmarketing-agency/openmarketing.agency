@@ -46,9 +46,10 @@ A fresh file-backed OMA install also creates a `maintenance` profile. It enables
 `file`, `skills`, and `memory` are eager; the others are available
 through Tool Search where supported. Use `hermes -p maintenance` to select the
 profile. The installer uses `hermes_cli/data/profiles/maintenance/` for its tool config,
-`SOUL.md`, and `omactl` skill. The live profile is stored under
-`$HERMES_HOME/profiles/maintenance/` and is not overwritten on upgrade. The
-`omactl` CLI is a separate runtime prerequisite.
+`SOUL.md`, and `oma-operations` skill. The live profile is stored under
+`$HERMES_HOME/profiles/maintenance/` and is not overwritten on upgrade. Use the
+host `oma` CLI to diagnose the stack and `oma apps` to inspect and operate catalog
+apps, subject to the Agent account's host permissions.
 
 OMA installs the official Camofox plugin through Hermes's default-plugin
 installer, subject to the profile's automatic-install policy. This doesn't
@@ -89,7 +90,10 @@ skills, approvals, Kanban routing, the config version, and plugin selection and
 installation metadata when present. The Camofox installer runs separately: its
 installation marker is absent from the snapshot if installation hasn't finished
 when the record is created. The `default` profile gets `oma-agents`, `oma-brand`,
-`oma-campaigns`, `oma-onboarding`, and `oma-playbook`; `maintenance` gets `omactl`.
+`oma-campaigns`, `oma-onboarding`, and `oma-playbook`; `maintenance` gets `oma-operations`.
+Setup makes the replacement skill available to existing maintenance profiles without
+deleting old `omactl` files or overwriting saved personas. If a saved persona
+still names `omactl`, update it to reference `oma-operations`.
 These starter skills don't need `oma_skills` entries. Their source packages are
 placed under `oma-bundle/skills/oma/`. New `default` and `maintenance` records
 also select `humanizer` in `oma_skills` when setup can install it without

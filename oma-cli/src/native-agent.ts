@@ -45,7 +45,6 @@ const validPath = (path: string) => isAbsolute(path) && normalize(path) === path
 const projectPattern = /^oma-[a-f0-9]{16}$/;
 const accountPattern = /^[a-zA-Z_][a-zA-Z0-9_.-]*\$?$/;
 const numericIdPattern = /^[1-9][0-9]*$/;
-const privilegedGroup = /^(root|sudo|wheel|docker|admin)$/;
 
 function requireNativeAdmin() {
   if (!['linux', 'darwin'].includes(process.platform) || process.geteuid?.() !== 0) {
@@ -68,47 +67,45 @@ async function lookupAccount(user: string, runner: NativeAgentRunner) {
 }
 
 /** Resolve by account name or pinned numeric UID. Never creates/changes an account. */
-export async function resolveNativeAgentUser(user: string, consoleUid: number, pinned?: NativeAgentIdentity,
+export async function resolveNativeAgentUser(user: string, consoleUid: number | undefined, pinned?: NativeAgentIdentity,
   runner: NativeAgentRunner = run): Promise<NativeAgentIdentity> {
   if (runner === run) requireNativeAdmin();
-  if (!validId(consoleUid) || !(accountPattern.test(user) || numericIdPattern.test(user)) || user === 'root') {
-    throw new Error('Select a dedicated non-root OMA agent account and a distinct non-root console UID.');
+  if ((consoleUid !== undefined && !validId(consoleUid)) || !(accountPattern.test(user) || numericIdPattern.test(user)) || user === 'root') {
+    throw new Error('OMA requires a non-root Agent account and a distinct non-root Console UID.');
   }
   const account = await lookupAccount(user, runner);
   if (!account || account.uid === consoleUid) {
-    throw new Error('The OMA agent needs a dedicated non-root account distinct from the console UID.');
+    throw new Error('The OMA Agent account must exist, be non-root, and be distinct from the Console UID.');
   }
   const { name, uid, gid, record } = account;
   if (pinned && (uid !== pinned.uid || gid !== pinned.gid)) throw new Error('The pinned OMA agent UID/GID mapping changed.');
   const canonical = await lookupAccount(user === name ? String(uid) : name, runner);
   if (canonical?.record !== record) {
-    throw new Error('The OMA agent UID must resolve unambiguously to the dedicated account.');
-  }
-  const [groups, names] = await Promise.all([
-    runner(['/usr/bin/id', '-G', name]), runner(['/usr/bin/id', '-Gn', name]),
-  ]);
-  const groupIds = groups.stdout.trim().split(/\s+/);
-  const groupNames = names.stdout.trim().split(/\s+/);
-  if (groups.code !== 0 || names.code !== 0 || !groupIds.includes(String(gid)) || !groupNames[0] ||
-    groupIds.some(id => !numericIdPattern.test(id) || !validId(Number(id)) || (process.platform === 'darwin' && id === '80')) ||
-    groupNames.some(group => privilegedGroup.test(group))) {
-    throw new Error('The dedicated OMA agent account must not belong to privileged groups (root, sudo, wheel, docker, admin).');
+    throw new Error('The OMA Agent UID must resolve unambiguously to the selected account.');
   }
   return { uid, gid };
+}
+
+export async function resolveNativeInstallUser(sudoUid: string | undefined, consoleUid?: number, runner?: NativeAgentRunner) {
+  if (!sudoUid || !numericIdPattern.test(sudoUid) || !validId(Number(sudoUid))) {
+    throw new Error('Run sudo oma install from the non-root account that should run the Agent.');
+  }
+  const identity = await resolveNativeAgentUser(sudoUid, consoleUid, undefined, runner);
+  // UID 1000 is commonly both the installer and the default container user.
+  return { agentUser: sudoUid, identity, consoleUid: consoleUid ?? (identity.uid === 1000 ? 10001 : 1000) };
 }
 
 // macOS has no setpriv. Its system Ruby exposes the credential syscalls and
 // execs the final program in place (no shell, sudo policy, or monitor process).
 const darwinDropPrivileges = [
+  'require "etc"',
   'uid, gid = ARGV.shift(2).map { |id| Integer(id, 10) }',
   'abort "Invalid OMA agent identity." unless uid > 0 && gid > 0 && Process.euid == 0',
-  // Darwin treats the first group as effective; provide only the target GID,
-  // with no inherited or directory-service supplemental memberships.
-  'Process.groups = [gid]',
+  'Process.initgroups(Etc.getpwuid(uid).name, gid)',
   'Process::Sys.setgid(gid)',
   'Process::Sys.setuid(uid)',
   'abort "Could not select the OMA agent identity." unless Process.uid == uid && Process.euid == uid &&',
-  '  Process.gid == gid && Process.egid == gid && Process.groups.all? { |group| group == gid }',
+  ' Process.gid == gid && Process.egid == gid',
   'command = ARGV.shift',
   'exec([command, command], *ARGV)',
 ].join('\n');
@@ -117,7 +114,7 @@ function installedAgentArgv({ uid, gid }: NativeAgentIdentity, argv: readonly [s
   if (process.platform === 'darwin') {
     return ['/usr/bin/ruby', '--disable-gems', '-e', darwinDropPrivileges, '--', String(uid), String(gid), ...argv];
   }
-  return ['/usr/bin/setpriv', `--reuid=${uid}`, `--regid=${gid}`, '--clear-groups', '--no-new-privs', '--', ...argv];
+  return ['/usr/bin/setpriv', `--reuid=${uid}`, `--regid=${gid}`, '--init-groups', '--', ...argv];
 }
 
 export interface NativeAgentOptions {
@@ -347,7 +344,7 @@ export async function validateNativeAgentProject(projectDir: string, identity: N
   if (![identity.uid, identity.gid].every(validId)) throw new Error('Invalid native OMA agent identity.');
   checkProjectParent(projectDir);
   const access = await run(installedAgentArgv(identity, ['/usr/bin/test', '-x', projectDir]));
-  if (access.code !== 0) throw new Error('The OMA installation directory must be traversable by the dedicated agent account.');
+  if (access.code !== 0) throw new Error('The OMA installation directory must be traversable by the Agent account.');
 }
 
 /** The stack layer serializes mutations and publishes only a verified, immutable release. */
@@ -405,7 +402,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     return resolveRelease(omaDir, releaseDir, adminUid);
   }
 
-  const env = (release: ReturnType<typeof runtime>) => ({ HOME: home, HERMES_HOME: home,
+  const env = (release: ReturnType<typeof runtime>) => ({ HOME: home, HERMES_HOME: home, PATH: '/usr/local/bin:/usr/bin:/bin',
     HERMES_INSTALL_ROOT: release.repoDir, HERMES_RUNTIME_DIR: release.tools, XDG_CACHE_HOME: join(home, '.cache'),
     PYTHONPYCACHEPREFIX: join(home, '.cache', 'hermes-pycache'), OMA_GATEWAY_PORT: String(ports.gateway) });
 

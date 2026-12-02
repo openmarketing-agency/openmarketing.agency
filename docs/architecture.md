@@ -14,7 +14,7 @@ Use this guide to trace a browser action to the Next.js handler, the oma-agent A
 
 ## 1. System map
 
-The host-side `oma-cli` runs the native agent under [OMA's own supervisor](../oma-cli/src/foreground-supervisor.ts) and [generates Compose](../oma-cli/src/native-compose.ts) for the independently built console and optional Camofox. On Linux, the console calls `http://127.0.0.1:18642` for runs and `http://127.0.0.1:18643` for workspace operations by default. Neither the agent nor the console gets the Docker socket. `oma dev` uses Compose Watch to sync console source edits into the dev container.
+The host-side `oma-cli` runs the native Agent under [OMA's own supervisor](../oma-cli/src/foreground-supervisor.ts) and [generates Compose](../oma-cli/src/native-compose.ts) for the independently built console and optional Camofox. On Linux, the console calls `http://127.0.0.1:18642` for runs and `http://127.0.0.1:18643` for workspace operations by default. The Agent uses the pinned installing account's existing permissions, including any Docker access. The Console uses an authenticated host bridge instead of a Docker socket mount. `oma dev` uses Compose Watch to sync console source edits into the dev container.
 
 ```mermaid
 flowchart TB

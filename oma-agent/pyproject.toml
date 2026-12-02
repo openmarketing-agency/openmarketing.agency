@@ -739,7 +739,7 @@ hermes_cli = [
   "data/*.json",
   "data/profiles/maintenance/config.yaml",
   "data/profiles/maintenance/SOUL.md",
-  "data/profiles/maintenance/skills/omactl/SKILL.md",
+  "data/profiles/maintenance/skills/oma-operations/SKILL.md",
   "local_runtime/*.json",
   "process_supervisor.sh",
 ]

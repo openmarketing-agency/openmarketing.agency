@@ -118,8 +118,7 @@ jobs:
         run: |
           bun install --cwd oma-cli --frozen-lockfile
           (cd oma-cli && bun run build --current)
-          sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin oma-smoke
-          sudo env OMA_TEST_AGENT_USER=oma-smoke bash tests/runtime/smoke-native.sh "$PWD/oma-cli/dist/oma" \
+          sudo bash tests/runtime/smoke-native.sh "$PWD/oma-cli/dist/oma" \
             "$RUNNER_TEMP/native-bundles/oma-v$FIXTURE_VERSION-linux-$ARCH.tar.gz"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

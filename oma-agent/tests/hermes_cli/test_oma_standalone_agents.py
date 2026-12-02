@@ -58,10 +58,10 @@ def test_startup_adopts_existing_profiles_and_bundles_default_only_skills(tmp_pa
     assert (default / "SOUL.md").read_bytes() == b"Custom default persona"
     assert (ops / "SOUL.md").read_bytes() == b"Custom ops persona"
     assert {row["name"] for row in json.loads(skills_tool.skills_search("oma"))["skills"]} >= refs
-    assert not json.loads(skills_tool.skill_view("oma/omactl", preprocess=False))["success"]
+    assert not json.loads(skills_tool.skill_view("oma/oma-operations", preprocess=False))["success"]
     with bind_profile_scope(maintenance, hydrate_secrets=False):
         assert not json.loads(skills_tool.skill_view("oma/oma-campaigns", preprocess=False))["success"]
-        assert json.loads(skills_tool.skill_view("oma/omactl", preprocess=False))["success"]
+        assert json.loads(skills_tool.skill_view("oma/oma-operations", preprocess=False))["success"]
 
     atomic_config_replace(default / "config.yaml", {**saved, "model": "operator-edit", "agent": {"enabled_toolsets": []}})
     (default / "SOUL.md").write_text("Operator edit", encoding="utf-8")
@@ -508,21 +508,48 @@ def test_sync_rejects_non_standalone_or_missing_profiles(tmp_path, monkeypatch):
         sync_standalone_agent(tmp_path, "demo__publisher")
 
 
-def test_docker_seed_command_keeps_omactl_outside_extra_skill_sync(tmp_path, monkeypatch):
+def test_native_seed_keeps_oma_operations_outside_extra_skill_sync(tmp_path, monkeypatch):
     from hermes_cli.oma_campaigns.standalone import main, sync_standalone_agent
 
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     _profile(tmp_path, "root-model", "Default persona")
     source = Path(__file__).resolve().parents[2]
     assert main(["seed", "--install-dir", str(source), "--ensure-maintenance"]) == 0
-    installed = tmp_path / "profiles" / "maintenance" / "skills" / "omactl" / "SKILL.md"
+    installed = tmp_path / "profiles" / "maintenance" / "skills" / "oma-operations" / "SKILL.md"
     assert installed.is_file()
     record = tmp_path / "oma" / "agents" / "maintenance" / "config.yaml"
     config = read_mapping(record)
-    atomic_config_replace(record, {**config, "oma_skills": ["omactl"]})
+    atomic_config_replace(record, {**config, "oma_skills": ["omactl", "oma-operations"]})
     assert sync_standalone_agent(tmp_path, "maintenance")["updated"] == ["oma_skills"]
     atomic_config_replace(record, {**config, "oma_skills": []})
     assert sync_standalone_agent(tmp_path, "maintenance")["updated"] == []
     assert installed.is_file()
     assert main(["seed", "--install-dir", str(source), "--ensure-maintenance"]) == 0
     assert installed.is_file() and read_mapping(record)["oma_skills"] == []
+
+
+def test_existing_maintenance_profile_loads_replacement_without_removing_legacy_copies(tmp_path, monkeypatch):
+    import json
+    from agent.runtime_scope import bind_profile_scope
+    from hermes_cli.oma_campaigns.standalone import main
+    from tools.skills_tool import skill_view
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    _profile(tmp_path, "root-model", "Default persona")
+    maintenance = _profile(tmp_path / "profiles" / "maintenance", "ops-model", "Keep my persona")
+    old_copies = [maintenance / "skills" / "omactl" / "SKILL.md",
+                  tmp_path / "oma-bundle" / "skills" / "oma" / "omactl" / "SKILL.md"]
+    old_content = b"---\nname: omactl\ndescription: Old commands.\n---\n\n# Old skill\n"
+    for path in old_copies:
+        path.parent.mkdir(parents=True)
+        path.write_bytes(old_content)
+
+    source = Path(__file__).resolve().parents[2]
+    assert main(["seed", "--install-dir", str(source), "--ensure-maintenance"]) == 0
+    with bind_profile_scope(maintenance, hydrate_secrets=False):
+        loaded = json.loads(skill_view("oma-operations", preprocess=False))
+        assert loaded["success"], loaded
+        for name in ("omactl", "oma/omactl"):
+            assert not json.loads(skill_view(name, preprocess=False))["success"]
+    assert all(path.read_bytes() == old_content for path in old_copies)
+    assert (maintenance / "SOUL.md").read_text(encoding="utf-8") == "Keep my persona"
