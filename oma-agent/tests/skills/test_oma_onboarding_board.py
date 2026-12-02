@@ -58,7 +58,8 @@ if verb == "create":
             print(json.dumps(task)); sys.exit(0)
     task = {"id": f"t_{len(state['tasks']) + 1}", "title": rest[0], "key": key, "idempotency_key": key, "created_by": opt("--created-by"),
             "status": "todo", "parents": opt("--parent", True), "skills": opt("--skill", True),
-            "model_override": opt("--model"), "body": open(opt("--body-file")).read()}
+            "model_override": opt("--model"), "body": open(opt("--body-file")).read(),
+            "user_summary": opt("--user-summary")}
     state["tasks"].append(task)
     json.dump(state, open(state_path, "w"))
     print(json.dumps(task))
@@ -226,6 +227,10 @@ def test_workspace_starts_a_real_board_and_confirms_only_after_research(tmp_path
     link = {"url": "https://brand.example/"}
     started = request("/start", link)
     cards = {card["key"]: card for card in run(*board, "status", home)["cards"]}
+    saved = {task["id"]: task for task in run(str(launcher), "kanban", "--board", "oma-onboarding", "list", "--json")}
+    brand = saved[cards["brand-core"]["id"]]
+    assert all(saved[card["id"]].get("user_summary") for card in cards.values())
+    assert link["url"] in brand["body"] and link["url"] not in brand["user_summary"]
     assert cards["brand-core"]["status"] == "ready"
     assert cards["playbook"]["status"] == "todo"
     assert request("/start", link) == started
@@ -249,6 +254,9 @@ def test_workspace_starts_a_real_board_and_confirms_only_after_research(tmp_path
     assert {"visuals", "design-system", "playbook-refresh", "campaign-1"} <= {
         card["key"] for card in confirmed["cards"]
     }
+    saved = run(str(launcher), "kanban", "--board", "oma-onboarding", "list", "--json")
+    assert all(task.get("user_summary") and task["user_summary"] != task["body"] for task in saved)
+    assert {task["id"] for task in saved} >= {card["id"] for card in cards.values()}
     assert request("/confirm", {}) == confirmed
     assert run(*board, "provision", home, "--when-ready")["waiting"]
 
@@ -335,6 +343,7 @@ def test_one_ads_request_collects_the_brands_and_the_researched_competitors_ads(
     assert parents("Competitors: landscape with ads") == {
         "Creatives: the brand's own ads", *(f"Creatives: competitor {n} ads" for n in range(1, 6))}
     assert "replaces the deferred records" in cards["Creatives: the brand's own ads"]["body"]
+    assert all(task["user_summary"] and task["user_summary"] != task["body"] for task in cards.values())
     assert json.loads(run("ads", str(home), worker=False))["cards"] == []
     assert json.loads(run("status", str(home), worker=False))["requested"] == ["competitors", "ads"]
 

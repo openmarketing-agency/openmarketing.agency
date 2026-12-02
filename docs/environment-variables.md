@@ -19,10 +19,10 @@ oma-cli:
   # ./.oma/.env or command environment; non-empty command values take precedence.
   OMA_BIND_ADDRESS: "127.0.0.1"  # Only loopback is accepted by the native CLI; use a reverse proxy for public access.
   OMA_CONSOLE_PORT: 3000          # Host port for Next.js.
-  OMA_GATEWAY_PORT: 8642          # Gateway listener port; also used in the console's Gateway URL.
-  OMA_WORKSPACE_PORT: 8643        # Workspace listener port; also used in the console's Workspace URL.
+  OMA_GATEWAY_PORT: 18642         # Gateway listener port; also used in the console's Gateway URL.
+  OMA_WORKSPACE_PORT: 18643       # Workspace listener port; also used in the console's Workspace URL and generated MCP routes.
   OMA_APP_MANAGER_PORT: 8644      # Private host app-manager listener port, distinct from the Workspace API.
-  OMA_DASHBOARD_PORT: 9119        # Kanban listener port; passed to hermes serve as --port.
+  OMA_DASHBOARD_PORT: 19119       # Kanban listener port; passed to hermes serve as --port.
   OMA_CAMOFOX_PORT: 9377          # Optional Camofox host port; maps to container port 9377.
   OMA_APP_URL:                    # Public console URL; defaults to http://localhost:<OMA_CONSOLE_PORT>.
   OMA_COOKIE_SECURE: false        # Set true to send Secure cookies when serving the console over HTTPS.
@@ -58,12 +58,12 @@ oma-agent-shared:
 oma-agent-gateway:
   API_SERVER_ENABLED: "true"  # Enables the Gateway HTTP API.
   API_SERVER_HOST: "127.0.0.1" # Binds the Gateway to host loopback.
-  API_SERVER_PORT:             # Resolved from OMA_GATEWAY_PORT; default 8642.
+  API_SERVER_PORT:             # Resolved from OMA_GATEWAY_PORT; defaults to 18642 in OMA.
   API_SERVER_KEY:              # Gateway bearer key in ./.oma/agent/.env; generated at install if absent.
 
 oma-agent-workspace:
   OMA_WORKSPACE_HOST: "127.0.0.1" # Workspace API bind address set by oma.
-  OMA_WORKSPACE_PORT:             # Resolved from the CLI's OMA_WORKSPACE_PORT; default 8643.
+  OMA_WORKSPACE_PORT:             # Resolved from the CLI's OMA_WORKSPACE_PORT; default 18643.
   OMA_WORKSPACE_API_KEY_FILE:     # Host path to ./.oma/agent/.oma/workspace.key, the original bearer key.
   OMA_APP_MANAGER_URL:           # oma sets http://127.0.0.1:<OMA_APP_MANAGER_PORT> for inventory and trusted app credential provisioning.
   OMA_APP_MANAGER_INVENTORY_KEY_FILE: # Read-only audience; oma supplies ./.oma/app-inventory-private/inventory.key.

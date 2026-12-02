@@ -14,7 +14,7 @@ Use this guide to trace a browser action to the Next.js handler, the oma-agent A
 
 ## 1. System map
 
-The host-side `oma-cli` runs the native agent under [OMA's own supervisor](../oma-cli/src/foreground-supervisor.ts) and [generates Compose](../oma-cli/src/native-compose.ts) for the independently built console and optional Camofox. The console calls `http://127.0.0.1:8642` for runs and `http://127.0.0.1:8643` for workspace operations by default. Neither the agent nor the console gets the Docker socket. `oma dev` uses Compose Watch to sync console source edits into the dev container.
+The host-side `oma-cli` runs the native agent under [OMA's own supervisor](../oma-cli/src/foreground-supervisor.ts) and [generates Compose](../oma-cli/src/native-compose.ts) for the independently built console and optional Camofox. On Linux, the console calls `http://127.0.0.1:18642` for runs and `http://127.0.0.1:18643` for workspace operations by default. Neither the agent nor the console gets the Docker socket. `oma dev` uses Compose Watch to sync console source edits into the dev container.
 
 ```mermaid
 flowchart TB
@@ -29,8 +29,8 @@ flowchart TB
     end
 
     subgraph RuntimeService["OMA Agent · native OMA-supervised workers"]
-        WS["Private workspace API · 8643"]
-        Runs["Hermes Runs API · 8642"]
+        WS["Private workspace API · 18643"]
+        Runs["Hermes Runs API · 18642"]
         Runtime["Hermes profiles and Kanban"]
         Data[("Host agent state · HERMES_HOME")]
         WS -->|"Config, deploy, lifecycle"| Runtime
@@ -50,7 +50,7 @@ flowchart TB
     Runtime -->|"Inference"| Provider["Model provider"]
 ```
 
-The browser talks to the console. Next.js authenticates server-side to the Workspace API with a dedicated bearer token. Workspace port `8643` and the headless Kanban port `9119` listen on host loopback by default. The operator manages optional catalog apps and their Traefik ingress separately on the host. [Generated Compose](../oma-cli/src/native-compose.ts) · [CLI lifecycle](../oma-cli/src/native-stack.ts)
+The browser talks to the console. Next.js authenticates server-side to the Workspace API with a dedicated bearer token. Workspace port `18643` and the headless Kanban port `19119` listen on host loopback by default. The operator manages optional catalog apps and their Traefik ingress separately on the host. [Generated Compose](../oma-cli/src/native-compose.ts) · [CLI lifecycle](../oma-cli/src/native-stack.ts)
 
 ## 2. Sign-in and agent setup
 
