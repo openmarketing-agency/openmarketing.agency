@@ -17,7 +17,7 @@ from gateway.platforms.event import MessageEvent
 from gateway.session import SessionSource
 from gateway.session_identity import canonical_identity
 from hermes_cli import kanban_db
-from hermes_cli.config import atomic_config_write
+from hermes_cli.config import atomic_config_replace, atomic_config_write
 from hermes_cli.kanban_db_connect import connect_closing
 
 
@@ -58,9 +58,10 @@ def workspace(bundle):
     return home, source, task
 
 
-def configure(home, *, enabled=True, allow_actions=False):
-    atomic_config_write(home / "config.yaml", {"gateway": {"oma_notifications": {
-        "enabled": enabled, "console_url": CONSOLE,
+def configure(home, *, enabled=None, allow_actions=False):
+    atomic_config_replace(home / "config.yaml", {"gateway": {"oma_notifications": {
+        **({"enabled": enabled} if enabled is not None else {}),
+        "console_url": CONSOLE,
         "destinations": [
             {"platform": "telegram", "chat_id": USER, "user_id": USER, "allow_actions": allow_actions},
             {"platform": "telegram", "chat_id": "-100123456789", "thread_id": "22"},
@@ -75,7 +76,7 @@ def event_for(runner, home, command, *, user=USER, chat=USER, chat_type="dm", th
 
 
 @pytest.mark.asyncio
-async def test_alerts_are_opt_in_retry_unsent_and_deduplicate_after_restart(workspace):
+async def test_alerts_default_on_for_configured_destinations_and_retry_unsent(workspace):
     home, source, task = workspace
     send = AsyncMock(return_value=SendResult(success=True))
     send_image = AsyncMock(return_value=SendResult(success=True))
@@ -86,6 +87,9 @@ async def test_alerts_are_opt_in_retry_unsent_and_deduplicate_after_restart(work
         _thread_metadata_for_target=lambda platform, chat, thread, **kw: {"thread_id": thread} if thread else None,
     )
     service = OmaNotifications(home)
+    await service.tick(runner)
+    send.assert_not_awaited()
+
     configure(home, enabled=False)
     await service.tick(runner)
     send.assert_not_awaited()
@@ -138,10 +142,13 @@ async def test_busy_slash_lists_use_current_workspace_and_check_identity(workspa
     from gateway.run import GatewayRunner
 
     home, _, task = workspace
-    configure(home)
     runner = object.__new__(GatewayRunner)
     runner.config = GatewayConfig(multiplex_profiles=False)
     runner._check_slash_access = lambda *_: None
+
+    configure(home, enabled=False)
+    assert "authorized direct chat" in await runner._handle_blockers_command(event_for(runner, home, "/blockers"))
+    configure(home)
 
     event = event_for(runner, home, "/approval")
     handled, reply = await runner._hm_busy_slash_or_photo(event, event.source, "busy")

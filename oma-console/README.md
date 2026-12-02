@@ -95,12 +95,11 @@ Hermes uses a linked-device bridge for personal WhatsApp. If your phone requests
 
 Connect a messaging account in **Settings → Channels** and send a message from the direct chat you want to use. In that chat, use `/whoami` to find your user ID. Hermes records the chat and thread IDs in the home channel entry when you run `/sethome`. If you already have a home channel, you can also use the destination’s IDs from your messaging app.
 
-Add the destinations to the default OMA Agent profile’s `config.yaml`. Quote IDs and replace the example origin with the address where you open OMA.
+OMA notifications are enabled by default. Add the destinations to the default OMA Agent profile’s `config.yaml`. Quote IDs and replace the example origin with the address where you open OMA. To turn notifications off, set `gateway.oma_notifications.enabled` to `false`.
 
 ```yaml
 gateway:
   oma_notifications:
-    enabled: true
     console_url: https://oma.example.com
     destinations:
       - platform: telegram

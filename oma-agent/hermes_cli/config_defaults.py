@@ -2051,7 +2051,7 @@ DEFAULT_CONFIG = {
         },
     },
     "gateway": {  # Gateway settings (messaging platforms: Telegram, Discord, Slack, ...).
-        "oma_notifications": {"enabled": False, "console_url": "", "destinations": []},
+        "oma_notifications": {"enabled": True, "console_url": "", "destinations": []},
         "unmanaged_idle_exit_seconds": 600,  # client-auto-started gateway only; 0 disables
         # Seconds a SIGTERM-interrupted agent unwinds before teardown (short: service stop budgets).
         "signal_interrupt_grace_timeout": 1,

@@ -1,4 +1,4 @@
-"""Deliver opted-in OMA attention alerts and handle workspace commands in authorized DMs."""
+"""Deliver OMA attention alerts to configured destinations and handle commands in authorized DMs."""
 
 from __future__ import annotations
 
@@ -116,7 +116,7 @@ class OmaNotifications:
     def settings(self) -> Settings:
         with bind_profile_scope(self.home, hydrate_secrets=False):
             raw = cfg_get(read_raw_config_readonly(), "gateway", "oma_notifications")
-        if not isinstance(raw, dict) or raw.get("enabled") is not True:
+        if not isinstance(raw, dict) or raw.get("enabled", True) is not True:
             return Settings("", ())
         rows = raw.get("destinations")
         destinations = tuple(dict.fromkeys(
