@@ -1,5 +1,10 @@
 """Expose the default profile's staged onboarding board to the OMA Console."""
 
+from base64 import b64encode
+import errno
+from contextlib import ExitStack, contextmanager
+import json
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -112,3 +117,248 @@ def confirm_onboarding(home: Path) -> dict:
     if any(cards.get(key) != "done" for key in RESEARCH):
         raise WorkspaceError(409, "The plan isn’t ready yet. Confirm once the research finishes.")
     return _run(home, "confirm")
+
+
+# Live activity: what the research workers are doing, as short public lines.
+
+ACTIVITY_ITEMS = 40
+ACTIVITY_ROWS = 600
+URL = re.compile(r"https?://[^\s'\"\\<>()`|;]+")
+PRIVATE_HOST = re.compile(
+    r"^(localhost|.*\.local|.*\.internal|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+"
+    r"|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|\[?[0-9a-f:]+\]?|0\.0\.0\.0)$", re.IGNORECASE)
+SAVED_FILE = re.compile(r"[\w.-]{1,80}\.md")
+# Machine endpoints read the same data as a page, but don't read as one.
+API_URL = re.compile(r"(^|\.)api\.|/(xrpc|api|graphql|wp-json)(/|$)|\.(json|xml|js|css|png|jpe?g|webp|gif|svg|ico)$", re.IGNORECASE)
+SEARCH_OPERATOR = re.compile(r"\b(site|inurl|intitle|filetype):\S+|\s(OR|AND)\s|[\"“”]", re.IGNORECASE)
+TOTAL_KINDS = {"page": "pages", "search": "searches", "file": "files", "image": "images"}
+
+
+def _short_url(value: object) -> str:
+    """`https://www.example.com/a/b?x=1` → `example.com/a/b`, or "" for anything that isn't a public web page."""
+    if not isinstance(value, str):
+        return ""
+    match = URL.match(value.strip())
+    if not match:
+        return ""
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit(match[0])
+        host = (parts.hostname or "").removeprefix("www.")
+    except ValueError:
+        return ""
+    if not host or "." not in host or PRIVATE_HOST.match(host):
+        return ""
+    path = parts.path.rstrip("/")
+    if API_URL.search(host + path):
+        return ""
+    text = host + path
+    return text if len(text) <= 56 else text[:55] + "…"
+
+
+def _quoted(value: object, limit: int = 60) -> str:
+    text = " ".join(value.split()) if isinstance(value, str) else ""
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def _calls(raw: object):
+    """Each (name, arguments) in an assistant message's tool calls, with batched calls unpacked."""
+    try:
+        calls = json.loads(raw) if isinstance(raw, str) else []
+    except ValueError:
+        return
+    for call in calls if isinstance(calls, list) else []:
+        function = call.get("function") if isinstance(call, dict) else None
+        if not isinstance(function, dict):
+            continue
+        name, arguments = function.get("name"), function.get("arguments")
+        try:
+            arguments = json.loads(arguments) if isinstance(arguments, str) else arguments
+        except ValueError:
+            arguments = {}
+        arguments = arguments if isinstance(arguments, dict) else {}
+        if name == "tool_call" and isinstance(arguments.get("calls"), list):
+            for inner in arguments["calls"]:
+                if isinstance(inner, dict) and isinstance(inner.get("name"), str):
+                    yield inner["name"], inner.get("arguments") if isinstance(inner.get("arguments"), dict) else {}
+        elif isinstance(name, str):
+            yield name, arguments
+
+
+def _describe(name: str, arguments: dict) -> list[tuple[str, str]]:
+    """Public one-liners for one tool call. Only page addresses, search terms, and saved file names leave this function."""
+    if name in ("browser_navigate", "web_fetch", "fetch_url"):
+        url = _short_url(arguments.get("url"))
+        return [("page", f"Opened {url}")] if url else []
+    if name == "web_extract":
+        urls = arguments.get("urls") if isinstance(arguments.get("urls"), list) else [arguments.get("url")]
+        return [("page", f"Read {url}") for url in map(_short_url, urls[:3]) if url]
+    if name == "web_search":
+        query = _quoted(SEARCH_OPERATOR.sub(" ", arguments.get("query")) if isinstance(arguments.get("query"), str) else "")
+        return [("search", f"Searched for “{query}”")] if query else []
+    if name in ("write_file", "patch"):
+        path = arguments.get("path") or arguments.get("file_path")
+        base = os.path.basename(path) if isinstance(path, str) else ""
+        if base == "config.yaml":
+            return [("file", "Updating your brand profile")]
+        return [("file", f"Writing {base}")] if SAVED_FILE.fullmatch(base) else []
+    if name == "vision_analyze":
+        return [("image", "Looking at an image")]
+    if name == "terminal":
+        command = arguments.get("command") if isinstance(arguments.get("command"), str) else ""
+        if " collect organic " in f" {command} ":
+            return [("step", "Collecting your recent posts")]
+        if " labels apply " in f" {command} ":
+            return [("step", "Saving labels for your posts")]
+        seen = []
+        for url in map(_short_url, URL.findall(command)):
+            if url and url not in seen:
+                seen.append(url)
+        return [("page", f"Checked {url}") for url in seen[:3]]
+    return []
+
+
+def onboarding_activity(home: Path) -> dict:
+    """The research workers' recent actions, newest last, and running totals per kind."""
+    from .campaign_activity import columns, database, directory, redactor
+
+    empty = {"items": [], "totals": {total: 0 for total in TOTAL_KINDS.values()}}
+    try:
+        if not kanban_db.board_exists(BOARD):
+            return empty
+        with connect_closing(board=BOARD) as conn:
+            tasks = {}
+            for task in kanban_db.list_tasks(conn):
+                key = KEY.fullmatch(task.idempotency_key or "")
+                if task.created_by == BOARD and key and key[1] in RESEARCH and task.workspace_path:
+                    tasks[str(task.workspace_path)] = key[1]
+    except (OSError, sqlite3.Error):
+        raise WorkspaceError(503, "Could not read the onboarding board.") from None
+    if not tasks:
+        return empty
+    try:
+        with directory(str(home)) as folder, database(folder) as db:
+            if "cwd" not in columns(db, "sessions") or "tool_calls" not in columns(db, "messages"):
+                return empty
+            marks = ",".join("?" * len(tasks))
+            sessions = {row["id"]: tasks[row["cwd"]] for row in db.execute(
+                f"SELECT id, cwd FROM sessions WHERE source = 'kanban' AND cwd IN ({marks})", list(tasks))}
+            if not sessions:
+                return empty
+            marks = ",".join("?" * len(sessions))
+            rows = db.execute(
+                f"SELECT id, session_id, timestamp, tool_calls FROM messages WHERE session_id IN ({marks})"
+                " AND role = 'assistant' AND tool_calls IS NOT NULL AND tool_calls != ''"
+                f" ORDER BY id DESC LIMIT {ACTIVITY_ROWS}", list(sessions)).fetchall()
+            clean = redactor(folder)
+    except FileNotFoundError:
+        return empty
+    except (OSError, sqlite3.Error):
+        raise WorkspaceError(503, "Could not read onboarding activity.") from None
+
+    items, totals = [], dict(empty["totals"])
+    for row in reversed(rows):
+        at = row["timestamp"] if isinstance(row["timestamp"], (int, float)) else None
+        for index, (kind, text) in enumerate(line for name, arguments in _calls(row["tool_calls"])
+                                             for line in _describe(name, arguments)):
+            if kind in TOTAL_KINDS:
+                totals[TOTAL_KINDS[kind]] += 1
+            text = clean(text)
+            if at is None or (items and items[-1]["text"] == text):
+                continue
+            items.append({"id": f"{row['id']}:{index}", "at": at, "card": sessions[row["session_id"]], "kind": kind, "text": text})
+    return {"items": items[-ACTIVITY_ITEMS:], "totals": totals}
+
+
+# The brand's own collected posts, for the progress screen's preview.
+
+POST_PLATFORM = re.compile(r"[a-z]{1,20}")
+POST_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+POST_MEDIA = re.compile(r"media-\d{1,2}\.(?:jpe?g|png|webp)")
+MAX_POST_INDEX = 1024 * 1024
+MAX_POST_MEDIA = 6 * 1024 * 1024
+MAX_POSTS = 12
+IMAGE_TYPES = {
+    "image/jpeg": lambda data: data.startswith(b"\xff\xd8\xff"),
+    "image/png": lambda data: data.startswith(b"\x89PNG\r\n\x1a\n"),
+    "image/webp": lambda data: data.startswith(b"RIFF") and data[8:12] == b"WEBP",
+}
+
+
+@contextmanager
+def _socials(home: Path):
+    """Opens `oma/brand/research/own/socials` without following links, or yields None when it doesn't exist."""
+    with ExitStack() as stack:
+        try:
+            folder = stack.enter_context(open_directory(home))
+            for name in ("oma", "brand", "research", "own", "socials"):
+                folder = stack.enter_context(open_directory(name, folder))
+        except (FileNotFoundError, NotADirectoryError):
+            yield None
+            return
+        yield folder
+
+
+def _count(value: object) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def onboarding_posts(home: Path) -> dict:
+    """The collected posts with their engagement, top performers first, and the first image of each."""
+    posts = []
+    with _socials(home) as socials:
+        if socials is None:
+            return {"posts": []}
+        for platform in sorted(os.listdir(socials)):
+            if not POST_PLATFORM.fullmatch(platform):
+                continue
+            try:
+                with open_directory(platform, socials) as folder:
+                    source, _ = read_file(folder, "index.yaml", max_size=MAX_POST_INDEX)
+                    index = safe_load(source)
+                    for post in (index.get("posts") or []) if isinstance(index, dict) else []:
+                        if not isinstance(post, dict) or not POST_ID.fullmatch(str(post.get("id") or "")):
+                            continue
+                        media = next((os.path.basename(item) for item in post.get("media") or []
+                                      if isinstance(item, str) and POST_MEDIA.fullmatch(os.path.basename(item))), None)
+                        metrics = post.get("metrics") if isinstance(post.get("metrics"), dict) else {}
+                        caption = _text(post.get("caption"), 2000).replace("%23", "#")
+                        url = post.get("url") if isinstance(post.get("url"), str) and post["url"].startswith("https://") else ""
+                        posts.append({
+                            "platform": platform, "id": post["id"], "url": _text(url, 500),
+                            "title": _quoted(caption.split("\n", 1)[0], 120),
+                            "likes": _count(metrics.get("likes")), "comments": _count(metrics.get("comments")),
+                            "views": _count(metrics.get("views")),
+                            "engagement": _count(post.get("engagement")) or 0,
+                            "winner": post.get("winner") is True,
+                            "format": _text(post.get("format"), 40), "media": media,
+                        })
+            except (OSError, WorkspaceError, ValueError, YAMLError, RecursionError):
+                # One unreadable platform leaves the others in the preview.
+                continue
+    posts.sort(key=lambda post: (not post["winner"], -post["engagement"]))
+    return {"posts": posts[:MAX_POSTS]}
+
+
+def onboarding_post_media(home: Path, platform: str, post: str, name: str) -> dict:
+    """One collected post image, checked against its file signature."""
+    missing = WorkspaceError(404, "This post image is not available.")
+    if not (POST_PLATFORM.fullmatch(platform) and POST_ID.fullmatch(post) and POST_MEDIA.fullmatch(name)):
+        raise missing
+    try:
+        with _socials(home) as socials:
+            if socials is None:
+                raise missing
+            with open_directory(platform, socials) as folder, open_directory(post, folder) as media:
+                content, _ = read_file(media, name, max_size=MAX_POST_MEDIA)
+    except (FileNotFoundError, NotADirectoryError, WorkspaceError):
+        raise missing from None
+    except OSError as error:
+        # O_NOFOLLOW refuses a linked file or folder with ELOOP.
+        if error.errno != errno.ELOOP:
+            raise
+        raise missing from None
+    media_type = next((kind for kind, matches in IMAGE_TYPES.items() if matches(content)), None)
+    if media_type is None:
+        raise missing
+    return {"mediaType": media_type, "content": b64encode(content).decode("ascii")}

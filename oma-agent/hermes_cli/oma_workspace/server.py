@@ -45,7 +45,9 @@ from .custom_mcp import MCPCheckError, check_tools, toolkit_connections
 from . import integration_bindings as bindings
 from . import external_mcp, managed_mcp
 from .errors import WorkspaceError
-from .onboarding import confirm_onboarding, onboarding_progress, start_onboarding
+from .onboarding import (
+    confirm_onboarding, onboarding_activity, onboarding_post_media, onboarding_posts, onboarding_progress, start_onboarding,
+)
 from .paths import MAX_FILE_SIZE, managed_path, open_directory, read_file, replace_file
 from .process import run_campaign_command
 from .schedules import campaign_lifecycle_projection, campaign_schedule, project_schedule, update_campaign_schedule
@@ -2448,7 +2450,11 @@ def agent_profile(root, record_id):
 
 class WorkspaceHandler(BaseHTTPRequestHandler):
     task_path = re.compile(r"/workspace/tasks/([a-z0-9][a-z0-9_-]{0,63})/([a-z0-9][a-z0-9_-]{0,63})")
-    profile_routes = {"/workspace/tasks": workspace_tasks, "/workspace/onboarding": onboarding_progress}
+    profile_routes = {
+        "/workspace/tasks": workspace_tasks, "/workspace/onboarding": onboarding_progress,
+        "/workspace/onboarding/activity": onboarding_activity, "/workspace/onboarding/posts": onboarding_posts,
+    }
+    post_media_path = re.compile(r"/workspace/onboarding/posts/([a-z]{1,20})/([A-Za-z0-9_-]{1,64})/(media-\d{1,2}\.(?:jpe?g|png|webp))")
 
     def setup(self):
         self.request.settimeout(5)
@@ -2507,6 +2513,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = tool_selections(self.server.root)
             elif self.path in self.profile_routes:
                 result = self.profile_routes[self.path](self.server.root.parent)
+            elif post_media := self.post_media_path.fullmatch(self.path):
+                result = onboarding_post_media(self.server.root.parent, *post_media.groups())
             elif workspace_task:
                 result = workspace_task_detail(self.server.root.parent, *workspace_task.groups())
             elif publication_list:
