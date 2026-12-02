@@ -78,7 +78,7 @@ function Transcript({ path, fields, refresh }: {
             <strong>{labels[message.role]}{message.tool ? ` · ${message.tool}` : ""}</strong>{time(message.at)}
           </div>
           {message.text && (message.role === "tool"
-            ? <p className="campaign-progress-text">{message.text}</p>
+            ? <pre className="campaign-activity-log" tabIndex={0} aria-label={`${message.tool || "Tool"} result`}>{message.text}</pre>
             : <MarkdownContent className="doc-compact campaign-progress-text" text={message.text} />)}
           {message.calls.map((call, index) => <details key={index} className="campaign-activity-call">
             <summary>Tool call <code>{call.name}</code></summary>

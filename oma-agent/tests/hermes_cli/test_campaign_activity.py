@@ -1,3 +1,4 @@
+import json
 """Campaign history reads the live WAL without leaving the verified profile."""
 
 from contextlib import closing
@@ -110,3 +111,16 @@ def test_database_refuses_unverified_files(tmp_path, name, kind):
     with directory(tmp_path) as folder, pytest.raises(OSError):
         with database(folder):
             pytest.fail("opened an unverified runtime file")
+
+
+def test_tool_results_and_arguments_read_as_text_not_escaped_json():
+    from hermes_cli.oma_workspace.campaign_activity import arguments_text, readable
+
+    assert readable(json.dumps({"content": "1|id: newsletter\n2|name: Weekly digest", "total_lines": 2, "truncated": False})) == (
+        "total_lines: 2\n\n1|id: newsletter\n2|name: Weekly digest")
+    assert readable(json.dumps({"output": "", "exit_code": 1, "error": "BLOCKED"})) == "exit_code: 1\n\nBLOCKED"
+    assert readable(json.dumps({"results": [{"q": "x"}]})) == '{\n  "results": [\n    {\n      "q": "x"\n    }\n  ]\n}'
+    for text in ("plain words", "{not json", '"a string"', "<untrusted_tool_result>x</untrusted_tool_result>"):
+        assert readable(text) == text
+    assert arguments_text('{"path": "a.md", "limit": 5}') == '{\n  "path": "a.md",\n  "limit": 5\n}'
+    assert arguments_text("not json") == "not json"
