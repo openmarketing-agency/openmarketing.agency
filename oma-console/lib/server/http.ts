@@ -13,6 +13,18 @@ export function empty(status = 204): Response {
   return new Response(null, { status, headers: PRIVATE_HEADERS });
 }
 
+/** Require a browser origin matching the Console, including its configured public origin. */
+export function sameOriginPost(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (!origin || (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none")) return false;
+  const url = new URL(request.url);
+  const host = request.headers.get("host");
+  const publicOrigin = host && `${url.protocol}//${host}`;
+  const appOrigin = URL.parse(process.env.OMA_APP_URL ?? "")?.origin;
+  return [url.origin, publicOrigin, appOrigin].includes(origin);
+}
+
 export async function readText(request: Request, maxBytes = BODY_LIMIT): Promise<string> {
   if (Number(request.headers.get("content-length")) > maxBytes) {
     throw apiError(413, "Request body too large.");

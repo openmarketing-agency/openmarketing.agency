@@ -38,6 +38,9 @@ async function Detail({ params }: Props) {
 
   const kanban = await readCampaignKanbanStatus(saved);
   const agents = campaignAgentIds(records, saved);
+  const agentToolsets = [...new Set(records.agents
+    .filter((agent) => agent.campaignId === saved.id)
+    .flatMap((agent) => agent.toolsets))].sort();
 
   return (
     <CampaignDetail
@@ -47,6 +50,7 @@ async function Detail({ params }: Props) {
       overview={<CampaignOverview workspace={records} campaign={saved} />}
       agents={<CampaignAgents workspace={records} campaign={saved} ids={agents} />}
       agentNames={Object.fromEntries(agents.map((id) => [id, agentDisplayName(records.agents.find((agent) => agent.id === id) ?? { id, name: id })]))}
+      agentToolsets={agentToolsets}
     />
   );
 }

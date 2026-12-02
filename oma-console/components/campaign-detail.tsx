@@ -37,12 +37,14 @@ export function CampaignDetail({
   overview,
   agents,
   agentNames,
+  agentToolsets,
 }: {
   campaign: SavedCampaign;
   kanban: CampaignKanbanStatus;
   overview: ReactNode;
   agents: ReactNode;
   agentNames: Record<string, string>;
+  agentToolsets: string[];
 }) {
   const query = useSearchParams();
   const router = useRouter();
@@ -161,7 +163,8 @@ export function CampaignDetail({
         {configuration && <CampaignAgentSync campaignId={campaign.id} revision={configuration.revision} />}
         {agents}
       </>}
-      {view === "tools" && <CampaignTools key={campaign.id} campaign={campaign} disabled={pausing || runPending || blocked} />}
+      {view === "tools" && <CampaignTools key={campaign.id} campaign={campaign} agentNames={agentNames} agentToolsets={agentToolsets}
+        disabled={pausing || runPending || blocked} runPending={pausing || runPending} />}
       {view === "settings" && (configuration ? (
         <>
           {running && <p className="campaign-settings-notice" role="note">

@@ -41,6 +41,21 @@ test("lists an agent-saved campaign without a bundled fallback", () => {
   assert.doesNotMatch(html, /href="\/campaigns\/social-media"|Mission owner/);
 });
 
+test("shows OMA’s GEO proposal outside the saved campaigns list", () => {
+  const html = renderToStaticMarkup(createElement(CampaignLibrary, {
+    saved: [{ id: "technical-seo", name: "Technical SEO", description: "", version: "", agentCount: 1 }],
+    suggestion: {
+      name: "AI Search Visibility", description: "Measure citations across AI search surfaces.", goals: ["Track linked sources."],
+      cadence: "Weekly", tasks: [{ name: "Capture the baseline", work: "Run public queries.",
+        verification: "Save cited source URLs.", toolsets: ["web"], connectors: ["dataforseo"],
+        fallback: "Record citations from supported public surfaces." }],
+    },
+  }));
+  assert.match(html, /Suggested GEO campaign.*AI Search Visibility.*Capture the baseline.*Save cited source URLs/);
+  assert.match(html, /\/campaigns\/technical-seo/);
+  assert.doesNotMatch(html, /href="\/campaigns\/ai-search/);
+});
+
 test("shows board task counts with the campaign lifecycle in the list", () => {
   const html = renderToStaticMarkup(createElement(CampaignLibrary, {
     saved: [{

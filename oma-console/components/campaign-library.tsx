@@ -1,4 +1,4 @@
-/** Lists the saved campaigns and filters them by campaign, brand, or playbook. */
+/** Lists saved campaigns and shows a separate GEO proposal when OMA finds a gap. */
 
 "use client";
 
@@ -7,9 +7,10 @@ import Link from "next/link";
 import { ArrowRight, Bot, ClipboardList, Link2, Megaphone, Search, Users } from "lucide-react";
 
 import { CampaignKanban } from "@/components/campaign-kanban";
-import type { CampaignKanbanStatus } from "@/lib/server/agent-workspace";
+import { RegenerateCampaignToolPlans } from "@/components/regenerate-campaign-tool-plans";
+import type { CampaignKanbanStatus, CampaignSuggestion } from "@/lib/server/agent-workspace";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -20,17 +21,19 @@ type SavedCampaignSummary = {
   version: string;
   agentCount: number;
   status?: string;
+  toolPlanRevision?: string;
   kanban?: CampaignKanbanStatus;
   playbook?: { id: string; name: string };
   brand?: { id: string; name: string };
 };
 
-export function CampaignLibrary({ setup, onboarding, sidebar, error, saved }: {
+export function CampaignLibrary({ setup, onboarding, sidebar, error, saved, suggestion }: {
   setup?: { needsRetry: boolean };
   onboarding?: ReactNode;
   sidebar?: ReactNode;
   error?: string;
   saved?: SavedCampaignSummary[];
+  suggestion?: CampaignSuggestion;
 }) {
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
@@ -38,12 +41,17 @@ export function CampaignLibrary({ setup, onboarding, sidebar, error, saved }: {
   const filtered = saved?.filter(({ name, description, brand, playbook }) =>
     [name, description, brand?.name, playbook?.name].join(" ").toLowerCase().includes(normalizedQuery),
   ) ?? [];
+  const refreshable = saved?.flatMap(({ id, name, toolPlanRevision }) => toolPlanRevision
+    ? [{ id, name, revision: toolPlanRevision }] : []) ?? [];
 
   return (
     <div className="agent-library-page campaign-page">
       <header className="campaign-heading">
         <h1>Campaigns</h1>
         <p>Plan work, configure your agents, and review what’s ready to deploy.</p>
+        {refreshable.length > 0 && <div className="mt-3">
+          <RegenerateCampaignToolPlans campaigns={refreshable} bulk />
+        </div>}
       </header>
       {onboarding}
       {setup && (
@@ -64,6 +72,7 @@ export function CampaignLibrary({ setup, onboarding, sidebar, error, saved }: {
           </ol>
         </section>
       )}
+      {suggestion && <CampaignSuggestionCard suggestion={suggestion} />}
       <div className="campaign-dashboard-layout">
         <section className="campaign-library" aria-labelledby="saved-campaigns-heading">
           <h2 id="saved-campaigns-heading">Saved campaigns</h2>
@@ -126,4 +135,40 @@ export function CampaignLibrary({ setup, onboarding, sidebar, error, saved }: {
       </div>
     </div>
   );
+}
+
+function CampaignSuggestionCard({ suggestion }: { suggestion: CampaignSuggestion }) {
+  return <section className="mt-6 max-w-3xl" aria-labelledby="geo-suggestion-heading">
+    <Card className="gap-4">
+      <CardHeader>
+        <h2 id="geo-suggestion-heading" className="text-sm font-medium text-muted-foreground">Suggested GEO campaign</h2>
+        <h3 className="text-lg font-semibold">{suggestion.name}</h3>
+        <p>{suggestion.description}</p>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        <div>
+          <h4 className="font-medium">Goals</h4>
+          <ul className="list-disc ps-5">
+            {suggestion.goals.map((goal) => <li key={goal}>{goal}</li>)}
+          </ul>
+        </div>
+        <p><strong>Review cadence</strong> {suggestion.cadence}</p>
+        <details>
+          <summary className="cursor-pointer font-medium">Review proposed tasks</summary>
+          <ol className="mt-3 grid gap-3 ps-5 list-decimal">
+            {suggestion.tasks.map(({ name, work, verification, toolsets, connectors, fallback }) => <li key={name}>
+              <div className="grid gap-1">
+                <h4 className="font-medium">{name}</h4>
+                <p>{work}</p>
+                <p className="text-sm"><strong>Evidence</strong> {verification}</p>
+                {toolsets.length > 0 && <p className="text-sm"><strong>Tools</strong> {toolsets.join(", ")}</p>}
+                {connectors.length > 0 && <p className="text-sm"><strong>Optional connectors</strong> {connectors.join(", ")}</p>}
+                {fallback && <p className="text-sm"><strong>Fallback</strong> {fallback}</p>}
+              </div>
+            </li>)}
+          </ol>
+        </details>
+      </CardContent>
+    </Card>
+  </section>;
 }

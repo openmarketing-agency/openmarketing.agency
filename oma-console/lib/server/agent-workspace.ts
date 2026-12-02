@@ -80,12 +80,36 @@ const campaignConfiguration = z.object({
 const toolkitSlug = z.string().regex(/^(?=[a-z0-9]|_[0-9])[a-z0-9_-]{1,128}$/);
 // Integrations with a Composio toolkit are connected in Composio; the others need a custom MCP endpoint.
 const campaignIntegration = z.object({ id: workspaceId, name: z.string(), slug: toolkitSlug.nullable() });
+const toolPlanTask = z.object({
+  task: z.string(), agent: workspaceId, toolsets: strings, connectors: strings.default([]),
+  fallback: z.string().optional(), work: z.string().optional(), verification: z.string().optional(),
+});
+const toolPlan = z.object({
+  tasks: z.array(toolPlanTask), checks: stringMap.optional(),
+  channels: z.record(z.string(), z.object({
+    mode: z.enum(["use", "listen", "defer"]), reason: z.string(), task: z.string().optional(),
+  })).optional(),
+});
+const suggestionText = z.string().trim().min(1);
+const campaignSuggestion = z.object({
+  name: suggestionText, description: suggestionText, cadence: suggestionText,
+  goals: z.array(suggestionText).min(1),
+  tasks: z.array(z.object({
+    name: suggestionText, work: suggestionText, verification: suggestionText,
+    toolsets: strings, connectors: strings, fallback: z.string(),
+  })).min(1),
+});
+const campaignSuggestionReceipt = z.strictObject({ suggestion: campaignSuggestion.nullish() });
+const campaignSuggestionRequest = z.strictObject({});
 
 const campaign = record.extend({
   playbookId: z.string(), version: z.string(), orchestrator: z.string(), agentIds: strings,
   goals: strings, plans: strings, board: z.string(),
   integrationConfigInvalid: z.boolean().optional(),
   requiredIntegrations: z.array(campaignIntegration).optional(),
+  suggestedIntegrations: z.array(campaignIntegration).optional(),
+  integrationCategories: strings.optional(),
+  toolPlan: toolPlan.optional().catch(undefined),
 
   installationState: z.string().optional(), model: z.string().optional(),
   lifecycleState: z.string().optional(), mode: campaignMode.optional(),
@@ -114,6 +138,7 @@ const inventory = z.object({
   brands: z.array(brand), playbooks: z.array(playbook), campaigns: z.array(campaign), agents: z.array(agent),
   skipped: z.number().int().nonnegative(),
   standaloneModels: standaloneModels.optional(),
+  campaignSuggestion: campaignSuggestion.nullish().catch(undefined),
 });
 
 export type AgentWorkspace = z.infer<typeof inventory>;
@@ -133,6 +158,7 @@ export type WorkspaceEdit = "brands" | "playbooks" | "brand-knowledge";
 export type SavedPlaybook = z.infer<typeof playbook>;
 export type CampaignConfiguration = z.infer<typeof campaignConfiguration>;
 export type SavedCampaign = z.infer<typeof campaign>;
+export type CampaignSuggestion = z.infer<typeof campaignSuggestion>;
 export type RequiredIntegration = NonNullable<SavedCampaign["requiredIntegrations"]>[number];
 
 export type SavedAgent = z.infer<typeof agent>;
@@ -544,6 +570,28 @@ export async function readCampaignToolConnections(id: string): Promise<CampaignT
   if (!workspaceId.safeParse(id).success) throw new WorkspaceRequestError(404, "Campaign not found.");
   const result = toolConnections.safeParse(await workspaceRequest("/workspace/campaigns/" + id + "/tool-connections"));
   if (!result.success) throw new WorkspaceRequestError(502, "The agent workspace returned invalid tool connections.");
+  return result.data;
+}
+
+const toolPlanRefresh = z.strictObject({ revision });
+const savedToolPlan = z.object({ revision, taskCount: z.number().int().nonnegative(), suggestionCount: z.number().int().nonnegative() });
+
+/** Ask the Workspace to generate and save a new tool plan with the current campaign revision. */
+export async function regenerateCampaignToolPlan(id: string, input: unknown) {
+  if (!workspaceId.safeParse(id).success) throw new WorkspaceRequestError(404, "Campaign not found.");
+  const parsed = toolPlanRefresh.safeParse(input);
+  if (!parsed.success) throw new WorkspaceRequestError(422, "Reload the campaign before regenerating its tool plan.");
+  const result = savedToolPlan.safeParse(await workspaceRequest(`/workspace/campaigns/${id}/tool-plan`, parsed.data, "POST"));
+  if (!result.success) throw new WorkspaceRequestError(502, "Couldn’t confirm the saved plan. Reload the campaign and check its tools.");
+  return result.data;
+}
+
+/** Ask the Workspace to check saved campaigns and save an AI search proposal when needed. */
+export async function requestCampaignSuggestion(input: unknown) {
+  const parsed = campaignSuggestionRequest.safeParse(input);
+  if (!parsed.success) throw new WorkspaceRequestError(422, "The campaign coverage check does not take any settings.");
+  const result = campaignSuggestionReceipt.safeParse(await workspaceRequest("/workspace/campaign-suggestions", parsed.data, "POST"));
+  if (!result.success) throw new WorkspaceRequestError(502, "Couldn’t confirm the saved GEO suggestion.");
   return result.data;
 }
 

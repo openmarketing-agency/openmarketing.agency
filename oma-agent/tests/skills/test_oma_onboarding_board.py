@@ -486,6 +486,14 @@ def test_search_priority_requires_independent_campaigns_without_write_access(boa
 
     coverage["technical"] = {"campaign": "store-release-checks", "rationale": "The storefront is public."}
     coverage["authority"]["rationale"] = "Public prospect research can start before outreach."
+    content_geo = coverage["ai-search"].pop("campaign")
+    _write(plan, proposal)
+    refused = board.cli(*command)
+    assert refused.returncode != 0
+    assert "Assign AI Search" in refused.stderr
+    assert not (home / "oma/campaigns").exists()
+
+    coverage["ai-search"]["campaign"] = content_geo
     _write(plan, proposal)
     drafts = json.loads(board.run(*command))["drafts"]
     assert [draft["id"] for draft in drafts] == [campaign["id"] for campaign in scoped]
@@ -564,6 +572,56 @@ def test_parallel_cards_merge_their_own_config_keys(board):
     assert merged["research"] == {"market_report": "research/market.md", "competitor_report": "research/competitors.md"}
     assert merged["logos"] == {"primary": "logos/a.png"} and merged["channels"]["blog"]["status"] == "verified"
     assert not (home / "oma/brand/.config.lock").exists()
+
+
+def test_provision_requires_new_tool_plan_and_saves_only_optional_suggestions(board):
+    run, home = board.run, board.home
+    board.env.update(HERMES_KANBAN_HOME=str(home), HERMES_DISABLE_LAZY_INSTALLS="1")
+    board.env.pop("HERMES_KANBAN_DB", None)
+    board.env.pop("HERMES_KANBAN_BOARD", None)
+    _start(run, home)
+    proposal = home / "launch.yaml"
+    _write(proposal, {"campaigns": [{"id": "prelaunch", "name": "First drop", "description": "Prepare the opt-in list.",
+                                    "agents": ["orchestrator", "publisher"]}]})
+    run("campaigns", str(home), str(proposal), "--require-tool-plan")
+    board.finish(*board.tasks())
+    run("confirm", str(home), worker=False)
+    brief = run("brief", str(home), "campaign-1").replace("\\", "/")
+    assert "/oma-campaigns/scripts/campaign.py integrations" in brief
+    board.finish(*(f"Campaign {n}: agents and plan" for n in range(1, 6)))
+
+    record = home / "oma/campaigns/prelaunch/config.yaml"
+    staging = home / "oma/staging/prelaunch.yaml"
+    yaml = YAML(typ="safe")
+    original = record.read_text()
+    _write(staging, {**yaml.load(original), "model": "provider/test-model", "integrations": []})
+    fail = json.loads(run("provision", str(home), "--when-ready", worker=False))["campaigns"][0]
+    assert fail["state"] == "draft" and "prelaunch.tools.yaml is missing" in fail["error"]
+    assert record.read_text() == original
+
+    for role in ("orchestrator", "publisher"):
+        owner = home / "oma/agents" / f"prelaunch__{role}"
+        _write(owner / "config.yaml", {"id": owner.name, "campaign_id": "prelaunch", "name": role.title(),
+                                        "description": "Prepare a launch sequence.",
+                                        "agent": {"enabled_toolsets": ["file", "kanban"]}})
+        (owner / "SOUL.md").write_text(f"Prepare launch work as the {role}.\n")
+    _write(staging.with_name("prelaunch.tools.yaml"), {"tasks": [
+        {"task": "Opt-in campaign draft", "agent": "prelaunch__publisher", "toolsets": ["file"],
+         "connectors": ["mailchimp"], "fallback": "Save the draft sequence and consent checklist for review.",
+         "work": "Draft the welcome, launch, and follow-up messages for the existing opt-in flow.",
+         "verification": "Each message maps to an opt-in event and names a sending prerequisite."},
+    ]})
+    read_only = json.loads(run("validate-tools", str(home), "prelaunch"))
+    assert read_only["tool_suggestions"] == ["mailchimp"]
+    assert record.read_text() == original
+    assert "tool_suggestions" not in yaml.load(staging.read_text())
+
+    result = json.loads(run("provision", str(home), worker=False))["campaigns"][0]
+    assert result["state"] == "installed" and "error" not in result, result
+    saved = yaml.load(record.read_text())
+    assert saved["tool_suggestions"] == ["mailchimp"]
+    assert saved["tool_plan"]["tasks"][0]["task"] == "Opt-in campaign draft"
+    assert saved["integrations"] == [] and not saved.get("integration_connections")
 
 
 def test_provision_retries_job_sync_then_queues_first_review_without_resuming_existing_campaign(board):

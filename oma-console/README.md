@@ -32,6 +32,8 @@ The database tests create isolated SQLite files in a temporary directory. First 
 
 The progress screen follows research cards until the plan is ready to review. Confirmation starts visuals, design, and campaign preparation. The Campaigns dashboard shows launch progress. The right-side chat panel shows the gateway’s public updates, reported usage, errors, and messages from earlier setup conversations. Chat history is scoped to the workspace or current campaign.
 
+On the Campaigns dashboard, **Regenerate paused tool plans** asks OMA to refresh existing paused campaigns and review AI search coverage. When OMA finds a coverage gap, the dashboard shows a separate GEO campaign proposal with its goals, cadence, tasks, and verification evidence.
+
 ## Console design system
 
 Use the Radix-based shadcn/ui components in [`components/ui/`](components/ui/)

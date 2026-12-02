@@ -31,6 +31,8 @@ async function Dashboard() {
     return {
       id: campaign.id, name: campaign.name, description: campaign.description, version: campaign.version,
       status: campaignLifecycleLabel(campaign),
+      toolPlanRevision: campaign.installationState === "installed" && campaign.lifecycleState === "paused"
+        ? campaign.configuration?.revision : undefined,
       kanban: await readCampaignKanbanStatus(campaign),
       agentCount: campaignAgentIds(records, campaign).length, playbook: playbook && { id: playbook.id, name: playbook.name },
       brand: brand && { id: brand.id, name: brand.name },
@@ -39,6 +41,7 @@ async function Dashboard() {
   return (
     <CampaignLibrary
       saved={saved}
+      suggestion={records?.campaignSuggestion ?? undefined}
       setup={isProjectSetupComplete(project) ? undefined : { needsRetry: project?.setup.status === "done" }}
       onboarding={project?.setup.status === "done" && isProjectSetupComplete(project) ? <OnboardingBanner /> : undefined}
       error={error}
