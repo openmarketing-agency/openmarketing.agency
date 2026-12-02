@@ -98,7 +98,8 @@ def profile_dir(home: Path, agent_id: str) -> Path:
     return profile
 
 
-def _read_saved(path: Path, agent_id: str, campaign_id: str | None, revision: str | None = None) -> tuple[dict, str]:
+def _read_saved(path: Path, agent_id: str, campaign_id: str | None, revision: str | None = None, *,
+                allow_legacy_effective: bool = False) -> tuple[dict, str]:
     with path.open("rb") as stream:
         data = stream.read(_MAX_RECORD_BYTES + 1)
     if len(data) > _MAX_RECORD_BYTES:
@@ -113,7 +114,13 @@ def _read_saved(path: Path, agent_id: str, campaign_id: str | None, revision: st
     if not isinstance(record, dict) or record.get("id") != agent_id or record.get("campaign_id") != campaign_id:
         owner = "standalone agent" if campaign_id is None else f"member of {campaign_id}"
         raise ValueError(f"{agent_id}: the saved record must match this {owner}")
-    validate_record("agent", record, path)
+    effective = record.get("effective")
+    if (allow_legacy_effective and isinstance(effective, dict) and effective.keys() == {"mcp_servers"}
+            and isinstance(effective["mcp_servers"], dict)):
+        # Inheritance recompiles routing from the campaign and native profile. Older installs cached it here.
+        validate_record("agent", {key: value for key, value in record.items() if key != "effective"}, path)
+    else:
+        validate_record("agent", record, path)
     return record, digest
 
 
@@ -241,7 +248,7 @@ def _merge_managed_mcp(resolved: dict, native: dict, campaign_id: str, apps: dic
 def _plan_inheritance(home: Path, agent_id: str, campaign: _Campaign) -> _AgentUpdate:
     directory = record_dir(home, agent_id)
     record_path = _member(directory, "config.yaml")
-    record, digest = _read_saved(record_path, agent_id, campaign.status["id"])
+    record, digest = _read_saved(record_path, agent_id, campaign.status["id"], allow_legacy_effective=True)
     profile = profile_dir(home, agent_id)
     native_path = _member(profile, "config.yaml")
     before = config_version(native_path)
