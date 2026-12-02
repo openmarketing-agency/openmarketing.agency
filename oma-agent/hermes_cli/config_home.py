@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import stat
 from pathlib import Path
 
 from hermes_constants import get_default_hermes_root, mkdir_under_hermes_home
@@ -153,7 +154,15 @@ def _initialize_maintenance_profile(staging: Path) -> None:
     atomic_config_write(path, _deep_merge(read_user_config_raw(path), overrides))
     with bind_profile_scope(staging, hydrate_secrets=False):
         sync_skills(quiet=True)
-    shutil.copytree(MAINTENANCE_TEMPLATE / "skills", staging / "skills", dirs_exist_ok=True)
+    source, skills = MAINTENANCE_TEMPLATE / "skills", staging / "skills"
+    shutil.copytree(source, skills, dirs_exist_ok=True)
+    # Release templates are sealed. Their copies must be private, writable profile state.
+    for directory, _, files in os.walk(source):
+        target = skills / Path(directory).relative_to(source)
+        target.chmod(0o700)
+        for name in files:
+            item = target / name
+            item.chmod(0o700 if item.stat().st_mode & stat.S_IXUSR else 0o600)
 
 
 def _seed_maintenance_profile(home: Path) -> None:
