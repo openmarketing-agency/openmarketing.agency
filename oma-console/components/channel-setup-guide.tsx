@@ -5,7 +5,7 @@ import type { PersonalChannel } from "@/lib/channel-settings";
 export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "slack" }) {
   return (
     <details className="channel-setup-guide">
-      <summary>{platform === "slack" ? "Slack setup guide" : "Setup guide"}</summary>
+      <summary>Setup guide</summary>
       {platform === "telegram" && (
         <>
           <ol>
@@ -30,26 +30,34 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
       )}
       {platform === "discord" && (
         <>
+          <p>If you need a server, click <strong>+</strong> in Discord’s left sidebar. Choose <strong>Create My Own → For me and my friends</strong>, give your server a name, and click <strong>Create</strong>.</p>
           <ol>
-            <li><strong>Create the app.</strong> In the <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">Discord Developer Portal</a>, select <strong>New Application</strong>, name it, and select <strong>Create</strong>.</li>
-            <li><strong>Set up the bot.</strong> In <strong>Bot → Privileged Gateway Intents</strong>, enable <strong>Server Members Intent</strong> and <strong>Message Content Intent</strong> and save. In <strong>Bot → Token</strong>, select <strong>Reset Token</strong> to generate a token, then copy it. If you already have a working bot token, use it here.</li>
-            <li><strong>Set up the invite.</strong> Enable <strong>Public Bot</strong> under <strong>Bot</strong> to use Discord’s install link. Under <strong>Installation</strong>, enable <strong>Guild Install</strong> and choose <strong>Discord Provided Link</strong>. Under <strong>Default Install Settings → Guild Install</strong>, add the <code>bot</code> and <code>applications.commands</code> scopes. Grant <strong>View Channels</strong>, <strong>Send Messages</strong>, <strong>Embed Links</strong>, <strong>Attach Files</strong>, and <strong>Read Message History</strong>. To keep the bot private, follow the <a href="https://hermes-agent.nousresearch.com/docs/user-guide/messaging/discord#option-b-manual-url" target="_blank" rel="noreferrer">Hermes manual invite steps</a>.</li>
-            <li><strong>Add the bot.</strong> Open the install link, choose <strong>Add to Server</strong>, and authorize it for a private server you own or can manage. You’ll find the bot in that server’s member list.</li>
-            <li><strong>Connect in OMA.</strong> In Discord, enable <strong>User Settings → Advanced → Developer Mode</strong>, then right-click your own profile and select <strong>Copy User ID</strong>. Enter it in <strong>Allowed Discord user IDs</strong>, paste the <strong>Discord bot token</strong>, and select <strong>Connect Discord</strong>.</li>
-            <li><strong>Send a test message.</strong> Wait for <strong>Connected</strong> in OMA. In Discord, open your server, select <strong>Show Member List</strong>, open the bot’s profile, and choose <strong>Message</strong>. Send <em>Hello</em> in that DM.</li>
+            <li><strong>Create the bot.</strong> In the <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">Discord Developer Portal</a>, click <strong>New Application</strong>. Give it a name you’ll recognize, then click <strong>Create</strong>. If you already made the app, open it.</li>
+            <li><strong>Let the bot read messages.</strong> Open <strong>Bot</strong> in the sidebar and scroll to <strong>Privileged Gateway Intents</strong>. Turn on <strong>Server Members Intent</strong> and <strong>Message Content Intent</strong>. Click <strong>Save Changes</strong>.</li>
+            <li><strong>Get the bot token.</strong> Under <strong>Bot → Token</strong>, click <strong>Reset Token</strong> and copy the token. If you already saved the token in OMA, skip this step.</li>
+            <li><strong>Make an invite link.</strong> In <strong>Bot</strong>, turn on <strong>Public Bot</strong> and leave <strong>Require OAuth2 Code Grant</strong> off. In <strong>Installation</strong>, turn on <strong>Guild Install</strong> and choose <strong>Discord Provided Link</strong>.</li>
+            <li><strong>Choose what the bot can do.</strong> Under <strong>Default Install Settings → Guild Install</strong>, add <code>bot</code> and <code>applications.commands</code>. Select <strong>View Channels</strong>, <strong>Send Messages</strong>, <strong>Read Message History</strong>, <strong>Embed Links</strong>, and <strong>Attach Files</strong>. Save changes, then copy the install link.</li>
+            <li><strong>Add the bot to your server.</strong> Open the copied link, select <strong>Add to Server</strong>, pick your server, then click <strong>Continue → Authorize</strong>. Complete the CAPTCHA if Discord asks.</li>
+            <li><strong>Enter your details in OMA.</strong> In Discord, turn on <strong>User Settings → Advanced → Developer Mode</strong>. Right-click your own profile and select <strong>Copy User ID</strong>. Paste that number into <strong>Allowed Discord user IDs</strong> below. Paste the token and click <strong>Connect Discord</strong>, or leave the saved token blank and click <strong>Save credentials</strong>.</li>
+            <li><strong>Start chatting.</strong> In OMA, click <strong>Refresh status</strong> and look for <strong>Connected</strong>. In Discord, open your server and click <strong>Show Member List</strong>. Click the bot, select <strong>Message</strong>, and send <em>Hello</em>.</li>
           </ol>
-          <p><strong>Bot missing from the server?</strong> Reopen the install link and check which server you selected. <strong>Bot offline?</strong> Check both intents and the bot token. <strong>Can’t open a DM?</strong> Check direct-message permissions for your shared server. <a href="https://hermes-agent.nousresearch.com/docs/user-guide/messaging/discord#troubleshooting" target="_blank" rel="noreferrer">Hermes Discord troubleshooting</a></p>
+          <p><strong>Chatting in a server channel?</strong> Type <code>@YourBot hello</code> and select the bot’s name from Discord’s suggestions. The bot may open a thread for its reply. Give it <strong>Create Public Threads</strong> and <strong>Send Messages in Threads</strong> in that channel.</p>
+          <p><strong>Checking OMA items?</strong> Use <code>/approval</code> for pending publications and <code>/blockers</code> for blocked tasks in any chat where Hermes allows you to run commands. Use <code>/approve</code> when the agent asks you to approve a tool command.</p>
+          <p><strong>Bot still offline?</strong> Check step 2 first. After saving the two switches, select <strong>Disconnect Discord</strong> in OMA, then <strong>Reconnect Discord</strong> once it shows <strong>Disconnected</strong>.</p>
+          <p><strong>Bot missing from the member list?</strong> Open the invite link again and check that you picked the right server. <a href="https://hermes-agent.nousresearch.com/docs/user-guide/messaging/discord#troubleshooting" target="_blank" rel="noreferrer">Hermes Discord troubleshooting</a></p>
+          <p>If you keep <strong>Public Bot</strong> off, use the <a href="https://hermes-agent.nousresearch.com/docs/user-guide/messaging/discord#option-b-manual-url" target="_blank" rel="noreferrer">manual invite link</a> for steps 4–6.</p>
         </>
       )}
       {platform === "slack" && (
         <>
-          <p>Use a Slack workspace where you can install an app. Save the connection on the OMA host.</p>
+          <p>Use a Slack workspace where you can install an app.</p>
           <ol>
             <li><strong>Create from a manifest.</strong> Run <code>hermes slack manifest --agent-view &gt; slack-manifest.json</code>. If <code>hermes</code> is unavailable on your path, use the bundled <code>bin/hermes</code> in your OMA Agent release under <code>.oma/agent-runtime/releases/</code>. In <a href="https://api.slack.com/apps" target="_blank" rel="noreferrer">Slack App Management</a>, choose <strong>Create New App → From an app manifest</strong>, select your workspace, and paste the JSON. The manifest sets up Socket Mode, bot permissions, and message events.</li>
             <li><strong>Generate an app-level token.</strong> In <strong>Basic Information → App-Level Tokens</strong>, generate a token with the <code>connections:write</code> scope. Copy the token starting with <code>xapp-</code>.</li>
             <li><strong>Install the app.</strong> In <strong>App Home</strong>, check that the <strong>Messages Tab</strong> is enabled and users can send messages from it. Then open <strong>Install App</strong>, choose <strong>Install to Workspace</strong>, and copy the <strong>Bot User OAuth Token</strong> starting with <code>xoxb-</code>.</li>
             <li><strong>Allow your account.</strong> In Slack, open your full profile, open the <strong>More</strong> menu, and select <strong>Copy member ID</strong>.</li>
-            <li><strong>Save and test.</strong> In <code>.oma/agent/.env</code> under your OMA installation, set <code>SLACK_APP_TOKEN</code> to the <code>xapp-</code> token, <code>SLACK_BOT_TOKEN</code> to the <code>xoxb-</code> token, and <code>SLACK_ALLOWED_USERS</code> to your member ID. Give the gateway up to 30 seconds, then open your app under <strong>Apps</strong> in Slack and send <em>Hello</em> in <strong>Messages</strong>.</li>
+            <li><strong>Connect in OMA.</strong> Fill in <strong>App-Level Token (xapp-)</strong>, <strong>Bot User OAuth Token (xoxb-)</strong>, and <strong>Allowed Slack member IDs</strong> below. Select <strong>Connect Slack</strong>. Give the gateway up to 30 seconds, then select <strong>Refresh status</strong>.</li>
+            <li><strong>Send a test message.</strong> Once OMA shows <strong>Connected</strong>, open your app under <strong>Apps</strong> in Slack and send <em>Hello</em> in <strong>Messages</strong>.</li>
           </ol>
           <p><strong>Can’t send a DM?</strong> Check the App Home Messages Tab settings. If you can send a message and get no reply, check that <code>message.im</code> is subscribed, reinstall after permission changes, and verify both tokens and your member ID. <a href="https://hermes-agent.nousresearch.com/docs/user-guide/messaging/slack#troubleshooting" target="_blank" rel="noreferrer">Hermes Slack troubleshooting</a></p>
         </>

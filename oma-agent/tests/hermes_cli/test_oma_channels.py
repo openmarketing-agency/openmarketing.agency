@@ -268,7 +268,10 @@ def test_known_chats_and_live_status_come_from_the_default_gateway(home, monkeyp
     }}))
     snapshot = {
         "pid": 123, "served_profiles": ["default", "ops"],
-        "platforms": {"telegram": {"state": "connected", "error_message": "private details"}},
+        "platforms": {
+            "telegram": {"state": "connected", "error_message": "private details"},
+            "discord": {"state": "fatal", "error_code": "discord_intents_required", "error_message": "private details"},
+        },
     }
     monkeypatch.setattr(channels, "read_runtime_status", lambda _path: snapshot)
     monkeypatch.setattr(channels, "resolve_gateway_liveness", lambda **_kwargs: SimpleNamespace(
@@ -283,6 +286,7 @@ def test_known_chats_and_live_status_come_from_the_default_gateway(home, monkeyp
     }
     assert settings["servedProfiles"] == ["default", "ops"]
     assert settings["connections"]["telegram"]["state"] == "connected"
+    assert settings["connections"]["discord"]["issue"] == "discord_intents_required"
     assert "private details" not in json.dumps(settings)
 
 

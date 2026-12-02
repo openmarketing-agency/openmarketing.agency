@@ -263,6 +263,10 @@ def read_channel_settings(home: Path):
             "allowedUsers": stored.get(f"{upper}_ALLOWED_USERS") or "",
             "savedFields": [field for field, (key, _) in fields.items() if stored.get(key)],
         }
+        if platform == "discord" and state == "fatal":
+            issue = states[platform].get("error_code")
+            if issue in ("discord_intents_required", "discord_auth_error"):
+                connections[platform]["issue"] = issue
         if platform in PUBLIC_FIELDS:
             # A manually configured endpoint can contain userinfo. Only echo values the form can save.
             public_fields = {}

@@ -75,7 +75,7 @@ The panel uses oma-agent’s default profile. The full stack supplies its gatewa
 
 Open **Settings → Default and maintenance agents** to change the model or provider base URL, rotate the API key, or set the shared reasoning effort. The console writes `agent.reasoning_effort` to both saved records and syncs it to their Hermes profiles. **Provider default** leaves effort selection to Hermes and the model, while **None** asks Hermes to disable reasoning. The console forwards a submitted API key to both profiles through the authenticated internal workspace API. Hermes stores it in each profile’s credential file. The YAML uses a `model.api_key` reference such as `${OPENROUTER_API_KEY}`. The console needs no key in its `.env`. Start a new chat after changing the model or reasoning effort.
 
-Open **Settings → Channels** to link your personal WhatsApp account or connect Telegram, Discord, or Signal for direct chats. Each connection has a setup guide. [Channel setup instructions](oma-console/README.md#messaging-channels)
+Open **Settings → Channels** to link your personal WhatsApp account or connect Telegram, Discord, Signal, or Slack for direct chats. Each connection has a setup guide. [Channel setup instructions](oma-console/README.md#messaging-channels)
 
 Use [Campaigns](http://localhost:3000/dashboard) to open a campaign. Its **Progress** tab shows Kanban tasks by status, with assignees, blockers, run attempts, and results. It also shows scheduled jobs with their latest and next runs, plus recent publication statuses. Expand a task to see recorded events. Progress refreshes about every 12 seconds while the tab is visible. The campaign list shows the saved lifecycle and Kanban counts on page load.
 
