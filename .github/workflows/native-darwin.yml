@@ -34,6 +34,13 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.12'
+      - name: Exercise sealed publication and the native Agent launcher
+        # Hosted macOS runners do not supply a local Linux Docker daemon.
+        # This exercises the privileged Agent release boundary, not a full stack.
+        run: |
+          /usr/bin/python3 --version
+          bun install --cwd oma-cli --frozen-lockfile
+          sudo -n "$(command -v bun)" test oma-cli/tests/native-release.test.ts oma-cli/tests/native-agent.test.ts
       - name: Build and exercise the native Agent archive
         run: |
           version=$FIXTURE_VERSION
@@ -47,13 +54,6 @@ jobs:
           (cd "$agents" && shasum -a 256 -c "$asset.sha256")
           test "$(stat -f %z "$agents/$asset")" -lt 2147483648
           bash tests/runtime/native-artifact.sh "$agents/$asset"
-      - name: Exercise sealed publication and the dedicated Agent launcher
-        # Hosted macOS runners do not supply a local Linux Docker daemon.
-        # This exercises the privileged Agent release boundary, not a full stack.
-        run: |
-          /usr/bin/python3 --version
-          bun install --cwd oma-cli --frozen-lockfile
-          sudo -n "$(command -v bun)" test oma-cli/tests/native-release.test.ts oma-cli/tests/native-agent.test.ts
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: oma-agent-darwin-${{ matrix.arch }}

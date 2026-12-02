@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 from pathlib import Path
+import shutil
 
 import pytest
 
@@ -70,6 +71,33 @@ def test_startup_adopts_existing_profiles_and_bundles_default_only_skills(tmp_pa
     assert (default / "config.yaml").read_bytes() == edited
     assert (default / "SOUL.md").read_bytes() == b"Operator edit"
     assert read_user_config_raw(tmp_path / "config.yaml")["model"] == "openrouter/test-model"
+
+
+@pytest.mark.platforms("posix")
+def test_fresh_maintenance_seed_from_a_read_only_release(tmp_path, monkeypatch):
+    from hermes_cli import config_home
+    from hermes_cli.oma_campaigns.standalone import main
+
+    home = tmp_path / "agent"
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    assert config_home.seed_config_file(home / "config.yaml")
+    source = Path(__file__).resolve().parents[2]
+    template = tmp_path / "sealed-template"
+    shutil.copytree(config_home.MAINTENANCE_TEMPLATE, template)
+    monkeypatch.setattr(config_home, "MAINTENANCE_TEMPLATE", template)
+    skills = template / "skills"
+    for path in (*skills.rglob("*"), skills):
+        path.chmod(0o555 if path.is_dir() else 0o444)
+
+    assert main(["seed", "--install-dir", str(source), "--ensure-maintenance"]) == 0
+    record = read_mapping(home / "oma/agents/maintenance/config.yaml")
+    assert record["oma_skills"] == ["humanizer"]
+    installed = home / "profiles/maintenance/skills/oma-operations/SKILL.md"
+    bundled = skills / "oma-operations/SKILL.md"
+    assert installed.read_bytes() == bundled.read_bytes()
+    assert installed.stat().st_mode & 0o200
+    assert bundled.stat().st_mode & 0o222 == 0
 
 
 def test_startup_provides_analytics_skills_to_an_existing_campaign_analyst(tmp_path, monkeypatch):

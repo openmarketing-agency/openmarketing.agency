@@ -11,7 +11,10 @@ test('native CI prepares the rootful Docker socket and rejects an old client or 
     writeFileSync(join(bin, 'sudo'), `#!/bin/sh
 printf '%s\n' "$*" >> "$TRACE"
 case "$*" in
-  'apt-get update -qq'|'apt-get install '*|'systemctl restart docker') ;;
+  'apt-get '*update*)
+    attempts=$(wc -l < "$TRACE")
+    if [ "$attempts" -le "$FAILED_UPDATES" ]; then exit 100; fi ;;
+  'apt-get install '*|'systemctl restart docker') ;;
   '/usr/bin/docker --host unix:///var/run/docker.sock version '*) printf '%s\n' "$CLIENT_API $SERVER_API" ;;
   *) exit 125 ;;
 esac
@@ -19,14 +22,22 @@ esac
     writeFileSync(join(bin, 'docker'), `#!/bin/sh
 case "$*" in 'buildx version'|'compose version') printf '%s\n' "$*" >> "$TRACE" ;; *) exit 125 ;; esac
 `, { mode: 0o755 });
-    for (const [client, server] of [['1.49', '1.52'], ['1.48', '1.52'], ['1.52', '1.48']]) {
+    writeFileSync(join(bin, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    for (const [client, server, failures] of [
+      ['1.49', '1.52', 0], ['1.48', '1.52', 0], ['1.52', '1.48', 0], ['1.49', '1.52', 1], ['1.49', '1.52', 3],
+    ] as const) {
       const trace = join(bin, 'trace');
       writeFileSync(trace, '');
       const result = Bun.spawnSync(['bash', 'tests/runtime/setup-native-docker.sh'], { cwd: root, env: {
         ...process.env, PATH: `${bin}:${process.env.PATH}`, TRACE: trace, CLIENT_API: client, SERVER_API: server,
+        FAILED_UPDATES: String(failures),
       } });
       const calls = readFileSync(trace, 'utf8');
-      if (client === '1.48' || server === '1.48') {
+      expect(calls.match(/^apt-get .*\bupdate\b.*$/gm)).toHaveLength(Math.min(failures + 1, 3));
+      if (failures === 3) {
+        expect(result.exitCode).toBe(100);
+        expect(calls).not.toContain('apt-get install');
+      } else if (client === '1.48' || server === '1.48') {
         expect(result.exitCode).not.toBe(0);
         expect(result.stderr.toString()).toContain('Docker API 1.49 or later');
         expect(calls).not.toMatch(/buildx version|compose version/);
