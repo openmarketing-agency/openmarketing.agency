@@ -9,7 +9,10 @@ import { agentSocket, queryAgentSupervisor, serveAgentSupervisor, startAgentSupe
 import { restoreNativeState, snapshotNativeState } from './native-backup';
 import { nativeComposeSpec, nativeDeploymentSettings, defaultAppManagerPort, type NativeSettings } from './native-compose';
 import { startNativeAppManager } from './native-app-manager';
-import { catalogConfigured, syncCatalogRuntime } from './catalog-runtime';
+import { CatalogDockerUnavailable, catalogConfigured, syncCatalogRuntime } from './catalog-runtime';
+import { readCatalogHealth } from './catalog-health';
+import { incidentJournal, incidentSummary, type IncidentInput } from './incidents';
+import { catalogSubject, coreSubject, dockerFailure, incidentMonitor } from './incident-monitor';
 import { dockerImagePlatform, installedBaseEnv, installedDocker, type NativeDockerPin } from './native-docker';
 import { AppBridgeError } from './host-app-manager';
 import type { AppStage, ReportAppProgress } from './app-manager/core/progress';
@@ -18,7 +21,8 @@ import { compare, nativeRegistryManifest, nativeVersions, stageNativeAgent, with
 
 export type StackTarget = 'agent' | 'console' | 'camofox';
 export type StackRow = { name: string; state: string; health: string };
-export type StackStatus = { version: string | null; ready: boolean; services: StackRow[]; credentials?: Record<string, string> };
+export type StackStatus = { version: string | null; ready: boolean; services: StackRow[]; credentials?: Record<string, string>;
+  incidents?: { open: number; pending: number; enabled: boolean } | { unavailable: true } };
 type Container = { Service: string; State: string; Health?: string };
 
 type NativePin = { schema: 1; agentUser: string; identity: NativeAgentIdentity; consoleIdentity: NativeAgentIdentity; settings: NativeSettings; docker?: NativeDockerPin; dev?: boolean };
@@ -267,6 +271,7 @@ export function nativeStack(dir: string, project: string) {
     nativeHostPlatform();
     const pin = readPin(oma);
     await verifyPin(pin);
+    const monitoring = pin.settings.incidentMonitoring !== false;
     process.umask(0o077);
 
     const supervisor = createForegroundSupervisor<NativeAgentService>();
@@ -281,7 +286,24 @@ export function nativeStack(dir: string, project: string) {
     }), stop);
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
-    void supervisor.failure.then(error => abort.abort(error));
+    let journal: ReturnType<typeof incidentJournal> | undefined;
+    let monitorWork: Promise<void> | undefined;
+    let lastWarning = Number.NEGATIVE_INFINITY;
+    const warn = (message: string) => {
+      if (performance.now() - lastWarning < 60_000) return;
+      lastWarning = performance.now();
+      progress(message);
+    };
+    const recordIncident = (incident: IncidentInput) => {
+      if (!monitoring) return;
+      try { journal?.record(incident); }
+      catch { warn('The host could not persist an OMA incident. Check host storage and permissions.'); }
+    };
+    void supervisor.failure.then(error => {
+      recordIncident({ ...coreSubject(error.worker), evidence: { reason: error.reason,
+        services: [{ service: error.worker, state: 'exited', ...(error.exitCode === null ? {} : { exit_code: error.exitCode }) }] } });
+      abort.abort(error);
+    });
     let bridge: ReturnType<typeof startNativeAppManager> | undefined;
     let browserControl: ReturnType<typeof Bun.serve> | undefined;
     let browserWork: Promise<void> | undefined;
@@ -308,14 +330,30 @@ export function nativeStack(dir: string, project: string) {
       try { await work; } finally { browserWork = undefined; }
     }
     try {
+      try { journal = incidentJournal(oma); }
+      catch { warn('The OMA incident journal is unavailable. Check host storage and permissions.'); }
       ({ credentialsChanged } = await agent.start());
       abort.signal.throwIfAborted();
+      try { if (monitoring) for (const worker of nativeAgentServices) journal?.recover(coreSubject(worker)); }
+      catch { warn('The OMA incident journal could not be updated.'); }
+      try { await agent.maintenance(); }
+      catch { warn('The Maintenance board is unavailable. Check the Maintenance profile and board.'); }
       if (await catalogConfigured(oma)) {
         progress('Restoring catalog apps enabled for this installation');
-        await syncCatalogRuntime(oma, 'start', catalogDocker(), abort.signal);
+        await syncCatalogRuntime(oma, 'start', catalogDocker(), abort.signal, ({ instanceId, appId, deploymentId, blockedBy }) => {
+          if (blockedBy) progress(`Catalog app ${appId} did not start because its dependency ${blockedBy} failed.`);
+          else {
+            progress(`Catalog app ${appId} did not start. Other apps will continue to start.`);
+            recordIncident({ ...catalogSubject(instanceId, appId, deploymentId), evidence: { reason: 'startup' } });
+          }
+        }).catch(error => {
+          if (error instanceof CatalogDockerUnavailable) recordIncident(dockerFailure);
+          throw error;
+        });
       }
       abort.signal.throwIfAborted();
-      bridge = startNativeAppManager({ oma, ports: pin.settings.ports, credentials: await agent.appManagerCredentials(), docker: catalogDocker(), camofox: {
+      bridge = startNativeAppManager({ oma, ports: pin.settings.ports, credentials: await agent.appManagerCredentials(), docker: catalogDocker(),
+        incidents: journal ?? { list() { throw new AppBridgeError('unavailable'); }, get() { throw new AppBridgeError('unavailable'); } }, camofox: {
         status: () => browserStatus(),
         set: (enabled, expected, report) => setSupervisedBrowser(enabled, { expected, report }),
       } });
@@ -342,14 +380,19 @@ export function nativeStack(dir: string, project: string) {
       } finally { process.umask(mask); }
       abort.signal.throwIfAborted();
       phase = 'ready';
+      if (journal && monitoring) monitorWork = incidentMonitor(journal, warn).run({ signal: abort.signal,
+        blocked: () => Boolean(browserWork) || existsSync(join(oma, '.operation')),
+        probe: () => readCatalogHealth(oma, catalogDocker(), abort.signal), publish: incident => agent.maintenance(incident) });
       await ended;
       abort.signal.throwIfAborted();
     } catch (error) {
       if (!(abort.signal.aborted && abort.signal.reason?.name === 'AbortError')) throw error;
     } finally {
       phase = 'stopping';
+      abort.abort();
       try {
-        const closed = await Promise.allSettled([bridge?.close(), browserControl?.stop(), browserWork?.catch(() => {})]);
+        const closed = await Promise.allSettled([bridge?.close(), browserControl?.stop(), browserWork?.catch(() => {}), monitorWork]);
+        journal?.close();
         for (const result of closed) if (result.status === 'rejected') throw result.reason;
       } finally {
         try { await syncCatalogRuntime(oma, 'stop', catalogDocker()); }
@@ -518,12 +561,19 @@ export function nativeStack(dir: string, project: string) {
     const [workers, probes, credentials] = await Promise.all([agent.status(), agent.readiness(), doctor ? agent.credentialDiagnostics() : undefined]);
     const services: StackRow[] = [{ name: 'agent', state: probes.ready || Object.values(workers).some(active) ? 'running' : 'stopped', health: probes.ready ? 'healthy' : 'not ready' },
       ...nativeAgentServices.map(name => ({ name, state: workers[name], health: probes.services[name] ? 'healthy' : 'not ready' }))];
-    const items = containers();
+    let items: Container[] | undefined;
+    try { items = containers(); } catch (error) { if (!doctor) throw error; }
     for (const name of ['console', ...(browser() ? ['camofox'] : [])]) {
-      const row = items.find(item => item.Service === name);
-      services.push({ name, state: row?.State ?? 'stopped', health: row?.Health ?? 'not ready' });
+      const row = items?.find(item => item.Service === name);
+      services.push({ name, state: row?.State ?? (items ? 'stopped' : 'unknown'), health: row?.Health ?? 'not ready' });
     }
-    return { version: manifest.version, ready: services.every(row => row.health === 'healthy') && (!credentials || Object.values(credentials).every(s => s === 'ok')), services, ...(credentials ? { credentials } : {}) };
+    let incidents: StackStatus['incidents'];
+    if (doctor) {
+      try { incidents = { ...incidentSummary(oma), enabled: pin.settings.incidentMonitoring !== false }; }
+      catch { incidents = { unavailable: true }; }
+    }
+    return { version: manifest.version, ready: services.every(row => row.health === 'healthy') && (!credentials || Object.values(credentials).every(s => s === 'ok')),
+      services, ...(credentials ? { credentials } : {}), ...(incidents ? { incidents } : {}) };
   }
   async function logs(manifest: NativeManifest, target: string, follow: boolean) {
     const pin = readPin(oma);

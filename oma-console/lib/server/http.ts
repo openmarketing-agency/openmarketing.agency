@@ -25,7 +25,7 @@ export function sameOriginPost(request: Request): boolean {
   return [url.origin, publicOrigin, appOrigin].includes(origin);
 }
 
-export async function readText(request: Request, maxBytes = BODY_LIMIT): Promise<string> {
+export async function readText(request: Request | Response, maxBytes = BODY_LIMIT): Promise<string> {
   if (Number(request.headers.get("content-length")) > maxBytes) {
     throw apiError(413, "Request body too large.");
   }

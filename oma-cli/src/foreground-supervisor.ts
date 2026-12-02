@@ -10,6 +10,11 @@ export type ForegroundCommand = {
   privateInput?: { path: string; uid: number };
 };
 type State = 'inactive' | 'active' | 'activating' | 'failed';
+export class WorkerFailure<Name extends string = string> extends Error {
+  constructor(readonly worker: Name, readonly reason: 'startup' | 'restart_limit', readonly exitCode: number | null, cause?: unknown) {
+    super(reason === 'restart_limit' ? `OMA ${worker} reached its restart limit; check its log.` : `OMA ${worker} failed; check its log.`, { cause });
+  }
+}
 type Worker = {
   spec: ForegroundCommand;
   state: State;
@@ -37,8 +42,8 @@ function signalGroup(pid: number, signal: NodeJS.Signals | 0, child: ChildProces
 
 export function createForegroundSupervisor<Name extends string>({ retries = 3, retryDelayMs = 500, stopTimeoutMs = 5_000 } = {}) {
   const workers = new Map<Name, Worker>();
-  let reportFailure!: (failure: Error) => void;
-  const failure = new Promise<Error>(resolve => { reportFailure = resolve; });
+  let reportFailure!: (failure: WorkerFailure<Name>) => void;
+  const failure = new Promise<WorkerFailure<Name>>(resolve => { reportFailure = resolve; });
   let closing = false;
   let teardown: Promise<void> | undefined;
 
@@ -97,7 +102,7 @@ export function createForegroundSupervisor<Name extends string>({ retries = 3, r
         worker.ended = undefined;
         const now = performance.now();
         worker.exits = [...worker.exits.filter(exit => now - exit < 60_000), now];
-        if (worker.exits.length > retries) throw new Error(`OMA ${name} reached its restart limit; check its log.`);
+        if (worker.exits.length > retries) throw new WorkerFailure(name, 'restart_limit', child.exitCode);
         worker.timer = setTimeout(() => {
           worker.timer = undefined;
           try { launch(name, worker); } catch (error) { fail(name, worker, error); }
@@ -108,7 +113,8 @@ export function createForegroundSupervisor<Name extends string>({ retries = 3, r
 
   function fail(name: Name, worker: Worker, error: unknown) {
     worker.state = 'failed';
-    reportFailure(error instanceof Error ? error : new Error(`OMA ${name} failed.`));
+    reportFailure(error instanceof WorkerFailure && error.worker === name ? error as WorkerFailure<Name> :
+      new WorkerFailure(name, 'startup', worker.child?.exitCode ?? null, error));
   }
 
   function start(name: Name, spec: ForegroundCommand) {

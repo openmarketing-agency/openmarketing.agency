@@ -40,6 +40,12 @@ Run `oma apps` from the same working directory. `oma apps init` initializes the 
 
 A full `oma stop`, including Ctrl+C in `make dev`, stops the installation's catalog apps and Traefik without removing their containers or data. The next stack start restores apps whose desired state is `running`; apps explicitly stopped with `oma apps stop` stay off. Public Cloudflare Quick Tunnels stop too; rerun `oma apps tunnel <app>` after startup if you need a new temporary public URL.
 
+## Incidents and Maintenance
+
+On installed native stacks, open **Incidents** in the Console to review health and delivery status, see the separate **Maintenance** board, or chat with the `maintenance` agent. One brief container exit followed by recovery doesn't create a task. Persistent app failures and crash loops create one incident per episode; an app-local startup failure doesn't prevent independent apps or the Agent from starting. The board keeps one maintenance execution slot shared between its tasks and Console chat. Diagnosis can run automatically; a card or chat request alone doesn't approve a restart or a destructive operation.
+
+If the Agent or Console is unavailable, run `sudo oma incidents list --output json` or `sudo oma doctor --output json` from the installation directory. Use `sudo oma apps status APP --output json` and `sudo oma apps logs APP --tail 100 --since 30m --output json` for more detail. The host journal stores bounded health metadata, not container logs. To pause monitoring and delivery, set `OMA_INCIDENT_MONITORING=false` in `./.oma/.env`, then stop, run `sudo oma setup`, and start the stack. Existing history and Kanban tasks are retained.
+
 ## Development and publishing
 
 From the repository root, `make build-cli` installs locked dependencies and builds `oma-cli/dist/oma` for the current machine without installing it on PATH. Run `bun run typecheck` and `bun test` from `oma-cli/` to check CLI changes. The app manager and catalog were imported from `omactl` v0.1.0 (`cacffcfbc4562e3c0119bfcd57e03659ac984613`); compatibility schemas are in `schemas/`. `OMA_RELEASE_PUBLIC_KEYS` is optional and applies only to signed app catalog updates.

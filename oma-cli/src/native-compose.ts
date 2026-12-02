@@ -9,7 +9,7 @@ const portKeys = {
   appManager: ['OMA_APP_MANAGER_PORT', defaultAppManagerPort],
 } as const;
 export type NativePorts = Record<keyof typeof portKeys, number>;
-export type NativeSettings = { ports: NativePorts; console: Record<string, string> };
+export type NativeSettings = { ports: NativePorts; console: Record<string, string>; incidentMonitoring?: boolean };
 
 function operatorEnv(directory: string): Record<string, string> {
   let fd: number;
@@ -53,13 +53,16 @@ export function nativeDeploymentSettings(directory: string, env = process.env, b
     if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) throw new Error();
   } catch { throw new Error('OMA_CORS_ORIGINS must be a JSON array of strings.'); }
   const console = { OMA_APP_URL: appUrl, OMA_CORS_ORIGINS: cors } as Record<string, string>;
-  for (const [key, fallback] of Object.entries({ OMA_COOKIE_SECURE: 'false', OMA_REGISTRATION_ENABLED: 'true', OMA_DOCS_ENABLED: 'true' })) {
+  const booleanSetting = (key: string, fallback: string) => {
     const value = setting(key, fallback).trim().toLowerCase();
-    if (['1', 'true', 't', 'yes', 'y', 'on'].includes(value)) console[key] = 'true';
-    else if (['0', 'false', 'f', 'no', 'n', 'off'].includes(value)) console[key] = 'false';
-    else throw new Error(`${key} must be a boolean.`);
+    if (['1', 'true', 't', 'yes', 'y', 'on'].includes(value)) return true;
+    if (['0', 'false', 'f', 'no', 'n', 'off'].includes(value)) return false;
+    throw new Error(`${key} must be a boolean.`);
+  };
+  for (const [key, fallback] of Object.entries({ OMA_COOKIE_SECURE: 'false', OMA_REGISTRATION_ENABLED: 'true', OMA_DOCS_ENABLED: 'true' })) {
+    console[key] = String(booleanSetting(key, fallback));
   }
-  return { ports, console };
+  return { ports, console, incidentMonitoring: booleanSetting('OMA_INCIDENT_MONITORING', 'true') };
 }
 
 const noChown = { create_host_path: false };
@@ -89,10 +92,11 @@ export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, d
         ...(bridgeDev ? { OMA_WORKSPACE_DOCKER_BRIDGE: '1' } : {}),
         OMA_AGENT_API_KEY_FILE: '/run/oma-keys/gateway.key', OMA_WORKSPACE_API_KEY_FILE: '/run/oma-keys/workspace.key',
         OMA_APP_MANAGER_URL: `http://${agentHost}:${ports.appManager}`, OMA_APP_MANAGER_API_KEY_FILE: '/run/oma-keys/app-manager.key',
+        OMA_INCIDENTS_API_KEY_FILE: '/run/oma-keys/incidents.key',
         OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key',
       },
       volumes: [{ type: 'bind', source: './.oma/console', target: '/app/data', bind: noChown },
-        serviceKey('gateway'), serviceKey('workspace'), serviceKey('app-manager'), serviceKey('external-mcp-admin')],
+        serviceKey('gateway'), serviceKey('workspace'), serviceKey('app-manager'), serviceKey('incidents'), serviceKey('external-mcp-admin')],
       healthcheck: { test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:' + process.env.PORT + '/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"], interval: '5s', timeout: '4s', retries: 12, start_period: '60s' },
       ...(devSource ? {
         command: ['node', '--require', './scripts/compose-startup.cjs', 'node_modules/next/dist/bin/next', 'dev', '--hostname', consoleHost],

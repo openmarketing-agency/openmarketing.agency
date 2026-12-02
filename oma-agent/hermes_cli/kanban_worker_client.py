@@ -155,6 +155,8 @@ def main():
 
 def _submit():
     try:
+        from hermes_cli.oma_maintenance_slot import retain_submitter_admission
+        retain_submitter_admission()
         params = {'board': os.environ['HERMES_KANBAN_BOARD'], 'task_id': os.environ['HERMES_KANBAN_TASK'],
             'run_id': int(os.environ['HERMES_KANBAN_RUN_ID']), 'claim_lock': os.environ['HERMES_KANBAN_CLAIM_LOCK']}
         board_db = os.environ['HERMES_KANBAN_DB']

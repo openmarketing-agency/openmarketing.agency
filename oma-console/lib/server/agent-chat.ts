@@ -1,6 +1,6 @@
 /** Sends authenticated chat turns to a local Hermes gateway and scopes run access to the signed-in user. */
 
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 
@@ -9,6 +9,7 @@ import { maxChatMessageLength, type AgentPrompt, type AgentRun, type AgentStatus
 import { previewAgentMessage, projectActivityEvents } from "./agent-activity-events";
 import { loadAgentWorkspace, workspaceId } from "./agent-workspace";
 import { loadSettings } from "./settings";
+import { readText } from "./http";
 
 const runId = z.string().regex(/^run_[A-Za-z0-9_-]{1,128}$/);
 export const scopedAgentSessionId = /^oma_[a-f0-9]{32}_([a-f0-9-]{36})$/;
@@ -82,11 +83,12 @@ export class AgentChatError extends Error {
 interface Gateway {
   baseUrl: string;
   key: string;
+  maintenance?: true;
 }
 
 type ProfileScope = "configured" | "default";
 
-async function gateway(scope: ProfileScope = "configured"): Promise<Gateway> {
+async function gateway(scope: ProfileScope | "maintenance" = "configured"): Promise<Gateway> {
   const address = process.env.OMA_AGENT_URL?.trim();
   if (!address) {
     throw new AgentChatError(503, "Set OMA_AGENT_URL and OMA_AGENT_API_KEY to connect the oma-agent gateway.");
@@ -110,6 +112,9 @@ async function gateway(scope: ProfileScope = "configured"): Promise<Gateway> {
   }
 
   const path = url.pathname.replace(/\/+$/, "").replace(/\/v1$/, "");
+  if (scope === "maintenance") {
+    return { baseUrl: url.origin + path.replace(/\/p\/[^/]+$/, "") + "/p/maintenance/v1", key, maintenance: true };
+  }
   // The unprefixed gateway serves the default profile. Explicit profile URLs use its named route.
   const scopedPath = scope === "default" ? path.replace(/\/p\/[^/]+$/, "/p/default") : path;
   return { baseUrl: url.origin + scopedPath + "/v1", key };
@@ -138,6 +143,10 @@ async function sendRequest(config: Gateway, path: string, options: {
     throw new AgentChatError(503, "Couldn’t reach oma-agent. Check that it’s running and reachable from OMA.");
   }
   if (response.ok) return response;
+  if (config.maintenance && response.status === 409 && path === "/runs") {
+    void response.body?.cancel().catch(() => {});
+    throw new AgentChatError(409, "Maintenance is busy. Your draft is still in the composer.");
+  }
   await response.body?.cancel();
   if (response.status === 401 || response.status === 403) {
     throw new AgentChatError(response.status, "oma-agent rejected the gateway key.");
@@ -401,4 +410,77 @@ export async function answerAgentPrompt(userId: string, handle: unknown, prompt:
     body: { request_id: requestId, execution_generation: generation, [kind === "approval" ? "choice" : "answer"]: answer },
   });
   await response.body?.cancel();
+}
+
+const maintenanceContext = "\n\n[OMA_MAINTENANCE_INCIDENT_DATA_V1]\n";
+const maintenanceModels = z.object({ data: z.array(z.object({ id: z.string().trim() })).max(256) });
+
+/** The browser never supplies the native session ID, upstream URL, or run-signing scope. */
+export async function maintenanceGateway(userId: string, incidentId?: string) {
+  const config = await gateway("maintenance").catch(() => {
+    throw new AgentChatError(503, "Maintenance chat is disconnected.");
+  });
+  const namespace = createHash("sha256").update(JSON.stringify([
+    "oma:maintenance:v1", process.env.OMA_DATA_DIR || "data", userId, config.baseUrl, incidentId ? "incident" : "general",
+  ])).digest("hex").slice(0, 32);
+  const threadId = incidentId?.toLowerCase() ?? "9a118830-2352-4123-9923-4752ca197463";
+  const sessionId = `oma_${namespace}_${threadId}`;
+  const api = { ...config, baseUrl: config.baseUrl.slice(0, -"/v1".length) };
+  const sessionPath = `/api/sessions/${sessionId}`;
+  const redact = (text: string) => text.replaceAll(config.key, "[redacted]");
+  const readBounded = async (response: Response) => JSON.parse(await readText(response, 2 * 1024 * 1024)) as unknown;
+  const scopedHandle = (id: string) => `${id}.${signature(sessionId, config, id)}`;
+
+  return {
+    async connection() {
+      try {
+        const models = maintenanceModels.parse(await readBounded(await sendRequest(config, "/models")));
+        return models.data.some(({ id }) => id && id !== "hermes-agent") ? "idle" : "missing-model";
+      } catch (error) {
+        return error instanceof AgentChatError && [404, 405, 501].includes(error.status) ? "missing-profile" : "disconnected";
+      }
+    },
+    async send(turnId: string, message: string, context?: object) {
+      const idempotencyKey = createHash("sha256").update(JSON.stringify([sessionId, turnId])).digest("hex");
+      const response = await sendRequest(config, "/runs", {
+        turnId: idempotencyKey,
+        body: { session_id: sessionId, input: context ? message + maintenanceContext + JSON.stringify(context) : message },
+      });
+      return { handle: scopedHandle(z.object({ run_id: runId }).parse(await readBounded(response)).run_id) };
+    },
+    async run(handle: string) {
+      const id = readHandle(sessionId, config, handle);
+      const payload = statusSchema.parse(await readBounded(await sendRequest(config, `/runs/${id}`)));
+      if (payload.status === "cancelled") return { status: "cancelled" } as const;
+      // No steering, tool payloads or approval confirmations on this read-only surface.
+      return projectRun({ ...payload, pending_controls: undefined, pending_steer: undefined, tool: undefined }, config.key);
+    },
+    async stop(handle: string) {
+      const id = readHandle(sessionId, config, handle);
+      const response = await sendRequest(config, `/runs/${id}/stop`, { body: {} });
+      void response.body?.cancel().catch(() => {});
+    },
+    async messages(offset: number, limit: number) {
+      try {
+        return await readBounded(await sendRequest(api, `${sessionPath}/messages?order=latest&include_compacted=true&limit=${limit}&offset=${offset}`));
+      } catch (error) {
+        if (error instanceof AgentChatError && error.status === 404) return { data: [] };
+        throw error;
+      }
+    },
+    async activity() {
+      try {
+        const response = await sendRequest(api, sessionPath + "/oma-activity");
+        const { run_id } = z.object({ run_id: runId.nullable() }).parse(await readBounded(response));
+        return run_id ? scopedHandle(run_id) : null;
+      } catch (error) {
+        if (error instanceof AgentChatError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    messageText(text: string, role: "user" | "assistant") {
+      const marker = role === "user" && incidentId ? text.lastIndexOf(maintenanceContext) : -1;
+      return redact(marker >= 0 ? text.slice(0, marker) : text);
+    },
+  };
 }
