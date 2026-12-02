@@ -147,6 +147,8 @@ async function fixture(use: (runtimeDir: string, pack: (names: string[], metadat
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 const nativeMembers = ['oma-native-stack.json', 'images.tar', 'agent.tar.gz'];
+// These tests launch the system Python repeatedly; hosted Intel Macs can exceed Bun's 5s default.
+const extractionTestTimeout = 30_000;
 
 test('offline extraction rejects old and ambiguous bundles and checks the outer checksum', async () => fixture(async (runtimeDir, pack) => {
   const reject = (archive: string) => withNativeBundle(archive, platform, runtimeDir, () => { throw new Error('Unexpected bundle callback'); });
@@ -157,7 +159,7 @@ test('offline extraction rejects old and ambiguous bundles and checks the outer 
   await expect(reject(archive)).rejects.toThrow(/schema/i);
   writeFileSync(`${archive}.sha256`, `${'0'.repeat(64)}\n`);
   await expect(reject(archive)).rejects.toThrow(/SHA-256/);
-}));
+}), extractionTestTimeout);
 
 test('native bundle only exposes its fixed files after checking platform and both hashes', async () => fixture(async (runtimeDir, pack, dir) => {
   let calls = 0;
@@ -180,7 +182,7 @@ test('native bundle only exposes its fixed files after checking platform and bot
   writeFileSync(`${archive}.sha256`, `${hash(readFileSync(archive))}\n`);
   await expect(withNativeBundle(archive, platform, runtimeDir, use)).rejects.toThrow(/members/i);
   expect(calls).toBe(1);
-}));
+}), extractionTestTimeout);
 
 test('registry agent download checks the canonical URL and hides mismatched bytes', async () => fixture(async (runtimeDir) => {
   const source = registry();
@@ -274,7 +276,7 @@ test('payload extraction rejects devices, escaping links, duplicate paths, and m
     }
   }
   expect(readFileSync(outside, 'utf8')).toBe('keep');
-}));
+}), extractionTestTimeout);
 
 test('a valid agent retains internal links and its launcher is not executed during validation', async () => fixture(async (runtimeDir, pack, dir) => {
   const archive = join(dir, 'runtime.tar.gz');
@@ -307,4 +309,4 @@ test('a valid agent retains internal links and its launcher is not executed duri
   expect(readFileSync(join(release, 'venv/bin/python'), 'utf8')).toBe('synthetic executable');
   expect(lstatSync(join(release, 'venv/bin/python')).isSymbolicLink()).toBe(true);
   expect(lstatSync(join(release, 'bin/hermes')).mode & 0o4100).toBe(0o100);
-}));
+}), extractionTestTimeout);
