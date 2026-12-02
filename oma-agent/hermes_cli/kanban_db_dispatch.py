@@ -2049,7 +2049,13 @@ def _call_spawn_fn(spawn_fn, task: Task, workspace: str, board: Optional[str]) -
         return spawn_fn(task, workspace)
 
 
-def _dispatch_lane_task(
+def _dispatch_lane_task(conn, row, assignee, result, **kwargs) -> bool:
+    from hermes_cli.oma_maintenance_slot import dispatch
+
+    return dispatch(_dispatch_admitted_lane_task, conn, row, assignee, result, **kwargs)
+
+
+def _dispatch_admitted_lane_task(
     conn: sqlite3.Connection,
     row: sqlite3.Row,
     assignee: str,
@@ -2804,6 +2810,8 @@ def _default_spawn(task: Task, workspace: str, *, board: Optional[str] = None) -
     cmd = _restart_safe_worker_argv(task, cmd)
     from tools.process_registry import systemd_user_bus_env
     env = systemd_user_bus_env(env)
+    from hermes_cli.oma_maintenance_slot import spawn_options
+    slot_fds = spawn_options(env)
     log_f = _open_worker_log(task, board)
     try:
         proc = subprocess.Popen(
@@ -2815,6 +2823,7 @@ def _default_spawn(task: Task, workspace: str, *, board: Optional[str] = None) -
             env=env,
             start_new_session=True,  # detached-spawn: ok — restart-safe kanban worker, must survive the dispatcher
             creationflags=subprocess.CREATE_NO_WINDOW if _kb._IS_WINDOWS else 0,
+            pass_fds=slot_fds,
         )
     except FileNotFoundError:
         log_f.close()

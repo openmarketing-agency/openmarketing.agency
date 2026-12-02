@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { AppProgress, ReportAppProgress } from './app-manager/core/progress';
 import { DeploymentId } from './app-manager/schemas';
+import { incidentId, InvalidIncidentQuery, type IncidentReader } from './incidents';
 
 export type AppAction = 'init' | 'install' | 'start' | 'stop' | 'restart' | 'remove';
 export type AppRequest = { action: 'init' }
@@ -136,16 +137,18 @@ const PLAN_TTL = 5 * 60_000, RECEIPT_TTL = 60 * 60_000, MAX_PLANS = 64, MAX_QUEU
 const opaqueId = () => randomBytes(16).toString('hex');
 
 /** Capabilities are process-local and belong to this listener's single configured backend. */
-export function serveHostAppManager({ port, operatorKey, inventoryKey, provisionKey, adapter, camofox, now = () => performance.now() }: {
+export function serveHostAppManager({ port, operatorKey, inventoryKey, provisionKey, adapter, camofox, incidentReader, now = () => performance.now() }: {
   port: number; operatorKey: string; inventoryKey: string; provisionKey?: string; adapter: AppManagerBackend; now?: () => number;
   camofox?: CamofoxControl;
+  incidentReader?: { key: string; journal: IncidentReader };
 }) {
-  const keys = [operatorKey, inventoryKey, ...(provisionKey === undefined ? [] : [provisionKey])];
+  const keys = [operatorKey, inventoryKey, ...(provisionKey === undefined ? [] : [provisionKey]), ...(incidentReader ? [incidentReader.key] : [])];
   if (keys.some(key => !tokenPattern.test(key)) || new Set(keys).size !== keys.length) {
     throw new Error('Invalid app-manager bridge credentials.');
   }
   const operator = Buffer.from(operatorKey), inventory = Buffer.from(inventoryKey);
   const provisioner = provisionKey === undefined ? undefined : Buffer.from(provisionKey);
+  const incidentKey = incidentReader ? Buffer.from(incidentReader.key) : undefined;
   const plans = new Map<string, Plan>(), operations = new Map<string, Operation>();
   const queue: Plan[] = [];
   let active: Promise<void> | undefined, scheduled = false, closing = false, reads = 0;
@@ -215,14 +218,45 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
     reads++;
     try { return await fn(); } finally { reads--; }
   }
+  function readIncidents(url: URL, journal: IncidentReader) {
+    const { pathname, search, searchParams } = url;
+    if (pathname !== '/incidents') {
+      const id = incidentId.safeParse(pathname.slice('/incidents/'.length));
+      if (search || !id.success) throw new AppBridgeError('missing');
+      const incident = journal.get(id.data);
+      if (!incident) throw new AppBridgeError('missing');
+      return { incident };
+    }
+    const names = [...searchParams.keys()];
+    if (new Set(names).size !== names.length || names.some(name => !['cursor', 'limit', 'state'].includes(name))) {
+      throw new AppBridgeError('invalid');
+    }
+    const limit = searchParams.get('limit');
+    const state = searchParams.get('state');
+    if ((limit !== null && !/^\d{1,2}$/.test(limit)) || (state !== null && state !== 'open' && state !== 'recovered')) {
+      throw new AppBridgeError('invalid');
+    }
+    try { return journal.list({ cursor: searchParams.get('cursor') ?? undefined,
+      limit: limit === null ? undefined : Number(limit), state: state ?? undefined }); }
+    catch (error) { if (error instanceof InvalidIncidentQuery) throw new AppBridgeError('invalid'); throw error; }
+  }
   async function fetch(request: Request, server: Pick<Bun.Server<unknown>, 'timeout'>) {
     const match = /^Bearer ([a-f0-9]{64})$/i.exec(request.headers.get('authorization') ?? '');
     if (!match) return errorReply(new AppBridgeError('unauthorized'));
     const supplied = Buffer.from(match[1]);
     const canWrite = timingSafeEqual(supplied, operator);
     const canProvision = !!provisioner && timingSafeEqual(supplied, provisioner);
-    if (!canWrite && !canProvision && !timingSafeEqual(supplied, inventory)) return errorReply(new AppBridgeError('unauthorized'));
-    const { pathname, search } = new URL(request.url);
+    const canReadIncidents = !!incidentKey && timingSafeEqual(supplied, incidentKey);
+    if (!canWrite && !canProvision && !canReadIncidents && !timingSafeEqual(supplied, inventory)) return errorReply(new AppBridgeError('unauthorized'));
+    const url = new URL(request.url);
+    const { pathname, search } = url;
+    const incidentPath = pathname === '/incidents' || pathname.startsWith('/incidents/');
+    if (canReadIncidents || incidentPath) {
+      if (!canReadIncidents || !incidentPath || request.method !== 'GET') return errorReply(new AppBridgeError('provisionForbidden'));
+      if (closing) return errorReply(new AppBridgeError('unavailable'));
+      try { return reply(await bounded(async () => readIncidents(url, incidentReader!.journal))); }
+      catch (error) { return errorReply(error instanceof AppBridgeError ? error : new AppBridgeError('unavailable')); }
+    }
     const wordpressAlias = pathname === '/apps/wordpress/credentials';
     const provisioningPath = wordpressAlias || pathname === '/apps/credentials';
     if (provisioningPath !== canProvision) return errorReply(new AppBridgeError('provisionForbidden'));

@@ -1,0 +1,35 @@
+.incidents-page { max-width: 1480px; margin-inline: auto; padding: clamp(16px, 3vw, 36px); }
+.incidents-heading { margin-bottom: 24px; }
+.incidents-heading h1 { display: flex; align-items: center; gap: 10px; font-size: 1.6rem; font-weight: 700; }
+.incidents-heading p { color: var(--muted); margin-top: 6px; }
+.incidents-layout { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 4fr); gap: 18px; align-items: start; }
+.incidents-stack { display: grid; gap: 18px; min-width: 0; }
+.incidents-card, .incidents-chat { min-width: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow-wrap: anywhere; }
+.incidents-card { padding: clamp(15px, 2vw, 24px); }
+.incidents-card p { margin-block: 8px; }
+.incidents-section-heading, .incident-actions, .incidents-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.incidents-section-heading { justify-content: space-between; }
+.incidents-section-heading h2 { font-size: 1.1rem; font-weight: 650; }
+.incidents-section-heading h3 { font-size: 1rem; font-weight: 650; }
+.incident-link { text-decoration: underline; text-underline-offset: 3px; font-size: .875rem; }
+.incident-list { padding: 0; list-style: none; margin-top: 12px; }
+.incident-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding-block: 12px; border-top: 1px solid var(--border); }
+.incident-row > a:first-child { flex: 1 1 150px; min-width: 0; }
+.incident-row a:is(:hover,[aria-current]) strong, .maintenance-task-groups a:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.incident-row small, .maintenance-task-groups li small { display: block; color: var(--muted); }
+.incident-status { display: flex; flex-wrap: wrap; gap: 6px; }
+.incident-actions { margin-top: 12px; }
+.incident-actions:empty { display: none; }
+.incident-details-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 8px; margin-block: 12px; }
+.incident-details-grid dt { font-size: .8rem; color: var(--muted); }
+.incident-details-grid dd { margin: 0; }
+.incident-services { list-style: none; border-top: 1px solid var(--border); }
+.incident-services li { display: flex; gap: 6px 12px; flex-wrap: wrap; padding-block: 8px; }
+.maintenance-task-groups { margin-top: 10px; }
+.maintenance-task-groups details { border-top: 1px solid var(--border); padding-block: 8px; }
+.maintenance-task-groups summary { cursor: pointer; font-weight: 600; }
+.maintenance-task-groups ul { display: grid; gap: 8px; list-style: none; padding: 8px 0 4px 14px; }
+.incidents-chat .chat-page-heading { border-radius: inherit; }
+.incidents-chat .runtime-actions { justify-content: flex-end; }
+.incidents-chat .runtime-chat-history p { margin: 0; color: var(--muted); font-size: .875rem; }
+@media (max-width: 900px) { .incidents-layout { grid-template-columns: minmax(0, 1fr); } }

@@ -36,6 +36,8 @@ test('bad/non-decimal, colliding or non-loopback listener inputs are refused', (
   }
   expect(() => nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '9377' }, true)).toThrow(/distinct/);
   expect(() => nativeDeploymentSettings(dir, { OMA_APP_MANAGER_PORT: '18643' })).toThrow(/distinct/);
+  expect(() => nativeDeploymentSettings(dir, { OMA_INCIDENT_MONITORING: 'invalid' })).toThrow(/boolean/);
+  expect(nativeDeploymentSettings(dir, { OMA_INCIDENT_MONITORING: 'false' }).incidentMonitoring).toBe(false);
 }));
 
 test('native Compose configuration is console and optional browser only, with separate read-only key binds', () => fixture(dir => {
@@ -48,6 +50,7 @@ test('native Compose configuration is console and optional browser only, with se
     HOSTNAME: '127.0.0.1', PORT: '3000', OMA_WORKSPACE_URL: 'http://127.0.0.1:18643',
     OMA_AGENT_API_KEY_FILE: '/run/oma-keys/gateway.key', OMA_WORKSPACE_API_KEY_FILE: '/run/oma-keys/workspace.key',
     OMA_APP_MANAGER_URL: 'http://127.0.0.1:8644', OMA_APP_MANAGER_API_KEY_FILE: '/run/oma-keys/app-manager.key',
+    OMA_INCIDENTS_API_KEY_FILE: '/run/oma-keys/incidents.key',
     OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key',
   } });
   expect(services.console.ports).toBeUndefined();
@@ -57,6 +60,7 @@ test('native Compose configuration is console and optional browser only, with se
     { type: 'bind', source: './.oma/keys/gateway.key', target: '/run/oma-keys/gateway.key', read_only: true, bind: { create_host_path: false } },
     { type: 'bind', source: './.oma/keys/workspace.key', target: '/run/oma-keys/workspace.key', read_only: true, bind: { create_host_path: false } },
     { type: 'bind', source: './.oma/keys/app-manager.key', target: '/run/oma-keys/app-manager.key', read_only: true, bind: { create_host_path: false } },
+    { type: 'bind', source: './.oma/keys/incidents.key', target: '/run/oma-keys/incidents.key', read_only: true, bind: { create_host_path: false } },
     { type: 'bind', source: './.oma/keys/external-mcp-admin.key', target: '/run/oma-keys/external-mcp-admin.key', read_only: true, bind: { create_host_path: false } },
   ]);
   expect(services.camofox.ports).toEqual(['127.0.0.1:9377:9377']);
@@ -99,7 +103,7 @@ test('Mac development publishes only the console on loopback and mounts the Exte
     OMA_WORKSPACE_URL: 'http://host.docker.internal:18643', OMA_APP_MANAGER_URL: 'http://host.docker.internal:8644',
     OMA_WORKSPACE_DOCKER_BRIDGE: '1', OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key' });
   expect(services.console.volumes.map((volume: { target: string; read_only?: boolean }) => [volume.target, volume.read_only])).toEqual([
-    ['/app/data', undefined], ['/run/oma-keys/gateway.key', true], ['/run/oma-keys/workspace.key', true], ['/run/oma-keys/app-manager.key', true],
+    ['/app/data', undefined], ['/run/oma-keys/gateway.key', true], ['/run/oma-keys/workspace.key', true], ['/run/oma-keys/app-manager.key', true], ['/run/oma-keys/incidents.key', true],
     ['/run/oma-keys/external-mcp-admin.key', true],
   ]);
 }));

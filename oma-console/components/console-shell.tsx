@@ -16,6 +16,7 @@ import "./console-shell.css";
 const destinations = [
   { href: "/dashboard", label: "Campaigns", icon: Megaphone },
   { href: "/tasks", label: "Tasks", icon: ListTodo },
+  { href: "/incidents", label: "Incidents", icon: CircleAlert },
   { href: "/approvals", label: "Approvals", icon: ClipboardCheck },
   { href: "/apps", label: "Apps", icon: LayoutGrid },
   { href: "/external-mcps", label: "External MCPs", icon: Plug },
@@ -49,7 +50,7 @@ export function ConsoleShell(props: ConsoleProps) {
 function PathAwareConsole(props: ConsoleProps) {
   const pathname = usePathname();
   const params = useSearchParams();
-  const chat = params.get("chat");
+  const chat = pathname === "/incidents" ? null : params.get("chat");
   const showSetup = pathname === "/dashboard" && params.get("setup") === "1";
   return <ConsoleFrame {...props} pathname={pathname} selectedChat={pathname.startsWith("/campaigns/") ? null : chat} chatLinked={Boolean(chat) || showSetup} />;
 }
@@ -71,7 +72,7 @@ function ConsoleFrame({ email, children, conversation, pathname, selectedChat, c
 }) {
   const [navigationPath, setNavigationPath] = useState<string>();
   const [mobilePane, setMobilePane] = useState<{ pathname: string; chat: boolean }>();
-  const hasConversation = Boolean(conversation) && pathname !== "/tasks";
+  const hasConversation = Boolean(conversation) && pathname !== "/tasks" && pathname !== "/incidents";
   const chatOpen = hasConversation && (mobilePane?.pathname === pathname ? mobilePane.chat : Boolean(chatLinked));
   const inCampaignWorkspace = pathname.startsWith("/campaigns/") || pathname.startsWith("/workspace/");
   const active = inCampaignWorkspace ? destinations[0] : destinations.find(({ href }) =>
@@ -94,7 +95,7 @@ function ConsoleFrame({ email, children, conversation, pathname, selectedChat, c
         <nav className="workbench-links" aria-label="Workspace">
           <span>Workspace</span>
           {destinations.map(({ href, label, icon: Icon }) => (
-            <Link key={href} href={selectedChat && href !== "/apps" && href !== "/external-mcps" ? { pathname: href, query: { chat: selectedChat } } : href}
+            <Link key={href} href={selectedChat && href !== "/apps" && href !== "/external-mcps" && href !== "/incidents" ? { pathname: href, query: { chat: selectedChat } } : href}
               onNavigate={close && (() => close(href))}
               aria-current={href === active?.href ? (pathname === href ? "page" : "location") : undefined}>
               <Icon size={18} strokeWidth={1.8} aria-hidden="true" />

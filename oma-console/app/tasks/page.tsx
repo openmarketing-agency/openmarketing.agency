@@ -1,11 +1,14 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { Box, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDashed, Clock, ListTodo, MessageSquare, X } from "lucide-react";
+import { ConsoleShell } from "@/components/console-shell";
 import { Loading } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
+import { maintenanceBoard } from "@/lib/incidents";
+import { requireAgentSetup } from "@/lib/server/agent-setup";
 import { WorkspaceRequestError } from "@/lib/server/agent-workspace";
 import { listWorkspaceTasks, readWorkspaceTask } from "@/lib/server/workspace-tasks";
-import { groupTasks, taskHref, taskKey, taskStatusLabel } from "@/lib/tasks";
+import { groupTasks, selectTaskBoard, selectTaskCard, taskHref, taskStatusLabel } from "@/lib/tasks";
 import { TaskActions } from "./task-actions";
 import { KanbanBody } from "@/components/kanban-body";
 import { MarkdownContent } from "@/components/workspace-document";
@@ -16,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 
 type Query = { board?: string | string[]; task?: string | string[] };
+export const instant = false;
 const dateFormat = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" });
 
 function StatusIcon({ status }: { status: string }) {
@@ -39,28 +43,32 @@ export default function Page({ searchParams }: { searchParams: Promise<Query> })
 }
 
 async function Tasks({ searchParams }: { searchParams: Promise<Query> }) {
-  await requireUser();
+  const user = await requireUser();
   const query = await searchParams;
+  const boardFilter = query.board === "" ? undefined : query.board;
+  // Exact Maintenance links must work before campaign setup without opening other boards.
+  if (boardFilter !== maintenanceBoard) requireAgentSetup(user.id);
   const boards = await listWorkspaceTasks().catch(() => null);
-  const filteredBoard = boards?.find((board) => board.slug === query.board);
-  const visible = filteredBoard ? [filteredBoard] : boards ?? [];
+  const filteredBoard = selectTaskBoard(boards ?? [], boardFilter);
+  const visible = boardFilter === undefined ? boards ?? [] : filteredBoard ? [filteredBoard] : [];
   const groups = groupTasks(visible);
   const total = groups.reduce((count, group) => count + group.rows.length, 0);
   const unread = visible.filter((board) => board.unavailable);
-  const selectedParts = typeof query.task === "string" ? query.task.split("/") : [];
-  const [selectedBoard, selectedId] = selectedParts;
-  const selection = selectedParts.length === 2 && taskKey.safeParse(selectedBoard).success && taskKey.safeParse(selectedId).success
-    ? { board: selectedBoard, id: selectedId } : null;
+  const selection = selectTaskCard(boards ?? [], query.task, boardFilter);
   const hasSelection = selection !== null && boards !== null;
   return (
-    <div className="tasks-page" data-detail={hasSelection || undefined}>
+    <ConsoleShell email={user.email}><div className="tasks-page" data-detail={hasSelection || undefined}>
       <header className="tasks-heading">
         <div className="tasks-title"><ListTodo size={24} aria-hidden="true" /><h1>Tasks</h1></div>
         <p>Kanban tasks across all workspace boards.</p>
       </header>
       {!boards ? <div className="tasks-empty" role="alert"><strong>Tasks unavailable</strong>
         <p>Couldn’t load Kanban tasks. Check that oma-agent is running, then refresh this page.</p>
-      </div> : (
+      </div> : boardFilter !== undefined && !filteredBoard ? (
+        <div className="tasks-empty" role="status"><strong>Board unavailable</strong>
+          <p>This board was not found. <Link href={taskHref()}>View all boards</Link></p>
+        </div>
+      ) : (
         <>
           <div className="tasks-toolbar">
             <p>{total} {total === 1 ? "task" : "tasks"} <span aria-hidden="true">·</span> {visible.length} {visible.length === 1 ? "board" : "boards"}</p>
@@ -74,6 +82,7 @@ async function Tasks({ searchParams }: { searchParams: Promise<Query> }) {
             </form>}
           </div>
           {unread.length > 0 && <p className="tasks-warning" role="status">Couldn’t load {unread.map((board) => board.name).join(", ")}. The list may be incomplete.</p>}
+          {query.task !== undefined && !selection && <p className="tasks-warning" role="status">Task not found on this board.</p>}
           <div className="tasks-layout">
             {hasSelection && selection && (
               <aside className="task-detail" id="task-detail" aria-labelledby="task-detail-title" tabIndex={-1}>
@@ -118,7 +127,7 @@ async function Tasks({ searchParams }: { searchParams: Promise<Query> }) {
           </div>
         </>
       )}
-    </div>
+    </div></ConsoleShell>
   );
 }
 

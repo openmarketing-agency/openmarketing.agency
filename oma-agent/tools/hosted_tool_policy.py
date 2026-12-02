@@ -28,7 +28,22 @@ the commands itself, so no host process does, whichever command asks (``hermes h
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Optional
+
+_RESTRICTED: ContextVar[frozenset[str] | None] = ContextVar("restricted_tool_scope", default=None)
+
+
+@contextmanager
+def restricted_tool_scope(allowed: frozenset[str] = frozenset()):
+    """Allow only the named tools, and deny host-side features for this execution."""
+    outer = _RESTRICTED.get()
+    token = _RESTRICTED.set(allowed if outer is None else allowed & outer)
+    try:
+        yield
+    finally:
+        _RESTRICTED.reset(token)
 
 # Tools whose every effect goes through the agent's ScopedEnvironment and nothing on this host:
 #   terminal        commands run by env.execute in the sandbox; background spawns via spawn_via_env,
@@ -92,6 +107,9 @@ def _message(what: str, why: str) -> str:
 def hosted_tool_refusal(tool_name: str) -> Optional[str]:
     """Why a hosted scope may not run *tool_name*, or ``None``. Always ``None`` outside a hosted scope,
     where the allowlist is not consulted."""
+    restricted = _RESTRICTED.get()
+    if restricted is not None and tool_name not in restricted:
+        return "This tool is disabled for this restricted execution."
     if not _hosted() or tool_name in HOSTED_TOOL_ALLOWLIST:
         return None
     return _message(tool_name, "only tools that act solely through the agent's sandbox are enabled")
@@ -111,12 +129,14 @@ def host_feature_enabled(feature: str) -> bool:
     off while a plugin runs this process's profile elsewhere."""
     if feature not in HOST_FEATURES:
         raise KeyError(f"unknown host feature {feature!r}")
-    return not _hosted() and not (feature in RUNS_PROFILE_COMMANDS and _home_elsewhere())
+    return _RESTRICTED.get() is None and not _hosted() and not (feature in RUNS_PROFILE_COMMANDS and _home_elsewhere())
 
 
 def host_feature_refusal(feature: str, what: str) -> Optional[str]:
     """:func:`host_feature_enabled` as a message for *what*: the refusal in a hosted scope, the
     run-elsewhere message for a profile a plugin runs elsewhere, else ``None``."""
+    if _RESTRICTED.get() is not None:
+        return f"{what} is disabled for this restricted execution."
     if host_feature_enabled(feature):
         return None
     if not _hosted():

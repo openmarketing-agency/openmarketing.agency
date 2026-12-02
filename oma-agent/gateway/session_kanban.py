@@ -36,6 +36,16 @@ def build_kanban_policy(connection, params, config):
                 raise AuthorityRefusal('stale_kanban_claim')
             if Path(resolve_profile_env(task.assignee)).resolve() != Path(authority.profile_id).resolve():
                 raise AuthorityRefusal('profile_mismatch')
+            from hermes_cli.oma_maintenance_slot import enabled, maintenance_db
+            maintenance = task.assignee == 'maintenance' and enabled()
+            if maintenance:
+                from hermes_cli.oma_maintenance import MaintenanceError, board_ready
+                if board != 'maintenance' or not maintenance_db(path):
+                    raise AuthorityRefusal('maintenance_off_board')
+                try:
+                    board_ready()
+                except MaintenanceError as exc:
+                    raise AuthorityRefusal('maintenance_board_unavailable') from exc
             bound = conn.execute("SELECT payload FROM task_events WHERE task_id=? AND run_id=? AND kind='owner_admitted' ORDER BY id DESC LIMIT 1",
                                  (task.id, task.current_run_id)).fetchone()
             if bound and json.loads(bound[0])['request_id'] != 'kanban:' + json.dumps([board, task.id, task.current_run_id], separators=(',', ':')):
@@ -56,6 +66,10 @@ def build_kanban_policy(connection, params, config):
         goal_text='\n\n'.join(p for p in (task.title, task.body) if p), context=context,
         max_runtime_seconds=task.max_runtime_seconds, accept_hooks=True)
     context['db'] = str(path)
+    if maintenance:
+        from hermes_cli.oma_maintenance import OWNER
+        context['maintenance_slot'] = True
+        context['oma_monitor_incident'] = task.created_by == OWNER
     request = json.loads(policy.request_json)
     request.update(source='kanban', board=board, task_id=task.id, run_id=task.current_run_id)
     return replace(policy, source='kanban', platform='cli', toolsets=tuple(sorted(set(policy.toolsets) | {'kanban'})),
@@ -213,6 +227,13 @@ def bind_worker_context(frame):
     _watch_submitter(Path(context['db']), context['run_id'])
     os.environ.update(env)
     os.chdir(context['workspace'])
+    if context.get('maintenance_slot'):
+        # The receipt client is not the worker; its death must not free this lock.
+        from hermes_cli.oma_maintenance_slot import try_execution
+        slot = try_execution(root=Path(context['db']).parent.parent.parent)
+        if slot is None:
+            raise AuthorityRefusal('maintenance_busy')
+        return slot
 
 
 _TURNS_DONE = threading.Event()

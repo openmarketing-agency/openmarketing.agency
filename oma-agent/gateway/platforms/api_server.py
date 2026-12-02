@@ -1405,7 +1405,10 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
     def _expected_api_key(self) -> str:
         """Return the API key authorized for the URL-selected profile."""
         profile = _api_request_profile.get()
-        if not profile or profile == "default":
+        from hermes_cli.oma_maintenance_slot import enabled as maintenance_enabled
+        if not profile or profile == "default" or (profile == "maintenance" and maintenance_enabled()):
+            # Native OMA's private Console uses the installation gateway credential
+            # for this narrowly restricted surface, not the profile's tool-capable API.
             return self._api_key
         try:
             from agent.secret_scope import get_secret
@@ -1547,15 +1550,20 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
 
     def _make_profile_prefix_middleware(self):
         """Reject unknown /p/<profile>/ prefixes and scope the request home."""
+        from gateway.platforms.oma_maintenance import allowed_http_route, maintenance_request
 
         @web.middleware
         async def profile_prefix_middleware(request: web.Request, handler):
             profile = self._resolve_request_profile(request)
-            if profile is _PROFILE_REJECTED:
+            named_maintenance = maintenance_request((request.match_info.get("profile") or "").strip().lower())
+            if profile is _PROFILE_REJECTED or (named_maintenance and profile != "maintenance"):
                 from gateway.platforms.api_server_profile_prefix import rejection_response
                 return rejection_response(request)
             token = _api_request_profile.set(profile)
             try:
+                if maintenance_request(profile) and not allowed_http_route(request):
+                    return _error_response("This route is not available for Maintenance chat", 403,
+                                           code="maintenance_read_only")
                 with self._profile_scope(profile):
                     return await handler(request)
             finally:
@@ -2253,6 +2261,11 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             # The session's provider from the previous request, so its queued recall reaches this turn
             # (#120116); checked back in by the turn's finally.
             "memory_manager": self._memory_sessions.checkout(session_id)}
+        from gateway.platforms.oma_maintenance import maintenance_request
+        if maintenance_request(_api_request_profile.get()):
+            agent_kwargs.update(enabled_toolsets=[], disabled_toolsets=["all"], skip_context_files=True,
+                                skip_memory=True, skip_background_review=True, checkpoints_enabled=False,
+                                memory_manager=None)
         if request_service_tier is not _REQUEST_OPTION_MISSING:
             agent_kwargs["service_tier"] = request_service_tier
         agent = AIAgent(**agent_kwargs)
@@ -2324,15 +2337,23 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         model only, never credentials). Under /p/<profile>/ the primary id follows that profile."""
         now = int(time.time())
         # The middleware already entered the profile scope, so get_active_profile_name() resolves.
-        model_name = self._resolve_model_name("") if _api_request_profile.get() else self._model_name
+        profile = _api_request_profile.get()
+        from gateway.platforms.oma_maintenance import maintenance_request
+        maintenance = maintenance_request(profile)
+        if maintenance:
+            from gateway.run import _resolve_gateway_model
+            model_name = _resolve_gateway_model() or "hermes-agent"
+        else:
+            model_name = self._resolve_model_name("") if profile else self._model_name
 
         def _model(mid: str, root: str, parent) -> dict[str, Any]:
             return {"id": mid, "object": "model", "created": now, "owned_by": "hermes", "permission": [],
                     "root": root, "parent": parent}
         models = [_model(model_name, model_name, None)]
-        models.extend(
-            _model(alias, route_cfg.get("model", alias), model_name)
-            for alias, route_cfg in self._model_routes.items() if alias != model_name)
+        if not maintenance:
+            models.extend(
+                _model(alias, route_cfg.get("model", alias), model_name)
+                for alias, route_cfg in self._model_routes.items() if alias != model_name)
         return web.json_response({"object": "list", "data": models})
 
     @_require_auth

@@ -376,6 +376,12 @@ describe('native lifecycle', () => {
       const inventoryValue = readFileSync(inventoryKey, 'utf8');
       const operatorPath = join(f.keys, 'app-manager.key');
       const operatorValue = readFileSync(operatorPath, 'utf8');
+      const incidentPath = join(f.keys, 'incidents.key');
+      expect(readFileSync(incidentPath, 'utf8')).toBe(credentials.incidentKey);
+      expect(lstatSync(incidentPath).mode & 0o777).toBe(0o400);
+      expect(Object.values({ ...credentials, operatorKey: undefined })).not.toContain(operatorValue);
+      expect(JSON.stringify(f.launches)).not.toContain(incidentPath);
+      expect(JSON.stringify(f.launches)).not.toContain(credentials.incidentKey);
       expect(inventoryValue).toMatch(/^[a-f0-9]{64}$/);
       expect(operatorValue).toMatch(/^[a-f0-9]{64}$/);
       expect(operatorValue).not.toBe(inventoryValue);

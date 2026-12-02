@@ -11,7 +11,7 @@ import threading
 import time
 import uuid
 from collections import deque
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -27,6 +27,7 @@ except ImportError:
     RequestKey = None  # type: ignore[assignment,misc]
 
 from gateway.platforms.api_server_room_grants import _json_error, _room_grant_error_response, room_run_claims
+from gateway.platforms.oma_maintenance import execution_scope, maintenance_request
 from gateway.turn_executor import _UnboundedThreadExecutor
 from gateway.platforms.api_server_run_idempotency import TERMINAL_STATUSES
 from persistence import AuthorityRefusal
@@ -590,6 +591,8 @@ class _RunLaunch:
     turn_author: Optional[dict[str, Any]] = None  # memory-attribution label only; grants nothing
     admission: Any = None
     walked_from: Optional[str] = None  # the swept stored session the chain moved past (``bind_api_steps``)
+    maintenance: bool = False
+    maintenance_slot: ExitStack | None = None
 
     @property
     def approval_session_key(self) -> str:
@@ -600,6 +603,10 @@ class _RunLaunch:
         """Enqueue only while this run still owns live transport state."""
         if self.owner._run_streams.get(self.run_id) is self.queue:
             self.queue.put_nowait(event)
+
+    def release_maintenance_slot(self, _task):
+        if self.maintenance_slot is not None:
+            self.maintenance_slot.close()
 
 
 def _forget_run(self, run_id: str, *tables) -> None:
@@ -768,6 +775,7 @@ async def _admit_run_to_authority(
 async def _handle_runs(self, request: web.Request, *, _api_server) -> web.Response:
     """POST /v1/runs — start an agent run, return run_id immediately."""
     _openai_error = _api_server._openai_error
+    maintenance = maintenance_request(_api_server._api_request_profile.get())
     # Long-term memory scope header (see chat_completions for details).
     gateway_session_key, key_err = self._parse_session_key_header(request)
     if key_err is not None:
@@ -776,6 +784,10 @@ async def _handle_runs(self, request: web.Request, *, _api_server) -> web.Respon
         body = await request.json()
     except Exception:
         return _json_error(_openai_error, "Invalid JSON", status=400)
+    if maintenance and (not isinstance(body, dict) or set(body) - {"input", "session_id"}
+                        or not isinstance(body.get("input"), str)):
+        return _json_error(_openai_error, "Maintenance chat only accepts text and a session ID",
+                           code="maintenance_read_only", status=400)
     body, room_error = await self._normalize_room_dispatch(request, body)
     if room_error is not None:
         return room_error
@@ -850,7 +862,37 @@ async def _handle_runs(self, request: web.Request, *, _api_server) -> web.Respon
     session_history_delivery = not previous_response_id and not conversation_history
     if not conversation_history and selected_session_id and not previous_response_id:
         conversation_history = await self._conversation_history_for_session(str(selected_session_id))
-    q = self._run_streams[run_id] = _RunStream()
+    launch = _RunLaunch(
+        self, run_id, _RunStream(), session_id, gateway_session_key, _declared_selected, user_message,
+        conversation_history, session_history_delivery,
+        agent_kwargs=dict(
+            ephemeral_system_prompt=instructions, session_id=session_id, gateway_session_key=gateway_session_key,
+            route=route, room_dispatch=room_dispatch, room_execution_policy=room_execution_policy,
+            **{k: agent_overrides.get(k) for k in ("requested_model", "requested_provider", "model_options")}),
+        request_profile=_api_server._api_request_profile.get(), turn_author=turn_author,
+        walked_from=walked_from if session_id == stored_session_id else None, maintenance=maintenance)
+    with ExitStack() as slot:
+        if maintenance:
+            from hermes_cli.oma_maintenance_slot import try_admission
+            try:
+                held = try_admission(chat=True)
+            except OSError:
+                self._run_owners.pop(run_id, None)
+                return _json_error(_openai_error, "Maintenance execution slot unavailable",
+                                   code="maintenance_unavailable", status=503)
+            if held is None:
+                self._run_owners.pop(run_id, None)
+                return _json_error(_openai_error, "Maintenance is busy", code="maintenance_busy", status=409)
+            slot.enter_context(held[0])
+        return await _launch_run(self, request, launch, body, selected_session_id, idempotency_scope,
+                                 idempotency_key, idempotency_fingerprint, slot, _api_server=_api_server)
+
+
+async def _launch_run(self, request, launch, body, selected_session_id, idempotency_scope,
+                      idempotency_key, idempotency_fingerprint, slot, *, _api_server):
+    _openai_error = _api_server._openai_error
+    run_id, session_id, gateway_session_key = launch.run_id, launch.session_id, launch.gateway_session_key
+    self._run_streams[run_id] = launch.queue
     created_at = self._run_streams_created[run_id] = time.time()
     self._run_approval_sessions[run_id] = run_id  # approval session key (see _RunLaunch)
     initial_status = self._set_run_status(
@@ -866,25 +908,18 @@ async def _handle_runs(self, request: web.Request, *, _api_server) -> web.Respon
                 self._run_statuses, self._run_owners)
             return _replay_or_conflict(self, request, outcome, record, gateway_session_key, _openai_error)
         self._run_idempotency_ids.add(run_id)
-    launch = _RunLaunch(
-        self, run_id, q, session_id, gateway_session_key, _declared_selected, user_message,
-        conversation_history, session_history_delivery,
-        agent_kwargs=dict(
-            ephemeral_system_prompt=instructions, session_id=session_id, gateway_session_key=gateway_session_key,
-            route=route, room_dispatch=room_dispatch, room_execution_policy=room_execution_policy,
-            **{k: agent_overrides.get(k) for k in ("requested_model", "requested_provider", "model_options")}),
-        request_profile=_api_server._api_request_profile.get(),
-        turn_author=turn_author, walked_from=walked_from if session_id == stored_session_id else None)
+
     # A canonical Bot Chat that a Desktop holds live is that Desktop's to run: executing here would
     # be a second writer beside its lease (#114959). The owner's mailbox takes the turn and its
     # receipt drives this run's status, so `peer run` keeps its run_id and `peer status` still works.
     # Under session authority the same call admits the turn to the Bot Chat's own FIFO, which is
     # why it is decided BEFORE ``admit_api_turn`` would bind the chat as an API conversation.
-    admitted = await self._admit_to_live_bot_chat(session_id, user_message, turn_author) if selected_session_id else None
+    admitted = (await self._admit_to_live_bot_chat(session_id, launch.user_message, launch.turn_author)
+                if selected_session_id and not launch.maintenance else None)
     _retarget_to_delivered_chat(self, launch, admitted)
-    if admitted is None and getattr(self.gateway_runner, 'session_authority', None) is not None:
+    if not launch.maintenance and admitted is None and getattr(self.gateway_runner, 'session_authority', None) is not None:
         refused = await _admit_run_to_authority(
-            self, launch, run_id, session_history_delivery, _declared_selected,
+            self, launch, run_id, launch.session_history_delivery, launch.declared_selected,
             idempotency_scope, idempotency_key, _openai_error)
         if refused is not None:
             return refused
@@ -894,6 +929,9 @@ async def _handle_runs(self, request: web.Request, *, _api_server) -> web.Respon
             _execute_run_via_live_owner(self, launch, *admitted, _api_server=_api_server))
     else:
         task = self._active_run_tasks[run_id] = asyncio.create_task(_execute_run(self, launch, _api_server=_api_server))
+        if launch.maintenance:
+            launch.maintenance_slot = slot.pop_all()
+            task.add_done_callback(launch.release_maintenance_slot)
     with suppress(TypeError):
         self._background_tasks.add(task)  # tracked for shutdown drain
     if hasattr(task, "add_done_callback"):
@@ -949,7 +987,7 @@ def _run_agent_sync(self, run: _RunLaunch, agent, approval_notify, *, _api_serve
     effective_task_id = session_id or run.run_id
     # (token, reset) pairs unwound in the finally block; bound only once each step succeeds.
     resets: list[tuple[Any, Callable]] = []
-    with self._profile_scope(run.request_profile):
+    with self._profile_scope(run.request_profile), execution_scope(run.maintenance):
         try:
             # Contextvars, not process env: concurrent runs must not share identity.
             resets.append((set_current_session_key(run.approval_session_key), reset_current_session_key))
@@ -967,7 +1005,7 @@ def _run_agent_sync(self, run: _RunLaunch, agent, approval_notify, *, _api_serve
                 # so it stays default-denied until a merge contract exists for that chain;
                 # likewise a caller-supplied conversation_history is authoritative for the
                 # turn and never reads the delivery row, so it is denied the same way.
-                session_history_delivery="1" if run.session_history_delivery else "")
+                session_history_delivery="1" if run.session_history_delivery and not run.maintenance else "")
             if session_tokens:
                 resets.append((session_tokens, clear_session_vars))
             if run.agent_kwargs["room_dispatch"] is not None:
@@ -1011,6 +1049,24 @@ def _make_approval_notify(self, run: _RunLaunch, *, _api_server) -> Callable[[di
             loop.call_soon_threadsafe(q.put_nowait, event)
 
     return _approval_notify
+
+
+def _submit_run_worker(self, run, agent, approval_notify, loop, _api_server):
+    slot = run.maintenance_slot
+
+    def execute():
+        try:
+            return _run_agent_sync(self, run, agent, approval_notify, _api_server=_api_server)
+        finally:
+            if slot is not None:
+                slot.close()
+
+    worker = _submit_api_worker(loop, execute)
+    if slot is not None:
+        # Transfer ownership to the worker; cancelling its observer is not the end of the turn.
+        run.maintenance_slot = None
+        return asyncio.shield(worker)
+    return worker
 
 
 async def _execute_run_via_live_owner(self, run: _RunLaunch, home, record: dict[str, Any], *, _api_server) -> None:
@@ -1138,14 +1194,13 @@ async def _execute_run(self, run: _RunLaunch, *, _api_server) -> None:
             served_runtime = ((usage or {}).get("runtime") if isinstance(usage, dict) else None) or (
                 result.get("runtime") if isinstance(result, dict) else None) or {}
         else:
-            with self._profile_scope(run.request_profile):
+            with self._profile_scope(run.request_profile), execution_scope(run.maintenance):
                 agent = self._create_agent(
                     stream_delta_callback=_text_cb, tool_progress_callback=self._make_run_event_callback(run_id, loop),
                     interim_assistant_callback=_interim_cb, **run.agent_kwargs)
             self._active_run_agents[run_id] = agent
             approval_notify = _make_approval_notify(self, run, _api_server=_api_server)
-            result, usage, served_runtime = await _submit_api_worker(
-                loop, lambda: _run_agent_sync(self, run, agent, approval_notify, _api_server=_api_server))
+            result, usage, served_runtime = await _submit_run_worker(self, run, agent, approval_notify, loop, _api_server)
         # Publish request metrics (daily counters + latency) with each completed run (#52323).
         self._record_api_metrics(usage, time.perf_counter() - _run_started_at)
         if not isinstance(result, dict):
@@ -1515,7 +1570,8 @@ async def _handle_stop_run(self, request: web.Request, *, _api_server) -> web.Re
         return err
     # A run whose turn a live Bot Chat owns (``_execute_run_via_live_owner``) is not an API
     # admission: its stop is the legacy in-process task cancel below, never ``stop_run``.
-    if (getattr(self.gateway_runner, 'session_authority', None) is not None
+    if (not maintenance_request(_api_server._api_request_profile.get())
+            and getattr(self.gateway_runner, 'session_authority', None) is not None
             and not (task is not None and status.get("delivery_id"))):
         from gateway.platforms.api_server_authority_runs import stop_run, store_error_response
         try:

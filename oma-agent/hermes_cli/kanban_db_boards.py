@@ -10,6 +10,7 @@ late-bound via ``_kb`` (import-cycle breaking) so monkeypatching
 from __future__ import annotations
 
 import json
+import tempfile
 import time
 from typing import Any
 from typing import Optional
@@ -103,10 +104,24 @@ def write_board_metadata(
 def create_board(
     slug: str, *, name: Optional[str] = None, description: Optional[str] = None,
     icon: Optional[str] = None, color: Optional[str] = None, default_workdir: Optional[str] = None,
-    project_id: Optional[str] = None,
+    project_id: Optional[str] = None, managed_by: Optional[str] = None,
 ) -> dict:
     """Create board dir + DB + metadata (``mkdir -p`` semantics: existing board returns its metadata)."""
     normed = _kb._require_slug(slug)
+    if managed_by is not None:
+        # Publish identity exclusively; do not adopt a slug a concurrent creator claimed.
+        _kb._assert_not_delegated_child_mutation()
+        path = board_metadata_path(normed)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        meta = dict(name=name or _default_board_display_name(normed), description=description or "",
+                    icon=icon or "", color=color or "", default_workdir=default_workdir,
+                    project_id=project_id, archived=False, created_at=int(time.time()), managed_by=managed_by)
+        with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8") as scratch:
+            json.dump(meta, scratch)
+            scratch.flush()
+            path.hardlink_to(scratch.name)
+        _kb.init_db(board=normed)
+        return read_board_metadata(normed)
     # Explicit creation clears any archived tombstone at this slug (left by
     # remove_board(archive=True)) — otherwise _kb.init_db() below would rightly
     # refuse to recreate the archived board's DB (#43243).
