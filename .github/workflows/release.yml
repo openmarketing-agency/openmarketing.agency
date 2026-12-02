@@ -81,7 +81,7 @@ jobs:
     needs: [build, darwin-build]
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write
       packages: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -102,6 +102,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: Publish the multi-architecture console image and prepare the manifest
+        id: prepare-assets
         run: |
           agents="$RUNNER_TEMP/native-agents"
           (cd "$agents" && sha256sum --check --strict oma-agent-*.sha256)
@@ -116,3 +117,14 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: python3 oma/publish-release.py stack "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/native-agents"
+      - name: Publish the stack GitHub Release and attach its assets
+        if: ${{ !cancelled() && steps.prepare-assets.outcome == 'success' }}
+        working-directory: ${{ runner.temp }}/native-agents
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "OMA $GITHUB_REF_NAME" \
+            --notes 'Native Agent archives for Linux and macOS (AMD64 and ARM64), SHA-256 checksums, and the stack manifest. The Console image is published to GHCR.' \
+            "oma-agent-$GITHUB_REF_NAME"-{linux,darwin}-{amd64,arm64}.tar.gz{,.sha256} oma-native-stack.json
