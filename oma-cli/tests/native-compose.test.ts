@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { nativeComposeSpec, nativeDeploymentSettings } from '../src/native-compose';
+import { nativeComposeSpec, nativeDeploymentSettings, resolveNativeSettings } from '../src/native-compose';
 
 const consoleImage = 'ghcr.io/openmarketing-agency/oma-console@sha256:' + '1'.repeat(64);
 const camofox = 'ghcr.io/jo-inc/camofox-browser@sha256:' + '2'.repeat(64);
@@ -13,35 +13,26 @@ function fixture(use: (dir: string) => void) {
   finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-test('only selected operator inputs are resolved, including shell-over-file ports', () => fixture(dir => {
-  writeFileSync(join(dir, '.oma', '.env'), 'OMA_GATEWAY_PORT=18000\nOMA_WORKSPACE_PORT=18001\nOMA_COOKIE_SECURE=true\nCOMPOSE_FILE=/tmp/foreign\n');
-  expect(nativeDeploymentSettings(dir, { OMA_GATEWAY_PORT: '18002', OMA_WORKSPACE_PORT: '' })).toMatchObject({
-    ports: { gateway: 18002, workspace: 18001, dashboard: 19119, console: 3000, camofox: 9377, appManager: 8644 },
-    console: { OMA_COOKIE_SECURE: 'true', OMA_APP_URL: 'http://localhost:3000' },
-  });
-  expect(nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '3400' }).console.OMA_APP_URL).toBe('http://localhost:3400');
-}));
-
-test('OMA defaults avoid the standalone Hermes ports and still accept explicit legacy ports', () => fixture(dir => {
-  expect(nativeDeploymentSettings(dir, {}).ports).toMatchObject({ gateway: 18642, workspace: 18643, dashboard: 19119 });
-  writeFileSync(join(dir, '.oma', '.env'), 'OMA_GATEWAY_PORT=8642\nOMA_WORKSPACE_PORT=8643\nOMA_DASHBOARD_PORT=9119\n');
-  expect(nativeDeploymentSettings(dir, {}).ports).toMatchObject({ gateway: 8642, workspace: 8643, dashboard: 9119 });
-  expect(nativeDeploymentSettings(dir, { OMA_GATEWAY_PORT: '18002', OMA_DASHBOARD_PORT: '18003' }).ports)
-    .toMatchObject({ gateway: 18002, dashboard: 18003 });
+test('OMA defaults avoid standalone Hermes ports and accept explicit YAML ports', () => fixture(dir => {
+  expect(nativeDeploymentSettings(dir).ports).toMatchObject({ gateway: 18642, workspace: 18643, dashboard: 19119 });
+  writeFileSync(join(dir, '.oma', 'config.yaml'), 'ports: {gateway: 8642, workspace: 8643, dashboard: 9119, console: 3400}\n');
+  expect(nativeDeploymentSettings(dir).ports).toMatchObject({ gateway: 8642, workspace: 8643, dashboard: 9119, console: 3400 });
+  expect(nativeDeploymentSettings(dir).console.OMA_APP_URL).toBe('http://localhost:3400');
 }));
 
 test('bad/non-decimal, colliding or non-loopback listener inputs are refused', () => fixture(dir => {
-  for (const env of [{ OMA_CONSOLE_PORT: '0' }, { OMA_CONSOLE_PORT: '03000' }, { OMA_WORKSPACE_PORT: '18642' }, { OMA_BIND_ADDRESS: '0.0.0.0' }]) {
-    expect(() => nativeDeploymentSettings(dir, env)).toThrow();
+  const path = join(dir, '.oma', 'config.yaml');
+  for (const yaml of ['ports: {console: 0}', 'ports: {console: "03000"}', 'ports: {workspace: 18642}', 'ingress: {bindAddress: 0.0.0.0}',
+    'ports: {appManager: 18643}', 'maintenance: {incidentMonitoring: invalid}']) {
+    writeFileSync(path, yaml);
+    expect(() => nativeDeploymentSettings(dir)).toThrow();
   }
-  expect(() => nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '9377' }, true)).toThrow(/distinct/);
-  expect(() => nativeDeploymentSettings(dir, { OMA_APP_MANAGER_PORT: '18643' })).toThrow(/distinct/);
-  expect(() => nativeDeploymentSettings(dir, { OMA_INCIDENT_MONITORING: 'invalid' })).toThrow(/boolean/);
-  expect(nativeDeploymentSettings(dir, { OMA_INCIDENT_MONITORING: 'false' }).incidentMonitoring).toBe(false);
+  writeFileSync(path, 'ports: {console: 9377}\n');
+  expect(() => nativeDeploymentSettings(dir, true)).toThrow(/distinct/);
 }));
 
 test('native Compose configuration is console and optional browser only, with separate read-only key binds', () => fixture(dir => {
-  const settings = nativeDeploymentSettings(dir, {});
+  const settings = nativeDeploymentSettings(dir);
   const config = nativeComposeSpec({ consoleImage, camofox, uid: 1000, gid: 1000, settings });
   const { services } = JSON.parse(config);
   expect(Object.keys(services)).toEqual(['console', 'camofox']);
@@ -72,8 +63,8 @@ test('native Compose configuration is console and optional browser only, with se
   expect(config).not.toContain('docker.sock');
 }));
 
-test('dev Compose watches only console source and retains the same private connections', () => fixture(dir => {
-  const settings = nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '13000' });
+test('dev Compose watches only console source and retains the same private connections', () => fixture(() => {
+  const settings = resolveNativeSettings({ ports: { console: 13000 } });
   const { services } = JSON.parse(nativeComposeSpec({ consoleImage: 'oma-console:dev', camofox, uid: 1000, gid: 1000, settings, devSource: '/checkout/oma-console' }));
   // Next's default Turbopack build compiles the console's Tailwind utilities.
   expect(services.console.command).toEqual([
@@ -92,8 +83,8 @@ test('dev Compose watches only console source and retains the same private conne
   })));
 }));
 
-test('Mac development publishes only the console on loopback and mounts the External MCP admin key read-only', () => fixture(dir => {
-  const settings = nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '13000' });
+test('Mac development publishes only the console on loopback and mounts the External MCP admin key read-only', () => fixture(() => {
+  const settings = resolveNativeSettings({ ports: { console: 13000 } });
   const { services } = JSON.parse(nativeComposeSpec({ consoleImage, uid: 501, gid: 20, settings,
     devSource: '/checkout/oma-console', bridgeDev: true, localDev: true }));
   expect(Object.keys(services)).toEqual(['console']);
@@ -108,8 +99,8 @@ test('Mac development publishes only the console on loopback and mounts the Exte
   ]);
 }));
 
-test('local checkout browser is opt-in, loopback-published and isolated from Console', () => fixture(dir => {
-  const settings = nativeDeploymentSettings(dir, { OMA_CAMOFOX_PORT: '19377' });
+test('local checkout browser is opt-in, loopback-published and isolated from Console', () => fixture(() => {
+  const settings = resolveNativeSettings({ ports: { camofox: 19377 } });
   for (const bridgeDev of [false, true]) {
     const { services, networks } = JSON.parse(nativeComposeSpec({ consoleImage, camofox, uid: 1000, gid: 1000, settings,
       devSource: '/checkout/oma-console', localDev: true, bridgeDev }));
@@ -128,8 +119,8 @@ test('local checkout browser is opt-in, loopback-published and isolated from Con
   }
 }));
 
-test('installed macOS Compose keeps production mode and publishes only the Console port on loopback', () => fixture(dir => {
-  const settings = nativeDeploymentSettings(dir, { OMA_CONSOLE_PORT: '13000' });
+test('installed macOS Compose keeps production mode and publishes only the Console port on loopback', () => fixture(() => {
+  const settings = resolveNativeSettings({ ports: { console: 13000 } });
   const { services } = JSON.parse(nativeComposeSpec({ consoleImage, camofox, uid: 1000, gid: 1000, settings, bridgeDev: true }));
   expect(services.console).toMatchObject({ ports: ['127.0.0.1:13000:13000'], environment: {
     OMA_ENVIRONMENT: 'production', OMA_AGENT_URL: 'http://host.docker.internal:18642',

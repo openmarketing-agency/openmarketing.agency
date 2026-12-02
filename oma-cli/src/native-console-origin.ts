@@ -1,7 +1,7 @@
 import { isIP } from 'node:net';
 
 export function consoleOrigin(value: string): URL {
-  const invalid = () => new Error('OMA_APP_URL must be an HTTP(S) origin with a valid hostname and no credentials, path, query, or fragment.');
+  const invalid = () => new Error('console.url must be an HTTP(S) origin with a valid hostname and no credentials, path, query, or fragment.');
   const authority = /^(?:https?):\/\/(\[[a-f0-9:.]+\]|[a-z0-9.-]+)(?::[0-9]+)?\/?$/i.exec(value.trim());
   const url = authority && URL.parse(value.trim());
   if (!url || url.port === '0') throw invalid();

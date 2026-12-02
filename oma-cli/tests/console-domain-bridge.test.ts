@@ -13,19 +13,19 @@ const credentials = { operatorKey: 'a'.repeat(64), inventoryKey: 'b'.repeat(64),
   provisionKey: 'c'.repeat(64), workspaceKey: 'd'.repeat(64), incidentKey: 'e'.repeat(64) };
 const runningUrl = 'http://localhost:3000';
 const newUrl = 'http://console.example.test:3000';
-const original = '# operator settings\nOMA_REGISTRATION_ENABLED=false\n';
+const original = '# operator settings\nconsole:\n  registrationEnabled: false\n';
 
 type Options = Partial<Parameters<typeof createConsoleDomainControl>[1]>;
 type BridgeRequest = (data?: unknown, key?: string, path?: '/console/domain' | '/incidents') => Promise<Response>;
 async function fixture(run: (fixture: { dir: string; oma: string; file: string; request: BridgeRequest }) => Promise<void>,
   options: Options = {}, dev = false) {
   const dir = await mkdtemp(join(tmpdir(), 'oma-console-domain-bridge-'));
-  const oma = join(dir, '.oma'), file = join(oma, '.env');
+  const oma = join(dir, '.oma'), file = join(oma, 'config.yaml');
   try {
     await mkdir(oma, { mode: 0o700 });
     await writeFile(file, original, { mode: 0o600 });
     const exercise = async (control: (options: Parameters<typeof createConsoleDomainControl>[1]) => ReturnType<typeof createConsoleDomainControl>) => {
-      const consoleDomain = control({ running: nativeDeploymentSettings(dir, options.env ?? {}), ...options });
+      const consoleDomain = control({ running: nativeDeploymentSettings(dir), ...options });
       const bridge = startNativeAppManager({ oma, ports: { appManager: 0, workspace: 18643 }, credentials, consoleDomain,
         incidents: { list: () => ({ incidents: [], next_cursor: null }), get: () => null } });
       try {
@@ -70,7 +70,7 @@ test('only the operator can read or stage the Console domain through the private
   expect(saved.status).toBe(200);
   expect(await saved.json()).toEqual({ url: newUrl, applied: false });
   expect(await (await request()).json()).toEqual({ url: newUrl, applied: false });
-  expect(await readFile(file, 'utf8')).toBe(`${original}OMA_APP_URL=${newUrl}\n`);
+  expect(Bun.YAML.parse(await readFile(file, 'utf8'))).toEqual({ console: { registrationEnabled: false, url: newUrl } });
   expect((await lstat(file)).mode & 0o777).toBe(0o600);
   expect(await (await request({ url: runningUrl })).json()).toEqual({ url: runningUrl, applied: true });
   expect(await lstat(join(oma, 'compose.native.yaml')).catch(error => error.code)).toBe('ENOENT');
@@ -95,16 +95,29 @@ test('the dev supervisor stages under its lifetime lock but the standalone CLI c
   expect((await lstat(lock)).ino).toBe(before.ino);
 }, {}, true));
 
-test('a command override masks a different saved URL and refuses changes without writing', async () => fixture(async ({ file, request }) => {
-  const staged = `${original}OMA_APP_URL=${newUrl}\n`;
+test('a tunnel-owned Console URL is reported as staged and cannot be changed via the bridge', async () => fixture(async ({ file, request }) => {
+  const tunnelUrl = 'https://tunnel.example.test';
+  const staged = `${original}  url: ${tunnelUrl}\ningress: {mode: tunnel}\n`;
   await writeFile(file, staged);
-  expect(await (await request()).json()).toEqual({ url: runningUrl, applied: true });
+  expect(await (await request()).json()).toEqual({ url: tunnelUrl, applied: false });
   const refusal = await request({ url: newUrl });
   expect(refusal.status).toBe(409);
-  expect((await refusal.json()).error).toContain('command environment');
-  expect(await (await request({ url: `${runningUrl}/` })).json()).toEqual({ url: runningUrl, applied: true });
+  expect((await refusal.json()).error).toContain('managed tunnel');
   expect(await readFile(file, 'utf8')).toBe(staged);
-}, { env: { OMA_APP_URL: runningUrl } }, true));
+}, {}, true));
+
+test('a provisioned Console URL is locked at the host bridge even while not applied', async () => fixture(async ({ file, request }) => {
+  const url = 'https://managed-console.example.test';
+  const staged = `${original}  url: ${url}\n  platformManaged: true\ningress: {mode: tunnel}\n`;
+  await writeFile(file, staged);
+  expect(await (await request()).json()).toEqual({ url, applied: false, managed: true });
+  for (const proposed of [url, newUrl]) {
+    const response = await request({ url: proposed });
+    expect(response.status).toBe(403);
+    expect((await response.json()).error).toContain('managed by the hosting provider');
+  }
+  expect(await readFile(file, 'utf8')).toBe(staged);
+}));
 
 test('staging refuses invalid settings, unsafe storage and installed stack operations', async () => fixture(async ({ dir, oma, file, request }) => {
   expect((await request({ url: 'https://example.test/path' })).status).toBe(422);

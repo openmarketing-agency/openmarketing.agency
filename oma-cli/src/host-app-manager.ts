@@ -23,7 +23,7 @@ export type CamofoxControl = {
   status(): Promise<{ enabled: boolean; running: boolean; healthy: boolean }>;
   set(enabled: boolean, expected: boolean, report: ReportAppProgress): Promise<void>;
 };
-export type ConsoleDomainStatus = { url: string; applied: boolean };
+export type ConsoleDomainStatus = { url: string; applied: boolean; managed?: boolean };
 export type ConsoleDomainControl = {
   status(): Promise<ConsoleDomainStatus>;
   stage(url: string): Promise<ConsoleDomainStatus>;
@@ -86,7 +86,8 @@ const errors = {
   orphanedData: [409, 'Existing app data requires its saved configuration and credentials. Restore the matching app manager backup; do not delete the Docker volumes.'],
   domainClaimed: [409, 'This hostname is already assigned to a public route on this ingress.'],
   consoleDomainBusy: [409, 'Another OMA operation is in progress. Try again shortly.'],
-  consoleDomainOverride: [409, 'The Console URL is set by the command environment. Remove that override before changing it here.'],
+  consoleDomainOverride: [409, 'The Console URL belongs to the managed tunnel. Use oma tunnel to manage its publication.'],
+  consoleDomainManaged: [403, 'This Console URL is managed by the hosting provider and cannot be changed here.'],
   consoleDomainInvalid: [422, 'Check the Console URL and host ingress settings.'],
   consoleDomainClaimed: [422, 'This hostname is already assigned to a public route on this ingress.'],
   failed: [500, 'The app operation failed. Check the host app-manager history.'],

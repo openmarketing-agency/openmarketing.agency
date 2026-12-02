@@ -25,7 +25,7 @@ sudo oma upgrade
 
 Pass an explicit `X.Y.Z` for a specific release. For offline use, keep the archive for your OS and CPU architecture and its `.sha256` sidecar together and pass `--bundle /path/to/archive.tar.gz` to `oma install` or `oma upgrade`. The bundle includes the native agent payload and console image, not the CLI, Camofox, or catalog apps. See the [bundle instructions](oma-cli/README.md#offline-bundles).
 
-Run `oma` from the directory you want to own the installation. See [`.env.example`](.env.example) for `./.oma/.env`; on an installed stack, apply changes with `sudo oma stop` and `sudo oma setup` before starting again. The console defaults to `http://localhost:3000`. Gateway (`18642`), Workspace (`18643`), and Kanban (`19119`) listen on loopback. Existing installations keep their saved ports until setup is run again, and explicit overrides still take precedence. Run `sudo oma doctor` or `sudo oma logs console --follow` from the same directory.
+Run `oma` from the directory you want to own the installation. The Console defaults to `http://localhost:3000`; create the owner privately before using `sudo oma ingress setup` to connect a public domain. Optional operator settings go in `.oma/config.yaml` ([example](config.example.yaml)). For manual changes, stop OMA, run `sudo oma setup`, and start it again. Gateway (`18642`), Workspace (`18643`), and Kanban (`19119`) listen on loopback. Run `sudo oma doctor` or `sudo oma logs console --follow` from the same directory.
 
 ### Build from source
 
@@ -51,7 +51,7 @@ Production uses the same install, start, stop, and upgrade flow on macOS and Lin
 
 After pulling Agent changes, stop `make dev`, run `make dev-install`, then start `make dev` again. `make dev-install` builds a fresh runtime without deleting the workspace, Console data, settings, or credentials. An ordinary `make dev` restart reuses the prepared runtime.
 
-The OMA supervisor owns the native Gateway. Checkout dev and installed OMA use the same ports: Gateway `18642`, Workspace `18643`, and Kanban `19119`. Override them with `OMA_GATEWAY_PORT`, `OMA_WORKSPACE_PORT`, and `OMA_DASHBOARD_PORT` in `./.oma/.env` or on the `make dev` command. Clients can reconnect to the Gateway, but they do not start a detached replacement when the stack stops. If startup reports that a port is already in use, check which process owns it rather than stopping all Hermes gateways.
+The OMA supervisor owns the native Gateway. Checkout dev and installed OMA use the same ports: Gateway `18642`, Workspace `18643`, and Kanban `19119`. Override them with `ports.gateway`, `ports.workspace`, and `ports.dashboard` in `.oma/config.yaml`. Clients can reconnect to the Gateway, but they do not start a detached replacement when the stack stops. If startup reports that a port is already in use, check which process owns it rather than stopping all Hermes gateways.
 
 After changing the Workspace port, use **Campaign → Tools → Sync tools** for existing campaigns with OMA-managed or registered External MCP connections. This updates the Workspace URLs saved in their Hermes profiles.
 

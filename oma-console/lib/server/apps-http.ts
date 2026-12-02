@@ -14,6 +14,7 @@ const CAMOFOX_PATH = "/apps/camofox";
 const CONSOLE_DOMAIN_PATH = "/console/domain";
 const CONSOLE_DOMAIN_ERRORS: Record<number, string> = {
   400: "Enter a Console URL without credentials, a path, a query, or a fragment.",
+  403: "This Console URL is managed by the hosting provider and cannot be changed here.",
   404: "This installation doesn’t support changing the Console URL here. Use the OMA CLI or update the host runtime.",
   409: "The host couldn’t save this URL. It may be in use, overridden by the command environment, or blocked by a running operation.",
   422: "The URL isn’t valid for this installation. Check the URL, hostname, and host ingress settings.",
@@ -22,7 +23,7 @@ const consoleDomainInput = z.strictObject({ url: z.string().trim().min(1).max(51
 const consoleDomainStatus = z.object({ url: z.string().max(512).refine((value) => {
   const url = URL.parse(value);
   return !!url && ["http:", "https:"].includes(url.protocol) && url.origin === value;
-}), applied: z.boolean() });
+}), applied: z.boolean(), managed: z.boolean().optional() });
 const bridgeMissing = z.object({ error: z.literal("App-manager request not found or expired.") });
 const BRIDGE_ERRORS: Record<number, string> = {
   400: "The app manager rejected this request. Refresh Apps and check your settings.",

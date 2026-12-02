@@ -86,6 +86,29 @@ function claimed(host: string, owner: string): never {
   throw new OmaError('DOMAIN_IN_USE', `${host} is already claimed by ${owner}`, 3);
 }
 
+export const managedRouteIdentity = (app: InstalledApp, route: string) =>
+  `${app.id}/${route}${app.deployment_id ? `#${app.deployment_id}` : ''}`;
+
+async function managedReservations(ctx: Context) {
+  const claims = new Map<string, string>();
+  if (!ctx.namespace) return claims;
+  const raw = await fs.readFile(ctx.p('..', 'managed-tunnel.json'), 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (raw === null) return claims;
+  try {
+    const { version, consoleUrl, apps } = JSON.parse(raw);
+    if (version !== 1 || !apps || typeof apps !== 'object' || Array.isArray(apps)) throw new Error();
+    claims.set(hostname(new URL(consoleUrl).hostname), 'the managed tunnel Console');
+    for (const [host, identity] of Object.entries(apps)) {
+      if (typeof identity !== 'string' || claims.has(hostname(host))) throw new Error();
+      claims.set(hostname(host), identity);
+    }
+    return claims;
+  } catch { throw new OmaError('TUNNEL_RESERVATION_INVALID', 'Could not read managed tunnel hostname reservations', 3); }
+}
+
 async function currentClaims(ctx: Context, id: string, route?: string) {
   const { ingress } = await ctx.config();
   const hosts = new Map((await consoleHosts(ctx, ingress)).map(host => [host, 'the Console']));
@@ -111,7 +134,9 @@ export async function assertInstallDomains(ctx: Context, manifest: AppManifest, 
   const routes = await publicRoutes(ctx, manifest, saved?.domains ?? {});
   if (!routes.length) return;
   const claimedHosts = await currentClaims(ctx, manifest.id);
-  const reserve = (host: string, owner: string, ownAlias = false) => {
+  const tunnelHosts = await managedReservations(ctx);
+  const reserve = (host: string, owner: string, ownAlias = false, identity?: string) => {
+    if (tunnelHosts.has(host) && tunnelHosts.get(host) !== identity) claimed(host, 'an existing managed tunnel route');
     const other = claimedHosts.get(host);
     if (other && !(ownAlias && other === owner)) claimed(host, other);
     claimedHosts.set(host, owner);
@@ -119,13 +144,21 @@ export async function assertInstallDomains(ctx: Context, manifest: AppManifest, 
   for (const current of routes) reserve(current.host, `${manifest.id}/${current.name} default`);
   for (const current of routes) {
     for (const alias of current.name === route ? [...current.domains, ...explicit] : current.domains)
-      reserve(hostname(alias), `${manifest.id}/${current.name}`, true);
+      reserve(hostname(alias), `${manifest.id}/${current.name}`, true, saved && managedRouteIdentity(saved, current.name));
   }
   if (saved?.tunnel && (await ctx.config()).ingress.tls === 'off')
     reserve(new URL(saved.tunnel.url).hostname, `${manifest.id}'s tunnel`);
 }
 
-export async function changeDomains(ctx: Context, id: string, action: DomainChange['action'], host: string, routeName?: string):
+export function changeDomains(ctx: Context, id: string, action: DomainChange['action'], host: string, routeName?: string) {
+  return applyDomains(ctx, id, action, host, routeName);
+}
+
+export function refreshDomainPublicUrl(ctx: Context, id: string, host: string, routeName: string) {
+  return applyDomains(ctx, id, 'refresh', host, routeName);
+}
+
+async function applyDomains(ctx: Context, id: string, action: DomainChange['action'] | 'refresh', host: string, routeName?: string):
   Promise<DomainSnapshot | OperationPlan> {
   const name = hostname(host);
   const selected = await domainApp(ctx, id);
@@ -137,13 +170,17 @@ export async function changeDomains(ctx: Context, id: string, action: DomainChan
         throw new OmaError('DEPLOYMENT_MISMATCH', 'The selected deployment was removed or replaced', 3);
       publicRouteName(app.manifest, route);
       if (action === 'add') {
+        const tunnel = (await managedReservations(ctx)).get(name);
+        if (tunnel && tunnel !== managedRouteIdentity(app, route)) claimed(name, 'an existing managed tunnel route');
         const owner = (await currentClaims(ctx, id, route)).get(name);
         if (owner) claimed(name, owner);
       }
       const aliases = app.domains[route] ?? [];
       const remaining = aliases.filter(alias => canonicalHost(alias) !== name);
-      if (action === 'add' ? remaining.length !== aliases.length : remaining.length === aliases.length) return domainSnapshot(ctx, app);
-      const next = action === 'add' ? [...aliases, name] : remaining;
+      if (action === 'refresh' && remaining.length === aliases.length)
+        throw new OmaError('DOMAIN_NOT_FOUND', 'The selected public hostname is no longer assigned to this route', 3);
+      if (action !== 'refresh' && (action === 'add' ? remaining.length !== aliases.length : remaining.length === aliases.length)) return domainSnapshot(ctx, app);
+      const next = action === 'add' ? [...aliases, name] : action === 'remove' ? remaining : aliases;
       const candidate = { ...app, domains: { ...app.domains, [route]: next } };
       const result = await domainSnapshot(ctx, candidate);
       await op.step('Apply public domains', async () => {
@@ -166,7 +203,8 @@ export async function changeDomains(ctx: Context, id: string, action: DomainChan
         const values: Record<string, string> = {};
         for (const entry of app.manifest.env) {
           if (!entry.value || !/\{(?:url|host):/.test(entry.value)) continue;
-          if (render(entry.value, before) !== render(entry.value, after)) values[entry.name] = render(entry.value, after);
+          const rendered = render(entry.value, after);
+          if ((action === 'refresh' ? env[entry.name] : render(entry.value, before)) !== rendered) values[entry.name] = rendered;
         }
         const envChanged = Object.keys(values).length > 0;
         const runHook = hasPublicUrlHook(app.manifest) && (envChanged ||
@@ -174,6 +212,7 @@ export async function changeDomains(ctx: Context, id: string, action: DomainChan
         const previousGenerated = id === 'wordpress' && action === 'add' ? await read(generatedPath) : null;
         const publicCompose = wordpressPublicCompose(previousGenerated);
         const needsRuntime = envChanged || runHook || !!publicCompose;
+        if (action === 'refresh' && !needsRuntime) return;
         if (app.desired_state === 'stopped' && needsRuntime)
           throw new OmaError('APP_NOT_RUNNING', `Start ${id} before changing its canonical public URL`, 3);
         // A database backup hook can start services. A stopped app's route-only change leaves its data alone.

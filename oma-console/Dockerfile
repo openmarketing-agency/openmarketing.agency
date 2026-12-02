@@ -15,6 +15,9 @@ RUN npm ci \
     && install -d -m 0700 -o node -g node /app/data
 COPY --chown=node:node . ./
 USER node
+# The host-only process shares the identity code, but is not a Next route or
+# part of standalone output tracing. Compile it for plain Node in both images.
+RUN ./node_modules/.bin/tsc --project tsconfig.owner-bootstrap.json --outDir /app/.owner-bootstrap
 
 FROM oma-tooling AS oma-dev
 USER root
@@ -43,8 +46,12 @@ COPY --from=oma-build --chown=node:node /app/public ./public
 COPY --from=oma-build --chown=node:node /app/.next/standalone ./
 COPY --from=oma-build --chown=node:node /app/.next/static ./.next/static
 COPY --from=oma-build --chown=node:node /app/scripts/compose-startup.cjs ./compose-startup.cjs
+COPY --from=oma-tooling --chown=node:node /app/.owner-bootstrap ./.owner-bootstrap
+# Next bundles bcryptjs but the host-only process also needs it as a module.
+COPY --from=oma-tooling --chown=node:node /app/node_modules/bcryptjs ./node_modules/bcryptjs
 
 USER node
+RUN node -e 'require("argon2"); require("bcryptjs");'
 EXPOSE 3000
 
 CMD ["node", "--require", "./compose-startup.cjs", "server.js"]

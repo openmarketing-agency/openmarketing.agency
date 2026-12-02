@@ -1,7 +1,7 @@
 /** Opens the installation's SQLite database and migrates local identity and integration storage. */
 
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 const processScope = globalThis as typeof globalThis & { omaDatabase?: DatabaseSync; omaDatabaseVersion?: number };
@@ -109,6 +109,10 @@ function initializeSchema(db: DatabaseSync): void {
   });
 }
 
+export function consoleDatabasePath(): string {
+  return join(process.env.OMA_DATA_DIR || "data", "oma.sqlite");
+}
+
 export function getDb(): DatabaseSync {
   if (processScope.omaDatabase) {
     // A dev server keeps its connection across hot reloads, so apply a newer schema to it as well.
@@ -119,9 +123,9 @@ export function getDb(): DatabaseSync {
     return processScope.omaDatabase;
   }
 
-  const directory = process.env.OMA_DATA_DIR || "data";
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const db = new DatabaseSync(join(directory, "oma.sqlite"), { timeout: 5000, enableForeignKeyConstraints: true });
+  const path = consoleDatabasePath();
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(path, { timeout: 5000, enableForeignKeyConstraints: true });
 
   try {
     // On macOS file shares, SQLite's WAL shared-memory locking is not reliable.

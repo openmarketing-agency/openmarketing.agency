@@ -1,111 +1,48 @@
-import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { isIP } from 'node:net';
-import { parseEnv } from './app-manager/core/fs';
 import type { InstanceConfig } from './app-manager/schemas';
 import { consoleOrigin } from './native-console-origin';
 import { relayDirectory, relayEntrypoint, relayMount } from './console-relay';
+import { readOperatorConfig, type OperatorConfig } from './operator-config';
+import { readManagedTunnelPeer } from './managed-tunnel-peer';
 
 export const defaultAppManagerPort = 8644;
-const portKeys = {
-  gateway: ['OMA_GATEWAY_PORT', 18642], workspace: ['OMA_WORKSPACE_PORT', 18643],
-  dashboard: ['OMA_DASHBOARD_PORT', 19119], console: ['OMA_CONSOLE_PORT', 3000], camofox: ['OMA_CAMOFOX_PORT', 9377],
-  appManager: ['OMA_APP_MANAGER_PORT', defaultAppManagerPort],
+const defaultPorts = {
+  gateway: 18642, workspace: 18643, dashboard: 19119, console: 3000, camofox: 9377, appManager: defaultAppManagerPort,
 } as const;
-export type NativePorts = Record<keyof typeof portKeys, number>;
+export type NativePorts = Record<keyof typeof defaultPorts, number>;
 type IngressConfig = InstanceConfig['ingress'];
-export type NativeSettings = { ports: NativePorts; console: Record<string, string>; incidentMonitoring?: boolean; ingress?: {
+export type NativeSettings = { ports: NativePorts; console: Record<string, string>; platformManaged?: boolean; incidentMonitoring?: boolean; ingress?: {
   listeners: Partial<IngressConfig>; backendPort: number; trustedPeers: string[];
 } };
 export type ConsoleBackend = { network: string };
 export const consoleBackendName = 'oma-console-backend';
 
-function operatorEnv(directory: string): Record<string, string> {
-  let fd: number;
-  try { fd = openSync(join(directory, '.oma', '.env'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
-    throw new Error('Cannot open the OMA operator configuration as a regular file.');
-  }
-  try {
-    const info = fstatSync(fd);
-    if (!info.isFile() || info.size > 64 * 1024) throw new Error('Invalid OMA operator configuration file.');
-    const input = Buffer.alloc(info.size + 1);
-    const length = readSync(fd, input, 0, input.length, 0);
-    if (length !== info.size) throw new Error('OMA operator configuration changed while it was read.');
-    return parseEnv(input.toString('utf8', 0, length));
-  } finally { closeSync(fd); }
+export function nativeDeploymentSettings(directory: string, browser = false): NativeSettings {
+  const oma = join(directory, '.oma');
+  const config = readOperatorConfig(oma);
+  return resolveNativeSettings(config, browser, config.ingress?.mode === 'tunnel' ? readManagedTunnelPeer(oma) : undefined);
 }
 
-export function nativeDeploymentSettings(directory: string, env = process.env, browser = false, previous?: NativeSettings): NativeSettings {
-  return resolveNativeSettings(operatorEnv(directory), env, browser, previous);
-}
-
-export function resolveNativeSettings(file: Record<string, string>, env: NodeJS.ProcessEnv, browser = false, previous?: NativeSettings): NativeSettings {
-  const setting = (name: string, fallback: string) => env[name] || file[name] || fallback;
-  const ports = {} as NativePorts;
-  for (const [role, [key, fallback]] of Object.entries(portKeys)) {
-    const text = setting(key, String(previous?.ports[role as keyof NativePorts] ?? fallback));
-    if (!/^[1-9][0-9]{3,4}$/.test(text) || Number(text) < 1024 || Number(text) > 65535) {
-      throw new Error(`${key} must be a decimal port from 1024 to 65535.`);
-    }
-    ports[role as keyof NativePorts] = Number(text);
-  }
+export function resolveNativeSettings(config: OperatorConfig, browser = false, managedPeer?: string): NativeSettings {
+  const { console: policy, ingress, maintenance, ports: overrides } = config;
+  const ports: NativePorts = { ...defaultPorts };
+  for (const key of Object.keys(ports) as (keyof NativePorts)[]) ports[key] = overrides?.[key] ?? ports[key];
   const active = Object.entries(ports).filter(([name]) => name !== 'camofox' || browser).map(([, port]) => port);
   if (new Set(active).size !== active.length) throw new Error('OMA native listeners require distinct ports.');
-  if (setting('OMA_BIND_ADDRESS', '127.0.0.1') !== '127.0.0.1') {
-    throw new Error('Native OMA only supports OMA_BIND_ADDRESS=127.0.0.1. Set OMA_INGRESS_BIND_ADDRESS to expose Traefik, not native services.');
-  }
-  const url = consoleOrigin(setting('OMA_APP_URL', previous?.console.OMA_APP_URL ?? `http://localhost:${ports.console}`));
-  const cors = setting('OMA_CORS_ORIGINS', previous?.console.OMA_CORS_ORIGINS ?? '[]');
-  try {
-    const value = JSON.parse(cors);
-    if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) throw new Error();
-  } catch { throw new Error('OMA_CORS_ORIGINS must be a JSON array of strings.'); }
-  const console = { OMA_APP_URL: url.origin, OMA_CORS_ORIGINS: cors } as Record<string, string>;
-  const booleanSetting = (key: string, fallback: string) => {
-    const value = setting(key, fallback).trim().toLowerCase();
-    if (['1', 'true', 't', 'yes', 'y', 'on'].includes(value)) return true;
-    if (['0', 'false', 'f', 'no', 'n', 'off'].includes(value)) return false;
-    throw new Error(`${key} must be a boolean.`);
-  };
-  for (const [key, fallback] of Object.entries({ OMA_COOKIE_SECURE: url.protocol === 'https:' ? 'true' : 'false', OMA_REGISTRATION_ENABLED: 'true', OMA_DOCS_ENABLED: 'true' })) {
-    console[key] = String(booleanSetting(key, key === 'OMA_COOKIE_SECURE' ? fallback : previous?.console[key] ?? fallback));
-  }
-  const port = (name: string, text: string) => {
-    if (!/^[1-9][0-9]{0,4}$/.test(text) || Number(text) > 65535) throw new Error(`${name} must be a decimal port from 1 to 65535.`);
-    return Number(text);
-  };
-  const listeners: Partial<IngressConfig> = { ...previous?.ingress?.listeners };
-  for (const [field, suffix] of Object.entries({ http_port: 'HTTP_PORT', https_port: 'HTTPS_PORT', private_port: 'PRIVATE_PORT' }) as [
-    'http_port' | 'https_port' | 'private_port', string][]) {
-    const key = `OMA_INGRESS_${suffix}`, text = setting(key, '');
-    if (text) listeners[field] = port(key, text);
-  }
-  const bind = setting('OMA_INGRESS_BIND_ADDRESS', listeners.bind_address ?? '');
-  if (bind) {
-    if (isIP(bind) !== 4) throw new Error('OMA_INGRESS_BIND_ADDRESS must be an IPv4 address.');
-    listeners.bind_address = bind;
-  }
-  const tls = setting('OMA_INGRESS_TLS', listeners.tls ?? '');
-  if (tls) {
-    if (tls !== 'off' && tls !== 'acme') throw new Error('OMA_INGRESS_TLS must be off or acme.');
-    listeners.tls = tls;
-  }
-  const email = setting('OMA_INGRESS_ACME_EMAIL', listeners.acme_email ?? '');
-  if (email) listeners.acme_email = email;
-  const trustedPeers = setting('OMA_INGRESS_TRUSTED_PROXY_IPS', previous?.ingress?.trustedPeers.join(',') ?? '')
-    .split(',').map(s => s.trim()).filter(Boolean);
-  for (const peer of trustedPeers) {
-    const [address, mask, ...extra] = peer.split('/'), family = isIP(address);
-    if (!family || extra.length || (mask !== undefined && (!/^[1-9][0-9]{0,2}$/.test(mask) || Number(mask) > (family === 4 ? 32 : 128)))) {
-      throw new Error('OMA_INGRESS_TRUSTED_PROXY_IPS must contain specific IPs or CIDRs (no /0).');
-    }
-  }
-  const backendPort = port('OMA_CONSOLE_BACKEND_PORT', setting('OMA_CONSOLE_BACKEND_PORT', String(previous?.ingress?.backendPort ?? 13000)));
-  if (backendPort < 1024) throw new Error('OMA_CONSOLE_BACKEND_PORT must be at least 1024.');
-  return { ports, console, incidentMonitoring: booleanSetting('OMA_INCIDENT_MONITORING', String(previous?.incidentMonitoring ?? true)),
-    ingress: { listeners, backendPort, trustedPeers } };
+  const url = consoleOrigin(policy?.url ?? `http://localhost:${ports.console}`);
+  const console = { OMA_APP_URL: url.origin, OMA_CORS_ORIGINS: JSON.stringify(policy?.corsOrigins ?? []),
+    OMA_COOKIE_SECURE: String(policy?.cookieSecure ?? (url.protocol === 'https:')),
+    OMA_REGISTRATION_ENABLED: String(policy?.registrationEnabled ?? true), OMA_DOCS_ENABLED: String(policy?.docsEnabled ?? true) };
+  const direct = ingress?.mode === 'direct';
+  const bind_address = ingress?.bindAddress ?? (direct ? '0.0.0.0' : '127.0.0.1');
+  const listeners: Partial<IngressConfig> = { tls: direct ? 'acme' : 'off', bind_address,
+    http_port: ingress?.httpPort ?? (direct ? 80 : bind_address === '127.0.0.1' ? ports.console : 8080),
+    https_port: ingress?.httpsPort ?? 443, private_port: ingress?.privatePort ?? 8090,
+    acme_email: ingress?.acmeEmail ?? null };
+  const trustedPeers = ingress?.mode === 'tunnel' ? managedPeer && isIP(managedPeer) ? [managedPeer] : [] : ingress?.trustedProxyIps ?? [];
+  return { ports, console, ...(policy?.platformManaged ? { platformManaged: true } : {}), incidentMonitoring: maintenance?.incidentMonitoring ?? true,
+    ingress: { listeners, backendPort: overrides?.consoleBackend ?? 13000, trustedPeers } };
 }
 
 export function planConsoleIngress(settings: NativeSettings, previous?: Pick<InstanceConfig, 'ingress' | 'base_domain'>) {
@@ -128,14 +65,14 @@ export function planConsoleIngress(settings: NativeSettings, previous?: Pick<Ins
     ...(tls === 'acme' ? [config.https_port] : []), ...(!sharedRecovery ? [config.console_port] : [])];
   if (new Set(ports).size !== ports.length) throw new Error('OMA native and ingress listeners require distinct ports (except shared loopback HTTP/Console).');
   if (tls === 'acme' && bind_address === '127.0.0.1') throw new Error('Direct ACME requires a publicly reachable ingress bind address and HTTP challenge.');
-  if (tls === 'acme' && !config.acme_email) throw new Error('OMA_INGRESS_ACME_EMAIL is required for direct ACME.');
+  if (tls === 'acme' && !config.acme_email) throw new Error('ingress.acmeEmail is required for direct ACME.');
   if (local && https) throw new Error('The localhost Console recovery URL must use HTTP.');
-  if (!local && tls === 'acme' && !https) throw new Error('OMA_APP_URL must use HTTPS for direct ACME.');
+  if (tls === 'acme' && (local || !https)) throw new Error('console.url must use public HTTPS for direct ACME.');
   const trustedPeers = https && tls === 'off' ? settings.ingress?.trustedPeers ?? [] : [];
-  if (https && tls === 'off' && !trustedPeers.length) throw new Error('Configure OMA_INGRESS_TRUSTED_PROXY_IPS for external HTTPS termination, or enable direct ACME.');
+  if (https && tls === 'off' && !trustedPeers.length) throw new Error('Configure an ingress for HTTPS: use direct ACME, managed tunnel setup, or ingress.trustedProxyIps for an external proxy.');
   const canonicalPort = Number(origin.port || (https ? 443 : 80));
   if ((!https || tls === 'acme') && canonicalPort !== (local ? config.console_port : https ? config.https_port : config.http_port)) {
-    throw new Error('OMA_APP_URL port must match the configured ingress listener.');
+    throw new Error('console.url port must match the configured ingress listener.');
   }
   return { config, origin, trustedPeers, entrypoint: local ? sharedRecovery ? 'web' : 'recovery' : tls === 'acme' ? 'websecure' : 'web' };
 }

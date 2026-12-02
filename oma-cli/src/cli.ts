@@ -9,6 +9,9 @@ import { cleanLocalDev, isLocalDev, localDevStatus, runLocalDev, setupLocalDev, 
 import { saveConsoleOrigin } from './console-domain';
 import { nativeDeploymentSettings } from './native-compose';
 import { incidentHistory } from './incidents';
+import { ingressHelp, readIngressSetup, runDirectIngress } from './ingress-command';
+import { parseTunnelCommand, tunnelHelp } from './managed-tunnel-command';
+import { hostingHelp, ownerHelp, runHostedConsoleProvision, runHostedTunnelStart, runHostingEnrollment, runOwnerRegistration } from './hosting-command';
 
 const help = `OMA CLI
 
@@ -18,6 +21,7 @@ const help = `OMA CLI
   oma upgrade [X.Y.Z | --bundle FILE]   Upgrade the stack
   oma setup                            Prepare stopped services
   oma start|stop|restart [target]       Control agent, console, or camofox
+  oma register --help                   Create the first Console owner privately
   oma status|doctor                    Inspect the installed stack
   oma incidents list [CURSOR]          Read host incident history, even if Agent is down
   oma logs <target> [--follow]         Service logs (agent, gateway, kanban, workspace, console, camofox)
@@ -27,6 +31,11 @@ const help = `OMA CLI
   oma dev-setup                       Build and prepare a local dev stack from the checkout
   oma dev-start                       Start only a local checkout's dev stack in the background
   oma console domain show|set [URL]    Read or stage the Console origin
+  oma console provision                Publish the enrolled installation's fixed Console URL
+  oma hosting enroll --help            Enroll with a managed hosting controller (does not publish)
+  oma tunnel start                      Start the enrolled connector (does not publish)
+  oma ingress setup --help            Configure direct HTTPS or a managed tunnel
+  oma tunnel --help                   Provision and run a named Cloudflare Tunnel
   oma apps --help                      Manage catalog apps from the host
   oma cli --help                       Manage the CLI binary independently
   oma --version                        Show the CLI version
@@ -95,15 +104,61 @@ async function cliCommand([command, ...args]: string[]) {
   return invalid();
 }
 
-async function main([command, ...args]: string[]) {
+export async function main([command, ...args]: string[], { hasNativeStack }: { hasNativeStack?: (oma: string) => boolean } = {}) {
   if (!command || ['--help', '-h'].includes(command)) { console.log(help); return; }
   if (command === '--version' && !args.length) { console.log(version); return; }
   if (command === 'apps') return runApps(args, resolve('.oma', 'catalog-apps'), () => installedCatalogDocker(process.cwd()));
+  if (command === 'hosting') {
+    const [verb, ...options] = args;
+    if (!verb || ['--help', '-h'].includes(verb) || verb === 'enroll' && options.length === 1 && ['--help', '-h'].includes(options[0])) return console.log(hostingHelp);
+    if (verb !== 'enroll') return invalid();
+    const { positional, output } = outputOptions(options);
+    const result = await runHostingEnrollment(positional);
+    return emit(output, result, `Enrolled ${result.installationId}. Run oma tunnel start to enable the connector.`);
+  }
+  if (command === 'register') {
+    if (args.length === 1 && ['--help', '-h'].includes(args[0])) return console.log(ownerHelp);
+    const { positional, output } = outputOptions(args);
+    await runOwnerRegistration(positional);
+    return emit(output, { registered: true }, 'The Console owner is registered.');
+  }
+  if (command === 'ingress') {
+    const [action, ...options] = args;
+    const helpArgs = ['--help', '-h'];
+    const optionHelp = helpArgs.includes(options[0]) && options.length === 1 ||
+      ['direct', 'tunnel'].includes(options[0]) && options.length === 2 && helpArgs.includes(options[1]);
+    if (!action || helpArgs.includes(action) || action === 'setup' && optionHelp) {
+      return console.log(ingressHelp);
+    }
+    if (action !== 'setup') return invalid();
+    const ingress = await readIngressSetup(options);
+    if (ingress.mode === 'tunnel') await (await import('./managed-tunnel')).runManagedTunnel(ingress.command);
+    else await runDirectIngress(process.cwd(), ingress, hasNativeStack);
+    if (!options.length && process.stdin.isTTY && process.stderr.isTTY) console.error('To continue in guided mode, run sudo oma ingress setup --apply.');
+    return;
+  }
+  if (command === 'tunnel') {
+    if (args[0] === 'start') {
+      if (args.length === 2 && ['--help', '-h'].includes(args[1])) return console.log('Usage: sudo oma tunnel start [--output text|json]');
+      const { positional, output } = outputOptions(args.slice(1));
+      if (positional.length) return invalid();
+      return emit(output, await runHostedTunnelStart(), 'Connector ready. No hostnames were published.');
+    }
+    const tunnel = parseTunnelCommand(args);
+    if (tunnel.action === 'help') return console.log(tunnelHelp);
+    return (await import('./managed-tunnel')).runManagedTunnel(tunnel);
+  }
   if (command === 'cli') return cliCommand(args);
   const { positional, output } = outputOptions(args);
   switch (command) {
     case 'console': {
       const [noun, verb, value] = positional;
+      if (noun === 'provision') {
+        if (positional.length === 2 && ['--help', '-h'].includes(verb)) return console.log('Usage: sudo oma console provision [--output text|json]');
+        if (positional.length !== 1) return invalid();
+        const result = await runHostedConsoleProvision();
+        return emit(output, result, result.status === 'live' ? `Console published at ${result.consoleUrl}.` : `Console publication pending for ${result.consoleUrl}.`);
+      }
       if (noun !== 'domain') return invalid();
       if (verb === 'show' && positional.length === 2) {
         const url = nativeDeploymentSettings(process.cwd()).console.OMA_APP_URL;
@@ -218,5 +273,7 @@ async function main([command, ...args]: string[]) {
   }
 }
 
-try { await main(process.argv.slice(2)); }
-catch (error) { console.error(`oma: ${error instanceof Error ? error.message : String(error)}`); process.exitCode = 1; }
+if (import.meta.main) {
+  try { await main(process.argv.slice(2)); }
+  catch (error) { console.error(`oma: ${error instanceof Error ? error.message : String(error)}`); process.exitCode = 1; }
+}

@@ -2,41 +2,19 @@
 
 This reference covers the native OMA stack: the host CLI, app manager, Gateway, Workspace API, Kanban, the Next.js console, optional Camofox, and the development and release tools. The blocks show who reads each variable and where its value comes from. **They are not a single `.env` file.** Blank entries are descriptions, not instructions to set an empty value.
 
-For an editable wiring diagram, see [OMA environment wiring](oma-environment-variables.excalidraw). For optional operator settings, start with [`.env.example`](../.env.example).
+For an editable wiring diagram, see [OMA environment wiring](oma-environment-variables.excalidraw). Persistent, non-secret host settings are read from `.oma/config.yaml`; see the [configuration example](../config.example.yaml) for all keys and defaults. The legacy stack `.env` and shell overrides for those keys are not read. Agent profile and standalone Console environment files are separate and still supported.
 
 ## OMA CLI
 
-The CLI reads these settings on the host. On first install, run `sudo oma install` from the existing non-root account that should run the Agent. The CLI uses sudo's caller UID (`SUDO_UID`), not an OMA account setting. Identity settings are pinned at installation time; they are not changed by editing `./.oma/.env` or rerunning an upgrade as a different user.
+The CLI reads these environment variables on the host. On first install, run `sudo oma install` from the existing non-root account that should run the Agent. The CLI uses sudo's caller UID (`SUDO_UID`), not an OMA account setting. Identity settings are pinned at installation time; they are not changed by editing `.oma/config.yaml` or rerunning an upgrade as a different user.
 
 ```yaml
 oma-cli:
-  # Command environment; not read from ./.oma/.env.
+  # Command environment; not read from .oma/config.yaml.
   OMA_CONSOLE_UID:     # Console container UID and owner of its data and key copies; defaults to 1000, or 10001 if the Agent uses 1000.
   OMA_CONSOLE_GID:     # Console container GID; default 1000.
   OMA_R2_PUBLIC_URL:   # Optional HTTPS release base for source tools or builds without an embedded URL; default https://release.openmarketing.agency.
 
-  # ./.oma/.env or command environment; non-empty command values take precedence.
-  OMA_BIND_ADDRESS: "127.0.0.1"  # Private native services only; use the Traefik settings below for ingress.
-  OMA_CONSOLE_PORT: 3000          # Traefik loopback Console/recovery port.
-  OMA_CONSOLE_BACKEND_PORT: 13000 # Private Next.js server port; not a public bind.
-  OMA_INGRESS_BIND_ADDRESS:       # Traefik IPv4 bind. Defaults to loopback on fresh installations.
-  OMA_INGRESS_HTTP_PORT:          # Shared HTTP port. Fresh default: Console port on loopback, 8080 on non-loopback, or 80 for direct ACME.
-  OMA_INGRESS_HTTPS_PORT: 443     # HTTPS port when using direct ACME.
-  OMA_INGRESS_PRIVATE_PORT: 8090  # Loopback-only catalog routes.
-  OMA_INGRESS_TLS: off            # off for HTTP or external HTTPS termination; acme for direct HTTPS.
-  OMA_INGRESS_ACME_EMAIL:          # Required for direct ACME.
-  OMA_INGRESS_TRUSTED_PROXY_IPS:   # Comma-separated socket-peer IPs/CIDRs for externally terminated Console HTTPS.
-  OMA_GATEWAY_PORT: 18642         # Gateway listener port; also used in the console's Gateway URL.
-  OMA_WORKSPACE_PORT: 18643       # Workspace listener port; also used in the console's Workspace URL and generated MCP routes.
-  OMA_APP_MANAGER_PORT: 8644      # Private host app-manager listener port, distinct from the Workspace API.
-  OMA_INCIDENT_MONITORING: true   # Installed host only. False pauses incident detection and delivery, preserving history and tasks.
-  OMA_DASHBOARD_PORT: 19119       # Kanban listener port; passed to hermes serve as --port.
-  OMA_CAMOFOX_PORT: 9377          # Optional Camofox host port; maps to container port 9377.
-  OMA_APP_URL:                    # Canonical console origin; defaults to http://localhost:<OMA_CONSOLE_PORT>.
-  OMA_COOKIE_SECURE:              # Defaults to true for an HTTPS origin, false for HTTP.
-  OMA_REGISTRATION_ENABLED: true # Enables console registration.
-  OMA_DOCS_ENABLED: true          # Enables console API documentation.
-  OMA_CORS_ORIGINS: "[]"          # JSON-encoded array of additional allowed console API origins.
 
   # Host Docker client settings checked by oma, not forwarded to the services.
   OMA_DOCKER_BIN:     # macOS installed stack only: optional absolute administrator-owned Docker executable; default /usr/local/bin/docker. Pinned on first install.
@@ -93,7 +71,7 @@ oma-agent-profiles:
   COMPOSIO_API_KEY:     # Profile credential for the optional Composio MCP integration.
 ```
 
-Provider and plugin credentials belong to Agent profiles, not the stack's `./.oma/.env`. The full range of provider and tool settings is documented in the [Agent environment reference](../oma-agent/website/docs/reference/environment-variables.md) and its [example env file](../oma-agent/.env.example).
+Provider and plugin credentials belong to Agent profiles, not `.oma/config.yaml`. The full range of provider and tool settings is documented in the [Agent environment reference](../oma-agent/website/docs/reference/environment-variables.md) and its [example env file](../oma-agent/.env.example).
 
 ### External MCPs for campaigns
 
@@ -174,7 +152,7 @@ The console receives the Gateway and Workspace key **copies** and its app-manage
 
 ## Camofox — optional Docker service
 
-Camofox is enabled with `oma camofox enable`. The CLI's `OMA_CAMOFOX_PORT` controls the loopback port. The managed URL and API key are provisioned in eligible OMA agent profiles' `.env` files on enable and removed on disable; they are never saved in OMA agent records or passed to the Console.
+Camofox is enabled with `oma camofox enable`. `ports.camofox` in `.oma/config.yaml` controls the loopback port. The managed URL and API key are provisioned in eligible OMA agent profiles' `.env` files on enable and removed on disable; they are never saved in OMA agent records or passed to the Console.
 
 ```yaml
 camofox:

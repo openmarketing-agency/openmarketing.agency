@@ -28,18 +28,18 @@ async function withFixture(enabled: boolean, use: (fixture: {
   consoleDomain(): Parameters<typeof bridge.startNativeAppManager>[0]['consoleDomain'];
   profile(): boolean; failNextConfigure(): void; failNextResume(): void; assertUndisturbed(supervised?: boolean): Promise<void>;
   workers(): string[]; key(): string; holdConfigure(): { entered: Promise<void>; release(): void }; hasLock(): boolean;
-}) => Promise<void>, consoleUrlOverride?: true) {
+}) => Promise<void>) {
   const dir = fs.mkdtempSync(join(tmpdir(), 'oma-camofox-'));
   const cwd = process.cwd(), mask = process.umask(), oma = join(dir, '.oma');
-  const settings = nativeDeploymentSettings(dir, {}, enabled);
+  const settings = nativeDeploymentSettings(dir, enabled);
   const browserFile = join(oma, 'camofox.key');
   fs.mkdirSync(oma, { mode: 0o710 });
   fs.chmodSync(oma, 0o710);
   fs.mkdirSync(join(oma, 'logs'), { mode: 0o700 });
   const identity = { uid: 1001, gid: fs.lstatSync(oma).gid };
   fs.writeFileSync(join(oma, 'native-install.json'), JSON.stringify({ schema: 1, agentUser: 'test-agent', identity,
-    consoleIdentity: { uid: 1002, gid: 1002 }, settings, consoleUrlOverride }));
-  fs.writeFileSync(join(oma, '.env'), 'OMA_APP_URL=http://saved.example.test:3000\n', { mode: 0o600 });
+    consoleIdentity: { uid: 1002, gid: 1002 }, settings }));
+  fs.writeFileSync(join(oma, 'config.yaml'), 'console: {url: "http://saved.example.test:3000"}\n', { mode: 0o600 });
   fs.writeFileSync(join(oma, 'oma-native-stack.json'), JSON.stringify(manifest));
   fs.writeFileSync(join(oma, 'compose.native.yaml'), 'fixture');
   if (enabled) fs.writeFileSync(browserFile, '12'.repeat(32), { mode: 0o600 });
@@ -148,13 +148,13 @@ async function withFixture(enabled: boolean, use: (fixture: {
   }
 }
 
-test('the installed supervisor reports an environment override from its pin, not the staged file', async () => {
+test('the installed supervisor distinguishes staged YAML from the applied pin', async () => {
   await withFixture(false, async fixture => {
     await fixture.start();
     const domain = fixture.consoleDomain();
     expect(domain).toBeDefined();
-    expect(await domain!.status()).toEqual({ url: 'http://localhost:3000', applied: true });
-  }, true);
+    expect(await domain!.status()).toEqual({ url: 'http://saved.example.test:3000', applied: false });
+  });
 });
 
 for (const enable of [true, false]) {
