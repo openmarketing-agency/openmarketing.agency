@@ -188,11 +188,11 @@ oma-build:
   RUSTUP_HOME:         # Rust toolchain location used by the Agent builder; defaults to $HOME/.rustup.
 ```
 
-## Release CI — R2 and GHCR
+## Release CI — R2, GitHub Releases, and GHCR
 
 These are publishing inputs, not deployment settings. The CLI only needs the public R2 URL; no bucket credentials are embedded in `oma` or required to download a release.
 
-R2 publishing does not use a GitHub token. For the separate console image push to GHCR, the login action uses GitHub Actions' built-in token; no operator secret or environment variable is needed for that login.
+R2 publishing does not use a GitHub token. The GitHub Release steps use the built-in Actions token as `GH_TOKEN` with `contents: write`. The GHCR login for the console image uses the built-in token with `packages: write`. Neither needs a custom GitHub secret.
 
 ```yaml
 release-ci:

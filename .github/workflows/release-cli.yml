@@ -53,6 +53,8 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -62,6 +64,10 @@ jobs:
           pattern: cli-*
           merge-multiple: true
           path: assets
+      - name: Generate CLI archive checksums
+        id: prepare-assets
+        working-directory: assets
+        run: sha256sum "$GITHUB_REF_NAME"-{linux,darwin}-{amd64,arm64}.tar.gz > SHA256SUMS
       - name: Publish CLI archives and update the R2 CLI index
         env:
           R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL || secrets.R2_PUBLIC_URL }}
@@ -69,6 +75,15 @@ jobs:
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python3 oma/publish-release.py cli "${GITHUB_REF_NAME#oma-cli-v}" assets
+      - name: Publish the CLI GitHub Release and attach its assets
+        if: ${{ !cancelled() && steps.prepare-assets.outcome == 'success' }}
+        working-directory: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          (cd assets && sha256sum "$GITHUB_REF_NAME"-{linux,darwin}-{amd64,arm64}.tar.gz > SHA256SUMS)
-          python3 oma/publish-release.py cli "${GITHUB_REF_NAME#oma-cli-v}" assets
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false \
+            --title "OMA CLI ${GITHUB_REF_NAME#oma-cli-}" \
+            --notes 'Standalone oma binaries for Linux and macOS (AMD64 and ARM64), with SHA256SUMS.' \
+            "$GITHUB_REF_NAME"-{linux,darwin}-{amd64,arm64}.tar.gz SHA256SUMS

@@ -132,6 +132,6 @@ sudo oma camofox status
 
 ## Release
 
-A `vX.Y.Z` stack tag must match [the build manifest](oma/versions.yaml). The release workflow builds and checks native Agent archives for Linux and macOS (amd64 and arm64), publishes the Linux multi-platform Console image to GHCR, and uploads the checked Agent archives and `oma-native-stack.json` to Cloudflare R2. CLI binaries publish independently from `oma-cli-vX.Y.Z` tags. `oma` reads both release indexes from R2, not GitHub. See [release paths and publisher configuration](oma-cli/README.md#development-and-publishing). `bash oma/build.sh check vX.Y.Z` validates the build pins without publishing.
+A `vX.Y.Z` stack tag must match [the build manifest](oma/versions.yaml). The release workflow builds and checks native Agent archives for Linux and macOS (amd64 and arm64) and publishes the Linux multi-platform Console image to GHCR. CLI binaries publish independently from `oma-cli-vX.Y.Z` tags. Both workflows upload their archives, checksums, and any release manifest to Cloudflare R2 and attach the same files to the corresponding [GitHub Release](https://github.com/openmarketing-agency/openmarketing.agency/releases). `oma` still reads both release indexes and downloads files from R2. See [release paths and publisher configuration](oma-cli/README.md#development-and-publishing). `bash oma/build.sh check vX.Y.Z` validates the build pins without publishing.
 
 OMA is distributed under the [Apache License 2.0](LICENSE). Individual skills may include their own license notices.
