@@ -1,16 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, LoaderCircle, RefreshCw, Server } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import type { AppInventory, AppOperation, AppPlanRequest } from "@/lib/apps";
+import type { AppInventory, AppOperation, AppPlanRequest, LocalApp } from "@/lib/apps";
 import { AppsApiError, appsClient, appsError, type AppPreview } from "@/lib/apps-client";
 import { appCardActions, appState, type AppsSelection } from "@/lib/apps-view";
 import { appActionName, appActionTitle, appProgressTitle, type AppChoice, useAppOperation } from "@/lib/use-app-operation";
 import { OperationProgress, RuntimeSetup } from "./apps-runtime";
+import { AppDomainsDialog } from "./app-domains";
 import { InstallConfirm } from "./install-confirm";
 
 function focusAppsHeading() {
@@ -22,6 +23,8 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState<string>();
   const [choice, setChoice] = useState<AppChoice>();
+  const [domainApp, setDomainApp] = useState<LocalApp>();
+  const domainsTrigger = useRef<HTMLButtonElement>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -59,7 +62,7 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
   names.set("traefik", "Traefik");
   const catalog = inventory?.apps.filter((app) => app.installable) ?? [];
   const selected = inventory?.apps.find((app) => app.app_id === selection.appId);
-  const busy = loading || !!tracking || !!choice;
+  const busy = loading || !!tracking || !!choice || !!domainApp;
   const setupInProgress = operation?.choice.action === "init" && Boolean(tracking);
   const choose = (next: AppChoice) => setChoice(next);
   return (
@@ -102,6 +105,10 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
                 <p>Version {deployment.version}</p>
                 <div className="local-apps-actions">
                   {deployment.url && state.open && <Button asChild variant="outline"><a href={deployment.url} target="_blank" rel="noopener noreferrer">Open app <ArrowUpRight aria-hidden="true" /></a></Button>}
+                  <Button type="button" variant="outline" disabled={busy} onClick={(event) => {
+                    domainsTrigger.current = event.currentTarget;
+                    setDomainApp(app);
+                  }}>Domains</Button>
                   {appCardActions(deployment.state).map((action) => action !== "init" && <Button key={action} type="button"
                     variant={highlighted && selection.intent === action ? "default" : action === "remove" ? "ghost" : "outline"}
                     disabled={busy} onClick={() => choose({ action, app })}>{appActionName[action]}</Button>)}
@@ -129,6 +136,11 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
       {choice?.action === "install" ? <InstallConfirm app={choice.app} onClose={() => setChoice(undefined)} restoreFocus={focusAppsHeading}
         onAccepted={(receipt) => accepted(receipt, choice)} />
         : choice && <AppReview choice={choice} onClose={() => setChoice(undefined)} onAccepted={accepted} />}
+      {domainApp && <AppDomainsDialog app={domainApp} onClose={() => setDomainApp(undefined)} restoreFocus={() => {
+        const trigger = domainsTrigger.current;
+        if (trigger?.isConnected && !trigger.disabled) trigger.focus();
+        else focusAppsHeading();
+      }} />}
     </div>
   );
 }

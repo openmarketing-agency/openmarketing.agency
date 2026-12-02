@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { Context, type DockerOptions } from './app-manager/core/context';
 import { inventory, migrateDeployments, type DeploymentTarget } from './app-manager/workspace-apps';
-import { AppBridgeError, defineCredentialAdapter, serveHostAppManager, wordpressCredentialSchema, type AppManagerBackend, type CamofoxControl } from './host-app-manager';
+import { AppBridgeError, defineCredentialAdapter, serveHostAppManager, wordpressCredentialSchema, type AppManagerBackend, type CamofoxControl, type ConsoleDomainControl } from './host-app-manager';
 import { loopbackRequest } from './native-agent';
 import { checkManagerHome, createAppOperations } from './native-app-operations';
 import { catalogMetadata } from './app-manager/catalog';
@@ -62,6 +62,10 @@ export function createNativeAppBackend(home: string, guard: (target: DeploymentT
     },
     async preview(request) { await ensureReady(); return ops.preview(request); },
     async execute(request, plan, report) { await ensureReady(); await ops.execute(request, plan, report); },
+    domains: {
+      async list(id) { await ensureReady(); return ops.listDomains(id); },
+      async change(id, input) { await ensureReady(); return ops.changeDomains(id, input); },
+    },
     credentialAdapters: {
       ghost: defineCredentialAdapter('ghost', ghostCredentialSchema, async target => {
         await ensureReady();
@@ -112,17 +116,18 @@ export function createNativeAppBackend(home: string, guard: (target: DeploymentT
   };
 }
 
-export function startNativeAppManager({ oma, ports, credentials, camofox, docker, incidents }: {
+export function startNativeAppManager({ oma, ports, credentials, camofox, consoleDomain, docker, incidents }: {
   oma: string; ports: { appManager: number; workspace: number };
   credentials: { operatorKey: string; inventoryKey: string; workspaceKey: string; provisionKey?: string; incidentKey?: string };
   camofox?: CamofoxControl;
+  consoleDomain?: ConsoleDomainControl;
   docker?: DockerOptions;
   incidents?: IncidentReader;
 }) {
   const { operatorKey, inventoryKey, workspaceKey, provisionKey, incidentKey } = credentials;
   if (provisionKey === workspaceKey) throw new Error('App-manager credential audiences must use different keys.');
   const adapter = createNativeAppBackend(join(oma, 'catalog-apps'), workspaceRemovalGuard(ports.workspace, workspaceKey), docker);
-  try { return serveHostAppManager({ port: ports.appManager, operatorKey, inventoryKey, provisionKey, adapter, camofox,
+  try { return serveHostAppManager({ port: ports.appManager, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain,
     incidentReader: incidents && incidentKey ? { key: incidentKey, journal: incidents } : undefined }); }
   catch { throw new Error(`Could not start the host app manager on loopback port ${ports.appManager}.`); }
 }

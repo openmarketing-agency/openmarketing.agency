@@ -117,6 +117,8 @@ export const Config = z.object({
     private_port: z.number().int().min(1).max(65535).default(8090),
     tls: z.enum(['off', 'acme']),
     acme_email: z.string().nullable(),
+    bind_address: z.ipv4().optional(),
+    console_port: z.number().int().min(1).max(65535).optional(),
   }),
   channel: z.enum(['stable', 'canary', 'pinned']),
   release_url: z.url(),

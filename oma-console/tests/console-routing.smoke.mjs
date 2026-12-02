@@ -2,9 +2,10 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -20,6 +21,24 @@ if (!development) {
   ]);
 }
 const data = await mkdtemp(join(tmpdir(), "oma-routing-"));
+const bridgeKey = randomBytes(32).toString("hex");
+const bridgeKeyFile = join(data, "fake-operator-key");
+await writeFile(bridgeKeyFile, bridgeKey, { mode: 0o600 });
+let configuredUrl = origin;
+const bridge = createServer(async (req, res) => {
+  if (req.url !== "/console/domain" || req.headers.authorization !== `Bearer ${bridgeKey}`) {
+    res.writeHead(404).end();
+    return;
+  }
+  if (req.method === "POST") {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    configuredUrl = JSON.parse(Buffer.concat(chunks)).url;
+  }
+  res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ url: configuredUrl, applied: configuredUrl === origin }));
+});
+bridge.listen(0, "127.0.0.1");
+await once(bridge, "listening");
 // The first request to a dev route also waits for Turbopack to compile it.
 const requestTimeoutMs = development ? 30_000 : 5_000;
 const command = development
@@ -32,6 +51,8 @@ const app = spawn(process.execPath, command, {
     PORT: port,
     OMA_DATA_DIR: data,
     OMA_SECRET_KEY: randomUUID(),
+    OMA_APP_MANAGER_URL: `http://127.0.0.1:${bridge.address().port}`,
+    OMA_APP_MANAGER_API_KEY_FILE: bridgeKeyFile,
     NEXT_TELEMETRY_DISABLED: "1",
   },
   stdio: development ? ["ignore", "pipe", "pipe"] : "inherit",
@@ -95,6 +116,7 @@ try {
   await assertRedirect("/dashboard", "/login?next=%2Fdashboard");
   await assertRedirect("/tasks", "/login?next=%2Ftasks");
   await assertRedirect("/settings/channels", "/login?next=%2Fsettings%2Fchannels");
+  await assertRedirect("/settings/console", "/login?next=%2Fsettings%2Fconsole");
   await assertRedirect("/external-mcps", "/login?next=%2Fexternal-mcps");
   assert.equal((await request("/api/external-mcps")).status, 401);
   const loginPage = await assertPage("/login?next=%2Fdashboard", "Sign in");
@@ -126,6 +148,22 @@ try {
   const { access_token: token } = await signedIn.json();
   const headers = { cookie: "oma_access=" + token };
 
+  const domainPath = "/api/settings/console-domain";
+  assert.equal((await request(domainPath)).status, 401);
+  const consoleDomain = await request(domainPath, { headers });
+  assert.equal(consoleDomain.status, 200);
+  assert.deepEqual(await consoleDomain.json(), { url: origin, applied: true });
+  const domainChange = (requestOrigin) => request(domainPath, {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json", Origin: requestOrigin },
+    body: JSON.stringify({ url: "https://console.example.test" }),
+  });
+  assert.equal((await domainChange("https://other.example.test")).status, 403);
+  assert.equal(configuredUrl, origin);
+  const savedDomain = await domainChange(origin);
+  assert.equal(savedDomain.status, 200);
+  assert.deepEqual(await savedDomain.json(), { url: "https://console.example.test", applied: false });
+  assert.deepEqual(await (await request(domainPath, { headers })).json(), { url: "https://console.example.test", applied: false });
+
   await assertPage("/external-mcps", "External MCPs", headers);
   const external = await request("/api/external-mcps", { headers });
   assert.equal(external.status, 200);
@@ -139,7 +177,9 @@ try {
     await assertPage(path, "Workspace chat", headers);
   }
   await assertPage("/settings", 'href="/settings/channels"', headers);
+  await assertPage("/settings", 'href="/settings/console"', headers);
   await assertPage("/settings/channels", "Connect messaging channels", headers);
+  await assertPage("/settings/console", "Canonical Console URL", headers);
   const channelsPath = "/api/workspace/channels";
   assert.ok([307, 401].includes((await request(channelsPath)).status));
   assert.equal((await request(channelsPath, { headers })).status, 503);
@@ -181,6 +221,7 @@ try {
 } finally {
   app.kill();
   await exited;
+  await new Promise((resolve) => bridge.close(resolve));
   await rm(data, { recursive: true, force: true });
 }
 

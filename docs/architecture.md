@@ -50,7 +50,7 @@ flowchart TB
     Runtime -->|"Inference"| Provider["Model provider"]
 ```
 
-The browser talks to the console. Next.js authenticates server-side to the Workspace API with a dedicated bearer token. Workspace port `18643` and the headless Kanban port `19119` listen on host loopback by default. The operator manages optional catalog apps and their Traefik ingress separately on the host. [Generated Compose](../oma-cli/src/native-compose.ts) · [CLI lifecycle](../oma-cli/src/native-stack.ts)
+The browser reaches the Console or a public catalog app through the shared Traefik ingress. Next.js authenticates server-side to the Workspace API with a dedicated bearer token. Workspace port `18643` and the headless Kanban port `19119` stay on host loopback by default. The operator manages routes and catalog apps through OMA's CLI or authenticated Console operations. [Ingress](ingress.md) · [Generated Compose](../oma-cli/src/native-compose.ts) · [CLI lifecycle](../oma-cli/src/native-stack.ts)
 
 ## 2. Sign-in and agent setup
 

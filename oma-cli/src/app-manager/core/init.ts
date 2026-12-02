@@ -5,7 +5,7 @@ import { doctor } from '../platform/doctor';
 import { planFor, mutate } from './operation';
 import type { ReportAppProgress } from './progress';
 import { initGit } from './history';
-import { docker } from '../docker';
+import { compose, docker } from '../docker';
 import { catalogMetadata, listManifests, loadManifest, compareVersions } from '../catalog';
 import { lintCatalog } from '../catalog/lint';
 import { installOne } from '../apps';
@@ -15,12 +15,14 @@ import { assert } from './errors';
 import { hostname } from '../apps';
 import { VERSION } from './version';
 import { bundledCatalogVersion, stageBundledCatalog } from '../catalog/bundled';
-export async function init(ctx: Context, options: any, report?: ReportAppProgress) {
+import type { InstanceConfig } from '../schemas';
+import { ingressProbeHost } from '../routing';
+export async function init(ctx: Context, options: any, report?: ReportAppProgress, coreIngress?: InstanceConfig['ingress']) {
   if (await exists(ctx.p('omactl.yml'))) {
     const config = await ctx.config();
     return { initialized: true, instance_id: config.instance_id, home: ctx.home };
   }
-  const ingress = {
+  const ingress = coreIngress ?? {
     http_port: Number(options.httpPort ?? 80),
     https_port: Number(options.httpsPort ?? 443),
     private_port: Number(options.privatePort ?? 8090),
@@ -124,12 +126,20 @@ export async function init(ctx: Context, options: any, report?: ReportAppProgres
         }, { stage: 'loading_catalog' });
         await installOne(ctx, await loadManifest(ctx.p('catalog'), 'traefik'), op);
         await op.step('Check app routing', async () => {
-          const response = await fetch(`http://127.0.0.1:${ingress.http_port}`, {
+          const response = await fetch(`http://${ingressProbeHost(ingress)}:${ingress.http_port}`, {
             signal: AbortSignal.timeout(10000),
           });
           assert(response.status > 0, 'INGRESS_FAILED', 'Traefik did not answer on the ingress port');
         }, { stage: 'checking_ingress' });
       } catch (e) {
+        if (coreIngress && await ctx.appOrNull('traefik')) {
+          try {
+            await compose(ctx, 'traefik', ['down']);
+            await fs.rm(ctx.p('apps', 'traefik', 'app.lock.json'), { force: true });
+          } catch (cleanup) {
+            throw new AggregateError([e, cleanup], 'Could not initialize or clean up core Traefik.');
+          }
+        }
         await fs.rm(ctx.p('omactl.yml'), { force: true });
         throw e;
       }

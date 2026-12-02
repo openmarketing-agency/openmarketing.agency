@@ -4,14 +4,42 @@ import { Context } from '../core/context';
 import { fs, path, readEnv, saveEnv, write, safePath, now, exists } from '../core/fs';
 import { appPath, fingerprint } from '../catalog';
 import { render } from '../catalog/templates';
-import { templateContext, renderRoutes, configureTraefik, PRIVATE_ENTRYPOINT_PORT } from '../routing';
+import { templateContext, renderRoutes, configureTraefik, PRIVATE_ENTRYPOINT_PORT, RECOVERY_ENTRYPOINT_PORT, consoleNetwork } from '../routing';
 import { writeVolume } from '../docker/volumes';
 import { containers, ensureVolume } from '../docker';
 import type { AppManifest, InstalledApp, InstanceConfig } from '../schemas';
 import { OmaError } from '../core/errors';
 
 function localHttp(config: InstanceConfig) {
-  return config.base_domain === 'localhost' && config.ingress.tls === 'off';
+  return config.ingress.bind_address ? config.ingress.bind_address === '127.0.0.1' :
+    config.base_domain === 'localhost' && config.ingress.tls === 'off';
+}
+
+function setIngressCompose(ctx: Context, config: InstanceConfig, spec: { services: Record<string, any>; networks: Record<string, any> }) {
+  const ingress = config.ingress;
+  const bind = ingress.bind_address ?? (localHttp(config) ? '127.0.0.1' : '');
+  const prefix = bind ? `${bind}:` : '';
+  spec.services.traefik.ports = [
+    `${prefix}${ingress.http_port}:80`,
+    ...(ingress.tls === 'acme' ? [`${prefix}${ingress.https_port}:443`] : []),
+    `127.0.0.1:${ingress.private_port}:${PRIVATE_ENTRYPOINT_PORT}`,
+    ...(ingress.console_port && ingress.console_port !== ingress.http_port ?
+      [`127.0.0.1:${ingress.console_port}:${RECOVERY_ENTRYPOINT_PORT}`] : []),
+  ];
+  if (ingress.console_port) {
+    spec.services.traefik.networks.oma_console = {};
+    spec.networks.oma_console = { external: true, name: consoleNetwork(ctx) };
+  } else {
+    delete spec.services.traefik.networks.oma_console;
+    delete spec.networks.oma_console;
+  }
+}
+
+export async function refreshTraefikCompose(ctx: Context) {
+  const file = path.join(ctx.appDir('traefik'), 'compose.generated.yml');
+  const spec = parse(await fs.readFile(file, 'utf8'));
+  setIngressCompose(ctx, await ctx.config(), spec);
+  await write(file, stringify(spec));
 }
 
 async function privateIngress(ctx: Context, config: InstanceConfig) {
@@ -25,6 +53,20 @@ async function privateIngress(ctx: Context, config: InstanceConfig) {
   return ports.some((port) => port.PublishedPort === config.ingress.http_port && port.URL === '127.0.0.1') &&
     ports.every((port) => port.URL === '127.0.0.1' || port.URL === '::1');
 }
+export function wordpressPublicCompose(generated: Buffer | null) {
+  if (!generated) return;
+  const spec = parse(generated.toString('utf8'));
+  let changed = false;
+  for (const name of ['wordpress', 'wpcli']) {
+    const env = spec.services?.[name]?.environment;
+    if (!env || !Object.hasOwn(env, 'OMA_WORDPRESS_LOCAL_ONLY')) continue;
+    delete env.OMA_WORDPRESS_LOCAL_ONLY;
+    if (!Object.keys(env).length) delete spec.services[name].environment;
+    changed = true;
+  }
+  if (changed) return stringify(spec);
+}
+
 export async function providerOutputs(ctx: Context, provider: string, capability: string) {
   const app = await ctx.app(provider),
     p = app.manifest.provides.find((p) => p.capability === capability);
@@ -113,7 +155,7 @@ export async function renderApp(
     for (const e of m.env)
       if (env[e.name] === undefined && e.value !== undefined)
         try {
-          env[e.name] = render(e.value, await templateContext(ctx, m, env, link.templates));
+          env[e.name] = render(e.value, await templateContext(ctx, m, env, link.templates, true, app));
         } catch (error) {
           if (iteration === m.env.length) throw error;
         }
@@ -135,15 +177,7 @@ export async function renderApp(
       services[name].networks = { ...networks, oma_edge: {} };
     }
   }
-  if (m.id === 'traefik') {
-    const config = await ctx.config();
-    services.traefik.ports = [
-      `${localHttp(config) ? '127.0.0.1:' : ''}${config.ingress.http_port}:80`,
-      ...(config.ingress.tls === 'acme' ? [`${config.ingress.https_port}:443`] : []),
-      // Always loopback, whatever the public ingress: private routes never leave the host.
-      `127.0.0.1:${config.ingress.private_port}:${PRIVATE_ENTRYPOINT_PORT}`,
-    ];
-  }
+
   if (m.id === 'wordpress' && !app.tunnel && !Object.values(app.domains).some((hosts) => hosts.length) &&
       await privateIngress(ctx, await ctx.config())) {
     for (const name of ['wordpress', 'wpcli'])
@@ -155,17 +189,16 @@ export async function renderApp(
     await ensureVolume(ctx, name);
     volumes[volume.key] = { name, external: true };
   }
-  await write(
-    path.join(dir, 'compose.generated.yml'),
-    stringify({ services, networks: { oma_edge: { external: true, name: ctx.edgeNetwork } }, ...(ctx.namespace ? { volumes } : {}) }),
-  );
+  const spec = { services, networks: { oma_edge: { external: true, name: ctx.edgeNetwork } }, ...(ctx.namespace ? { volumes } : {}) };
+  if (m.id === 'traefik') setIngressCompose(ctx, await ctx.config(), spec);
+  await write(path.join(dir, 'compose.generated.yml'), stringify(spec));
   await ctx.saveApp(app);
   await renderRoutes(ctx, app);
   if (m.id === 'traefik') await configureTraefik(ctx);
   for (const file of m.config_files) {
     const content = render(
       await fs.readFile(safePath(source, file.template), 'utf8'),
-      await templateContext(ctx, m, env, link.templates),
+      await templateContext(ctx, m, env, link.templates, true, app),
     );
     await writeVolume(ctx, ctx.volume(m.id, file.volume), { [file.path]: content });
   }

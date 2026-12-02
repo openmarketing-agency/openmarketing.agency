@@ -16,16 +16,24 @@ oma-cli:
   OMA_R2_PUBLIC_URL:   # Optional HTTPS release base for source tools or builds without an embedded URL; default https://release.openmarketing.agency.
 
   # ./.oma/.env or command environment; non-empty command values take precedence.
-  OMA_BIND_ADDRESS: "127.0.0.1"  # Only loopback is accepted by the native CLI; use a reverse proxy for public access.
-  OMA_CONSOLE_PORT: 3000          # Host port for Next.js.
+  OMA_BIND_ADDRESS: "127.0.0.1"  # Private native services only; use the Traefik settings below for ingress.
+  OMA_CONSOLE_PORT: 3000          # Traefik loopback Console/recovery port.
+  OMA_CONSOLE_BACKEND_PORT: 13000 # Private Next.js server port; not a public bind.
+  OMA_INGRESS_BIND_ADDRESS:       # Traefik IPv4 bind. Defaults to loopback on fresh installations.
+  OMA_INGRESS_HTTP_PORT:          # Shared HTTP port. Fresh default: Console port on loopback, 8080 on non-loopback, or 80 for direct ACME.
+  OMA_INGRESS_HTTPS_PORT: 443     # HTTPS port when using direct ACME.
+  OMA_INGRESS_PRIVATE_PORT: 8090  # Loopback-only catalog routes.
+  OMA_INGRESS_TLS: off            # off for HTTP or external HTTPS termination; acme for direct HTTPS.
+  OMA_INGRESS_ACME_EMAIL:          # Required for direct ACME.
+  OMA_INGRESS_TRUSTED_PROXY_IPS:   # Comma-separated socket-peer IPs/CIDRs for externally terminated Console HTTPS.
   OMA_GATEWAY_PORT: 18642         # Gateway listener port; also used in the console's Gateway URL.
   OMA_WORKSPACE_PORT: 18643       # Workspace listener port; also used in the console's Workspace URL and generated MCP routes.
   OMA_APP_MANAGER_PORT: 8644      # Private host app-manager listener port, distinct from the Workspace API.
   OMA_INCIDENT_MONITORING: true   # Installed host only. False pauses incident detection and delivery, preserving history and tasks.
   OMA_DASHBOARD_PORT: 19119       # Kanban listener port; passed to hermes serve as --port.
   OMA_CAMOFOX_PORT: 9377          # Optional Camofox host port; maps to container port 9377.
-  OMA_APP_URL:                    # Public console URL; defaults to http://localhost:<OMA_CONSOLE_PORT>.
-  OMA_COOKIE_SECURE: false        # Set true to send Secure cookies when serving the console over HTTPS.
+  OMA_APP_URL:                    # Canonical console origin; defaults to http://localhost:<OMA_CONSOLE_PORT>.
+  OMA_COOKIE_SECURE:              # Defaults to true for an HTTPS origin, false for HTTP.
   OMA_REGISTRATION_ENABLED: true # Enables console registration.
   OMA_DOCS_ENABLED: true          # Enables console API documentation.
   OMA_CORS_ORIGINS: "[]"          # JSON-encoded array of additional allowed console API origins.
@@ -36,7 +44,7 @@ oma-cli:
   DOCKER_CONTEXT:     # Checkout dev can select a local context. Installed stacks use their local socket, not a remote or rootless context.
 ```
 
-Ports must be distinct across enabled listeners and in the range 1024–65535. To apply operator file changes to an existing stack, run `sudo oma stop`, `sudo oma setup`, then `sudo oma start` from the installation directory. The released CLI uses its embedded release base. Without an embedded base or `OMA_R2_PUBLIC_URL`, the CLI uses `https://release.openmarketing.agency`. Offline bundles do not need this setting.
+Native service ports must be distinct and in the range 1024–65535. Traefik can use standard HTTP/HTTPS ports; its local Console port may share the HTTP entrypoint only on loopback. For DNS and TLS options, see [Console and catalog domains](ingress.md). To apply operator file changes to an existing stack, run `sudo oma stop`, `sudo oma setup`, then `sudo oma start` from the installation directory. The released CLI uses its embedded release base. Without an embedded base or `OMA_R2_PUBLIC_URL`, the CLI uses `https://release.openmarketing.agency`. Offline bundles do not need this setting.
 
 ## OMA Agent — native services
 
