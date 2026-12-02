@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { brandFinding, clip, marketFinding, marketStats, platformName, plainText, postsFinding } from "../lib/onboarding-findings";
+import {
+  brandFinding, clip, marketFinding, marketStats, platformName, plainText, playbookFinding, postsFinding,
+} from "../lib/onboarding-findings";
+import { phaseHome } from "../lib/onboarding-progress";
 
 const market = `# Acme — market research
 
@@ -172,4 +175,47 @@ test("market tiles take the first row, the fastest grower, then the next, from t
     { value: "$111B", label: "Global comfort footwear", note: "Growing 6.61% a year" },
   ]);
   assert.deepEqual(marketStats("| a | b |\n| --- | --- |\n| x | y |"), []);
+});
+
+const strategy = `What the product is
+Hilltop sells small-batch loose-leaf tea.
+
+## Strategy
+Hilltop wins on freshness.
+
+## Priorities
+### 1. Make the sampler the front door
+The sampler is the lowest-risk way to try loose leaf.
+- Success: sampler orders.
+
+### 2. Turn cafés into tasting rooms
+Every cup is a free tasting.
+
+## Messaging
+- Core: fresh loose-leaf tea.
+`;
+
+test("the playbook card shows its focus, its priorities, and the drafted campaigns", () => {
+  const campaigns = [{ id: "c1", name: "Sampler launch", description: "Push the sampler.", team: [{ role: "Orchestrator", lead: true }] }];
+  const finding = playbookFinding({ name: "Hilltop Tea Playbook", description: "Win **home** tea drinkers.", strategy }, campaigns)!;
+  assert.equal(finding.step, "playbook");
+  assert.equal(finding.title, "Hilltop Tea Playbook");
+  assert.equal(finding.summary, "Win home tea drinkers.");
+  assert.deepEqual(finding.groups, [{ label: "Priorities", items: ["Make the sampler the front door", "Turn cafés into tasting rooms"] }]);
+  assert.deepEqual(finding.campaigns, campaigns);
+  assert.equal(finding.report, true);
+});
+
+test("priorities written as a list, an empty strategy, and nothing saved", () => {
+  const listed = playbookFinding({ name: "", description: "", strategy: "## Priorities\n- **Own beginner search** with guides.\n- Grow cafés.\n" }, [])!;
+  assert.equal(listed.title, "Your playbook");
+  assert.deepEqual(listed.groups[0].items, ["Own beginner search", "Grow cafés."]);
+  const empty = playbookFinding({ name: "P", description: "", strategy: " " }, [])!;
+  assert.deepEqual(empty.groups, []);
+  assert.equal(empty.report, false);
+  assert.equal(playbookFinding(undefined, []), null);
+});
+
+test("a ready plan is reviewed on the progress screen", () => {
+  assert.equal(phaseHome.review, "/onboarding/progress");
 });

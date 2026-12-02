@@ -27,7 +27,7 @@ export default function OnboardingPage() {
   return (
     <main id="main-content" tabIndex={-1} className="flow-start">
       <div className="flow-start-copy flow-rise">
-        <p className="flow-eyebrow">Step 1 of 3</p>
+        <p className="flow-eyebrow">Step 1 of 2</p>
         <h1>Let’s get to know your brand</h1>
         <p>Share your website or GitHub link. oma-agent researches your brand, your market, and your recent posts, then drafts a playbook and campaigns for you to review.</p>
       </div>

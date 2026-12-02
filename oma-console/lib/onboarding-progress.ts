@@ -201,7 +201,7 @@ export function onboardingView(snapshot: OnboardingSnapshot, site: string): Onbo
 export const phaseHome: Record<OnboardingPhase, string> = {
   starting: "/onboarding/progress",
   researching: "/onboarding/progress",
-  review: "/onboarding/review",
+  review: "/onboarding/progress",
   launching: "/dashboard",
   live: "/dashboard",
 };

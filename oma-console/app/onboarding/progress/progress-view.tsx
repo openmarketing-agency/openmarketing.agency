@@ -1,22 +1,24 @@
 /**
  * Follows the first onboarding stage live. A sticky rail shows the steps, the time left, and what oma-agent is doing;
- * beside it, a dossier of the brand fills in as each step saves its research.
+ * beside it, a dossier of the brand fills in as each step saves its research. Once the plan is drafted, the same page
+ * is where the user reads it and confirms it.
  */
 
 "use client";
 
 import {
   BookOpen, Check, ChevronDown, FileText, Fingerprint, Globe, Heart, Image as ImageIcon, LoaderCircle, Megaphone,
-  MessageCircle, MessagesSquare, Search, Sparkles, Star, TrendingUp, TriangleAlert, type LucideIcon,
+  MessageCircle, MessagesSquare, Rocket, Search, Sparkles, Star, TrendingUp, TriangleAlert, type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useId, useState, type CSSProperties } from "react";
 
+import { confirmPlan, type ConfirmState } from "@/app/actions/onboarding";
 import { retryProjectSetup } from "@/app/actions/project-setup";
 import { MarkdownContent } from "@/components/workspace-document";
 import { remainingLabel, researchRemaining } from "@/lib/onboarding-eta";
-import type { Finding, FindingStep, PostPreview } from "@/lib/onboarding-findings";
+import type { CampaignPreview, Finding, FindingStep, PostPreview } from "@/lib/onboarding-findings";
 import { mergeActivity, type ActivityKind, type FeedItem, type ResearchActivity, type ResearchStep, type StepId } from "@/lib/onboarding-progress";
 import type { OnboardingProgress } from "@/lib/server/onboarding-progress";
 
@@ -26,20 +28,20 @@ const icons: Record<StepId, LucideIcon> = {
 const activityIcons: Record<ActivityKind, LucideIcon> = { page: Globe, search: Search, file: FileText, image: ImageIcon, step: Sparkles };
 const stateLabel = { waiting: "Waiting", running: "In progress", done: "Done", blocked: "Needs attention" } as const;
 const pollMs = 3_000;
-const handoffMs = 1_800;
 const visibleFeed = 5;
 const shownPosts = 6;
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 /** The dossier's sections, in the order the research produces them. */
-const sections: { step: FindingStep | "playbook"; title: string; promise: string }[] = [
+const sections: { step: FindingStep; title: string; promise: string }[] = [
   { step: "brand", title: "Your brand", promise: "What you sell, who it’s for, and where you show up" },
   { step: "market", title: "Your market", promise: "Market size, who buys and why, and what it means for you" },
   { step: "posts", title: "Your social posts", promise: "Your recent posts, what each one does, and which ones work" },
-  { step: "playbook", title: "Your playbook and campaigns", promise: "Positioning, priorities, and the campaigns to run first. You’ll review them next." },
+  { step: "playbook", title: "Your playbook and campaigns", promise: "Positioning, priorities, and the campaigns to run first" },
 ];
 const reportLabel: Record<FindingStep, string> = {
   brand: "Read the full brand profile", market: "Read the full market report", posts: "Read the full social analysis",
+  playbook: "Read the full strategy",
 };
 
 function elapsed(since: number | null, now: number | null) {
@@ -110,14 +112,6 @@ export function ProgressView({ initial, site }: { initial?: OnboardingProgress; 
     if (confirmed) router.replace("/dashboard");
   }, [confirmed, router]);
 
-  // Let the last step land before the plan opens.
-  useEffect(() => {
-    if (!ready) return;
-    router.prefetch("/onboarding/review");
-    const timer = setTimeout(() => router.push("/onboarding/review"), handoffMs);
-    return () => clearTimeout(timer);
-  }, [ready, router]);
-
   const steps = progress?.steps ?? [];
   const done = steps.filter(({ state }) => state === "done").length;
   const name = progress?.brandName ?? site;
@@ -132,7 +126,7 @@ export function ProgressView({ initial, site }: { initial?: OnboardingProgress; 
   return (
     <main id="main-content" tabIndex={-1} className="flow-progress flow-live" data-ready={ready || undefined}>
       <aside className="flow-live-rail" aria-label="Research progress">
-        <p className="flow-eyebrow">Step 2 of 3</p>
+        <p className="flow-eyebrow">Step 2 of 2</p>
         <div className="flow-meter" role="progressbar" aria-label="Research progress"
           aria-valuemin={0} aria-valuemax={5} aria-valuenow={done} aria-valuetext={`${done} of 5 steps done`}>
           <span className="flow-meter-site">{site}</span>
@@ -155,28 +149,29 @@ export function ProgressView({ initial, site }: { initial?: OnboardingProgress; 
             {offline && <p className="flow-now-line is-warning"><TriangleAlert size={16} aria-hidden="true" />
               Can’t reach oma-agent right now. Checking again in a few seconds.</p>}
             {ready
-              ? <p className="flow-now-line is-done"><Check size={16} aria-hidden="true" />Opening your playbook and campaigns…</p>
+              ? <p className="flow-now-line is-done"><Check size={16} aria-hidden="true" />Your plan is ready. Look it over, then confirm.</p>
               : <Now progress={progress} now={now} />}
           </div>
         </section>
 
-        <p className="flow-footnote">
-          {ready ? "Next, review what oma-agent found and confirm the campaigns you want to run."
-            : "You can close this tab. oma-agent keeps working, and this page picks up where it left off."}
-        </p>
+        {ready ? <Confirm compact /> : (
+          <p className="flow-footnote">You can close this tab. oma-agent keeps working, and this page picks up where it left off.</p>
+        )}
       </aside>
 
       <section className="flow-dossier" aria-labelledby="flow-dossier-heading">
         <header className="flow-dossier-header">
           <h1 id="flow-dossier-heading" key={heading}>{heading}</h1>
-          <p>Everything here comes from public sources, and it fills in as oma-agent finds it.</p>
+          <p>{ready ? "Here’s what oma-agent found and the campaigns it plans to run. Look it over, then confirm to start."
+            : "Everything here comes from public sources, and it fills in as oma-agent finds it."}</p>
         </header>
         {sections.map(({ step, title, promise }) => {
-          const finding = step === "playbook" ? undefined : findings.get(step);
+          const finding = findings.get(step);
           return finding
-            ? <FindingCard key={step} finding={finding} fresh={!seen.has(finding.step)} />
+            ? <FindingCard key={step} finding={finding} fresh={!seen.has(finding.step)} drafting={step === "playbook" ? stepOf("campaigns") : undefined} />
             : <PendingCard key={step} step={stepOf(step)} id={step} title={title} promise={promise} now={now} />;
         })}
+        {ready && <Confirm />}
       </section>
     </main>
   );
@@ -214,7 +209,7 @@ function RailStep({ step, now }: { step: ResearchStep; now: number | null }) {
 
 /** A dossier section whose research hasn't landed yet: what it will hold, and how far along it is. */
 function PendingCard({ id, step, title, promise, now }: {
-  id: FindingStep | "playbook"; step?: ResearchStep; title: string; promise: string; now: number | null;
+  id: FindingStep; step?: ResearchStep; title: string; promise: string; now: number | null;
 }) {
   const Icon = icons[id];
   const state = step?.state ?? "waiting";
@@ -237,7 +232,8 @@ function PendingCard({ id, step, title, promise, now }: {
   );
 }
 
-function FindingCard({ finding, fresh }: { finding: Finding; fresh: boolean }) {
+/** `drafting` is the campaigns step, for the playbook card that lists the campaigns as they're drafted. */
+function FindingCard({ finding, fresh, drafting }: { finding: Finding; fresh: boolean; drafting?: ResearchStep }) {
   const Icon = icons[finding.step];
   return (
     <article className="flow-card" data-step={finding.step} data-fresh={fresh || undefined}>
@@ -278,8 +274,62 @@ function FindingCard({ finding, fresh }: { finding: Finding; fresh: boolean }) {
         </div>
       ))}
 
+      {finding.campaigns && finding.campaigns.length > 0 && <Campaigns campaigns={finding.campaigns} />}
+      {drafting && drafting.state !== "done" && (
+        <p className="flow-card-status">
+          {drafting.state === "blocked" ? <><TriangleAlert size={13} aria-hidden="true" />Drafting the campaigns needs attention</>
+            : <><LoaderCircle className="flow-spin" size={13} aria-hidden="true" />Drafting your campaigns…</>}
+        </p>
+      )}
+
       {finding.report && <FullReport step={finding.step} />}
     </article>
+  );
+}
+
+function Campaigns({ campaigns }: { campaigns: CampaignPreview[] }) {
+  return (
+    <div className="flow-finding-group">
+      <h3>{campaigns.length === 1 ? "1 campaign to start with" : `${campaigns.length} campaigns to start with`}</h3>
+      <ol className="flow-campaigns">
+        {campaigns.map((campaign, index) => (
+          <li key={campaign.id} className="flow-campaign">
+            <span className="flow-campaign-number" aria-hidden="true">{index + 1}</span>
+            <div>
+              <h4>{campaign.name}</h4>
+              {campaign.description && <p>{campaign.description}</p>}
+              {campaign.team.length > 0 && (
+                <ul className="flow-agents" aria-label={`${campaign.name} agents`}>
+                  {campaign.team.map(({ role, lead }, member) => <li key={member} data-lead={lead || undefined}>{role}</li>)}
+                </ul>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+const noError: ConfirmState = {};
+
+/** Starts the second stage. The rail keeps a short one in view; the full one ends the dossier. */
+function Confirm({ compact = false }: { compact?: boolean }) {
+  const [state, confirm, confirming] = useActionState(confirmPlan, noError);
+  return (
+    <form className="flow-confirm" data-compact={compact || undefined} action={confirm} aria-busy={confirming}>
+      <div>
+        <h2>Ready to start?</h2>
+        <p>{compact ? "Nothing is posted until you approve it."
+          : "When you confirm, oma-agent captures your site’s visuals, builds your design system, refreshes the playbook, and briefs every agent. Then your campaigns start, and every new post waits for your approval."}</p>
+        {state.error && <p className="flow-confirm-error" role="alert">{state.error}</p>}
+      </div>
+      <button type="submit" className="flow-confirm-button" disabled={confirming}>
+        {confirming
+          ? <><LoaderCircle className="flow-spin" size={18} aria-hidden="true" />Starting your campaigns…</>
+          : <><Rocket size={18} aria-hidden="true" />Confirm and start running campaigns</>}
+      </button>
+    </form>
   );
 }
 

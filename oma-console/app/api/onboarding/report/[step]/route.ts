@@ -7,7 +7,7 @@ import { readOnboardingReport } from "@/lib/server/onboarding-progress";
 import { readProjectSetup } from "@/lib/server/project-setup";
 
 const headers = { "Cache-Control": "private, no-store" };
-const steps = new Set<FindingStep>(["brand", "market", "posts"]);
+const steps = new Set<FindingStep>(["brand", "market", "posts", "playbook"]);
 
 export async function GET(_request: Request, { params }: { params: Promise<{ step: string }> }) {
   const user = await getSessionUser();

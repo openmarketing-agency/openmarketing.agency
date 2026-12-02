@@ -2,8 +2,10 @@
 
 import { z } from "zod";
 
-import { brandFinding, marketFinding, postsFinding, type Finding, type FindingStep, type PostPreview } from "@/lib/onboarding-findings";
-import { onboardingView, phaseHome, siteLabel, type OnboardingView, type ResearchActivity } from "@/lib/onboarding-progress";
+import {
+  brandFinding, marketFinding, playbookFinding, postsFinding, type CampaignPreview, type Finding, type FindingStep, type PostPreview,
+} from "@/lib/onboarding-findings";
+import { agentRole, onboardingView, phaseHome, siteLabel, type OnboardingView, type ResearchActivity } from "@/lib/onboarding-progress";
 import { AgentChatError, getAgentRunProgress } from "./agent-chat";
 import {
   loadAgentWorkspace, loadBrandDocument, workspaceId, workspaceRequest, WorkspaceRequestError, type AgentWorkspace,
@@ -48,7 +50,7 @@ export type SetupRun = "active" | "question" | "stopped" | "finished";
 
 export type OnboardingProgress = OnboardingView & {
   site: string; brandName: string | null; setupRun: SetupRun;
-  /** Previews of what the finished research steps saved, in step order. Only the progress screen reads them. */
+  /** Previews of what the finished steps saved, through the playbook and campaign drafts. Only the progress screen reads them. */
   findings?: Finding[];
   /** The research workers' recent actions and running totals. Only the progress screen reads them. */
   activity?: ResearchActivity;
@@ -97,9 +99,9 @@ export async function readOnboarding(userId: string): Promise<{
 }
 
 export async function readOnboardingProgress(userId: string): Promise<OnboardingProgress> {
-  const { progress, records } = await readOnboarding(userId);
-  if (progress.phase !== "researching") return progress;
-  const [findings, recent] = await Promise.all([researchFindings(userId, progress, records), researchActivity()]);
+  const { progress, records, campaignIds } = await readOnboarding(userId);
+  if (progress.phase !== "researching" && progress.phase !== "review") return progress;
+  const [findings, recent] = await Promise.all([researchFindings(userId, progress, records, campaignIds), researchActivity()]);
   return { ...progress, findings, activity: recent };
 }
 
@@ -153,7 +155,7 @@ function readPostPreviews(userId: string, attempt: number | null) {
 
 const settle = <T,>(value: Promise<T> | T, fallback: T) => Promise.resolve(value).catch(() => fallback);
 
-async function researchFindings(userId: string, progress: OnboardingProgress, records: AgentWorkspace): Promise<Finding[]> {
+async function researchFindings(userId: string, progress: OnboardingProgress, records: AgentWorkspace, campaignIds: string[]): Promise<Finding[]> {
   const done = new Map(progress.steps.filter(({ state }) => state === "done").map((step) => [step.id, step]));
   const brand = records.brands[0];
   if (!brand) return [];
@@ -171,13 +173,32 @@ async function researchFindings(userId: string, progress: OnboardingProgress, re
     done.has("brand") ? brandFinding(brand) : null,
     postsCard && { ...postsCard, posts: previews },
     marketFound,
+    done.has("playbook") ? playbookFinding(playbookOf(records), done.has("campaigns") ? campaignPreviews(records, campaignIds) : []) : null,
   ].filter((finding): finding is Finding => finding !== null);
 }
 
 type SavedBrand = AgentWorkspace["brands"][number];
 
+function playbookOf(records: AgentWorkspace) {
+  const brand = records.brands[0];
+  return records.playbooks.find(({ brandId }) => brandId === brand?.id) ?? records.playbooks[0];
+}
+
+/** The campaigns onboarding drafted, in board order, each with its lead agent first. */
+function campaignPreviews(records: AgentWorkspace, campaignIds: string[]): CampaignPreview[] {
+  const byId = new Map(records.campaigns.map((campaign) => [campaign.id, campaign]));
+  return campaignIds.flatMap((id) => {
+    const campaign = byId.get(id);
+    if (!campaign) return [];
+    const ids = [...campaign.agentIds.filter((agent) => agent === campaign.orchestrator),
+      ...campaign.agentIds.filter((agent) => agent !== campaign.orchestrator)];
+    return [{ id, name: campaign.name, description: campaign.description,
+      team: ids.map((agent) => ({ role: agentRole(agent), lead: agent === campaign.orchestrator })) }];
+  });
+}
+
 /** The saved document behind a step's full report. */
-function reportDocument(brand: SavedBrand, step: Exclude<FindingStep, "brand">) {
+function reportDocument(brand: SavedBrand, step: "market" | "posts") {
   return brand.documents?.find(({ title, path }) => step === "market" ? title === "Market report" : path === "research/own/creatives.md");
 }
 
@@ -185,6 +206,7 @@ function reportDocument(brand: SavedBrand, step: Exclude<FindingStep, "brand">) 
 export async function readOnboardingReport(step: FindingStep): Promise<string | null> {
   const workspace = await loadAgentWorkspace();
   if (workspace.error || !workspace.records) throw new WorkspaceRequestError(503, workspace.error ?? "Connect oma-agent to read the report.");
+  if (step === "playbook") return playbookOf(workspace.records)?.strategy.trim() || null;
   const brand = workspace.records.brands[0];
   if (!brand) return null;
   if (step === "brand") return brand.knowledge.trim() || null;
@@ -202,7 +224,7 @@ export async function readOnboardingPostMedia(platform: string, post: string, fi
   return reply.data;
 }
 
-/** The screen for a user whose link was delivered: progress, review, or the dashboard once they confirmed. */
+/** The screen for a user whose link was delivered: progress until they confirm the plan, then the dashboard. */
 export async function onboardingHome(userId: string) {
   try {
     return phaseHome[(await readOnboarding(userId)).progress.phase];

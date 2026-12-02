@@ -1,6 +1,6 @@
 /** Short previews of what each research step saved, shown on the progress screen while the rest of the research runs. */
 
-export type FindingStep = "brand" | "market" | "posts";
+export type FindingStep = "brand" | "market" | "posts" | "playbook";
 
 /** A labelled list of highlights, such as the market's key facts. */
 export type FindingGroup = { label: string; items: string[] };
@@ -14,6 +14,9 @@ export type PostPreview = {
   likes: number | null; comments: number | null; views: number | null; winner: boolean; media: string | null;
 };
 
+/** A drafted campaign: what it's for, and its agents with the lead first. */
+export type CampaignPreview = { id: string; name: string; description: string; team: { role: string; lead: boolean }[] };
+
 export type Finding = {
   step: FindingStep;
   title: string;
@@ -23,6 +26,7 @@ export type Finding = {
   groups: FindingGroup[];
   stats?: MarketStat[];
   posts?: PostPreview[];
+  campaigns?: CampaignPreview[];
   /** The step saved a full report the screen can open in place. */
   report?: boolean;
 };
@@ -271,4 +275,28 @@ function listOf(items: string[]) {
   const shown = items.slice(0, 3);
   const more = items.length - shown.length;
   return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(", ");
+}
+
+const priorities = /^(\d+[.)]?\s+)?priorit/i;
+
+/** The playbook's one-line focus, its priorities, and the campaigns it drafted. */
+export function playbookFinding(playbook: { name: string; description: string; strategy: string } | undefined, campaigns: CampaignPreview[]): Finding | null {
+  if (!playbook && !campaigns.length) return null;
+  const all = sections(playbook?.strategy ?? "");
+  const start = all.findIndex(({ heading }) => priorities.test(heading));
+  const items: string[] = [];
+  if (start >= 0) {
+    const parent = all[start].level;
+    for (const section of all.slice(start + 1)) {
+      if (section.level <= parent) break;
+      if (section.level === parent + 1) items.push(clip(section.heading.replace(numbering, "").trim(), maxPoint));
+    }
+    // Priorities written as a list instead of sub-headings.
+    if (!items.length) items.push(...rawBullets(all[start].body).map(highlight));
+  }
+  return {
+    step: "playbook", title: playbook?.name.trim() || "Your playbook", summary: clip(plainText(playbook?.description ?? ""), maxSummary),
+    tags: [], groups: items.length ? [{ label: "Priorities", items: items.filter(Boolean).slice(0, 4) }] : [],
+    campaigns, report: Boolean(playbook?.strategy.trim()),
+  };
 }

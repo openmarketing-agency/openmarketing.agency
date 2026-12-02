@@ -1,4 +1,4 @@
-/** Second setup screen: the five research steps and a live feed while oma-agent works through the first stage. */
+/** Second setup screen: the research as it happens, then the finished plan to confirm. */
 
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
@@ -27,7 +27,7 @@ async function Progress() {
   } catch (error) {
     if (!(error instanceof WorkspaceRequestError)) throw error;
   }
-  if (initial && initial.phase !== "starting" && initial.phase !== "researching") redirect(phaseHome[initial.phase]);
+  if (initial && initial.phase !== "starting" && initial.phase !== "researching" && initial.phase !== "review") redirect(phaseHome[initial.phase]);
   return <ProgressView initial={initial} site={onboardingSite(user.id)} />;
 }
 

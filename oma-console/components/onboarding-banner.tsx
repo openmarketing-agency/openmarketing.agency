@@ -72,9 +72,9 @@ export function OnboardingBanner() {
   }
   if (phase === "review") {
     return (
-      <Banner tone="ready" icon={<Sparkles size={18} aria-hidden="true" />} title="Your plan is ready to review"
+      <Banner tone="ready" icon={<Sparkles size={18} aria-hidden="true" />} title="Your plan is ready"
         text="Look through your brand, playbook, and campaigns, then confirm to start."
-        action={{ href: "/onboarding/review", label: "Review and confirm" }} />
+        action={{ href: "/onboarding/progress", label: "Review and confirm" }} />
     );
   }
   if (phase === "launching") {
