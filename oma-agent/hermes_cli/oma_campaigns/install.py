@@ -409,6 +409,8 @@ def campaign_soul(soul: str, agent_id: str, orchestrator: str, agents: tuple[str
         "or write access. Submit the kind, content and known destination fields as JSON on stdin to "
         "`hermes --run-module hermes_cli.oma_campaigns.publications save`. If a release time is requested, include `scheduled_at` "
         "as an ISO-8601 timestamp with an explicit offset (for example `2035-01-01T09:30:00+05:45`); otherwise omit it. "
+        "For a managed WordPress or Ghost post, use its platform ID and content with title and text. "
+        "OMA supplies the account from the campaign's connection. Use plain text for Ghost. "
         "Do not send it directly or create your own publishing task; "
         "OMA handles the handoff. A missing or ambiguous destination blocks the handoff, not the save. If you cannot resolve it, "
         "omit the unresolved fields, save the content as a draft, and flag what's missing on the task. Do not guess the "

@@ -9,6 +9,7 @@ import { catalogMetadata } from './app-manager/catalog';
 import { DeploymentId } from './app-manager/schemas';
 import { OmaError } from './app-manager/core/errors';
 import { provisionWordPress } from './app-manager/wordpress-provision';
+import { ghostCredentialSchema, provisionGhost } from './app-manager/ghost-provision';
 import { provisionListmonk } from './app-manager/listmonk-provision';
 import { openScreenEndpointSchema, provisionOpenScreen } from './app-manager/openscreen-provision';
 
@@ -61,6 +62,18 @@ export function createNativeAppBackend(home: string, guard: (target: DeploymentT
     async preview(request) { await ensureReady(); return ops.preview(request); },
     async execute(request, plan, report) { await ensureReady(); await ops.execute(request, plan, report); },
     credentialAdapters: {
+      ghost: defineCredentialAdapter('ghost', ghostCredentialSchema, async target => {
+        await ensureReady();
+        const ctx = context();
+        checkManagerHome(ctx);
+        try { return await provisionGhost(ctx, target); }
+        catch (error) {
+          if (error instanceof OmaError && error.code === 'GHOST_TARGET_CHANGED') throw new AppBridgeError('stale');
+          if (error instanceof OmaError && error.code === 'GHOST_SETUP_REQUIRED') throw new AppBridgeError('appSetup');
+          if (error instanceof OmaError && error.code === 'LOCK_HELD') throw new AppBridgeError('busy');
+          throw new AppBridgeError('unavailable');
+        }
+      }),
       listmonk: defineCredentialAdapter('listmonk', listmonkCredentials, async target => {
         await ensureReady();
         const ctx = context();

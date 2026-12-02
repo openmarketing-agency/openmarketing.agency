@@ -8,8 +8,9 @@ from hermes_cli.oma_campaigns.publications import _task_body
 
 
 @pytest.mark.parametrize(("managed", "expected"), [
-    (False, ["claim pub-example 3", "finish pub-example 3"]),
-    (True, ["deliver pub-example 3", "show pub-example"]),
+    (None, ["claim pub-example 3", "finish pub-example 3"]),
+    ("wordpress", ["deliver pub-example 3", "show pub-example"]),
+    ("ghost", ["deliver pub-example 3", "show pub-example"]),
 ])
 def test_publisher_task_uses_runtime_launcher(managed, expected):
     body = _task_body("pub-example", 3, managed=managed)

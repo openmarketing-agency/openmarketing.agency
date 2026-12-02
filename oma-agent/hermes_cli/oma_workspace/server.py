@@ -1197,7 +1197,7 @@ def update_campaign_configuration(root, campaign_id, update):
             raise WorkspaceError(409, "This campaign changed. Reload its settings and try again.")
         yaml = roundtrip_yaml()
         document = yaml.load(source)
-        removed_wordpress = False
+        removed_publishers = []
         if integrations is not None:
             document["integrations"] = integrations
             if connection_state.CONNECTIONS in document:
@@ -1206,9 +1206,10 @@ def update_campaign_configuration(root, campaign_id, update):
                     document[connection_state.CONNECTIONS] = connection_state.pack_bindings(
                         {key: value for key, value in saved.items() if key in integrations}
                     )
-                    if (saved.get("wordpress") or {}).get("source") == "oma-managed" and "wordpress" not in integrations:
-                        document["integration_connections_edit"] = token_hex(16)
-                        removed_wordpress = True
+                    for platform, revision_field in connection_state.PUBLICATION_BINDING_REVISIONS.items():
+                        if (saved.get(platform) or {}).get("source") == "oma-managed" and platform not in integrations:
+                            document[revision_field] = token_hex(16)
+                            removed_publishers.append((platform, revision_field))
                     connection_state.validate_routing(document)
                 except ValueError as error:
                     raise WorkspaceError(422, str(error)) from None
@@ -1235,11 +1236,11 @@ def update_campaign_configuration(root, campaign_id, update):
         text = StringIO()
         yaml.dump(document, text)
         updated = text.getvalue().encode()
-        if removed_wordpress:
+        for platform, revision_field in removed_publishers:
             try:
-                record_wordpress_binding(root.parent, campaign_id, None, document["integration_connections_edit"])
+                record_wordpress_binding(root.parent, campaign_id, None, document[revision_field], platform=platform)
             except (OSError, sqlite3.Error):
-                raise WorkspaceError(503, "Could not revoke the private WordPress connection. Retry the settings change.") from None
+                raise WorkspaceError(503, "Could not revoke a private publishing connection. Retry the settings change.") from None
         replace_file(record, "config.yaml", mode, updated, lambda: read_file(record)[0] == source)
         return campaign_configuration(updated)
 
@@ -1992,7 +1993,7 @@ def preflight_integration_binding(root, campaign, key, binding, check_current):
         if source == "oma-managed":
             if key not in connection_state.CONNECTORS or not catalog.get("local") or binding["app_id"] != key:
                 raise ValueError("This integration does not have an OMA-managed connector for that app.")
-            preflight = {"wordpress": bindings.preflight_wordpress, "listmonk": bindings.preflight_listmonk,
+            preflight = {"wordpress": bindings.preflight_wordpress, "ghost": bindings.preflight_ghost, "listmonk": bindings.preflight_listmonk,
                          "openscreen": bindings.preflight_openscreen}.get(key)
             mcp_endpoint = managed_mcp.upstream(root.parent, binding) if managed_mcp.configured(root.parent) else None
             if mcp_endpoint:
@@ -2086,8 +2087,9 @@ def persist_integration_connection(root, campaign_id, edit_lock, revised, key, b
         prior = connection_state.saved_bindings(document)
         document["integrations"] = proposed["integrations"]
         document[connection_state.CONNECTIONS] = proposed[connection_state.CONNECTIONS]
-        if key == "wordpress" and (key not in prior or prior[key] != binding):
-            document["integration_connections_edit"] = token_hex(16)
+        revision_field = connection_state.PUBLICATION_BINDING_REVISIONS.get(key)
+        if revision_field and (key not in prior or prior[key] != binding or (key == "ghost" and revision_field not in document)):
+            document[revision_field] = token_hex(16)
         text = StringIO()
         yaml.dump(document, text)
         updated = text.getvalue().encode()
@@ -2096,8 +2098,8 @@ def persist_integration_connection(root, campaign_id, edit_lock, revised, key, b
                 if read_file(record)[0] != source:
                     raise WorkspaceError(409, "This campaign changed. Reload its tools and try again.")
                 rollback = bindings.save_credentials(root.parent, binding, url, credentials) if credentials else None
-                journal = (wordpress_binding_transaction(root.parent, campaign_id, binding, document.get("integration_connections_edit"))
-                           if key == "wordpress" else nullcontext())
+                journal = (wordpress_binding_transaction(root.parent, campaign_id, binding, document.get(revision_field), key)
+                           if revision_field else nullcontext())
                 replaced = False
                 try:
                     with journal:
