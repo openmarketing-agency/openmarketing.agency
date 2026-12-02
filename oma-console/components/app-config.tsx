@@ -27,6 +27,10 @@ export function configValues(fields: Field[], form: FormData): { values: Record<
     if (raw.length > 512) return { error: `${field.label} is too long.` };
     values[field.name] = raw || null;
   }
+  const port = values.SMTP_PORT ?? fields.find((field) => field.name === "SMTP_PORT")?.default;
+  const tls = values.SMTP_TLS ?? fields.find((field) => field.name === "SMTP_TLS")?.default;
+  if (port === "465" && tls && tls !== "TLS") return { error: "Port 465 needs Encryption set to TLS. For STARTTLS, use port 587." };
+  if ((port === "587" || port === "2587") && tls === "TLS") return { error: `Port ${port} needs Encryption set to STARTTLS. For TLS, use port 465.` };
   return { values };
 }
 

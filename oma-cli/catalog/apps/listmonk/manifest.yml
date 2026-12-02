@@ -55,6 +55,7 @@ config:
     type: select
     options: [STARTTLS, TLS, none]
     default: STARTTLS
+    help: Port 465 uses TLS. Ports 587 and 2587 use STARTTLS.
     group: Email sending
   - name: SMTP_USERNAME
     label: SMTP username

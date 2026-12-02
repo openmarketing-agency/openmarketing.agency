@@ -95,8 +95,12 @@ export async function changeConfig(ctx: Context, id: string, change: ConfigChang
       } catch (error) {
         // The app keeps its last working settings, so keep the matching saved values too.
         await saveEnv(file, previous);
-        throw error instanceof OmaError && error.code === 'HOOK_FAILED'
-          ? new OmaError('CONFIG_REJECTED', error.message, 1) : error;
+        if (error instanceof OmaError && error.code === 'HOOK_FAILED') {
+          // Only the hook's own one-line reason is shown to the operator; values are already redacted.
+          const reason = /OMA_CONFIG_REASON: ([^\n]{1,300})/.exec(error.message)?.[1]?.trim();
+          throw new OmaError('CONFIG_REJECTED', error.message, 1, undefined, reason ? { reason } : undefined);
+        }
+        throw error;
       } finally {
         await ctx.saveApp({ ...(await ctx.app(id)), last_config: { ok, at: now(), by: change.by ?? 'operator' } });
       }

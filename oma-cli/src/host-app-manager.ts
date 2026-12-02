@@ -94,7 +94,8 @@ const errors = {
   configRejected: [422, 'The app did not accept these settings, so it keeps its previous ones. Check the values and try again.'],
 } as const;
 export class AppBridgeError extends Error {
-  constructor(readonly kind: keyof typeof errors) { super(errors[kind][1]); }
+  // A detail replaces the fixed message only where a caller passes a checked, operator-safe sentence.
+  constructor(readonly kind: keyof typeof errors, detail?: string) { super(detail ?? errors[kind][1]); }
 }
 const errorReply = (error: AppBridgeError) => reply({ error: error.message }, errors[error.kind][0]);
 const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });

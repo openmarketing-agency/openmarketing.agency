@@ -41,7 +41,11 @@ function safeConfigError(error: unknown) {
   if (error instanceof OmaError) {
     if (['APP_NOT_FOUND', 'CONFIG_UNSUPPORTED', 'NOT_INITIALIZED'].includes(error.code)) return new AppBridgeError('missing');
     if (error.code === 'INVALID_CONFIG') return new AppBridgeError('configInvalid');
-    if (['CONFIG_REJECTED', 'HOOK_SERVICE_NOT_RUNNING'].includes(error.code)) return new AppBridgeError('configRejected');
+    if (['CONFIG_REJECTED', 'HOOK_SERVICE_NOT_RUNNING'].includes(error.code)) {
+      const reason = (error.details as { reason?: unknown } | undefined)?.reason;
+      return new AppBridgeError('configRejected', typeof reason === 'string' && /^[\w .,:;'()\/@<>=+-]{1,300}$/.test(reason)
+        ? `The app did not accept these settings, so it keeps its previous ones. ${reason}` : undefined);
+    }
   }
   return safeError(error);
 }

@@ -6,9 +6,10 @@ const base = 'http://listmonk:9000';
 const cookies = new Map();
 async function request(path, options = {}) {
   const headers = new Headers(options.headers);
+  const signal = options.signal ?? AbortSignal.timeout(20000);
   headers.set('Cookie', [...cookies].map(([k,v]) => `${k}=${v}`).join('; '));
   if (cookies.has('_csrf')) headers.set('X-CSRF-Token', cookies.get('_csrf'));
-  const response = await fetch(base + path, { ...options, headers, redirect: 'manual', signal: AbortSignal.timeout(20000) });
+  const response = await fetch(base + path, { ...options, headers, redirect: 'manual', signal });
   for (const cookie of response.headers.getSetCookie()) {
     const pair = cookie.split(';')[0], at = pair.indexOf('=');
     cookies.set(pair.slice(0, at), pair.slice(at + 1));
@@ -25,7 +26,12 @@ const login = await request('/admin/login', { method: 'POST', body: new URLSearc
 if (login.status !== 302) throw new Error('Listmonk administrator login failed');
 if (process.env.OMA_HOOK === 'configure') {
   // Apply the operator's SMTP settings to the first SMTP server, then read them back. Never print values.
+  // A refusal prints one OMA_CONFIG_REASON line for the operator; it never contains a setting's value.
   const value = name => process.env['OMA_CONFIG_' + name] ?? '';
+  const refuse = reason => { console.error('OMA_CONFIG_REASON: ' + reason); process.exit(1); };
+  const port = Number(value('SMTP_PORT')), tls = value('SMTP_TLS') || 'STARTTLS';
+  if (port === 465 && tls !== 'TLS') refuse('Port 465 needs Encryption set to TLS. For STARTTLS, use port 587.');
+  if ((port === 587 || port === 2587) && tls === 'TLS') refuse(`Port ${port} needs Encryption set to STARTTLS. For TLS, use port 465.`);
   try {
     const settings = await api('/settings');
     const current = settings.smtp?.[0] ?? {};
@@ -41,9 +47,19 @@ if (process.env.OMA_HOOK === 'configure') {
     // Prove the server accepts these settings before replacing working ones: Listmonk sends a
     // "Test connection" email to the sender address. A failure leaves Listmonk unchanged.
     const sender = /<([^<>]+)>\s*$/.exec(value('FROM_EMAIL'))?.[1] ?? value('FROM_EMAIL');
-    const test = await request('/api/settings/smtp/test', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...smtp, email: sender }) });
-    if (!test.ok) throw new Error(`The SMTP server did not accept a test email (Listmonk returned ${test.status})`);
+    let test;
+    try {
+      test = await request('/api/settings/smtp/test', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...smtp, email: sender }), signal: AbortSignal.timeout(45000) });
+    } catch (error) {
+      if (error?.name === 'TimeoutError') refuse('The SMTP server did not answer. Check the host, and that the port matches the encryption: 465 uses TLS, 587 uses STARTTLS.');
+      throw error;
+    }
+    if (!test.ok) {
+      // Listmonk relays the SMTP server's reply, for example "535 Authentication credentials invalid".
+      const said = String((await test.json().catch(() => ({}))).message ?? '').replace(/[^\w .,:;'()\/@<>=+-]/g, ' ').slice(0, 200).trim();
+      refuse(`The SMTP server refused the test email${said ? ': ' + said : '.'}`);
+    }
     settings.smtp = [smtp, ...(settings.smtp ?? []).slice(1)];
     settings['app.from_email'] = value('FROM_EMAIL');
     await api('/settings', 'PUT', settings);

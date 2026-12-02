@@ -12,7 +12,7 @@ const fakeHook = async (_ctx: unknown, _id: string, name: string, _op: unknown, 
   calls.push(extra);
   if (refuse) {
     const { OmaError } = await import('../../src/app-manager/core/errors');
-    throw new OmaError('HOOK_FAILED', 'listmonk configure failed: SMTP refused', 1);
+    throw new OmaError('HOOK_FAILED', 'listmonk configure failed: noise\nOMA_CONFIG_REASON: Port 465 needs Encryption set to TLS.\nmore noise', 1);
   }
   return [];
 };
@@ -73,7 +73,7 @@ test('a rejected change keeps the previous saved values', async () => {
   await changeConfig(ctx, 'listmonk', { deployment_id: DEPLOYMENT, values: SMTP });
   refuse = true;
   await expect(changeConfig(ctx, 'listmonk', { deployment_id: DEPLOYMENT, values: { SMTP_PASSWORD: 'wrong' } }))
-    .rejects.toMatchObject({ code: 'CONFIG_REJECTED' });
+    .rejects.toMatchObject({ code: 'CONFIG_REJECTED', details: { reason: 'Port 465 needs Encryption set to TLS.' } });
   expect(await readFile(join(ctx.home, 'apps/listmonk/.env'), 'utf8')).toContain('OMA_CONFIG_SMTP_PASSWORD="p4ss"');
   expect((await readConfig(ctx, 'listmonk')).last_config?.ok).toBe(false);
 });

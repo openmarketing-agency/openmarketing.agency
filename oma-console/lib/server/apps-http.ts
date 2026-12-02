@@ -66,6 +66,7 @@ async function appManager() {
 
 async function managerRequest<T>(bridge: Bridge, path: string, schema: z.ZodType<T>, body?: object, options?: {
   errors: Record<number, string>;
+  reason?: RegExp;
   timeoutMs?: number;
 }): Promise<T> {
   const response = await fetch(bridge.origin + path, {
@@ -80,6 +81,10 @@ async function managerRequest<T>(bridge: Bridge, path: string, schema: z.ZodType
     if (path === CAMOFOX_PATH && response.status === 404) {
       // Older app managers use the same reply for a missing route or absent Camofox controller.
       await readManagerResponse(response, bridgeMissing, 1024);
+    } else if (options?.reason && response.status === 422) {
+      // The host's app configurator explains a refused setting; show only that checked sentence.
+      const reply = await readManagerResponse(response, z.object({ error: z.string().max(400) }), 2048).catch(() => null);
+      if (reply && options.reason.test(reply.error)) throw new ApiError(422, reply.error);
     } else void response.body?.cancel().catch(() => {});
     const safe = options?.errors[response.status] ?? BRIDGE_ERRORS[response.status];
     throw safe ? new ApiError(response.status, safe) : new ApiError(503, CONFIG_ERROR);
@@ -214,7 +219,9 @@ export async function appsResponse(request: Request, path: string[], session: ()
       const change = appConfigChange.safeParse(await readJson(request, 32 * 1024));
       if (!change.success) return json({ error: "Check the settings: each value must be at most 512 characters, on one line." }, 422);
       // The host signs in to the app, saves the settings and reads them back; allow it to finish.
-      return json(await managerRequest(await appManager(), configPath, appConfig, change.data, { errors: CONFIG_ERRORS, timeoutMs: 155_000 }));
+      return json(await managerRequest(await appManager(), configPath, appConfig, change.data, {
+        errors: CONFIG_ERRORS, timeoutMs: 155_000, reason: /^The app did not accept these settings, so it keeps its previous ones\. [\w .,:;'()/@<>=+-]{1,300}$/,
+      }));
     }
     if (path.length === 2 && operationId === "domains" && ["GET", "HEAD", "POST"].includes(method)) {
       if (!appId.safeParse(route).success) return json({ error: "Invalid catalog app ID." }, 422);
