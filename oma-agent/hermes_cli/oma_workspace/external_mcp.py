@@ -20,8 +20,7 @@ from tools.mcp_approved_http import MAX_BODY, ApprovedEndpoint, approved_http_cl
 from utils import atomic_write_text
 
 from .errors import WorkspaceError
-from .integration_bindings import _read_private
-from .wordpress_journal import private_directory
+from .integration_bindings import _read_private, private_directory
 
 ADMIN_PATH = "/workspace/external-mcps"
 ADMIN_HEADER = "X-OMA-External-MCP-Admin"

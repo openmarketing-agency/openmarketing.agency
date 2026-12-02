@@ -21,7 +21,10 @@ PUBLICATION_DELIVERY_GUIDANCE = (
     "If the campaign's authorized connector matches that destination and permits the action, publish the saved content "
     "immediately and unchanged. Do not review, fact-check, or edit the content. Skip any editorial checks suggested by "
     "older role notes, plays, or skills. If no authorized connector matches the destination, report the blocker without "
-    "sending or substituting another account, target, or browser write."
+    "sending or substituting another account, target, or browser write. For an OMA-managed app, the connector is its "
+    "API tool on the campaign's MCP route, for example `wordpress_api` or `listmonk_api`; use the app's API your own way "
+    "to create, format and publish or send the content. Then read the item back and record its ID and public URL with "
+    "finish; that receipt is what marks the publication published in OMA."
 )
 _SOURCE_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 

@@ -14,15 +14,16 @@ from hermes_cli.oma_campaigns.source import _member, read_mapping
 from hermes_constants import named_profile_is_live
 from utils import atomic_write_text
 
-from .integration_bindings import _managed_target, _read_private
+from .integration_bindings import _managed_target, _read_private, private_directory
 from . import DEFAULT_WORKSPACE_PORT, external_mcp
-from .wordpress_journal import private_directory
 
 KEY_NAME = "OMA_MCP_KEY"
 PATH = re.compile(r"/mcp/managed/([a-z0-9][a-z0-9_-]{0,63})/([a-z0-9-]{1,64})")
 EXTERNAL_PATH = re.compile(rf"/mcp/external/([a-z0-9][a-z0-9_-]{{0,63}})/([a-z0-9-]{{1,64}})/({WORKSPACE_ENDPOINT.pattern})")
 KEY = re.compile(r"[a-f0-9]{64}")
 APPS = frozenset(CONNECTORS)
+# Apps whose route Workspace answers itself with an authenticated REST passthrough (app_api).
+API_APPS = frozenset({"wordpress", "listmonk"})
 
 
 # Seconds Workspace waits for one managed-MCP call. OpenScreen renders video on the CPU and its
@@ -39,6 +40,8 @@ class Upstream:
     timeout: int = DEFAULT_CALL_TIMEOUT
     # The campaign agent this request was authorized for; set only by authorize().
     agent: str = ""
+    # For an API_APPS route: the pinned binding whose stored credential app_api attaches.
+    binding: dict | None = field(default=None, repr=False, compare=False)
 
 
 def configured(home: Path) -> bool:
@@ -102,12 +105,29 @@ def register_upstream(home: Path, binding: dict, url: str, authorization: str) -
         raise
 
 
+def _api_ready(home: Path, binding: dict) -> bool:
+    """An API app is routable once Connect stored a credential for its pinned deployment."""
+    from . import app_api
+
+    try:
+        app_api.APPS[binding["app_id"]]["resolve"](home, binding)
+        return True
+    except (ConnectionError, ValueError, OSError):
+        return False
+
+
+def _ready(home: Path, binding: dict) -> bool:
+    if binding["app_id"] in API_APPS:
+        return _api_ready(home, binding)
+    return bool(upstream(home, binding))
+
+
 def active_bindings(home: Path, campaign: dict) -> dict:
     if not configured(home):
         return {}
     selected = set(selected_ids(campaign))
     return {app: binding for app, binding in saved_bindings(campaign).items() if app in selected and binding and (
-        (binding["source"] == "oma-managed" and upstream(home, binding))
+        (binding["source"] == "oma-managed" and _ready(home, binding))
         or _external_upstream(home, campaign["id"], app, binding)
     )}
 
@@ -256,6 +276,8 @@ def authorize(home: Path, campaign_id: str, app: str, key: str) -> Upstream | No
         binding, agent = authorized
         if binding["source"] == "oma-managed" and binding["app_id"] == app:
             _managed_target(binding, app, app)
+            if app in API_APPS:
+                return Upstream("", "", app, agent=agent, binding=binding) if _api_ready(home, binding) else None
             endpoint = upstream(home, binding)
             return replace(endpoint, agent=agent) if endpoint else None
     return None

@@ -13,7 +13,7 @@ from agent.secret_scope import load_env_file
 from hermes_cli.config import atomic_config_replace, read_user_config_raw
 from hermes_cli.oma_campaigns.source import read_mapping
 from hermes_cli.oma_campaigns.sync import sync_campaign
-from hermes_cli.oma_workspace import integration_bindings
+from hermes_cli.oma_workspace import app_api, integration_bindings
 from hermes_cli.oma_workspace.managed_mcp import KEY_NAME, campaign_routes, key_for, key_matches, save_access
 from hermes_cli.oma_workspace.server import WorkspaceHTTPServer
 from tests.oma_campaign_fixtures import bundle
@@ -104,15 +104,39 @@ class FixtureMcpServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), FixtureMcp)
 
 
+class FixtureRest(BaseHTTPRequestHandler):
+    def _reply(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else b""
+        self.server.calls.append((self.command, self.path, self.headers.get("Host"), self.headers.get("Authorization"),
+                                  json.loads(body) if body else None))
+        reply = json.dumps({"id": 41, "link": "https://blog.example.test/?p=41"}).encode()
+        self.send_response(201 if self.command == "POST" else 200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(reply)))
+        self.end_headers()
+        self.wfile.write(reply)
+
+    do_GET = do_POST = do_PUT = _reply
+
+    def log_message(self, format, *args):
+        pass
+
+
+class FixtureRestServer(ThreadingHTTPServer):
+    def __init__(self):
+        self.calls = []
+        super().__init__(("127.0.0.1", 0), FixtureRest)
+
+
 def test_sync_exposes_managed_app_toolsets_for_the_entire_roster(bundle, tmp_path, monkeypatch):
     home, source, cli = bundle
     private = tmp_path / "connector-private"
     private.mkdir(mode=0o700)
     monkeypatch.setenv("OMA_CONNECTOR_PRIVATE_DIR", str(private))
     campaign = source / "campaigns/demo/config.yaml"
-    apps = {"wordpress": WORDPRESS, "umami": UMAMI,
-            "ghost": {**WORDPRESS, "app_id": "ghost", "deployment_id": "33333333-3333-4333-8333-333333333333"},
-            "listmonk": {**WORDPRESS, "app_id": "listmonk", "deployment_id": "44444444-4444-4444-8444-444444444444"}}
+    apps = {"umami": UMAMI,
+            "ghost": {**WORDPRESS, "app_id": "ghost", "deployment_id": "33333333-3333-4333-8333-333333333333"}}
     atomic_config_replace(campaign, {**read_mapping(campaign), "integrations": list(apps), "integration_connections": apps})
     assert cli(["install", "demo"]) == 0
 
@@ -167,12 +191,83 @@ def test_sync_exposes_managed_app_toolsets_for_the_entire_roster(bundle, tmp_pat
         payload = {"jsonrpc": "2.0", "method": "tools/list", "id": 1}
         with httpx2.Client(headers=header, trust_env=False) as client:
             assert client.get(f"{workspace_url}/health").status_code == 401
-            assert client.post(f"{workspace_url}/mcp/managed/other/wordpress", json=payload).status_code == 403
-            deployments[0]["deployment"]["deployment_id"] = "99999999-9999-4999-8999-999999999999"
-            assert client.post(f"{workspace_url}/mcp/managed/demo/wordpress", json=payload).status_code == 403
-            atomic_config_replace(campaign, {**read_mapping(campaign), "integration_connections": {"wordpress": None, "umami": UMAMI}})
-            assert client.post(f"{workspace_url}/mcp/managed/demo/wordpress", json=payload).status_code == 403
+            assert client.post(f"{workspace_url}/mcp/managed/other/ghost", json=payload).status_code == 403
+            deployments[1]["deployment"]["deployment_id"] = "99999999-9999-4999-8999-999999999999"
+            assert client.post(f"{workspace_url}/mcp/managed/demo/ghost", json=payload).status_code == 403
+            atomic_config_replace(campaign, {**read_mapping(campaign), "integration_connections": {"ghost": None, "umami": UMAMI}})
+            assert client.post(f"{workspace_url}/mcp/managed/demo/ghost", json=payload).status_code == 403
             assert client.post(f"{workspace_url}/mcp/managed/demo/umami", json=payload).status_code == 200
             current = read_mapping(campaign)
             atomic_config_replace(campaign, {**current, "agents": [role for role in current["agents"] if role != "demo__worker"]})
             assert client.post(f"{workspace_url}/mcp/managed/demo/umami", json=payload).status_code == 403
+
+
+def test_wordpress_and_listmonk_routes_forward_the_agents_rest_calls_with_the_connect_credential(bundle, tmp_path, monkeypatch):
+    home, source, cli = bundle
+    private = tmp_path / "connector-private"
+    private.mkdir(mode=0o700)
+    monkeypatch.setenv("OMA_CONNECTOR_PRIVATE_DIR", str(private))
+    campaign = source / "campaigns/demo/config.yaml"
+    listmonk = {**WORDPRESS, "app_id": "listmonk", "deployment_id": "44444444-4444-4444-8444-444444444444"}
+    apps = {"wordpress": WORDPRESS, "listmonk": listmonk}
+    atomic_config_replace(campaign, {**read_mapping(campaign), "integrations": list(apps), "integration_connections": apps})
+    assert cli(["install", "demo"]) == 0
+
+    rest = FixtureRestServer()
+    server = WorkspaceHTTPServer(("127.0.0.1", 0), source, "d" * 64)
+    monkeypatch.setenv("OMA_WORKSPACE_PORT", str(server.server_port))
+    site = f"http://site.localhost:{rest.server_port}"
+    connected = set()
+
+    def resolver(app, secret):
+        def resolve(_home, binding):
+            assert binding == apps[app]
+            if app not in connected:
+                raise ConnectionError("not connected")
+            return {"url": site, "username": "oma", **secret}
+        return resolve
+
+    monkeypatch.setitem(app_api.APPS["wordpress"], "resolve", resolver("wordpress", {"application_password": "wp-pass"}))
+    monkeypatch.setitem(app_api.APPS["listmonk"], "resolve", resolver("listmonk", {"api_token": "lm-token"}))
+    monkeypatch.setattr(integration_bindings, "load_inventory", lambda: {
+        "initialized": True, "instance_id": WORDPRESS["instance_id"],
+        "apps": [{"app_id": app, "deployment": {"deployment_id": binding["deployment_id"], "state": "running", "url": site}}
+                 for app, binding in apps.items()],
+    })
+
+    with running(rest), running(server) as workspace_url:
+        # Before Connect stores a credential, neither app gets a route.
+        result = sync_campaign(home, "demo")
+        publisher = next(agent for agent in result["agents"] if agent.endswith("__publisher"))
+        assert not any(name.startswith("oma-") for name in read_user_config_raw(home / "profiles" / publisher / "config.yaml").get("mcp_servers", {}))
+        connected.update(apps)
+        sync_campaign(home, "demo")
+        profile = read_user_config_raw(home / "profiles" / publisher / "config.yaml")
+        assert {"oma-wordpress", "oma-listmonk"} <= set(profile["mcp_servers"])
+        header = {"Authorization": f"Bearer {load_env_file(home / 'profiles' / publisher / '.env')[KEY_NAME]}"}
+
+        async def call(app, tool, arguments):
+            async with httpx2.AsyncClient(headers=header, trust_env=False) as client:
+                async with streamable_http_client(f"{workspace_url}/mcp/managed/demo/{app}", http_client=client) as streams:
+                    async with ClientSession(*streams[:2]) as session:
+                        await session.initialize()
+                        assert [item.name for item in (await session.list_tools()).tools] == [tool]
+                        return await session.call_tool(tool, arguments)
+
+        post = anyio.run(call, "wordpress", "wordpress_api",
+                         {"method": "POST", "path": "/wp/v2/posts", "body": {"title": "Hi", "status": "publish"}})
+        assert not post.is_error
+        assert json.loads(post.content[0].text) == {"status": 201, "body": {"id": 41, "link": "https://blog.example.test/?p=41"}}
+        sent = anyio.run(call, "listmonk", "listmonk_api",
+                         {"method": "PUT", "path": "/api/campaigns/41/status", "body": {"status": "running"}})
+        assert json.loads(sent.content[0].text)["status"] == 200
+        refused = anyio.run(call, "listmonk", "listmonk_api", {"method": "GET", "path": "/admin"})
+        assert refused.is_error
+
+    import base64
+    basic = lambda secret: "Basic " + base64.b64encode(f"oma:{secret}".encode()).decode()
+    assert rest.calls == [
+        ("POST", "/?rest_route=%2Fwp%2Fv2%2Fposts", f"site.localhost:{rest.server_port}", basic("wp-pass"),
+         {"title": "Hi", "status": "publish"}),
+        ("PUT", "/api/campaigns/41/status", f"site.localhost:{rest.server_port}", basic("lm-token"), {"status": "running"}),
+    ]

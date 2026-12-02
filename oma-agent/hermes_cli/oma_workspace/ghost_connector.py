@@ -11,11 +11,21 @@ from urllib.parse import urlsplit
 import httpx
 
 from .integration_bindings import site_url, valid_ghost_admin_key
-from .wordpress_connector import http_url
 
 _POST_ID = re.compile(r"[a-f0-9]{24}")
 # Ghost returns Lexical metadata for each paragraph in addition to the article text.
 _MAX_RESPONSE = 4 * 1024 * 1024
+
+
+def http_url(url: object) -> bool:
+    if not isinstance(url, str) or not 0 < len(url) <= 2048 or any(c.isspace() or c == "\\" for c in url):
+        return False
+    try:
+        parts = urlsplit(url)
+        return (parts.scheme in {"http", "https"} and bool(parts.hostname) and parts.username is None
+                and parts.password is None and parts.port != 0)
+    except ValueError:
+        return False
 
 
 class GhostError(ValueError):
