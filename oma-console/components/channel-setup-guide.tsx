@@ -25,7 +25,6 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
             <li><strong>Send a test message.</strong> In WhatsApp, tap <strong>New chat</strong>, choose your own contact labeled <strong>Message yourself</strong>, and send <em>Hello</em>. The agent replies in that same chat.</li>
           </ol>
           <p><strong>QR expired?</strong> Select <strong>Link WhatsApp</strong> again. If the device was unlinked and OMA shows a connection error, select <strong>Relink WhatsApp</strong>.</p>
-          <p><strong>Asked for a passkey?</strong> Complete linking with the Hermes terminal wizard on a machine with Chrome or Edge. <a href="https://hermes-agent.nousresearch.com/docs/user-guide/messaging/whatsapp#accounts-requiring-a-passkey" target="_blank" rel="noreferrer">Hermes passkey setup</a></p>
         </>
       )}
       {platform === "discord" && (

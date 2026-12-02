@@ -82,7 +82,6 @@ Use your existing WhatsApp account. OMA links it as a device and replies in your
 4. In WhatsApp, tap **New chat**, pick your own contact labeled **Message yourself**, and send `Hello`. The reply appears in that chat.
 
 - **The QR expired.** Select **Link WhatsApp** again and scan the new code. If WhatsApp unlinked the device and OMA shows a connection error, select **Relink WhatsApp**.
-- **WhatsApp asks for a passkey.** Use the Hermes terminal wizard for the same OMA Agent profile from a machine with graphical Chrome or Edge. Run `hermes whatsapp --passkey-browser "/path/to/browser"` and choose personal self-chat. On an OMA CLI installation, use the bundled `bin/hermes` under the active release in `.oma/agent-runtime/releases/` and set `HERMES_HOME` to the absolute path of `.oma/agent` in that installation. [Hermes passkey instructions](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/whatsapp#accounts-requiring-a-passkey)
 - **The agent stays silent.** Check that OMA shows **Connected** and that you’re sending the message to your own contact on the account you linked.
 
 ### Connect Discord

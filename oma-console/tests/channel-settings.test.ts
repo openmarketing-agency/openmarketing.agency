@@ -98,7 +98,7 @@ test("Channels offers personal connections and hides workplace forms when the ag
   assert.doesNotMatch(html, /Disconnect WhatsApp/);
   assert.match(html, /Setup guide/);
   assert.match(html, /Approval or blocker command denied/);
-  assert.match(html, /Hermes passkey setup/);
+  assert.doesNotMatch(html, /Asked for a passkey\?|Hermes passkey setup/);
   assert.match(html, /Slack setup guide/);
   assert.match(html, /SLACK_APP_TOKEN/);
   assert.match(html, /SLACK_BOT_TOKEN/);
