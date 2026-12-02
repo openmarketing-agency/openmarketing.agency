@@ -236,6 +236,7 @@ def test_workspace_starts_a_real_board_and_confirms_only_after_research(tmp_path
     assert request("/start", link) == started
     assert request("/start", {"url": "https://other.example/"}, status=409)["message"]
     assert "isn’t ready" in request("/confirm", {}, status=409)["message"]
+    assert request("/confirm", {"startCampaigns": "false"}, status=422)["message"]
 
     plan = tmp_path / "campaigns.yaml"
     _write(plan, {"campaigns": [{"id": "search", "name": "Search", "description": "Capture search intent.",
@@ -249,15 +250,18 @@ def test_workspace_starts_a_real_board_and_confirms_only_after_research(tmp_path
     assert run(*board, "status", home)["awaiting_confirmation"]
     reviewed = request()
     assert reviewed["campaignIds"] == ["search"] and not reviewed["confirmed"]
+    assert request("/confirm", {"startCampaigns": True}, status=422)["message"]
+    assert request()["confirmed"] is False
     confirmed = request("/confirm", {})
     assert confirmed["confirmed"] and not confirmed["provisioningComplete"]
+    assert confirmed["startCampaigns"] is False
     assert {"visuals", "design-system", "playbook-refresh", "campaign-1"} <= {
         card["key"] for card in confirmed["cards"]
     }
     saved = run(str(launcher), "kanban", "--board", "oma-onboarding", "list", "--json")
     assert all(task.get("user_summary") and task["user_summary"] != task["body"] for task in saved)
     assert {task["id"] for task in saved} >= {card["id"] for card in cards.values()}
-    assert request("/confirm", {}) == confirmed
+    assert request("/confirm", {"startCampaigns": False}) == confirmed
     assert run(*board, "provision", home, "--when-ready")["waiting"]
 
 
@@ -634,7 +638,7 @@ def test_provision_saves_suggestions_from_primary_plan_without_duplicate_tasks(b
     assert saved["integrations"] == [] and not saved.get("integration_connections")
 
 
-def test_provision_retries_job_sync_then_queues_first_review_without_resuming_existing_campaign(board):
+def test_provision_retries_job_sync_and_leaves_jobs_disabled_until_manual_resume(board):
     from cron.extra_fire import queued
 
     run, home = board.run, board.home
@@ -652,8 +656,12 @@ def test_provision_retries_job_sync_then_queues_first_review_without_resuming_ex
     board.finish(*board.tasks())
     run("confirm", str(home), worker=False)
 
-    records = home / "oma" / "campaigns"
+    # A pending confirmation from an earlier build must not trigger auto-start after upgrade.
+    state = home / "oma/brand/.onboarding.yaml"
     yaml = YAML(typ="safe")
+    _write(state, {**yaml.load(state.read_text()), "start_campaigns": True})
+
+    records = home / "oma" / "campaigns"
     for cid in ("technical", "existing"):
         record = records / cid / "config.yaml"
         definition = {**yaml.load(record.read_text()), "model": "provider/test-model"}
@@ -686,13 +694,21 @@ def test_provision_retries_job_sync_then_queues_first_review_without_resuming_ex
     _write(owner_record, authored)
     result = json.loads(run("provision", str(home), worker=False))
     assert result["complete"]
-    assert [item["lifecycle"] for item in result["campaigns"]] == ["resumed", "paused"]
+    assert [item["lifecycle"] for item in result["campaigns"]] == ["paused", "paused"]
     jobs_file = home / "profiles/technical__orchestrator/cron/jobs.json"
     before = jobs_file.read_bytes()
     jobs = json.loads(before)["jobs"]
     assert len(jobs) == 1 and jobs[0]["oma_job_id"] == "review"
-    assert jobs[0]["enabled"] and queued(jobs[0])
+    assert not jobs[0]["enabled"] and not queued(jobs[0])
 
     assert json.loads(run("provision", str(home), worker=False))["complete"]
     assert jobs_file.read_bytes() == before
     assert (records / "existing/config.yaml").read_bytes() == prior_config
+
+    resumed = subprocess.run(
+        [sys.executable, "-m", "hermes_cli.oma_campaigns", "lifecycle", "technical", "resumed"],
+        env={**board.env, "HERMES_HOME": str(home)}, capture_output=True, text=True, check=True,
+    )
+    assert json.loads(resumed.stdout)["state"] == "resumed"
+    job = json.loads(jobs_file.read_text())["jobs"][0]
+    assert job["enabled"] and queued(job)

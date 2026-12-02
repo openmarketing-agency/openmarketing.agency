@@ -25,9 +25,9 @@ export type OnboardingSnapshot = {
  * - researching: the first stage is running.
  * - review: the plan is ready and waits for the user's confirmation.
  * - launching: the user confirmed; the second stage and campaign installs are running.
- * - live: every campaign is installed.
+ * - saved: setup finished; onboarding does not start any campaigns.
  */
-export type OnboardingPhase = "starting" | "researching" | "review" | "launching" | "live";
+export type OnboardingPhase = "starting" | "researching" | "review" | "launching" | "saved";
 export type StepState = "waiting" | "running" | "done" | "blocked";
 export type StepId = "brand" | "market" | "posts" | "playbook" | "campaigns";
 
@@ -181,13 +181,13 @@ function launchProgress(snapshot: OnboardingSnapshot): LaunchProgress {
   const current = cards.flatMap(({ status, key }) => status === "running" ? expected.get(key) ?? [] : []);
   const blocked = cards.find(({ status }) => status === "blocked");
   const installing = snapshot.confirmed && done === expected.size && !snapshot.provisioningComplete && !snapshot.provisioningFailed;
-  const problem = blocked ? problemOf(blocked) : snapshot.provisioningFailed ? "Campaign installation or startup needs attention." : "";
+  const problem = blocked ? problemOf(blocked) : snapshot.provisioningFailed ? "Campaign installation needs attention." : "";
   return { total: expected.size, done, current, installing, problem };
 }
 
 function phaseOf(snapshot: OnboardingSnapshot, steps: ResearchStep[]): OnboardingPhase {
   if (snapshot.board === "missing") return "starting";
-  if (snapshot.confirmed) return snapshot.provisioningComplete ? "live" : "launching";
+  if (snapshot.confirmed) return snapshot.provisioningComplete ? "saved" : "launching";
   return steps.every(({ state }) => state === "done") ? "review" : "researching";
 }
 
@@ -203,7 +203,7 @@ export const phaseHome: Record<OnboardingPhase, string> = {
   researching: "/onboarding/progress",
   review: "/onboarding/review",
   launching: "/dashboard",
-  live: "/dashboard",
+  saved: "/dashboard",
 };
 
 /** A campaign agent's role from its id, such as `launch-week__publisher` → "Publisher". */

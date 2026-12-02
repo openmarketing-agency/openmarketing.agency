@@ -2,7 +2,7 @@
 
 "use client";
 
-import { BookOpen, Fingerprint, LoaderCircle, Megaphone, Rocket, type LucideIcon } from "lucide-react";
+import { BookOpen, Check, Fingerprint, LoaderCircle, Megaphone, type LucideIcon } from "lucide-react";
 import { useActionState, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 import { confirmPlan, type ConfirmState } from "@/app/actions/onboarding";
@@ -85,14 +85,14 @@ export function ReviewView({ sections }: { sections: ReviewSection[] }) {
 
         <form className="flow-confirm" action={confirm} aria-busy={confirming}>
           <div>
-            <h2>Ready to start?</h2>
-            <p>When you confirm, oma-agent captures your site’s visuals, builds your design system, refreshes the playbook, and briefs every agent. Then your campaigns start, and every new post waits for your approval.</p>
+            <h2>Ready to confirm your plan?</h2>
+            <p>oma-agent will set up your campaigns and leave them paused. Connect any tools you need, then resume each campaign when you’re ready.</p>
             {state.error && <p className="flow-confirm-error" role="alert">{state.error}</p>}
           </div>
           <button type="submit" className="flow-confirm-button" disabled={confirming}>
             {confirming
-              ? <><LoaderCircle className="flow-spin" size={18} aria-hidden="true" />Starting your campaigns…</>
-              : <><Rocket size={18} aria-hidden="true" />Confirm and start running campaigns</>}
+              ? <><LoaderCircle className="flow-spin" size={18} aria-hidden="true" />Saving your plan…</>
+              : <><Check size={18} aria-hidden="true" />Confirm plan</>}
           </button>
         </form>
       </div>

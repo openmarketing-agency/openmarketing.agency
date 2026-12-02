@@ -3,7 +3,7 @@
 
 Usage (with the Hermes environment's Python):
   board.py start <home> --url URL [--synthesis-model MODEL]
-  board.py confirm <home>                the user confirmed: add the deferred stage
+  board.py confirm <home>                  add the deferred stage; campaigns will stay paused
   board.py competitors <home>            the user asked for competitor research: add that stage
   board.py ads <home>                    the user asked for ads: the brand's, and the researched competitors'
   board.py status <home>
@@ -13,13 +13,13 @@ Run by the cards:
   board.py campaigns <home> <plan.yaml>  the playbook card saves its campaigns, with their agents, as drafts
   board.py validate-tools <home> <campaign>  check tool suggestions against the staged campaign plan
   board.py merge-config <home> <file>    merge a YAML fragment into oma/brand/config.yaml under a lock
-  board.py provision <home> [--when-ready]  install and start the enriched campaigns (run by the cron job)
+  board.py provision <home> [--when-ready]  install the enriched campaigns paused (run by the cron job)
 
 ``start`` creates the first stage: brand core, market, the brand's own posts (its ad libraries
 recorded as deferred), and the playbook, which also names the campaigns and their agents and saves them
 as drafts. Onboarding then waits for the user's confirmation. ``confirm``, run from the onboarding
 session, adds screenshots and assets, the design system, a playbook refresh, and one card per campaign
-that enriches the draft with full agent definitions; the campaigns are then installed and started. Two
+that enriches the draft with full agent definitions; the campaigns are then installed paused. Two
 stages run only when the user asks: ``competitors`` adds discovery, profiles of the top five direct
 competitors, their posts, and the landscape; ``ads`` collects the brand's ads and, when competitor
 research is on the board, the five competitors' ads and a landscape update with them.
@@ -29,7 +29,7 @@ target comes from an earlier card is a fixed slot: its body tells the worker to 
 renders the instructions from what the earlier cards saved, or says the slot is empty so the worker
 completes it at once. Installing a campaign creates its board, so ``confirm`` also registers a
 script-only cron job that runs ``provision --when-ready`` every ten minutes; once every campaign card is
-done it installs and starts the campaigns and removes itself. Every card is a fresh worker that finishes with its
+done it installs the campaigns paused and removes itself. Every card is a fresh worker that finishes with its
 stage's check; cards carry idempotency keys, so each command is safe to run again.
 """
 
@@ -358,7 +358,8 @@ def confirm(graph: Graph) -> dict:
     if not state.get("campaigns"):
         raise SystemExit("ERROR: the playbook card has not saved the campaign plan")
     cards = _extend(graph, state, existing, "confirmed_at")
-    return {"board": BOARD, "cards": cards, "provisioning_job": _schedule_provisioning(graph)}
+    return {"board": BOARD, "cards": cards, "provisioning_job": _schedule_provisioning(graph),
+            "next": "Campaigns are installed paused. Connect any needed tools before manually resuming them."}
 
 
 def competitors(graph: Graph) -> dict:
@@ -677,7 +678,7 @@ def _campaign(home: Path, *args: str) -> dict:
 
 
 def _install(graph: Graph, cid: str) -> dict:
-    """Sync authored settings and schedules while a new onboarding campaign is paused, then resume it."""
+    """Install and sync campaigns without activating their jobs or starting work."""
     home = graph.home
     record = home / "oma" / "campaigns" / cid / "config.yaml"
     definition = home / "oma" / "staging" / f"{cid}.yaml"
@@ -714,14 +715,6 @@ def _install(graph: Graph, cid: str) -> dict:
     if cid in pending and status.get("state") == "installed" and not error:
         if status.get("lifecycle_state") != "resumed":
             error = _campaign(home, "sync", cid).get("error")
-            if not error:
-                result = _campaign(home, "lifecycle", cid, "resumed")
-                status = _campaign(home, "status", cid)
-                error = result.get("error") or status.get("error")
-                if not error and status.get("state") != "installed":
-                    error = "Could not verify the campaign installation after resume"
-                elif not error and status.get("lifecycle_state") != "resumed":
-                    error = "Campaign has not resumed yet"
         if not error:
             pending.remove(cid)
             _dump(graph.state_path, {**_load(graph.state_path), "launching_campaigns": sorted(pending)})
@@ -731,7 +724,7 @@ def _install(graph: Graph, cid: str) -> dict:
 
 
 def provision(graph: Graph, when_ready: bool) -> dict:
-    """Install and start the campaigns once every campaign card is done; report each one."""
+    """Install campaigns paused once their setup cards finish."""
     state = _load(graph.state_path)
     if when_ready and "provisioned" in state:
         _end_job(graph)
@@ -809,7 +802,8 @@ def status(graph: Graph) -> dict:
 # command -> (extra arguments, handler); ``brief`` prints Markdown, the rest JSON
 COMMANDS = {
     "start": ((("--url", {"required": True}), ("--synthesis-model", {})), lambda graph, args: start(graph, args.url)),
-    "confirm": ((), lambda graph, args: confirm(graph)),
+    "confirm": ((("--keep-paused", {"action": "store_true", "help": "Require paused setup (also the default)"}),),
+                lambda graph, args: confirm(graph)),
     "competitors": ((), lambda graph, args: competitors(graph)),
     "ads": ((), lambda graph, args: ads(graph)),
     "brief": ((("key", {}),), lambda graph, args: brief(graph, args.key)),
