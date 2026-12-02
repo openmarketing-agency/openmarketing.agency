@@ -14,7 +14,7 @@ import { appProgressTitle, useAppOperation } from "@/lib/use-app-operation";
 import type { CampaignToolConnections, ToolIntegration } from "@/lib/server/agent-workspace";
 
 const labels = toolSourceLabels;
-const dashboard = "https://app.composio.dev/";
+const dashboard = "https://dashboard.composio.dev/~/org/connect";
 
 function startLink(campaign: string, app: string) {
   return `/apps?${new URLSearchParams({ app, intent: "start", campaign })}`;
@@ -26,10 +26,10 @@ function composioStatus(status: CampaignToolConnections, toolkit: string | null,
   if (!toolkit) return "No Composio toolkit is mapped";
   if (check === "unavailable") return "Couldn’t check Composio";
   if (!status.configured) return "Set up Composio in Settings";
-  if (check === "not-selected") return "The agent will check this toolkit before saving";
-  if (check === "needs-setup") return "Authorize this app in Composio";
   const connected = status.connections[toolkit];
-  return connected === true ? "Connected" : connected === false ? "Authorize this app in Composio" : "Couldn’t check Composio";
+  if (check === "needs-setup" || connected === false) return "Authorize this app in Composio";
+  if (connected === true) return "Connected in Composio";
+  return check === "not-selected" ? "The agent will check this toolkit before saving" : "Couldn’t check Composio";
 }
 
 export function CampaignIntegrationRow({ row, status, campaignId, revision, disabled, refresh }: {
@@ -64,7 +64,8 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
   const sources = toolSourceOptions(row).filter(({ source: option }) => option !== "external-mcp" || !externalChoices.length);
 
   function availableConnection(choice: ToolSourceSelection) {
-    return tracking && choice.source === "oma-managed" ? undefined : connectionForSource(row, status, local, choice);
+    if (tracking && choice.source === "oma-managed") return;
+    return connectionForSource(row, status, local, choice);
   }
 
   // A preview can become ready after a refresh (or a failed attempt). Restore the
@@ -116,6 +117,40 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
     });
     return () => controller.abort();
   }, [check]);
+
+  if (row.suggested) {
+    if (!row.composio) return null;
+    const connected = status.connections[row.composio];
+    const ready = status.configured && connected === true;
+    const guidance = !status.configured ? "Set up the Composio router, then refresh connections."
+      : connected === false ? "Authorize this toolkit in Composio, then refresh connections."
+        : "Connection status unavailable. Refresh connections to check.";
+    return (
+      <li className="campaign-integration-row">
+        <div className="campaign-integration-summary">
+          <div>
+            <strong className="campaign-tools-name">{row.name}</strong>
+            <p className="campaign-tools-status" data-connected={ready || undefined}>{ready ? "Authorized in Composio" : guidance}</p>
+          </div>
+          {ready ? (
+            <Button type="button" variant="outline" size="sm" disabled={!canEdit} aria-busy={pending}
+              aria-label={pending ? `Connecting ${row.name}` : `Connect ${row.name}`}
+              onClick={() => void chooseConnection({ source: "composio" })}>
+              {pending ? "Connecting…" : "Connect"}
+            </Button>
+          ) : (
+            <Button asChild variant="outline" size="sm">
+              {status.configured
+                ? <a href={dashboard} target="_blank" rel="noreferrer">Open Composio Connect</a>
+                : <Link href="/settings#composio-url">Open Composio settings</Link>}
+            </Button>
+          )}
+        </div>
+        {!pending && error && <p className="form-error" role="alert">{error}</p>}
+      </li>
+    );
+  }
+
   const availability = installCheck?.check === check ? installCheck : undefined;
   const waiting = source === "oma-managed" ? "Checking local access…"
     : source === "external-mcp" ? "Checking External MCP…" : "Checking connection…";
@@ -126,7 +161,8 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
         <div>
           <strong className="campaign-tools-name">{row.name}</strong>
           <p className="campaign-tools-status">{row.applied ? "Current source" : "Saved source"}: {currentSource}</p>
-          {activeState && <p className="campaign-tools-status" data-connected={activeState === "Connected" || undefined}>{activeState}</p>}
+          {activeState && <p className="campaign-tools-status"
+            data-connected={["Connected", "Connected in Composio"].includes(activeState) || undefined}>{activeState}</p>}
           {composioReady && <p className="campaign-tools-status" data-connected>
             Connected in Composio{editing ? "" : " · Change source to use it"}
           </p>}
@@ -179,8 +215,8 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
           {["uninitialized", "unhealthy", "no-url", "replaced", "unavailable"].includes(local.state) && <Link href="/apps" prefetch={false}>Open Apps</Link>}
         </div>}
         {source === "composio" && <p>{composioState}. {status.configured
-          ? <a href={dashboard} target="_blank" rel="noreferrer">Open Composio dashboard</a>
-          : <Link href="/settings">Open Settings</Link>}</p>}
+          ? <a href={dashboard} target="_blank" rel="noreferrer">Open Composio Connect</a>
+          : <Link href="/settings#composio-url">Open Composio settings</Link>}</p>}
         {source === "external-mcp" && !externalChoices.length && <p className="campaign-integration-preview">
           No approved External MCPs. Open <Link href="/external-mcps" prefetch={false}>External MCPs</Link> to add one, then refresh connections.
         </p>}

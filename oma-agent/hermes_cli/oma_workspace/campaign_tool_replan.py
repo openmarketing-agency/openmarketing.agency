@@ -14,7 +14,7 @@ from agent.redact import redact_sensitive_text
 from agent.runtime_scope import bind_profile_scope
 from hermes_cli._startup_fast import project_root_str
 from hermes_cli.oma_campaigns.connection_state import IDENTIFIER, matches, saved_bindings, selected_ids
-from hermes_cli.oma_campaigns.integrations import integration_catalog
+from hermes_cli.oma_campaigns.integrations import canonical_integration_id, composio_integration_ids, integration_catalog
 from hermes_cli.oma_campaigns.source import campaign_fields, checked_id
 from hermes_cli.oma_campaigns.tool_plan import observation_connector_id, read_task_role, validate_tool_plan
 from hermes_yaml import YAMLError, safe_load
@@ -84,7 +84,10 @@ task name, its exact authored agent ID, a nonempty list of that role's native to
 (canonical connector IDs or []), work (how to execute the task), and verification (observable evidence
 and acceptance criteria). Tasks with connectors need a fallback that can run using the available native
 toolsets. Map every selected connector to relevant work. Treat the unbound candidates among them as
-optional legacy suggestions that need a native route for the same work. Every additional connector is only a suggestion.
+optional legacy suggestions that need a native route for the same work. Every additional connector is
+an optional Composio toolkit. Use its canonical OMA catalog ID. The supplied Composio matches and
+the guide's named Composio examples can help you choose toolkits that support an actual task.
+Use native work when a task has no suitable Composio toolkit.
 Do not propose credentials, change roles, publish, schedule, connect accounts, or enlarge existing write
 scope. Prepare external changes for review unless separately authorized. Never invent observations or
 claim write authority. Use at most 24 distinct tasks and keep fields concise.
@@ -192,6 +195,14 @@ def _context(home: Path, campaign: dict, state: dict) -> dict:
     roster = campaign_fields(campaign, campaign_id)["agents"]
     selected = selected_ids(campaign)
     bindings = saved_bindings(campaign)
+    facts = _brand_facts(_record(home, "config.yaml"))
+    catalog = integration_catalog()
+    composio = composio_integration_ids(catalog)
+    candidates = dict.fromkeys([
+        *facts["observed_integrations"], *(row["platform"] for row in facts["verified_social"]), *selected,
+        *(canonical_integration_id(key) for key in _ordered_text(campaign.get("tool_suggestions"))),
+    ])
+    matched = [key for key in candidates if key in composio][:40]
     roles = {}
     for agent in roster:
         record, native = read_task_role(home, campaign_id, agent)
@@ -206,9 +217,11 @@ def _context(home: Path, campaign: dict, state: dict) -> dict:
         "goals": _ordered_text(campaign.get("goals")),
         "previous_plan": _ordered_text(campaign.get("plans")),
         "selected_connectors": selected,
-        "unbound_candidates": [key for key in selected if key not in bindings][:24],
+        "unbound_candidates": [key for key in selected if key in composio and key not in bindings][:24],
+        "composio_catalog_matches": {key: {"name": catalog[key]["name"], "toolkit": catalog[key]["composio"]}
+                                    for key in matched},
         "roles": roles,
-        "brand_facts": _brand_facts(_record(home, "config.yaml")),
+        "brand_facts": facts,
         "requires_social_decisions": _requires_social(state, campaign),
         "required_checks": _coverage_requirements(state, campaign_id),
     }
@@ -288,7 +301,7 @@ or assets and the brand's buyer intent to make its work specific. Give GEO its o
 drafts, and cadence so it can operate with every existing campaign paused. Keep original editorial
 work, broad crawl fixes, and outreach with the existing campaigns. For shared URLs, propose a scoped
 evidence or answer improvement for review. Do not claim that access, publication, approval, or a new
-campaign exists. Use only the supplied native toolsets and optional connector IDs. Record unmeasured
+campaign exists. Use only the supplied native toolsets and optional Composio connector IDs. Record unmeasured
 citations if comparable access is unavailable and provide a public audit and local draft fallback.
 
 Return only a JSON object with name, description, goals (one to five strings), cadence (human-readable
@@ -317,6 +330,8 @@ def geo_suggestion_context(home: Path, campaigns: list[dict]) -> dict | None:
     facts = _brand_facts(brand)
     if not (facts["website"] or facts["channels"].get("blog")):
         return None
+    catalog = integration_catalog()
+    composio = composio_integration_ids(catalog)
     return {
         "brand": {"name": _text(brand.get("name"), 120), "description": _text(brand.get("description"), 500),
                   "website": facts["website"], "owned_channels": facts["channels"]},
@@ -325,9 +340,9 @@ def geo_suggestion_context(home: Path, campaigns: list[dict]) -> dict | None:
                                 "goals": _ordered_text(c.get("goals"))[:3]} for c in campaigns[:32]],
         "native_toolsets": list(GEO_NATIVE_TOOLSETS),
         "optional_connectors": {
-            key: row["name"] for key, row in integration_catalog().items()
-            if key in {"serpapi", "dataforseo", "perplexityai", "google-search-console",
-                       "bing-webmaster-tools", "google-analytics", "wordpress", "github", "firecrawl"}
+            key: row["name"] for key, row in catalog.items()
+            if key in composio and key in {"serpapi", "dataforseo", "perplexityai", "google-search-console",
+                                          "bing-webmaster-tools", "google-analytics", "wordpress", "github", "firecrawl"}
         },
         "required_checks": AI_CHECKS,
     }

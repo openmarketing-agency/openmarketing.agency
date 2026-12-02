@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import Module, { createRequire } from "node:module";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { connectionForSource, externalMcpChoices, localAppPreview, toolSourceOptions } from "../lib/campaign-tools-view";
 import type { CampaignToolConnections, ToolIntegration } from "../lib/server/agent-workspace";
 
@@ -10,6 +13,54 @@ const row: ToolIntegration = {
   deployments: [deployment], local_status: "running", external_endpoints: [{ id: "endpoint-1", name: "Approved publisher" }], applied: true,
 };
 const status: CampaignToolConnections = { configured: true, connections: { wordpress_com: true } };
+
+test("suggestions offer only Composio connection or setup while selected tools can change source", (t) => {
+  const require = createRequire(import.meta.url);
+  const actionsPath = require.resolve("../app/actions/workspace.ts");
+  const rowPath = require.resolve("../components/campaign-integration-row.tsx");
+  const original = require.cache[actionsPath];
+  const actions = new Module(actionsPath);
+  actions.exports = { saveCampaignIntegrationConnectionAction: () => { assert.fail("Rendering must not save a connection"); } };
+  actions.loaded = true;
+  require.cache[actionsPath] = actions;
+  const css = require.extensions[".css"];
+  require.extensions[".css"] = () => {};
+  t.after(() => {
+    if (original) require.cache[actionsPath] = original;
+    else delete require.cache[actionsPath];
+    if (css) require.extensions[".css"] = css;
+    else delete require.extensions[".css"];
+    delete require.cache[rowPath];
+  });
+  const { CampaignIntegrationRow } = require(rowPath) as typeof import("../components/campaign-integration-row");
+  const props = { status, campaignId: "demo", revision: "a".repeat(64), disabled: false, refresh() {} };
+  const suggestion = { ...row, suggested: true };
+  const suggested = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: suggestion }));
+  assert.match(suggested, /aria-label="Connect WordPress"[^>]*>Connect<\/button>/);
+  assert.match(suggested, /Authorized in Composio/);
+  assert.doesNotMatch(suggested, /Current source|Saved source|sync required|Change source|<select|External MCP|OMA-managed/);
+
+  const unconfigured = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
+    ...props, row: suggestion, status: { configured: false, connections: {} },
+  }));
+  assert.match(unconfigured, /Set up the Composio router, then refresh connections/);
+  assert.match(unconfigured, /href="\/settings#composio-url"/);
+  assert.doesNotMatch(unconfigured, />Connect<\/button>|<select/);
+
+  const unauthorized = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
+    ...props, row: suggestion, status: { configured: true, connections: { wordpress_com: false } },
+  }));
+  assert.match(unauthorized, /Authorize this toolkit in Composio, then refresh connections/);
+  assert.match(unauthorized, /href="https:\/\/dashboard\.composio\.dev\/~\/org\/connect"/);
+  assert.doesNotMatch(unauthorized, />Connect<\/button>|<select/);
+
+  const unsupported = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: { ...suggestion, composio: null } }));
+  assert.equal(unsupported, "");
+
+  const selected = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row }));
+  assert.match(selected, /Current source/);
+  assert.match(selected, />Change source<\/button>/);
+});
 
 function choice(source: Parameters<typeof connectionForSource>[3], integration = row) {
   return connectionForSource(integration, status, localAppPreview(integration), source);

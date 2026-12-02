@@ -36,7 +36,7 @@ from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.scalarstring import LiteralScalarString
 
 from hermes_cli.oma_campaigns import connection_state
-from hermes_cli.oma_campaigns.integrations import canonical_integration_id, integration_catalog
+from hermes_cli.oma_campaigns.integrations import canonical_integration_id, composio_integration_ids, integration_catalog
 from tools.mcp_approved_http import load_endpoints
 
 from . import DEFAULT_WORKSPACE_PORT
@@ -333,15 +333,34 @@ def model_name(value):
     return string(value) or string(mapping(value).get("default"))
 
 
-def _catalog_tool(key, item):
+def _catalog_tool(key, item, *, allow_local=True):
     tool = {"id": key, "name": item["name"], "slug": item.get("composio")}
-    if item.get("local") is True:
+    if allow_local and item.get("local") is True:
         tool["local"] = True
     return tool
 
 
+def _suggested_integration_ids(entries, composio_ids, selected):
+    suggestions = dict.fromkeys(canonical_integration_id(key) for key in strings(entries))
+    return [key for key in suggestions if key in composio_ids and key not in selected
+            and connection_state.matches(INTEGRATION_ID, key)]
+
+
+def _project_tool_plan(plan, allowed_connectors):
+    if not isinstance(plan, dict) or not isinstance(plan.get("tasks"), list):
+        return plan
+    tasks = []
+    for task in plan["tasks"]:
+        if isinstance(task, dict) and isinstance(task.get("connectors"), list):
+            task = {**task, "connectors": [key for key in strings(task["connectors"])
+                                           if canonical_integration_id(key) in allowed_connectors]}
+        tasks.append(task)
+    return {**plan, "tasks": tasks}
+
+
 def campaign_integrations(data):
     catalog = integration_catalog()
+    composio_ids = composio_integration_ids(catalog)
     entries = data.get("integrations", [])
     required, seen = [], set()
     invalid = not isinstance(entries, list) or "mcp_servers" in data
@@ -361,14 +380,15 @@ def campaign_integrations(data):
         item = catalog.get(key, {})
         if (explicit.get(key) or {}).get("source") == "composio" and item.get("composio"):
             required.append(_catalog_tool(key, item))
-    suggested_ids = dict.fromkeys(canonical_integration_id(key) for key in strings(data.get("tool_suggestions")))
-    suggested = [_catalog_tool(key, catalog[key]) for key in suggested_ids if key in catalog and key not in seen]
+    suggested = [_catalog_tool(key, catalog[key], allow_local=False)
+                 for key in _suggested_integration_ids(data.get("tool_suggestions"), composio_ids, seen)]
     categories = dict.fromkeys(category for value in strings(data.get("integration_categories")) if (category := value.strip()))
+    plan = _project_tool_plan(data.get("tool_plan"), composio_ids | seen)
     return {
         "requiredIntegrations": required,
         "suggestedIntegrations": suggested,
         "integrationCategories": list(categories),
-        **({"toolPlan": data["tool_plan"]} if isinstance(data.get("tool_plan"), dict) else {}),
+        **({"toolPlan": plan} if isinstance(plan, dict) else {}),
         "integrationConfigInvalid": invalid,
     }
 
@@ -798,12 +818,14 @@ def regenerate_campaign_tool_plan(root, campaign_id, request, edit_lock):
         document = yaml.load(source)
         bindings = connection_state.saved_bindings(current)
         declared = strings(current.get("integrations"))
-        routed = [key for key in declared if canonical_integration_id(key) in bindings]
+        composio_ids = composio_integration_ids(integration_catalog())
+        unbound = _suggested_integration_ids(declared, composio_ids, bindings)
+        routed = [key for key in declared if canonical_integration_id(key) not in unbound]
         if routed != declared:
-            # An earlier proposal may have listed disconnected candidates as required. Keep explicit choices.
+            # Earlier proposals could list Composio candidates as required without saving a connection choice.
             document["integrations"] = routed
-            unbound = [canonical_integration_id(key) for key in declared if key not in routed]
-            suggestions = list(dict.fromkeys([*suggestions, *unbound]))
+        suggestions = _suggested_integration_ids([*suggestions, *unbound], composio_ids,
+                                                 {canonical_integration_id(key) for key in routed})
         steps = strings(current.get("plans"))
         if TOOL_PLAN_REVIEW not in steps and len(steps) < 32:
             document["plans"] = [TOOL_PLAN_REVIEW, *steps]
@@ -1867,7 +1889,8 @@ def campaign_tool_connections(root, campaign_id, edit_lock=None):
     if edit_lock is None or not result["configured"]:
         return result
     defaults = [row["id"] for row in result["integrations"]
-                if not row["explicit"] and row["composio"] and result["connections"].get(row["composio"]) is True]
+                if not row["suggested"] and not row["explicit"] and row["composio"]
+                and result["connections"].get(row["composio"]) is True]
     if defaults and default_composio_bindings(root, campaign_id, defaults, edit_lock):
         result = _campaign_tool_connections(root, campaign_id, probe=(True, result["connections"], None))
     return result
@@ -1910,9 +1933,12 @@ def _campaign_tool_connections(root, campaign_id, *, probe=None):
         applied = connection_state.routing_applied(data)
     except ValueError as error:
         raise WorkspaceError(422, str(error)) from None
-    endpoints = _external_endpoint_choices(root.parent)
+    endpoints = _external_endpoint_choices(root.parent) if effective else {}
+    external_endpoints = [{"id": name, "name": endpoint.name} for name, endpoint in sorted(endpoints.items())]
     inventory = None
     catalog = integration_catalog()
+    suggestions = dict.fromkeys(_suggested_integration_ids(data.get("tool_suggestions"), composio_integration_ids(catalog), effective))
+    routes = {**effective, **suggestions}
     if any(catalog.get(key, {}).get("local") for key in effective):
         try:
             inventory = bindings.load_inventory()
@@ -1920,18 +1946,20 @@ def _campaign_tool_connections(root, campaign_id, *, probe=None):
             pass
     # Check every mapped toolkit, not only the rows already routed through Composio, so the
     # console can show which tools are connected in Composio before a source is chosen.
-    slugs = sorted({catalog[key]["composio"] for key in effective if catalog.get(key, {}).get("composio")})
+    slugs = sorted({catalog[key]["composio"] for key in routes if catalog.get(key, {}).get("composio")})
     configured, connections, error = query_campaign_composio(root, slugs) if probe is None else probe
     rows = []
-    for key, selected in effective.items():
+    for key, selected in routes.items():
         item = catalog.get(key, {})
-        binding, slug = saved.get(key), item.get("composio")
-        local_status, deployments = bindings.local_status(root.parent, key, item, binding, inventory)
+        suggested = key in suggestions
+        binding, slug = (None if suggested else saved.get(key)), item.get("composio")
+        local_status, deployments = ("unsupported", []) if suggested else bindings.local_status(root.parent, key, item, binding, inventory)
         status = _composio_status(slug, selected, configured, connections, error)
-        rows.append({"id": key, "name": item.get("name", key), "composio": slug, "local": bool(item.get("local")),
-                     "binding": binding, "explicit": key in saved, "effective_source": selected, "composio_status": status,
-                     "deployments": deployments, "local_status": local_status, "applied": applied,
-                     "external_endpoints": [{"id": name, "name": endpoint.name} for name, endpoint in sorted(endpoints.items())]})
+        rows.append({"id": key, "name": item.get("name", key), "composio": slug, "local": not suggested and bool(item.get("local")),
+                     "binding": binding, "explicit": not suggested and key in saved, "effective_source": selected,
+                     "composio_status": status, "deployments": deployments, "local_status": local_status,
+                     "suggested": suggested, "applied": suggested or applied,
+                     "external_endpoints": [] if suggested else external_endpoints})
     return {"revision": sha256(source).hexdigest(), "configured": configured, "connections": connections, "integrations": rows}
 
 
@@ -2051,7 +2079,13 @@ def update_campaign_integration_connection(root, campaign_id, request, edit_lock
         current = parse_record(source, campaign_id)
         selected = connection_state.selected_ids(current)
         if key not in selected:
-            raise WorkspaceError(422, "Choose an integration required by this campaign.")
+            suggestions = _suggested_integration_ids(current.get("tool_suggestions"), composio_integration_ids(integration_catalog()), selected)
+            if binding is None or binding["source"] != connection_state.COMPOSIO or key not in suggestions:
+                raise WorkspaceError(422, "Choose a selected integration or connect a suggested toolkit through Composio.")
+            declared = current.get("integrations", [])
+            if not isinstance(declared, list) or len(selected) != len(declared):
+                raise WorkspaceError(422, "Fix the campaign’s saved integrations before connecting another provider.")
+            selected.append(key)
         try:
             saved = connection_state.saved_bindings(current)
             proposed = {**current, "integrations": selected,

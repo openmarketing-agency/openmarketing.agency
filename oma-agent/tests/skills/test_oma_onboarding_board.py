@@ -603,7 +603,8 @@ def test_provision_requires_new_tool_plan_and_saves_only_optional_suggestions(bo
     staging = home / "oma/staging/prelaunch.yaml"
     yaml = YAML(typ="safe")
     original = record.read_text()
-    _write(staging, {**yaml.load(original), "model": "provider/test-model", "integrations": []})
+    _write(staging, {**yaml.load(original), "model": "provider/test-model", "integrations": ["mailchimp"],
+                     "integration_connections": {"composio": {"source": "composio", "integrations": ["mailchimp"]}}})
     fail = json.loads(run("provision", str(home), "--when-ready", worker=False))["campaigns"][0]
     assert fail["state"] == "draft" and "prelaunch.tools.yaml is missing" in fail["error"]
     assert record.read_text() == original

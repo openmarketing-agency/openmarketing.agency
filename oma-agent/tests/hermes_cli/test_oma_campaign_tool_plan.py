@@ -87,11 +87,23 @@ def test_valid_authority_connectors_remain_optional(tmp_path, authored_campaign)
     assert authored_campaign.get("integration_connections") is None
 
 
+@pytest.mark.parametrize("provider", ["listmonk", "composio"])
+def test_optional_connector_requires_a_composio_toolkit(tmp_path, authored_campaign, provider):
+    plan = {"tasks": [_task("Research a contact list", provider)]}
+    with pytest.raises(ValueError, match="canonical Composio catalog IDs"):
+        validate_tool_plan(tmp_path, authored_campaign, plan)
+
+
+def test_already_selected_local_connector_remains_available_to_the_plan(tmp_path, authored_campaign):
+    authored_campaign["integrations"] = ["listmonk"]
+    assert validate_tool_plan(tmp_path, authored_campaign, {"tasks": [_task("Check the mailing list", "listmonk")]}) == []
+
+
 @pytest.mark.parametrize(("changes", "error"), [
     ({"toolsets": []}, "native toolsets enabled"),
     ({"toolsets": ["file"]}, "native toolsets enabled"),
     ({"agent": "../another-agent"}, "agent ID from the campaign roster"),
-    ({"connectors": ["email newsletters"]}, "canonical OMA catalog IDs"),
+    ({"connectors": ["email newsletters"]}, "canonical Composio catalog IDs"),
     ({"connectors": ["gmail"], "fallback": "  "}, "fallback must be a nonempty string"),
 ])
 def test_tasks_reject_unusable_routes(tmp_path, authored_campaign, changes, error):
@@ -114,5 +126,5 @@ def test_custom_route_must_be_configured_and_used(tmp_path, authored_campaign):
         validate_tool_plan(tmp_path, authored_campaign, {"tasks": [_task("Read press coverage")]})
 
     authored_campaign.pop("integration_connections")
-    with pytest.raises(ValueError, match="canonical OMA catalog IDs or configured campaign connections"):
+    with pytest.raises(ValueError, match="canonical Composio catalog IDs or selected campaign integrations"):
         validate_tool_plan(tmp_path, authored_campaign, plan)

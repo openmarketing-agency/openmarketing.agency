@@ -15,6 +15,11 @@ def integration_catalog() -> dict:
     return json.loads(resource.read_text(encoding="utf-8-sig"))
 
 
+def composio_integration_ids(catalog: dict) -> set[str]:
+    """Return canonical campaign IDs that have a toolkit in the Composio catalog."""
+    return {key for key, row in catalog.items() if key != "composio" and row.get("composio")}
+
+
 @lru_cache(maxsize=1)
 def _integration_aliases() -> dict[str, str]:
     return {alias: key for key, row in integration_catalog().items() for alias in row.get("aliases", ())}
@@ -43,5 +48,5 @@ def brand_candidates(home: Path) -> dict:
     observed.update(row["platform"] for row in record.get("channels", {}).get("social", ())
                     if row["status"] == "verified")
     canonical = {aliases.get(key, key.replace("_", "-")) for key in observed}
-    supported = {key for key in canonical if catalog.get(key, {}).get("composio")}
+    supported = canonical & composio_integration_ids(catalog)
     return {"candidates": sorted(supported), "unmapped": sorted(canonical - supported)}

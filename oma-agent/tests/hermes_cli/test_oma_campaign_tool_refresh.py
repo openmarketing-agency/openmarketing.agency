@@ -97,10 +97,10 @@ def test_refresh_rejects_roster_changes_during_model_generation(workspace, monke
     assert record.read_bytes() == original
 
 
-def test_refresh_converts_unbound_provider_to_optional_and_keeps_explicit_choice(workspace, monkeypatch):
+def test_refresh_demotes_unbound_composio_and_keeps_other_declared_tools(workspace, monkeypatch):
     root, record, _, plan = workspace
-    record.write_text(record.read_text().replace("integrations: [gmail]", "integrations: [gmail, serpapi]"))
-    plan["tasks"][0]["connectors"].append("serpapi")
+    record.write_text(record.read_text().replace("integrations: [gmail]", "integrations: [gmail, serpapi, listmonk]"))
+    plan["tasks"][0]["connectors"].extend(["serpapi", "listmonk"])
     monkeypatch.setattr(campaign_tool_replan, "generate_tool_plan", lambda home, saved: plan)
 
     result = server.regenerate_campaign_tool_plan(root, "authority", {"revision": _revision(record)}, Lock())
@@ -108,8 +108,9 @@ def test_refresh_converts_unbound_provider_to_optional_and_keeps_explicit_choice
     saved = safe_load(record.read_text())
     assert result["suggestionCount"] == 2
     assert saved["tool_suggestions"] == ["bing-webmaster-tools", "serpapi"]
-    assert saved["integrations"] == ["gmail"]
+    assert saved["integrations"] == ["gmail", "listmonk"]
     assert saved["integration_connections"] == {"gmail": {"source": "composio"}}
+    assert "listmonk" in server.records(root)["campaigns"][0]["toolPlan"]["tasks"][0]["connectors"]
 
 
 @pytest.mark.parametrize("reason", ["running", "stale"])

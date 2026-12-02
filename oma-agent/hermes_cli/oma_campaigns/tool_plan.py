@@ -8,7 +8,7 @@ from pathlib import Path
 
 from agent.skill_utils import parse_config_string_list
 from hermes_cli.oma_campaigns.connection_state import IDENTIFIER, matches, validate_routing
-from hermes_cli.oma_campaigns.integrations import canonical_integration_id, integration_catalog
+from hermes_cli.oma_campaigns.integrations import canonical_integration_id, composio_integration_ids, integration_catalog
 from hermes_cli.oma_campaigns.settings import read_agent_record
 from hermes_cli.oma_campaigns.source import _member, _names, _text, checked_id, read_mapping
 from hermes_constants import PROFILE_ID_RE
@@ -59,7 +59,7 @@ def _task_routes(home: Path, campaign: dict, tasks: object, connectors: set[str]
             raise ValueError(f"{context} needs native toolsets enabled by {agent}.")
         needed = _names(task.get("connectors", []), f"{context} connectors")
         if len(needed) > 16 or not set(needed) <= connectors:
-            raise ValueError(f"{context} connectors must be canonical OMA catalog IDs or configured campaign connections.")
+            raise ValueError(f"{context} connectors must be canonical Composio catalog IDs or selected campaign integrations.")
         if needed or "fallback" in task:
             _text(task, "fallback", context)
         for field in ("work", "verification"):
@@ -129,7 +129,8 @@ def validate_tool_plan(home: Path, campaign: dict, plan: object, *, require_soci
     if len(selected) != len(declared):
         raise ValueError("Use distinct canonical integration IDs in the campaign record.")
     custom = {key for key, source in selected.items() if source == "external-mcp"}
-    routes = _task_routes(home, campaign, plan.get("tasks"), set(catalog) | custom)
+    allowed = composio_integration_ids(catalog) | (selected.keys() & catalog.keys()) | custom
+    routes = _task_routes(home, campaign, plan.get("tasks"), allowed)
     checks = plan.get("checks", {})
     if not isinstance(checks, dict) or len(checks) > 32 or any(
         not matches(IDENTIFIER, key) or not isinstance(task, str) or task not in routes for key, task in checks.items()

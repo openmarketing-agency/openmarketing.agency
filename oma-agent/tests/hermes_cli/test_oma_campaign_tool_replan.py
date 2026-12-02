@@ -138,6 +138,7 @@ def test_model_gets_only_planning_context_and_returns_validated_tasks(tmp_path, 
     campaign["integration_connections"] = {"gmail": None}
     campaign["model"] = {"api_key": "omit-account-value"}
     campaign["description"] += ' password="omit-inline password" token=omit-inline-token'
+    campaign["tool_suggestions"] = ["listmonk", "slack"]
     _write_record(tmp_path / "oma" / "brand" / ".onboarding.yaml", {
         "campaign_execution": {campaign["id"]: {"social_scope": True}},
     })
@@ -168,6 +169,10 @@ def test_model_gets_only_planning_context_and_returns_validated_tasks(tmp_path, 
     assert facts["brand_facts"]["observed_integrations"] == ["google-analytics"]
     assert facts["selected_connectors"] == ["gmail", "google-search-console"]
     assert facts["unbound_candidates"] == ["google-search-console"]
+    assert facts["composio_catalog_matches"]["google-search-console"]["toolkit"] == "google_search_console"
+    assert facts["composio_catalog_matches"]["x"]["toolkit"] == "twitter"
+    assert facts["composio_catalog_matches"]["slack"]["toolkit"] == "slack"
+    assert "listmonk" not in facts["composio_catalog_matches"]
     assert facts["requires_social_decisions"] is True
     assert facts["roles"] == {campaign["orchestrator"]: {
         "description": "Prepare public research and evidence.", "toolsets": ["file", "web"],

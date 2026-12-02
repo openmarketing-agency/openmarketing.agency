@@ -155,7 +155,9 @@ export function CampaignDetail({
       {view === "progress" && <CampaignProgress campaign={campaign.id} agents={agentNames} kanban={kanban} />}
       {view === "overview" && <>
         {configuration
-          ? <CampaignPlanEditor campaign={campaign} revision={configuration.revision}>{overview}</CampaignPlanEditor>
+          ? <CampaignPlanEditor campaign={campaign} revision={configuration.revision} refreshDisabled={runPending}>
+            {overview}
+          </CampaignPlanEditor>
           : overview}
       </>}
       {view === "analytics" && <WorkspaceAnalytics key={campaign.id} id={campaign.id} />}
@@ -163,8 +165,8 @@ export function CampaignDetail({
         {configuration && <CampaignAgentSync campaignId={campaign.id} revision={configuration.revision} />}
         {agents}
       </>}
-      {view === "tools" && <CampaignTools key={campaign.id} campaign={campaign} agentNames={agentNames} agentToolsets={agentToolsets}
-        disabled={pausing || runPending || blocked} runPending={pausing || runPending} />}
+      {view === "tools" && <CampaignTools key={campaign.id} campaign={campaign} agentToolsets={agentToolsets}
+        disabled={pausing || runPending || blocked} />}
       {view === "settings" && (configuration ? (
         <>
           {running && <p className="campaign-settings-notice" role="note">

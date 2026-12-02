@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 from threading import Event, Lock, Thread
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -754,6 +755,7 @@ def test_composio_is_the_default_source_for_connected_toolkits(campaign, monkeyp
     root, path = campaign
     path.write_text(safe_dump({
         "id": "test", "integrations": ["github", "google-search-console", "google-analytics", "gmail", "hacker-news"],
+        "tool_suggestions": ["github", "slack", "workspace-only-test-provider", "composio"],
         "integration_connections": {
             "google-analytics": {"source": "external-mcp", "endpoint_id": "docs"},
             "google-search-console": None,
@@ -765,7 +767,7 @@ def test_composio_is_the_default_source_for_connected_toolkits(campaign, monkeyp
         "url": "https://connect.composio.dev/mcp", "headers": {"x-consumer-api-key": "${COMPOSIO_API_KEY}"},
     }}))
     (root.parent / ".env").write_text("COMPOSIO_API_KEY=ck_fixture\n")
-    reported = {"github": True, "google_search_console": True, "google_analytics": True, "gmail": False}
+    reported = {"github": True, "google_search_console": True, "google_analytics": True, "gmail": False, "slack": True}
     probes = []
 
     def check(_url, _headers, toolkits):
@@ -783,7 +785,9 @@ def test_composio_is_the_default_source_for_connected_toolkits(campaign, monkeyp
         headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
         try:
             with urlopen(Request(url, headers=headers), timeout=5) as response:
-                assert not json.load(response)["integrations"][0]["explicit"]
+                report = json.load(response)
+                assert not report["integrations"][0]["explicit"]
+                assert report["connections"]["slack"]
             assert path.read_bytes() == before
             with pytest.raises(HTTPError) as invalid:
                 urlopen(Request(url, headers=headers, data=b'{"integration_id":"github"}'), timeout=5)
@@ -804,6 +808,9 @@ def test_composio_is_the_default_source_for_connected_toolkits(campaign, monkeyp
     assert rows["gmail"]["binding"] is None
     assert rows["hacker-news"]["binding"] is None
     assert rows["google-analytics"]["binding"] == {"source": "external-mcp", "endpoint_id": "docs"}
+    assert rows["slack"]["suggested"] and rows["slack"]["applied"] and not rows["slack"]["explicit"]
+    assert rows["slack"]["binding"] is None and rows["slack"]["effective_source"] is None
+    assert "workspace-only-test-provider" not in rows and "composio" not in rows
     assert safe_load(path.read_text())["integration_connections"]["composio"] == {"source": "composio", "integrations": ["github"]}
 
     server.update_campaign_integration_connection(
@@ -814,3 +821,103 @@ def test_composio_is_the_default_source_for_connected_toolkits(campaign, monkeyp
     assert rows["github"]["binding"] is None and rows["github"]["explicit"]
     assert rows["google-search-console"]["binding"] is None and rows["google-search-console"]["explicit"]
     assert path.read_bytes() == disconnected
+
+
+def test_connecting_suggested_provider_saves_selection_and_binding_together(campaign, monkeypatch):
+    root, path = campaign
+    path.write_text("id: test\n# Preserve campaign notes\nintegrations: [gmail]\ntool_suggestions: [slack]\n"
+                    "integration_connections: {gmail: null}\n")
+    before = path.read_bytes()
+    probes = []
+
+    def check(_root, slugs):
+        probes.append(slugs)
+        assert path.read_bytes() == before
+        return True, {"slack": True}, None
+
+    monkeypatch.setattr(server, "query_campaign_composio", check)
+    token = "d" * 64
+    with server.WorkspaceHTTPServer(("127.0.0.1", 0), root, token) as http:
+        thread = Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{http.server_port}/workspace/campaigns/test/integration-connection"
+            payload = json.dumps({"revision": sha256(before).hexdigest(), "integration_id": "slack",
+                                  "binding": {"source": "composio"}}).encode()
+            headers = {"Content-Type": "application/json"}
+            with pytest.raises(HTTPError) as unauthorized:
+                urlopen(Request(url, headers=headers, data=payload), timeout=5)
+            assert unauthorized.value.code == 401
+            assert probes == []
+            with urlopen(Request(url, headers={**headers, "Authorization": f"Bearer {token}"}, data=payload), timeout=5) as response:
+                assert json.load(response) == {"revision": sha256(path.read_bytes()).hexdigest()}
+        finally:
+            http.shutdown()
+            thread.join()
+
+    assert probes == [["slack"]]
+    assert "# Preserve campaign notes" in path.read_text()
+    assert safe_load(path.read_text()) == {"id": "test", "integrations": ["gmail", "slack"], "tool_suggestions": ["slack"],
+                                          "integration_connections": {"gmail": None, "composio": {"source": "composio",
+                                                                                                  "integrations": ["slack"]}}}
+    monkeypatch.setattr(server, "query_campaign_composio", lambda _root, slugs: (True, {"slack": True}, None))
+    [_, slack] = server.campaign_tool_connections(root, "test")["integrations"]
+    assert not slack["suggested"] and slack["explicit"] and not slack["applied"]
+
+
+@pytest.mark.parametrize(("key", "binding", "valid_revision", "status"), [
+    ("workspace-only-test-provider", {"source": "composio"}, True, 422),
+    ("reddit", {"source": "composio"}, True, 422),
+    ("slack", None, True, 422),
+    ("slack", {"source": "composio"}, False, 409),
+    ("slack", {"source": "composio"}, True, 422),
+])
+def test_suggested_provider_is_not_selected_by_invalid_requests_or_failed_preflight(
+    campaign, monkeypatch, key, binding, valid_revision, status,
+):
+    root, path = campaign
+    path.write_text(safe_dump({"id": "test", "integrations": ["gmail"],
+                               "tool_suggestions": ["slack", "workspace-only-test-provider"]}))
+    before = path.read_bytes()
+    probes = []
+
+    def unavailable(_root, slugs):
+        probes.append(slugs)
+        return True, {"slack": False}, None
+
+    monkeypatch.setattr(server, "query_campaign_composio", unavailable)
+    request = {"revision": sha256(before).hexdigest() if valid_revision else "0" * 64,
+               "integration_id": key, "binding": binding}
+    with pytest.raises(server.WorkspaceError) as failed:
+        server.update_campaign_integration_connection(root, "test", request, Lock())
+    assert failed.value.status == status
+    assert probes == ([["slack"]] if valid_revision and key == "slack" and binding else [])
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("binding", [BINDING, {"source": "external-mcp", "endpoint_id": "docs"}])
+def test_suggestions_only_offer_and_accept_composio(campaign, managed_wordpress, monkeypatch, binding):
+    root, path = campaign
+    record = {"id": "test", "integrations": ["gmail"], "tool_suggestions": ["wordpress-com", "listmonk", "openscreen"]}
+    path.write_text(safe_dump(record))
+    monkeypatch.setattr(server, "_external_endpoint_choices", lambda home: {"docs": SimpleNamespace(name="Docs")})
+    before = path.read_bytes()
+    [selected, row] = server.campaign_tool_connections(root, "test", Lock())["integrations"]
+    assert selected["id"] == "gmail" and selected["external_endpoints"] == [{"id": "docs", "name": "Docs"}]
+    assert row["id"] == "wordpress" and row["suggested"]
+    assert row["composio"] == "wordpress_com" and not row["local"]
+    assert row["local_status"] == "unsupported" and row["deployments"] == row["external_endpoints"] == []
+    with pytest.raises(server.WorkspaceError, match="suggested toolkit through Composio") as failed:
+        _connect(root, path, binding=binding)
+    assert failed.value.status == 422
+    assert managed_wordpress["posts"] == managed_wordpress["probes"] == []
+    assert path.read_bytes() == before
+
+    record["integrations"].append("wordpress")
+    path.write_text(safe_dump(record))
+    _connect(root, path)
+
+    saved = safe_load(path.read_text())
+    assert saved["integrations"] == ["gmail", "wordpress"]
+    assert saved["integration_connections"] == {"wordpress": BINDING}
+    assert len(managed_wordpress["posts"]) == len(managed_wordpress["probes"]) == 1

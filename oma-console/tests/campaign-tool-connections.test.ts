@@ -20,6 +20,11 @@ const integration = {
   deployments: [deployment],
   local_status: "ready", external_endpoints: [{ id: "approved-1", name: "Approved endpoint" }], applied: false,
 };
+const suggested = {
+  id: "reddit", name: "Reddit", composio: "reddit", local: false, binding: null, explicit: false,
+  effective_source: null, composio_status: "not-selected", deployments: [], local_status: "unsupported",
+  external_endpoints: [], applied: true, suggested: true,
+};
 
 test("reads tool sources without leaking unknown properties and stages only a typed binding", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "oma-"));
@@ -80,7 +85,7 @@ test("reads tool sources without leaking unknown properties and stages only a ty
     effective_source: null, composio_status: "not-selected", deployments: [],
   }, {
     ...integration, id: "legacy", name: "Legacy", deployments: [{ ...deployment, deployment_name: "Company Blog" }],
-  }] };
+  }, suggested] };
   const modern = await readCampaignToolConnections("demo");
   assert.deepEqual(modern.integrations?.[0]?.deployments, [deployment]);
   assert.deepEqual(modern.integrations?.[2]?.deployments, [deployment]);
@@ -88,6 +93,7 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   assert.equal(modern.integrations?.[1]?.name, "GitHub");
   assert.deepEqual(modern.integrations?.[0]?.binding, binding);
   assert.equal(modern.integrations?.[1]?.composio_status, "not-selected");
+  assert.deepEqual(modern.integrations?.[3], suggested);
   assert.equal(modern.revision, revision);
   assert.doesNotMatch(JSON.stringify(modern), /synthetic app password/);
   assert.deepEqual(connectionCalls.splice(0), [{ method: "GET" }, { method: "GET" }]);
@@ -123,8 +129,8 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   assert.match((await saveCampaignConfiguration("demo", model, true)).error ?? "", /Choose a connection in Tools for: GitHub/);
   assert.deepEqual(writes, []);
   assert.deepEqual(connectionCalls.splice(0), [{ method: "GET" }]);
-  returned = { ...legacy, integrations: [integration] };
-  assert.equal((await saveCampaignConfiguration("demo", model, true)).deployed, true, "local selection doesn't need a legacy MCP URL");
+  returned = { ...legacy, integrations: [integration, suggested] };
+  assert.equal((await saveCampaignConfiguration("demo", model, true)).deployed, true, "an unconnected suggestion does not block start");
   assert.deepEqual(writes.splice(0).map(({ url }) => url), ["config", "sync", "deploy", "lifecycle"].map((part) => `${path}/${part}`));
   returned = { ...legacy, integrations: [{ ...integration, name: "WordPress", deployments: [] }] };
   assert.match((await saveCampaignConfiguration("demo", model, true)).error ?? "", /WordPress/);

@@ -559,7 +559,7 @@ const toolIntegration = z.object({
   binding: integrationBinding.nullable(), deployments: z.array(deployment), local_status: z.string().nullish(),
   external_endpoints: z.array(z.object({ id: connectionId, name: z.string() })), applied: z.boolean(),
   explicit: z.boolean().optional(), effective_source: z.enum(["oma-managed", "composio", "external-mcp"]).nullish(),
-  composio_status: z.string().optional(),
+  composio_status: z.string().optional(), suggested: z.boolean().optional(),
 }).transform((row) => row.id === "wordpress" && row.name.toLowerCase() === "wordpress" ? { ...row, name: "WordPress" } : row);
 export type ToolIntegration = z.infer<typeof toolIntegration>;
 const toolConnections = z.object({
@@ -625,7 +625,7 @@ async function campaignToolReadiness(campaign: SavedCampaign, start: boolean) {
     // Older agents may not implement this read or may fail it when Composio is unavailable.
     if (!(error instanceof WorkspaceRequestError)) throw error;
   }
-  const selected = tools?.integrations;
+  const selected = tools?.integrations?.filter((row) => !row.suggested);
   if (!selected || !tools) return "Couldn’t verify the campaign’s tool connections. Open Tools and try again.";
   const missing = selected.filter((row) => !row.effective_source && !row.explicit && !row.binding);
   if (missing.length) return `Choose a connection in Tools for: ${missing.map(({ name }) => name).join(", ")}.`;

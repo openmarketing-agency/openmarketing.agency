@@ -7,11 +7,18 @@ def test_optional_tool_suggestions_are_separate_from_selected_integrations(tmp_p
     source = b"""id: demo
 name: Demo
 description: Campaign with provider options.
-integrations: [instagram, x]
+integrations: [instagram, x, listmonk, special-external]
 integration_connections:
   instagram:
     source: composio
-tool_suggestions: [gmail, instagram, listmonk, x, gmail, unknown-provider]
+  special-external:
+    source: external-mcp
+    endpoint_id: fixture
+tool_suggestions: [gmail, instagram, wordpress-com, openscreen, x, gmail, unknown-provider]
+tool_plan:
+  tasks:
+    - task: Research relevant audiences
+      connectors: [gmail, listmonk, special-external, openscreen, unknown-provider, wordpress]
 integration_categories: [email, analytics, ' email ', '', 5]
 """
 
@@ -22,8 +29,10 @@ integration_categories: [email, analytics, ' email ', '', 5]
     ]
     assert campaign["suggestedIntegrations"] == [
         {"id": "gmail", "name": "Gmail", "slug": "gmail"},
-        {"id": "listmonk", "name": "Listmonk", "slug": None, "local": True},
+        {"id": "wordpress", "name": "WordPress", "slug": "wordpress_com"},
     ]
+    assert campaign["toolPlan"]["tasks"] == [{"task": "Research relevant audiences",
+                                               "connectors": ["gmail", "listmonk", "special-external", "wordpress"]}]
     assert campaign["integrationCategories"] == ["email", "analytics"]
     assert not campaign["integrationConfigInvalid"]
 

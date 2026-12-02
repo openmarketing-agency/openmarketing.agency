@@ -623,6 +623,12 @@ def _definition_with_tools(graph: Graph, cid: str, definition: Path, state: dict
     if state.get("require_tool_plan"):
         from hermes_cli.oma_workspace.campaign_tool_replan import validate_generated_tool_plan
 
+        # Task planners can propose tools. Only the saved draft can supply prior connection choices.
+        draft = _load(graph.home / "oma" / "campaigns" / cid / "config.yaml")
+        campaign["integrations"] = draft.get("integrations", [])
+        campaign.pop("integration_connections", None)
+        if "integration_connections" in draft:
+            campaign["integration_connections"] = draft["integration_connections"]
         suggestions = validate_generated_tool_plan(graph.home, campaign, plan)
     else:
         suggestions = validate_tool_plan(graph.home, campaign, plan, require_social=scope.get("social_scope") is True)

@@ -76,14 +76,14 @@ export function RegenerateCampaignToolPlans({ campaigns, disabled, bulk }: {
   return <div className="grid gap-2">
     <Button type="button" variant="outline" size="sm" className="justify-self-start"
       disabled={disabled || current !== 0 || refreshing} onClick={() => void regenerate()}>
-      {bulk ? "Regenerate paused tool plans" : "Regenerate tool plan"}
+      {bulk ? "Regenerate paused tool plans" : "Regenerate planned tasks"}
     </Button>
     {current !== 0 && <p role="status" className="text-sm text-muted-foreground">
       {current === "geo" ? "Reviewing AI search coverage…" :
-        single ? "Regenerating tool plan…" : `Regenerating ${current} of ${campaigns.length}…`}
+        single ? "Regenerating planned tasks…" : `Regenerating ${current} of ${campaigns.length}…`}
     </p>}
     {!!result?.saved && <p role="status" className="text-sm text-muted-foreground">
-      {result.total === 1 ? "Tool plan saved." : `${result.saved} of ${result.total} tool plans saved.`}
+      {!bulk ? "Planned tasks saved." : `${result.saved} of ${result.total} tool plans saved.`}
     </p>}
     {!!result?.errors.length && <ul role="alert" className="form-error grid gap-1">
       {result.errors.map(({ id, message }) => <li key={id}>{message}</li>)}
