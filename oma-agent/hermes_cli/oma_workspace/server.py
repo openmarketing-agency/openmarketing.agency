@@ -6,7 +6,7 @@ fixed by the service, and runtime configuration and credentials stay private.
 
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, closing, contextmanager, nullcontext
+from contextlib import ExitStack, closing, contextmanager
 from errno import ELOOP
 from hashlib import sha256
 from hmac import compare_digest
@@ -1148,8 +1148,6 @@ def campaign_configuration(source):
 
 
 def update_campaign_mode(root, campaign_id, update):
-    from .wordpress_journal import record_wordpress_mode
-
     if (not isinstance(update, dict) or update.keys() != {"revision", "mode"}
             or not MIGRATION_ID.fullmatch(string(update["revision"])) or update["mode"] not in CAMPAIGN_MODES):
         raise WorkspaceError(422, "Choose an available campaign mode.")
@@ -1158,18 +1156,11 @@ def update_campaign_mode(root, campaign_id, update):
             raise WorkspaceError(409, "This campaign changed. Reload its settings and try again.")
         command = [sys.executable, "-m", "hermes_cli.oma_campaigns", "mode", campaign_id, update["mode"]]
         try:
-            # Revoke automatic authority before changing shared config; grant it only after success.
-            if update["mode"] != "yolo":
-                record_wordpress_mode(root.parent, campaign_id, update["mode"])
             run_campaign_command(root, command, {})
-            if update["mode"] == "yolo":
-                record_wordpress_mode(root.parent, campaign_id, "yolo")
         except subprocess.CalledProcessError:
             raise WorkspaceError(412, "Could not change the campaign mode. Check that the campaign is stopped.") from None
         except subprocess.TimeoutExpired:
             raise WorkspaceError(503, "Could not confirm the campaign mode. Reload its settings.") from None
-        except (OSError, sqlite3.Error):
-            raise WorkspaceError(503, "Could not save the private publication policy. Reload the campaign and retry.") from None
         return campaign_configuration(read_file(record)[0])
 
 
@@ -1199,8 +1190,6 @@ def validate_campaign_settings(update):
 
 
 def update_campaign_configuration(root, campaign_id, update):
-    from .wordpress_journal import record_wordpress_binding
-
     integrations = validate_campaign_settings(update)
     if update["provider"] == "litellm-proxy":
         # Hermes calls an OpenAI-compatible proxy without a registered provider name "custom".
@@ -1211,7 +1200,6 @@ def update_campaign_configuration(root, campaign_id, update):
             raise WorkspaceError(409, "This campaign changed. Reload its settings and try again.")
         yaml = roundtrip_yaml()
         document = yaml.load(source)
-        removed_publishers = []
         if integrations is not None:
             document["integrations"] = integrations
             if connection_state.CONNECTIONS in document:
@@ -1220,10 +1208,6 @@ def update_campaign_configuration(root, campaign_id, update):
                     document[connection_state.CONNECTIONS] = connection_state.pack_bindings(
                         {key: value for key, value in saved.items() if key in integrations}
                     )
-                    for platform, revision_field in connection_state.PUBLICATION_BINDING_REVISIONS.items():
-                        if (saved.get(platform) or {}).get("source") == "oma-managed" and platform not in integrations:
-                            document[revision_field] = token_hex(16)
-                            removed_publishers.append((platform, revision_field))
                     connection_state.validate_routing(document)
                 except ValueError as error:
                     raise WorkspaceError(422, str(error)) from None
@@ -1250,11 +1234,6 @@ def update_campaign_configuration(root, campaign_id, update):
         text = StringIO()
         yaml.dump(document, text)
         updated = text.getvalue().encode()
-        for platform, revision_field in removed_publishers:
-            try:
-                record_wordpress_binding(root.parent, campaign_id, None, document[revision_field], platform=platform)
-            except (OSError, sqlite3.Error):
-                raise WorkspaceError(503, "Could not revoke a private publishing connection. Retry the settings change.") from None
         replace_file(record, "config.yaml", mode, updated, lambda: read_file(record)[0] == source)
         return campaign_configuration(updated)
 
@@ -2173,7 +2152,6 @@ def update_campaign_integration_connection(root, campaign_id, request, edit_lock
 
 def persist_integration_connection(root, campaign_id, edit_lock, revised, key, binding, url, credentials):
     from hermes_cli.oma_campaigns.install import _install_lock
-    from .wordpress_journal import wordpress_binding_transaction
 
     with edit_lock, editable_record(root, "campaigns", campaign_id) as (record, source, mode):
         proposed = revised(source)
@@ -2182,9 +2160,6 @@ def persist_integration_connection(root, campaign_id, edit_lock, revised, key, b
         prior = connection_state.saved_bindings(document)
         document["integrations"] = proposed["integrations"]
         document[connection_state.CONNECTIONS] = proposed[connection_state.CONNECTIONS]
-        revision_field = connection_state.PUBLICATION_BINDING_REVISIONS.get(key)
-        if revision_field and (key not in prior or prior[key] != binding or (key == "ghost" and revision_field not in document)):
-            document[revision_field] = token_hex(16)
         text = StringIO()
         yaml.dump(document, text)
         updated = text.getvalue().encode()
@@ -2193,18 +2168,15 @@ def persist_integration_connection(root, campaign_id, edit_lock, revised, key, b
                 if read_file(record)[0] != source:
                     raise WorkspaceError(409, "This campaign changed. Reload its tools and try again.")
                 rollback = bindings.save_credentials(root.parent, binding, url, credentials) if credentials else None
-                journal = (wordpress_binding_transaction(root.parent, campaign_id, binding, document.get(revision_field), key)
-                           if revision_field else nullcontext())
                 replaced = False
                 try:
-                    with journal:
-                        replace_file(record, "config.yaml", mode, updated, lambda: read_file(record)[0] == source)
-                        replaced = True
-                        if prior.get(key) != binding:
-                            managed_mcp.invalidate_binding(root.parent, campaign_id, key)
-                        if any(item and connection_state.WORKSPACE_ENDPOINT.fullmatch(item.get("endpoint_id", ""))
-                               for item in (prior.get(key), binding)):
-                            managed_mcp.record_external_selection(root.parent, campaign_id, key, binding)
+                    replace_file(record, "config.yaml", mode, updated, lambda: read_file(record)[0] == source)
+                    replaced = True
+                    if prior.get(key) != binding:
+                        managed_mcp.invalidate_binding(root.parent, campaign_id, key)
+                    if any(item and connection_state.WORKSPACE_ENDPOINT.fullmatch(item.get("endpoint_id", ""))
+                           for item in (prior.get(key), binding)):
+                        managed_mcp.record_external_selection(root.parent, campaign_id, key, binding)
                 except (OSError, sqlite3.Error, WorkspaceError, ValueError):
                     try:
                         if replaced and read_file(record)[0] == updated:
@@ -3044,18 +3016,11 @@ def main():
         pending = pending_campaign_pauses(server.root)
         if pending:
             Thread(target=recover_campaign_pauses, args=(server.root, pending, server.edit_lock), daemon=True).start()
-        worker = None
-        if os.environ.get("OMA_CONNECTOR_PRIVATE_DIR"):
-            from .wordpress_worker import start_wordpress_worker
-
-            worker = start_wordpress_worker(server.root, edit_lock=server.edit_lock)
         recovery = PublicationRecoveryWorker(server.root.parent, edit_lock=server.edit_lock)
         try:
             server.serve_forever()
         finally:
             recovery.stop()
-            if worker is not None:
-                worker.stop()
 
 
 if __name__ == "__main__":

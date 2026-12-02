@@ -70,31 +70,16 @@ dockerTest('proves scoped Listmonk issuance, recovery, replacement, and refusal 
     const probe = String.raw`
       const token = (await new Response(Bun.stdin.stream()).text()).trim();
       const headers = {Authorization:'Basic ' + btoa(process.argv.at(-1) + ':' + token)};
-      for (const route of ['/api/users', '/api/settings', '/api/subscribers']) {
-        const r = await fetch('http://listmonk:9000' + route, {headers});
-        if (r.status !== 403 || !(await r.json()).message?.startsWith('permission denied: ')) process.exit(1);
+      // The issued role holds every native permission, including users, settings and subscribers.
+      for (const route of ['/api/users', '/api/settings', '/api/subscribers?per_page=1', '/api/bounces', '/api/media']) {
+        if ((await fetch('http://listmonk:9000' + route, {headers})).status !== 200) process.exit(1);
       }
-      const denied = await fetch('http://listmonk:9000/api/campaigns/2147483647/status', {
-        method:'PUT', headers:{...headers, 'Content-Type':'application/json'}, body:'{"status":"paused"}',
-      });
-      if (denied.status !== 403 || (await denied.json()).message !== 'permission denied: campaigns:send') process.exit(1);
       const r = await fetch('http://listmonk:9000/api/campaigns?per_page=1&no_body=true', {headers});
       const result = (await r.json()).data?.results;
-      if (r.status !== 200 || result?.length !== 1 || result[0].body) process.exit(1);`;
-    await run(probe, first.api_token, first.username);
-    await compose(['restart', 'listmonk']);
-    await compose(['up', '-d', '--wait', '--wait-timeout', '40']);
-    expect((await provisionListmonk(ctx, target)).api_token === first.api_token).toBe(true);
-    // Simulate a native POST that committed, but whose one-time token never reached the journal.
-    await writeFile(record, JSON.stringify({ ...stored, user_id: null, api_token: null }));
-    const recovered = await provisionListmonk(ctx, target);
-    expect(recovered.username === first.username && recovered.api_token !== first.api_token).toBe(true);
-    await expect(run(probe, first.api_token, first.username)).rejects.toThrow('Fixture Docker operation failed');
-    const replacement = replace();
-    const next = await provisionListmonk(ctx, replacement);
-    expect(next.username !== recovered.username && next.api_token !== recovered.api_token).toBe(true);
-    await expect(run(probe, recovered.api_token, recovered.username)).rejects.toThrow('Fixture Docker operation failed');
-
+      if (r.status !== 200 || result?.length !== 1 || result[0].body) process.exit(1);
+      for (const route of ['/api/lists?per_page=1&minimal=true', '/api/templates?no_body=true']) {
+        if ((await fetch('http://listmonk:9000' + route, {headers})).status !== 200) process.exit(1);
+      }`;
     const owner = String.raw`
       import { createHmac } from 'node:crypto';
       const mode = process.argv.at(-1);
@@ -119,7 +104,13 @@ dockerTest('proves scoped Listmonk issuance, recovery, replacement, and refusal 
       }
       if (res.status !== 302 || res.headers.get('location') !== '/admin' || !cookies.has('session')) process.exit(1);
       const user = (await (await request('/api/profile')).json()).data;
-      if (mode === 'rotate') {
+      if (mode === 'downgrade') {
+        // Recreate the read-only role an earlier OMA release issued, keeping the same API user and token.
+        const role = (await (await request('/api/roles/users')).json()).data.find(role => role.name.startsWith('OMA Connect '));
+        const update = await request('/api/roles/users/' + role.id, {method:'PUT', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({name:role.name, permissions:['campaigns:get_all']})});
+        if (update.status !== 200) process.exit(1);
+      } else if (mode === 'rotate') {
         const update = await request('/api/profile', {method:'PUT', headers:{'Content-Type':'application/json'},
           body:JSON.stringify({name:user.name, email:'owner@example.invalid', password:rotated})});
         if (update.status !== 200) process.exit(1);
@@ -134,6 +125,24 @@ dockerTest('proves scoped Listmonk issuance, recovery, replacement, and refusal 
         if (twofa.status !== 200 || (await twofa.json()).data !== true) process.exit(1);
       }
       if ((await request('/api/logout', {method:'POST'})).status !== 200) process.exit(1);`;
+    await run(probe, first.api_token, first.username);
+    await run(owner, JSON.stringify({ password }), 'downgrade');
+    await expect(run(probe, first.api_token, first.username)).rejects.toThrow('Fixture Docker operation failed');
+    expect((await provisionListmonk(ctx, target)).api_token === first.api_token).toBe(true);
+    await run(probe, first.api_token, first.username);
+    await compose(['restart', 'listmonk']);
+    await compose(['up', '-d', '--wait', '--wait-timeout', '40']);
+    expect((await provisionListmonk(ctx, target)).api_token === first.api_token).toBe(true);
+    // Simulate a native POST that committed, but whose one-time token never reached the journal.
+    await writeFile(record, JSON.stringify({ ...stored, user_id: null, api_token: null }));
+    const recovered = await provisionListmonk(ctx, target);
+    expect(recovered.username === first.username && recovered.api_token !== first.api_token).toBe(true);
+    await expect(run(probe, first.api_token, first.username)).rejects.toThrow('Fixture Docker operation failed');
+    const replacement = replace();
+    const next = await provisionListmonk(ctx, replacement);
+    expect(next.username !== recovered.username && next.api_token !== recovered.api_token).toBe(true);
+    await expect(run(probe, recovered.api_token, recovered.username)).rejects.toThrow('Fixture Docker operation failed');
+
     const rotated = randomBytes(24).toString('hex');
     await run(owner, JSON.stringify({ password, rotated }), 'rotate');
     expect((await provisionListmonk(ctx, replacement)).api_token === next.api_token).toBe(true);

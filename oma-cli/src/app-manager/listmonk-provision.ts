@@ -104,22 +104,39 @@ const target = JSON.parse(process.argv.at(-1));
 const dir = '/run/oma-listmonk';
 const file = dir + '/issuance.json';
 const base = 'http://listmonk:9000';
-const scope = 'campaigns:get_all';
+// Every permission in Listmonk 6.2.0's permissions.json, at the operator's request: equivalent to its Super Admin.
+const scopes = [
+  'lists:get_all', 'lists:manage_all',
+  'subscribers:get', 'subscribers:get_all', 'subscribers:manage', 'subscribers:import', 'subscribers:sql_query', 'tx:send',
+  'campaigns:get', 'campaigns:get_all', 'campaigns:get_analytics', 'campaigns:manage', 'campaigns:manage_all', 'campaigns:send',
+  'bounces:get', 'bounces:manage', 'webhooks:post_bounce',
+  'media:get', 'media:manage',
+  'templates:get', 'templates:manage',
+  'users:get', 'users:manage', 'roles:get', 'roles:manage',
+  'settings:get', 'settings:manage', 'settings:maintain',
+];
+// Connect issued this read-only role before OMA sent newsletters. Upgrade only that exact role in place.
+const legacyScopes = ['campaigns:get_all'];
 const setup = Symbol();
+const upgrade = Symbol();
 const fault = Symbol();
 const watchdog = setTimeout(() => process.exit(71), 20_000);
 const userName = ({marker}) => 'oma_connect_' + marker.replaceAll('-', '');
 const displayName = ({marker}) => 'OMA Connect ' + marker;
-const scoped = role => Array.isArray(role?.permissions) && role.permissions.length === 1 && role.permissions[0] === scope;
+const exactly = (role, expected) => Array.isArray(role?.permissions) && role.permissions.length === expected.length &&
+  [...role.permissions].sort().every((permission, index) => permission === [...expected].sort()[index]);
+const scoped = role => exactly(role, scopes);
+const legacy = role => exactly(role, legacyScopes);
 const validId = id => Number.isInteger(id) && id > 0 && id <= 2147483647;
-const ownedRole = (role, issue) => validId(role?.id) && role.id !== 1 && (!issue.role_id || role.id === issue.role_id) &&
-  role.name === displayName(issue) && role.type === 'user' && scoped(role);
+const ownedRole = (role, issue, allowLegacy = false) => validId(role?.id) && role.id !== 1 && (!issue.role_id || role.id === issue.role_id) &&
+  role.name === displayName(issue) && role.type === 'user' && (scoped(role) || (allowLegacy && legacy(role)));
 // v6.2.0 clears the top-level role ID and derives password_login from the presence of a stored
 // hash (including an API token hash). Creation disables password login for this API identity.
-const ownedUser = (user, issue) => validId(user?.id) && (!issue.user_id || user.id === issue.user_id) &&
+const ownedUser = (user, issue, allowLegacy = false) => validId(user?.id) && (!issue.user_id || user.id === issue.user_id) &&
   user.username === userName(issue) && user.name === displayName(issue) && user.type === 'api' &&
   user.status === 'enabled' && user.twofa_type === 'none' && user.list_role_id == null && user.list_role === null &&
-  user.user_role?.id === issue.role_id && user.user_role?.name === displayName(issue) && scoped(user.user_role);
+  user.user_role?.id === issue.role_id && user.user_role?.name === displayName(issue) &&
+  (scoped(user.user_role) || (allowLegacy && legacy(user.user_role)));
 
 async function save(issue) {
   const next = file + '.next';
@@ -166,7 +183,9 @@ async function verify(issue) {
     if (JSON.parse(await text(profile, 1024)).message === 'invalid API credentials') return false;
     throw fault;
   }
-  if (!ownedUser(await data(profile), issue)) throw setup;
+  const user = await data(profile);
+  if (ownedUser(user, issue, true) && legacy(user.user_role)) return upgrade;
+  if (!ownedUser(user, issue)) throw setup;
   const campaigns = await data(await request('/api/campaigns?per_page=1&no_body=true', { headers }));
   if (!Array.isArray(campaigns?.results) || campaigns.results.length > 1 ||
       campaigns.results.some(row => !validId(row?.id) || row.body)) throw fault;
@@ -207,28 +226,42 @@ async function authenticateOwner() {
   if (owner?.username !== username || owner?.type !== 'user' || owner?.user_role?.id !== 1 || owner?.twofa_type !== 'none') throw setup;
 }
 
-async function find(issue) {
+async function find(issue, allowLegacy = false) {
   const roles = await ownerApi('/roles/users');
   const users = await ownerApi('/users');
   if (!Array.isArray(roles) || !Array.isArray(users)) throw fault;
   const role = roles.find(role => role.name === displayName(issue));
   const user = users.find(user => user.username === userName(issue));
-  if ((role && (!ownedRole(role, issue) || users.some(other => other.id !== user?.id && other.user_role?.id === role.id))) ||
-      (user && (!role || !issue.role_id || !ownedUser(user, issue)))) throw setup;
+  if ((role && (!ownedRole(role, issue, allowLegacy) || users.some(other => other.id !== user?.id && other.user_role?.id === role.id))) ||
+      (user && (!role || !issue.role_id || !ownedUser(user, issue, allowLegacy)))) throw setup;
   return { role, user };
+}
+
+// Keep the issued token: change only the permissions of this journal's exact read-only role.
+async function upgradeRole(issue) {
+  const { role, user } = await find(issue, true);
+  if (!role || !user || role.id !== issue.role_id || user.id !== issue.user_id || !legacy(role)) throw setup;
+  const updated = await ownerApi('/roles/users/' + role.id, 'PUT', { name: displayName(issue), permissions: scopes });
+  if (!ownedRole(updated, issue)) throw fault;
 }
 
 async function ensure() {
   let issue = await readFile(file, 'utf8').then(JSON.parse, err => { if (err.code !== 'ENOENT') throw err; });
   const same = issue?.target.instance_id === target.instance_id && issue.target.deployment_id === target.deployment_id;
-  if (same && issue.api_token && await verify(issue)) return;
+  const current = same && issue.api_token ? await verify(issue) : false;
+  if (current === true) return;
 
   try {
     await authenticateOwner();
+    if (current === upgrade) {
+      await upgradeRole(issue);
+      if (await verify(issue) !== true) throw fault;
+      return;
+    }
     if (!same && issue) {
-      // Reused volumes may still contain the prior identity. Retire only its exact native match.
-      const { user, role } = await find(issue);
-      if (user && issue.api_token && !await verify(issue)) throw setup;
+      // Reused volumes may still contain the prior identity, including a read-only one. Retire only its exact native match.
+      const { user, role } = await find(issue, true);
+      if (user && issue.api_token && await verify(issue) === false) throw setup;
       if (user && await ownerApi('/users/' + user.id, 'DELETE') !== true) throw fault;
       if (role && await ownerApi('/roles/' + role.id, 'DELETE') !== true) throw fault;
     }
@@ -245,7 +278,7 @@ async function ensure() {
     }
     if (!role) {
       if (issue.role_id) throw setup;
-      role = await ownerApi('/roles/users', 'POST', { name: displayName(issue), type: 'user', permissions: [scope] });
+      role = await ownerApi('/roles/users', 'POST', { name: displayName(issue), type: 'user', permissions: scopes });
       if (!ownedRole(role, issue)) throw setup;
     }
     issue = { ...issue, role_id: role.id, user_id: null, api_token: null };
@@ -257,7 +290,7 @@ async function ensure() {
     if (!ownedUser(created, issue) || typeof created.password !== 'string' || !/^[A-Za-z0-9]{48}$/.test(created.password)) throw fault;
     issue = { ...issue, user_id: created.id, api_token: created.password };
     await save(issue);
-    if (!await verify(issue)) throw fault;
+    if (await verify(issue) !== true) throw fault;
   } finally {
     if (cookies.get('session')) await ownerRequest('/api/logout', { method: 'POST' })
       .then(res => res.body?.cancel()).catch(() => {});

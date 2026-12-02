@@ -18,6 +18,18 @@ _MAX_INVENTORY = 1_048_576
 _MAX_CREDENTIAL = 4096
 _IDENTITY = ("instance_id", "app_id", "deployment_id")
 _BRIDGE_LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+# The trusted host issues every Listmonk 6.2.0 permission. Earlier releases issued only campaigns:get_all.
+LISTMONK_SCOPES = frozenset({
+    "lists:get_all", "lists:manage_all",
+    "subscribers:get", "subscribers:get_all", "subscribers:manage", "subscribers:import", "subscribers:sql_query", "tx:send",
+    "campaigns:get", "campaigns:get_all", "campaigns:get_analytics", "campaigns:manage", "campaigns:manage_all", "campaigns:send",
+    "bounces:get", "bounces:manage", "webhooks:post_bounce",
+    "media:get", "media:manage",
+    "templates:get", "templates:manage",
+    "users:get", "users:manage", "roles:get", "roles:manage",
+    "settings:get", "settings:manage", "settings:maintain",
+})
+_LISTMONK_LEGACY_SCOPES = frozenset({"campaigns:get_all"})
 
 
 @dataclass(frozen=True)
@@ -284,6 +296,21 @@ def _wordpress_target(binding: Mapping) -> tuple[dict, dict]:
     return _managed_target(binding, "wordpress", "WordPress")
 
 
+def private_directory(home: Path) -> Path:
+    directory = Path(os.environ.get("OMA_CONNECTOR_PRIVATE_DIR", ""))
+    try:
+        if not directory.is_absolute() or directory.is_symlink():
+            raise ValueError
+        directory = directory.resolve(strict=True)
+        info = directory.stat()
+        if (directory.is_relative_to(home.resolve()) or not stat.S_ISDIR(info.st_mode)
+                or info.st_uid != os.geteuid() or info.st_mode & 0o077):
+            raise ValueError
+    except (OSError, ValueError, RuntimeError):
+        raise ConnectionError("The workspace has no protected publication directory.") from None
+    return directory
+
+
 def _private_path(home: Path, binding: Mapping) -> Path:
     configured = os.environ.get("OMA_CONNECTOR_PRIVATE_DIR", "")
     try:
@@ -458,7 +485,7 @@ def preflight_ghost(home: Path, binding: Mapping, check_current: Callable[[], No
 
 
 def _probe_listmonk(url: str, credential: ListmonkCredentials) -> bool:
-    """Verify the dedicated read-only API role, without sending or editing campaigns."""
+    """Verify the dedicated API role without sending or editing; False asks the host to reissue or upgrade it."""
     import httpx
 
     parsed = urlsplit(url)
@@ -485,16 +512,22 @@ def _probe_listmonk(url: str, credential: ListmonkCredentials) -> bool:
             if status == 403 and body.get("message") == "invalid API credentials":
                 return False
             user = body.get("data") if status == 200 else None
+            permissions = (user.get("user_role") or {}).get("permissions") if isinstance(user, dict) else None
             if (not isinstance(user, dict) or user.get("username") != credential.username or user.get("type") != "api"
                     or user.get("status") != "enabled" or user.get("list_role") is not None
-                    or (user.get("user_role") or {}).get("permissions") != ["campaigns:get_all"]):
+                    or not isinstance(permissions, list) or not all(isinstance(item, str) for item in permissions)
+                    or len(permissions) != len(set(permissions))):
+                raise ValueError
+            if set(permissions) == _LISTMONK_LEGACY_SCOPES:
+                return False  # The host upgrades this exact read-only role in place.
+            if set(permissions) != LISTMONK_SCOPES:
                 raise ValueError
             status, body = fetch(client, "/api/campaigns?per_page=1&no_body=true")
             rows = (body.get("data") or {}).get("results") if status == 200 else None
             if not isinstance(rows, list) or len(rows) > 1 or any(not isinstance(row, dict) or row.get("body") for row in rows):
                 raise ValueError
     except (httpx.HTTPError, ValueError, AttributeError, RecursionError):
-        raise ConnectionError("Listmonk did not verify read-only campaign access. Open Listmonk and check its connection.") from None
+        raise ConnectionError("Listmonk did not verify the OMA newsletter role. Open Listmonk and check its connection.") from None
     return True
 
 
@@ -579,6 +612,18 @@ def resolve_wordpress(home: Path, binding: Mapping) -> dict:
     credentials = stored_credentials(home, checked, target["url"])
     return {"url": target["url"],
             "username": credentials.username, "application_password": credentials.application_password}
+
+
+def resolve_listmonk(home: Path, binding: Mapping) -> dict:
+    checked, target = _managed_target(binding, "listmonk", "Listmonk")
+    try:
+        payload = _stored_payload(_private_path(home, checked), target["url"])
+        credentials = _parse_listmonk_credentials(payload) if payload is not None else None
+    except ValueError:
+        raise ConnectionError("The saved Listmonk credential is invalid.") from None
+    if credentials is None:
+        raise ConnectionError("Connect Listmonk in Campaign Tools before sending newsletters.")
+    return {"url": target["url"], "username": credentials.username, "api_token": credentials.api_token}
 
 
 def resolve_ghost(home: Path, binding: Mapping) -> dict:

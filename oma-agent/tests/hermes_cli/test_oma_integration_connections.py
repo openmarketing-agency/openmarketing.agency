@@ -1,11 +1,9 @@
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-import sqlite3
 import subprocess
 import sys
 from threading import Event, Lock, Thread
@@ -44,7 +42,7 @@ def managed_wordpress(tmp_path, monkeypatch):
         key.write_text(token)
         key.chmod(0o600)
         monkeypatch.setenv(f"OMA_APP_MANAGER_{role}_KEY_FILE", str(key))
-    state = {"posts": [], "probes": [], "issued": {"username": "managed-publisher", "application_password": "issued-password",
+    state = {"posts": [], "probes": [], "listmonk_permissions": sorted(bindings.LISTMONK_SCOPES), "issued": {"username": "managed-publisher", "application_password": "issued-password",
                                                     "credential_id": "fixture-id"}}
 
     class Handler(BaseHTTPRequestHandler):
@@ -61,7 +59,7 @@ def managed_wordpress(tmp_path, monkeypatch):
             elif self.path == "/api/profile":
                 assert self.headers["Host"] == f"listmonk.oma.localhost:{state['port']}"
                 self.respond(200, {"data": {"username": state["issued"]["username"], "type": "api", "status": "enabled",
-                                             "user_role": {"permissions": ["campaigns:get_all"]}}})
+                                             "user_role": {"permissions": state["listmonk_permissions"]}}})
             elif self.path == "/api/campaigns?per_page=1&no_body=true":
                 assert self.headers["Host"] == f"listmonk.oma.localhost:{state['port']}"
                 state["probes"].append(self.headers["Authorization"])
@@ -105,8 +103,6 @@ def _connect(root, path, *, binding=BINDING, campaign_id="test", **extra):
 
 
 def test_wordpress_explicit_connect_bootstraps_once_and_keeps_secrets_private(campaign, managed_wordpress):
-    from hermes_cli.oma_workspace.wordpress_journal import open_journal, policy_matches, private_directory
-
     root, path = campaign
     state = managed_wordpress
     url = state["deployment"]["url"]
@@ -124,8 +120,6 @@ def test_wordpress_explicit_connect_bootstraps_once_and_keeps_secrets_private(ca
     assert rows[0]["deployments"] == [{**state["posts"][0][2], "url": url, "state": "running"}]
     saved = safe_load(path.read_text())
     assert saved["integration_connections"] == {"wordpress": BINDING}
-    with open_journal(private_directory(root.parent)) as journal:
-        assert policy_matches(journal, "test", BINDING, saved["integration_connections_edit"], automatic=False)
     assert bindings.resolve_wordpress(root.parent, BINDING) == {
         "url": url, "username": "managed-publisher", "application_password": "issued-password",
     }
@@ -160,12 +154,35 @@ def test_listmonk_connect_uses_managed_api_access_without_browser_credentials(ca
                                {key: value for key, value in profile.items() if key != "source"})]
     header = "Basic " + b64encode(f"{state['issued']['username']}:{state['issued']['api_token']}".encode()).decode()
     assert state["probes"] == [header, header]
-    assert safe_load(path.read_text())["integration_connections"] == {"listmonk": profile}
+    saved = safe_load(path.read_text())
+    assert saved["integration_connections"] == {"listmonk": profile}
     public = server.campaign_tool_connections(root, "test")["integrations"][0]
     assert public["local_status"] == "connected"
     for secret in state["issued"].values():
         assert secret not in path.read_text()
         assert secret not in str((public, result))
+    assert bindings.resolve_listmonk(root.parent, profile) == {"url": url, **state["issued"]}
+
+
+def test_listmonk_connect_upgrades_a_read_only_credential_from_an_earlier_release(campaign, managed_wordpress):
+    root, path = campaign
+    state = managed_wordpress
+    profile = {**BINDING, "app_id": "listmonk"}
+    path.write_text(safe_dump({"id": "test", "name": "Test", "integrations": ["listmonk"],
+                               "integration_connections": {"listmonk": profile}}))
+    url = f"http://listmonk.oma.localhost:{state['port']}"
+    state["inventory"]["apps"] = [{"app_id": "listmonk", "installable": True,
+                                    "deployment": {**state["deployment"], "url": url}}]
+    state["issued"] = {"username": "oma_connect_" + "a" * 32, "api_token": "A" * 48}
+    bindings.save_credentials(root.parent, profile, url, bindings.ListmonkCredentials(**state["issued"]))
+    state["listmonk_permissions"] = ["campaigns:get_all"]
+    state["on_provision"] = lambda: state.update(listmonk_permissions=sorted(bindings.LISTMONK_SCOPES))
+    server.update_campaign_integration_connection(root, "test", {
+        "revision": sha256(path.read_bytes()).hexdigest(), "integration_id": "listmonk", "binding": profile,
+    }, Lock())
+    # The host upgrades the same API user in place.
+    assert [route for route, _, _ in state["posts"]] == ["/apps/credentials"]
+    assert bindings.resolve_listmonk(root.parent, profile) == {"url": url, **state["issued"]}
 
 
 def test_workspace_provisioning_reads_the_supervisors_private_input_descriptor(managed_wordpress, tmp_path):
@@ -218,8 +235,6 @@ def test_managed_wordpress_validates_intent_before_issuing(campaign, managed_wor
 
 @pytest.mark.parametrize("failure", ["timeout", "bare-401", "permission", "revoked", "replacement-rejected", "commit"])
 def test_connect_rotates_only_after_explicit_wordpress_rejection(campaign, managed_wordpress, monkeypatch, failure):
-    from hermes_cli.oma_workspace.wordpress_journal import open_journal, policy_matches, private_directory
-
     root, path = campaign
     state = managed_wordpress
     _connect(root, path)
@@ -258,8 +273,6 @@ def test_connect_rotates_only_after_explicit_wordpress_rejection(campaign, manag
         assert bindings.resolve_wordpress(root.parent, BINDING) == old
     assert len(state["posts"]) == (2 if failure in {"revoked", "replacement-rejected", "commit"} else 1)
     assert path.read_bytes() == before
-    with open_journal(private_directory(root.parent)) as journal:
-        assert policy_matches(journal, "test", BINDING, safe_load(before)["integration_connections_edit"], automatic=False)
 
 
 @pytest.mark.parametrize("failure", ["lost-response", "host-status", "extra-field", "target-changed", "revision-changed"])
@@ -318,37 +331,6 @@ def test_concurrent_campaign_connect_cannot_issue_until_first_commit(campaign, m
         pending.result(timeout=5)
     _connect(root, second, campaign_id="second")
     assert len(managed_wordpress["posts"]) == 1
-
-
-def test_failed_journal_commit_restores_previous_deployment_binding(campaign, managed_wordpress, monkeypatch):
-    from hermes_cli.oma_workspace import wordpress_journal as journal
-
-    root, path = campaign
-    _connect(root, path)
-    original = path.read_bytes()
-    previous = bindings.resolve_wordpress(root.parent, BINDING)
-    replacement = {**BINDING, "deployment_id": "0ba41d54-aa5f-4a75-9251-ac967b195f54"}
-    managed_wordpress["deployment"]["deployment_id"] = replacement["deployment_id"]
-    transaction = journal.wordpress_binding_transaction
-
-    @contextmanager
-    def fail_commit(*args):
-        with transaction(*args):
-            yield
-            assert safe_load(path.read_bytes())["integration_connections"]["wordpress"] == replacement
-            raise sqlite3.OperationalError("fixture commit failure")
-
-    monkeypatch.setattr(journal, "wordpress_binding_transaction", fail_commit)
-    with pytest.raises(server.WorkspaceError) as error:
-        _connect(root, path, binding=replacement)
-    assert error.value.status == 503
-    assert path.read_bytes() == original
-    with journal.open_journal(journal.private_directory(root.parent)) as conn:
-        assert journal.policy_matches(conn, "test", BINDING, safe_load(original)["integration_connections_edit"], automatic=False)
-    with pytest.raises(ConnectionError, match="Connect WordPress"):
-        bindings.resolve_wordpress(root.parent, replacement)
-    managed_wordpress["deployment"]["deployment_id"] = DEPLOYMENT
-    assert bindings.resolve_wordpress(root.parent, BINDING) == previous
 
 
 def test_clear_preserves_an_explicit_disconnect_and_checks_revision(campaign):

@@ -7,7 +7,6 @@ from hashlib import sha256
 from hmac import compare_digest
 import json
 import logging
-import os
 from pathlib import Path
 import re
 import sqlite3
@@ -19,9 +18,7 @@ from agent.runtime_scope import bind_profile_scope
 from hermes_constants import get_hermes_home
 from hermes_cli import kanban_db
 from hermes_cli.kanban_db_connect import connect_closing, write_txn
-from hermes_cli.oma_campaigns.connection_state import MANAGED_PUBLISHERS, PUBLICATION_BINDING_REVISIONS, saved_bindings, selected_ids
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _status
-from hermes_cli.oma_campaigns.integrations import canonical_integration_id
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.source import (
     DEFAULT_CAMPAIGN_MODE, PUBLICATION_APPROVAL_GUIDANCE, PUBLICATION_DELIVERY_GUIDANCE, campaign_role_id, read_mapping,
@@ -41,11 +38,6 @@ class PublicationError(ValueError):
     def __init__(self, status: int, message: str):
         super().__init__(message)
         self.status = status
-
-
-class PublicationDestinationChanged(PublicationError):
-    def __init__(self, platform: str):
-        super().__init__(409, f"The managed {MANAGED_PUBLISHERS[platform]} destination changed. Save and approve a new revision.")
 
 
 def _now() -> str:
@@ -131,7 +123,6 @@ def _view(row: sqlite3.Row) -> dict:
         "approval": approval if row["approved_at"] else None,
         "result": result,
         **({"schedule_editable": True} if row["status"] == "pending_approval" else {}),
-        **({"needs_verification": True} if draft.get("destination") and row["status"] == "publishing" and result else {}),
     }
 
 
@@ -194,50 +185,9 @@ def _draft_json(draft: dict) -> str:
     return payload
 
 
-def _managed_platform(draft: dict) -> str | None:
-    platform = canonical_integration_id(draft.get("platform", ""))
-    return platform if platform in MANAGED_PUBLISHERS else None
-
-
-def _managed_binding(config: dict, platform: str) -> dict | None:
-    binding = saved_bindings(config).get(platform)
-    if not binding or binding["source"] != "oma-managed" or platform not in selected_ids(config):
-        return None
-    if binding["app_id"] != platform:
-        raise PublicationError(409, f"Choose a managed {MANAGED_PUBLISHERS[platform]} deployment for this campaign.")
-    return binding
-
-
-def _prepare_draft(config: dict, draft: dict) -> tuple[str, bool]:
-    payload = _draft_json(draft)
-    if platform := _managed_platform(draft):
-        label = MANAGED_PUBLISHERS[platform]
-        if binding := _managed_binding(config, platform):
-            content = draft["content"]
-            if (draft["kind"] != "post" or "title" not in content or not content["text"].strip()
-                    or content.get("media") or "account" in draft):
-                raise PublicationError(422, f"Managed {label} requires a new post with content.title and content.text, without an account or media.")
-            if platform == "ghost" and ("target" in draft or content["title"].strip() != content["title"]):
-                raise PublicationError(422, "Managed Ghost requires a trimmed title and a new post without a reply target.")
-            captured = {**draft, "platform": platform, "destination": binding, "account": {"id": binding["deployment_id"]}}
-            if edit := config.get(PUBLICATION_BINDING_REVISIONS[platform]):
-                captured["destination_revision"] = edit
-            return json.dumps(captured, ensure_ascii=False, sort_keys=True), True
-        if "title" in draft["content"] and "account" not in draft:
-            raise PublicationError(409, f"Connect the campaign to a managed {label} deployment before submitting this post.")
-    return payload, "platform" in draft and "account" in draft and (draft["kind"] == "post" or "target" in draft)
-
-
-def _destination_matches(config: dict, draft: dict, platform: str) -> bool:
-    return draft.get("destination") == _managed_binding(config, platform) and (
-        not draft.get("destination") or draft.get("destination_revision") == config.get(PUBLICATION_BINDING_REVISIONS[platform])
-    )
-
-
-def _check_managed_destination(config: dict, draft: dict) -> None:
-    platform = _managed_platform(draft)
-    if platform and not _destination_matches(config, draft, platform):
-        raise PublicationDestinationChanged(platform)
+def _prepare_draft(draft: dict) -> tuple[str, bool]:
+    """A draft is ready for approval once it names its exact platform, account and any reply target."""
+    return _draft_json(draft), "platform" in draft and "account" in draft and (draft["kind"] == "post" or "target" in draft)
 
 
 def _agent_campaign() -> tuple[Path, str, str]:
@@ -277,7 +227,7 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
         scheduled_at = _canonical_schedule(draft["scheduled_at"])
         # Timing is mutable metadata, never part of the approved content/destination bytes.
         draft = {key: value for key, value in draft.items() if key != "scheduled_at"}
-    payload, ready = _prepare_draft(config, draft)
+    payload, ready = _prepare_draft(draft)
     yolo = config.get("mode", DEFAULT_CAMPAIGN_MODE) == "yolo"
     item_id = publication_id if publication_id is not None else uuid4().hex
     at = _now()
@@ -285,12 +235,7 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
         row = _row(conn, item_id) if publication_id is not None else None
         if row is not None:
             _check_revision(row, revision)
-            previous = json.loads(row["draft"])
-            platform = _managed_platform(previous)
-            can_retarget = (platform and previous.get("destination") and not _destination_matches(config, previous, platform)
-                            and (row["status"] == "approved" or (row["status"] == "failed"
-                                 and json.loads(row["result"] or "{}").get("error") == str(PublicationDestinationChanged(platform)))))
-            if row["status"] not in ("draft", "pending_approval") and not can_retarget:
+            if row["status"] not in ("draft", "pending_approval"):
                 raise PublicationError(409, "Only drafts and publications awaiting approval can be edited.")
         automatic = ready and yolo
         status = ("approved" if automatic else "pending_approval") if ready else "draft"
@@ -332,13 +277,7 @@ def approve_publication(home: Path, campaign_id: str, publication_id: str, revis
         if (post_now or require_pending) and row["status"] != "pending_approval":
             raise PublicationError(409, "This publication is no longer awaiting approval.")
         if row["status"] == "pending_approval" or (row["status"] == "approved" and row["approved_by"] is None):
-            draft = json.loads(row["draft"])
-            _check_managed_destination(config, draft)
             _publisher(home, config)
-            if draft.get("destination"):
-                from hermes_cli.oma_workspace.wordpress_journal import record_human_approval
-
-                record_human_approval(home, campaign_id, publication_id, revision, row["draft"], approver)
             at = _now()
             conn.execute("UPDATE publications SET status = 'approved', approved_by = ?, approved_at = ?, updated_at = ? WHERE id = ?",
                          (approver, at, at, publication_id))
@@ -383,7 +322,6 @@ def _edit_schedule(home: Path, campaign_id: str, publication_id: str, revision: 
         if status == "approved":
             if not row["task_id"] or not _schedule(row):
                 raise PublicationError(409, "This publication no longer has a release hold.")
-            _check_managed_destination(config, json.loads(row["draft"]))
             if scheduled_at is None and config.get("mode", DEFAULT_CAMPAIGN_MODE) != "yolo" and not row["approved_by"]:
                 raise PublicationError(409, "This campaign requires human approval before publishing.")
             publisher, board = _publisher(home, config)
@@ -414,17 +352,14 @@ def post_publication_now(home: Path, campaign_id: str, publication_id: str, revi
     return _edit_schedule(home, campaign_id, publication_id, revision, schedule_version, status, None)
 
 
-def _task_body(publication_id: str, revision: int, *, managed: str | None) -> str:
+def _task_body(publication_id: str, revision: int) -> str:
     command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     intro = f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
-    if managed:
-        return (f"{intro}Queue this exact managed {MANAGED_PUBLISHERS[managed]} post with `{command} deliver {publication_id} {revision}`. "
-                f"No URL or credentials are needed. Check `{command} show {publication_id}` for the verified receipt "
-                "before completing the task. If it reports a blocker or needs verification, report it; do not publish elsewhere.")
     return (f"{intro}Claim the saved revision with `{command} claim {publication_id} {revision}`. "
             f"{PUBLICATION_DELIVERY_GUIDANCE} Before completing this task, run `{command} finish {publication_id} {revision}`. "
             "Pass JSON on stdin with `claim_token` from claim and `result` containing the verified `provider_id` "
             "and optional `url`, or `error` for a definitive blocker or rejection. "
+            "Until finish records the receipt, OMA shows the publication as publishing, not published. "
             "If receipt recording fails, retry finish with the same receipt, never the send. "
             "If claim refuses, do not publish. If delivery is uncertain, do not resend; report it for verification.")
 
@@ -448,14 +383,12 @@ def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, rev
         if (row["status"] != "approved" or row["task_id"] or not row["approved_at"]
                 or (config.get("mode", DEFAULT_CAMPAIGN_MODE) != "yolo" and not row["approved_by"])):
             return _view(row)
-        draft = json.loads(row["draft"])
-        _check_managed_destination(config, draft)
         publisher, board = _publisher(home, config)
         with bind_profile_scope(home, hydrate_secrets=False), connect_closing(board=board) as board_conn:
             task_id = kanban_db.create_task(
                 board_conn, board=board, assignee=publisher, created_by="oma-publications",
                 title=f"Publish publication {publication_id}",
-                body=_task_body(publication_id, revision, managed=_managed_platform(draft) if draft.get("destination") else None),
+                body=_task_body(publication_id, revision),
                 idempotency_key=f"oma-publication:{publication_id}:{revision}",
                 publication_hold=_waiting(_schedule(row)),
             )
@@ -490,35 +423,6 @@ def _active_publisher_task(home: Path, board: str, publisher: str, row: sqlite3.
     return task[4]
 
 
-def queue_managed_delivery(home: Path, campaign_id: str, agent_id: str, publication_id: str, revision: int,
-                             *, task_id: str | None = None, run_id: str | None = None) -> dict:
-    directory, config = _campaign(home, campaign_id)
-    publisher, board = _publisher(home, config)
-    if agent_id != publisher:
-        raise PublicationError(403, "Only the campaign publisher can queue managed delivery.")
-    with connect_campaign_data(directory, write=True) as conn:
-        row = _row(conn, publication_id)
-        _check_revision(row, revision)
-        draft = json.loads(row["draft"])
-        if not _managed_platform(draft) or not draft.get("destination"):
-            raise PublicationError(409, "This revision does not use a managed publishing connector.")
-        if row["status"] == "published":
-            return _view(row)
-        _validate_publish_authority(config, row)
-        _check_managed_destination(config, draft)
-        active_run = _active_publisher_task(home, board, publisher, row)
-        if task_id is not None and (task_id != row["task_id"] or run_id != str(active_run)):
-            raise PublicationError(409, "This Kanban run no longer owns publication delivery.")
-        if row["status"] == "approved":
-            _claim(conn, row)
-        elif row["status"] != "publishing" or not row["claim_token"]:
-            raise PublicationError(409, "This revision is not available to publish.")
-        conn.execute("INSERT INTO wordpress_publication_queue VALUES (?, ?, ?) ON CONFLICT(publication_id) "
-                     "DO UPDATE SET run_id = excluded.run_id WHERE revision = excluded.revision",
-                     (publication_id, revision, active_run))
-        return _view(_row(conn, publication_id))
-
-
 def claim_publication(home: Path, campaign_id: str, agent_id: str, publication_id: str, revision: int) -> dict:
     directory, config = _campaign(home, campaign_id)
     publisher, board = _publisher(home, config)
@@ -528,10 +432,6 @@ def claim_publication(home: Path, campaign_id: str, agent_id: str, publication_i
         row = _row(conn, publication_id)
         _check_revision(row, revision)
         _validate_publish_authority(config, row)
-        draft = json.loads(row["draft"])
-        _check_managed_destination(config, draft)
-        if draft.get("destination"):
-            raise PublicationError(409, "Queue managed delivery with the deliver command.")
         if row["status"] != "approved":
             raise PublicationError(409, "This revision is not available to publish.")
         if _schedule_version(row):
@@ -572,8 +472,6 @@ def finish_publication(home: Path, campaign_id: str, agent_id: str, publication_
     with connect_campaign_data(directory, write=True) as conn:
         row = _row(conn, publication_id)
         _check_revision(row, revision)
-        if json.loads(row["draft"]).get("destination"):
-            raise PublicationError(409, "Only the workspace can record a managed publishing result.")
         if row["status"] in ("published", "failed") and compare_digest(row["claim_token"] or "", receipt_key):
             saved = _view(row)
             if {key: value for key, value in saved["result"].items() if key != "published_at"} != result:
@@ -602,14 +500,11 @@ def main(argv=None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     save = commands.add_parser("save", help="Submit a draft (JSON on stdin)",
         epilog="Optionally include scheduled_at as an ISO-8601 timestamp with an explicit UTC offset. "
-               "Managed WordPress or Ghost: submit platform=wordpress or platform=ghost, kind=post and content with title and text. "
-               "Use plain text for Ghost. "
-               "The campaign's managed destination is captured automatically; omit account, target and media.")
+               "Every platform uses the same fields: platform, account, kind, content and, for a reply, target.")
     save.add_argument("--id")
     save.add_argument("--revision", type=int)
     commands.add_parser("show", help="Read a saved publication or draft by ID").add_argument("id")
-    for name, help_text in (("deliver", "Queue approved managed delivery (publisher only)"),
-                            ("claim", "Claim an approved revision (publisher only)"),
+    for name, help_text in (("claim", "Claim an approved revision (publisher only)"),
                             ("finish", "Record {claim_token, result} on stdin (publisher only)")):
         sub = commands.add_parser(name, help=help_text)
         sub.add_argument("id")
@@ -623,9 +518,6 @@ def main(argv=None) -> int:
             result = get_publication(*scope, args.id)
         elif args.command == "claim":
             result = claim_publication(*scope, args.id, args.revision)
-        elif args.command == "deliver":
-            result = queue_managed_delivery(*scope, args.id, args.revision, task_id=os.environ.get("HERMES_KANBAN_TASK"),
-                                              run_id=os.environ.get("HERMES_KANBAN_RUN_ID"))
         else:
             data = _input()
             if not isinstance(data, dict) or set(data) != {"claim_token", "result"}:
