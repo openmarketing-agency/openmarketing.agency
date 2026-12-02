@@ -104,7 +104,7 @@ def plan_role_skills(home: Path, profile: Path, names: list[str] | None):
     inventory = _member(root, OMA_SKILL_INVENTORY)
     owned, pruned = _read_inventory(inventory)
     starters = (OMA_DEFAULT_STARTER_SKILLS if profile == home else
-                OMA_MAINTENANCE_ONLY_SKILLS if profile.name == "maintenance" else frozenset())
+                OMA_MAINTENANCE_ONLY_SKILLS | {"omactl"} if profile.name == "maintenance" else frozenset())
     # Accept legacy record lists and release old claims without touching starter copies.
     names = [name for name in names if name not in starters]
     extras_owned = {name: path for name, path in owned.items() if name not in starters}

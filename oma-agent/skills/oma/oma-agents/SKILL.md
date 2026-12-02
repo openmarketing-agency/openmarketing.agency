@@ -40,7 +40,7 @@ When drafting a record, load the matching reference with `skill_view` (`name: om
 | [Social media content writer](references/social-media-content-writer-template.md) | Draft channel-native copy and prepare supporting images or video. |
 | [Owned-channel orchestrator](references/owned-channel-orchestrator-template.md) | Coordinate a website, blog, or public docs build. |
 | [Owned-channel publisher](references/owned-channel-publisher-template.md) | Apply and verify authorized site, blog, or docs changes. |
-| [Maintenance handoff](references/maintenance-handoff.md) | Route hosting work to the existing standalone `maintenance` profile using `omactl`. |
+| [Maintenance handoff](references/maintenance-handoff.md) | Route hosting work to the standalone `maintenance` profile and its `oma-operations` skill. |
 
 The campaign agent examples request `camofox` in `agent.enabled_toolsets` and leave it deferred. Honor explicit role restrictions and opt-outs. For new campaign profiles, the installer copies Camofox settings only when both required values are saved in the default profile; otherwise it provisions normally without Camofox. An allowlist entry does not grant browser or destination access.
 

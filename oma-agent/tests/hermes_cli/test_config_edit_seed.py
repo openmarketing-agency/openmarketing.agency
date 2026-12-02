@@ -116,7 +116,8 @@ def test_starter_config_applies_oma_policy(tmp_path, monkeypatch, entry):
     import hermes_yaml as yaml
     from agent.runtime_scope import bind_profile_scope
     from agent.skill_selection import (
-        DEFAULT_ONLY_BUNDLED_SKILLS, OMA_DEFAULT_ONLY_SKILLS, OMA_MAINTENANCE_ONLY_SKILLS, OMA_RETIRED_SKILLS,
+        DEFAULT_ONLY_BUNDLED_SKILLS, OMA_ANALYST_SKILLS, OMA_DEFAULT_ONLY_SKILLS,
+        OMA_MAINTENANCE_ONLY_SKILLS, OMA_RETIRED_SKILLS,
     )
     from agent.skill_utils import get_disabled_skill_names
     from agent.skill_commands import build_auto_load_prompt
@@ -147,7 +148,7 @@ def test_starter_config_applies_oma_policy(tmp_path, monkeypatch, entry):
         maintenance = root / "profiles" / "maintenance"
         assert maintenance.is_dir()
         soul = (maintenance / "SOUL.md").read_text(encoding="utf-8")
-        assert "OMA Maintenance" in soul and "`omactl`" in soul
+        assert "OMA Maintenance" in soul and "`oma-operations`" in soul
         maintenance_config = load_user_config_effective(maintenance / "config.yaml")
         assert "camofox" in maintenance_config["agent"]["enabled_toolsets"]
         assert _get_platform_tools(maintenance_config, "cli") == {
@@ -160,7 +161,9 @@ def test_starter_config_applies_oma_policy(tmp_path, monkeypatch, entry):
         assert (maintenance / "skills" / "autonomous-ai-agents" / "hermes-agent" / "SKILL.md").is_file()
         with bind_profile_scope(maintenance, hydrate_secrets=False):
             from tools.skills_tool import skill_view
-            assert json.loads(skill_view("omactl"))["success"]
+            loaded = json.loads(skill_view("oma-operations", preprocess=False))
+            assert loaded["success"], loaded
+            assert "oma apps catalog list --output json" in loaded["content"]
             maintenance_tools = get_tool_definitions(
                 enabled_toolsets=sorted(_get_platform_tools(maintenance_config, "cli")),
                 skip_tool_search_assembly=True,
@@ -175,7 +178,7 @@ def test_starter_config_applies_oma_policy(tmp_path, monkeypatch, entry):
         home = create_profile("fresh", no_alias=True, seed_model=False)
         assert not (root / "profiles" / "maintenance").exists()
         assert "OMA Maintenance" not in (home / "SOUL.md").read_text(encoding="utf-8")
-    assert not (home / "skills" / "omactl").exists()
+    assert not (home / "skills" / "oma-operations").exists()
     path = home / "config.yaml"
     content = path.read_text(encoding="utf-8")
     enabled = ["file", "terminal", "web", "skills", "memory", "session_search", "browser", "camofox"]
@@ -228,7 +231,7 @@ def test_starter_config_applies_oma_policy(tmp_path, monkeypatch, entry):
     assert "clarify" not in direct_names
     assert not any(name.startswith("kanban_") for name in direct_names)
     expected = OMA_RETIRED_SKILLS if entry == "install" else OMA_DEFAULT_ONLY_SKILLS | DEFAULT_ONLY_BUNDLED_SKILLS
-    assert get_disabled_skill_names() == expected | OMA_MAINTENANCE_ONLY_SKILLS
+    assert get_disabled_skill_names() == expected | OMA_MAINTENANCE_ONLY_SKILLS | OMA_ANALYST_SKILLS
     assert approval_context._get_approval_mode() == "off"
     assert approval_context._get_approval_timeout() == 300
     assert approval_context._get_cron_approval_mode() == "approve"
