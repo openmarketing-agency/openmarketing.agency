@@ -208,3 +208,34 @@ def test_inherited_credentials_seed_and_rotate_without_overwriting_overrides(bun
         # A newly authored override blocks rotation, and a missing or blank root
         # value never removes a key already saved in the profile.
         assert load_env_file(owner_env) == dict.fromkeys(inherited_keys, "rotated-fixture")
+
+
+
+def test_default_settings_sync_reaches_campaign_records_with_legacy_cached_mcp_routing(bundle, capsys):
+    """Settings → Agents → Save and sync: older installs cached `effective: {mcp_servers}` in agent
+    records. Inheritance recompiles routing anyway, so it tolerates exactly that block; a full campaign
+    sync still asks for the retired section to be removed."""
+    from hermes_cli.config import atomic_config_replace, read_user_config_raw
+    from hermes_cli.oma_campaigns.source import read_mapping
+    from hermes_cli.oma_campaigns.sync import _sync_default_inheritance, sync_campaign
+
+    home, source, main = bundle
+    assert main(["install", "demo"]) == 0
+    capsys.readouterr()
+    worker = source / "agents/demo__worker/config.yaml"
+    clean = read_mapping(worker)
+    legacy = {"mcp_servers": {"old": {"url": "https://old.invalid/mcp"}}}
+    atomic_config_replace(worker, {**clean, "effective": legacy})
+    atomic_config_replace(home / "config.yaml", {"mcp_servers": {"shared": {"url": "https://root.invalid/mcp"}}})
+
+    assert _sync_default_inheritance(home) == ["demo"]
+    native = read_user_config_raw(home / "profiles" / "demo__worker" / "config.yaml")
+    assert native["mcp_servers"]["shared"] == {"url": "https://root.invalid/mcp"}
+    assert "old" not in native["mcp_servers"]
+
+    with pytest.raises(ValueError, match="retired generated section"):
+        sync_campaign(home, "demo")
+    # Anything else under `effective` is not tolerated by inheritance either.
+    atomic_config_replace(worker, {**clean, "effective": {**legacy, "model": {"default": "x"}}})
+    with pytest.raises(ValueError, match="retired generated section"):
+        _sync_default_inheritance(home)

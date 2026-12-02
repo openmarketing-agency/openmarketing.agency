@@ -1,0 +1,10 @@
+{
+  "name": "oma-openscreen",
+  "private": true,
+  "type": "module",
+  "description": "OpenScreen behind an HTTP MCP bridge, for OMA's openscreen catalog app.",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "playwright": "1.65.1"
+  }
+}

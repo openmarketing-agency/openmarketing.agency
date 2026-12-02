@@ -35,7 +35,7 @@ async function manager() {
   await fs.cp('tests/fixtures/catalog/apps', ctx.p('catalog', 'apps'), { recursive: true });
   await ctx.saveConfig({
     instance_id: 'inst_test', base_domain: 'localhost',
-    ingress: { http_port: 18080, https_port: 18443, tls: 'off', acme_email: null },
+    ingress: { http_port: 18080, https_port: 18443, private_port: 8090, tls: 'off', acme_email: null },
     channel: 'pinned', release_url: 'https://example.test', updates: 'off',
     backup: { repository: null, policy: 'self-managed', nightly_window: '01:00-05:00' },
     heartbeat: { url: null },
@@ -351,7 +351,7 @@ test('localhost ingress publishes on loopback and WordPress local mode requires 
   }]));
   try {
     await renderApp(ctx, traefik);
-    expect((await generated('traefik')).traefik.ports).toEqual(['127.0.0.1:18080:80']);
+    expect((await generated('traefik')).traefik.ports).toEqual(['127.0.0.1:18080:80', '127.0.0.1:8090:8090']);
     await publish('0.0.0.0');
     await renderApp(ctx, wordpress);
     expect((await generated('wordpress')).wordpress.environment?.OMA_WORDPRESS_LOCAL_ONLY).toBeUndefined();
@@ -363,7 +363,7 @@ test('localhost ingress publishes on loopback and WordPress local mode requires 
     expect(services.db.environment?.OMA_WORDPRESS_LOCAL_ONLY).toBeUndefined();
     await ctx.saveConfig({ ...config, base_domain: 'example.test', ingress: { ...config.ingress, tls: 'acme' } });
     await renderApp(ctx, traefik);
-    expect((await generated('traefik')).traefik.ports).toEqual(['18080:80', '18443:443']);
+    expect((await generated('traefik')).traefik.ports).toEqual(['18080:80', '18443:443', '127.0.0.1:8090:8090']);
     await renderApp(ctx, wordpress);
     expect((await generated('wordpress')).wordpress.environment?.OMA_WORDPRESS_LOCAL_ONLY).toBeUndefined();
   } finally { fake.restore(); }

@@ -50,6 +50,8 @@ Production uses the same install, start, stop, and upgrade flow on macOS and Lin
 
 After pulling Agent changes, stop `make dev`, run `make dev-install`, then start `make dev` again. `make dev-install` builds a fresh runtime without deleting the workspace, Console data, settings, or credentials. An ordinary `make dev` restart reuses the prepared runtime.
 
+The OMA supervisor owns the native Gateway. Clients can reconnect to it, but they do not start a detached replacement when the stack stops. If startup reports that a port is already in use, check which process owns it rather than stopping all Hermes gateways.
+
 Preview with `make clean-docker-dry-run`, then run `make clean-docker` by itself to apply. This stops the local dev stack and removes this checkout's identifiable Console, Camofox, and catalog containers, networks, volumes, and unused local Console builds. It leaves other projects, shared upstream images, unowned Docker resources, and host files under `.oma` alone. **Data stored only in a removed Docker volume is deleted.** For bind-backed catalog volumes, only the Docker registration is removed; the directory and any files are kept.
 
 If setup is blocked by stale catalog volume registrations and the original state and backing directories are already gone, this reset clears those registrations so you can retry setup from scratch. It does not recover missing data or reset a saved installation; use the app manager for normal lifecycle operations on existing apps.

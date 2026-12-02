@@ -1,8 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mode=${1:?Use oma/build.sh console|console-dev|check [tag]}
+mode=${1:?Use oma/build.sh console|console-dev|openscreen|check [tag]}
 shift
+if [[ "$mode" == openscreen ]]; then
+    # The openscreen catalog app's image: linux/amd64 only, because OpenScreen ships no arm64 Linux build.
+    [[ $# == 0 ]] || { printf '%s\n' 'Unexpected openscreen build argument' >&2; exit 2; }
+    docker buildx version >/dev/null 2>&1 || { printf '%s\n' 'Docker Buildx is required to build OMA.' >&2; exit 1; }
+    image=${OMA_OPENSCREEN_IMAGE:-oma-openscreen:local}
+    context=$(mktemp -d)
+    trap 'rm -rf "$context"' EXIT
+    # Stage only what the image needs; capture.mjs comes from the bundled skill so both stay in step.
+    cp oma/images/openscreen/{Dockerfile,bridge.mjs,entrypoint.sh,package.json,package-lock.json} "$context/"
+    cp oma-agent/oma-bundle/skills/video/openscreen-capture/scripts/capture.mjs "$context/capture.mjs"
+    printf '%s\n' "==> Building $image (linux/amd64)" >&2
+    docker buildx build --platform linux/amd64 \
+        --label "org.opencontainers.image.version=$(bun -p 'Bun.YAML.parse(await Bun.file("oma/versions.yaml").text()).version')" \
+        --label "org.opencontainers.image.revision=${OMA_SOURCE_REVISION:-$(git rev-parse HEAD)}" \
+        --label "org.opencontainers.image.source=https://github.com/openmarketing-agency/openmarketing.agency" \
+        --tag "$image" --output "${OMA_IMAGE_OUTPUT:-type=docker}" "$context"
+    exit
+fi
 if [[ "$mode" == console || "$mode" == console-dev ]]; then
     # A console-only build does not validate or build the CLI or agent.
     OMA_CONSOLE_VERSION=$(bun -p 'require("./oma-console/package.json").version')
@@ -12,7 +30,7 @@ if [[ "$mode" == console || "$mode" == console-dev ]]; then
 elif [[ "$mode" == check ]]; then
     exec bun oma/manifest.ts "$@"
 else
-    printf '%s\n' 'Use oma/build.sh console|console-dev|check [tag]' >&2
+    printf '%s\n' 'Use oma/build.sh console|console-dev|openscreen|check [tag]' >&2
     exit 2
 fi
 if ! docker buildx version >/dev/null 2>&1; then

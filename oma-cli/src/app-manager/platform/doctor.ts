@@ -22,7 +22,7 @@ export async function probePort(port: number) {
 }
 export async function doctor(
   ctx: Context,
-  ports?: { http_port: number; https_port: number; tls: string },
+  ports?: { http_port: number; https_port: number; private_port?: number; tls: string },
   scheduling = false,
 ) {
   const checks: DoctorCheck[] = [];
@@ -102,7 +102,8 @@ export async function doctor(
       'Increase Docker memory',
     );
     const config = await ctx.config().catch(() => null);
-    const ingress = ports ?? config?.ingress ?? { http_port: 80, https_port: 443, tls: 'off' };
+    const ingress: { http_port: number; https_port: number; private_port?: number; tls: string } =
+      ports ?? config?.ingress ?? { http_port: 80, https_port: 443, private_port: 8090, tls: 'off' };
     const own =
       parseDockerJson(
         (await docker(ctx, ['ps', '--filter', `label=com.docker.compose.project=${ctx.appProject('traefik')}`, '--format', 'json'])).stdout,
@@ -113,6 +114,14 @@ export async function doctor(
         own ? 'ok' : await probePort(port),
         `Ingress port ${port} ${own ? 'owned by Traefik' : 'checked'}`,
         'Choose a free port with init --http-port / --https-port',
+      );
+    // Loopback-only entrypoint for private routes (OpenScreen's MCP endpoint, for example).
+    if (ingress.private_port)
+      add(
+        `port_${ingress.private_port}`,
+        own ? 'ok' : await probePort(ingress.private_port),
+        `Private route port 127.0.0.1:${ingress.private_port} ${own ? 'owned by Traefik' : 'checked'}`,
+        'Choose a free port with init --private-port',
       );
     if (config) {
       const network = await docker(ctx, ['network', 'inspect', ctx.edgeNetwork, '--format', 'json'], {

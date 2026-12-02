@@ -228,7 +228,7 @@ test('scheduler adapter uses mocked systemd and launchd without invoking host se
   await ctx.saveConfig({
     instance_id: 'inst_unit',
     base_domain: 'localhost',
-    ingress: { http_port: 18080, https_port: 18443, tls: 'off', acme_email: null },
+    ingress: { http_port: 18080, https_port: 18443, private_port: 8090, tls: 'off', acme_email: null },
     channel: 'stable',
     release_url: 'https://example.com',
     updates: 'notify',

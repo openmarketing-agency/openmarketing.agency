@@ -289,6 +289,14 @@ test("chat reports progress from the same scoped poll as its prompt and final an
   } });
   payload = { status: "stopping", tool: "terminal" };
   assert.deepEqual(await read(), { status: "running", phase: "stopping" });
+  payload = { status: "failed", output: `OpenRouter HTTP 401: API key expired. Private detail: ${key}` };
+  assert.deepEqual(await read(), {
+    status: "failed", failureReason: "The model provider’s API key has expired. Replace it in Settings, then try again.",
+  });
+  payload = { status: "failed", error: { code: 429, message: `Private detail: ${key}` } };
+  assert.deepEqual(await read(), {
+    status: "failed", failureReason: "The model provider rate-limited the request. Wait a moment, then send your message again.",
+  });
   payload = { status: "completed", output: "Final reply" };
   assert.deepEqual(await read(), { status: "completed", answer: "Final reply" });
 });

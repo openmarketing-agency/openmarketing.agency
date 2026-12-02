@@ -1,6 +1,9 @@
 import { z } from 'zod';
 export const AppId = z.string().regex(/^[a-z][a-z0-9-]{1,30}$/);
 export const DeploymentId = z.uuidv4();
+// Image platforms an app can run on. Most apps ship both; a single-arch app declares the one it has.
+export const Platform = z.enum(['linux/amd64', 'linux/arm64']);
+export const ALL_PLATFORMS = Platform.options;
 const Hook = z.object({
   service: AppId,
   script: z.string().regex(/^hooks\/[a-zA-Z0-9._/-]+\.sh$/),
@@ -23,6 +26,9 @@ export const Manifest = z
           service: AppId,
           port: z.number().int().min(1).max(65535),
           host: z.string(),
+          // A private route is served only on Traefik's loopback entrypoint, by path
+          // (http://127.0.0.1:<private_port>/<appId>), never on a public host or tunnel.
+          private: z.boolean().default(false),
         }),
       )
       .default([]),
@@ -81,11 +87,19 @@ export const Manifest = z
       on_public_url: Hook.nullable().optional(),
     }),
     ready_timeout: z.number().int().positive().default(180),
+    platforms: z.array(Platform).min(1).default([...ALL_PLATFORMS]),
   })
   .strict()
   .superRefine((m, c) => {
     if (m.main_service !== m.id)
       c.addIssue({ code: 'custom', message: 'main_service must equal id', path: ['main_service'] });
+    if (new Set(m.platforms).size !== m.platforms.length)
+      c.addIssue({ code: 'custom', message: 'Duplicate platform', path: ['platforms'] });
+    const priv = m.routes.filter((r) => r.private);
+    if (priv.length > 1)
+      c.addIssue({ code: 'custom', message: 'At most one private route per app', path: ['routes'] });
+    if (priv.length && m.routes.length !== priv.length)
+      c.addIssue({ code: 'custom', message: 'An app with a private route cannot also have public routes', path: ['routes'] });
     for (const field of ['env', 'routes', 'volumes'] as const) {
       const keys = m[field].map((v: any) => v.name ?? v.key);
       if (new Set(keys).size !== keys.length)
@@ -99,6 +113,8 @@ export const Config = z.object({
   ingress: z.object({
     http_port: z.number().int().min(1).max(65535),
     https_port: z.number().int().min(1).max(65535),
+    // Loopback-only Traefik entrypoint for private routes; never published beyond 127.0.0.1.
+    private_port: z.number().int().min(1).max(65535).default(8090),
     tls: z.enum(['off', 'acme']),
     acme_email: z.string().nullable(),
   }),

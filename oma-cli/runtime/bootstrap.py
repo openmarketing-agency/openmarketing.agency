@@ -320,6 +320,10 @@ def bootstrap_native(root, host, port, provision_missing):
         atomic_write(seed_dir / "workspace.key", token_hex(32).encode())
     if dashboard is None:
         atomic_write(root / ".oma-dashboard-token", (token_hex(32) + "\n").encode())
+    # Clients can outlive a gateway shutdown. Only the OMA supervisor may start its successor.
+    marker = managed_path(seed_dir, "supervised-gateway")
+    if not marker.is_file():
+        atomic_write(marker, b"1\n")
 
 
 def private_parent_pipe(fd):

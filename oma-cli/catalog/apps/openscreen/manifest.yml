@@ -1,0 +1,39 @@
+id: openscreen
+name: OpenScreen
+version: 2.4.0
+description: Headless screen recorder and editor for product demo videos, private to this host and reached through Workspace
+resources:
+  memory_mb: 1536
+  disk_mb: 4096
+requires:
+  - traefik
+main_service: openscreen
+# OpenScreen ships x86_64 Linux builds only.
+platforms:
+  - linux/amd64
+routes:
+  # Private: Traefik's loopback entrypoint only (http://127.0.0.1:<private_port>/openscreen).
+  # Workspace forwards agents' MCP calls here; no public host, domain or tunnel.
+  - name: api
+    service: openscreen
+    port: 8931
+    host: "{appId}.{base_domain}"
+    private: true
+volumes:
+  # Takes, projects and exports. Workspace copies finished videos into agents' saves/.
+  - key: media
+    backup: skip
+env:
+  - name: OPENSCREEN_API_KEY
+    generate: token:64
+    secret: true
+hooks:
+  setup:
+    service: openscreen
+    script: hooks/app.sh
+    timeout: 180
+  verify:
+    service: openscreen
+    script: hooks/app.sh
+    timeout: 60
+ready_timeout: 300

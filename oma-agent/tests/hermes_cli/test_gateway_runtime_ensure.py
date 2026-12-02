@@ -34,6 +34,7 @@ def test_unmanaged_runtime_drops_session_config_bypass_flags(tmp_path, monkeypat
     monkeypatch.setenv('RUNTIME_TEST_SENTINEL', 'retained')
     monkeypatch.setattr(gateway_windows, 'windowless_gateway_restart_spec',
                         lambda command: (command, None, {'RUNTIME_TEST_OVERLAY': '1'}))
+    # This test exercises Popen's environment, not macOS's one-off launchd path.
     monkeypatch.setattr(start, 'start_gateway_job', lambda *args, **kwargs: None)
     captured = {}
     child = SimpleNamespace(pid=123)
@@ -45,6 +46,48 @@ def test_unmanaged_runtime_drops_session_config_bypass_flags(tmp_path, monkeypat
     assert all(key not in captured['env'] for key in flags)
     assert captured['env']['RUNTIME_TEST_SENTINEL'] == 'retained'
     assert all(os.environ[key] == '1' for key in flags)
+
+
+@pytest.mark.parametrize("named_profile", [False, True])
+def test_oma_clients_attach_to_supervisor_but_never_start_a_replacement(tmp_path, monkeypatch, named_profile):
+    from hermes_cli import gateway_runtime as runtime, gateway_runtime_service as service, gateway_runtime_start as start
+    from hermes_cli.gateway_client import GatewayUnavailableError
+    from hermes_cli.gateway_owner_restart import restartable
+
+    root = tmp_path / "agent"
+    home = root / "profiles" / "worker" if named_profile else root
+    home.mkdir(mode=0o700, parents=True)
+    marker = root / ".oma" / "supervised-gateway"
+    marker.parent.mkdir(mode=0o700)
+    marker.touch(mode=0o600)
+    endpoint = runtime.GatewayEndpoint("profile", "instance", 1, 1, "http://127.0.0.1:8642", "external", frozenset())
+    ready = runtime.GatewayDiscovery("ready", endpoint)
+    observed = ready
+    monkeypatch.setattr(runtime, "discover_gateway_endpoint", lambda *a, **k: observed)
+    registered = service.ExistingService("launchd", ("unused-launch-command",))
+    monkeypatch.setattr(service, "discover_existing_gateway_service",
+                        lambda target, **k: registered if target == root.resolve() else None)
+    launches = []
+    monkeypatch.setattr(service, "start_existing_gateway_service", lambda target, **k: launches.append(target))
+
+    def launch(target, **kwargs):
+        launches.append(target)
+        raise service.RuntimeStartError("fixture_spawn")
+
+    monkeypatch.setattr(start, "spawn_unmanaged_gateway", launch)
+    assert runtime.ensure_gateway_runtime(home, timeout=3, idle_exit=True) == ready
+    observed = runtime.GatewayDiscovery("absent")
+    verdict = runtime.ensure_gateway_runtime(home, timeout=3, idle_exit=True)
+    assert (verdict.state, verdict.reason_code, launches) == ("absent", "oma_supervisor_required", [])
+    assert runtime.ensure_gateway_runtime(home, timeout=3, idle_exit=True) == verdict
+    assert restartable(GatewayUnavailableError("owner stopped", verdict.state, verdict.reason_code))
+    assert not launches
+
+    # The policy is per installation: ordinary Hermes homes can still start on demand.
+    unmanaged = tmp_path / "ordinary"
+    unmanaged.mkdir(mode=0o700)
+    assert runtime.ensure_gateway_runtime(unmanaged, timeout=3, idle_exit=True).reason_code == "fixture_spawn"
+    assert launches == [unmanaged.resolve()]
 
 
 @pytest.mark.platforms("linux")
@@ -458,6 +501,8 @@ def test_named_profile_without_multiplex_evidence_starts_the_host_gateway(tmp_pa
 @pytest.mark.parametrize("registered_service", [False, True])
 def test_oma_managed_gateway_is_never_started_by_client(tmp_path, monkeypatch, named_profile, registered_service):
     from hermes_cli import gateway_runtime as runtime, gateway_runtime_service as service, gateway_runtime_start as start
+    from hermes_cli.gateway_client import GatewayUnavailableError
+    from hermes_cli.gateway_owner_restart import restartable
 
     root = tmp_path / "oma-agent-home"
     marker = root / ".oma" / "workspace.key"
@@ -479,6 +524,7 @@ def test_oma_managed_gateway_is_never_started_by_client(tmp_path, monkeypatch, n
 
     assert (result.state, result.reason_code) == ("inaccessible", "gateway_managed_by_oma")
     assert "make dev" in result.detail and "oma start" in result.detail
+    assert restartable(GatewayUnavailableError("owner stopped", result.state, result.reason_code))
     assert launched == []
 
 

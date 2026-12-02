@@ -75,6 +75,25 @@ const numeric = (input: string, label: string) => {
 const account = (name: string) => process.env[name] || undefined;
 const configPath = (oma: string) => join(oma, 'native-install.json');
 const composePath = (oma: string) => join(oma, 'compose.native.yaml');
+// Relative for the Unix socket path limit, like agentSocket. Keep the listener
+// inside the root-only logs directory as well as setting its socket mode.
+const browserSocket = './.oma/logs/camofox.sock';
+function browserSocketEntry() {
+  const parent = lstatSync('./.oma/logs', { throwIfNoEntry: false });
+  if (!parent) return;
+  if (!parent.isDirectory() || parent.uid !== 0 || (parent.mode & 0o7777) !== 0o700) {
+    throw new Error('Unsafe OMA supervisor logs directory.');
+  }
+  const entry = lstatSync(browserSocket, { throwIfNoEntry: false });
+  if (entry && (!entry.isSocket() || entry.uid !== 0 || (entry.mode & 0o777) !== 0o600)) {
+    throw new Error('Unsafe OMA Camofox supervisor socket.');
+  }
+  return entry;
+}
+type SupervisedBrowser = {
+  pause(): Promise<void>; resume(): Promise<void>; signal: AbortSignal;
+  cancelled: AbortSignal; expected?: boolean; report?: ReportAppProgress;
+};
 function readPin(oma: string): NativePin {
   const pin: NativePin = JSON.parse(read(configPath(oma)));
   if (pin?.schema !== 1 || typeof pin.agentUser !== 'string' || !pin.identity || !pin.consoleIdentity || !pin.settings?.ports || !pin.settings.console) throw new Error('Invalid native OMA identity or configuration.');
@@ -264,6 +283,30 @@ export function nativeStack(dir: string, project: string) {
     process.on('SIGTERM', stop);
     void supervisor.failure.then(error => abort.abort(error));
     let bridge: ReturnType<typeof startNativeAppManager> | undefined;
+    let browserControl: ReturnType<typeof Bun.serve> | undefined;
+    let browserWork: Promise<void> | undefined;
+    async function setSupervisedBrowser(enabled: boolean, options: Pick<SupervisedBrowser, 'expected' | 'report'> = {},
+      cancelled = abort.signal, fromCli = false) {
+      cancelled.throwIfAborted();
+      if (phase !== 'ready' || browserWork) {
+        if (fromCli) throw new Error('OMA supervisor is not ready or another stack operation is in progress.');
+        throw new AppBridgeError('busy');
+      }
+      verifyNativeHost();
+      const work = withLock(async () => {
+        const manifest = installedNative(oma);
+        if (!manifest || manifest.version !== version) throw new AppBridgeError('stale');
+        const current = readPin(oma);
+        await verifyPin(current);
+        await changeBrowser(manifest, current, enabled, {
+          async pause() { for (const name of [...nativeAgentServices].reverse()) await supervisor.stop(name); },
+          async resume() { abort.signal.throwIfAborted(); await withAgent(version, current, { foreground: supervisor, signal: abort.signal }).start(); },
+          signal: abort.signal, cancelled, ...options,
+        });
+      }, !fromCli);
+      browserWork = work;
+      try { await work; } finally { browserWork = undefined; }
+    }
     try {
       ({ credentialsChanged } = await agent.start());
       abort.signal.throwIfAborted();
@@ -274,18 +317,29 @@ export function nativeStack(dir: string, project: string) {
       abort.signal.throwIfAborted();
       bridge = startNativeAppManager({ oma, ports: pin.settings.ports, credentials: await agent.appManagerCredentials(), docker: catalogDocker(), camofox: {
         status: () => browserStatus(),
-        async set(enabled, expected, report) {
-          abort.signal.throwIfAborted();
-          if (phase !== 'ready') throw new AppBridgeError('busy');
-          const manifest = installedNative(oma);
-          if (!manifest || manifest.version !== version) throw new AppBridgeError('stale');
-          const workers = {
-            async pause() { for (const name of [...nativeAgentServices].reverse()) await supervisor.stop(name); },
-            async resume() { abort.signal.throwIfAborted(); await agent.start(); },
-          };
-          await setBrowser(manifest, enabled, { workers, expected, report, signal: abort.signal });
-        },
+        set: (enabled, expected, report) => setSupervisedBrowser(enabled, { expected, report }),
       } });
+      // This supervisor already holds the installation's primary socket, so a
+      // matching Camofox socket left by an earlier process is stale.
+      if (browserSocketEntry()) rmSync(browserSocket);
+      const mask = process.umask(0o177);
+      try {
+        browserControl = Bun.serve({ unix: browserSocket, development: false, maxRequestBodySize: 1,
+          async fetch(request, server) {
+            const route = new URL(request.url).pathname;
+            if (request.method !== 'POST' || ![`/${version}/enable`, `/${version}/disable`].includes(route)) {
+              return new Response('Invalid OMA Camofox request.', { status: 404 });
+            }
+            server.timeout(request, 0); // Docker and worker readiness checks have their own deadlines.
+            try {
+              await setSupervisedBrowser(route.endsWith('/enable'), {}, AbortSignal.any([abort.signal, request.signal]), true);
+              return new Response(null, { status: 204 });
+            } catch (error) {
+              return new Response(error instanceof Error ? error.message : 'Camofox could not be changed.', { status: 500 });
+            }
+          },
+        });
+      } finally { process.umask(mask); }
       abort.signal.throwIfAborted();
       phase = 'ready';
       await ended;
@@ -294,8 +348,10 @@ export function nativeStack(dir: string, project: string) {
       if (!(abort.signal.aborted && abort.signal.reason?.name === 'AbortError')) throw error;
     } finally {
       phase = 'stopping';
-      try { await bridge?.close(); }
-      finally {
+      try {
+        const closed = await Promise.allSettled([bridge?.close(), browserControl?.stop(), browserWork?.catch(() => {})]);
+        for (const result of closed) if (result.status === 'rejected') throw result.reason;
+      } finally {
         try { await syncCatalogRuntime(oma, 'stop', catalogDocker()); }
         finally {
           try { await supervisor.shutdown(); }
@@ -482,76 +538,105 @@ export function nativeStack(dir: string, project: string) {
     if (!paths.length) throw new Error('No native agent logs yet. Run oma start agent.');
     return waitFor('/usr/bin/tail', ['-n', '100', ...(follow ? ['-F'] : []), '--', ...paths], installedBaseEnv);
   }
-  async function setBrowser(manifest: NativeManifest, enable: boolean, live?: {
-    workers: { pause(): Promise<void>; resume(): Promise<void> }; expected: boolean; report: ReportAppProgress; signal: AbortSignal;
-  }) {
+  async function setBrowser(manifest: NativeManifest, enable: boolean) {
     verifyNativeHost();
-    await withLock(async () => {
+    const supervised = await withLock(async () => {
       const pin = readPin(oma);
       await verifyPin(pin);
       if (installedNative(oma)?.version !== manifest.version) throw new Error('The native release changed; retry the command.');
-      const wasEnabled = browser();
-      if (live && wasEnabled !== live.expected) throw new AppBridgeError('stale');
-      await assertNoUnmanagedAgent(manifest.version, pin);
-      const before = await running(manifest);
-      const next = live ? pin : { ...pin, settings: nativeDeploymentSettings(dir, process.env, enable) };
+      // Preserve CLI validation of operator settings, including environment port overrides.
+      const next = { ...pin, settings: nativeDeploymentSettings(dir, process.env, enable) };
       if (JSON.stringify(next.settings.ports) !== JSON.stringify(pin.settings.ports)) throw new Error('Apply port settings with oma setup before changing Camofox.');
-      if (enable && new Set(Object.values(next.settings.ports)).size !== Object.keys(next.settings.ports).length) {
-        throw new Error('Set a distinct Camofox port with oma setup before enabling it.');
+      const state = await supervisorStatus(manifest.version);
+      if (state) {
+        if (state.phase !== 'ready') throw new Error('OMA agent supervisor is not ready; retry once it is steady.');
+        return true;
       }
-      const step = async (stage: AppStage, work: () => void | Promise<void>) => {
-        live?.report({ ...stage, status: 'running' });
-        try { live?.signal.throwIfAborted(); await work(); }
-        catch (error) { live?.report({ ...stage, status: 'failed' }); throw error; }
-        live?.report({ ...stage, status: 'succeeded' });
-      };
-      const browserCompose = async (args: string[]) => {
-        const { command, env } = composeInvocation(dir, oma, project.replace('oma-', 'oma-native-'), args, true);
-        await dockerBackground(command, env);
-      };
-      const resume = () => live ? live.workers.resume() : start(manifest, next, ['agent']);
-      const browserStage = (stage: 'pulling_images' | 'starting_app' | 'stopping_app'): AppStage => ({ stage, app_id: 'camofox' });
+      await changeBrowser(manifest, next, enable);
+      return false;
+    });
+    if (!supervised) return;
+    // The supervisor acquires the operation lock for the entire mutation and
+    // rollback. Never fall back to stopping a running (possibly older) supervisor.
+    if (!browserSocketEntry()) throw new Error('The running OMA supervisor does not support this Camofox command. Use Console Apps or restart OMA at a convenient time.');
+    let response: Response;
+    try {
+      const verb = enable ? 'enable' : 'disable';
+      response = await fetch(`http://localhost/${manifest.version}/${verb}`, { unix: browserSocket, method: 'POST', redirect: 'error' });
+    } catch (error) {
+      throw new Error('Lost contact with the OMA supervisor. Check oma camofox status before retrying.', { cause: error });
+    }
+    if (response.status !== 204) throw new Error(await response.text());
+  }
+  // Called with the operation lock, either by the supervisor (both entry points)
+  // or by the CLI when there are no supervised workers to pause.
+  async function changeBrowser(manifest: NativeManifest, pin: NativePin, enable: boolean, live?: SupervisedBrowser) {
+    live?.cancelled.throwIfAborted();
+    const wasEnabled = browser();
+    if (live?.expected !== undefined && wasEnabled !== live.expected) throw new AppBridgeError('stale');
+    await assertNoUnmanagedAgent(manifest.version, pin);
+    const before = await running(manifest);
+    if (before.includes('agent') !== Boolean(live)) throw new Error('The OMA supervisor changed; retry the command.');
+    if (enable && new Set(Object.values(pin.settings.ports)).size !== Object.keys(pin.settings.ports).length) {
+      throw new Error('Set a distinct Camofox port with oma setup before enabling it.');
+    }
+    const step = async (stage: AppStage, work: () => void | Promise<void>) => {
+      live?.report?.({ ...stage, status: 'running' });
+      try { live?.cancelled.throwIfAborted(); await work(); }
+      catch (error) { live?.report?.({ ...stage, status: 'failed' }); throw error; }
+      live?.report?.({ ...stage, status: 'succeeded' });
+    };
+    const browserCompose = async (args: string[]) => {
+      const { command, env } = composeInvocation(dir, oma, project.replace('oma-', 'oma-native-'), args, true);
+      await dockerBackground(command, env);
+    };
+    const startBrowser = () => browserCompose(['up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '150', 'camofox']);
+    const stopBrowser = () => browserCompose(['stop', 'camofox']);
+    const configure = (enabled: boolean) => withAgent(manifest.version, pin).configureCamofox(enabled);
+    const browserStage = (stage: 'pulling_images' | 'starting_app' | 'stopping_app'): AppStage => ({ stage, app_id: 'camofox' });
+    let paused = false, resuming = false, configuring = false, keyCreated = false, sidecarChange = false;
+    try {
       if (enable && !wasEnabled) {
         progress('Preparing Camofox');
         await step(browserStage('pulling_images'), async () => {
           await dockerBackground(['pull', manifest.images.camofox]);
+          live?.cancelled.throwIfAborted();
           atomic(browserFile, randomBytes(32).toString('hex'));
+          keyCreated = true;
         });
       }
-      let paused = false;
-      let configuring = false;
-      try {
-        // Keep the existing workers running while Docker downloads and starts the sidecar.
-        if (enable && before.length) await step(browserStage('starting_app'), () => browserCompose(
-          ['up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '150', 'camofox']));
-        if (before.includes('agent')) await step({ stage: 'pausing_agents' }, async () => {
-          paused = true;
-          await (live ? live.workers.pause() : stop(manifest, pin, ['agent']));
-        });
-        if (!enable && wasEnabled) await step(browserStage('stopping_app'), () => browserCompose(['stop', 'camofox']));
-        await step({ stage: 'syncing_agent_profiles' }, async () => {
-          configuring = true;
-          progress(enable ? 'Configuring Camofox for OMA agents' : 'Removing managed Camofox access from OMA agents');
-          await withAgent(manifest.version, next).configureCamofox(enable);
-        });
-        if (!enable && wasEnabled) rmSync(browserFile);
-        if (paused) await step({ stage: 'resuming_agents' }, resume);
-      } catch (error) {
-        try {
-          if (enable && !wasEnabled) {
-            try {
-              await browserCompose(['stop', 'camofox']);
-            } finally {
-              try { if (configuring) await withAgent(manifest.version, pin).configureCamofox(false); }
-              finally { rmSync(browserFile, { force: true }); }
-            }
-          }
-        } finally {
-          if (paused && !live?.signal.aborted) await resume();
-        }
-        throw error;
+      // Keep the existing workers running while Docker downloads and starts the sidecar.
+      if (enable && before.length) await step(browserStage('starting_app'), () => { sidecarChange = true; return startBrowser(); });
+      if (live) await step({ stage: 'pausing_agents' }, async () => { paused = true; await live.pause(); });
+      if (!enable && wasEnabled) await step(browserStage('stopping_app'), () => { sidecarChange = true; return stopBrowser(); });
+      await step({ stage: 'syncing_agent_profiles' }, async () => {
+        configuring = true;
+        progress(enable ? 'Configuring Camofox for OMA agents' : 'Removing managed Camofox access from OMA agents');
+        await configure(enable);
+      });
+      if (live) await step({ stage: 'resuming_agents' }, async () => { resuming = true; await live.resume(); });
+      live?.cancelled.throwIfAborted();
+      if (!enable && wasEnabled) rmSync(browserFile);
+    } catch (error) {
+      const failures: unknown[] = [];
+      const restore = async (work: () => void | Promise<void>) => {
+        try { await work(); } catch (failure) { failures.push(failure); }
+      };
+      // Cancellation or a failed final key removal can land after workers
+      // resumed. Quiesce them again before touching their profile state.
+      if (resuming && live) await restore(() => live.pause());
+      if (sidecarChange && enable && !before.includes('camofox')) await restore(stopBrowser);
+      if (sidecarChange && !enable && before.includes('camofox')) await restore(startBrowser);
+      if (configuring && enable !== wasEnabled) await restore(() => configure(wasEnabled));
+      if (keyCreated) await restore(() => rmSync(browserFile, { force: true }));
+      // A disconnected CLI cancels the change, not recovery. On supervisor
+      // shutdown, let the normal teardown own the workers instead.
+      if (paused && live && !live.signal.aborted) await restore(() => live.resume());
+      if (failures.length) {
+        throw new AggregateError([error, ...failures], 'Could not change Camofox and fully restore its previous state. Check oma logs agent.');
       }
-    }, !!live);
+      throw error;
+    }
   }
   async function browserStatus() {
     await verifyPin(readPin(oma));

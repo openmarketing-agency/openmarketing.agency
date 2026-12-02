@@ -7,7 +7,7 @@ import { docker, compose, pull, up, containers, parseDockerJson } from '../docke
 import { hook, verifyApp } from './hooks';
 import { renderRoutes, syncRoutes } from '../routing';
 import { backupBeforeChange, selectSnapshot, restic } from '../backup';
-import { OmaError, assert, asError } from '../core/errors';
+import { EXIT, OmaError, assert, asError } from '../core/errors';
 import { planFor, mutate, type Operation } from '../core/operation';
 import { AppId, AppLock, type AppManifest, type InstalledApp } from '../schemas';
 export function assignments(values: string[] = []): Record<string, string> {
@@ -107,6 +107,8 @@ export async function installOne(
     }
     const links = await resolveLinks(ctx, m, options.selections ?? {});
     const app_id = m.id;
+    if (m.routes.some((r) => r.private))
+      await op.step('Enable private routes in Traefik', () => ensurePrivateIngress(ctx), { stage: 'configuring_app', app_id });
     await op.step(`Render ${m.id}`, () => renderApp(ctx, m, { ...options, links, restoredConfig }), { stage: 'configuring_app', app_id });
     if (restoredConfig) await ctx.loadSecrets();
     await op.step(`Pull ${m.id}`, () => pull(ctx, m.id), { stage: 'pulling_images', app_id });
@@ -129,6 +131,45 @@ export async function installOne(
       await op.log('install_failed', { app: m.id, logs: logs.stdout, stderr: logs.stderr });
     }
     throw e;
+  }
+}
+/**
+ * Instances installed before private routes existed publish no private entrypoint. Re-render
+ * Traefik (static config + loopback port) and recreate it once, before the first private route.
+ */
+export async function ensurePrivateIngress(ctx: Context) {
+  const traefik = await ctx.appOrNull('traefik');
+  if (!traefik) return;
+  const config = await ctx.config();
+  const generated = await fs.readFile(path.join(ctx.appDir('traefik'), 'compose.generated.yml'), 'utf8').catch(() => '');
+  if (generated.includes(`127.0.0.1:${config.ingress.private_port}:`)) return;
+  await renderApp(ctx, traefik.manifest);
+  await up(ctx, 'traefik');
+}
+/** Docker's daemon architecture (`docker info`) as an image platform; null when unknown. */
+export function dockerPlatform(architecture: unknown): string | null {
+  const arch = String(architecture ?? '').toLowerCase();
+  if (['x86_64', 'amd64'].includes(arch)) return 'linux/amd64';
+  if (['aarch64', 'arm64'].includes(arch)) return 'linux/arm64';
+  return null;
+}
+/**
+ * Refuse a single-arch app on a Docker host of another architecture. OMA_APPS_ALLOW_EMULATION=1
+ * runs it under the host's emulation instead (Docker Desktop on Apple Silicon): slower, development only.
+ */
+export function checkPlatforms(ctx: Context, apps: AppManifest[], host: string | null) {
+  for (const m of apps) {
+    if (!host || m.platforms.includes(host as AppManifest['platforms'][number])) continue;
+    if (process.env.OMA_APPS_ALLOW_EMULATION === '1') {
+      ctx.warn('EMULATED_PLATFORM', `${m.name} runs on ${m.platforms.join(', ')} only; running it emulated on this ${host} Docker host`);
+      continue;
+    }
+    throw new OmaError(
+      'UNSUPPORTED_PLATFORM',
+      `${m.name} runs on ${m.platforms.join(', ')} only; this Docker host is ${host}`,
+      EXIT.PRECONDITION,
+      `Install ${m.name} on a ${m.platforms.join(' or ')} Docker host, or set OMA_APPS_ALLOW_EMULATION=1 to try it under emulation for development.`,
+    );
   }
 }
 export function installPlan(order: AppManifest[]) {
@@ -185,6 +226,7 @@ export async function applyInstall(
       for (const m of planned)
         if (info.MemTotal / 1048576 < m.resources.memory_mb)
           throw new OmaError('LOW_MEMORY', `Insufficient Docker memory for ${m.id}`, 3);
+      checkPlatforms(ctx, planned, dockerPlatform(info.Architecture));
     }
   }, { stage: 'checking_capacity' });
   const results = [];
@@ -471,6 +513,7 @@ export async function domain(
     (r) => r.name === (routeName ?? app.manifest.routes[0]?.name),
   );
   if (!route) throw new OmaError('ROUTE_NOT_FOUND', 'Route not found', 9);
+  assert(!route.private, 'PRIVATE_ROUTE', `${id}/${route.name} is private to this host and cannot have a public domain`, 2);
   return mutate(
     ctx,
     planFor(
