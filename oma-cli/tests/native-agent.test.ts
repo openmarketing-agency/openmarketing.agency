@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, chownSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { nativeAgent, resolveNativeAgentUser, validateNativeAgentProject, type NativeAgentOptions, type NativeAgentRunner, type NativeAgentService } from '../src/native-agent';
+import { nativeAgent, resolveNativeAgentUser, resolveNativeInstallUser, validateNativeAgentProject, type NativeAgentIdentity, type NativeAgentOptions, type NativeAgentRunner, type NativeAgentService } from '../src/native-agent';
 import type { ForegroundCommand } from '../src/foreground-supervisor';
 
 const uid = 7711;
@@ -12,20 +12,15 @@ const consoleUid = 1000;
 const prefix = 'oma-0123456789abcdef';
 const account = `oma-agent:x:${uid}:${gid}::/nonexistent:/usr/sbin/nologin`;
 
-function accountLookup(groups = 'oma-agent'): NativeAgentRunner {
-  return async ([command, arg, value]) => {
+function accountLookup(): NativeAgentRunner {
+  return async ([command, arg]) => {
     if (command === '/usr/bin/getent' && arg === 'passwd') {
       return { code: 0, stdout: `${account}\n` };
     }
     if (command === '/usr/bin/id' && arg === '-P') {
       return { code: 0, stdout: `oma-agent:*:${uid}:${gid}::0:0:OMA Agent:/nonexistent:/usr/bin/false\n` };
     }
-    if (command === '/usr/bin/id' && arg === '-Gn' && value === 'oma-agent') {
-      return { code: 0, stdout: `${groups}\n` };
-    }
-    if (command === '/usr/bin/id' && arg === '-G' && value === 'oma-agent') {
-      return { code: 0, stdout: `${gid}\n` };
-    }
+
     return { code: 1, stdout: '' };
   };
 }
@@ -36,13 +31,27 @@ describe('runtime user', () => {
     await expect(resolveNativeAgentUser('oma-agent', consoleUid, { uid, gid: gid + 1 }, accountLookup())).rejects.toThrow('changed');
   });
 
-  test('rejects root, console UID and privileged groups', async () => {
+  test('rejects root and an explicitly shared Console UID', async () => {
     await expect(resolveNativeAgentUser('root', consoleUid, undefined, async () => {
       throw new Error('must reject before running a command');
-    })).rejects.toThrow('dedicated');
-    await expect(resolveNativeAgentUser('oma-agent', uid, undefined, accountLookup())).rejects.toThrow('dedicated');
-    for (const group of ['root', 'sudo', 'wheel', 'docker', 'admin']) {
-      await expect(resolveNativeAgentUser('oma-agent', consoleUid, undefined, accountLookup(`oma-agent ${group}`))).rejects.toThrow('privileged');
+    })).rejects.toThrow('non-root');
+    await expect(resolveNativeAgentUser('oma-agent', uid, undefined, accountLookup())).rejects.toThrow('distinct');
+  });
+
+  test('fresh installs use the sudo caller without requiring a separate account', async () => {
+    expect(await resolveNativeInstallUser(String(uid), undefined, accountLookup())).toEqual({
+      agentUser: String(uid), identity: { uid, gid }, consoleUid: 1000,
+    });
+    const user1000: NativeAgentRunner = async (argv) => {
+      const result = await accountLookup()(argv);
+      return { ...result, stdout: result.stdout.replace(`:${uid}:`, ':1000:') };
+    };
+    expect(await resolveNativeInstallUser('1000', undefined, user1000)).toEqual({
+      agentUser: '1000', identity: { uid: 1000, gid }, consoleUid: 10001,
+    });
+    await expect(resolveNativeInstallUser('1000', 1000, user1000)).rejects.toThrow('distinct');
+    for (const invalid of [undefined, '0', 'root']) {
+      await expect(resolveNativeInstallUser(invalid, undefined, accountLookup())).rejects.toThrow('sudo oma install');
     }
   });
 });
@@ -57,14 +66,13 @@ test('OS account lookup agrees by name and UID for the daemon account', async ()
   expect(await resolveNativeAgentUser('1', consoleUid, { uid: 1, gid: 1 }, lookup)).toEqual({ uid: 1, gid: 1 });
   if (process.platform === 'darwin' && process.getuid!() !== 0) {
     const current = String(process.getuid!());
-    const groups = await lookup(['/usr/bin/id', '-Gn', current]);
-    if (groups.stdout.trim().split(/\s+/).includes('admin')) {
-      await expect(resolveNativeAgentUser(current, consoleUid, undefined, lookup)).rejects.toThrow('privileged');
-    }
+    expect(await resolveNativeAgentUser(current, undefined, undefined, lookup)).toEqual({
+      uid: process.getuid!(), gid: process.getgid!(),
+    });
   }
 });
 
-test.skipIf(process.geteuid?.() !== 0)('installed launcher probes project access as the dedicated account', async () => {
+test.skipIf(process.geteuid?.() !== 0)('installed launcher probes project access as the pinned account', async () => {
   const identity = await resolveNativeAgentUser('daemon', consoleUid);
   await validateNativeAgentProject('/usr', identity);
   const rootHome = process.platform === 'darwin' ? '/private/var/root' : '/root';
@@ -74,11 +82,28 @@ test.skipIf(process.geteuid?.() !== 0)('installed launcher probes project access
   }
 });
 
+const testCallerUid = process.env.SUDO_UID;
+test.skipIf(process.geteuid?.() !== 0 || !testCallerUid)('installed launcher preserves access through a supplementary group', async () => {
+  const { identity } = await resolveNativeInstallUser(testCallerUid);
+  const groups = spawnSync('/usr/bin/id', ['-G', testCallerUid!], { encoding: 'utf8' });
+  expect(groups.status).toBe(0);
+  const group = groups.stdout.trim().split(/\s+/).map(Number).find(gid => gid > 0 && gid !== identity.gid);
+  expect(group).toBeDefined();
+  // A private temp directory below a writable parent would fail the production path check.
+  const parent = process.platform === 'darwin' ? '/private/var' : '/';
+  const project = mkdtempSync(join(parent, 'oma-group-probe-'));
+  try {
+    chownSync(project, 0, group!);
+    chmodSync(project, 0o750);
+    await validateNativeAgentProject(project, identity);
+  } finally { rmSync(project, { recursive: true }); }
+});
+
 function expectInstalledArgv(argv: readonly string[], identity: { uid: number; gid: number }, command: string) {
   expect(argv).toContain(command);
   if (process.platform === 'linux') {
-    expect(argv.slice(0, 6)).toEqual(['/usr/bin/setpriv', `--reuid=${identity.uid}`, `--regid=${identity.gid}`,
-      '--clear-groups', '--no-new-privs', '--']);
+    expect(argv.slice(0, 5)).toEqual(['/usr/bin/setpriv', `--reuid=${identity.uid}`, `--regid=${identity.gid}`,
+      '--init-groups', '--']);
   } else {
     expect(argv[0]).toBe('/usr/bin/ruby');
     expect(argv.slice(argv.indexOf('--') + 1, argv.indexOf(command))).toEqual([String(identity.uid), String(identity.gid)]);
@@ -89,7 +114,7 @@ function chownFixture(path: string, gid: number, uid = 0) {
   if (process.getuid!() === 0) chownSync(path, uid, gid);
 }
 
-function fixture() {
+function fixture(agentIdentity?: NativeAgentIdentity) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'oma native test '));
   const omaDir = join(root, '.oma');
   const releaseDir = join(omaDir, 'agent-runtime', 'releases', '1.2.3');
@@ -108,13 +133,14 @@ function fixture() {
   writeFileSync(manifest, JSON.stringify({ runtime: paths }));
 
   const administrator = process.getuid!();
-  const primaryGroup = lstatSync(omaDir).gid;
+  const primaryGroup = lstatSync(omaDir).gid || gid;
+  const identity = agentIdentity ?? { uid, gid: primaryGroup };
   if (administrator === 0) {
     // The child runner is mocked; root CI still exercises actual file ownership.
-    chownFixture(omaDir, gid);
+    chownFixture(omaDir, identity.gid);
   }
   const options: NativeAgentOptions = { project: prefix, omaDir, releaseDir,
-    identity: { uid, gid: primaryGroup || gid }, consoleIdentity: { uid: administrator || consoleUid, gid: primaryGroup || gid },
+    identity, consoleIdentity: { uid: administrator || consoleUid, gid: primaryGroup },
     ports: { gateway: 18642, workspace: 18643, dashboard: 19119, console: 3000 } };
   const gateway = 'gateway-test-value-that-must-stay-private';
   const workspace = 'a'.repeat(64);
@@ -224,8 +250,8 @@ describe('native setup', () => {
   });
 });
 
-function lifecycleFixture(initial: NativeAgentService[] = [], healthy = true, bridge = false, localDev = false) {
-  const f = fixture();
+function lifecycleFixture(initial: NativeAgentService[] = [], healthy = true, bridge = false, localDev = false, agentIdentity?: NativeAgentIdentity) {
+  const f = fixture(agentIdentity);
   const active = new Set(initial);
   const operations: string[] = [];
   const probes: string[] = [];
@@ -374,7 +400,8 @@ describe('native lifecycle', () => {
   test.skipIf(process.geteuid?.() === 0)('checkout Workspace gets distinct credentials and runs without a privilege wrapper', () => checkWorkspaceCredentials(true));
 
   test.skipIf(process.geteuid?.() !== 0)('legacy provision parent gains traversal without rotating keys or granting Console read access', async () => {
-    const f = lifecycleFixture([], true, true);
+    const agent = await resolveNativeAgentUser('daemon', consoleUid);
+    const f = lifecycleFixture([], true, true, false, agent);
     try {
       await f.agent.setup();
       const parent = join(f.options.omaDir, 'app-provision-private');
@@ -405,21 +432,14 @@ describe('native lifecycle', () => {
       chmodSync(f.root, 0o755);
       const { argv, env } = f.launches[2];
       const index = argv.indexOf(join(f.options.releaseDir, f.paths.commands.hermes));
-      const prefix = argv.slice(0, index);
-      const runAs = (targetUid: number, command: string, ...args: string[]) => {
-        const argv = prefix.map(arg => {
-          if (arg === String(uid)) return String(targetUid);
-          if (arg === `--reuid=${uid}`) return `--reuid=${targetUid}`;
-          return arg;
-        });
-        return spawnSync(argv[0], [...argv.slice(1), command, ...args], { env, encoding: 'utf8' });
-      };
-      const agent = f.options.identity;
-      expect(runAs(agent.uid, '/usr/bin/id', '-u').stdout.trim()).toBe(String(agent.uid));
-      expect(runAs(agent.uid, '/usr/bin/id', '-G').stdout.trim()).toBe(String(agent.gid));
-      for (const path of [provision, agentInventory, agentAdmin]) expect(runAs(agent.uid, '/usr/bin/test', '-r', path).status).toBe(0);
-      for (const path of [consoleOperator, consoleAdmin]) expect(runAs(agent.uid, '/usr/bin/test', '-r', path).status).toBe(1);
-      expect(runAs(f.options.consoleIdentity.uid, '/usr/bin/test', '-r', provision).status).toBe(1);
+      const runAsAgent = (command: string, ...args: string[]) =>
+        spawnSync(argv[0], [...argv.slice(1, index), command, ...args], { env, encoding: 'utf8' });
+      expect(runAsAgent('/usr/bin/id', '-u').stdout.trim()).toBe(String(agent.uid));
+      expect(runAsAgent('/usr/bin/id', '-G').stdout.trim().split(/\s+/)).toContain(String(agent.gid));
+      for (const path of [provision, agentInventory, agentAdmin]) expect(runAsAgent('/usr/bin/test', '-r', path).status).toBe(0);
+      for (const path of [consoleOperator, consoleAdmin]) expect(runAsAgent('/usr/bin/test', '-r', path).status).toBe(1);
+      // The Console runs with numeric container IDs, not a native passwd entry.
+      expect(spawnSync('/usr/bin/test', ['-r', provision], { ...f.options.consoleIdentity, env }).status).toBe(1);
     } finally { rmSync(f.root, { recursive: true, force: true }); }
   });
 

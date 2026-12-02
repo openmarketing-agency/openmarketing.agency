@@ -3,7 +3,7 @@ import { existsSync, chmodSync, chownSync, closeSync, constants, fstatSync, lsta
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 
-import { freeLoopbackPort, nativeAgent, nativeAgentServices, resolveNativeAgentUser, validateNativeAgentProject, type NativeAgentIdentity, type NativeAgentService } from './native-agent';
+import { freeLoopbackPort, nativeAgent, nativeAgentServices, resolveNativeAgentUser, resolveNativeInstallUser, validateNativeAgentProject, type NativeAgentIdentity, type NativeAgentService } from './native-agent';
 import { createForegroundSupervisor } from './foreground-supervisor';
 import { agentSocket, queryAgentSupervisor, serveAgentSupervisor, startAgentSupervisor, stopAgentSupervisor, type AgentSupervisorStatus } from './native-supervisor';
 import { restoreNativeState, snapshotNativeState } from './native-backup';
@@ -392,10 +392,12 @@ export function nativeStack(dir: string, project: string) {
     if (command === 'upgrade' && !current) throw new Error('OMA is not installed. Run oma install first.');
     const platform = verifyNativeHost();
     const beforePin = current ? readPin(oma) : undefined;
-    const consoleIdentity = beforePin?.consoleIdentity ?? { uid: numeric(account('OMA_CONSOLE_UID') ?? '1000', 'OMA_CONSOLE_UID'), gid: numeric(account('OMA_CONSOLE_GID') ?? '1000', 'OMA_CONSOLE_GID') };
-    const agentUser = beforePin?.agentUser ?? account('OMA_AGENT_USER');
-    if (!agentUser) throw new Error('Set OMA_AGENT_USER to a dedicated, operator-created non-root account (example: sudo OMA_AGENT_USER=oma-agent oma install).');
-    const identity = await resolveNativeAgentUser(agentUser, consoleIdentity.uid, beforePin?.identity);
+    const configuredConsoleUid = beforePin ? undefined : account('OMA_CONSOLE_UID');
+    const { agentUser, identity, consoleUid } = beforePin
+      ? { agentUser: beforePin.agentUser, consoleUid: beforePin.consoleIdentity.uid,
+          identity: await resolveNativeAgentUser(beforePin.agentUser, beforePin.consoleIdentity.uid, beforePin.identity) }
+      : await resolveNativeInstallUser(account('SUDO_UID'), configuredConsoleUid === undefined ? undefined : numeric(configuredConsoleUid, 'OMA_CONSOLE_UID'));
+    const consoleIdentity = beforePin?.consoleIdentity ?? { uid: consoleUid, gid: numeric(account('OMA_CONSOLE_GID') ?? '1000', 'OMA_CONSOLE_GID') };
     await validateNativeAgentProject(dir, identity);
     const existing = lstatSync(oma, { throwIfNoEntry: false });
     if (existing && (!existing.isDirectory() || existing.uid !== 0 || (existing.mode & 0o022))) throw new Error('Expected a root-owned and non-writable-by-others .oma directory.');

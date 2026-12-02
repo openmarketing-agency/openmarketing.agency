@@ -9,14 +9,14 @@ New to the codebase? See the [architecture and workflow diagrams](docs/architect
 
 ## Run OMA
 
-`oma-cli` runs OMA Agent's Gateway, headless Kanban API, and Workspace API under its own supervisor. Next.js runs in Docker, with optional Camofox in a separate container. Neither the agent nor the console gets the Docker socket. No model key is required at startup.
+`oma-cli` runs OMA Agent's Gateway, headless Kanban API, and Workspace API under its own supervisor. Next.js runs in Docker, with optional Camofox in a separate container. The Console does not get the Docker socket. The native Agent has the installing user's existing OS permissions. No model key is required at startup.
 
 ### Released stack
 
-Install the standalone [OMA CLI](oma-cli/README.md) with local Docker and Compose. The installer uses `https://release.openmarketing.agency` for online installs, update checks, and upgrades. Prepare a root-owned installation directory and a dedicated non-root Agent account. Installed Agents run natively without Bubblewrap or systemd. On macOS, use a release that includes a native macOS artifact and meet the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
+Install the standalone [OMA CLI](oma-cli/README.md) with local Docker and Compose. The installer uses `https://release.openmarketing.agency` for online installs, update checks, and upgrades. Prepare a root-owned installation directory, then run the install from your existing non-root account. No separate Agent account is needed. On macOS, use a release that includes a native macOS artifact and meet the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
 
 ```sh
-sudo OMA_AGENT_USER=oma-agent oma install
+sudo oma install
 sudo oma start
 sudo oma updates
 sudo oma upgrade
@@ -46,7 +46,7 @@ make dev-console   # Standalone console development, without the local agent
 
 On both macOS and Linux, `make dev-install` builds the Agent from the checkout and `make dev` runs it natively as the logged-in user, with the Console in local Docker. On macOS, Docker reaches the host Agent through `host.docker.internal` (verified with Colima); on Linux, the Console uses host networking. Use distinct ports and state for concurrent installations.
 
-Production uses the same install, start, stop, and upgrade flow on macOS and Linux. The Agent runs as a dedicated non-root user, not the developer's login user. On a Mac the Agent is a macOS process; only Docker's Linux containers run in the Docker VM. Use trusted Agent workloads: the production account is not a per-worker sandbox.
+Production uses the same install, start, stop, and upgrade flow on macOS and Linux. The Agent runs as the non-root user who invoked `sudo oma install`, with that account's groups, including existing Docker access. Later upgrades preserve the pinned account. On a Mac the Agent is a macOS process; only Docker's Linux containers run in the Docker VM. Run only trusted Agent workloads: profiles are not OS sandboxes.
 
 After pulling Agent changes, stop `make dev`, run `make dev-install`, then start `make dev` again. `make dev-install` builds a fresh runtime without deleting the workspace, Console data, settings, or credentials. An ordinary `make dev` restart reuses the prepared runtime.
 
