@@ -25,10 +25,10 @@ type InstallCheck = { row: ToolIntegration; revision: string; attempt: number };
 function composioStatus(status: CampaignToolConnections, toolkit: string | null, check?: string) {
   if (!toolkit) return "No Composio toolkit is mapped";
   if (check === "unavailable") return "Couldn’t check Composio";
-  if (!status.configured) return "Set up Composio in Settings";
+  if (!status.configured) return "Composio setup required";
   const connected = status.connections[toolkit];
-  if (check === "needs-setup" || connected === false) return "Authorize this app in Composio";
   if (connected === true) return "Connected in Composio";
+  if (check === "needs-setup" || connected === false) return "Not connected";
   return check === "not-selected" ? "The agent will check this toolkit before saving" : "Couldn’t check Composio";
 }
 
@@ -54,11 +54,12 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
   const unsetSource = row.explicit ? "Disconnected" : "No source chosen";
   const currentSource = currentExternal ? `${currentExternal.name} · External MCP` : current ? labels[current.source] : unsetSource;
   const composioState = composioStatus(status, row.composio, row.composio_status);
+  const externalState = !currentExternal ? "Saved External MCP is no longer approved" : row.applied ? "Connected" : null;
   const activeState = current?.source === "oma-managed" ? localReadiness[local.replaced ? "replaced" : local.state]
-    : current?.source === "external-mcp" ? (currentExternal ? null : "Saved External MCP is no longer approved")
+    : current?.source === "external-mcp" ? externalState
       : current?.source === "composio" ? composioState : null;
-  // Composio reports this toolkit connected, but the campaign doesn't route it through Composio yet.
-  const composioReady = Boolean(row.composio && status.connections[row.composio] === true) && current?.source !== "composio";
+  const composioConnected = row.composio && status.configured ? status.connections[row.composio] : undefined;
+  const needsComposioAuth = composioConnected === false && (!current || current.source === "composio");
   const canEdit = Boolean(revision) && !disabled && !pending;
   const externalChoices = externalMcpChoices(row);
   const sources = toolSourceOptions(row).filter(({ source: option }) => option !== "external-mcp" || !externalChoices.length);
@@ -120,17 +121,16 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
 
   if (row.suggested) {
     if (!row.composio) return null;
-    const connected = status.connections[row.composio];
-    const ready = status.configured && connected === true;
-    const guidance = !status.configured ? "Set up the Composio router, then refresh connections."
-      : connected === false ? "Authorize this toolkit in Composio, then refresh connections."
-        : "Connection status unavailable. Refresh connections to check.";
+    const ready = composioConnected === true;
+    const connectionStatus = !status.configured ? "Composio setup required"
+      : composioConnected === false ? "Not connected"
+        : ready ? "Connected in Composio" : "Connection status unavailable";
     return (
       <li className="campaign-integration-row">
         <div className="campaign-integration-summary">
           <div>
             <strong className="campaign-tools-name">{row.name}</strong>
-            <p className="campaign-tools-status" data-connected={ready || undefined}>{ready ? "Authorized in Composio" : guidance}</p>
+            <p className="campaign-tools-status" data-connected={ready || undefined}>{connectionStatus}</p>
           </div>
           {ready ? (
             <Button type="button" variant="outline" size="sm" disabled={!canEdit} aria-busy={pending}
@@ -138,13 +138,13 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
               onClick={() => void chooseConnection({ source: "composio" })}>
               {pending ? "Connecting…" : "Connect"}
             </Button>
-          ) : (
+          ) : !status.configured || needsComposioAuth ? (
             <Button asChild variant="outline" size="sm">
               {status.configured
                 ? <a href={dashboard} target="_blank" rel="noreferrer">Open Composio Connect</a>
                 : <Link href="/settings#composio-url">Open Composio settings</Link>}
             </Button>
-          )}
+          ) : null}
         </div>
         {!pending && error && <p className="form-error" role="alert">{error}</p>}
       </li>
@@ -163,16 +163,21 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
           <p className="campaign-tools-status">{row.applied ? "Current source" : "Saved source"}: {currentSource}</p>
           {activeState && <p className="campaign-tools-status"
             data-connected={["Connected", "Connected in Composio"].includes(activeState) || undefined}>{activeState}</p>}
-          {composioReady && <p className="campaign-tools-status" data-connected>
-            Connected in Composio{editing ? "" : " · Change source to use it"}
-          </p>}
+          {!current && composioConnected === true && <p className="campaign-tools-status" data-connected>Connected in Composio</p>}
+          {!current && needsComposioAuth && <p className="campaign-tools-status">Not connected</p>}
           {current?.source === "oma-managed" && !local.replaced && local.url && <p className="campaign-tools-status">{local.url}</p>}
           {!row.applied && <p className="campaign-integration-saved" role="status">Saved · sync required</p>}
         </div>
-        <Button type="button" variant="outline" size="sm" disabled={!canEdit} aria-expanded={editing}
-          onClick={() => { setSelection({ source: "" }); setError(undefined); setEditing(!editing); }}>
-          {editing ? "Cancel" : "Change source"}
-        </Button>
+        <span className="inline-flex flex-wrap items-center gap-2">
+          {needsComposioAuth && !editing && <Button asChild variant="outline" size="sm">
+            <a href={dashboard} target="_blank" rel="noreferrer">Open Composio Connect</a>
+          </Button>}
+          <Button type="button" variant={needsComposioAuth && !editing ? "ghost" : "outline"} size="sm"
+            disabled={!canEdit} aria-expanded={editing}
+            onClick={() => { setSelection({ source: "" }); setError(undefined); setEditing(!editing); }}>
+            {editing ? "Cancel" : "Change source"}
+          </Button>
+        </span>
       </div>
       {editing && <div className="campaign-integration-panel">
         <label>Connection source

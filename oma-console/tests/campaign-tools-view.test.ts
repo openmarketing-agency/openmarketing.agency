@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { connectionForSource, externalMcpChoices, localAppPreview, toolSourceOptions } from "../lib/campaign-tools-view";
-import type { CampaignToolConnections, ToolIntegration } from "../lib/server/agent-workspace";
+import type { CampaignToolConnections, SavedCampaign, ToolIntegration } from "../lib/server/agent-workspace";
 
 const deployment = { instance_id: "host-1", app_id: "wordpress", deployment_id: "site-1", state: "running", url: "https://blog.test/" };
 const binding = { source: "oma-managed", instance_id: "host-1", app_id: "wordpress", deployment_id: "site-1" } as const;
@@ -14,10 +14,11 @@ const row: ToolIntegration = {
 };
 const status: CampaignToolConnections = { configured: true, connections: { wordpress_com: true } };
 
-test("suggestions offer only Composio connection or setup while selected tools can change source", (t) => {
+test("lists campaign integrations together and opens Composio Connect for missing authorization", (t) => {
   const require = createRequire(import.meta.url);
   const actionsPath = require.resolve("../app/actions/workspace.ts");
   const rowPath = require.resolve("../components/campaign-integration-row.tsx");
+  const toolsPath = require.resolve("../components/campaign-tools.tsx");
   const original = require.cache[actionsPath];
   const actions = new Module(actionsPath);
   actions.exports = { saveCampaignIntegrationConnectionAction: () => { assert.fail("Rendering must not save a connection"); } };
@@ -31,26 +32,28 @@ test("suggestions offer only Composio connection or setup while selected tools c
     if (css) require.extensions[".css"] = css;
     else delete require.extensions[".css"];
     delete require.cache[rowPath];
+    delete require.cache[toolsPath];
   });
   const { CampaignIntegrationRow } = require(rowPath) as typeof import("../components/campaign-integration-row");
+  const { CampaignIntegrations } = require(toolsPath) as typeof import("../components/campaign-tools");
   const props = { status, campaignId: "demo", revision: "a".repeat(64), disabled: false, refresh() {} };
   const suggestion = { ...row, suggested: true };
   const suggested = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: suggestion }));
   assert.match(suggested, /aria-label="Connect WordPress"[^>]*>Connect<\/button>/);
-  assert.match(suggested, /Authorized in Composio/);
+  assert.match(suggested, /data-connected="true">Connected in Composio/);
   assert.doesNotMatch(suggested, /Current source|Saved source|sync required|Change source|<select|External MCP|OMA-managed/);
 
   const unconfigured = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
     ...props, row: suggestion, status: { configured: false, connections: {} },
   }));
-  assert.match(unconfigured, /Set up the Composio router, then refresh connections/);
+  assert.match(unconfigured, /Composio setup required/);
   assert.match(unconfigured, /href="\/settings#composio-url"/);
   assert.doesNotMatch(unconfigured, />Connect<\/button>|<select/);
 
   const unauthorized = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
     ...props, row: suggestion, status: { configured: true, connections: { wordpress_com: false } },
   }));
-  assert.match(unauthorized, /Authorize this toolkit in Composio, then refresh connections/);
+  assert.match(unauthorized, />Not connected</);
   assert.match(unauthorized, /href="https:\/\/dashboard\.composio\.dev\/~\/org\/connect"/);
   assert.doesNotMatch(unauthorized, />Connect<\/button>|<select/);
 
@@ -60,6 +63,45 @@ test("suggestions offer only Composio connection or setup while selected tools c
   const selected = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row }));
   assert.match(selected, /Current source/);
   assert.match(selected, />Change source<\/button>/);
+
+  const missing = { configured: true, connections: { wordpress_com: false } };
+  const bound: ToolIntegration = { ...row, binding: { source: "composio" } };
+  const reconnect = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: bound, status: missing }));
+  assert.match(reconnect, />Not connected</);
+  assert.match(reconnect, /href="https:\/\/dashboard\.composio\.dev\/~\/org\/connect"[^>]*>Open Composio Connect<\/a>/);
+  assert.match(reconnect, />Change source<\/button>/);
+
+  const connected = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: bound }));
+  assert.match(connected, /data-connected="true">Connected in Composio/);
+  assert.doesNotMatch(connected, /Open Composio Connect/);
+
+  const unverified = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
+    ...props, row: suggestion, status: { configured: true, connections: {} },
+  }));
+  assert.match(unverified, /Connection status unavailable/);
+  assert.doesNotMatch(unverified, /Not connected|Open Composio Connect/);
+
+  const gitHub: ToolIntegration = {
+    ...suggestion, id: "github", name: "GitHub", local: false, composio: "github", deployments: [],
+  };
+  const campaign: SavedCampaign = {
+    id: "demo", name: "Demo", description: "", version: "", playbookId: "", orchestrator: "", agentIds: [],
+    goals: [], plans: [], board: "", suggestedIntegrations: [
+      { id: "github", name: "GitHub", slug: "github" },
+      { id: "mailchimp", name: "Mailchimp", slug: "mailchimp" },
+    ],
+  };
+  const combined = renderToStaticMarkup(createElement(CampaignIntegrations, {
+    campaign, disabled: false, refresh() {},
+    status: { loading: false, data: { ...status, revision: props.revision, integrations: [bound, gitHub],
+      connections: { ...status.connections, github: false } } },
+  }));
+  assert.equal(combined.match(/<ul class="campaign-tools-list">/g)?.length, 1);
+  assert.match(combined, /<h3 id="campaign-integrations">Integrations<\/h3>/);
+  assert.match(combined, /WordPress.*GitHub.*Mailchimp/);
+  assert.equal(combined.match(/>GitHub<\/strong>/g)?.length, 1);
+  assert.equal(combined.match(/make dev-install/g)?.length, 1);
+  assert.doesNotMatch(combined, /Selected integrations|Suggested integrations|No integrations selected/);
 });
 
 function choice(source: Parameters<typeof connectionForSource>[3], integration = row) {

@@ -157,7 +157,7 @@ test("renders Markdown inside campaign goals and plan steps", () => {
   assert.match(html, /&lt;b&gt;raw&lt;\/b&gt;/);
 });
 
-test("shows only the primary campaign plan and its optional Composio suggestions", () => {
+test("shows the primary campaign plan and links to Tools for Composio suggestions", () => {
   const saved = {
     ...campaign,
     goals: ["Understand the mobile checkout experience."],
@@ -177,8 +177,7 @@ test("shows only the primary campaign plan and its optional Composio suggestions
   const html = renderToStaticMarkup(createElement(CampaignOverview, { workspace, campaign: saved }));
   assert.match(html, /<li>Understand the mobile checkout experience\.<\/li>/);
   assert.match(html, /<span>Record page speed and mobile metrics on the storefront\.<\/span>/);
-  assert.doesNotMatch(html, /Planned tasks|Measure mobile speed|Sample the storefront|Social channels|Record buyer questions|Local-only option/);
-  assert.match(html, /Suggested integrations.*<li>PageVitals<\/li>/);
+  assert.doesNotMatch(html, /Planned tasks|Measure mobile speed|Sample the storefront|Social channels|Record buyer questions|Local-only option|Suggested integrations|PageVitals/);
   assert.match(html, /href="\/campaigns\/seo\?view=tools"[^>]*>Manage tool connections/);
 });
 

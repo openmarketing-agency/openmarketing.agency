@@ -53,8 +53,7 @@ export function campaignLifecycleLabel(campaign: SavedCampaign) {
 export function CampaignOverview({ workspace, campaign }: { workspace: AgentWorkspace; campaign: SavedCampaign }) {
   const playbook = workspace.playbooks.find((item) => item.id === campaign.playbookId);
   const brand = workspace.brands.find((item) => item.id === playbook?.brandId);
-  const suggestedIntegrations = campaign.suggestedIntegrations?.filter(({ slug }) => slug) ?? [];
-  const showToolLink = suggestedIntegrations.length > 0 || Boolean(campaign.requiredIntegrations?.length);
+  const showToolLink = campaign.suggestedIntegrations?.some(({ slug }) => slug) || Boolean(campaign.requiredIntegrations?.length);
   const hasPlan = campaign.goals.length > 0 || campaign.plans.length > 0 || showToolLink;
   const hasDetails = Boolean(playbook?.brandId || campaign.playbookId || campaign.board || campaign.model);
   return (
@@ -75,14 +74,6 @@ export function CampaignOverview({ workspace, campaign }: { workspace: AgentWork
               <ol className="campaign-step-list">{campaign.plans.map((plan, index) => (
                 <li key={index}><span><MarkdownInline text={plan} /></span></li>
               ))}</ol>
-            </section>
-          )}
-          {suggestedIntegrations.length > 0 && (
-            <section aria-labelledby="campaign-suggested-tools-heading">
-              <h2 id="campaign-suggested-tools-heading">Suggested integrations</h2>
-              <ul className="campaign-goal-list">
-                {suggestedIntegrations.map(({ id, name }) => <li key={id}>{name}</li>)}
-              </ul>
             </section>
           )}
           {showToolLink && <p className="mt-4">

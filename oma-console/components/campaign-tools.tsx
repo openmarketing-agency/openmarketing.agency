@@ -1,4 +1,4 @@
-/** Displays saved agent toolsets, provider suggestions, and integration connections. */
+/** Displays the campaign's integration connections and native agent toolsets. */
 
 "use client";
 
@@ -41,66 +41,18 @@ export function CampaignTools({ campaign, agentToolsets, disabled }: {
     return () => { clearTimeout(timer); current.current?.abort(); };
   }, [check, revision]);
 
-  const { data, error, loading } = status;
-  const rows = data?.integrations ?? [];
-  const selected = rows.filter((row) => !row.suggested);
-  const suggested = rows.filter((row) => row.suggested && row.composio);
-  const legacySuggestions = campaign.suggestedIntegrations?.filter(({ id, slug }) =>
-    slug && !rows.some((row) => row.id === id)) ?? [];
-  const hasSuggestions = suggested.length > 0 || legacySuggestions.length > 0;
-  const savedRevision = data?.revision ?? revision;
-  const needsAgentUpdate = Boolean(data && !loading && !error && legacySuggestions.length);
+  const savedRevision = status.data?.revision ?? revision;
   return (
     <div className="campaign-tools">
       <header className="campaign-tools-heading">
         <h2>Tools</h2>
-        {savedRevision && <CampaignToolSync campaignId={id} revision={savedRevision} disabled={disabled || Boolean(data && loading)} />}
+        {savedRevision && <CampaignToolSync campaignId={id} revision={savedRevision}
+          disabled={disabled || Boolean(status.data && status.loading)} />}
       </header>
       {campaign.integrationConfigInvalid && <p role="alert" className="form-error">
         Ask campaign chat to check the saved tool configuration before syncing or starting.
       </p>}
-      {error && <p role="alert" className="form-error">{error}</p>}
-      {data ? (
-        <section className="campaign-tools-section" aria-labelledby="campaign-integrations">
-          <div className="campaign-tools-section-heading">
-            <h3 id="campaign-integrations">Selected integrations</h3>
-            <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={() => void check()}>Refresh connections</Button>
-          </div>
-          {selected.some(({ binding }) => binding?.source === "composio") && <p>
-            Composio uses a shared router. It can expose apps beyond those selected here.
-          </p>}
-          {!selected.length && !campaign.integrationConfigInvalid && <p>
-            No integrations selected.{hasSuggestions && " A suggested toolkit is added here after you choose Connect."}
-          </p>}
-          {selected.length > 0 && <ul className="campaign-tools-list">
-            {selected.map((row) => <CampaignIntegrationRow key={row.id} row={row} campaignId={id} revision={savedRevision}
-              status={data} disabled={disabled || loading || Boolean(error)} refresh={() => void check()} />)}
-          </ul>}
-        </section>
-      ) : <>
-        {loading && <p role="status">Checking tool connections…</p>}
-        {error && <Button type="button" variant="ghost" size="sm" onClick={() => void check()}>Try again</Button>}
-      </>}
-      {hasSuggestions && (
-        <section className="campaign-tools-section" aria-labelledby="campaign-tool-suggestions">
-          <h3 id="campaign-tool-suggestions">Suggested integrations</h3>
-          {suggested.length > 0 && <p>Connect an optional Composio toolkit to add it to this campaign.</p>}
-          {needsAgentUpdate && <p role="status">
-            The running OMA Agent did not provide connection controls for some suggestions. Update the Agent to connect them.
-            For a source checkout, stop the dev stack, run <code>make dev-install</code> from the repository root,
-            then start <code>make dev</code> again.
-          </p>}
-          <ul className="campaign-tools-list">
-            {data && suggested.map((row) => <CampaignIntegrationRow key={row.id} row={row} campaignId={id} revision={savedRevision}
-              status={data} disabled={disabled || loading || Boolean(error)} refresh={() => void check()} />)}
-            {legacySuggestions.map(({ id, name }) => <li key={id}>
-              <div>
-                <strong className="campaign-tools-name">{name}</strong>
-              </div>
-            </li>)}
-          </ul>
-        </section>
-      )}
+      <CampaignIntegrations campaign={campaign} status={status} disabled={disabled} refresh={check} />
       {agentToolsets.length > 0 && (
         <section className="campaign-tools-section" aria-labelledby="campaign-agent-toolsets">
           <h3 id="campaign-agent-toolsets">Configured agent toolsets</h3>
@@ -110,5 +62,43 @@ export function CampaignTools({ campaign, agentToolsets, disabled }: {
         </section>
       )}
     </div>
+  );
+}
+
+export function CampaignIntegrations({ campaign, status, disabled, refresh }: {
+  campaign: SavedCampaign;
+  status: Status;
+  disabled: boolean;
+  refresh: () => void;
+}) {
+  const { data, error, loading } = status;
+  const rows = data?.integrations?.filter((row) => !row.suggested || row.composio) ?? [];
+  const availableIds = new Set(rows.map(({ id }) => id));
+  const pendingStatus = campaign.suggestedIntegrations?.filter(({ id, slug }) => slug && !availableIds.has(id)) ?? [];
+  const revision = data?.revision ?? campaign.configuration?.revision;
+
+  return (
+    <section className="campaign-tools-section" aria-labelledby="campaign-integrations">
+      <div className="campaign-tools-section-heading">
+        <h3 id="campaign-integrations">Integrations</h3>
+        <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={refresh}>Refresh connections</Button>
+      </div>
+      {error && <p role="alert" className="form-error">{error}</p>}
+      {loading && !data && <p role="status">Checking tool connections…</p>}
+      {rows.some(({ binding }) => binding?.source === "composio") && <p>
+        Composio uses a shared router. It can expose apps beyond those listed here.
+      </p>}
+      {data && !loading && !error && pendingStatus.length > 0 && <p role="status">
+        Update OMA Agent to check and connect the remaining integrations. For a source checkout, stop the dev stack,
+        run <code>make dev-install</code> from the repository root, then start <code>make dev</code> again.
+      </p>}
+      {rows.length > 0 || pendingStatus.length > 0 ? (
+        <ul className="campaign-tools-list">
+          {data && rows.map((row) => <CampaignIntegrationRow key={row.id} row={row} campaignId={campaign.id}
+            revision={revision} status={data} disabled={disabled || loading || Boolean(error)} refresh={refresh} />)}
+          {pendingStatus.map(({ id, name }) => <li key={id}><strong className="campaign-tools-name">{name}</strong></li>)}
+        </ul>
+      ) : data && !error && !campaign.integrationConfigInvalid && <p>No integrations saved for this campaign.</p>}
+    </section>
   );
 }

@@ -32,7 +32,7 @@ The database tests create isolated SQLite files in a temporary directory. First 
 
 The progress screen follows research cards until the plan is ready to review. Confirmation starts visuals, design, and campaign preparation. The Campaigns dashboard shows launch progress. The right-side chat panel shows the gateway’s public updates, reported usage, errors, and messages from earlier setup conversations. Chat history is scoped to the workspace or current campaign.
 
-The **Plan** tab shows the campaign’s goals, ordered steps, and Composio suggestions. Use **Suggest tools from plan** on a paused campaign to update its optional recommendations. Open **Tools** to connect a suggested toolkit through Composio, then sync tools to apply it to the campaign’s agents. On the Campaigns dashboard, **Suggest tools from paused plans** refreshes recommendations and checks AI search coverage. When OMA finds a gap, the dashboard shows a separate GEO proposal.
+The **Plan** tab shows the campaign’s goals and ordered steps. Use **Suggest tools from plan** on a paused campaign to update its optional recommendations. **Tools** shows every campaign integration in one list. Open **Composio Connect** from a toolkit that needs account authorization, then refresh connections. Choose **Connect** on an authorized toolkit to add it to the campaign, and **Sync tools** to apply it to the agents. On the Campaigns dashboard, **Suggest tools from paused plans** refreshes recommendations and checks AI search coverage. When OMA finds a gap, the dashboard shows a separate GEO proposal.
 
 ## Console design system
 
