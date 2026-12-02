@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as catalog from '../src/catalog-runtime';
+import * as relay from '../src/console-relay';
 import * as foreground from '../src/foreground-supervisor';
 import * as agent from '../src/native-agent';
 import * as bridge from '../src/native-app-manager';
@@ -87,6 +88,8 @@ async function withFixture(enabled: boolean, use: (fixture: {
       consoleDomain = options.consoleDomain;
       return { async close() {}, hostname: '127.0.0.1', port: 0 };
     }),
+    // Relay ownership and transport are covered by the dedicated ingress fixture.
+    spyOn(relay, 'startConsoleRelay').mockResolvedValue(async () => {}),
     spyOn(catalog, 'catalogConfigured').mockResolvedValue(true),
     spyOn(catalog, 'syncCatalogRuntime').mockImplementation(async (_oma, action) => {
       if (action === 'stop') { stops.push(action); await tunnel.stop(true); appRunning = false; tunnelUrl = ''; }
