@@ -2832,9 +2832,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     raise WorkspaceError(422, "Enter a website or GitHub link to start onboarding.")
                 result = start_onboarding(home, url)
             else:
-                if request != {}:
-                    raise WorkspaceError(422, "Onboarding confirmation takes no fields.")
-                result = confirm_onboarding(home)
+                if (not isinstance(request, dict) or request.keys() - {"startCampaigns"}
+                        or not isinstance(request.get("startCampaigns", True), bool)):
+                    raise WorkspaceError(422, "Onboarding confirmation accepts only a boolean startCampaigns option.")
+                result = confirm_onboarding(home, start_campaigns=request.get("startCampaigns", True))
         except (ValueError, RecursionError):
             self.reply(400, {"message": "Invalid onboarding request."})
         except WorkspaceError as error:

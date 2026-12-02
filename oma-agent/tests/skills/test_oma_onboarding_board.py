@@ -198,7 +198,10 @@ def test_start_builds_the_first_stage_and_waits_without_scheduling_anything(boar
 
 
 @pytest.mark.platforms("posix")
-def test_workspace_starts_a_real_board_and_confirms_only_after_research(tmp_path, monkeypatch, workspace_onboarding):
+@pytest.mark.parametrize("start_campaigns", [True, False], ids=["start", "keep-paused"])
+def test_workspace_starts_a_real_board_and_confirms_only_after_research(
+    tmp_path, monkeypatch, workspace_onboarding, start_campaigns,
+):
     sync_skills(quiet=True)
     script = Path(json.loads(skill_view("oma/oma-onboarding"))["skill_dir"]) / "scripts/board.py"
     checkout = Path(__file__).resolve().parents[2]
@@ -236,6 +239,7 @@ def test_workspace_starts_a_real_board_and_confirms_only_after_research(tmp_path
     assert request("/start", link) == started
     assert request("/start", {"url": "https://other.example/"}, status=409)["message"]
     assert "isn’t ready" in request("/confirm", {}, status=409)["message"]
+    assert request("/confirm", {"startCampaigns": "false"}, status=422)["message"]
 
     plan = tmp_path / "campaigns.yaml"
     _write(plan, {"campaigns": [{"id": "search", "name": "Search", "description": "Capture search intent.",
@@ -249,15 +253,18 @@ def test_workspace_starts_a_real_board_and_confirms_only_after_research(tmp_path
     assert run(*board, "status", home)["awaiting_confirmation"]
     reviewed = request()
     assert reviewed["campaignIds"] == ["search"] and not reviewed["confirmed"]
-    confirmed = request("/confirm", {})
+    choice = {} if start_campaigns else {"startCampaigns": False}
+    confirmed = request("/confirm", choice)
     assert confirmed["confirmed"] and not confirmed["provisioningComplete"]
+    assert confirmed["startCampaigns"] is start_campaigns
     assert {"visuals", "design-system", "playbook-refresh", "campaign-1"} <= {
         card["key"] for card in confirmed["cards"]
     }
     saved = run(str(launcher), "kanban", "--board", "oma-onboarding", "list", "--json")
     assert all(task.get("user_summary") and task["user_summary"] != task["body"] for task in saved)
     assert {task["id"] for task in saved} >= {card["id"] for card in cards.values()}
-    assert request("/confirm", {}) == confirmed
+    assert request("/confirm", choice) == confirmed
+    assert request("/confirm", {"startCampaigns": not start_campaigns}) == confirmed
     assert run(*board, "provision", home, "--when-ready")["waiting"]
 
 
@@ -634,7 +641,8 @@ def test_provision_saves_suggestions_from_primary_plan_without_duplicate_tasks(b
     assert saved["integrations"] == [] and not saved.get("integration_connections")
 
 
-def test_provision_retries_job_sync_then_queues_first_review_without_resuming_existing_campaign(board):
+@pytest.mark.parametrize("start_campaigns", [True, False], ids=["start", "keep-paused"])
+def test_provision_retries_job_sync_and_honors_the_confirmed_start_choice(board, start_campaigns):
     from cron.extra_fire import queued
 
     run, home = board.run, board.home
@@ -650,7 +658,8 @@ def test_provision_retries_job_sync_then_queues_first_review_without_resuming_ex
     ]})
     run("campaigns", str(home), str(plan))
     board.finish(*board.tasks())
-    run("confirm", str(home), worker=False)
+    run("confirm", str(home), *([] if start_campaigns else ["--keep-paused"]), worker=False)
+    run("confirm", str(home), worker=False)  # Omitting the option on retry must not opt in to starting.
 
     records = home / "oma" / "campaigns"
     yaml = YAML(typ="safe")
@@ -686,13 +695,23 @@ def test_provision_retries_job_sync_then_queues_first_review_without_resuming_ex
     _write(owner_record, authored)
     result = json.loads(run("provision", str(home), worker=False))
     assert result["complete"]
-    assert [item["lifecycle"] for item in result["campaigns"]] == ["resumed", "paused"]
+    assert [item["lifecycle"] for item in result["campaigns"]] == ["resumed" if start_campaigns else "paused", "paused"]
     jobs_file = home / "profiles/technical__orchestrator/cron/jobs.json"
     before = jobs_file.read_bytes()
     jobs = json.loads(before)["jobs"]
     assert len(jobs) == 1 and jobs[0]["oma_job_id"] == "review"
-    assert jobs[0]["enabled"] and queued(jobs[0])
+    assert jobs[0]["enabled"] is start_campaigns
+    assert bool(queued(jobs[0])) is start_campaigns
 
     assert json.loads(run("provision", str(home), worker=False))["complete"]
     assert jobs_file.read_bytes() == before
     assert (records / "existing/config.yaml").read_bytes() == prior_config
+
+    if not start_campaigns:
+        resumed = subprocess.run(
+            [sys.executable, "-m", "hermes_cli.oma_campaigns", "lifecycle", "technical", "resumed"],
+            env={**board.env, "HERMES_HOME": str(home)}, capture_output=True, text=True, check=True,
+        )
+        assert json.loads(resumed.stdout)["state"] == "resumed"
+        job = json.loads(jobs_file.read_text())["jobs"][0]
+        assert job["enabled"] and queued(job)

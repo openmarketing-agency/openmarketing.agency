@@ -86,6 +86,7 @@ def onboarding_progress(home: Path) -> dict:
     complete = isinstance(reported, dict) and bool(ids) and all(reported.get(cid) == "installed" for cid in ids)
     return {"state": "ready" if exists else "missing", "cards": cards, "campaignIds": ids,
             "confirmed": bool(state.get("provisioning_job")) or isinstance(reported, dict),
+            "startCampaigns": state.get("start_campaigns", True) is True,
             "provisioningComplete": complete, "provisioningFailed": isinstance(reported, dict) and not complete}
 
 
@@ -112,11 +113,11 @@ def start_onboarding(home: Path, url: str) -> dict:
     return _run(home, "start", "--url", url)
 
 
-def confirm_onboarding(home: Path) -> dict:
+def confirm_onboarding(home: Path, *, start_campaigns: bool) -> dict:
     cards = {card["key"]: card["status"] for card in onboarding_progress(home)["cards"]}
     if any(cards.get(key) != "done" for key in RESEARCH):
         raise WorkspaceError(409, "The plan isn’t ready yet. Confirm once the research finishes.")
-    return _run(home, "confirm")
+    return _run(home, "confirm", *(() if start_campaigns else ("--keep-paused",)))
 
 
 # Live activity: what the research workers are doing, as short public lines.

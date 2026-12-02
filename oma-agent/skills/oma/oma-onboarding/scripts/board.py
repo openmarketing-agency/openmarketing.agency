@@ -3,7 +3,7 @@
 
 Usage (with the Hermes environment's Python):
   board.py start <home> --url URL [--synthesis-model MODEL]
-  board.py confirm <home>                the user confirmed: add the deferred stage
+  board.py confirm <home> [--keep-paused]   add the deferred stage; optionally leave campaigns paused
   board.py competitors <home>            the user asked for competitor research: add that stage
   board.py ads <home>                    the user asked for ads: the brand's, and the researched competitors'
   board.py status <home>
@@ -347,7 +347,7 @@ def _recover_review(graph: Graph) -> dict:
     return {"url": url, "campaigns": ids}
 
 
-def confirm(graph: Graph) -> dict:
+def confirm(graph: Graph, *, start_campaigns: bool) -> dict:
     """On the user's confirmation: the deferred stage joins the board, and provisioning is scheduled."""
     existing = _ours(graph)
     if not _first_done(existing):
@@ -357,6 +357,9 @@ def confirm(graph: Graph) -> dict:
         state = _recover_review(graph)
     if not state.get("campaigns"):
         raise SystemExit("ERROR: the playbook card has not saved the campaign plan")
+    # Keep the first choice across retries. Older confirmations already opted in to starting.
+    if not state.get("confirmed_at"):
+        state["start_campaigns"] = start_campaigns
     cards = _extend(graph, state, existing, "confirmed_at")
     return {"board": BOARD, "cards": cards, "provisioning_job": _schedule_provisioning(graph)}
 
@@ -677,7 +680,7 @@ def _campaign(home: Path, *args: str) -> dict:
 
 
 def _install(graph: Graph, cid: str) -> dict:
-    """Sync authored settings and schedules while a new onboarding campaign is paused, then resume it."""
+    """Sync settings and schedules while paused; resume only when the user opted in."""
     home = graph.home
     record = home / "oma" / "campaigns" / cid / "config.yaml"
     definition = home / "oma" / "staging" / f"{cid}.yaml"
@@ -714,7 +717,7 @@ def _install(graph: Graph, cid: str) -> dict:
     if cid in pending and status.get("state") == "installed" and not error:
         if status.get("lifecycle_state") != "resumed":
             error = _campaign(home, "sync", cid).get("error")
-            if not error:
+            if not error and state.get("start_campaigns", True) is True:
                 result = _campaign(home, "lifecycle", cid, "resumed")
                 status = _campaign(home, "status", cid)
                 error = result.get("error") or status.get("error")
@@ -731,7 +734,7 @@ def _install(graph: Graph, cid: str) -> dict:
 
 
 def provision(graph: Graph, when_ready: bool) -> dict:
-    """Install and start the campaigns once every campaign card is done; report each one."""
+    """Install campaigns once their setup cards finish; honor the saved start choice."""
     state = _load(graph.state_path)
     if when_ready and "provisioned" in state:
         _end_job(graph)
@@ -809,7 +812,8 @@ def status(graph: Graph) -> dict:
 # command -> (extra arguments, handler); ``brief`` prints Markdown, the rest JSON
 COMMANDS = {
     "start": ((("--url", {"required": True}), ("--synthesis-model", {})), lambda graph, args: start(graph, args.url)),
-    "confirm": ((), lambda graph, args: confirm(graph)),
+    "confirm": ((("--keep-paused", {"action": "store_true"}),),
+                lambda graph, args: confirm(graph, start_campaigns=not args.keep_paused)),
     "competitors": ((), lambda graph, args: competitors(graph)),
     "ads": ((), lambda graph, args: ads(graph)),
     "brief": ((("key", {}),), lambda graph, args: brief(graph, args.key)),

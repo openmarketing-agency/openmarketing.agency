@@ -16,7 +16,7 @@ export function OnboardingBanner() {
   const router = useRouter();
   const [progress, setProgress] = useState<OnboardingProgress>();
   const [dismissed, setDismissed] = useState(false);
-  // "Live" is news only to someone who watched the campaigns being set up.
+  // Completion is news only to someone who watched the campaigns being set up.
   const sawLaunch = useRef(false);
   const [launchSeen, setLaunchSeen] = useState(false);
 
@@ -36,8 +36,8 @@ export function OnboardingBanner() {
               sawLaunch.current = true;
               setLaunchSeen(true);
             }
-            // Installed campaigns appear in the list below once they start.
-            if (next.phase === "live" && sawLaunch.current) {
+            // Refresh the list when the campaigns finish installing, even if paused.
+            if ((next.phase === "live" || next.phase === "saved") && sawLaunch.current) {
               sawLaunch.current = false;
               router.refresh();
             }
@@ -48,7 +48,7 @@ export function OnboardingBanner() {
           // The next poll tries again; the banner keeps its last state.
         }
       }
-      if (!disposed && phase !== "live") timer = setTimeout(poll, pollMs);
+      if (!disposed && phase !== "live" && phase !== "saved") timer = setTimeout(poll, pollMs);
     }
     void poll();
     const resume = () => { if (!document.hidden) void poll(); };
@@ -60,9 +60,16 @@ export function OnboardingBanner() {
     };
   }, [router]);
 
-  if (!progress || dismissed || (progress.phase === "live" && !launchSeen)) return null;
+  if (!progress || dismissed || ((progress.phase === "live" || progress.phase === "saved") && !launchSeen)) return null;
   const { phase, launch, steps } = progress;
 
+  if (phase === "saved") {
+    return (
+      <Banner tone="done" icon={<Check size={18} aria-hidden="true" />} title="Your plan is saved"
+        text="Your campaigns were set up paused. Open a campaign and choose Resume campaign when you’re ready."
+        onDismiss={() => setDismissed(true)} />
+    );
+  }
   if (phase === "live") {
     return (
       <Banner tone="done" icon={<Check size={18} aria-hidden="true" />} title="Your campaigns are running"
@@ -73,13 +80,16 @@ export function OnboardingBanner() {
   if (phase === "review") {
     return (
       <Banner tone="ready" icon={<Sparkles size={18} aria-hidden="true" />} title="Your plan is ready to review"
-        text="Look through your brand, playbook, and campaigns, then confirm to start."
+        text="Look through your brand, playbook, and campaigns, then choose whether to start or keep them paused."
         action={{ href: "/onboarding/review", label: "Review and confirm" }} />
     );
   }
   if (phase === "launching") {
+    const installing = progress.startCampaigns
+      ? "Installing and starting your campaigns. This can take up to 10 minutes."
+      : "Installing your campaigns without starting them. This can take up to 10 minutes.";
     const text = launch.problem || launch.current[0]
-      || (launch.installing ? "Installing and starting your campaigns. This can take up to 10 minutes." : "Lining up the next step…");
+      || (launch.installing ? installing : "Lining up the next step…");
     return (
       <Banner tone={launch.problem ? "warning" : "busy"} title="Setting up your campaigns" text={text}
         icon={launch.problem ? <TriangleAlert size={18} aria-hidden="true" /> : <LoaderCircle className="flow-spin" size={18} aria-hidden="true" />}

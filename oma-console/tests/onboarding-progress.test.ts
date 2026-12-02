@@ -5,7 +5,7 @@ import { mergeActivity, onboardingView, type OnboardingCard, type OnboardingSnap
 
 const initial: OnboardingSnapshot = {
   board: "ready", campaignIds: ["search"], cards: [],
-  confirmed: false, provisioningComplete: false, provisioningFailed: false,
+  confirmed: false, startCampaigns: true, provisioningComplete: false, provisioningFailed: false,
 };
 
 const card = (key: string, status: string, fields?: Partial<OnboardingCard>): OnboardingCard => ({
@@ -50,6 +50,14 @@ test("confirmation and provisioning are separate milestones, and a failed startu
   assert.equal(failed.launch.installing, false);
   assert.match(failed.launch.problem, /startup needs attention/);
   assert.equal(onboardingView({ ...launching, provisioningComplete: true }, "example.com").phase, "live");
+});
+
+test("setup completed without auto-start is shown as saved, not live", () => {
+  const confirmed = { ...initial, confirmed: true, startCampaigns: false };
+  assert.equal(onboardingView(confirmed, "example.com").phase, "launching");
+  const saved = onboardingView({ ...confirmed, provisioningComplete: true }, "example.com");
+  assert.equal(saved.phase, "saved");
+  assert.equal(saved.startCampaigns, false);
 });
 
 test("worker actions sit between the board's milestones, oldest first", () => {

@@ -643,7 +643,8 @@
   box-shadow: 0 18px 40px -20px #182a2459;
   backdrop-filter: blur(10px);
 }
-.flow-confirm > div { flex: 1 1 360px; }
+.flow-confirm-copy { flex: 1 1 360px; }
+.flow-confirm-choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .flow-confirm h2 { font-size: 16px; }
 .flow-confirm p { margin-top: 4px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
 .flow-confirm .flow-confirm-error { color: var(--negative); }
@@ -675,6 +676,9 @@
 .flow-confirm-button:hover::after { background-position: -50% 0; }
 .flow-confirm-button:disabled { cursor: progress; opacity: 0.9; }
 .flow-confirm-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.flow-confirm-secondary { border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.flow-confirm-secondary::after { content: none; }
+.flow-confirm-secondary:hover:not(:disabled) { background: var(--active); }
 
 .flow-review-unavailable { display: grid; justify-items: start; gap: 8px; margin-top: 28px; padding: 20px; border-radius: 16px; background: var(--warning-soft); color: var(--warning); }
 .flow-review-unavailable a { color: inherit; font-weight: 600; text-decoration: underline; }

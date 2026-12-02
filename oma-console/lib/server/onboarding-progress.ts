@@ -37,7 +37,8 @@ const posts = z.object({
 });
 const board = z.object({
   state: z.enum(["missing", "ready"]), cards: z.array(card).max(200), campaignIds: z.array(workspaceId).max(5),
-  confirmed: z.boolean(), provisioningComplete: z.boolean(), provisioningFailed: z.boolean(),
+  confirmed: z.boolean(), startCampaigns: z.boolean().default(true),
+  provisioningComplete: z.boolean(), provisioningFailed: z.boolean(),
 });
 
 /**
@@ -213,8 +214,13 @@ export async function onboardingHome(userId: string) {
   }
 }
 
-/** Starts the second stage: visuals, design system, playbook refresh, agent briefs, then the campaigns. */
-export async function confirmOnboarding() {
-  const reply = board.safeParse(await workspaceRequest("/workspace/onboarding/confirm", {}, "POST"));
-  if (!reply.success) throw new WorkspaceRequestError(502, "oma-agent returned an invalid onboarding board.");
+/** Starts the second stage, then installs the campaigns with or without auto-start. */
+export async function confirmOnboarding(startCampaigns: boolean) {
+  // Older agents accept the original empty request but must reject the new paused option.
+  const request = startCampaigns ? {} : { startCampaigns: false };
+  const reply = board.safeParse(await workspaceRequest("/workspace/onboarding/confirm", request, "POST"));
+  if (!reply.success || !reply.data.confirmed) throw new WorkspaceRequestError(502, "oma-agent returned an invalid onboarding confirmation.");
+  if (reply.data.startCampaigns !== startCampaigns) {
+    throw new WorkspaceRequestError(409, "This plan was already confirmed with a different start choice. Open Campaigns to manage it.");
+  }
 }

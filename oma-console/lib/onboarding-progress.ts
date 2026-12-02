@@ -16,6 +16,7 @@ export type OnboardingSnapshot = {
   cards: OnboardingCard[];
   campaignIds: string[];
   confirmed: boolean;
+  startCampaigns: boolean;
   provisioningComplete: boolean;
   provisioningFailed: boolean;
 };
@@ -25,9 +26,10 @@ export type OnboardingSnapshot = {
  * - researching: the first stage is running.
  * - review: the plan is ready and waits for the user's confirmation.
  * - launching: the user confirmed; the second stage and campaign installs are running.
- * - live: every campaign is installed.
+ * - live: setup finished with auto-start selected.
+ * - saved: setup finished without auto-start.
  */
-export type OnboardingPhase = "starting" | "researching" | "review" | "launching" | "live";
+export type OnboardingPhase = "starting" | "researching" | "review" | "launching" | "live" | "saved";
 export type StepState = "waiting" | "running" | "done" | "blocked";
 export type StepId = "brand" | "market" | "posts" | "playbook" | "campaigns";
 
@@ -63,6 +65,7 @@ export type LaunchProgress = { total: number; done: number; current: string[]; i
 
 export type OnboardingView = {
   phase: OnboardingPhase;
+  startCampaigns: boolean;
   steps: ResearchStep[];
   feed: FeedItem[];
   launch: LaunchProgress;
@@ -187,14 +190,17 @@ function launchProgress(snapshot: OnboardingSnapshot): LaunchProgress {
 
 function phaseOf(snapshot: OnboardingSnapshot, steps: ResearchStep[]): OnboardingPhase {
   if (snapshot.board === "missing") return "starting";
-  if (snapshot.confirmed) return snapshot.provisioningComplete ? "live" : "launching";
+  if (snapshot.confirmed) {
+    if (!snapshot.provisioningComplete) return "launching";
+    return snapshot.startCampaigns ? "live" : "saved";
+  }
   return steps.every(({ state }) => state === "done") ? "review" : "researching";
 }
 
 export function onboardingView(snapshot: OnboardingSnapshot, site: string): OnboardingView {
   const steps = researchSteps(snapshot, site);
   const launch = launchProgress(snapshot);
-  return { phase: phaseOf(snapshot, steps), steps, feed: researchFeed(snapshot, steps), launch };
+  return { phase: phaseOf(snapshot, steps), startCampaigns: snapshot.startCampaigns, steps, feed: researchFeed(snapshot, steps), launch };
 }
 
 /** Where a signed-in user with a delivered project link belongs. */
@@ -204,6 +210,7 @@ export const phaseHome: Record<OnboardingPhase, string> = {
   review: "/onboarding/review",
   launching: "/dashboard",
   live: "/dashboard",
+  saved: "/dashboard",
 };
 
 /** A campaign agent's role from its id, such as `launch-week__publisher` → "Publisher". */

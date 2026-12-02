@@ -2,7 +2,7 @@
 
 "use client";
 
-import { BookOpen, Fingerprint, LoaderCircle, Megaphone, Rocket, type LucideIcon } from "lucide-react";
+import { BookOpen, Fingerprint, Megaphone, Pause, Rocket, type LucideIcon } from "lucide-react";
 import { useActionState, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 import { confirmPlan, type ConfirmState } from "@/app/actions/onboarding";
@@ -84,16 +84,20 @@ export function ReviewView({ sections }: { sections: ReviewSection[] }) {
         })}
 
         <form className="flow-confirm" action={confirm} aria-busy={confirming}>
-          <div>
-            <h2>Ready to start?</h2>
-            <p>When you confirm, oma-agent captures your site’s visuals, builds your design system, refreshes the playbook, and briefs every agent. Then your campaigns start, and every new post waits for your approval.</p>
-            {state.error && <p className="flow-confirm-error" role="alert">{state.error}</p>}
+          <div className="flow-confirm-copy">
+            <h2>Ready to confirm your plan?</h2>
+            <p>oma-agent will finish setting up your campaigns. You can start them automatically or keep them paused and resume them from Campaigns when you’re ready.</p>
+            {confirming ? <p role="status">Saving your plan…</p>
+              : state.error && <p className="flow-confirm-error" role="alert">{state.error}</p>}
           </div>
-          <button type="submit" className="flow-confirm-button" disabled={confirming}>
-            {confirming
-              ? <><LoaderCircle className="flow-spin" size={18} aria-hidden="true" />Starting your campaigns…</>
-              : <><Rocket size={18} aria-hidden="true" />Confirm and start running campaigns</>}
-          </button>
+          <div className="flow-confirm-choices">
+            <button type="submit" name="startCampaigns" value="paused" className="flow-confirm-button flow-confirm-secondary" disabled={confirming}>
+              <Pause size={18} aria-hidden="true" />Confirm and keep campaigns paused
+            </button>
+            <button type="submit" name="startCampaigns" value="start" className="flow-confirm-button" disabled={confirming}>
+              <Rocket size={18} aria-hidden="true" />Confirm and start running campaigns
+            </button>
+          </div>
         </form>
       </div>
     </div>
