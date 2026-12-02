@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 
-import { appInventory, appOperation, appResourceId, campaignId, CAMOFOX_MANAGEMENT_GUIDANCE, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, hostPlanRequest } from "../apps";
+import { appDomainChange, appDomains, appId, appInventory, appOperation, appResourceId, campaignId, CAMOFOX_MANAGEMENT_GUIDANCE, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, hostPlanRequest } from "../apps";
 import { workspaceRequest } from "./agent-workspace";
 import { ApiError } from "./common/api-error";
 import { json, readJson } from "./http";
@@ -18,6 +18,14 @@ const BRIDGE_ERRORS: Record<number, string> = {
   409: "The app or plan has changed, or another operation is in progress. Refresh Apps and preview the change again.",
   422: "The app manager rejected the request. Check the app settings or refresh Apps and try again.",
   429: "The app manager is busy. Try again shortly.",
+};
+const DOMAIN_ERRORS: Record<number, string> = {
+  400: "The host rejected this domain change. Check the hostname or refresh the domain list.",
+  403: "The host did not allow this domain request. Only public routes can have aliases.",
+  404: "Public routes are not available for this app. Check that it is still installed and the host supports domain management.",
+  409: "The hostname may already be in use, or another app operation is in progress. Refresh the domain list and try again.",
+  422: "The host rejected this domain change. Check the hostname and choose a public route.",
+  500: "The host could not complete this domain change. Refresh the domain list and ask your operator to check the host app manager history.",
 };
 const bridgePlan = z.object({ plan_id: appResourceId, steps: z.array(z.string()) });
 const bridgeOperation = appOperation.extend({ error_code: z.literal("ORPHANED_DATA").optional().catch(undefined) });
@@ -37,21 +45,24 @@ async function appManager() {
   return { origin: url.origin, key };
 }
 
-async function managerRequest<T>(bridge: Bridge, path: string, schema: z.ZodType<T>, body?: object): Promise<T> {
+async function managerRequest<T>(bridge: Bridge, path: string, schema: z.ZodType<T>, body?: object, options?: {
+  errors: Record<number, string>;
+  timeoutMs?: number;
+}): Promise<T> {
   const response = await fetch(bridge.origin + path, {
     method: body ? "POST" : "GET",
     headers: { Authorization: `Bearer ${bridge.key}`, Accept: "application/json", ...(body && { "Content-Type": "application/json" }) },
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store",
     redirect: "error",
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(options?.timeoutMs ?? 20_000),
   }).catch(() => { throw new ApiError(503, CONFIG_ERROR); });
   if (!response.ok) {
     if (path === CAMOFOX_PATH && response.status === 404) {
       // Older app managers use the same reply for a missing route or absent Camofox controller.
       await readManagerResponse(response, bridgeMissing, 1024);
     } else void response.body?.cancel().catch(() => {});
-    const safe = BRIDGE_ERRORS[response.status];
+    const safe = options?.errors[response.status] ?? BRIDGE_ERRORS[response.status];
     throw safe ? new ApiError(response.status, safe) : new ApiError(503, CONFIG_ERROR);
   }
   return readManagerResponse(response, schema);
@@ -151,6 +162,19 @@ export async function appsResponse(request: Request, path: string[], session: ()
     if (!originAllowed(request, url)) return json({ error: "Manage local apps from the Console." }, 403);
     if (url.search) return json({ error: "This Apps API does not take query parameters." }, 422);
     const [route, operationId] = path;
+    const { method } = request;
+    if (path.length === 2 && operationId === "domains" && ["GET", "HEAD", "POST"].includes(method)) {
+      if (!appId.safeParse(route).success) return json({ error: "Invalid catalog app ID." }, 422);
+      const domainPath = `/apps/${route}/domains`;
+      if (method !== "POST") return json(await managerRequest(await appManager(), domainPath, appDomains, undefined, { errors: DOMAIN_ERRORS }));
+      if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+        return json({ error: "Send an application/json request." }, 415);
+      }
+      const change = appDomainChange.safeParse(await readJson(request, 1024));
+      if (!change.success) return json({ error: "Choose a public route and enter a DNS hostname without a scheme, port, path, or wildcard." }, 422);
+      // Domain writes are synchronous; the bridge allows 120 seconds for applying or restoring routes.
+      return json(await managerRequest(await appManager(), domainPath, appDomains, change.data, { errors: DOMAIN_ERRORS, timeoutMs: 125_000 }));
+    }
     if (request.method === "GET" || request.method === "HEAD") {
       if (!path.length) return json(await managerRequest(await appManager(), "/apps", appInventory));
       if (route === "camofox" && path.length === 1) {

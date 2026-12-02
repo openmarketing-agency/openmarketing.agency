@@ -8,7 +8,8 @@ import { nativeComposeSpec, nativeDeploymentSettings } from './native-compose';
 import { createForegroundSupervisor } from './foreground-supervisor';
 import { devSocket, listenForDevControl, queryDevSupervisor, type DevState } from './dev-control';
 import { createLocalCamofox } from './local-dev-camofox';
-import { catalogConfigured, syncCatalogRuntime } from './catalog-runtime';
+import { catalogConfigured, prepareConsoleBackend, probeConsoleIngress, syncCatalogRuntime } from './catalog-runtime';
+import { prepareRelayDirectory, startConsoleRelay } from './console-relay';
 
 export const localDevMarker = 'local-dev';
 const consoleImage = (uid: number, gid: number) => `oma-console:dev-${uid}-${gid}`;
@@ -249,11 +250,12 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
     void supervisor.failure.then(error => { state = 'stopping'; abort.abort(error); });
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
-    let consoleStarted = false;
+    let consoleStarted = false, catalogStarted = false;
     let commands: Awaited<ReturnType<typeof composeCommand>> | undefined;
     let stopCamofox: (() => Promise<void>) | undefined;
     let close: (() => Promise<void>) | undefined;
     let bridge: ReturnType<typeof startNativeAppManager> | undefined;
+    let closeRelay: (() => Promise<void>) | undefined;
     try {
       localDirectory(join(paths.oma, 'console'), paths.account.uid);
       close = await listenForDevControl(() => state, stop);
@@ -261,6 +263,14 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
       const { agent, settings } = localAgent(paths, supervisor, abort.signal);
       commands = await composeCommand(paths, abort.signal);
       const { compose, docker, env, watchConsole } = commands;
+      const ingressBackend = await prepareConsoleBackend(paths.oma, settings, { dockerEnv: env });
+      const relay = process.platform === 'linux';
+      if (relay) {
+        const port = settings.ingress!.backendPort;
+        if (!(await freeLoopbackPort(port))) throw new Error(`OMA Console backend port ${port} is already in use.`);
+        prepareRelayDirectory(paths.oma, paths.account.gid);
+      }
+      abort.signal.throwIfAborted();
       const camofoxImage = checkoutCamofoxImage(paths.dir);
       const camofox = createLocalCamofox({ oma: paths.oma, uid: paths.account.uid, ports: settings.ports, signal: abort.signal,
         compose: (args, key, signal) => compose(['--profile', 'browser', ...args], { key, signal, capture: args[0] === 'ps' }),
@@ -278,7 +288,7 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
       stopCamofox = camofox.stop;
       abort.signal.throwIfAborted();
       const spec = nativeComposeSpec({ consoleImage: paths.image, camofox: camofoxImage, uid: paths.account.uid, gid: paths.account.gid,
-        settings, devSource, bridgeDev: process.platform === 'darwin', localDev: true });
+        settings, devSource, bridgeDev: process.platform === 'darwin', localDev: true, ingressBackend });
       const entry = stat(paths.composeFile);
       if (entry && (!entry.isFile() || entry.uid !== paths.account.uid || entry.nlink !== 1 || (entry.mode & 0o777) !== 0o600)) {
         throw new Error('Unsafe local OMA dev Compose file.');
@@ -289,10 +299,10 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
       progress('Starting native Gateway, Kanban, Workspace API, and host app manager');
       await agent.start();
       abort.signal.throwIfAborted();
-      if (await catalogConfigured(paths.oma)) {
-        progress('Restoring catalog apps enabled for this checkout');
-        await syncCatalogRuntime(paths.oma, 'start', { dockerEnv: env }, abort.signal);
-      }
+      if (relay) closeRelay = await startConsoleRelay(paths.oma, settings.ingress!.backendPort, paths.account.uid, paths.account.gid);
+      progress('Starting Traefik and restoring enabled catalog apps');
+      catalogStarted = true;
+      await syncCatalogRuntime(paths.oma, 'start', { dockerEnv: env }, abort.signal, settings);
       abort.signal.throwIfAborted();
 
       bridge = startNativeAppManager({ oma: paths.oma, ports: settings.ports, credentials: await agent.appManagerCredentials(), docker: { dockerEnv: env },
@@ -313,6 +323,7 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
       progress('Starting the Docker console and checking its authenticated Agent connections');
       await compose(['up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '150', 'console'], { signal: abort.signal });
       await compose(['exec', '-T', 'console', 'node', '-e', consoleProbe], { signal: abort.signal });
+      await probeConsoleIngress(paths.oma, abort.signal);
       state = 'ready';
       progress(`Console ready at ${settings.console.OMA_APP_URL}`);
       if (watch) await watchConsole(abort.signal);
@@ -322,11 +333,14 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
       if (!(abort.signal.aborted && abort.signal.reason?.name === 'AbortError')) throw error;
     } finally {
       state = 'stopping';
-      try { await bridge?.close(); }
+      try {
+        const closed = await Promise.allSettled([bridge?.close(), closeRelay?.()]);
+        for (const result of closed) if (result.status === 'rejected') throw result.reason;
+      }
       finally {
-        try { if (consoleStarted) await commands?.compose(['stop', 'console']); }
+        try { if (consoleStarted) await commands?.compose(['stop', 'console', ...(process.platform === 'linux' ? ['console-relay'] : [])]); }
         finally {
-          try { if (commands) await syncCatalogRuntime(paths.oma, 'stop', { dockerEnv: commands.env }); }
+          try { if (catalogStarted && commands) await syncCatalogRuntime(paths.oma, 'stop', { dockerEnv: commands.env }); }
           finally {
             try { await supervisor.shutdown(); }
             finally {

@@ -40,6 +40,21 @@ export const appInventory = z.object({
 });
 
 const target = { app_id: appId, deployment_id: appResourceId };
+const routeName = z.string().regex(/^[a-z][a-z0-9-]*$/);
+const hostname = z.string().max(253).regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i);
+export const appDomains = z.object({ routes: z.array(z.object({
+  name: routeName,
+  host: hostname,
+  domains: z.array(hostname),
+})) });
+export type AppDomains = z.infer<typeof appDomains>;
+export const appDomainChange = z.strictObject({
+  action: z.enum(["add", "remove"]),
+  route: routeName,
+  host: z.string().max(254).transform((host) => host.replace(/\.$/, "")).pipe(hostname.toLowerCase()),
+});
+export type AppDomainChange = z.input<typeof appDomainChange>;
+
 const installSettings = z.record(settingName, z.string().max(4096).regex(/^[^\p{Cc}]*$/u))
   .refine((values) => Object.keys(values).length <= 32);
 export const appPlanRequest = z.discriminatedUnion("action", [

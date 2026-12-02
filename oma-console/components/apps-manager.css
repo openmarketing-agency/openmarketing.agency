@@ -190,3 +190,15 @@
 .local-apps-plan ol { display: grid; gap: .45rem; }
 .local-apps-plan { background: var(--raised); font-size: .9rem; }
 .local-apps-dialog a { color: var(--accent); }
+
+.local-apps-domains { display: grid; gap: .75rem; }
+.local-apps-dialog > .local-apps-domains { margin-top: 1rem; }
+.local-apps-domains ul { display: grid; gap: .35rem; padding: 0; }
+.local-apps-domain-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .35rem .65rem;
+}
+.local-apps-domains form { margin-top: 0; }

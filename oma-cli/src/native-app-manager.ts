@@ -61,6 +61,10 @@ export function createNativeAppBackend(home: string, guard: (target: DeploymentT
     },
     async preview(request) { await ensureReady(); return ops.preview(request); },
     async execute(request, plan, report) { await ensureReady(); await ops.execute(request, plan, report); },
+    domains: {
+      async list(id) { await ensureReady(); return ops.listDomains(id); },
+      async change(id, input) { await ensureReady(); return ops.changeDomains(id, input); },
+    },
     credentialAdapters: {
       ghost: defineCredentialAdapter('ghost', ghostCredentialSchema, async target => {
         await ensureReady();

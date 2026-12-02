@@ -3,6 +3,7 @@ import { compose } from '../docker';
 import { hook } from '../apps/hooks';
 import { OmaError } from '../core/errors';
 import type { Operation } from '../core/operation';
+import type { AppManifest } from '../schemas';
 
 // Compatibility for installed catalogs that predate the on_public_url hook.
 const wordpress = `set -eu
@@ -38,10 +39,13 @@ try {
 } finally { await request('/admin/logout'); }
 JS
 `;
+const legacyScript = (id: string) => id === 'wordpress' ? wordpress : id === 'listmonk' ? listmonk : undefined;
+export const hasPublicUrlHook = (manifest: AppManifest) => !!(manifest.hooks.on_public_url || legacyScript(manifest.id));
+
 export async function updatePublicUrl(ctx: Context, id: string, op: Operation) {
   const app = await ctx.app(id);
   if (app.manifest.hooks.on_public_url) return hook(ctx, id, 'on_public_url', op);
-  const script = id === 'wordpress' ? wordpress : id === 'listmonk' ? listmonk : undefined;
+  const script = legacyScript(id);
   if (!script) return;
   const service = app.manifest.hooks.setup.service;
   const result = await compose(ctx, id, ['run', '--rm', '-T', service, 'sh', '-s'], {

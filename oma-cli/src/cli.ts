@@ -6,6 +6,8 @@ import { cliHostPlatform, installCli, upgradeCli } from './self-update';
 import { applyStack, browserStatus, cleanDevStack, devStack, installed, lifecycle, logs, setBrowser, stackStatus, superviseInstalledAgent } from './stack';
 import { consoleProbe, installedCatalogDocker, nativeHostPlatform } from './native-stack';
 import { cleanLocalDev, isLocalDev, localDevStatus, runLocalDev, setupLocalDev, startLocalBackground, stopLocalDev } from './local-dev';
+import { saveConsoleOrigin } from './console-domain';
+import { nativeDeploymentSettings } from './native-compose';
 
 const help = `OMA CLI
 
@@ -22,6 +24,7 @@ const help = `OMA CLI
   oma dev-clean                       Stop and remove dev containers; keep installation data
   oma dev-setup                       Build and prepare a local dev stack from the checkout
   oma dev-start                       Start only a local checkout's dev stack in the background
+  oma console domain show|set [URL]    Read or stage the Console origin
   oma apps --help                      Manage catalog apps from the host
   oma cli --help                       Manage the CLI binary independently
   oma --version                        Show the CLI version
@@ -97,6 +100,19 @@ async function main([command, ...args]: string[]) {
   if (command === 'cli') return cliCommand(args);
   const { positional, output } = outputOptions(args);
   switch (command) {
+    case 'console': {
+      const [noun, verb, value] = positional;
+      if (noun !== 'domain') return invalid();
+      if (verb === 'show' && positional.length === 2) {
+        const url = nativeDeploymentSettings(process.cwd()).console.OMA_APP_URL;
+        return emit(output, { url }, url);
+      }
+      if (verb === 'set' && positional.length === 3) {
+        const url = await saveConsoleOrigin(process.cwd(), value);
+        return emit(output, { url, applied: false }, `Saved ${url}. Restart dev, or stop, run oma setup, and start the installed stack to apply.`);
+      }
+      return invalid();
+    }
     case 'dev-setup':
       if (output || positional.length) return invalid();
       return setupLocalDev();

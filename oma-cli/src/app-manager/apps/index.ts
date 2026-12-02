@@ -5,11 +5,13 @@ import { resolveOrder, fingerprint } from '../catalog';
 import { renderApp, linkedEnv } from './render';
 import { docker, compose, pull, up, containers, parseDockerJson } from '../docker';
 import { hook, verifyApp } from './hooks';
-import { renderRoutes, syncRoutes } from '../routing';
+import { syncRoutes } from '../routing';
 import { backupBeforeChange, selectSnapshot, restic } from '../backup';
 import { EXIT, OmaError, assert, asError } from '../core/errors';
 import { planFor, mutate, type Operation } from '../core/operation';
 import { AppId, AppLock, type AppManifest, type InstalledApp } from '../schemas';
+import { assertInstallDomains, changeDomains, hostname, listDomains } from './domains';
+export { hostname } from './domains';
 export function assignments(values: string[] = []): Record<string, string> {
   const out: Record<string, string> = {};
   for (const v of values) {
@@ -19,15 +21,7 @@ export function assignments(values: string[] = []): Record<string, string> {
   }
   return out;
 }
-export function hostname(value: string) {
-  if (
-    !/^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/.test(
-      value,
-    )
-  )
-    throw new OmaError('INVALID_DOMAIN', `Invalid hostname: ${value}`, 2);
-  return value.toLowerCase();
-}
+
 export async function resolveLinks(
   ctx: Context,
   m: AppManifest,
@@ -105,11 +99,13 @@ export async function installOne(
         restoredConfig = { ...saved, desired_state: 'running' };
       }
     }
+    const domains = [...new Set((options.domains ?? []).map(hostname))];
+    await assertInstallDomains(ctx, m, domains, current ?? restoredConfig);
     const links = await resolveLinks(ctx, m, options.selections ?? {});
     const app_id = m.id;
     if (m.routes.some((r) => r.private))
       await op.step('Enable private routes in Traefik', () => ensurePrivateIngress(ctx), { stage: 'configuring_app', app_id });
-    await op.step(`Render ${m.id}`, () => renderApp(ctx, m, { ...options, links, restoredConfig }), { stage: 'configuring_app', app_id });
+    await op.step(`Render ${m.id}`, () => renderApp(ctx, m, { ...options, domains, links, restoredConfig }), { stage: 'configuring_app', app_id });
     if (restoredConfig) await ctx.loadSecrets();
     await op.step(`Pull ${m.id}`, () => pull(ctx, m.id), { stage: 'pulling_images', app_id });
     await op.step(`Start ${m.id}`, () => up(ctx, m.id), { stage: 'starting_app', app_id });
@@ -494,47 +490,10 @@ export async function domain(
   host: string | undefined,
   routeName?: string,
 ) {
-  const app = await ctx.app(id);
   if (command === 'list') {
-    if (routeName)
-      assert(
-        app.manifest.routes.some((r) => r.name === routeName),
-        'ROUTE_NOT_FOUND',
-        'Route not found',
-        9,
-      );
-    return {
-      app: id,
-      domains: routeName ? { [routeName]: app.domains[routeName] ?? [] } : app.domains,
-    };
+    const { domains } = await listDomains(ctx, id, routeName);
+    return { app: id, domains };
   }
-  const name = hostname(host!);
-  const route = app.manifest.routes.find(
-    (r) => r.name === (routeName ?? app.manifest.routes[0]?.name),
-  );
-  if (!route) throw new OmaError('ROUTE_NOT_FOUND', 'Route not found', 9);
-  assert(!route.private, 'PRIVATE_ROUTE', `${id}/${route.name} is private to this host and cannot have a public domain`, 2);
-  return mutate(
-    ctx,
-    planFor(
-      `domain ${command}`,
-      [id],
-      [`Back up ${id}`, `${command} ${name} on ${route.name}; sync routes`],
-    ),
-    { app: id, host: name, route: route.name },
-    async (op) => {
-      const app = await ctx.app(id);
-      assert(app.manifest.routes.some((current) => current.name === route.name), 'ROUTE_NOT_FOUND', 'Route not found', 9);
-      await backupBeforeChange(ctx, id, op);
-      app.last_backup = (await ctx.app(id)).last_backup;
-      app.domains[route.name] =
-        command === 'add'
-          ? [...new Set([...(app.domains[route.name] ?? []), name])]
-          : (app.domains[route.name] ?? []).filter((h) => h !== name);
-      await ctx.saveApp(app);
-      await renderRoutes(ctx, app);
-      await syncRoutes(ctx);
-      return { app: id, domains: app.domains };
-    },
-  );
+  const result = await changeDomains(ctx, id, command, host ?? '', routeName);
+  return 'domains' in result ? { app: id, domains: result.domains } : result;
 }

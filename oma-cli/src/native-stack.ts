@@ -9,7 +9,9 @@ import { agentSocket, queryAgentSupervisor, serveAgentSupervisor, startAgentSupe
 import { restoreNativeState, snapshotNativeState } from './native-backup';
 import { nativeComposeSpec, nativeDeploymentSettings, defaultAppManagerPort, type NativeSettings } from './native-compose';
 import { startNativeAppManager } from './native-app-manager';
-import { catalogConfigured, syncCatalogRuntime } from './catalog-runtime';
+import { catalogConfigured, prepareConsoleBackend, probeConsoleIngress, snapshotCatalogIngress, syncCatalogRuntime, validateCatalogIngress } from './catalog-runtime';
+import { prepareRelayDirectory, startConsoleRelay } from './console-relay';
+import { HELPER_IMAGE, TRAEFIK_IMAGE } from './app-manager/docker/images';
 import { dockerImagePlatform, installedBaseEnv, installedDocker, type NativeDockerPin } from './native-docker';
 import { AppBridgeError } from './host-app-manager';
 import type { AppStage, ReportAppProgress } from './app-manager/core/progress';
@@ -191,10 +193,15 @@ export function nativeStack(dir: string, project: string) {
     protectedDir(oma, { uid: 0, gid: pin.identity.gid }, 0o710);
   }
   const writePin = (pin: NativePin) => atomic(configPath(oma), JSON.stringify(pin) + '\n');
-  const writeCompose = (manifest: NativeManifest, pin: NativePin, devSource?: string, devImage?: string) => atomic(composePath(oma), nativeComposeSpec({
-    consoleImage: devImage ?? manifest.images.console.id ?? manifest.images.console.ref, camofox: manifest.images.camofox,
-    uid: pin.consoleIdentity.uid, gid: pin.consoleIdentity.gid, settings: pin.settings, devSource, bridgeDev: process.platform === 'darwin',
-  }));
+  async function writeCompose(manifest: NativeManifest, pin: NativePin, devSource?: string, devImage?: string) {
+    const ingressBackend = pin.settings.ingress ? await prepareConsoleBackend(oma, pin.settings, catalogDocker()) : undefined;
+    if (ingressBackend && process.platform === 'linux') prepareRelayDirectory(oma, pin.consoleIdentity.gid);
+    atomic(composePath(oma), nativeComposeSpec({
+      consoleImage: devImage ?? manifest.images.console.id ?? manifest.images.console.ref, camofox: manifest.images.camofox,
+      uid: pin.consoleIdentity.uid, gid: pin.consoleIdentity.gid, settings: pin.settings, devSource,
+      bridgeDev: process.platform === 'darwin', ingressBackend,
+    }));
+  }
   async function assertNoUnmanagedAgent(version: string, pin: NativePin) {
     if (await supervisorStatus(version)) return;
     const { gateway, dashboard, workspace, appManager } = pin.settings.ports;
@@ -211,7 +218,7 @@ export function nativeStack(dir: string, project: string) {
   async function stop(manifest: NativeManifest, pin: NativePin, targets: readonly StackTarget[]) {
     if (targets.includes('agent')) await assertNoUnmanagedAgent(manifest.version, pin);
     try {
-      if (targets.includes('console')) compose(['stop', 'console']);
+      if (targets.includes('console')) compose(['stop', 'console', ...(pin.settings.ingress && process.platform === 'linux' ? ['console-relay'] : [])]);
     } finally {
       try {
         if (targets.includes('agent')) {
@@ -228,13 +235,17 @@ export function nativeStack(dir: string, project: string) {
   const upContainer = (target: 'console' | 'camofox', recreate = false) => compose(['up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '150',
     ...(recreate ? ['--force-recreate'] : []), target]);
   async function start(manifest: NativeManifest, pin: NativePin, targets: readonly StackTarget[]) {
+    if (pin.settings.ingress) await validateCatalogIngress(oma, pin.settings);
     const agent = withAgent(manifest.version, pin);
     const dockerTargets = targets.filter(name => name === 'console' || (name === 'camofox' && browser()));
     if (dockerTargets.length) {
       const live = containers().filter(row => active(row.State)).map(row => row.Service);
       for (const target of dockerTargets) {
-        if (!live.includes(target) && !(await freeLoopbackPort(pin.settings.ports[target === 'console' ? 'console' : 'camofox']))) {
-          throw new Error(`Native OMA ${target} port ${pin.settings.ports[target === 'console' ? 'console' : 'camofox']} is already in use.`);
+        const port = target === 'console' && pin.settings.ingress
+          ? process.platform === 'linux' ? pin.settings.ingress.backendPort : undefined
+          : pin.settings.ports[target === 'console' ? 'console' : 'camofox'];
+        if (port && !live.includes(target) && !(await freeLoopbackPort(port))) {
+          throw new Error(`Native OMA ${target} port ${port} is already in use.`);
         }
       }
     }
@@ -260,6 +271,7 @@ export function nativeStack(dir: string, project: string) {
       upContainer('console', changed);
       try { compose(['exec', '-T', 'console', 'node', '-e', consoleProbe]); }
       catch { throw new Error('The console could not reach or authenticate to a native OMA service. Run oma doctor.'); }
+      if (pin.settings.ingress) await probeConsoleIngress(oma);
       progress(`Console ready at ${pin.settings.console.OMA_APP_URL}`);
     }
   }
@@ -283,6 +295,7 @@ export function nativeStack(dir: string, project: string) {
     process.on('SIGTERM', stop);
     void supervisor.failure.then(error => abort.abort(error));
     let bridge: ReturnType<typeof startNativeAppManager> | undefined;
+    let closeRelay: (() => Promise<void>) | undefined;
     let browserControl: ReturnType<typeof Bun.serve> | undefined;
     let browserWork: Promise<void> | undefined;
     async function setSupervisedBrowser(enabled: boolean, options: Pick<SupervisedBrowser, 'expected' | 'report'> = {},
@@ -310,9 +323,12 @@ export function nativeStack(dir: string, project: string) {
     try {
       ({ credentialsChanged } = await agent.start());
       abort.signal.throwIfAborted();
-      if (await catalogConfigured(oma)) {
-        progress('Restoring catalog apps enabled for this installation');
-        await syncCatalogRuntime(oma, 'start', catalogDocker(), abort.signal);
+      if (pin.settings.ingress && process.platform === 'linux') {
+        closeRelay = await startConsoleRelay(oma, pin.settings.ingress.backendPort, pin.consoleIdentity.uid, pin.consoleIdentity.gid);
+      }
+      if (pin.settings.ingress || await catalogConfigured(oma)) {
+        progress('Starting Traefik and restoring enabled catalog apps');
+        await syncCatalogRuntime(oma, 'start', catalogDocker(), abort.signal, pin.settings);
       }
       abort.signal.throwIfAborted();
       bridge = startNativeAppManager({ oma, ports: pin.settings.ports, credentials: await agent.appManagerCredentials(), docker: catalogDocker(), camofox: {
@@ -349,7 +365,7 @@ export function nativeStack(dir: string, project: string) {
     } finally {
       phase = 'stopping';
       try {
-        const closed = await Promise.allSettled([bridge?.close(), browserControl?.stop(), browserWork?.catch(() => {})]);
+        const closed = await Promise.allSettled([bridge?.close(), browserControl?.stop(), browserWork?.catch(() => {}), closeRelay?.()]);
         for (const result of closed) if (result.status === 'rejected') throw result.reason;
       } finally {
         try { await syncCatalogRuntime(oma, 'stop', catalogDocker()); }
@@ -407,7 +423,8 @@ export function nativeStack(dir: string, project: string) {
       if (JSON.stringify(installedNative(oma)) !== JSON.stringify(current)) throw new Error('The native release changed; retry the command.');
       if (!current) { chownSync(oma, 0, identity.gid); chmodSync(oma, 0o710); }
       protectedDir(runtimeDir, { uid: 0, gid: 0 }, 0o755, true);
-      const settings = beforePin?.settings ?? nativeDeploymentSettings(dir, process.env, browser());
+      const settings = nativeDeploymentSettings(dir, process.env, browser(), beforePin?.settings);
+      await validateCatalogIngress(oma, settings);
       const pin: NativePin = { schema: 1, agentUser, identity, consoleIdentity, settings, dev: beforePin?.dev ?? args.dev,
         ...(process.platform === 'darwin' ? { docker: hostDocker().pin } : {}) };
       const prior = current?.version;
@@ -428,6 +445,14 @@ export function nativeStack(dir: string, project: string) {
           catch { if (images) throw new Error('Camofox is enabled but its image is not local; load it separately before offline installation.'); docker(['pull', manifest.images.camofox]); }
         }
         if (images) docker(['load', '-i', images]); else docker(['pull', image.ref]);
+        // Existing catalog installations keep their active Traefik pin.
+        for (const dependency of [HELPER_IMAGE, ...(!(await catalogConfigured(oma)) ? [TRAEFIK_IMAGE] : [])]) {
+          try { docker(['image', 'inspect', dependency]); }
+          catch {
+            if (images) throw new Error(`Offline OMA requires the pinned ingress image ${dependency}; load it before installing this bundle.`);
+            docker(['pull', dependency]);
+          }
+        }
         const inspect = docker(['image', 'inspect', '--format', '{{.Id}} {{.Os}}/{{.Architecture}}', image.ref]).trim().split(' ');
         if (inspect[1] !== dockerImagePlatform(platform) || (image.id && inspect[0] !== image.id)) throw new Error('The native release console image ID or architecture did not match.');
         return manifest;
@@ -435,6 +460,7 @@ export function nativeStack(dir: string, project: string) {
       const activate = async (manifest: NativeManifest | null) => {
         if (!manifest) return { version: current!.version, changed: false };
         let snapshot: string;
+        let restoreIngress: (() => Promise<void>) | undefined;
         await nativeTransition<StackTarget>(Boolean(prior), {
           running: async () => {
             if (!current || !beforePin) return [];
@@ -442,21 +468,27 @@ export function nativeStack(dir: string, project: string) {
             return running(current);
           },
           stopPrevious: async targets => { if (current && beforePin) await stop(current, beforePin, targets); },
-          backup: () => (snapshot = snapshotNativeState(oma, prior ?? 'fresh')),
+          backup: async () => {
+            if (prior) restoreIngress = await snapshotCatalogIngress(oma, catalogDocker());
+            return snapshot = snapshotNativeState(oma, prior ?? 'fresh');
+          },
           configure: async () => {
 
             prepareState(pin);
             const agent = withAgent(manifest.version, pin);
             await agent.setup({ provisionMissing: !current });
             await agent.configureCamofox(browser());
-            writeCompose(manifest, pin);
+            await writeCompose(manifest, pin);
             writePin(pin);
             compose(['create', '--pull', 'never']);
           },
           startCandidate: targets => start(manifest, pin, targets),
           commit: () => atomic(join(oma, nativeManifestName), `${JSON.stringify(manifest, null, 2)}\n`),
           stopCandidate: () => stop(manifest, pin, ['console', 'agent', 'camofox']),
-          restore: path => restoreNativeState(oma, path),
+          restore: async path => {
+            restoreNativeState(oma, path);
+            await restoreIngress?.();
+          },
           resumePrevious: async targets => {
             if (current && beforePin) await start(current, beforePin, targets);
 
@@ -488,10 +520,11 @@ export function nativeStack(dir: string, project: string) {
         await assertNoUnmanagedAgent(manifest.version, pin);
         if ((await running(manifest)).length) throw new Error('Stop OMA services before running oma setup.');
         const next = { ...pin, settings: nativeDeploymentSettings(dir, process.env, browser()) };
+        await validateCatalogIngress(oma, next.settings);
         const prepared = withAgent(manifest.version, next);
         const { credentialsChanged } = await prepared.setup();
         await prepared.configureCamofox(browser());
-        writeCompose(manifest, next);
+        await writeCompose(manifest, next);
         compose(['create', '--pull', 'never', ...(credentialsChanged ? ['--force-recreate'] : [])]);
         writePin(next);
         return;
@@ -522,6 +555,10 @@ export function nativeStack(dir: string, project: string) {
     for (const name of ['console', ...(browser() ? ['camofox'] : [])]) {
       const row = items.find(item => item.Service === name);
       services.push({ name, state: row?.State ?? 'stopped', health: row?.Health ?? 'not ready' });
+    }
+    if (pin.settings.ingress) {
+      const healthy = probes.ready && await probeConsoleIngress(oma, undefined, 750).then(() => true, () => false);
+      services.push({ name: 'ingress', state: healthy ? 'running' : 'not ready', health: healthy ? 'healthy' : 'not ready' });
     }
     return { version: manifest.version, ready: services.every(row => row.health === 'healthy') && (!credentials || Object.values(credentials).every(s => s === 'ok')), services, ...(credentials ? { credentials } : {}) };
   }
@@ -657,14 +694,14 @@ export function nativeStack(dir: string, project: string) {
       await verifyPin(pin);
       docker(['image', 'inspect', image]);
       if ((await running(manifest)).includes('console')) compose(['stop', 'console']);
-      writeCompose(manifest, pin, dirSource, image);
+      await writeCompose(manifest, pin, dirSource, image);
       try {
         await start(manifest, pin, ['camofox', 'agent', 'console']);
         await waitFor(hostDocker().binary, ['compose', '--project-name', project.replace('oma-', 'oma-native-'), '--project-directory', dir,
           '--env-file', '/dev/null', '-f', composePath(oma), 'watch', '--no-up', 'console'], hostDocker().env);
       } finally {
         await stop(manifest, pin, ['console', 'agent', 'camofox']);
-        writeCompose(manifest, pin);
+        await writeCompose(manifest, pin);
       }
     });
   }

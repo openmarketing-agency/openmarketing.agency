@@ -2,9 +2,13 @@ import { expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { syncCatalogRuntime } from '../src/catalog-runtime';
+import { syncCatalogRuntime, validateCatalogIngress } from '../src/catalog-runtime';
 import { loadManifest } from '../src/app-manager/catalog';
 import { Context } from '../src/app-manager/core/context';
+import { write, writeJson } from '../src/app-manager/core/fs';
+import { consoleNetwork, consoleRouteFile, consoleRoutes } from '../src/app-manager/routing';
+import { nativeDeploymentSettings, planConsoleIngress } from '../src/native-compose';
+import { stringify } from 'yaml';
 
 async function fixture(run: (ctx: Context, oma: string, calls: string[], fail: Set<string>) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'oma-catalog-runtime-'));
@@ -19,7 +23,9 @@ async function fixture(run: (ctx: Context, oma: string, calls: string[], fail: S
     const project = argv[argv.indexOf('-p') + 1];
     const call = `${action} ${argv[1] === 'compose' ? project : id}`;
     calls.push(call);
-    const reply = action === 'inspect' ? JSON.stringify([{ Config: { Labels: {
+    const reply = argv[1] === 'version' ? '29.0.0' : argv[1] === 'network' ? JSON.stringify([{
+      Name: consoleNetwork(ctx), Driver: 'bridge', Internal: true, Labels: { 'oma.core.console': ctx.namespace },
+    }]) : action === 'inspect' ? JSON.stringify([{ Config: { Labels: {
       'oma.instance': 'inst_fixture', 'oma.tunnel.app': 'wordpress',
     } }, State: { Running: !calls.includes(`stop ${id}`) } }]) : '';
     return spawn(['/bin/sh', '-c', 'printf "%s" "$1"; exit "$2"', 'fake-docker', reply, fail.has(call) ? '1' : '0'], options);
@@ -71,4 +77,32 @@ test('an uninitialized catalog does not contact Docker', async () => fixture(asy
   await syncCatalogRuntime(oma, 'stop');
   await syncCatalogRuntime(oma, 'start');
   expect(calls).toEqual([]);
+}));
+
+test('the Console reserves hostnames only on the entrypoint where they route', async () => fixture(async (ctx, oma) => {
+  await installFixture(ctx);
+  const app = await ctx.app('wordpress');
+  app.domains.web = ['localhost'];
+  await ctx.saveApp(app);
+  const root = join(oma, '..');
+  const separate = nativeDeploymentSettings(root, {});
+  expect((await validateCatalogIngress(oma, separate)).entrypoint).toBe('recovery');
+  const shared = nativeDeploymentSettings(root, { OMA_CONSOLE_PORT: '18080' });
+  await expect(validateCatalogIngress(oma, shared)).rejects.toThrow(/already used by catalog app/);
+}));
+
+test('an unchanged route refreshes stale Console reservation metadata without restarting Traefik', async () => fixture(async (ctx, oma, calls) => {
+  await installFixture(ctx);
+  const settings = nativeDeploymentSettings(oma, { OMA_APP_URL: 'https://console.example.test', OMA_INGRESS_TRUSTED_PROXY_IPS: '192.0.2.1' });
+  const previous = await ctx.config();
+  const plan = planConsoleIngress(settings, previous);
+  await ctx.saveConfig({ ...previous, ingress: plan.config });
+  await write(ctx.p('system', 'traefik', 'dynamic', consoleRouteFile), stringify(consoleRoutes(plan, 'http://oma-console-backend:13000')));
+  const reservation = ctx.p('system', 'traefik', 'console-host.json');
+  await writeJson(reservation, { host: 'stale.example.test' });
+  await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+  expect(JSON.parse(await readFile(reservation, 'utf8'))).toEqual({
+    host: 'console.example.test', external_https: true, trusted_peers: ['192.0.2.1'],
+  });
+  expect(calls.filter(call => call.endsWith(ctx.appProject('traefik')))).toEqual([`up ${ctx.appProject('traefik')}`]);
 }));

@@ -46,14 +46,24 @@ version() { tar -xOzf "$1" oma-native-stack.json | python3 -c 'import sys,json; 
 check_status() {
   "$oma" status --output json | python3 -c 'import sys,json; s=json.load(sys.stdin); assert s["version"]==sys.argv[1] and s["ready"]==bool(int(sys.argv[2])), s' "$1" "$2"
 }
+check_ingress() {
+  local port
+  port=$(python3 -c 'from pathlib import Path; print(next(line.split("=",1)[1] for line in Path(".oma/.env").read_text().splitlines() if line.startswith("OMA_CONSOLE_PORT=")))')
+  curl --noproxy '*' -fsS --max-time 10 -H "Host: localhost:$port" "http://127.0.0.1:$port/health/ready" |
+    python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["status"] == data["database"] == "ok", data'
+  test "$(curl --noproxy '*' -sS --max-time 10 -H 'Host: unconfigured.invalid' -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health/ready")" = 404
+}
 first_version=$(version "$first")
 
 "$oma" install --bundle "$first"
 python3 -c 'import json, os, sys; uid, gid = map(int, sys.argv[1].split(":")); pin = json.load(open(".oma/native-install.json")); assert os.stat(".oma/agent").st_uid == uid and pin["identity"] == {"uid": uid, "gid": gid} and pin["consoleIdentity"]["uid"] != uid' "$agent_ids"
 check_status "$first_version" 0
-test "$("${compose[@]}" config --services)" = console
+services=console
+if [[ $(uname -s) == Linux ]]; then services=$'console\nconsole-relay'; fi
+test "$("${compose[@]}" config --services | LC_ALL=C sort)" = "$services"
 "$oma" start
 check_status "$first_version" 1
+check_ingress
 test -S .oma/agent.sock
 python3 -c 'import os,stat; s=os.stat(".oma/agent.sock"); assert stat.S_IMODE(s.st_mode)==0o600 and s.st_uid==0'
 
@@ -81,6 +91,7 @@ if [[ -n $second ]]; then
 else
   check_status "$first_version" 1
 fi
+check_ingress
 test "$before" = "$(fingerprints)"
 "${compose[@]}" exec -T console node - < "$site/native-console-probe.cjs"
 "$oma" stop

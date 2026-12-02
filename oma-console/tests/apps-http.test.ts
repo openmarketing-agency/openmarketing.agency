@@ -22,18 +22,36 @@ function call(path = "", body?: unknown, options?: { origin?: string; who?: () =
   }), pathname.split("/").filter(Boolean), options?.who ?? user);
 }
 
+const publicRoutes = { routes: [{ name: "web", host: "wordpress.localhost", domains: ["blog.example.test"] }] };
+const domainsPath = "/wordpress/domains";
+
 async function fixture(t: import("node:test").TestContext, camofox?: { status: number; body: unknown }) {
   const calls: Array<{ path: string; auth?: string; body?: unknown }> = [];
   let campaigns: unknown = [];
+  let aliases = publicRoutes.routes[0].domains;
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
     const path = req.url!;
-    calls.push({ path, auth: req.headers.authorization, body: chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined });
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+    calls.push({ path, auth: req.headers.authorization, body });
     res.setHeader("Content-Type", "application/json");
     if (path === "/apps/camofox" && camofox) {
       res.statusCode = camofox.status;
       res.end(JSON.stringify(camofox.body));
+      return;
+    }
+    if (path === `/apps${domainsPath}`) {
+      if (req.method === "POST") {
+        const failure = body.host === "claimed.example.test" ? 409 : body.host === "failed.example.test" ? 500 : undefined;
+        if (failure) {
+          res.statusCode = failure;
+          res.end(JSON.stringify({ error: key }));
+          return;
+        }
+        aliases = body.action === "add" ? [...aliases, body.host] : aliases.filter((host) => host !== body.host);
+      }
+      res.end(JSON.stringify({ routes: [{ ...publicRoutes.routes[0], domains: aliases, internal: key }], debug: key }));
       return;
     }
     const result: Record<string, unknown> = {
@@ -47,6 +65,7 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
       }] },
       "/apps/plan": { plan_id: "plan-1", steps: ["Prepare dependencies", "echo install-secret"] },
       "/apps/camofox": { enabled: false, running: false, healthy: false, privateKey: key },
+      "/apps/ghost/domains": { routes: [{ name: "web", host: "ghost.localhost", domains: [42] }] },
       "/apps/operations": { operation_id: "op-1", status: "queued" },
       "/apps/operations/op-1": { operation_id: "op-1", status: "failed", error: key, progress: [
         { stage: "checking_capacity", status: "succeeded", output: key },
@@ -78,6 +97,87 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
   }
   return { calls, setCampaigns: (value: unknown) => { campaigns = value; } };
 }
+
+test("reads only the public domains contract through the authenticated bridge", async (t) => {
+  const { calls } = await fixture(t);
+  assert.equal((await call(domainsPath, undefined, { who: async () => null })).status, 401);
+  const response = await call(domainsPath);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual(await response.json(), publicRoutes);
+  assert.deepEqual(calls, [{ path: `/apps${domainsPath}`, auth: `Bearer ${key}`, body: undefined }]);
+});
+
+test("rejects a malformed bridge domains response instead of showing an empty list", async (t) => {
+  const { calls } = await fixture(t);
+  assert.equal((await call("/ghost/domains")).status, 503);
+  assert.equal(calls[0]?.path, "/apps/ghost/domains");
+});
+
+test("forwards validated add and remove requests and returns the manager's current aliases", async (t) => {
+  const { calls } = await fixture(t);
+  const add = { action: "add", route: "web", host: "News.Example.test." };
+  const remove = { action: "remove", route: "web", host: "blog.example.test" };
+  const added = await call(domainsPath, add);
+  assert.equal(added.status, 200);
+  assert.deepEqual((await added.json()).routes[0].domains, ["blog.example.test", "news.example.test"]);
+  const removed = await call(domainsPath, remove);
+  assert.equal(removed.status, 200);
+  assert.deepEqual(await removed.json(), { routes: [{ name: "web", host: "wordpress.localhost", domains: ["news.example.test"] }] });
+  assert.deepEqual(calls, [
+    { path: `/apps${domainsPath}`, auth: `Bearer ${key}`, body: { ...add, host: "news.example.test" } },
+    { path: `/apps${domainsPath}`, auth: `Bearer ${key}`, body: remove },
+  ]);
+});
+
+test("domain requests cannot bypass Apps session, origin, or input validation", async (t) => {
+  const { calls } = await fixture(t);
+  const add = { action: "add", route: "web", host: "news.example.test" };
+  assert.equal((await call(domainsPath, add, { who: async () => null })).status, 401);
+  assert.equal((await call(domainsPath, add, { origin: "https://other.test" })).status, 403);
+  assert.equal((await call(`${domainsPath}?route=web`)).status, 422);
+  assert.equal((await call("/dep_1/domains")).status, 422);
+  for (const headers of [
+    new Headers({ "content-type": "application/json" }),
+    new Headers({ "content-type": "application/json", origin, "sec-fetch-site": "same-site" }),
+  ]) {
+    const request = new Request(`${origin}/api/apps${domainsPath}`, { method: "POST", headers, body: JSON.stringify(add) });
+    assert.equal((await appsResponse(request, ["wordpress", "domains"], user)).status, 403);
+  }
+  const nonJson = new Request(`${origin}/api/apps${domainsPath}`, { method: "POST", headers: { origin }, body: "host=example.test" });
+  assert.equal((await appsResponse(nonJson, ["wordpress", "domains"], user)).status, 415);
+  for (const body of [{ ...add, action: "replace" }, { ...add, route: "../web" }, { ...add, host: "https://example.test/" },
+    { ...add, host: "*.example.test" }, { ...add, host: "K.example.test" }, { ...add, private: true }]) {
+    assert.equal((await call(domainsPath, body)).status, 422);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("reports safe domain-specific conflict guidance without upstream diagnostics", async (t) => {
+  await fixture(t);
+  const conflict = await call(domainsPath, { action: "add", route: "web", host: "claimed.example.test" });
+  assert.equal(conflict.status, 409);
+  const { error } = await conflict.json();
+  assert.match(error, /hostname may already be in use/i);
+  assert.doesNotMatch(error, new RegExp(key));
+});
+
+test("waits for a domain mutation's host timeout budget without exposing apply failures", async (t) => {
+  await fixture(t);
+  const timeout = AbortSignal.timeout;
+  const budgets: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    budgets.push(ms);
+    return timeout(ms);
+  });
+  assert.equal((await call(domainsPath)).status, 200);
+  const response = await call(domainsPath, { action: "add", route: "web", host: "failed.example.test" });
+  assert.equal(response.status, 500);
+  const { error } = await response.json();
+  assert.match(error, /Refresh the domain list.*host app manager/);
+  assert.doesNotMatch(error, new RegExp(key));
+  assert.deepEqual(budgets, [20_000, 125_000]);
+});
 
 test("guards session, origin, query, payload, and direct execution before contacting services", async (t) => {
   const { calls } = await fixture(t);
@@ -137,6 +237,40 @@ test("the Camofox client treats only an explicit unsupported response as unavail
 
   mockFetch.mock.mockImplementation(async () => Response.json(null));
   await assert.rejects(appsClient.camofox());
+});
+
+test("the browser domains client uses the inventory app ID, not its deployment ID, for same-origin requests", async (t) => {
+  const { calls } = await fixture(t);
+  const fetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof input !== "string" || !input.startsWith("/api/apps")) return fetch(input, init);
+    assert.equal(init?.mode, "same-origin");
+    assert.equal(init.cache, "no-store");
+    const path = input.slice("/api/apps".length);
+    assert(["", domainsPath].includes(path), `Unexpected browser path: ${path}`);
+    const body = init.body === undefined ? undefined : JSON.parse(String(init.body));
+    assert.equal(init.method, body === undefined ? "GET" : "POST");
+    return call(path, body);
+  });
+  const app = (await appsClient.inventory()).apps[0];
+  assert.equal(app.deployment?.deployment_id, "dep-1");
+  assert.deepEqual(await appsClient.domains(app), publicRoutes);
+  const add = { action: "add", route: "web", host: "other.example.test" } as const;
+  const result = await appsClient.changeDomain(app, add);
+  assert.deepEqual(result.routes[0].domains, ["blog.example.test", "other.example.test"]);
+  assert.deepEqual(calls.map(({ path, body }) => [path, body]), [
+    ["/apps", undefined], [`/apps${domainsPath}`, undefined], [`/apps${domainsPath}`, add],
+  ]);
+});
+
+test("the browser domains client rejects malformed data and surfaces Console errors", async (t) => {
+  const app = { app_id: "wordpress" };
+  const mockFetch = t.mock.method(globalThis, "fetch", async () => Response.json({ routes: [{ name: "web" }] }));
+  await assert.rejects(() => appsClient.domains(app), { name: "ZodError" });
+  mockFetch.mock.mockImplementation(async () => Response.json({ error: "Domain already in use." }, { status: 409 }));
+  await assert.rejects(() => appsClient.changeDomain(app, { action: "add", route: "web", host: "blog.example.test" }), {
+    message: "Domain already in use.", status: 409,
+  });
 });
 
 test("inventory, preview, confirmation and operation reads have a secret-free browser contract", async (t) => {

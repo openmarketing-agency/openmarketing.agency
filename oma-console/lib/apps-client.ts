@@ -1,7 +1,8 @@
-import { CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, type AppInventory, type AppOperation, type CamofoxStatus, type hostPlanRequest } from "./apps";
+import { appDomains, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, type AppDomainChange, type AppInventory, type AppOperation, type CamofoxStatus, type hostPlanRequest, type LocalApp } from "./apps";
 
 export type AppPreview = { plan_id: string; steps: string[] };
 type Campaign = { id: string; name: string };
+type DomainApp = Pick<LocalApp, "app_id">;
 
 export class AppsApiError extends Error {
   constructor(message: string, readonly campaigns?: Campaign[], readonly status?: number, readonly code?: string) { super(message); }
@@ -22,11 +23,17 @@ async function request<T>(path: string, body?: object, signal?: AbortSignal): Pr
   return payload;
 }
 
+async function requestDomains(app: DomainApp, change?: AppDomainChange, signal?: AbortSignal) {
+  return appDomains.parse(await request<unknown>(`/${encodeURIComponent(app.app_id)}/domains`, change, signal));
+}
+
 export const appsClient = {
   inventory: (signal?: AbortSignal) => request<AppInventory>("", undefined, signal),
   preview: (action: import("zod").infer<typeof hostPlanRequest>, signal?: AbortSignal) => request<AppPreview>("/plan", action, signal),
   execute: (plan_id: string) => request<AppOperation>("/operations", { plan_id }),
   status: (id: string, signal: AbortSignal) => request<AppOperation>(`/operations/${encodeURIComponent(id)}`, undefined, signal),
+  domains: (app: DomainApp, signal?: AbortSignal) => requestDomains(app, undefined, signal),
+  changeDomain: (app: DomainApp, change: AppDomainChange) => requestDomains(app, change),
   async camofox(signal?: AbortSignal): Promise<CamofoxStatus | null> {
     try { return camofoxStatus.parse(await request<unknown>("/camofox", undefined, signal)); }
     catch (error) {
