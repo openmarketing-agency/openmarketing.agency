@@ -1,6 +1,7 @@
 """Verify OMA messaging settings save privately and preserve the gateway's existing rules."""
 
 from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from threading import Thread
 from types import SimpleNamespace
@@ -276,3 +277,75 @@ def test_private_workspace_channel_endpoint_requires_auth_and_redacts_updates(ho
         finally:
             server.shutdown()
             worker.join()
+
+
+def test_personal_whatsapp_pairing_uses_only_local_dashboard_and_redacts_link_data(home, monkeypatch):
+    pytest.importorskip("qrcode")
+    key = "a" * 64
+    token = "dashboard-fixture"
+    pairing_id = "p" * 22
+    base = "/api/messaging/whatsapp/onboarding/"
+    (home / ".oma-dashboard-token").write_text(token)
+    calls = []
+
+    class Dashboard(BaseHTTPRequestHandler):
+        def handle_pairing(self):
+            payload = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            calls.append((self.command, self.path, json.loads(payload) if payload else None,
+                          self.headers.get("X-Hermes-Session-Token")))
+            if self.path in (base + "start", base + pairing_id) and self.command != "DELETE":
+                status = "starting" if self.command == "POST" else "waiting"
+                data = {"status": status, "pairing_id": pairing_id, "mode": "self-chat",
+                        "qr_payload": "qr-fixture", "account_name": "private-account-name"}
+            else:
+                data = {"ok": True}
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(data).encode())
+
+        do_GET = do_POST = do_DELETE = handle_pairing
+
+    with (HTTPServer(("127.0.0.1", 0), Dashboard) as dashboard,
+          WorkspaceHTTPServer(("127.0.0.1", 0), home / "oma", key) as workspace):
+        monkeypatch.setenv("HERMES_DASHBOARD_PORT", str(dashboard.server_port))
+        workers = [Thread(target=server.serve_forever) for server in (dashboard, workspace)]
+        for worker in workers:
+            worker.start()
+        try:
+            def request(body, authorized=True):
+                headers = {"Content-Type": "application/json"}
+                if authorized:
+                    headers["Authorization"] = f"Bearer {key}"
+                conn = HTTPConnection(*workspace.server_address, timeout=5)
+                try:
+                    conn.request("POST", "/workspace/channels/whatsapp", json.dumps(body), headers)
+                    response = conn.getresponse()
+                    assert response.getheader("Cache-Control") == "no-store"
+                    return response.status, json.loads(response.read())
+                finally:
+                    conn.close()
+
+            start = {"action": "start", "reset": False}
+            assert request(start, authorized=False)[0] == 401
+            assert request({**start, "profile": "ops"})[0] == 422
+            assert request({"action": "status", "pairingId": "../start"})[0] == 422
+            assert not calls
+            assert request(start) == (200, {"pairingId": pairing_id, "state": "starting", "qr": None, "error": None})
+            status, result = request({"action": "status", "pairingId": pairing_id})
+            assert status == 200 and result["state"] == "waiting"
+            assert len(result["qr"]) == 29
+            assert all(len(row) == 29 and set(row) <= {"0", "1"} for row in result["qr"])
+            assert all(secret not in json.dumps(result) for secret in (token, "qr-fixture", "private-account-name"))
+            assert request({"action": "apply", "pairingId": pairing_id}) == (200, {"ok": True})
+            assert request({"action": "cancel", "pairingId": pairing_id}) == (200, {"ok": True})
+            assert calls == [
+                ("POST", base + "start", {"mode": "self-chat", "reset_session": False}, token),
+                ("GET", base + pairing_id, None, token),
+                ("POST", base + pairing_id + "/apply", {"mode": "self-chat", "restart_gateway": False}, token),
+                ("DELETE", base + pairing_id, None, token),
+            ]
+        finally:
+            for server in (dashboard, workspace):
+                server.shutdown()
+            for worker in workers:
+                worker.join()

@@ -105,4 +105,20 @@ export const channelUpdate = z.union([
 export type ChannelSettings = z.infer<typeof channelSettings>;
 export type Channel = keyof ChannelSettings["connections"];
 export type ChannelUpdate = z.infer<typeof channelUpdate>;
-export type ConnectableChannel = Extract<ChannelUpdate, { kind: "connection" }>["platform"];
+export type PersonalChannel = "telegram" | "discord" | "signal" | "whatsapp";
+
+const pairingId = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
+export const whatsappLinkRequest = z.union([
+  z.strictObject({ action: z.literal("start"), reset: z.boolean() }),
+  z.strictObject({ action: z.enum(["status", "apply", "cancel"]), pairingId }),
+]);
+export const whatsappLinkStatus = z.object({
+  pairingId,
+  state: z.enum(["starting", "waiting", "connected", "error", "expired", "cancelled"]),
+  qr: z.array(z.string().regex(/^[01]{29,185}$/)).min(29).max(185)
+    .refine((rows) => rows.every((row) => row.length === rows.length)).nullable(),
+  error: z.string().nullable(),
+});
+export const whatsappLinkReceipt = z.object({ ok: z.literal(true) });
+export type WhatsAppLinkRequest = z.infer<typeof whatsappLinkRequest>;
+export type WhatsAppLinkStatus = z.infer<typeof whatsappLinkStatus>;
