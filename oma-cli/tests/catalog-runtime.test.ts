@@ -89,9 +89,10 @@ test('isolates a startup failure to its deployment and transitive dependents', (
     { instanceId: 'inst_fixture', appId: 'ghost', deploymentId: ghost, blockedBy: 'wordpress' },
     { instanceId: 'inst_fixture', appId: 'openscreen', deploymentId: openscreen, blockedBy: 'ghost' },
   ]);
-  expect((await calls()).filter(({ args }) => args.includes('up')).map(({ args }) => args[args.indexOf('-p') + 1])).toEqual([
-    ctx.appProject('traefik'), ctx.appProject('wordpress'), ctx.appProject('umami'),
-  ]);
+  const [ingress, ...apps] = (await calls()).filter(({ args }) => args.includes('up')).map(({ args }) => args[args.indexOf('-p') + 1]);
+  expect(ingress).toBe(ctx.appProject('traefik'));
+  // The independent projects can run in either directory order.
+  expect(apps.sort()).toEqual([ctx.appProject('umami'), ctx.appProject('wordpress')].sort());
   const failure = await syncCatalogRuntime(oma, 'start', docker).catch(error => error);
   expect(failure.message).toBe('Could not start catalog app wordpress.');
   expect(failure.cause).toBeUndefined();
