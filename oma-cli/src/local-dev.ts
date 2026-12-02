@@ -11,6 +11,7 @@ import { createLocalCamofox } from './local-dev-camofox';
 import { catalogConfigured, prepareConsoleBackend, probeConsoleIngress, syncCatalogRuntime } from './catalog-runtime';
 import { prepareRelayDirectory, startConsoleRelay } from './console-relay';
 import { withLocalDevConsoleDomain } from './console-domain';
+import { initializeOperatorConfig } from './operator-config';
 
 export const localDevMarker = 'local-dev';
 const consoleImage = (uid: number, gid: number) => `oma-console:dev-${uid}-${gid}`;
@@ -127,8 +128,8 @@ export async function watchLocalCompose(args: readonly [string, ...string[]], op
 }
 
 const releaseDir = (oma: string) => join(oma, 'agent-runtime', 'releases', 'dev');
-function localAgent(paths: Layout, foreground: ReturnType<typeof createForegroundSupervisor<NativeAgentService>>, signal?: AbortSignal, env?: NodeJS.ProcessEnv) {
-  const settings = nativeDeploymentSettings(paths.dir, env);
+function localAgent(paths: Layout, foreground: ReturnType<typeof createForegroundSupervisor<NativeAgentService>>, signal?: AbortSignal) {
+  const settings = nativeDeploymentSettings(paths.dir);
   return { settings, agent: nativeAgent({ project: paths.project.replace('oma-dev-', 'oma-'), omaDir: paths.oma,
     releaseDir: releaseDir(paths.oma), identity: paths.account, consoleIdentity: paths.account,
     ports: settings.ports }, { localDev: true, foreground, signal }) };
@@ -168,8 +169,7 @@ export async function setupLocalDev() {
       try {
         renameSync(payload, target);
         installedCandidate = true;
-        const settings = join(paths.oma, '.env');
-        if (!stat(settings)) writeFileSync(settings, '# Local OMA development settings\n', { flag: 'wx', mode: 0o600 });
+        initializeOperatorConfig(paths.oma);
         const { agent } = localAgent(paths, createForegroundSupervisor<NativeAgentService>());
         progress(paths.installed ? 'Preparing the replacement runtime with the existing dev workspace' : 'Preparing the Agent workspace and local service credentials');
         await agent.setup({ provisionMissing: !paths.installed });
@@ -261,8 +261,7 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
       localDirectory(join(paths.oma, 'console'), paths.account.uid);
       close = await listenForDevControl(() => state, stop);
       abort.signal.throwIfAborted();
-      const environment = { ...process.env };
-      const { agent, settings } = localAgent(paths, supervisor, abort.signal, environment);
+      const { agent, settings } = localAgent(paths, supervisor, abort.signal);
       commands = await composeCommand(paths, abort.signal);
       const { compose, docker, env, watchConsole } = commands;
       const ingressBackend = await prepareConsoleBackend(paths.oma, settings, { dockerEnv: env });
@@ -308,7 +307,7 @@ export async function runLocalDev(source: string, watch: boolean, consoleProbe: 
       abort.signal.throwIfAborted();
 
       bridge = startNativeAppManager({ oma: paths.oma, ports: settings.ports, credentials: await agent.appManagerCredentials(), docker: { dockerEnv: env },
-        consoleDomain: consoleDomain({ running: settings, env: environment, ready: () => state === 'ready',
+        consoleDomain: consoleDomain({ running: settings, ready: () => state === 'ready',
           browser: () => Boolean(stat(join(paths.oma, 'camofox.key'))) }),
         camofox: {
           status: camofox.status,

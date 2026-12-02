@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-type ConsoleDomain = { url: string; applied: boolean };
+type ConsoleDomain = { url: string; applied: boolean; managed?: boolean };
 
 const loadFailure = "Could not load Console URL settings. Make sure the OMA host is available and try again.";
 const saveFailure = "Could not confirm the Console URL was saved. Reload Settings before trying again.";
@@ -16,10 +16,10 @@ export async function requestConsoleDomain(update?: { url: string }, signal?: Ab
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(update),
   } : { method: "GET", cache: "no-store", signal }).catch(() => null);
-  const data: { url?: unknown; applied?: unknown; error?: unknown } | null =
+  const data: { url?: unknown; applied?: unknown; managed?: unknown; error?: unknown } | null =
     await response?.json().catch(() => null);
   if (response?.ok && typeof data?.url === "string" && typeof data.applied === "boolean") {
-    return { url: data.url, applied: data.applied };
+    return { url: data.url, applied: data.applied, ...(data.managed === true ? { managed: true } : {}) };
   }
   if (!response?.ok && typeof data?.error === "string" && data.error) throw new Error(data.error);
   throw new Error(update ? saveFailure : loadFailure);
@@ -48,6 +48,13 @@ export function ConsoleDomainEditor({ initial }: { initial: ConsoleDomain }) {
       setSaving(false);
     }
   }
+
+  if (domain.managed) return <div className="grid gap-2 text-sm" role="status">
+    <span>Managed by OMA</span>
+    <strong className="break-all">{domain.url}</strong>
+    {!domain.applied && <span>Saved, pending apply</span>}
+    <p className="text-muted-foreground">This installation&apos;s Console URL is set by its hosting provider.</p>
+  </div>;
 
   return <form className="grid justify-items-start gap-3" onSubmit={save}>
     <p className="text-sm" role="status">
@@ -96,7 +103,7 @@ export function ConsoleDomainSettings() {
       <Button type="button" variant="outline" onClick={() => setLoad({ status: "loading" })}>Retry</Button>
     </div>}
     {load.status === "ready" && <ConsoleDomainEditor initial={load.domain} />}
-    <div className="grid gap-2 border-t pt-4 text-sm text-muted-foreground">
+    {!(load.status === "ready" && load.domain.managed) && <div className="grid gap-2 border-t pt-4 text-sm text-muted-foreground">
       <h3 className="font-medium text-foreground">Apply a saved URL</h3>
       <p>Saving does not restart OMA or navigate to the new URL.</p>
       <p>For a public URL, point your domain’s DNS at the shared ingress and configure TLS there or at your public edge. Saving does not verify DNS or HTTPS.</p>
@@ -104,6 +111,6 @@ export function ConsoleDomainSettings() {
         <li><strong>Development checkout:</strong> stop and restart the stack with <code>make dev</code> (or <code>make dev-background</code>) as the checkout owner.</li>
         <li><strong>Installed stack:</strong> from the installation directory, run <code>sudo oma stop</code>, <code>sudo oma setup</code>, then <code>sudo oma start</code>.</li>
       </ul>
-    </div>
+    </div>}
   </section>;
 }

@@ -1,16 +1,12 @@
 import { expect, test } from 'bun:test';
 import { lstatSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { nativeDeploymentSettings, nativeComposeSpec, planConsoleIngress } from '../src/native-compose';
+import { resolveNativeSettings, nativeComposeSpec, planConsoleIngress } from '../src/native-compose';
+import { parseOperatorConfig } from '../src/operator-config';
 import { consoleRoutes } from '../src/app-manager/routing';
 import { prepareRelayDirectory, startConsoleRelay } from '../src/console-relay';
 
-function settings(env: Record<string, string> = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'oma-console-ingress-'));
-  try { return nativeDeploymentSettings(root, env); }
-  finally { rmSync(root, { recursive: true, force: true }); }
-}
+const settings = (yaml = '') => resolveNativeSettings(parseOperatorConfig(yaml));
 
 const legacy = { http_port: 80, https_port: 443, private_port: 8094, tls: 'off' as const, acme_email: null };
 
@@ -20,28 +16,31 @@ test('the fresh web entrypoint preserves localhost:3000 on loopback', () => {
   expect(plan.entrypoint).toBe('web');
 });
 
-test('legacy catalog listeners are preserved and localhost moves to a recovery entrypoint', () => {
-  const plan = planConsoleIngress(settings(), { base_domain: 'example.test', ingress: legacy });
+test('explicit public listeners move localhost to a private recovery entrypoint', () => {
+  const plan = planConsoleIngress(settings('ingress: {mode: external, bindAddress: 0.0.0.0, httpPort: 80, privatePort: 8094}'));
   expect(plan.config).toMatchObject({ ...legacy, bind_address: '0.0.0.0', console_port: 3000 });
   expect(plan.entrypoint).toBe('recovery');
 });
 
 test('external HTTPS is an explicit peer-restricted mode, independent of ACME', () => {
-  expect(() => planConsoleIngress(settings({ OMA_APP_URL: 'https://oma.example.test' }))).toThrow(/TRUSTED_PROXY_IPS/);
-  const plan = planConsoleIngress(settings({ OMA_APP_URL: 'https://oma.example.test', OMA_INGRESS_TRUSTED_PROXY_IPS: '127.0.0.1/32' }));
+  expect(() => planConsoleIngress(settings('console: {url: https://oma.example.test}'))).toThrow(/trustedProxyIps/);
+  const plan = planConsoleIngress(settings('console: {url: https://oma.example.test}\ningress: {mode: external, trustedProxyIps: [127.0.0.1/32]}'));
   expect(plan).toMatchObject({ entrypoint: 'web', trustedPeers: ['127.0.0.1/32'], config: { tls: 'off' } });
-  expect(() => settings({ OMA_INGRESS_TRUSTED_PROXY_IPS: '0.0.0.0/0' })).toThrow(/TRUSTED_PROXY_IPS/);
+  expect(() => settings('ingress: {mode: external, trustedProxyIps: [0.0.0.0/0]}')).toThrow(/trustedProxyIps/);
 });
 
-test('direct ACME uses the legacy TLS listener and needs a public HTTP challenge', () => {
+test('clearing YAML ingress resets stale catalog listeners, and direct ACME needs a public HTTP challenge', () => {
   const ingress = { ...legacy, tls: 'acme' as const, acme_email: 'ops@example.test' };
-  expect(planConsoleIngress(settings({ OMA_APP_URL: 'https://oma.example.test' }), { base_domain: 'example.test', ingress }).entrypoint).toBe('websecure');
-  expect(() => planConsoleIngress(settings({ OMA_APP_URL: 'https://oma.example.test', OMA_INGRESS_TLS: 'acme', OMA_INGRESS_ACME_EMAIL: 'ops@example.test' }))).toThrow(/bind address/i);
+  const original = { base_domain: 'example.test', ingress };
+  expect(planConsoleIngress(settings(), original).config).toMatchObject({ tls: 'off', bind_address: '127.0.0.1', http_port: 3000 });
+  const direct = 'console: {url: https://oma.example.test}\ningress: {mode: direct, acmeEmail: ops@example.test';
+  expect(planConsoleIngress(settings(`${direct}}`), original).entrypoint).toBe('websecure');
+  expect(() => planConsoleIngress(settings(`${direct}, bindAddress: 127.0.0.1}`))).toThrow(/bind address/i);
 });
 
-test('listener conflicts are rejected including legacy listeners before changing runtime', () => {
-  expect(() => planConsoleIngress(settings({ OMA_GATEWAY_PORT: '8094' }), { base_domain: 'example.test', ingress: legacy })).toThrow(/distinct/);
-  expect(() => planConsoleIngress(settings({ OMA_INGRESS_BIND_ADDRESS: '0.0.0.0', OMA_INGRESS_HTTP_PORT: '3000' }))).toThrow(/distinct|loopback/);
+test('listener conflicts are rejected before changing runtime', () => {
+  expect(() => planConsoleIngress(settings('ports: {gateway: 8094}\ningress: {privatePort: 8094}'))).toThrow(/distinct/);
+  expect(() => planConsoleIngress(settings('ingress: {mode: external, bindAddress: 0.0.0.0, httpPort: 3000}'))).toThrow(/distinct/);
 });
 
 test('Linux Next stays on host loopback and only an internal network connects the relay to Traefik', () => {
@@ -67,8 +66,7 @@ test('macOS Next is not published directly and is reached by Traefik on a dedica
 });
 
 test('file provider route requires the canonical Host and authenticates external HTTPS by the socket peer', () => {
-  const plan = planConsoleIngress(settings({ OMA_APP_URL: 'https://oma.example.test:444', OMA_INGRESS_TRUSTED_PROXY_IPS: '192.0.2.1/32',
-    OMA_INGRESS_BIND_ADDRESS: '0.0.0.0' }));
+  const plan = planConsoleIngress(settings('console: {url: "https://oma.example.test:444"}\ningress: {mode: external, bindAddress: 0.0.0.0, trustedProxyIps: [192.0.2.1/32]}'));
   const { http } = consoleRoutes(plan, 'http://oma-console-backend:13000');
   expect(http.routers['oma-core-console']).toMatchObject({ rule: 'Host(`oma.example.test`)', entryPoints: ['web'],
     middlewares: ['oma-core-console-peer', 'oma-core-console-origin', 'oma-core-console-identity'] });

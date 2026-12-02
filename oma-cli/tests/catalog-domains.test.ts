@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -11,6 +11,7 @@ import { Manifest, type InstalledApp } from '../src/app-manager/schemas';
 import { serveHostAppManager } from '../src/host-app-manager';
 import { createNativeAppBackend } from '../src/native-app-manager';
 import { domain, installOne } from '../src/app-manager/apps';
+import { refreshDomainPublicUrl } from '../src/app-manager/apps/domains';
 import { renderRoutes } from '../src/app-manager/routing';
 
 const dirs: string[] = [];
@@ -31,9 +32,11 @@ async function installFixture(ctx: Context, id: string, routes: Array<typeof pub
   });
 }
 
-async function fixture() {
-  const home = await mkdtemp(join(tmpdir(), 'oma-domains-'));
-  dirs.push(home);
+async function fixture(installed = false) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'oma-domains-')));
+  dirs.push(root);
+  const home = installed ? join(root, '.oma', 'catalog-apps') : root;
+  await mkdir(home, { recursive: true });
   const dockerBinary = join(home, 'docker-fixture');
   await writeFile(dockerBinary, '#!/bin/sh\ncase "$1" in run) /bin/cat >/dev/null;; esac\n', { mode: 0o700 });
   const ctx = new Context({ home, dockerBinary, quiet: true });
@@ -257,6 +260,33 @@ test('managed domains make the first alias canonical and removing it selects the
   await domain(ctx, 'remove', 'testapp', 'second.example.test');
   expect((await env()).PUBLIC_URL).toBe(localPublicUrl);
   expect(await hook.text()).toContain(`PUBLIC_URL="${localPublicUrl}"`);
+});
+
+test('a newly managed HTTPS edge refreshes the existing canonical app URL without removing its aliases', async () => {
+  const ctx = await publicUrlFixture();
+  await domain(ctx, 'add', 'testapp', 'first.example.test');
+  await domain(ctx, 'add', 'testapp', 'second.example.test');
+  await writeJson(ctx.p('system', 'traefik', 'console-host.json'), {
+    host: 'console.example.test', external_https: true, trusted_peers: ['192.0.2.8'],
+  });
+  await refreshDomainPublicUrl(ctx, 'testapp', 'first.example.test', 'web');
+  expect((await ctx.app('testapp')).domains.web).toEqual(['first.example.test', 'second.example.test']);
+  expect(await readEnv(ctx.p('apps', 'testapp', '.env'))).toEqual({ PUBLIC_URL: 'https://first.example.test', OTHER_VALUE: 'keep' });
+  const hook = Bun.file(ctx.p('apps', 'testapp', 'hook.log'));
+  const applied = await hook.text();
+  expect(applied).toContain('PUBLIC_URL="https://first.example.test"');
+  await refreshDomainPublicUrl(ctx, 'testapp', 'first.example.test', 'web');
+  expect(await hook.text()).toBe(applied);
+});
+
+test('managed DNS reservations prevent another deployment from claiming a formerly published hostname', async () => {
+  const ctx = await fixture(true);
+  const installed = await ctx.app('testapp');
+  await writeJson(ctx.p('..', 'managed-tunnel.json'), { version: 1, consoleUrl: 'https://hosted-console.example.test',
+    apps: { 'published.example.test': `testapp/web#${installed.deployment_id}` } }, 0o600);
+  await installFixture(ctx, 'other');
+  await expect(domain(ctx, 'add', 'other', 'published.example.test')).rejects.toMatchObject({ code: 'DOMAIN_IN_USE' });
+  await expect(domain(ctx, 'add', 'other', 'hosted-console.example.test')).rejects.toMatchObject({ code: 'DOMAIN_IN_USE' });
 });
 
 test('a failed canonical URL hook restores the previous route, private env, lock and app URL', async () => {

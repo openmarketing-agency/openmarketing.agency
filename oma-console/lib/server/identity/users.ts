@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { getDb, writeTransaction } from "@/lib/db";
+import { getDb, writeTransaction } from "../../db";
 
 import { ErrorCode, apiError, passwordError, unauthorized } from "../common/api-error";
 import { hashPassword, validatePassword } from "./password";

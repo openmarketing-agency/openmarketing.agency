@@ -8,7 +8,7 @@ import { loadManifest } from '../src/app-manager/catalog';
 import { Context } from '../src/app-manager/core/context';
 import { write, writeJson } from '../src/app-manager/core/fs';
 import { consoleNetwork, consoleRouteFile, consoleRoutes } from '../src/app-manager/routing';
-import { nativeDeploymentSettings, planConsoleIngress } from '../src/native-compose';
+import { resolveNativeSettings, planConsoleIngress } from '../src/native-compose';
 import { catalogFixture } from './fixtures/catalog-runtime';
 
 async function fixture(run: (ctx: Context, oma: string, calls: string[], fail: Set<string>) => Promise<void>) {
@@ -91,10 +91,9 @@ test('the Console reserves hostnames only on the entrypoint where they route', a
   const app = await ctx.app('wordpress');
   app.domains.web = ['localhost'];
   await ctx.saveApp(app);
-  const root = join(oma, '..');
-  const separate = nativeDeploymentSettings(root, {});
+  const separate = resolveNativeSettings({ ingress: { httpPort: 18080 } });
   expect((await validateCatalogIngress(oma, separate)).entrypoint).toBe('recovery');
-  const shared = nativeDeploymentSettings(root, { OMA_CONSOLE_PORT: '18080' });
+  const shared = resolveNativeSettings({ ports: { console: 18080 } });
   await expect(validateCatalogIngress(oma, shared)).rejects.toThrow(/already used by catalog app/);
   const failures: unknown[] = [];
   await expect(syncCatalogRuntime(oma, 'start', undefined, undefined, shared, failure => failures.push(failure)))
@@ -105,7 +104,8 @@ test('the Console reserves hostnames only on the entrypoint where they route', a
 
 test('an unchanged route refreshes stale Console reservation metadata without restarting Traefik', async () => fixture(async (ctx, oma, calls) => {
   await installFixture(ctx);
-  const settings = nativeDeploymentSettings(oma, { OMA_APP_URL: 'https://console.example.test', OMA_INGRESS_TRUSTED_PROXY_IPS: '192.0.2.1' });
+  const settings = resolveNativeSettings({ console: { url: 'https://console.example.test' },
+    ingress: { mode: 'external', httpPort: 18080, trustedProxyIps: ['192.0.2.1'] } });
   const previous = await ctx.config();
   const plan = planConsoleIngress(settings, previous);
   await ctx.saveConfig({ ...previous, ingress: plan.config });
@@ -122,7 +122,7 @@ test('an unchanged route refreshes stale Console reservation metadata without re
 test('monitored startup restores core ingress with zero enabled catalog apps', () => fixture(async (ctx, oma, calls) => {
   await installFixture(ctx);
   for (const app of await ctx.apps()) await ctx.saveApp({ ...app, desired_state: 'stopped' });
-  const settings = nativeDeploymentSettings(oma, {});
+  const settings = resolveNativeSettings({});
   const plan = planConsoleIngress(settings, await ctx.config());
   const failures: unknown[] = [];
   await syncCatalogRuntime(oma, 'start', undefined, undefined, settings, failure => failures.push(failure));
@@ -135,7 +135,7 @@ test('monitored startup restores core ingress with zero enabled catalog apps', (
 
 test('monitored startup installs Console routes and reports independent app failures', () => fixture(async (ctx, oma, calls, fail) => {
   await installFixture(ctx);
-  const settings = nativeDeploymentSettings(oma, {});
+  const settings = resolveNativeSettings({});
   fail.add(`up ${ctx.appProject('wordpress')}`);
   const failures: unknown[] = [];
   await syncCatalogRuntime(oma, 'start', undefined, undefined, settings, failure => failures.push(failure));
@@ -147,7 +147,7 @@ test('monitored startup installs Console routes and reports independent app fail
 test('core ingress failure aborts monitored startup and rolls back the Console route', () => fixture(async (ctx, oma, calls, fail) => {
   await installFixture(ctx);
   const previous = await ctx.config();
-  const settings = nativeDeploymentSettings(oma, {});
+  const settings = resolveNativeSettings({});
   fail.add(`up ${ctx.appProject('traefik')}`);
   const failures: unknown[] = [];
   await expect(syncCatalogRuntime(oma, 'start', undefined, undefined, settings, failure => failures.push(failure)))

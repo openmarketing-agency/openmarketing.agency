@@ -13,6 +13,8 @@ import { startNativeAppManager } from './native-app-manager';
 import { CatalogDockerUnavailable, catalogConfigured, prepareConsoleBackend, probeConsoleIngress, snapshotCatalogIngress, syncCatalogRuntime, validateCatalogIngress } from './catalog-runtime';
 import { prepareRelayDirectory, startConsoleRelay } from './console-relay';
 import { createConsoleDomainControl } from './console-domain';
+import { initializeOperatorConfig } from './operator-config';
+import { managedConnectorStatePath } from './managed-tunnel-peer';
 import { HELPER_IMAGE, TRAEFIK_IMAGE } from './app-manager/docker/images';
 import { readCatalogHealth } from './catalog-health';
 import { incidentJournal, incidentSummary, type IncidentInput } from './incidents';
@@ -30,7 +32,7 @@ export type StackStatus = { version: string | null; ready: boolean; services: St
 type Container = { Service: string; State: string; Health?: string };
 
 type NativePin = { schema: 1; agentUser: string; identity: NativeAgentIdentity; consoleIdentity: NativeAgentIdentity; settings: NativeSettings;
-  docker?: NativeDockerPin; dev?: boolean; consoleUrlOverride?: true };
+  docker?: NativeDockerPin; dev?: boolean };
 const progress = (text: string) => console.error(`==> ${text}`);
 const active = (state: string) => ['running', 'restarting', 'paused', 'active', 'activating', 'deactivating', 'refreshing', 'reloading', 'maintenance'].includes(state);
 const read = (path: string) => {
@@ -129,6 +131,9 @@ export function installedCatalogDocker(dir: string) {
   if (!installedNative(oma)) return;
   const docker = installedDocker(readPin(oma).docker);
   return { dockerEnv: docker.env, dockerBinary: docker.binary };
+}
+export function installedTunnelSettings(dir: string): NativeSettings {
+  return readPin(join(dir, '.oma')).settings;
 }
 function containerList(raw: string): Container[] {
   const text = raw.trim();
@@ -375,7 +380,7 @@ export function nativeStack(dir: string, project: string) {
       bridge = startNativeAppManager({ oma, ports: pin.settings.ports, credentials: await agent.appManagerCredentials(), docker: catalogDocker(),
         incidents: journal ?? { list() { throw new AppBridgeError('unavailable'); }, get() { throw new AppBridgeError('unavailable'); } },
         consoleDomain: createConsoleDomainControl(dir, {
-          running: pin.settings, environmentOverride: pin.consoleUrlOverride === true, browser, ready: () => phase === 'ready',
+          running: pin.settings, browser, ready: () => phase === 'ready',
           isCurrent: () => installedNative(oma)?.version === version && isDeepStrictEqual(readPin(oma), pin),
         }),
         camofox: { status: () => browserStatus(), set: (enabled, expected, report) => setSupervisedBrowser(enabled, { expected, report }) },
@@ -433,8 +438,7 @@ export function nativeStack(dir: string, project: string) {
   function prepareState(pin: NativePin) {
     protectedDir(join(oma, 'agent'), pin.identity, 0o700, true);
     protectedDir(join(oma, 'console'), pin.consoleIdentity, 0o700, true);
-    const env = join(oma, '.env');
-    if (!lstatSync(env, { throwIfNoEntry: false })) writeFileSync(env, '# OMA operator settings\n', { flag: 'wx', mode: 0o600 });
+    initializeOperatorConfig(oma);
   }
   async function withLock<T>(work: () => T | Promise<T>, bridge = false) {
     const lock = join(oma, '.operation');
@@ -473,11 +477,9 @@ export function nativeStack(dir: string, project: string) {
       if (JSON.stringify(installedNative(oma)) !== JSON.stringify(current)) throw new Error('The native release changed; retry the command.');
       if (!current) { chownSync(oma, 0, identity.gid); chmodSync(oma, 0o710); }
       protectedDir(runtimeDir, { uid: 0, gid: 0 }, 0o755, true);
-      const settings = nativeDeploymentSettings(dir, process.env, browser(), beforePin?.settings);
+      const settings = nativeDeploymentSettings(dir, browser());
       await validateCatalogIngress(oma, settings);
       const pin: NativePin = { schema: 1, agentUser, identity, consoleIdentity, settings, dev: beforePin?.dev ?? args.dev,
-        // The detached supervisor is intentionally started with a clean environment.
-        consoleUrlOverride: process.env.OMA_APP_URL ? true : undefined,
         ...(process.platform === 'darwin' ? { docker: hostDocker().pin } : {}) };
       const prior = current?.version;
       const stage = async (manifest: NativeManifest, archive: string, images?: string) => {
@@ -571,8 +573,7 @@ export function nativeStack(dir: string, project: string) {
       if (command === 'setup') {
         await assertNoUnmanagedAgent(manifest.version, pin);
         if ((await running(manifest)).length) throw new Error('Stop OMA services before running oma setup.');
-        const next: NativePin = { ...pin, settings: nativeDeploymentSettings(dir, process.env, browser()),
-          consoleUrlOverride: process.env.OMA_APP_URL ? true : undefined };
+        const next: NativePin = { ...pin, settings: nativeDeploymentSettings(dir, browser()) };
         await validateCatalogIngress(oma, next.settings);
         const prepared = withAgent(manifest.version, next);
         const { credentialsChanged } = await prepared.setup();
@@ -614,12 +615,18 @@ export function nativeStack(dir: string, project: string) {
       const healthy = probes.ready && await probeConsoleIngress(oma, undefined, 750).then(() => true, () => false);
       services.push({ name: 'ingress', state: healthy ? 'running' : 'not ready', health: healthy ? 'healthy' : 'not ready' });
     }
+    const localReady = services.every(row => row.health === 'healthy');
+    if (doctor && (existsSync(managedConnectorStatePath(oma)) || existsSync(join(oma, 'managed-tunnel.json')))) {
+      const { managedConnectorStatus } = await import('./managed-tunnel-connector');
+      const { state } = await managedConnectorStatus(oma, catalogDocker()).catch(() => ({ state: 'unavailable' }));
+      services.push({ name: 'tunnel', state, health: state === 'ready' ? 'healthy' : state === 'disabled' ? 'disabled' : 'connector not ready' });
+    }
     let incidents: StackStatus['incidents'];
     if (doctor) {
       try { incidents = { ...incidentSummary(oma), enabled: pin.settings.incidentMonitoring !== false }; }
       catch { incidents = { unavailable: true }; }
     }
-    return { version: manifest.version, ready: services.every(row => row.health === 'healthy') && (!credentials || Object.values(credentials).every(s => s === 'ok')),
+    return { version: manifest.version, ready: localReady && (!credentials || Object.values(credentials).every(s => s === 'ok')),
       services, ...(credentials ? { credentials } : {}), ...(incidents ? { incidents } : {}) };
   }
   async function logs(manifest: NativeManifest, target: string, follow: boolean) {
@@ -643,8 +650,8 @@ export function nativeStack(dir: string, project: string) {
       const pin = readPin(oma);
       await verifyPin(pin);
       if (installedNative(oma)?.version !== manifest.version) throw new Error('The native release changed; retry the command.');
-      // Preserve CLI validation of operator settings, including environment port overrides.
-      const next = { ...pin, settings: nativeDeploymentSettings(dir, process.env, enable) };
+      // Preserve CLI validation of operator settings, including YAML port overrides.
+      const next = { ...pin, settings: nativeDeploymentSettings(dir, enable) };
       if (JSON.stringify(next.settings.ports) !== JSON.stringify(pin.settings.ports)) throw new Error('Apply port settings with oma setup before changing Camofox.');
       const state = await supervisorStatus(manifest.version);
       if (state) {

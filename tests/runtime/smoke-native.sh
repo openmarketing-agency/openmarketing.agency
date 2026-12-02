@@ -34,12 +34,15 @@ cleanup() {
 trap cleanup EXIT
 python3 - <<'PY'
 from pathlib import Path
+import json
 import socket
-names = ('GATEWAY', 'WORKSPACE', 'DASHBOARD', 'CONSOLE', 'CAMOFOX', 'APP_MANAGER')
+names = ('gateway', 'workspace', 'dashboard', 'console', 'camofox', 'appManager', 'consoleBackend', 'privatePort')
 sockets = [socket.socket() for _ in names]
 for socket_ in sockets:
     socket_.bind(('127.0.0.1', 0))
-Path('.oma/.env').write_text(''.join(f'OMA_{name}_PORT={srv.getsockname()[1]}\n' for name, srv in zip(names, sockets)))
+ports = {name: srv.getsockname()[1] for name, srv in zip(names, sockets)}
+private_port = ports.pop('privatePort')
+Path('.oma/config.yaml').write_text(json.dumps({'ports': ports, 'ingress': {'privatePort': private_port}}) + '\n')
 PY
 compose=("$docker" compose --project-name "oma-native-$project_id" --project-directory "$project" --env-file /dev/null -f .oma/compose.native.yaml)
 version() { tar -xOzf "$1" oma-native-stack.json | python3 -c 'import sys,json; print(json.load(sys.stdin)["version"])'; }
@@ -48,7 +51,7 @@ check_status() {
 }
 check_ingress() {
   local port
-  port=$(python3 -c 'from pathlib import Path; print(next(line.split("=",1)[1] for line in Path(".oma/.env").read_text().splitlines() if line.startswith("OMA_CONSOLE_PORT=")))')
+  port=$(python3 -c 'import json; print(json.load(open(".oma/config.yaml"))["ports"]["console"])')
   curl --noproxy '*' -fsS --max-time 10 -H "Host: localhost:$port" "http://127.0.0.1:$port/health/ready" |
     python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["status"] == data["database"] == "ok", data'
   test "$(curl --noproxy '*' -sS --max-time 10 -H 'Host: unconfigured.invalid' -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health/ready")" = 404

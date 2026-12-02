@@ -1,8 +1,9 @@
 import { lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { run } from './docker';
+import { operatorConfigName } from './operator-config';
 
-const state = ['agent', 'console', 'keys', 'connector-private', 'app-inventory-private', 'app-provision-private', 'camofox.key', 'oma-native-stack.json', 'native-install.json', 'compose.native.yaml'] as const;
+const state = ['agent', 'console', 'keys', 'connector-private', 'app-inventory-private', 'app-provision-private', 'camofox.key', 'oma-native-stack.json', 'native-install.json', 'compose.native.yaml', operatorConfigName] as const;
 const directories = new Set(['agent', 'console', 'keys', 'connector-private', 'app-inventory-private', 'app-provision-private']);
 const regular = (path: string, directory: boolean) => {
   try {

@@ -62,6 +62,16 @@ test("the Settings panel explains DNS, TLS and how to apply before enabling edit
   assert.match(html, /does not restart OMA or navigate/);
 });
 
+test("a managed Console URL is visible but never editable", async (t) => {
+  const managed = { url: "https://managed.console.example.test", applied: true, managed: true };
+  t.mock.method(globalThis, "fetch", async () => Response.json(managed));
+  assert.deepEqual(await requestConsoleDomain(), managed);
+  const html = renderToStaticMarkup(createElement(ConsoleDomainEditor, { initial: managed }));
+  assert.match(html, /Managed by OMA/);
+  assert.match(html, /managed\.console\.example\.test/);
+  assert.doesNotMatch(html, /<input|<form|Save URL/);
+});
+
 test("Settings navigation identifies the Console section", () => {
   const html = renderToStaticMarkup(createElement(SettingsNavigation, { current: "console" }));
   assert.match(html, /<a aria-current="page" href="\/settings\/console">Console<\/a>/);

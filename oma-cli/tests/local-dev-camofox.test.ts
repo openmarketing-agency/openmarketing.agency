@@ -14,7 +14,7 @@ function fixture() {
   let failVerify = false;
   let failResume = false;
   const args = {
-    oma, uid: process.getuid!(), ports: nativeDeploymentSettings(oma, {}).ports,
+    oma, uid: process.getuid!(), ports: nativeDeploymentSettings(oma).ports,
     signal: new AbortController().signal,
     async compose(argv: string[], key?: string) {
       calls.push(argv[0]);

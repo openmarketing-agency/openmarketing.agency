@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { stringify } from 'yaml';
+import { parse, stringify } from 'yaml';
 import { ensureDeploymentId } from './app-manager/apps/deployments';
 import { Context, type DockerOptions } from './app-manager/core/context';
 import { fs, now, write, writeJson } from './app-manager/core/fs';
@@ -10,10 +10,13 @@ import { acquireLock } from './app-manager/core/lock';
 import { OmaError } from './app-manager/core/errors';
 import { AppBridgeError } from './host-app-manager';
 import { compose, composeArgs, containers, docker as dockerCommand, parseDockerJson, spawnDocker, up } from './app-manager/docker';
+import { writeVolume } from './app-manager/docker/volumes';
 import { refreshTraefikCompose } from './app-manager/apps/render';
 import { configureTraefik, consoleNetwork, consoleRouteFile, consoleRoutes, renderRoutes, syncRoutes, templateContext } from './app-manager/routing';
 import { AppId, type InstalledApp } from './app-manager/schemas';
 import { stopQuickTunnel } from './app-manager/tunnel';
+import { startManagedConnector, stopManagedConnector } from './managed-tunnel-connector';
+import { enrolledTunnelEntry, enrolledTunnelPort, enrolledTunnelRouter } from './managed-tunnel-peer';
 import { checkManagerHome } from './native-app-operations';
 import { consoleBackendName, planConsoleIngress, type ConsoleBackend, type NativeSettings } from './native-compose';
 
@@ -30,6 +33,59 @@ function routePeers(reservation?: string): unknown {
 async function runtimeLock(ctx: Context, command: string, timeout = 5_000) {
   await checkCatalogLock(ctx);
   return acquireLock(ctx.home, { pid: process.pid, opId: randomUUID(), command, started_at: now() }, timeout);
+}
+
+/** Explicit enrollment takes the same catalog -> connector lock order as stack startup. */
+export async function withCatalogConnectorLock<T>(oma: string, docker: DockerOptions, run: () => Promise<T>) {
+  if (!(await catalogConfigured(oma))) throw new Error('Start the local OMA stack before starting the enrolled connector.');
+  const ctx = consoleContext(oma, docker);
+  checkManagerHome(ctx);
+  const release = await runtimeLock(ctx, 'stack-enrolled-connector');
+  try { return await run(); } finally { await release(); }
+}
+
+/** Caller owns the catalog lock. The enrolled entrypoint has no recovery/default router and no host port. */
+export async function configureEnrolledTunnelOrigin(oma: string, docker: DockerOptions | undefined, peer: string,
+  origin: URL | undefined, beforeChanges: () => Promise<void>, reload: () => Promise<void>) {
+  const ctx = consoleContext(oma, docker);
+  const staticFile = ctx.p('system', 'traefik', 'traefik.yml');
+  const routeFile = ctx.p('system', 'traefik', 'dynamic', '_oma-enrolled-tunnel.yml');
+  const oldRoute = await readOptional(routeFile);
+  const config = parse(await fs.readFile(staticFile, 'utf8'));
+  if (config?.entryPoints?.web?.address !== ':80') throw new Error('Could not verify the installed Traefik ingress configuration.');
+  let route: string | undefined;
+  if (origin) {
+    const reservation = JSON.parse(await fs.readFile(coreFiles(ctx)[1], 'utf8'));
+    if (reservation.host !== origin.hostname || reservation.external_https !== true ||
+      !isDeepStrictEqual(reservation.trusted_peers, [peer])) throw new Error('Enrolled connector denied: applied Console ingress does not match.');
+    route = stringify({ http: { routers: { [enrolledTunnelRouter]: {
+      rule: `Host(\`${origin.hostname}\`) && ClientIP(\`${peer}\`)`, entryPoints: [enrolledTunnelEntry], service: 'oma-core-console',
+      middlewares: ['oma-core-console-peer', 'oma-core-console-origin', 'oma-core-console-identity'],
+    } } } });
+  }
+  const entry = { address: `:${enrolledTunnelPort}` };
+  const entryPoints = { ...config.entryPoints, [enrolledTunnelEntry]: entry };
+  // Traefik otherwise places routers without explicit entrypoints on *all*
+  // HTTP entrypoints. Preserve the old defaults without including this one.
+  if (!Object.values(entryPoints).some(point => (point as { asDefault?: boolean })?.asDefault)) {
+    for (const [name, point] of Object.entries(config.entryPoints)) {
+      if (name !== 'traefik' && name !== enrolledTunnelEntry) entryPoints[name] = { ...(point as object), asDefault: true };
+    }
+  }
+  const staticChanged = !isDeepStrictEqual(config.entryPoints, entryPoints);
+  if (!staticChanged && route === oldRoute) return;
+  await beforeChanges();
+  if (route !== oldRoute) {
+    await restoreFile(routeFile, route);
+    try { await syncRoutes(ctx, false); }
+    catch (error) { await restoreFile(routeFile, oldRoute); throw error; }
+  }
+  if (staticChanged) {
+    const text = stringify({ ...config, entryPoints });
+    await writeVolume(ctx, ctx.volume('traefik', 'config'), { 'traefik.yml': text });
+    await reload();
+    await write(staticFile, text);
+  }
 }
 
 /** Snapshot only ingress, never catalog desired state, data, or credentials. */
@@ -404,6 +460,11 @@ export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', 
           if (!await startCheckedApp(ctx, traefik, args, signal)) throw new Error('Could not start catalog app traefik.');
         };
         if (!await applyConsoleIngress(ctx, planConsoleIngress(core, await ctx.config()), core, startTraefik)) await startTraefik();
+        // Public edge failures must not take down the local Console or Agent.
+        await startManagedConnector(oma, docker, core, signal).catch(() => {
+          signal?.throwIfAborted();
+          console.error('Managed Cloudflare connector is degraded. The private Console remains available; run oma doctor.');
+        });
         order.delete(traefik.id);
       }
       if (onFailure) {
@@ -422,6 +483,8 @@ export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', 
       return;
     }
     const failures: string[] = [];
+    try { await stopManagedConnector(oma, docker); }
+    catch { failures.push('managed Cloudflare connector'); }
     const stop = async (app: InstalledApp) => {
       if (app.tunnel) {
         try { await stopQuickTunnel(ctx, app.id); }

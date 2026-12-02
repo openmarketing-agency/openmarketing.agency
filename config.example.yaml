@@ -1,0 +1,27 @@
+# Optional: copy to .oma/config.yaml in the installation directory as its owner.
+# Omit settings to use defaults. For public domains use `sudo oma ingress setup`.
+# Never put credentials or cloud/provider IDs managed by OMA in this file.
+console:
+  # url: http://localhost:3000  # Defaults to http://localhost:<ports.console>.
+  # cookieSecure: false        # Defaults to true on HTTPS and false on HTTP.
+  registrationEnabled: true   # Create the first owner privately; close before publishing.
+  docsEnabled: true
+  corsOrigins: []             # Additional browser origins, not needed to connect a domain.
+ingress:
+  mode: local                 # local, direct (ACME), external (operator proxy), or tunnel.
+  # bindAddress: 127.0.0.1    # Loopback except direct mode defaults to 0.0.0.0.
+  # httpPort: 3000            # Defaults to ports.console on loopback, 80 for direct, otherwise 8080.
+  # httpsPort: 443            # Used for direct HTTPS.
+  privatePort: 8090           # Private catalog listener, always loopback.
+  # acmeEmail: ops@example.com            # Direct mode only; requires a public HTTPS console.url.
+  # trustedProxyIps: [192.0.2.10/32]     # External HTTPS only: actual socket peers, never /0.
+maintenance:
+  incidentMonitoring: true   # False pauses detection/delivery without deleting history.
+ports:
+  console: 3000              # Loopback Console recovery listener.
+  consoleBackend: 13000      # Private Next.js backend.
+  gateway: 18642
+  workspace: 18643
+  dashboard: 19119
+  appManager: 8644
+  camofox: 9377              # Optional browser sidecar, loopback only.
