@@ -3,6 +3,7 @@
 import { getSessionUser } from "@/lib/dal";
 import { channelUpdate } from "@/lib/channel-settings";
 import { channelSettingsError, loadChannelSettings } from "@/lib/server/channels";
+import { sameOriginPost } from "@/lib/server/http";
 
 function reply(body: object, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -25,6 +26,9 @@ export async function PUT(request: Request) {
   }
   const parsed = channelUpdate.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return reply({ error: "Check the channel settings or chat route and try again." }, 422);
+  if (parsed.data.kind === "enabled" && !sameOriginPost(request)) {
+    return reply({ error: "Change channel connections from the Console." }, 403);
+  }
   try {
     return reply(await loadChannelSettings(parsed.data));
   } catch (error) {

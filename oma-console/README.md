@@ -64,6 +64,8 @@ After changing the document component library, run `node --import tsx scripts/ge
 
 Open **Settings → Channels** on the full OMA stack. Expand WhatsApp, Telegram, Discord, or Signal and select **Setup guide**. OMA stores linked-device credentials and bot tokens in the gateway’s default profile. Leave a saved credential field blank when you want to keep its current value.
 
+Select **Disconnect** on a configured channel to stop its connection in OMA, or **Reconnect** to resume with the saved setup. Slack’s control appears below the Slack setup guide when configured. The gateway checks for changes every 30 seconds. Disconnecting can take longer while a reply is in progress. To remove the linked device from your WhatsApp account, use **Linked devices** in WhatsApp on your phone.
+
 ### Connect Telegram
 
 1. Send `/newbot` to Telegram’s BotFather and follow its prompts to get a bot token. [BotFather](https://t.me/BotFather)

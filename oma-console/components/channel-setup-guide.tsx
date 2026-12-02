@@ -4,7 +4,7 @@ import type { PersonalChannel } from "@/lib/channel-settings";
 
 export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "slack" }) {
   return (
-    <details className={platform === "slack" ? "channel-setup-guide channel-host-guide" : "channel-setup-guide"}>
+    <details className="channel-setup-guide">
       <summary>{platform === "slack" ? "Slack setup guide" : "Setup guide"}</summary>
       {platform === "telegram" && (
         <>

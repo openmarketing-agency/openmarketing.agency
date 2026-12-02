@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { ChannelSetupGuide } from "@/components/channel-setup-guide";
 import { Button } from "@/components/ui/button";
@@ -44,9 +44,11 @@ function LinkCode({ rows }: { rows: string[] }) {
   );
 }
 
-export function WhatsAppLink({ connection, onLinked }: {
+export function WhatsAppLink({ connection, updating, onLinked, children }: {
   connection: ChannelSettings["connections"]["whatsapp"];
+  updating: boolean;
   onLinked: () => void;
+  children: ReactNode;
 }) {
   const [pairing, setPairing] = useState<WhatsAppLinkStatus>();
   const [busy, setBusy] = useState(false);
@@ -113,10 +115,10 @@ export function WhatsAppLink({ connection, onLinked }: {
   return (
     <div className="channel-form">
       <p>Link your personal WhatsApp account, then talk to your agent in <strong>Message yourself</strong>.</p>
-      {connection.disabled && <p>This channel is disabled in the gateway configuration.</p>}
+      {connection.disabled && <p>Reconnect to resume messages. To remove the device from your WhatsApp account, open <strong>Linked devices</strong> on your phone.</p>}
       {(error || pairing?.error) && <p role="alert">{error || pairing?.error}</p>}
       {pairing?.state === "expired" && <p role="status">The QR code expired. Start a new link.</p>}
-      {notice && <p role="status">{notice}</p>}
+      {notice && !connection.disabled && <p role="status">{notice}</p>}
       {waiting && (
         <>
           <p role="status">{pairing.qr
@@ -134,11 +136,12 @@ export function WhatsAppLink({ connection, onLinked }: {
           </Button></div>
         </>
       )}
-      {!waiting && !ready && !notice && connection.state !== "connected" && (
-        <div><Button type="button" disabled={busy || connection.disabled} onClick={() => void run("start", connection.state === "fatal")}>
+      {!waiting && !ready && !connection.disabled && (!notice || connection.state === "fatal") && connection.state !== "connected" && (
+        <div><Button type="button" disabled={busy || updating} onClick={() => void run("start", connection.state === "fatal")}>
           {busy ? "Starting…" : connection.state === "fatal" ? "Relink WhatsApp" : "Link WhatsApp"}
         </Button></div>
       )}
+      {!waiting && !ready && !busy && children}
       <ChannelSetupGuide platform="whatsapp" />
     </div>
   );

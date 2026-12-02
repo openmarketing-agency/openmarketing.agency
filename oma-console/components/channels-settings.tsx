@@ -15,13 +15,15 @@ import type { ChannelSettings, ChannelUpdate, PersonalChannel } from "@/lib/chan
 import "./channels-settings.css";
 
 type CredentialChannel = Exclude<PersonalChannel, "whatsapp">;
+type ManagedChannel = PersonalChannel | "slack";
 
 const channelNames = {
   telegram: "Telegram",
   whatsapp: "WhatsApp",
   discord: "Discord",
   signal: "Signal",
-} satisfies Record<PersonalChannel, string>;
+  slack: "Slack",
+} satisfies Record<ManagedChannel, string>;
 
 const connectionDetails = {
   telegram: { icon: Send, allowedLabel: "Allowed Telegram user IDs", placeholder: "123456789, 987654321", button: "Connect Telegram" },
@@ -31,16 +33,36 @@ const connectionDetails = {
 
 const connectableChannels = Object.keys(connectionDetails) as CredentialChannel[];
 
-function channelStatus(settings: ChannelSettings, platform: PersonalChannel) {
+function channelStatus(settings: ChannelSettings, platform: ManagedChannel) {
   const connection = settings.connections[platform];
   if (!connection) return "Agent update required";
   const { configured, disabled, state } = connection;
-  if (disabled) return "Disabled";
+  if (disabled) return state === "connected" || state === "connecting" || state === "retrying"
+    ? "Disconnecting" : "Disconnected";
   if (state === "connected") return "Connected";
   if (state === "fatal") return "Connection error";
   if (state === "connecting" || state === "retrying") return "Connecting";
   if (configured) return settings.gatewayRunning ? (platform === "whatsapp" ? "Link saved" : "Credentials saved") : "Gateway offline";
   return "Not connected";
+}
+
+function ConnectionToggle({ platform, settings, busy, save }: {
+  platform: ManagedChannel;
+  settings: ChannelSettings;
+  busy: boolean;
+  save: (update: ChannelUpdate) => Promise<boolean>;
+}) {
+  const connection = settings.connections[platform];
+  if (!connection || !(connection.configured || connection.disabled || connection.state)) return null;
+  const label = connection.disabled ? "Reconnect" : "Disconnect";
+  return (
+    <div>
+      <Button type="button" variant={connection.disabled ? "default" : "outline"} disabled={busy}
+        onClick={() => void save({ kind: "enabled", platform, enabled: connection.disabled })}>
+        {label} {channelNames[platform]}
+      </Button>
+    </div>
+  );
 }
 
 function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
@@ -94,17 +116,18 @@ function ConnectionRow({ platform, settings, busy, save }: {
       <summary>
         <Icon size={18} aria-hidden="true" />
         <h3>{channelNames[platform]}</h3>
-        <span className="channel-status" data-live={connection?.state === "connected"}>
+        <span className="channel-status" data-live={connection?.state === "connected" && !connection.disabled}>
           {channelStatus(settings, platform)}
         </span>
         <ChevronDown className="channel-chevron" size={16} aria-hidden="true" />
       </summary>
       <form onSubmit={submit} className="channel-form">
-        {platform === "discord" && connection?.state === "connected" && (
+        {platform === "discord" && connection?.state === "connected" && !connection.disabled && (
           <p>In Discord, open the server where you installed the bot. Find it in the member list, open its profile, and select <strong>Message</strong> to start a direct chat.</p>
         )}
         <ChannelSetupGuide platform={platform} />
-        {connection ? <fieldset disabled={busy || connection.disabled} className="channel-fields">
+        {!connection && <p>Update OMA Agent to connect {channelNames[platform]}.</p>}
+        {connection && !connection.disabled && <fieldset disabled={busy} className="channel-fields">
           {platform === "telegram" && (
             <SecretField platform={platform} field="botToken" label="Bot token" saved={saved("botToken")} maxLength={160} />
           )}
@@ -133,9 +156,10 @@ function ConnectionRow({ platform, settings, busy, save }: {
             ? "Include the country code in phone numbers and separate entries with commas."
             : "Separate entries with commas."} Existing gateway access rules still apply.</p>
           <div><Button type="submit">{connection.configured ? "Save credentials" : button}</Button></div>
-        </fieldset> : <p>Update OMA Agent to connect {channelNames[platform]}.</p>}
-        {connection?.disabled && <p role="status">This channel is disabled in the gateway configuration.</p>}
-        {connection?.state === "fatal" && <p role="status">The gateway could not start this channel. Check the credentials and agent logs.</p>}
+        </fieldset>}
+        {connection?.disabled && <p role="status">Reconnect this channel to resume messages and alerts.</p>}
+        {!connection?.disabled && connection?.state === "fatal" && <p role="status">The gateway could not start this channel. Check the credentials and agent logs.</p>}
+        <ConnectionToggle platform={platform} settings={settings} busy={busy} save={save} />
       </form>
     </details>
   );
@@ -164,7 +188,9 @@ export function ChannelsSettings({ initial, initialError }: { initial?: ChannelS
       }
       const next = payload as ChannelSettings;
       setSettings(next);
-      const message = update ? "Credentials saved." : "Channel status refreshed.";
+      const message = update?.kind === "enabled"
+        ? `${channelNames[update.platform]} ${update.enabled ? "reconnect" : "disconnect"} saved.`
+        : update ? "Credentials saved." : "Channel status refreshed.";
       setNotice(update && next.gatewayRunning ? `${message} The gateway checks for changes every 30 seconds.` : message);
       return true;
     } catch {
@@ -194,18 +220,23 @@ export function ChannelsSettings({ initial, initialError }: { initial?: ChannelS
                 <summary>
                   <MessageCircle size={18} aria-hidden="true" />
                   <h3>{channelNames.whatsapp}</h3>
-                  <span className="channel-status" data-live={settings.connections.whatsapp.state === "connected"}>
+                  <span className="channel-status" data-live={settings.connections.whatsapp.state === "connected" && !settings.connections.whatsapp.disabled}>
                     {channelStatus(settings, "whatsapp")}
                   </span>
                   <ChevronDown className="channel-chevron" size={16} aria-hidden="true" />
                 </summary>
-                <WhatsAppLink connection={settings.connections.whatsapp} onLinked={() => void load()} />
+                <WhatsAppLink connection={settings.connections.whatsapp} updating={busy} onLinked={() => void load()}>
+                  <ConnectionToggle platform="whatsapp" settings={settings} busy={busy} save={load} />
+                </WhatsAppLink>
               </details>
               {connectableChannels.map((platform) => (
                 <ConnectionRow key={platform} platform={platform} settings={settings} busy={busy} save={load} />
               ))}
             </div>
-            <ChannelSetupGuide platform="slack" />
+            <div className="channel-host-guide">
+              <ChannelSetupGuide platform="slack" />
+              <ConnectionToggle platform="slack" settings={settings} busy={busy} save={load} />
+            </div>
           </>
         )}
       </section>

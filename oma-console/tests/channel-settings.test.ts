@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { channelSettings, whatsappLinkRequest, whatsappLinkStatus } from "../lib/channel-settings";
+import { channelSettings, channelUpdate, whatsappLinkRequest, whatsappLinkStatus } from "../lib/channel-settings";
 
 const unconfigured = {
   configured: false,
@@ -78,9 +78,9 @@ test("Channels offers personal connections and hides workplace forms when the ag
     ...beforeSlack,
     connections: {
       ...beforeSlack.connections,
-      slack: unconfigured,
+      slack: { ...unconfigured, configured: true, state: "connected", savedFields: ["botToken", "appToken"] },
       discord: { ...unconfigured, configured: true, state: "connected", savedFields: ["botToken"] },
-      signal: unconfigured,
+      signal: { ...unconfigured, configured: true, disabled: true, savedFields: ["httpUrl", "account"] },
       google_chat: unconfigured,
     },
   });
@@ -91,7 +91,11 @@ test("Channels offers personal connections and hides workplace forms when the ag
   assert.match(html, /Message yourself/);
   assert.match(html, /Find it in the member list/);
   assert.match(html, /Guild Install/);
-  assert.match(html, /Connect Signal/);
+  assert.match(html, /Disconnect Telegram/);
+  assert.match(html, /Disconnect Discord/);
+  assert.match(html, /Disconnect Slack/);
+  assert.match(html, /Reconnect Signal/);
+  assert.doesNotMatch(html, /Disconnect WhatsApp/);
   assert.match(html, /Setup guide/);
   assert.match(html, /Approval or blocker command denied/);
   assert.match(html, /Hermes passkey setup/);
@@ -99,6 +103,15 @@ test("Channels offers personal connections and hides workplace forms when the ag
   assert.match(html, /SLACK_APP_TOKEN/);
   assert.match(html, /SLACK_BOT_TOKEN/);
   assert.doesNotMatch(html, /Chat routing|Chat ID|Add route|Connect Slack|Google Chat|WhatsApp Business|Access token/);
+});
+
+test("connection toggle accepts an explicit boolean and a supported channel", () => {
+  const update = { kind: "enabled", platform: "whatsapp", enabled: false };
+  assert.equal(channelUpdate.safeParse(update).success, true);
+  assert.equal(channelUpdate.safeParse({ ...update, enabled: true }).success, true);
+  assert.equal(channelUpdate.safeParse({ ...update, enabled: "false" }).success, false);
+  assert.equal(channelUpdate.safeParse({ ...update, platform: "whatsapp_cloud" }).success, false);
+  assert.equal(channelUpdate.safeParse({ ...update, values: {} }).success, false);
 });
 
 test("WhatsApp setup accepts only personal pairing actions and square QR matrices", () => {

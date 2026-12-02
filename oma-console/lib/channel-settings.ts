@@ -46,6 +46,11 @@ export const channelSettings = z.object({
 const allowedUsers = z.string().trim().min(1).max(4096);
 export const channelUpdate = z.union([
   z.strictObject({
+    kind: z.literal("enabled"),
+    platform: z.enum(["telegram", "discord", "signal", "whatsapp", "slack"]),
+    enabled: z.boolean(),
+  }),
+  z.strictObject({
     kind: z.literal("connection"),
     platform: z.literal("telegram"),
     values: z.strictObject({ allowedUsers, botToken: z.string().trim().max(160).optional() }),
