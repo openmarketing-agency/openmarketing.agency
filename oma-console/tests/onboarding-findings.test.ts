@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { brandFinding, clip, marketFinding, platformName, plainText, postsFinding } from "../lib/onboarding-findings";
+import { brandFinding, clip, marketFinding, marketStats, platformName, plainText, postsFinding } from "../lib/onboarding-findings";
 
 const market = `# Acme — market research
 
@@ -51,30 +51,75 @@ No winners were recorded in this run.
 test("market highlights are the report's finding headlines and its first takeaway", () => {
   const finding = marketFinding(market);
   assert.ok(finding);
-  assert.deepEqual(finding.points, [
+  assert.deepEqual(finding.groups, [{ label: "Key facts", items: [
     "The U.S. footwear market is large, mature and growing slowly",
     "The clog category is small but fast-growing",
     "2026 demand is flat and price-led",
-  ]);
+  ] }]);
   assert.equal(finding.summary, "a slow-growth, price-led market. Unit volumes are flat.");
 });
 
-test("a report without finding sub-headings falls back to its sections, skipping sources", () => {
-  const finding = marketFinding("# Market\n\n## 1. Segments\n\ntext\n\n## 2. Geography\n\n## Sources\n");
-  assert.deepEqual(finding?.points, ["Segments", "Geography"]);
+test("bold leads become key facts, and the implications section becomes what it means", () => {
+  const finding = marketFinding(`# Market
+
+## 1. Market size and segments
+
+- **The US is the world's largest footwear market by value.** ClickPost states the US market reached $121B.
+- **Fact —** Sales held steady at about **$90 billion in 2025**. Units fell.
+
+## 6. What this means for Acme's campaign choices
+
+- **Lead with comfort and fair price, not fashion alone.** Fashion footwear is soft.
+- Online is the primary demand engine. Social is a discovery layer.
+
+## 7. Estimates vs facts, conflicts, and coverage limits
+
+- **Two publishers disagree on the size of the market.** See above.
+`);
+  assert.deepEqual(finding?.groups, [
+    { label: "Key facts", items: ["The US is the world's largest footwear market by value.", "Sales held steady at about $90 billion in 2025."] },
+    { label: "What it means for you", items: ["Lead with comfort and fair price, not fashion alone.", "Online is the primary demand engine."] },
+  ]);
+});
+
+test("a report without findings falls back to nothing rather than section names", () => {
+  assert.equal(marketFinding("# Market\n\n## 1. Segments\n\ntext\n\n## Sources\n"), null);
   assert.equal(marketFinding("just a paragraph"), null);
 });
 
 test("social highlights count posts, list platforms with posts, and lead with notes for strategy", () => {
   const finding = postsFinding(creatives);
   assert.ok(finding);
-  assert.equal(finding.summary, "Collected 7 across 1 platform.");
+  assert.equal(finding.summary, "Collected 7 posts across 1 platform.");
   assert.deepEqual(finding.tags, ["Instagram"]);
-  assert.deepEqual(finding.points, [
+  assert.deepEqual(finding.groups, [{ label: "What we noticed", items: [
     "Instagram is the only channel with organic content today: 7 posts, all single-image.",
-    "Two thirds of the posts are product education: the clip-in charm (DgZqULSoUpG).",
-  ]);
+    "Two thirds of the posts are product education: the clip-in charm.",
+  ] }]);
   assert.equal(postsFinding("# Nothing yet"), null);
+});
+
+test("prefixed sources, winners, bold leads, and taxonomy codes read naturally", () => {
+  const finding = postsFinding(`# Creatives: Acme
+
+- **Posts:** 7 across 1 platform  ·  **Winners:** 1
+
+## Coverage
+| Source | Status | Records | Visible | Note |
+| --- | --- | --- | --- | --- |
+| socials/instagram | limited | 7 | 7 | Login prompt. |
+| ads/meta | not_checked | 4 | — | Deferred. |
+
+## Notes for strategy
+- **Education and feature explainers are the strongest angles:** sizing guidance (education) is the top performer, and the clip-in-charm mechanism (feature_demo) follows.
+- Static image cards only so far (\`DgZqULSoUpG\`, \`DgXJhXioVSO\`) — no video.
+`);
+  assert.equal(finding?.summary, "Collected 7 posts across 1 platform, with 1 clear top performer.");
+  assert.deepEqual(finding?.tags, ["Instagram"]);
+  assert.deepEqual(finding?.groups[0]?.items, [
+    "Education and feature explainers are the strongest angles",
+    "Static image cards only so far — no video.",
+  ]);
 });
 
 test("the brand preview shows the description, verified channels, launches, and observed site tools", () => {
@@ -86,14 +131,15 @@ test("the brand preview shows the description, verified channels, launches, and 
     ],
     launches: [{ label: "product hunt", status: "verified" }],
     signals: [
-      { label: "google_analytics", status: "observed" }, { label: "hotjar", status: "not_detected" },
+      { label: "googletagmanager", status: "observed" }, { label: "hotjar", status: "not_detected" },
       { label: "meta_pixel", status: "observed" }, { label: "segment", status: "observed" }, { label: "hubspot", status: "observed" },
     ],
   });
   assert.deepEqual(finding, {
     step: "brand", title: "What Acme does", summary: "Acme makes foam clogs.",
     tags: ["Instagram", "LinkedIn", "Blog"],
-    points: ["Launched on Product Hunt", "Your site uses Google Analytics, Meta Pixel, Segment and 1 more"],
+    groups: [{ label: "", items: ["Launched on Product Hunt", "Your site uses Google Tag Manager, Meta Pixel, Segment and 1 more"] }],
+    report: false,
   });
   assert.equal(brandFinding({ name: "", description: "" }), null);
   assert.equal(brandFinding(undefined), null);
@@ -107,4 +153,23 @@ test("text helpers strip markdown and clip at sentence or word boundaries", () =
   assert.equal(clip("words that keep going and going", 20), "words that keep…");
   assert.equal(platformName("x"), "X");
   assert.equal(platformName("google_tag_manager"), "Google Tag Manager");
+});
+
+test("market tiles take the first row, the fastest grower, then the next, from the size table", () => {
+  const stats = marketStats(`# Market
+
+| Segment | Latest value | Forecast | CAGR | Source |
+| --- | --- | --- | --- | --- |
+| US footwear (total) | USD 97.16B (2025) → 99.56B (2026) | USD 121.30B (2034) | 2.50% (2026–2034) | IMARC |
+| US footwear (alternate scope) | $121B (2025) | — | 2.50% | ClickPost |
+| Global comfort footwear | USD 110.61B (2025) | USD 194.30B (2034) | 6.61% | Fortune |
+| Global clogs | USD 8.69B (2025) | USD 15.06B (2030) | 11.6–11.9% | TBRC |
+| Slip-ons | €161.7 million | — | 3.0% | FMI |
+`);
+  assert.deepEqual(stats, [
+    { value: "$97.2B", label: "US footwear", note: "Growing 2.5% a year" },
+    { value: "$8.7B", label: "Global clogs", note: "Growing 11.9% a year" },
+    { value: "$111B", label: "Global comfort footwear", note: "Growing 6.61% a year" },
+  ]);
+  assert.deepEqual(marketStats("| a | b |\n| --- | --- |\n| x | y |"), []);
 });

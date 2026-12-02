@@ -2,8 +2,8 @@
 
 import { z } from "zod";
 
-import { brandFinding, marketFinding, postsFinding, type Finding } from "@/lib/onboarding-findings";
-import { onboardingView, phaseHome, siteLabel, type OnboardingView } from "@/lib/onboarding-progress";
+import { brandFinding, marketFinding, postsFinding, type Finding, type FindingStep, type PostPreview } from "@/lib/onboarding-findings";
+import { onboardingView, phaseHome, siteLabel, type OnboardingView, type ResearchActivity } from "@/lib/onboarding-progress";
 import { AgentChatError, getAgentRunProgress } from "./agent-chat";
 import {
   loadAgentWorkspace, loadBrandDocument, workspaceId, workspaceRequest, WorkspaceRequestError, type AgentWorkspace,
@@ -17,6 +17,23 @@ const card = z.object({
   completedAt: z.number().int().positive().nullable(),
   failure: z.string().max(500),
   blockReason: z.string().max(1000),
+});
+const activity = z.object({
+  items: z.array(z.object({
+    id: z.string().max(80), at: z.number().positive(), card: z.string().max(64),
+    kind: z.enum(["page", "search", "file", "image", "step"]), text: z.string().max(200),
+  })).max(100),
+  totals: z.object({ pages: z.number().int().nonnegative(), searches: z.number().int().nonnegative(),
+    files: z.number().int().nonnegative(), images: z.number().int().nonnegative() }),
+});
+const posts = z.object({
+  posts: z.array(z.object({
+    platform: z.string().regex(/^[a-z]{1,20}$/), id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    url: z.string().max(500), title: z.string().max(200),
+    likes: z.number().int().nonnegative().nullable(), comments: z.number().int().nonnegative().nullable(),
+    views: z.number().int().nonnegative().nullable(), winner: z.boolean(),
+    media: z.string().regex(/^media-\d{1,2}\.(?:jpe?g|png|webp)$/).nullable(),
+  })).max(24),
 });
 const board = z.object({
   state: z.enum(["missing", "ready"]), cards: z.array(card).max(200), campaignIds: z.array(workspaceId).max(5),
@@ -33,6 +50,8 @@ export type OnboardingProgress = OnboardingView & {
   site: string; brandName: string | null; setupRun: SetupRun;
   /** Previews of what the finished research steps saved, in step order. Only the progress screen reads them. */
   findings?: Finding[];
+  /** The research workers' recent actions and running totals. Only the progress screen reads them. */
+  activity?: ResearchActivity;
 };
 
 const setupRunStates: Record<string, SetupRun> = {
@@ -80,7 +99,19 @@ export async function readOnboarding(userId: string): Promise<{
 export async function readOnboardingProgress(userId: string): Promise<OnboardingProgress> {
   const { progress, records } = await readOnboarding(userId);
   if (progress.phase !== "researching") return progress;
-  return { ...progress, findings: await researchFindings(userId, progress, records) };
+  const [findings, recent] = await Promise.all([researchFindings(userId, progress, records), researchActivity()]);
+  return { ...progress, findings, activity: recent };
+}
+
+/** An agent without the activity route, or a failed read, leaves the screen with the board's milestones. */
+async function researchActivity(): Promise<ResearchActivity | undefined> {
+  try {
+    const parsed = activity.safeParse(await workspaceRequest("/workspace/onboarding/activity"));
+    return parsed.success ? parsed.data : undefined;
+  } catch (error) {
+    if (error instanceof WorkspaceRequestError) return undefined;
+    throw error;
+  }
 }
 
 /** Parsed documents by account, brand, document, and the step's start time, so polling reads each report once per attempt. */
@@ -99,19 +130,76 @@ function documentFinding(userId: string, brandId: string, docId: string, attempt
   return finding;
 }
 
+/** The brand's collected posts, read once per attempt of the posts step. */
+const postPreviews = new Map<string, Promise<PostPreview[]>>();
+
+function readPostPreviews(userId: string, attempt: number | null) {
+  const key = `${userId}:${attempt ?? ""}`;
+  let previews = postPreviews.get(key);
+  if (!previews) {
+    previews = workspaceRequest("/workspace/onboarding/posts").then((reply) => {
+      const parsed = posts.safeParse(reply);
+      return parsed.success ? parsed.data.posts.map(({ platform, id, media, ...post }) => ({
+        ...post, key: `${platform}/${id}`, platform,
+        media: media ? `/api/onboarding/media/${platform}/${encodeURIComponent(id)}/${media}` : null,
+      })) : [];
+    });
+    previews.then((value) => { if (!value.length) postPreviews.delete(key); }, () => postPreviews.delete(key));
+    postPreviews.set(key, previews);
+    if (postPreviews.size > 16) postPreviews.delete(postPreviews.keys().next().value!);
+  }
+  return previews;
+}
+
+const settle = <T,>(value: Promise<T> | T, fallback: T) => Promise.resolve(value).catch(() => fallback);
+
 async function researchFindings(userId: string, progress: OnboardingProgress, records: AgentWorkspace): Promise<Finding[]> {
   const done = new Map(progress.steps.filter(({ state }) => state === "done").map((step) => [step.id, step]));
   const brand = records.brands[0];
   if (!brand) return [];
-  const documentOf = (match: (document: { title: string; path: string }) => boolean) => brand.documents?.find(match);
-  const market = done.has("market") ? documentOf(({ title }) => title === "Market report") : undefined;
-  const posts = done.has("posts") ? documentOf(({ path }) => path === "research/own/creatives.md") : undefined;
-  const findings = await Promise.all([
+  const market = done.has("market") ? reportDocument(brand, "market") : undefined;
+  const social = done.has("posts") ? reportDocument(brand, "posts") : undefined;
+  const postsAttempt = done.get("posts")?.startedAt ?? null;
+  const [marketFound, postsFound, previews] = await Promise.all([
+    settle(market ? documentFinding(userId, brand.id, market.id, done.get("market")!.startedAt, marketFinding) : null, null),
+    settle(social ? documentFinding(userId, brand.id, social.id, postsAttempt, postsFinding) : null, null),
+    settle(done.has("posts") ? readPostPreviews(userId, postsAttempt) : [], []),
+  ]);
+  const postsCard = postsFound ?? (previews.length
+    ? { step: "posts" as const, title: "Your social posts", summary: "", tags: [], groups: [] } : null);
+  return [
     done.has("brand") ? brandFinding(brand) : null,
-    market ? documentFinding(userId, brand.id, market.id, done.get("market")!.startedAt, marketFinding) : null,
-    posts ? documentFinding(userId, brand.id, posts.id, done.get("posts")!.startedAt, postsFinding) : null,
-  ].map((finding) => Promise.resolve(finding).catch(() => null)));
-  return findings.filter((finding): finding is Finding => finding !== null);
+    postsCard && { ...postsCard, posts: previews },
+    marketFound,
+  ].filter((finding): finding is Finding => finding !== null);
+}
+
+type SavedBrand = AgentWorkspace["brands"][number];
+
+/** The saved document behind a step's full report. */
+function reportDocument(brand: SavedBrand, step: Exclude<FindingStep, "brand">) {
+  return brand.documents?.find(({ title, path }) => step === "market" ? title === "Market report" : path === "research/own/creatives.md");
+}
+
+/** The full report a finished step saved, as Markdown, or null when it isn't there yet. */
+export async function readOnboardingReport(step: FindingStep): Promise<string | null> {
+  const workspace = await loadAgentWorkspace();
+  if (workspace.error || !workspace.records) throw new WorkspaceRequestError(503, workspace.error ?? "Connect oma-agent to read the report.");
+  const brand = workspace.records.brands[0];
+  if (!brand) return null;
+  if (step === "brand") return brand.knowledge.trim() || null;
+  const document = reportDocument(brand, step);
+  if (!document) return null;
+  const loaded = await loadBrandDocument(brand.id, document.id);
+  return loaded.document?.content.trim() || null;
+}
+
+/** One collected post image, as bytes and media type. */
+export async function readOnboardingPostMedia(platform: string, post: string, file: string) {
+  const reply = z.object({ mediaType: z.enum(["image/jpeg", "image/png", "image/webp"]), content: z.base64().max(9 * 1024 * 1024) })
+    .safeParse(await workspaceRequest(`/workspace/onboarding/posts/${platform}/${post}/${file}`));
+  if (!reply.success) throw new WorkspaceRequestError(502, "oma-agent returned an invalid post image.");
+  return reply.data;
 }
 
 /** The screen for a user whose link was delivered: progress, review, or the dashboard once they confirmed. */

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { onboardingView, type OnboardingCard, type OnboardingSnapshot } from "../lib/onboarding-progress";
+import { mergeActivity, onboardingView, type OnboardingCard, type OnboardingSnapshot } from "../lib/onboarding-progress";
 
 const initial: OnboardingSnapshot = {
   board: "ready", campaignIds: ["search"], cards: [],
@@ -50,4 +50,22 @@ test("confirmation and provisioning are separate milestones, and a failed startu
   assert.equal(failed.launch.installing, false);
   assert.match(failed.launch.problem, /startup needs attention/);
   assert.equal(onboardingView({ ...launching, provisioningComplete: true }, "example.com").phase, "live");
+});
+
+test("worker actions sit between the board's milestones, oldest first", () => {
+  const feed = [
+    { id: "brand:started", at: 10_000, text: "Started", tone: "started" as const },
+    { id: "brand:done", at: 40_000, text: "Done", tone: "done" as const },
+  ];
+  const merged = mergeActivity(feed, {
+    items: [
+      { id: "7:0", at: 20, card: "brand-core", kind: "page", text: "Opened example.com/about" },
+      { id: "9:0", at: 50, card: "market", kind: "search", text: "Searched for “clogs”" },
+    ],
+    totals: { pages: 1, searches: 1, files: 0, images: 0 },
+  });
+  assert.deepEqual(merged.map(({ id }) => id), ["brand:started", "activity:7:0", "brand:done", "activity:9:0"]);
+  assert.equal(merged[1].tone, "activity");
+  assert.equal(merged[1].kind, "page");
+  assert.equal(mergeActivity(feed, undefined), feed);
 });

@@ -38,10 +38,26 @@ export type ResearchStep = {
   /** What the step is doing right now, shown while it runs. */
   now: string;
   startedAt: number | null;
+  completedAt: number | null;
   problem: string;
 };
 
-export type FeedItem = { id: string; at: number; text: string; tone: "started" | "done" | "warning" };
+export type ActivityKind = "page" | "search" | "file" | "image" | "step";
+
+export type FeedItem = { id: string; at: number; text: string; tone: "started" | "done" | "warning" | "activity"; kind?: ActivityKind };
+
+/** What the research workers did, from their tool calls. Times are epoch seconds. */
+export type ResearchActivity = {
+  items: { id: string; at: number; card: string; kind: ActivityKind; text: string }[];
+  totals: { pages: number; searches: number; files: number; images: number };
+};
+
+/** The board's milestones with the workers' actions between them, oldest first. */
+export function mergeActivity(feed: FeedItem[], activity: ResearchActivity | undefined): FeedItem[] {
+  if (!activity?.items.length) return feed;
+  const actions = activity.items.map(({ id, at, kind, text }): FeedItem => ({ id: "activity:" + id, at: at * 1000, text, tone: "activity", kind }));
+  return [...feed, ...actions].sort((a, b) => a.at - b.at);
+}
 
 export type LaunchProgress = { total: number; done: number; current: string[]; installing: boolean; problem: string };
 
@@ -123,6 +139,7 @@ function researchSteps(snapshot: OnboardingSnapshot, site: string): ResearchStep
       id, label: copy.label, state,
       now: (retrying ? "Trying again: " : "") + copy.now(site),
       startedAt: ms(card?.startedAt ?? null),
+      completedAt: state === "done" ? ms(card?.completedAt ?? null) : null,
       problem: id === "campaigns" ? "" : problemOf(card),
     };
   });

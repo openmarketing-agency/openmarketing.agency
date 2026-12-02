@@ -2,28 +2,48 @@
 
 export type FindingStep = "brand" | "market" | "posts";
 
+/** A labelled list of highlights, such as the market's key facts. */
+export type FindingGroup = { label: string; items: string[] };
+
+/** A headline number from the market report, such as "$97.2B" for "US footwear". */
+export type MarketStat = { value: string; label: string; note: string };
+
+/** One of the brand's own collected posts. `media` is the console path of its first image. */
+export type PostPreview = {
+  key: string; url: string; title: string; platform: string;
+  likes: number | null; comments: number | null; views: number | null; winner: boolean; media: string | null;
+};
+
 export type Finding = {
   step: FindingStep;
   title: string;
   summary: string;
   /** Chips: short labels such as the channels the brand was found on. */
   tags: string[];
-  /** Up to three short highlights. */
-  points: string[];
+  groups: FindingGroup[];
+  stats?: MarketStat[];
+  posts?: PostPreview[];
+  /** The step saved a full report the screen can open in place. */
+  report?: boolean;
 };
 
-const maxSummary = 260;
-const maxPoint = 160;
+// Limits only guard against runaway text; highlights are chosen to be short, not cut to fit.
+const maxSummary = 420;
+const maxPoint = 260;
 
 const platformNames: Record<string, string> = {
   x: "X", linkedin: "LinkedIn", youtube: "YouTube", tiktok: "TikTok", github: "GitHub", instagram: "Instagram",
   facebook: "Facebook", pinterest: "Pinterest", threads: "Threads", bluesky: "Bluesky", reddit: "Reddit",
   discord: "Discord", "product hunt": "Product Hunt", producthunt: "Product Hunt", "hacker news": "Hacker News",
+  googletagmanager: "Google Tag Manager", "google tag manager": "Google Tag Manager", gtm: "Google Tag Manager",
+  googleanalytics: "Google Analytics", ga4: "Google Analytics", metapixel: "Meta Pixel", microsoftclarity: "Microsoft Clarity",
+  hubspot: "HubSpot", linkedininsight: "LinkedIn Insight Tag", "linkedin insight": "LinkedIn Insight Tag",
+  tiktokpixel: "TikTok Pixel", "tiktok pixel": "TikTok Pixel",
 };
 
-/** A platform id or label as people write it: `linkedin` → "LinkedIn". */
+/** A platform id or label as people write it: `linkedin` → "LinkedIn", `socials/x` → "X". */
 export function platformName(label: string) {
-  const key = label.trim().toLowerCase().replace(/[_-]+/g, " ");
+  const key = label.trim().toLowerCase().replace(/^(socials?|organic)\//, "").replace(/[_-]+/g, " ");
   return platformNames[key] ?? platformNames[key.replace(/ /g, "")] ?? key.replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
@@ -69,8 +89,8 @@ function sections(markdown: string): Section[] {
   return result;
 }
 
-/** Top-level list items, with wrapped continuation lines joined. */
-function bullets(lines: string[]) {
+/** Top-level list items, with wrapped continuation lines joined, as written. */
+function rawBullets(lines: string[]) {
   const items: string[] = [];
   let current: string | null = null;
   for (const line of lines) {
@@ -86,7 +106,22 @@ function bullets(lines: string[]) {
     }
   }
   if (current !== null) items.push(current);
-  return items.map(plainText).filter(Boolean);
+  return items;
+}
+
+// Evidence labels such as "**Fact —**" open a bullet without saying anything themselves.
+const evidenceLabel = /^(fact|estimate|estimates|inference|interpretation|source|note)\b[^*]{0,24}$/i;
+// Post ids and taxonomy codes, such as "(DgZqULSoUpG, DgXJhXioVSO)" or "(feature_demo)", mean nothing to a reader.
+const codes = /\s*\((?=[^)]*(?:\b[a-z]+_[a-z_]+\b|\b(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[a-z])[A-Za-z0-9_-]{10,12}\b))[^)]*\)/g;
+
+/** A bullet as one readable highlight: its bold lead when it has one, otherwise its first sentence. */
+function highlight(raw: string) {
+  const lead = /^\*\*(.+?)\*\*/.exec(raw.trim())?.[1]?.trim();
+  if (lead && !evidenceLabel.test(lead.replace(/[\s:—–-]+$/, "")) && lead.length >= 12) {
+    return clip(plainText(lead).replace(/[\s:—–-]+$/, "").replace(codes, ""), maxPoint);
+  }
+  const text = plainText(raw.replace(/^\*\*[^*]{0,30}\*\*\s*/, (label) => evidenceLabel.test(plainText(label).replace(/[\s:—–-]+$/, "")) ? "" : label));
+  return clip(firstSentence(text).replace(codes, ""), maxPoint);
 }
 
 /** Paragraphs that are not lists, tables, quotes, or rules. */
@@ -106,50 +141,106 @@ function paragraphs(lines: string[]) {
 }
 
 const numbering = /^(\d+(\.\d+)*[.)]|\d+(\.\d+)+|[IVX]+\.)\s+/;
-const skipHeadings = /^(sources?|references?|method(ology)?|notes?|appendix|open questions|contents)\b/i;
+const skipHeadings = /^(sources?|references?|method(ology)?|notes?|appendix|open questions|contents|estimates?|coverage|limits|conflicts|caveats)\b/i;
 
-/** Market highlights: the report's finding headlines, and its first takeaway. */
+const implications = /what (this|it) means|implications?|so what|takeaways?|recommendations?|for (the )?campaigns?/i;
+
+/** Market highlights: the report's headline facts, and what they mean for the brand. */
 export function marketFinding(markdown: string): Finding | null {
   const all = sections(markdown);
-  const usable = all.filter(({ heading }) => heading && !skipHeadings.test(heading.replace(numbering, "")));
-  // Reports headline each finding as a sub-heading; fall back to section names.
-  const findings = usable.filter(({ level }) => level === 3);
-  const headlines = (findings.length >= 2 ? findings : usable.filter(({ level }) => level === 2))
-    .map(({ heading }) => heading.replace(numbering, "").trim())
-    .filter(Boolean);
+  const usable = all.filter(({ heading }) => !skipHeadings.test(heading.replace(numbering, "")));
+  const meaning = usable.filter(({ heading }) => implications.test(heading));
+  const evidence = usable.filter((section) => !meaning.includes(section));
+  // Reports headline findings as sub-headings, or as a bold lead on each bullet.
+  const subheadings = evidence.filter(({ level }) => level === 3).map(({ heading }) => heading.replace(numbering, "").trim());
+  const leads = evidence.flatMap(({ body }) => rawBullets(body).filter((raw) => /^\*\*/.test(raw.trim())).map(highlight));
+  const facts = [...new Set([...(subheadings.length >= 2 ? subheadings : []), ...leads])].filter(Boolean).slice(0, 3);
+  const means = [...new Set(meaning.flatMap(({ body }) => rawBullets(body).map(highlight)))].filter(Boolean).slice(0, 3);
   const takeaway = all.flatMap(({ body }) => paragraphs(body))
     .find((text) => /^(read|takeaway|so what|bottom line|summary|key takeaway)\s*[:—–-]/i.test(text));
   const summary = takeaway?.replace(/^[^:—–-]+[:—–-]\s*/, "") ?? "";
-  if (!headlines.length && !summary) return null;
-  return {
-    step: "market", title: "Your market", summary: clip(summary, maxSummary), tags: [],
-    points: headlines.slice(0, 3).map((text) => clip(text, maxPoint)),
-  };
+  const groups = [
+    { label: "Key facts", items: facts },
+    { label: "What it means for you", items: means },
+  ].filter(({ items }) => items.length);
+  const stats = marketStats(markdown);
+  if (!groups.length && !summary && !stats.length) return null;
+  return { step: "market", title: "Your market", summary: clip(summary, maxSummary), tags: [], groups, stats, report: true };
 }
 
-/** Social highlights from the creatives summary: what was collected, where, and the first notes for strategy. */
+const money = /(?:USD|US\$|\$|€|EUR|£|GBP)\s?([\d,]+(?:\.\d+)?)\s?(trillion|billion|million|bn|tn|[TBMK])\b/i;
+const growth = /(\d+(?:\.\d+)?)(?:\s?[–-]\s?(\d+(?:\.\d+)?))?\s?%/;
+const scale: Record<string, string> = { trillion: "T", tn: "T", t: "T", billion: "B", bn: "B", b: "B", million: "M", m: "M", k: "K" };
+
+/** "USD 97.16B (2025)" → "$97.2B". Other currencies keep their sign. */
+function amount(text: string) {
+  const match = money.exec(text);
+  if (!match) return "";
+  const sign = /€|EUR/i.test(match[0]) ? "€" : /£|GBP/i.test(match[0]) ? "£" : "$";
+  const value = Number(match[1].replace(/,/g, ""));
+  if (!Number.isFinite(value)) return "";
+  const shown = value >= 100 ? Math.round(value).toString() : Number(value.toFixed(1)).toString();
+  return sign + shown + scale[match[2].toLowerCase()];
+}
+
+/** Up to three headline numbers from the report's first market-size table: the first row, the fastest grower, then the next. */
+export function marketStats(markdown: string): MarketStat[] {
+  const lines = markdown.split(/\r?\n/);
+  for (let start = 0; start < lines.length; start++) {
+    if (!/^\s*\|/.test(lines[start]) || !/^\s*\|[\s:|-]+\|\s*$/.test(lines[start + 1] ?? "")) continue;
+    const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map((cell) => plainText(cell));
+    const header = cells(lines[start]).map((cell) => cell.toLowerCase());
+    const valueAt = header.findIndex((cell) => /value|size|market|revenue|sales|2025|2026/.test(cell) && !/forecast|source|type/.test(cell));
+    const growthAt = header.findIndex((cell) => /cagr|growth/.test(cell));
+    if (valueAt <= 0) continue;
+    const rows = [];
+    for (let index = start + 2; index < lines.length && /^\s*\|/.test(lines[index]); index++) {
+      const row = cells(lines[index]);
+      const value = amount(row[valueAt] ?? "");
+      const label = row[0]?.replace(/\s*\([^)]*\)\s*$/, "").trim() ?? "";
+      if (!value || !label || /alternate|alt\.|narrow/i.test(row[0] ?? "")) continue;
+      const rate = growthAt >= 0 ? growth.exec(row[growthAt] ?? "") : null;
+      const top = rate ? Number(rate[2] ?? rate[1]) : 0;
+      rows.push({ value, label, top, note: rate ? `Growing ${Number(rate[2] ?? rate[1])}% a year` : "" });
+    }
+    if (!rows.length) continue;
+    const fastest = rows.slice(1).reduce((best, row) => row.top > best.top ? row : best, rows[1] ?? rows[0]);
+    const picked = [...new Set([rows[0], fastest, ...rows.slice(1)])].slice(0, 3);
+    return picked.map(({ value, label, note }) => ({ value, label, note }));
+  }
+  return [];
+}
+
+/** Social highlights from the creatives summary: what was collected, where, and what is working. */
 export function postsFinding(markdown: string): Finding | null {
   const all = sections(markdown);
-  const stats = /\*\*Posts:\*\*\s*([^·\n]+)/.exec(markdown)?.[1]?.trim();
+  const posts = /\*\*Posts:\*\*\s*(\d+)(?:\s+posts?)?\s+across\s+(\d+)\s+platforms?/i.exec(markdown);
+  const winners = Number.parseInt(/\*\*Winners:\*\*\s*(\d+)/i.exec(markdown)?.[1] ?? "0", 10);
   const coverage = all.find(({ heading }) => /^coverage$/i.test(heading))?.body ?? [];
   const tags = coverage.flatMap((line) => {
     const cells = line.split("|").slice(1, -1).map((cell) => plainText(cell));
     const records = Number.parseInt(cells[2] ?? "", 10);
-    return cells.length >= 3 && !/\(ads\)/i.test(cells[0]) && records > 0 ? [platformName(cells[0])] : [];
+    return cells.length >= 3 && !/\(ads\)|^ads\//i.test(cells[0]) && records > 0 ? [platformName(cells[0])] : [];
   });
-  const notes = bullets(all.find(({ heading }) => /notes for strategy/i.test(heading))?.body ?? []);
-  const patterns = bullets(all.find(({ heading }) => /winning patterns/i.test(heading))?.body ?? []);
-  const points = [...notes, ...patterns].slice(0, 3).map((text) => clip(firstSentence(text), maxPoint));
-  if (!stats && !points.length) return null;
+  const notes = rawBullets(all.find(({ heading }) => /notes for strategy/i.test(heading))?.body ?? []).map(highlight);
+  const patterns = rawBullets(all.find(({ heading }) => /winning patterns/i.test(heading))?.body ?? []).map(highlight);
+  const working = [...new Set([...notes, ...patterns])].filter(Boolean).slice(0, 3);
+  if (!posts && !working.length) return null;
+  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const summary = posts
+    ? `Collected ${count(Number(posts[1]), "post", "posts")} across ${count(Number(posts[2]), "platform", "platforms")}`
+      + (winners > 0 ? `, with ${count(winners, "clear top performer", "clear top performers")}.` : ".")
+    : "";
   return {
-    step: "posts", title: "Your social posts", summary: stats ? `Collected ${stats.replace(/\s+/g, " ")}.` : "",
-    tags: [...new Set(tags)], points,
+    step: "posts", title: "Your social posts", summary, tags: [...new Set(tags)],
+    groups: working.length ? [{ label: "What we noticed", items: working }] : [], report: true,
   };
 }
 
 type BrandRecord = {
   name: string;
   description: string;
+  knowledge?: string;
   channels?: { label: string; status: string }[];
   launches?: { label: string; status: string }[];
   signals?: { label: string; status: string }[];
@@ -170,7 +261,10 @@ export function brandFinding(brand: BrandRecord | undefined): Finding | null {
   ].filter(Boolean);
   if (!summary && !tags.length && !points.length) return null;
   const name = brand.name.trim();
-  return { step: "brand", title: name ? `What ${name} does` : "Your brand", summary, tags, points };
+  return {
+    step: "brand", title: name ? `What ${name} does` : "Your brand", summary, tags,
+    groups: points.length ? [{ label: "", items: points }] : [], report: Boolean(brand.knowledge?.trim()),
+  };
 }
 
 function listOf(items: string[]) {

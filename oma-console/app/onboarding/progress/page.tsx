@@ -12,6 +12,7 @@ import { onboardingSite, readOnboardingProgress, type OnboardingProgress } from 
 import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-setup";
 
 import { ProgressView } from "./progress-view";
+import "@/components/workspace-document.css";
 
 export const metadata: Metadata = { title: "Researching your brand" };
 

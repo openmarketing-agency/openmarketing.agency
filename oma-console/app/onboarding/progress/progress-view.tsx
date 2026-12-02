@@ -1,32 +1,57 @@
-/** Follows the first onboarding stage live: five animated steps, a fading activity feed, and what is happening now. */
+/**
+ * Follows the first onboarding stage live. A sticky rail shows the steps, the time left, and what oma-agent is doing;
+ * beside it, a dossier of the brand fills in as each step saves its research.
+ */
 
 "use client";
 
 import {
-  BookOpen, Check, Fingerprint, LoaderCircle, Megaphone, MessagesSquare, TrendingUp, TriangleAlert, type LucideIcon,
+  Bell, BellRing, BookOpen, Check, ChevronDown, FileText, Fingerprint, Globe, Heart, Image as ImageIcon, LoaderCircle, Megaphone,
+  MessageCircle, MessagesSquare, Search, Sparkles, Star, TrendingUp, TriangleAlert, type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useState, type CSSProperties } from "react";
+import { useActionState, useEffect, useId, useState, type CSSProperties } from "react";
 
 import { retryProjectSetup } from "@/app/actions/project-setup";
-import type { Finding } from "@/lib/onboarding-findings";
-import type { FeedItem, ResearchStep, StepId } from "@/lib/onboarding-progress";
+import { MarkdownContent } from "@/components/workspace-document";
+import { remainingLabel, researchRemaining } from "@/lib/onboarding-eta";
+import type { Finding, FindingStep, PostPreview } from "@/lib/onboarding-findings";
+import { mergeActivity, type ActivityKind, type FeedItem, type ResearchActivity, type ResearchStep, type StepId } from "@/lib/onboarding-progress";
 import type { OnboardingProgress } from "@/lib/server/onboarding-progress";
 
 const icons: Record<StepId, LucideIcon> = {
   brand: Fingerprint, market: TrendingUp, posts: MessagesSquare, playbook: BookOpen, campaigns: Megaphone,
 };
+const activityIcons: Record<ActivityKind, LucideIcon> = { page: Globe, search: Search, file: FileText, image: ImageIcon, step: Sparkles };
 const stateLabel = { waiting: "Waiting", running: "In progress", done: "Done", blocked: "Needs attention" } as const;
 const pollMs = 3_000;
 const handoffMs = 1_800;
-const visibleFeed = 6;
+const visibleFeed = 5;
+const shownPosts = 6;
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** The dossier's sections, in the order the research produces them. */
+const sections: { step: FindingStep | "playbook"; title: string; promise: string }[] = [
+  { step: "brand", title: "Your brand", promise: "What you sell, who it’s for, and where you show up" },
+  { step: "market", title: "Your market", promise: "Market size, who buys and why, and what it means for you" },
+  { step: "posts", title: "Your social posts", promise: "Your recent posts, what each one does, and which ones work" },
+  { step: "playbook", title: "Your playbook and campaigns", promise: "Positioning, priorities, and the campaigns to run first. You’ll review them next." },
+];
+const reportLabel: Record<FindingStep, string> = {
+  brand: "Read the full brand profile", market: "Read the full market report", posts: "Read the full social analysis",
+};
 
 function elapsed(since: number | null, now: number | null) {
   if (since === null || now === null) return "";
   const seconds = Math.max(0, Math.floor((now - since) / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function took(step: ResearchStep) {
+  if (step.startedAt === null || step.completedAt === null) return "";
+  const minutes = Math.max(1, Math.round((step.completedAt - step.startedAt) / 60_000));
+  return `in ${minutes} min`;
 }
 
 export function ProgressView({ initial, site }: { initial?: OnboardingProgress; site: string }) {
@@ -35,6 +60,8 @@ export function ProgressView({ initial, site }: { initial?: OnboardingProgress; 
   const [offline, setOffline] = useState(!initial);
   // Clock times and timers use the browser's clock and time zone, so they appear after hydration.
   const [now, setNow] = useState<number | null>(null);
+  // Sections already on screen at load aren't news; ones that land while the page is open are.
+  const [seen] = useState(() => new Set(initial?.findings?.map(({ step }) => step) ?? []));
   const ready = progress?.phase === "review";
   const confirmed = progress?.phase === "launching" || progress?.phase === "live";
 
@@ -95,112 +122,299 @@ export function ProgressView({ initial, site }: { initial?: OnboardingProgress; 
   const done = steps.filter(({ state }) => state === "done").length;
   const name = progress?.brandName ?? site;
   const heading = ready ? "Your plan is ready" : progress?.phase === "researching" ? `Getting to know ${name}` : "Getting started";
+  const left = progress?.phase === "researching" && now !== null ? remainingLabel(researchRemaining(steps, now)) : "";
+
+  useTabTitle(ready ? `✓ Your plan is ready · ${name}` : `(${done}/5) Researching ${name}`);
+  useReadyNotification(ready, name);
+
+  const findings = new Map((progress?.findings ?? []).map((finding) => [finding.step, finding]));
+  const stepOf = (id: StepId) => steps.find((step) => step.id === id);
 
   return (
-    <main id="main-content" tabIndex={-1} className="flow-progress" data-ready={ready || undefined}>
-      <p className="flow-eyebrow flow-rise">Step 2 of 3</p>
-      <h1 className="flow-rise flow-rise-1" key={heading}>{heading}</h1>
-      <div className="flow-meter flow-rise flow-rise-2" role="progressbar" aria-label="Research progress"
-        aria-valuemin={0} aria-valuemax={5} aria-valuenow={done} aria-valuetext={`${done} of 5 steps done`}>
-        <span className="flow-meter-site">{site}</span>
-        <span className="flow-meter-count">{ready ? "All 5 steps done" : `${done} of 5 steps done`}</span>
-        <span className="flow-meter-track" aria-hidden="true">
-          <span className="flow-meter-fill" style={{ "--fill": done / 5 } as CSSProperties} />
-        </span>
-      </div>
-
-      <ol className="flow-steps flow-rise flow-rise-3" aria-label="Research steps">
-        {(steps.length ? steps : placeholderSteps).map((step, index) => <Step key={step.id} step={step} index={index} />)}
-      </ol>
-
-      <Findings findings={progress?.findings ?? []} />
-
-      <section className="flow-feed flow-rise flow-rise-4" aria-label="Activity">
-        <Feed items={progress?.feed ?? []} showTimes={now !== null} />
-        <div className="flow-now" aria-live="polite">
-          {offline && <p className="flow-now-line is-warning"><TriangleAlert size={16} aria-hidden="true" />
-            Can’t reach oma-agent right now. Checking again in a few seconds.</p>}
-          {ready
-            ? <p className="flow-now-line is-done"><Check size={16} aria-hidden="true" />Opening your playbook and campaigns…</p>
-            : <Now progress={progress} now={now} />}
+    <main id="main-content" tabIndex={-1} className="flow-progress flow-live" data-ready={ready || undefined}>
+      <aside className="flow-live-rail" aria-label="Research progress">
+        <p className="flow-eyebrow">Step 2 of 3</p>
+        <div className="flow-meter" role="progressbar" aria-label="Research progress"
+          aria-valuemin={0} aria-valuemax={5} aria-valuenow={done} aria-valuetext={`${done} of 5 steps done`}>
+          <span className="flow-meter-site">{site}</span>
+          <span className="flow-meter-count">{ready ? "All 5 done" : `${done} of 5 done`}</span>
+          <span className="flow-meter-track" aria-hidden="true">
+            <span className="flow-meter-fill" style={{ "--fill": done / 5 } as CSSProperties} />
+          </span>
+          {left && <span className="flow-meter-eta">{left}</span>}
+          {!ready && <Totals totals={progress?.activity?.totals} />}
         </div>
-      </section>
 
-      <p className="flow-footnote flow-rise flow-rise-5">
-        {ready ? "Next, review what oma-agent found and confirm the campaigns you want to run."
-          : "This usually takes 10 to 15 minutes. You can close this tab. oma-agent keeps working, and this page picks up where it left off."}
-      </p>
+        <ol className="flow-rail-steps" aria-label="Research steps">
+          {(steps.length ? steps : placeholderSteps).map((step) => <RailStep key={step.id} step={step} now={now} />)}
+        </ol>
+
+        <section className="flow-live-feed" aria-label="Live activity">
+          <h2><span className="flow-live-dot" aria-hidden="true" />Live</h2>
+          <Feed items={mergeActivity(progress?.feed ?? [], progress?.activity)} showTimes={now !== null} />
+          <div className="flow-now" aria-live="polite">
+            {offline && <p className="flow-now-line is-warning"><TriangleAlert size={16} aria-hidden="true" />
+              Can’t reach oma-agent right now. Checking again in a few seconds.</p>}
+            {ready
+              ? <p className="flow-now-line is-done"><Check size={16} aria-hidden="true" />Opening your playbook and campaigns…</p>
+              : <Now progress={progress} now={now} />}
+          </div>
+        </section>
+
+        {!ready && <NotifyMe />}
+        <p className="flow-footnote">
+          {ready ? "Next, review what oma-agent found and confirm the campaigns you want to run."
+            : "You can close this tab. oma-agent keeps working, and this page picks up where it left off."}
+        </p>
+      </aside>
+
+      <section className="flow-dossier" aria-labelledby="flow-dossier-heading">
+        <header className="flow-dossier-header">
+          <h1 id="flow-dossier-heading" key={heading}>{heading}</h1>
+          <p>Everything here comes from public sources, and it fills in as oma-agent finds it.</p>
+        </header>
+        {sections.map(({ step, title, promise }) => {
+          const finding = step === "playbook" ? undefined : findings.get(step);
+          return finding
+            ? <FindingCard key={step} finding={finding} fresh={!seen.has(finding.step)} />
+            : <PendingCard key={step} step={stepOf(step)} id={step} title={title} promise={promise} now={now} />;
+        })}
+      </section>
     </main>
   );
 }
 
 const placeholderSteps: ResearchStep[] = (["brand", "market", "posts", "playbook", "campaigns"] as const).map((id) => ({
   id, label: { brand: "Brand", market: "Market", posts: "Social posts", playbook: "Playbook", campaigns: "Campaigns" }[id],
-  state: "waiting", now: "", startedAt: null, problem: "",
+  state: "waiting", now: "", startedAt: null, completedAt: null, problem: "",
 }));
 
-function Step({ step, index }: { step: ResearchStep; index: number }) {
-  const Icon = icons[step.id];
+/** Shows progress in the browser tab, so a background tab still says how far along the research is. The next page sets its own title. */
+function useTabTitle(title: string) {
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+}
+
+/** Tells someone who looked away that the plan is ready, once they've allowed notifications. */
+function useReadyNotification(ready: boolean, name: string) {
+  useEffect(() => {
+    if (!ready || typeof Notification === "undefined" || Notification.permission !== "granted" || !document.hidden) return;
+    const notice = new Notification("Your plan is ready", { body: `oma-agent finished researching ${name}. Review it now.`, tag: "oma-onboarding" });
+    notice.onclick = () => { window.focus(); notice.close(); };
+  }, [ready, name]);
+}
+
+function NotifyMe() {
+  const [permission, setPermission] = useState<NotificationPermission | "unsupported" | null>(null);
+  useEffect(() => {
+    const read = () => setPermission(typeof Notification === "undefined" ? "unsupported" : Notification.permission);
+    const first = setTimeout(read, 0);
+    return () => clearTimeout(first);
+  }, []);
+  if (permission === null || permission === "unsupported" || permission === "denied") return null;
+  if (permission === "granted") {
+    return <p className="flow-notify is-on"><BellRing size={15} aria-hidden="true" />We’ll notify you when your plan is ready.</p>;
+  }
   return (
-    <li className="flow-step" data-state={step.state} aria-current={step.state === "running" ? "step" : undefined}
-      style={{ "--index": index } as CSSProperties}>
-      <span className="flow-step-icon">
-        <Icon size={24} strokeWidth={1.75} aria-hidden="true" />
-        {step.state === "done" && <span className="flow-step-badge"><Check size={12} strokeWidth={3} aria-hidden="true" /></span>}
-        {step.state === "blocked" && <span className="flow-step-badge is-warning"><TriangleAlert size={11} strokeWidth={2.5} aria-hidden="true" /></span>}
+    <button type="button" className="flow-notify" onClick={async () => setPermission(await Notification.requestPermission())}>
+      <Bell size={15} aria-hidden="true" />Notify me when it’s ready
+    </button>
+  );
+}
+
+function RailStep({ step, now }: { step: ResearchStep; now: number | null }) {
+  const Icon = icons[step.id];
+  const status = step.state === "done" ? ["Done", took(step)].filter(Boolean).join(" ")
+    : step.state === "running" ? `In progress ${elapsed(step.startedAt, now)}`.trim()
+      : step.state === "blocked" ? "Needs attention" : "Up next";
+  return (
+    <li className="flow-rail-step" data-state={step.state} aria-current={step.state === "running" ? "step" : undefined}>
+      <span className="flow-rail-step-icon">
+        {step.state === "done" ? <Check size={15} strokeWidth={2.5} aria-hidden="true" />
+          : step.state === "blocked" ? <TriangleAlert size={15} aria-hidden="true" />
+            : <Icon size={15} strokeWidth={1.9} aria-hidden="true" />}
       </span>
-      <span className="flow-step-label">{step.label}</span>
-      <span className="sr-only">: {stateLabel[step.state]}</span>
+      <span className="flow-rail-step-label">{step.label}</span>
+      <span className="flow-rail-step-status">{status}<span className="sr-only">: {stateLabel[step.state]}</span></span>
     </li>
   );
 }
 
-/** What each finished step found, newest first, so the wait shows the research as it lands. */
-function Findings({ findings }: { findings: Finding[] }) {
-  if (!findings.length) return null;
+/** A dossier section whose research hasn't landed yet: what it will hold, and how far along it is. */
+function PendingCard({ id, step, title, promise, now }: {
+  id: FindingStep | "playbook"; step?: ResearchStep; title: string; promise: string; now: number | null;
+}) {
+  const Icon = icons[id];
+  const state = step?.state ?? "waiting";
+  const status = state === "running" ? `oma-agent is working on this · ${elapsed(step?.startedAt ?? null, now)}`
+    : state === "blocked" ? "This step needs attention" : state === "done" ? "Saved. Preparing the preview…" : "Starts soon";
   return (
-    <section className="flow-findings" aria-label="What oma-agent found so far">
-      <h2 className="flow-findings-heading">What oma-agent found so far</h2>
-      <ol className="flow-findings-list">
-        {[...findings].reverse().map((finding) => {
-          const Icon = icons[finding.step];
-          return (
-            <li key={finding.step} className="flow-finding" data-step={finding.step}>
-              <span className="flow-finding-icon"><Icon size={18} strokeWidth={1.75} aria-hidden="true" /></span>
-              <div className="flow-finding-body">
-                <h3>{finding.title}</h3>
-                {finding.summary && <p>{finding.summary}</p>}
-                {finding.tags.length > 0 && (
-                  <ul className="flow-finding-tags" aria-label={finding.step === "posts" ? "Platforms with posts" : "Channels"}>
-                    {finding.tags.map((tag) => <li key={tag}>{tag}</li>)}
-                  </ul>
-                )}
-                {finding.points.length > 0 && (
-                  <ul className="flow-finding-points">
-                    {finding.points.map((point) => <li key={point}>{point}</li>)}
-                  </ul>
-                )}
-              </div>
+    <article className="flow-card is-pending" data-state={state} aria-busy={state === "running" || undefined}>
+      <header className="flow-card-header">
+        <span className="flow-card-icon"><Icon size={18} strokeWidth={1.75} aria-hidden="true" /></span>
+        <div>
+          <h2>{title}</h2>
+          <p className="flow-card-status">
+            {state === "running" && <LoaderCircle className="flow-spin" size={13} aria-hidden="true" />}{status}
+          </p>
+        </div>
+      </header>
+      <p className="flow-card-promise">{promise}</p>
+      {state === "running" && <div className="flow-card-skeleton" aria-hidden="true"><span /><span /><span /></div>}
+    </article>
+  );
+}
+
+function FindingCard({ finding, fresh }: { finding: Finding; fresh: boolean }) {
+  const Icon = icons[finding.step];
+  return (
+    <article className="flow-card" data-step={finding.step} data-fresh={fresh || undefined}>
+      <header className="flow-card-header">
+        <span className="flow-card-icon is-done"><Icon size={18} strokeWidth={1.75} aria-hidden="true" /></span>
+        <div>
+          <h2>{finding.title}{fresh && <span className="flow-card-new">Just in</span>}</h2>
+          {finding.summary && <p className="flow-card-summary">{finding.summary}</p>}
+        </div>
+      </header>
+
+      {finding.stats && finding.stats.length > 0 && (
+        <ul className="flow-stats" aria-label="Market size">
+          {finding.stats.map((stat) => (
+            <li key={stat.label}>
+              <strong>{stat.value}</strong>
+              <span>{stat.label}</span>
+              {stat.note && <em>{stat.note}</em>}
             </li>
-          );
-        })}
-      </ol>
-    </section>
+          ))}
+        </ul>
+      )}
+
+      {finding.posts && finding.posts.length > 0 && <Posts posts={finding.posts} />}
+
+      {finding.tags.length > 0 && (
+        <ul className="flow-finding-tags" aria-label={finding.step === "posts" ? "Platforms with posts" : "Channels"}>
+          {finding.tags.map((tag) => <li key={tag}>{tag}</li>)}
+        </ul>
+      )}
+
+      {finding.groups.map((group) => (
+        <div key={group.label || "highlights"} className="flow-finding-group">
+          {group.label && <h3>{group.label}</h3>}
+          <ul className="flow-finding-points">
+            {group.items.map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        </div>
+      ))}
+
+      {finding.report && <FullReport step={finding.step} />}
+    </article>
+  );
+}
+
+function Posts({ posts }: { posts: PostPreview[] }) {
+  return (
+    <ul className="flow-posts" aria-label="Your recent posts">
+      {posts.slice(0, shownPosts).map((post) => <PostTile key={post.key} post={post} />)}
+    </ul>
+  );
+}
+
+function PostTile({ post }: { post: PostPreview }) {
+  const [broken, setBroken] = useState(false);
+  const body = (
+    <>
+      <span className="flow-post-media">
+        {post.media && !broken
+          // Same-origin images from the agent's research folder; next/image would add nothing here.
+          // eslint-disable-next-line @next/next/no-img-element
+          ? <img src={post.media} alt="" loading="lazy" onError={() => setBroken(true)} />
+          : <ImageIcon size={22} aria-hidden="true" />}
+        {post.winner && <span className="flow-post-winner"><Star size={11} fill="currentColor" aria-hidden="true" />Top post</span>}
+      </span>
+      <span className="flow-post-title" title={post.title}>{post.title || "Untitled post"}</span>
+      <span className="flow-post-metrics">
+        {post.likes !== null && <span><Heart size={12} aria-hidden="true" />{post.likes}<span className="sr-only"> likes</span></span>}
+        {post.comments !== null && <span><MessageCircle size={12} aria-hidden="true" />{post.comments}<span className="sr-only"> comments</span></span>}
+      </span>
+    </>
+  );
+  return (
+    <li className="flow-post" data-winner={post.winner || undefined}>
+      {post.url ? <a href={post.url} target="_blank" rel="noreferrer">{body}</a> : <div>{body}</div>}
+    </li>
+  );
+}
+
+/** Opens the step's whole report in place, loading it the first time. */
+function FullReport({ step }: { step: FindingStep }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [report, setReport] = useState<{ markdown?: string; error?: string } | null>(null);
+
+  async function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (!next || report?.markdown) return;
+    setReport(null);
+    try {
+      const response = await fetch(`/api/onboarding/report/${step}`, { cache: "no-store" });
+      const body = await response.json() as { markdown?: string; error?: string };
+      setReport(response.ok && body.markdown ? { markdown: body.markdown } : { error: body.error ?? "This report couldn’t be opened." });
+    } catch {
+      setReport({ error: "This report couldn’t be opened. Try again in a moment." });
+    }
+  }
+
+  return (
+    <div className="flow-report" data-open={open || undefined}>
+      <button type="button" className="flow-report-toggle" aria-expanded={open} aria-controls={id} onClick={toggle}>
+        {open ? "Hide the full report" : reportLabel[step]}<ChevronDown size={16} aria-hidden="true" />
+      </button>
+      {open && (
+        <div id={id} className="flow-report-body">
+          {report === null ? <p className="flow-card-status"><LoaderCircle className="flow-spin" size={13} aria-hidden="true" />Opening…</p>
+            : report.error ? <p className="flow-card-status is-warning">{report.error}</p>
+              : <MarkdownContent text={report.markdown!} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Running counts of what oma-agent has looked at, so the work is visible between milestones. */
+function Totals({ totals }: { totals?: ResearchActivity["totals"] }) {
+  if (!totals) return null;
+  const counts = [
+    [totals.pages, "page read", "pages read"], [totals.searches, "search", "searches"],
+    [totals.files, "note written", "notes written"], [totals.images, "image viewed", "images viewed"],
+  ] as const;
+  const shown = counts.filter(([count]) => count > 0);
+  if (!shown.length) return null;
+  return (
+    <ul className="flow-meter-totals" aria-label="Research so far">
+      {shown.map(([count, one, many]) => (
+        <li key={many}><strong key={count}>{count}</strong> {count === 1 ? one : many}</li>
+      ))}
+    </ul>
   );
 }
 
 function Feed({ items, showTimes }: { items: FeedItem[]; showTimes: boolean }) {
-  const recent = items.slice(-visibleFeed);
+  const recent = items.slice(-visibleFeed).reverse();
   if (!recent.length) return null;
   return (
     <ol className="flow-feed-list">
-      {recent.map((item, index) => (
-        <li key={item.id} className="flow-feed-item" data-tone={item.tone}
-          style={{ "--age": recent.length - index } as CSSProperties}>
-          <time dateTime={new Date(item.at).toISOString()}>{showTimes ? clock.format(item.at) : ""}</time>
-          <span>{item.text}</span>
-        </li>
-      ))}
+      {recent.map((item, index) => {
+        const Icon = item.kind ? activityIcons[item.kind] : item.tone === "done" ? Check : item.tone === "warning" ? TriangleAlert : Sparkles;
+        return (
+          <li key={item.id} className="flow-feed-item" data-tone={item.tone} style={{ "--age": index } as CSSProperties}>
+            <Icon size={14} strokeWidth={2} aria-hidden="true" />
+            <span>{item.text}</span>
+            <time dateTime={new Date(item.at).toISOString()}>{showTimes ? clock.format(item.at) : ""}</time>
+          </li>
+        );
+      })}
     </ol>
   );
 }
