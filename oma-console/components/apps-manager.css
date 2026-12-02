@@ -202,3 +202,16 @@
   gap: .35rem .65rem;
 }
 .local-apps-domains form { margin-top: 0; }
+
+/* App settings dialog: one labelled control per row, help text muted below it. */
+.local-apps-config-field { display: grid; gap: .3rem; }
+.local-apps-config-field > p { margin: 0; color: var(--muted); font-size: .85rem; }
+.local-apps-dialog .local-apps-config-scroll { max-height: min(70vh, 40rem); overflow-y: auto; }
+.local-apps-select {
+  height: 2.25rem;
+  border: 1px solid var(--border);
+  border-radius: .375rem;
+  background: transparent;
+  padding: 0 .5rem;
+  font: inherit;
+}

@@ -1,4 +1,4 @@
-import { appDomains, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, type AppDomainChange, type AppInventory, type AppOperation, type CamofoxStatus, type hostPlanRequest, type LocalApp } from "./apps";
+import { appConfig, type AppConfigChange, appDomains, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, type AppDomainChange, type AppInventory, type AppOperation, type CamofoxStatus, type hostPlanRequest, type LocalApp } from "./apps";
 
 export type AppPreview = { plan_id: string; steps: string[] };
 type Campaign = { id: string; name: string };
@@ -27,7 +27,13 @@ async function requestDomains(app: DomainApp, change?: AppDomainChange, signal?:
   return appDomains.parse(await request<unknown>(`/${encodeURIComponent(app.app_id)}/domains`, change, signal));
 }
 
+async function requestConfig(app: DomainApp, change?: AppConfigChange, signal?: AbortSignal) {
+  return appConfig.parse(await request<unknown>(`/${encodeURIComponent(app.app_id)}/config`, change, signal));
+}
+
 export const appsClient = {
+  config: (app: DomainApp, signal?: AbortSignal) => requestConfig(app, undefined, signal),
+  changeConfig: (app: DomainApp, change: AppConfigChange) => requestConfig(app, change),
   inventory: (signal?: AbortSignal) => request<AppInventory>("", undefined, signal),
   preview: (action: import("zod").infer<typeof hostPlanRequest>, signal?: AbortSignal) => request<AppPreview>("/plan", action, signal),
   execute: (plan_id: string) => request<AppOperation>("/operations", { plan_id }),

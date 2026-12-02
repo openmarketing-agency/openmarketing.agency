@@ -30,6 +30,7 @@ export const appInventory = z.object({
     version: z.string(),
     installable: z.boolean(),
     settings: z.array(appSetting),
+    configurable: z.boolean().optional(),
     deployment: z.object({
       deployment_id: appResourceId,
       version: z.string(),
@@ -54,6 +55,32 @@ export const appDomainChange = z.strictObject({
   host: z.string().max(254).transform((host) => host.replace(/\.$/, "")).pipe(hostname.toLowerCase()),
 });
 export type AppDomainChange = z.input<typeof appDomainChange>;
+
+const configName = z.string().regex(/^[A-Z][A-Z0-9_]{0,47}$/);
+/** Operator app settings. A password field reports only whether it is set; its value never leaves the host. */
+export const appConfig = z.object({
+  deployment_id: appResourceId.nullable(),
+  fields: z.array(z.object({
+    name: configName,
+    label: z.string().max(80),
+    type: z.enum(["text", "password", "number", "email", "boolean", "select"]),
+    options: z.array(z.string().max(64)).optional(),
+    default: z.string().max(512).optional(),
+    required: z.boolean(),
+    help: z.string().max(300).optional(),
+    group: z.string().max(40).optional(),
+    set: z.boolean(),
+    value: z.string().max(512).optional(),
+  }).transform((field) => field.type === "password" ? { ...field, value: undefined } : field)).max(32),
+  last_config: z.object({ ok: z.boolean(), at: z.string(), by: z.string().max(80).optional() }).nullable(),
+});
+export type AppConfig = z.infer<typeof appConfig>;
+export const appConfigChange = z.strictObject({
+  deployment_id: appResourceId,
+  values: z.record(configName, z.string().max(512).regex(/^[^\p{Cc}]*$/u).nullable())
+    .refine((values) => Object.keys(values).length <= 32),
+});
+export type AppConfigChange = z.infer<typeof appConfigChange>;
 
 const installSettings = z.record(settingName, z.string().max(4096).regex(/^[^\p{Cc}]*$/u))
   .refine((values) => Object.keys(values).length <= 32);

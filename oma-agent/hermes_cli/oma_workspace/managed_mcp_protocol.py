@@ -164,7 +164,7 @@ def serve(handler, campaign_id: str, app: str, token: str, *, endpoint_id: str |
         if endpoint is not None and endpoint.app in API_APPS:
             from . import app_api
 
-            local = (app_api.tools(endpoint.app), partial(app_api.call, home, endpoint.app, endpoint.binding, endpoint.agent))
+            local = (app_api.tools(endpoint.app, endpoint.binding), partial(app_api.call, home, endpoint.app, endpoint.binding, endpoint.agent))
             endpoint = None
         elif endpoint is not None and endpoint.app == "openscreen":
             from . import openscreen_files

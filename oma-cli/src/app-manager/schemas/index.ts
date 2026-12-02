@@ -54,6 +54,25 @@ export const Manifest = z
         }),
       )
       .default([]),
+    // Operator-edited app settings (for example SMTP). Values live only in the host app's .env as
+    // OMA_CONFIG_<name>; the configure hook applies and verifies them. Never shown to agents.
+    config: z
+      .array(
+        z
+          .object({
+            name: z.string().regex(/^[A-Z][A-Z0-9_]{0,47}$/),
+            label: z.string().min(1).max(80),
+            type: z.enum(['text', 'password', 'number', 'email', 'boolean', 'select']).default('text'),
+            options: z.array(z.string().min(1).max(64)).min(1).max(16).optional(),
+            default: z.string().max(512).optional(),
+            required: z.boolean().default(false),
+            help: z.string().max(300).optional(),
+            group: z.string().min(1).max(40).optional(),
+          })
+          .strict(),
+      )
+      .max(32)
+      .default([]),
     config_files: z
       .array(
         z.object({ template: z.string().regex(/^files\//), volume: z.string(), path: z.string() }),
@@ -85,6 +104,7 @@ export const Manifest = z
       migrate: Hook.nullable().optional(),
       on_link: Hook.nullable().optional(),
       on_public_url: Hook.nullable().optional(),
+      configure: Hook.nullable().optional(),
     }),
     ready_timeout: z.number().int().positive().default(180),
     platforms: z.array(Platform).min(1).default([...ALL_PLATFORMS]),
@@ -100,7 +120,12 @@ export const Manifest = z
       c.addIssue({ code: 'custom', message: 'At most one private route per app', path: ['routes'] });
     if (priv.length && m.routes.length !== priv.length)
       c.addIssue({ code: 'custom', message: 'An app with a private route cannot also have public routes', path: ['routes'] });
-    for (const field of ['env', 'routes', 'volumes'] as const) {
+    if (m.config.length && !m.hooks.configure)
+      c.addIssue({ code: 'custom', message: 'config requires a configure hook', path: ['hooks', 'configure'] });
+    for (const [index, field] of m.config.entries())
+      if ((field.type === 'select') !== !!field.options)
+        c.addIssue({ code: 'custom', message: 'Only a select config field has options', path: ['config', index] });
+    for (const field of ['env', 'routes', 'volumes', 'config'] as const) {
       const keys = m[field].map((v: any) => v.name ?? v.key);
       if (new Set(keys).size !== keys.length)
         c.addIssue({ code: 'custom', message: `Duplicate ${field} key`, path: [field] });
@@ -154,6 +179,8 @@ export const AppLock = z.object({
   installed_at: z.string(),
   updated_at: z.string(),
   last_verify: z.object({ ok: z.boolean(), at: z.string() }).nullable(),
+  // The last operator config change: when it was applied and whether the app accepted it.
+  last_config: z.object({ ok: z.boolean(), at: z.string(), by: z.string().max(80).optional() }).nullable().optional(),
   last_backup: z.object({ snapshot: z.string(), at: z.string(), size: z.number() }).nullable(),
 });
 export type InstalledApp = z.infer<typeof AppLock>;

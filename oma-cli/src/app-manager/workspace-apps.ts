@@ -114,6 +114,8 @@ export async function inventory(ctx: Context, observe = containers): Promise<Inv
       app_id: id, name: manifest.name, description: manifest.description, version: manifest.version,
       installable: id !== 'traefik' && catalogById.has(id),
       settings: id !== 'traefik' && catalogById.has(id) ? installSettings(manifest) : [],
+      // Whether the installed deployment has operator settings (Workspace → Apps → Settings).
+      configurable: !!app && app.manifest.config.length > 0 && !!app.manifest.hooks.configure,
       deployment: app ? {
         deployment_id: app.deployment_id, version: app.version,
         state: await runtimeState(ctx, app, observe), url: siteUrl(config, app),

@@ -219,6 +219,71 @@
                               "additionalProperties": false
                             }
                           },
+                          "config": {
+                            "default": [],
+                            "maxItems": 32,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "pattern": "^[A-Z][A-Z0-9_]{0,47}$"
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
+                                },
+                                "type": {
+                                  "default": "text",
+                                  "type": "string",
+                                  "enum": [
+                                    "text",
+                                    "password",
+                                    "number",
+                                    "email",
+                                    "boolean",
+                                    "select"
+                                  ]
+                                },
+                                "options": {
+                                  "minItems": 1,
+                                  "maxItems": 16,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64
+                                  }
+                                },
+                                "default": {
+                                  "type": "string",
+                                  "maxLength": 512
+                                },
+                                "required": {
+                                  "default": false,
+                                  "type": "boolean"
+                                },
+                                "help": {
+                                  "type": "string",
+                                  "maxLength": 300
+                                },
+                                "group": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "label",
+                                "type",
+                                "required"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "config_files": {
                             "default": [],
                             "type": "array",
@@ -540,6 +605,42 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "configure": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "service": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9-]{1,30}$"
+                                      },
+                                      "script": {
+                                        "type": "string",
+                                        "pattern": "^hooks\\/[a-zA-Z0-9._/-]+\\.sh$"
+                                      },
+                                      "timeout": {
+                                        "default": 120,
+                                        "type": "number",
+                                        "exclusiveMinimum": 0
+                                      },
+                                      "one_off": {
+                                        "default": false,
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "service",
+                                      "script",
+                                      "timeout",
+                                      "one_off"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             },
                             "required": [
@@ -582,6 +683,7 @@
                           "volumes",
                           "stop_during_backup",
                           "env",
+                          "config",
                           "config_files",
                           "provides",
                           "consumes",

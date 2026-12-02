@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 
-import { appDomainChange, appDomains, appId, appInventory, appOperation, appResourceId, campaignId, CAMOFOX_MANAGEMENT_GUIDANCE, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, hostPlanRequest } from "../apps";
+import { appConfig, appConfigChange, appDomainChange, appDomains, appId, appInventory, appOperation, appResourceId, campaignId, CAMOFOX_MANAGEMENT_GUIDANCE, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, hostPlanRequest } from "../apps";
 import { workspaceRequest } from "./agent-workspace";
 import { ApiError } from "./common/api-error";
 import { json, readJson, sameOriginPost } from "./http";
@@ -30,6 +30,13 @@ const BRIDGE_ERRORS: Record<number, string> = {
   409: "The app or plan has changed, or another operation is in progress. Refresh Apps and preview the change again.",
   422: "The app manager rejected the request. Check the app settings or refresh Apps and try again.",
   429: "The app manager is busy. Try again shortly.",
+};
+const CONFIG_ERRORS: Record<number, string> = {
+  400: "The host rejected these settings. Reload them and try again.",
+  404: "This app has no settings here. Check that it is installed and that the host app manager is up to date.",
+  409: "The app was replaced or another app operation is in progress. Reload the settings and try again.",
+  422: "The app did not accept these settings, so it keeps its previous ones. Check the host, port, encryption and password, then try again.",
+  500: "The host could not apply these settings. Ask your operator to check the host app manager history.",
 };
 const DOMAIN_ERRORS: Record<number, string> = {
   400: "The host rejected this domain change. Check the hostname or refresh the domain list.",
@@ -59,6 +66,7 @@ async function appManager() {
 
 async function managerRequest<T>(bridge: Bridge, path: string, schema: z.ZodType<T>, body?: object, options?: {
   errors: Record<number, string>;
+  reason?: RegExp;
   timeoutMs?: number;
 }): Promise<T> {
   const response = await fetch(bridge.origin + path, {
@@ -73,6 +81,10 @@ async function managerRequest<T>(bridge: Bridge, path: string, schema: z.ZodType
     if (path === CAMOFOX_PATH && response.status === 404) {
       // Older app managers use the same reply for a missing route or absent Camofox controller.
       await readManagerResponse(response, bridgeMissing, 1024);
+    } else if (options?.reason && response.status === 422) {
+      // The host's app configurator explains a refused setting; show only that checked sentence.
+      const reply = await readManagerResponse(response, z.object({ error: z.string().max(400) }), 2048).catch(() => null);
+      if (reply && options.reason.test(reply.error)) throw new ApiError(422, reply.error);
     } else void response.body?.cancel().catch(() => {});
     const safe = options?.errors[response.status] ?? BRIDGE_ERRORS[response.status];
     throw safe ? new ApiError(response.status, safe) : new ApiError(503, CONFIG_ERROR);
@@ -197,6 +209,20 @@ export async function appsResponse(request: Request, path: string[], session: ()
     if (url.search) return json({ error: "This Apps API does not take query parameters." }, 422);
     const [route, operationId] = path;
     const { method } = request;
+    if (path.length === 2 && operationId === "config" && ["GET", "HEAD", "POST"].includes(method)) {
+      if (!appId.safeParse(route).success) return json({ error: "Invalid catalog app ID." }, 422);
+      const configPath = `/apps/${route}/config`;
+      if (method !== "POST") return json(await managerRequest(await appManager(), configPath, appConfig, undefined, { errors: CONFIG_ERRORS }));
+      if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+        return json({ error: "Send an application/json request." }, 415);
+      }
+      const change = appConfigChange.safeParse(await readJson(request, 32 * 1024));
+      if (!change.success) return json({ error: "Check the settings: each value must be at most 512 characters, on one line." }, 422);
+      // The host signs in to the app, saves the settings and reads them back; allow it to finish.
+      return json(await managerRequest(await appManager(), configPath, appConfig, change.data, {
+        errors: CONFIG_ERRORS, timeoutMs: 155_000, reason: /^The app did not accept these settings, so it keeps its previous ones\. [\w .,:;'()/@<>=+-]{1,300}$/,
+      }));
+    }
     if (path.length === 2 && operationId === "domains" && ["GET", "HEAD", "POST"].includes(method)) {
       if (!appId.safeParse(route).success) return json({ error: "Invalid catalog app ID." }, 422);
       const domainPath = `/apps/${route}/domains`;

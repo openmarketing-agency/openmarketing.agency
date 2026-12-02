@@ -107,7 +107,8 @@ export class Context {
         if (
           app.outputs.includes(key) ||
           app.manifest.env.some((e) => e.name === key && e.secret) ||
-          app.manifest.consumes.some((e) => key.startsWith(e.env_prefix))
+          app.manifest.consumes.some((e) => key.startsWith(e.env_prefix)) ||
+          (app.manifest.config ?? []).some((e) => key === 'OMA_CONFIG_' + e.name && e.type === 'password')
         )
           this.secrets.add(value.replace(/\$\$/g, '$'));
       }
