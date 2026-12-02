@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { ChannelSetupGuide } from "../components/channel-setup-guide";
 import { channelSettings, channelUpdate, whatsappLinkRequest, whatsappLinkStatus } from "../lib/channel-settings";
 
 const unconfigured = {
@@ -60,6 +61,14 @@ test("missing required connections and invalid Slack data still fail validation"
   }
 });
 
+test("Telegram setup gives users the commands and automatic alert steps in the UI", () => {
+  const html = renderToStaticMarkup(createElement(ChannelSetupGuide, { platform: "telegram" }));
+  assert.match(html, /<code>\/approval<\/code>/);
+  assert.match(html, /<code>\/blockers<\/code>/);
+  assert.match(html, /Save credentials/);
+  assert.doesNotMatch(html, /config\.yaml|chat_id|user_id|oma_notifications/);
+});
+
 test("Channels offers personal connections and hides workplace forms when the agent has saved routes", (t) => {
   const require = createRequire(import.meta.url);
   const style = require.resolve("../components/channels-settings.css");
@@ -97,7 +106,7 @@ test("Channels offers personal connections and hides workplace forms when the ag
   assert.match(html, /Reconnect Signal/);
   assert.doesNotMatch(html, /Disconnect WhatsApp/);
   assert.match(html, /Setup guide/);
-  assert.match(html, /Approval or blocker command denied/);
+  assert.match(html, /Get alerts in this chat/);
   assert.doesNotMatch(html, /Asked for a passkey\?|Hermes passkey setup/);
   assert.match(html, /Slack setup guide/);
   assert.match(html, /SLACK_APP_TOKEN/);

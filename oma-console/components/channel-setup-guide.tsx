@@ -10,10 +10,11 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
         <>
           <ol>
             <li>Open <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a>, send <code>/newbot</code>, and follow the prompts. Copy the bot token.</li>
-            <li>Get your numeric Telegram user ID from <a href="https://t.me/userinfobot" target="_blank" rel="noreferrer">@userinfobot</a>. Enter it with the bot token below and select <strong>Connect Telegram</strong>.</li>
-            <li>Refresh the status, then open your bot in Telegram, select <strong>Start</strong>, and send a message.</li>
+            <li>Message <a href="https://t.me/userinfobot" target="_blank" rel="noreferrer">@userinfobot</a> to find your numeric Telegram user ID. In OMA, paste it into <strong>Allowed Telegram user IDs</strong>, paste the bot token, then select <strong>Connect Telegram</strong>.</li>
+            <li>When OMA shows <strong>Connected</strong>, open your bot in Telegram, tap <strong>Start</strong>, and send <code>Hello</code>.</li>
+            <li>Send <code>/approval</code> to see posts waiting for approval or <code>/blockers</code> to see blocked tasks.</li>
           </ol>
-          <p><strong>Approval or blocker command denied?</strong> Run <code>/whoami</code> in the bot’s private chat. Add that ID as both <code>chat_id</code> and <code>user_id</code> in a Telegram notification destination under <code>gateway.oma_notifications.destinations</code> in <code>.oma/agent/config.yaml</code> on the OMA host.</p>
+          <p><strong>Get alerts in this chat.</strong> When you save one allowed user ID, OMA sends alerts to that account’s private bot chat automatically. For an existing connection, expand <strong>Telegram</strong> in OMA and select <strong>Save credentials</strong> once. You can leave the token field blank.</p>
         </>
       )}
       {platform === "whatsapp" && (

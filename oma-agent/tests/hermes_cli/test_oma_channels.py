@@ -10,6 +10,7 @@ import pytest
 
 from agent.secret_scope import load_env_file
 from gateway.config import Platform, load_gateway_config
+from gateway.oma_notifications import OmaNotifications
 from hermes_cli.oma_workspace import channels
 from hermes_cli.oma_workspace.server import WorkspaceHTTPServer
 
@@ -51,6 +52,42 @@ def test_save_telegram_rotates_duplicates_and_keeps_other_env(home):
     assert env.stat().st_mode & 0o077 == 0
     channels.update_channel_settings(home, _connection("telegram", allowedUsers="22"))
     assert f"TELEGRAM_BOT_TOKEN={token}" in env.read_text()
+
+
+def test_telegram_save_automatically_authorizes_only_the_current_single_dm(home):
+    token = "123456:" + "T" * 30
+    channels.update_channel_settings(home, _connection("telegram", botToken=token, allowedUsers="17, 17"))
+    notifications = OmaNotifications(home)
+
+    def allowed_sources():
+        return notifications.settings().destinations
+
+    (target,) = allowed_sources()
+    assert target.automatic
+    assert (target.platform, target.chat_id, target.user_id) == ("telegram", "17", "17")
+    dm = SimpleNamespace(platform=Platform.TELEGRAM, chat_id="17", user_id="17", chat_type="dm")
+    assert target.admits(dm)
+    assert not target.admits(SimpleNamespace(**{**vars(dm), "chat_type": "group"}))
+
+    channels.update_channel_settings(home, _connection("telegram", allowedUsers="17, 22"))
+    assert not allowed_sources()
+    channels.update_channel_settings(home, _connection("telegram", allowedUsers="22"))
+    (target,) = allowed_sources()
+    assert target.user_id == "22"
+    assert not target.admits(dm)
+
+
+@pytest.mark.parametrize(("setting", "recipients"), [
+    ("enabled: false", []),
+    ("auto_telegram_dm: false", []),
+    ("destinations: [{platform: telegram, chat_id: '90', user_id: '90'}]", ["90"]),
+])
+def test_telegram_save_respects_manual_notification_settings(home, setting, recipients):
+    (home / "config.yaml").write_text(f"gateway:\n  oma_notifications:\n    {setting}\n")
+    channels.update_channel_settings(home, _connection("telegram", botToken="123456:" + "T" * 30, allowedUsers="17"))
+    destinations = OmaNotifications(home).settings().destinations
+    assert [target.user_id for target in destinations] == recipients
+    assert all(not target.automatic for target in destinations)
 
 
 def test_slack_requires_both_token_types_and_keeps_saved_tokens_private(home):

@@ -25,6 +25,7 @@ from hermes_cli.oma_campaigns import publications
 from hermes_cli.oma_campaigns.source import read_mapping
 from hermes_cli.oma_campaigns.storage import connect_campaign_data
 from hermes_cli.oma_workspace.attention import read_attention
+from hermes_cli.oma_workspace.channels import update_channel_settings
 from tests import oma_campaign_fixtures
 
 bundle = oma_campaign_fixtures.bundle
@@ -69,8 +70,8 @@ def configure(home, *, enabled=None, allow_actions=False):
     }}})
 
 
-def event_for(runner, home, command, *, user=USER, chat=USER, chat_type="dm", thread=None):
-    source = SessionSource(platform=Platform.TELEGRAM, user_id=user, chat_id=chat, chat_type=chat_type, thread_id=thread)
+def event_for(runner, home, command, *, user=USER, chat=USER, chat_type="dm", thread=None, platform=Platform.TELEGRAM):
+    source = SessionSource(platform=platform, user_id=user, chat_id=chat, chat_type=chat_type, thread_id=thread)
     assert canonical_identity(source, runner=runner, primary_home=home) is not None
     return MessageEvent(text=command, source=source)
 
@@ -147,7 +148,7 @@ async def test_busy_slash_lists_use_current_workspace_and_check_identity(workspa
     runner._check_slash_access = lambda *_: None
 
     configure(home, enabled=False)
-    assert "authorized direct chat" in await runner._handle_blockers_command(event_for(runner, home, "/blockers"))
+    assert "disabled for this Agent" in await runner._handle_blockers_command(event_for(runner, home, "/blockers"))
     configure(home)
 
     event = event_for(runner, home, "/approval")
@@ -164,17 +165,82 @@ async def test_busy_slash_lists_use_current_workspace_and_check_identity(workspa
     foreign_home = home / "profiles" / "other"
     with bind_profile_scope(foreign_home, hydrate_secrets=False):
         foreign_event = event_for(runner, foreign_home, "/blockers")
-    for event in (
-        event_for(runner, home, "/blockers", user="999"),
-        event_for(runner, home, "/blockers", chat="-100123456789", chat_type="group"),
-        foreign_event,
-    ):
-        assert "authorized direct chat" in await runner._handle_blockers_command(event)
+    assert "default OMA Agent" in await runner._handle_blockers_command(foreign_event)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("platform", "chat_id", "chat_type"), [
+    (Platform.TELEGRAM, USER, "dm"),
+    (Platform.DISCORD, USER, "dm"),
+    (Platform.DISCORD, "456", "group"),
+])
+@pytest.mark.parametrize("dispatch_method", ["_hm_dispatch_idle_commands", "_hm_busy_slash_or_photo"])
+async def test_attention_lists_need_no_notification_destination(
+    workspace, monkeypatch, platform, chat_id, chat_type, dispatch_method,
+):
+    from gateway.run import GatewayRunner
+
+    home, _, task = workspace
+    runner = object.__new__(GatewayRunner)
+    channel = PlatformConfig(enabled=True)
+    runner.config = GatewayConfig(multiplex_profiles=False, platforms={platform: channel})
+    runner._hm_command_hooks = AsyncMock(return_value=(False, None, None))
+    dispatch = getattr(runner, dispatch_method)
+
+    async def command(text):
+        event = event_for(runner, home, text, platform=platform, chat=chat_id, chat_type=chat_type)
+        handled, reply = await dispatch(event, event.source, "session")
+        assert handled
+        return reply
+
+    assert not OmaNotifications(home).settings().destinations
+    approvals = await command("/approval")
+    assert "Pending approvals" in approvals and "Instagram charm keyword post" in approvals
+    assert "/approval review" not in approvals
+    for name in ("/blockers", "/blocker"):
+        blockers = await command(name)
+        assert "Confirm account access" in blockers and "/blockers show" not in blockers
+    assert "authorized direct chat" in await command(f"/blockers show default/{task}")
+    assert "authorized direct chat" in await command(f"/blockers reply default/{task} Comment")
+    assert "authorized direct chat" in await command("/approval review demo/publication")
+    assert "authorized direct chat" in await command("/approval confirm code")
+
+    channel.extra.update(allow_admin_from=["987"], group_allow_admin_from=["987"])
+    assert "/approval is admin-only here" in await command("/approval")
+    channel.extra.update(user_allowed_commands=["approval"], group_user_allowed_commands=["approval"])
+    assert "Pending approvals" in await command("/approval")
+
+    monkeypatch.setattr("gateway.oma_notifications.load_managed_config",
+                        lambda **_: {"gateway": {"oma_notifications": {"enabled": False}}})
+    assert "disabled for this Agent" in await command("/approval")
 
 
 def chat_event(text, *, chat="-100123456789", reply_to=None):
     source = SessionSource(platform=Platform.TELEGRAM, user_id="42", user_name="Ana", chat_id=chat, chat_type="group")
     return MessageEvent(text=text, source=source, reply_to_message_id=reply_to)
+
+
+@pytest.mark.asyncio
+async def test_telegram_console_connection_sends_alerts_in_a_dm(workspace):
+    from gateway.run import GatewayRunner
+
+    home, _, _ = workspace
+    update_channel_settings(home, {
+        "kind": "connection", "platform": "telegram",
+        "values": {"allowedUsers": USER, "botToken": "123456:" + "T" * 30},
+    })
+    runner = object.__new__(GatewayRunner)
+    runner.config = GatewayConfig(
+        multiplex_profiles=False, platforms={Platform.TELEGRAM: PlatformConfig(enabled=True)},
+    )
+    send = AsyncMock(return_value=SendResult(success=True))
+    runner.adapters = {Platform.TELEGRAM: SimpleNamespace(send=send)}
+    runner._thread_metadata_for_target = lambda *_args, **_kwargs: None
+    await runner._oma_channel_service().tick(runner)
+    assert [call.args[0] for call in send.await_args_list] == [USER, USER]
+
+    assert "Pending approvals" in await runner._handle_approval_command(event_for(runner, home, "/approval"))
+    assert "Choose the correct account." in await runner._handle_blockers_command(event_for(runner, home, "/blockers"))
 
 
 @pytest.mark.asyncio
