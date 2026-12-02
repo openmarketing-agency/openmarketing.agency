@@ -100,6 +100,9 @@ function ConnectionRow({ platform, settings, busy, save }: {
         <ChevronDown className="channel-chevron" size={16} aria-hidden="true" />
       </summary>
       <form onSubmit={submit} className="channel-form">
+        {platform === "discord" && connection?.state === "connected" && (
+          <p>In Discord, open the server where you installed the bot. Find it in the member list, open its profile, and select <strong>Message</strong> to start a direct chat.</p>
+        )}
         <ChannelSetupGuide platform={platform} />
         {connection ? <fieldset disabled={busy || connection.disabled} className="channel-fields">
           {platform === "telegram" && (
@@ -202,6 +205,7 @@ export function ChannelsSettings({ initial, initialError }: { initial?: ChannelS
                 <ConnectionRow key={platform} platform={platform} settings={settings} busy={busy} save={load} />
               ))}
             </div>
+            <ChannelSetupGuide platform="slack" />
           </>
         )}
       </section>

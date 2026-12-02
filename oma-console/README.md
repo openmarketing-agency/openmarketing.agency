@@ -72,18 +72,31 @@ Open **Settings → Channels** on the full OMA stack. Expand WhatsApp, Telegram,
 
 ### Link personal WhatsApp
 
-1. Expand **WhatsApp** in Channels and select **Link WhatsApp**.
-2. On your phone, open **WhatsApp → Linked devices → Link a device** and scan the QR code.
-3. Select **Save connection** in OMA. Give the gateway up to 30 seconds, then select **Refresh status**.
-4. Open **Message yourself** in WhatsApp and send a message to your agent.
+Use your existing WhatsApp account. OMA links it as a device and replies in your **Message yourself** chat. Hermes uses an unofficial bridge for this connection. [Hermes WhatsApp setup and account limitations](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/whatsapp)
 
-Hermes uses a linked-device bridge for personal WhatsApp. If your phone requests a passkey, see the terminal setup instructions. [Hermes linked-device setup](../oma-agent/website/docs/user-guide/messaging/whatsapp.md)
+1. On a screen you can scan with your phone, open **Settings → Channels → WhatsApp** and select **Link WhatsApp**.
+2. In WhatsApp on your phone, open **Settings** on iPhone or the **three-dot menu** on Android. Tap **Linked devices → Link a device**, unlock your phone if prompted, and scan the QR code in OMA.
+3. When OMA confirms the link, select **Save connection**. Give the gateway up to 30 seconds, then select **Refresh status** and look for **Connected**.
+4. In WhatsApp, tap **New chat**, pick your own contact labeled **Message yourself**, and send `Hello`. The reply appears in that chat.
+
+- **The QR expired.** Select **Link WhatsApp** again and scan the new code. If WhatsApp unlinked the device and OMA shows a connection error, select **Relink WhatsApp**.
+- **WhatsApp asks for a passkey.** Use the Hermes terminal wizard for the same OMA Agent profile from a machine with graphical Chrome or Edge. Run `hermes whatsapp --passkey-browser "/path/to/browser"` and choose personal self-chat. On an OMA CLI installation, use the bundled `bin/hermes` under the active release in `.oma/agent-runtime/releases/` and set `HERMES_HOME` to the absolute path of `.oma/agent` in that installation. [Hermes passkey instructions](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/whatsapp#accounts-requiring-a-passkey)
+- **The agent stays silent.** Check that OMA shows **Connected** and that you’re sending the message to your own contact on the account you linked.
 
 ### Connect Discord
 
-1. Create a Discord application. Open **Bot**, enable **Server Members Intent** and **Message Content Intent**, then copy the bot token. [Discord Developer Portal](https://discord.com/developers/applications)
-2. Install the bot in a private server so you can find it and open a direct message. Enable **Developer Mode** in **Settings → Advanced** in Discord, then right-click your profile and choose **Copy User ID**. [Discord setup](../oma-agent/website/docs/user-guide/messaging/discord.md)
-3. Paste the token and allowed user IDs in OMA. Select **Connect Discord** and refresh its status. Open a direct message with the bot to test.
+Use a private server you own or can manage so you and the bot share a server. You’ll start a direct chat from the bot’s profile.
+
+1. Open the Discord Developer Portal, select **New Application**, give it a name, and select **Create**. Name the bot so you can recognize it in Discord. [Discord Developer Portal](https://discord.com/developers/applications)
+2. Open **Bot → Privileged Gateway Intents**, enable **Server Members Intent** and **Message Content Intent**, and save. In **Bot → Token**, select **Reset Token** to generate and copy the bot token. If you’ve already saved a working token, use it here.
+3. For the Discord-provided invite, turn on **Public Bot** in **Bot**. Open **Installation**, enable **Guild Install**, and choose **Discord Provided Link**. In **Default Install Settings → Guild Install**, add the `bot` and `applications.commands` scopes and grant **View Channels**, **Send Messages**, **Embed Links**, **Attach Files**, and **Read Message History**. Save and copy the install link. For a private bot, follow Hermes’s manual invite steps. [Discord invite options](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/discord#step-5-generate-the-invite-url)
+4. Open the install link, choose **Add to Server**, select your private server, and authorize the app. Open that server in Discord and check that the bot appears in its member list.
+5. In Discord, open **User Settings → Advanced** and enable **Developer Mode**. Right-click your own profile and select **Copy User ID**. In **OMA → Settings → Channels → Discord**, enter your ID under **Allowed Discord user IDs** and the token under **Discord bot token**. Select **Connect Discord** and refresh until the status shows **Connected**.
+6. In Discord, open the server and select **Show Member List**. Open the bot’s profile, choose **Message**, and send `Hello` in the DM. The chat appears under **Direct Messages** after you start it.
+
+- **OMA says Connected but the bot is missing.** Reopen the Discord install link and check the selected server. The OMA status confirms the agent signed in to Discord. Server installation is done in Discord.
+- **The bot is offline.** Check both privileged intents, confirm the token is current, and refresh OMA’s status.
+- **You can’t open a DM.** Check your direct-message settings for the server you share with the bot. [Discord direct-message settings](https://support.discord.com/hc/en-us/articles/217916488-Blocking-Privacy-Settings)
 
 ### Connect Signal
 
@@ -91,11 +104,31 @@ Hermes uses a linked-device bridge for personal WhatsApp. If your phone requests
 2. Start the daemon with `signal-cli --account +15551234567 daemon --http 127.0.0.1:8080`, replacing the example with your linked phone number. Keep signal-cli running.
 3. Enter the daemon’s loopback URL, the linked account’s phone number, and the allowed senders’ international phone numbers or UUIDs. Select **Connect Signal**. To test with your personal account, allow your own number and send a **Note to Self**.
 
+### Connect Slack from the OMA host
+
+Slack requires a workspace where you can install an app. This setup uses a private DM with the app and saves its credentials on the OMA host.
+
+1. Run `hermes slack manifest --agent-view > slack-manifest.json`. On an OMA CLI installation, use the bundled `bin/hermes` under the active release in `.oma/agent-runtime/releases/` if `hermes` is unavailable on your path. In Slack App Management, choose **Create New App → From an app manifest**, pick your workspace, and paste the JSON. The manifest configures Socket Mode, bot scopes, and events including `message.im`. [Slack App Management](https://api.slack.com/apps) · [Hermes Slack manifest setup](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/slack#option-a-from-a-hermes-generated-manifest-recommended)
+2. Open **Basic Information → App-Level Tokens**, select **Generate Token and Scopes**, and add `connections:write`. Copy the app-level token starting with `xapp-`.
+3. Under **App Home → Show Tabs**, enable the **Messages Tab** and allow users to send messages and slash commands from it. In **Install App**, choose **Install to Workspace**, approve the installation, and copy the **Bot User OAuth Token** starting with `xoxb-`.
+4. In Slack, open your full profile, choose the **More** menu, and select **Copy member ID**. IDs look like `U01ABC2DEF3`.
+5. In the OMA installation directory on the host, add or update these three entries in `.oma/agent/.env`. Replace the examples with your tokens and ID.
+
+   ```dotenv
+   SLACK_APP_TOKEN=xapp-your-app-token
+   SLACK_BOT_TOKEN=xoxb-your-bot-token
+   SLACK_ALLOWED_USERS=U01ABC2DEF3
+   ```
+
+6. Give the gateway up to 30 seconds. In Slack, select your app under **Apps**, open **Messages**, and send `Hello`.
+
+If Slack says sending messages is turned off, check the **Messages Tab** settings in **App Home**. If a DM sends without a reply, verify the `message.im` event, both tokens, and your member ID. Reinstall the app after changing permissions or events. [Hermes Slack troubleshooting](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/slack#troubleshooting)
+
 ### Get approval and blocker alerts
 
 Connect a messaging account in **Settings → Channels** and send a message from the direct chat you want to use. In that chat, use `/whoami` to find your user ID. Hermes records the chat and thread IDs in the home channel entry when you run `/sethome`. If you already have a home channel, you can also use the destination’s IDs from your messaging app.
 
-OMA notifications are enabled by default. Add the destinations to the default OMA Agent profile’s `config.yaml`. Quote IDs and replace the example origin with the address where you open OMA. To turn notifications off, set `gateway.oma_notifications.enabled` to `false`.
+OMA notifications are enabled by default. Add the destinations to the default OMA Agent profile’s `config.yaml` at `.oma/agent/config.yaml` in your OMA installation directory. Quote IDs and replace the example origin with the address where you open OMA. To turn notifications off, set `gateway.oma_notifications.enabled` to `false`.
 
 ```yaml
 gateway:

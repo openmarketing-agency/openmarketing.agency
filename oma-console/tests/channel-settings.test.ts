@@ -79,7 +79,7 @@ test("Channels offers personal connections and hides workplace forms when the ag
     connections: {
       ...beforeSlack.connections,
       slack: unconfigured,
-      discord: unconfigured,
+      discord: { ...unconfigured, configured: true, state: "connected", savedFields: ["botToken"] },
       signal: unconfigured,
       google_chat: unconfigured,
     },
@@ -89,10 +89,16 @@ test("Channels offers personal connections and hides workplace forms when the ag
   assert.match(html, /Allowed Telegram user IDs/);
   assert.match(html, /Link WhatsApp/);
   assert.match(html, /Message yourself/);
-  assert.match(html, /Connect Discord/);
+  assert.match(html, /Find it in the member list/);
+  assert.match(html, /Guild Install/);
   assert.match(html, /Connect Signal/);
   assert.match(html, /Setup guide/);
-  assert.doesNotMatch(html, /Chat routing|Chat ID|Add route|Slack|Google Chat|WhatsApp Business|Access token/);
+  assert.match(html, /Approval or blocker command denied/);
+  assert.match(html, /Hermes passkey setup/);
+  assert.match(html, /Slack setup guide/);
+  assert.match(html, /SLACK_APP_TOKEN/);
+  assert.match(html, /SLACK_BOT_TOKEN/);
+  assert.doesNotMatch(html, /Chat routing|Chat ID|Add route|Connect Slack|Google Chat|WhatsApp Business|Access token/);
 });
 
 test("WhatsApp setup accepts only personal pairing actions and square QR matrices", () => {
