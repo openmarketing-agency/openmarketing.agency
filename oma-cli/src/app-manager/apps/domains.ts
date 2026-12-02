@@ -1,0 +1,239 @@
+import { isIP } from 'node:net';
+import type { Context } from '../core/context';
+import { backupBeforeChange } from '../backup';
+import { asError, OmaError } from '../core/errors';
+import { fs, readEnv, saveEnv, write } from '../core/fs';
+import { mutate, planFor } from '../core/operation';
+import { renderRoutes, syncRoutes, templateContext } from '../routing';
+import { render } from '../catalog/templates';
+import { up } from '../docker';
+import { hasPublicUrlHook, updatePublicUrl } from '../tunnel/public-url';
+import { linkedEnv, wordpressPublicCompose } from './render';
+import type { AppManifest, InstalledApp, InstanceConfig, OperationPlan } from '../schemas';
+
+export type DomainRoute = { name: string; host: string; domains: string[] };
+export type AppDomains = { routes: DomainRoute[] };
+export type DomainChange = { action: 'add' | 'remove'; route: string; host: string };
+
+const canonicalHost = (value: string) => value.replace(/\.$/, '').toLowerCase();
+export function hostname(value: string) {
+  const name = canonicalHost(value);
+  if (/[^a-zA-Z0-9.-]/.test(value) || !name || name.length > 253 || name.split('.').some(label =>
+    !label || label.length > 63 || label.startsWith('-') || label.endsWith('-')))
+    throw new OmaError('INVALID_DOMAIN', 'Expected a DNS hostname without a scheme, port or path', 2);
+  return name;
+}
+
+async function domainApp(ctx: Context, id: string) {
+  if (id === 'traefik') throw new OmaError('APP_NOT_FOUND', 'Not an installed catalog app', 9);
+  return ctx.app(id);
+}
+
+async function publicRoutes(ctx: Context, manifest: AppManifest, domains: InstalledApp['domains']): Promise<DomainRoute[]> {
+  const routes = manifest.routes.filter(route => !route.private);
+  if (!routes.length) return [];
+  const templates = await templateContext(ctx, manifest, {}, {}, false);
+  return routes.map(({ name }) => ({
+    name, host: hostname(templates.routes![name].host), domains: domains[name] ?? [],
+  }));
+}
+
+function publicRouteName(manifest: AppManifest, name?: string) {
+  const route = name === undefined ? manifest.routes[0] : manifest.routes.find(route => route.name === name);
+  if (!route) throw new OmaError('ROUTE_NOT_FOUND', 'Route not found', 9);
+  if (route.private) throw new OmaError('PRIVATE_ROUTE', `${manifest.id}/${route.name} is private and cannot have a public domain`, 2);
+  return route.name;
+}
+
+type DomainSnapshot = AppDomains & { domains: Record<string, string[]> };
+async function domainSnapshot(ctx: Context, app: InstalledApp, route?: string): Promise<DomainSnapshot> {
+  if (route !== undefined) publicRouteName(app.manifest, route);
+  const routes = await publicRoutes(ctx, app.manifest, app.domains);
+  if (!routes.length) throw new OmaError('PRIVATE_ROUTE', 'This app has no public routes', 9);
+  return { routes, domains: Object.fromEntries(routes
+    .filter(({ name }) => route === undefined ? Object.hasOwn(app.domains, name) : route === name)
+    .map(({ name, domains }) => [name, domains])) };
+}
+
+export async function listDomains(ctx: Context, id: string, route?: string): Promise<DomainSnapshot> {
+  return domainSnapshot(ctx, await domainApp(ctx, id), route);
+}
+
+async function consoleHosts(ctx: Context, ingress: InstanceConfig['ingress']): Promise<string[]> {
+  const saved = await fs.readFile(ctx.p('system', 'traefik', 'console-host.json'), 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (saved === null) return []; // Standalone and older catalog managers do not reserve a Console host.
+  try {
+    const { host, recovery_host } = JSON.parse(saved);
+    const result = [];
+    const loopback = host === '127.0.0.1' || host === 'localhost';
+    // A local Console origin is on web (shared) or recovery (dedicated), never websecure.
+    const sharedHttp = ingress.tls === 'off' && ingress.console_port === ingress.http_port;
+    if (!loopback || (ingress.console_port === undefined ? ingress.tls === 'off' : sharedHttp)) {
+      // IPv6 can be a Console origin, but an address literal is not a candidate catalog alias.
+      if (!(typeof host === 'string' && /^\[.*\]$/.test(host) && isIP(host.slice(1, -1)) === 6)) result.push(hostname(host));
+    }
+    if (recovery_host !== undefined && sharedHttp) result.push(hostname(recovery_host));
+    return result;
+  } catch {
+    throw new OmaError('CONSOLE_RESERVATION_INVALID', 'Could not read the reserved Console hostname', 3);
+  }
+}
+
+function claimed(host: string, owner: string): never {
+  throw new OmaError('DOMAIN_IN_USE', `${host} is already claimed by ${owner}`, 3);
+}
+
+async function currentClaims(ctx: Context, id: string, route?: string) {
+  const { ingress } = await ctx.config();
+  const hosts = new Map((await consoleHosts(ctx, ingress)).map(host => [host, 'the Console']));
+  for (const app of await ctx.apps()) {
+    // Reinstall replaces the previous router definition for this slot.
+    if (app.id === id && route === undefined) continue;
+    for (const current of await publicRoutes(ctx, app.manifest, app.domains)) {
+      const owner = `${app.id}/${current.name}`;
+      hosts.set(current.host, owner);
+      if (app.id !== id || current.name !== route)
+        for (const alias of current.domains) hosts.set(canonicalHost(alias), owner);
+    }
+    // Cloudflared's supplemental router only uses web, so it does not overlap websecure aliases.
+    if (ingress.tls === 'off' && app.tunnel && app.manifest.routes[0] && !app.manifest.routes[0].private)
+      hosts.set(new URL(app.tunnel.url).hostname, `${app.id}'s tunnel`);
+  }
+  return hosts;
+}
+
+// Installation can create generated routes or use --domain, so validate its claims under the same lock.
+export async function assertInstallDomains(ctx: Context, manifest: AppManifest, explicit: string[], saved?: InstalledApp) {
+  const route = explicit.length ? publicRouteName(manifest) : undefined;
+  const routes = await publicRoutes(ctx, manifest, saved?.domains ?? {});
+  if (!routes.length) return;
+  const claimedHosts = await currentClaims(ctx, manifest.id);
+  const reserve = (host: string, owner: string, ownAlias = false) => {
+    const other = claimedHosts.get(host);
+    if (other && !(ownAlias && other === owner)) claimed(host, other);
+    claimedHosts.set(host, owner);
+  };
+  for (const current of routes) reserve(current.host, `${manifest.id}/${current.name} default`);
+  for (const current of routes) {
+    for (const alias of current.name === route ? [...current.domains, ...explicit] : current.domains)
+      reserve(hostname(alias), `${manifest.id}/${current.name}`, true);
+  }
+  if (saved?.tunnel && (await ctx.config()).ingress.tls === 'off')
+    reserve(new URL(saved.tunnel.url).hostname, `${manifest.id}'s tunnel`);
+}
+
+export async function changeDomains(ctx: Context, id: string, action: DomainChange['action'], host: string, routeName?: string):
+  Promise<DomainSnapshot | OperationPlan> {
+  const name = hostname(host);
+  const selected = await domainApp(ctx, id);
+  const route = publicRouteName(selected.manifest, routeName);
+  return mutate(ctx, planFor(`domain ${action}`, [id], [`Back up ${id}`, `${action} ${name} on ${route}; sync routes`]),
+    { app: id, host: name, route }, async op => {
+      const app = await domainApp(ctx, id);
+      if (app.deployment_id !== selected.deployment_id)
+        throw new OmaError('DEPLOYMENT_MISMATCH', 'The selected deployment was removed or replaced', 3);
+      publicRouteName(app.manifest, route);
+      if (action === 'add') {
+        const owner = (await currentClaims(ctx, id, route)).get(name);
+        if (owner) claimed(name, owner);
+      }
+      const aliases = app.domains[route] ?? [];
+      const remaining = aliases.filter(alias => canonicalHost(alias) !== name);
+      if (action === 'add' ? remaining.length !== aliases.length : remaining.length === aliases.length) return domainSnapshot(ctx, app);
+      const next = action === 'add' ? [...aliases, name] : remaining;
+      const candidate = { ...app, domains: { ...app.domains, [route]: next } };
+      const result = await domainSnapshot(ctx, candidate);
+      await op.step('Apply public domains', async () => {
+        const routePath = ctx.p('system', 'traefik', 'dynamic', `${id}.yml`);
+        const envPath = ctx.p('apps', id, '.env');
+        const lockPath = ctx.p('apps', id, 'app.lock.json');
+        const generatedPath = ctx.p('apps', id, 'compose.generated.yml');
+        const read = (file: string) => fs.readFile(file).catch(error => {
+          if (error.code === 'ENOENT') return null;
+          throw error;
+        });
+        const previousRoute = await read(routePath);
+        const restore = (file: string, content: Buffer | null, mode?: number) =>
+          content === null ? fs.rm(file, { force: true }) : write(file, content, mode);
+
+        const env = await readEnv(envPath);
+        const links = (await linkedEnv(ctx, app.manifest, app.links)).templates;
+        const before = await templateContext(ctx, app.manifest, env, links, true, app);
+        const after = await templateContext(ctx, app.manifest, env, links, true, candidate);
+        const values: Record<string, string> = {};
+        for (const entry of app.manifest.env) {
+          if (!entry.value || !/\{(?:url|host):/.test(entry.value)) continue;
+          if (render(entry.value, before) !== render(entry.value, after)) values[entry.name] = render(entry.value, after);
+        }
+        const envChanged = Object.keys(values).length > 0;
+        const runHook = hasPublicUrlHook(app.manifest) && (envChanged ||
+          Object.values(before.routes ?? {})[0]?.url !== Object.values(after.routes ?? {})[0]?.url);
+        const previousGenerated = id === 'wordpress' && action === 'add' ? await read(generatedPath) : null;
+        const publicCompose = wordpressPublicCompose(previousGenerated);
+        const needsRuntime = envChanged || runHook || !!publicCompose;
+        if (app.desired_state === 'stopped' && needsRuntime)
+          throw new OmaError('APP_NOT_RUNNING', `Start ${id} before changing its canonical public URL`, 3);
+        // A database backup hook can start services. A stopped app's route-only change leaves its data alone.
+        if (app.desired_state === 'running' || !app.manifest.hooks.pre_backup)
+          await backupBeforeChange(ctx, id, op);
+        else ctx.warn('BACKUP_SKIPPED', `${id}: route-only change on a stopped app; backup hook was not run`);
+        const previousLock = await fs.readFile(lockPath);
+        const latest = await ctx.app(id);
+        Object.assign(candidate, { last_backup: latest.last_backup, outputs: latest.outputs });
+        const previousEnv = envChanged || runHook ? await read(envPath) : null;
+        let routeAttempted = false, envAttempted = false, composeAttempted = false, lockAttempted = false;
+        let runtimeAttempted = false, hookAttempted = false;
+        try {
+          if (envChanged) {
+            envAttempted = true;
+            await saveEnv(envPath, { ...(await readEnv(envPath)), ...values });
+          }
+          if (publicCompose) {
+            composeAttempted = true;
+            await write(generatedPath, publicCompose);
+          }
+          // Apply service settings before advertising the alias, especially WordPress's HTTP-only exception.
+          if (needsRuntime) {
+            runtimeAttempted = true;
+            await up(ctx, id);
+          }
+          routeAttempted = true;
+          await renderRoutes(ctx, candidate);
+          await syncRoutes(ctx);
+          // Hooks need the accepted URL (including OMA_BASE_URL) from the saved definition.
+          lockAttempted = true;
+          await ctx.saveApp(candidate);
+          if (runHook) {
+            hookAttempted = true;
+            await updatePublicUrl(ctx, id, op);
+          }
+        } catch (error) {
+          const failures: string[] = [];
+          const attempt = async (restorePart: () => Promise<unknown>) => {
+            try { await restorePart(); } catch (failure) { failures.push(asError(failure).message); }
+          };
+          if (lockAttempted) await attempt(() => restore(lockPath, previousLock));
+          if (envAttempted || hookAttempted) await attempt(() => restore(envPath, previousEnv, 0o600));
+          if (composeAttempted) await attempt(() => restore(generatedPath, previousGenerated));
+          if (routeAttempted) await attempt(async () => {
+            await restore(routePath, previousRoute);
+            await syncRoutes(ctx, false);
+          });
+          if (!failures.length && runtimeAttempted) await attempt(async () => {
+            await up(ctx, id);
+            if (hookAttempted) await updatePublicUrl(ctx, id, op);
+          });
+          if (failures.length)
+            throw new OmaError('DOMAIN_ROLLBACK_FAILED', 'Could not restore the previous public URL configuration', 1,
+              'Check the host app-manager history before retrying',
+              { apply: asError(error).message, rollback: failures.join('; ') });
+          throw new OmaError('DOMAIN_APPLY_FAILED', 'Could not apply the domain change; restored the previous public URL configuration', 1,
+            'Check the host app-manager history', { apply: asError(error).message });
+        }
+      });
+      return result;
+    });
+}

@@ -5,6 +5,7 @@ import { chmodSync, chownSync, closeSync, constants, fchmodSync, fchownSync, fst
 import { createConnection, createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import type { createForegroundSupervisor } from './foreground-supervisor';
+import { incidentTaskId, type Incident } from './incidents';
 import type { AgentWorkerState } from './native-supervisor';
 // @ts-ignore Bun embeds the Python source; TypeScript only knows the YAML text declaration.
 import bootstrapSource from '../runtime/bootstrap.py' with { type: 'text' };
@@ -404,7 +405,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
 
   const env = (release: ReturnType<typeof runtime>) => ({ HOME: home, HERMES_HOME: home, PATH: '/usr/local/bin:/usr/bin:/bin',
     HERMES_INSTALL_ROOT: release.repoDir, HERMES_RUNTIME_DIR: release.tools, XDG_CACHE_HOME: join(home, '.cache'),
-    PYTHONPYCACHEPREFIX: join(home, '.cache', 'hermes-pycache'), OMA_GATEWAY_PORT: String(ports.gateway) });
+    PYTHONPYCACHEPREFIX: join(home, '.cache', 'hermes-pycache'), OMA_GATEWAY_PORT: String(ports.gateway), OMA_MAINTENANCE_QUEUE: '1' });
 
   const agentArgv = (command: readonly [string, ...string[]]) => localDev ? command : installedAgentArgv(identity, command);
   const asAgent = (command: readonly [string, ...string[]], settings: CommandOptions) => runner(agentArgv(command), { cwd: home, ...settings });
@@ -473,6 +474,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     };
     const key = (path: string, owner: NativeAgentIdentity) => readKey(path, owner) ?? createKey(path, owner);
     const operatorKey = key(join(keys, 'app-manager.key'), consoleIdentity);
+    const incidentKey = key(join(keys, 'incidents.key'), consoleIdentity);
     const inventoryKey = key(inventoryPath, identity);
     const provisionKey = key(provisionPath, identity);
     const consoleAdminPath = join(keys, 'external-mcp-admin.key');
@@ -482,7 +484,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
       throw new Error('The protected External MCP administration credentials do not match.');
     }
     const externalKey = consoleAdmin ?? agentAdmin ?? randomBytes(32).toString('hex');
-    const audiences = [operatorKey, inventoryKey, provisionKey, externalKey, originals.gateway, originals.workspace];
+    const audiences = [operatorKey, incidentKey, inventoryKey, provisionKey, externalKey, originals.gateway, originals.workspace];
     if (new Set(audiences).size !== audiences.length) {
       throw new Error('OMA credential audiences must use different keys.');
     }
@@ -494,7 +496,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
       chmodSync(provisionPrivate, 0o710);
       credentialsChanged = true;
     }
-    return { operatorKey, inventoryKey, provisionKey, credentialsChanged };
+    return { operatorKey, incidentKey, inventoryKey, provisionKey, credentialsChanged };
   }
 
   async function prepare(release: ReturnType<typeof runtime>, provisionMissing = false) {
@@ -693,5 +695,23 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     return { ...bridgeCredentials(false, credentials), workspaceKey: credentials.workspace };
   }
 
-  return { setup, start, status, readiness, logPath, credentialDiagnostics, configureCamofox, appManagerCredentials };
+  async function maintenance(incident?: Incident) {
+    const release = runtime();
+    const result = await asAgent([release.hermes, '--run-module', 'hermes_cli.oma_maintenance', incident ? 'publish' : 'ensure'],
+      { env: env(release), timeout: 5_000, ...(incident ? { stdin: JSON.stringify(incident) + '\n' } : {}) });
+    if (result.code === 0) {
+      try {
+        const receipt = JSON.parse(result.stdout);
+        if (receipt?.board === 'maintenance') {
+          if (!incident && Object.keys(receipt).length === 1) return null;
+          if (incident && Object.keys(receipt).length === 2 && (receipt.task_id === null || incidentTaskId.safeParse(receipt.task_id).success)) {
+            return receipt.task_id as string | null;
+          }
+        }
+      } catch { /* Never quote helper output in supervisor logs. */ }
+    }
+    throw new Error('The Maintenance board could not accept the incident.');
+  }
+
+  return { setup, start, status, readiness, logPath, credentialDiagnostics, configureCamofox, appManagerCredentials, maintenance };
 }

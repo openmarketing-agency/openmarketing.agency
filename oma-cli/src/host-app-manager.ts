@@ -2,6 +2,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { AppProgress, ReportAppProgress } from './app-manager/core/progress';
 import { DeploymentId } from './app-manager/schemas';
+import type { AppDomains, DomainChange } from './app-manager/apps/domains';
+import { incidentId, InvalidIncidentQuery, type IncidentReader } from './incidents';
 
 export type AppAction = 'init' | 'install' | 'start' | 'stop' | 'restart' | 'remove';
 export type AppRequest = { action: 'init' }
@@ -18,6 +20,11 @@ export type AppPreview = { steps: string[]; revision: string };
 export type CamofoxControl = {
   status(): Promise<{ enabled: boolean; running: boolean; healthy: boolean }>;
   set(enabled: boolean, expected: boolean, report: ReportAppProgress): Promise<void>;
+};
+export type ConsoleDomainStatus = { url: string; applied: boolean };
+export type ConsoleDomainControl = {
+  status(): Promise<ConsoleDomainStatus>;
+  stage(url: string): Promise<ConsoleDomainStatus>;
 };
 type BridgeRequest = AppRequest | { action: 'camofox'; enabled: boolean };
 export type AppCredentialApplication = 'wordpress' | 'ghost' | 'listmonk' | 'umami' | 'openscreen';
@@ -53,6 +60,10 @@ export interface AppManagerBackend {
   preview(request: AppRequest): Promise<AppPreview>;
   // The production backend also verifies the expected revision/deployment under the CLI mutation lock.
   execute(request: AppRequest, preview: AppPreview, report?: ReportAppProgress): Promise<void>;
+  domains?: {
+    list(appId: string): Promise<AppDomains>;
+    change(appId: string, input: DomainChange): Promise<AppDomains>;
+  };
   credentialAdapters?: AppCredentialAdapters;
 }
 
@@ -66,6 +77,11 @@ const errors = {
   busy: [429, 'App manager is busy. Try again shortly.'], unavailable: [503, 'App manager is unavailable.'],
   workspace: [503, 'Could not verify campaign bindings. The deployment was not removed.'],
   orphanedData: [409, 'Existing app data requires its saved configuration and credentials. Restore the matching app manager backup; do not delete the Docker volumes.'],
+  domainClaimed: [409, 'This hostname is already assigned to a public route on this ingress.'],
+  consoleDomainBusy: [409, 'Another OMA operation is in progress. Try again shortly.'],
+  consoleDomainOverride: [409, 'The Console URL is set by the command environment. Remove that override before changing it here.'],
+  consoleDomainInvalid: [422, 'Check the Console URL and host ingress settings.'],
+  consoleDomainClaimed: [422, 'This hostname is already assigned to a public route on this ingress.'],
   failed: [500, 'The app operation failed. Check the host app-manager history.'],
 } as const;
 export class AppBridgeError extends Error {
@@ -81,6 +97,7 @@ const bodyLimit = 16 * 1024;
 const record = (data: unknown): data is Record<string, unknown> => !!data && typeof data === 'object' && !Array.isArray(data);
 const matches = (data: unknown, pattern: RegExp): data is string => typeof data === 'string' && pattern.test(data);
 const only = (data: Record<string, unknown>, names: string[]) => Object.keys(data).every(key => names.includes(key));
+const domainChange = z.strictObject({ action: z.enum(['add', 'remove']), route: z.string().regex(/^[a-z][a-z0-9-]*$/), host: z.string().min(1).max(254) });
 
 async function parseJson(request: Request, limit = bodyLimit) {
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json' || !request.body) {
@@ -136,20 +153,25 @@ const PLAN_TTL = 5 * 60_000, RECEIPT_TTL = 60 * 60_000, MAX_PLANS = 64, MAX_QUEU
 const opaqueId = () => randomBytes(16).toString('hex');
 
 /** Capabilities are process-local and belong to this listener's single configured backend. */
-export function serveHostAppManager({ port, operatorKey, inventoryKey, provisionKey, adapter, camofox, now = () => performance.now() }: {
+export function serveHostAppManager({ port, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain, incidentReader, now = () => performance.now() }: {
   port: number; operatorKey: string; inventoryKey: string; provisionKey?: string; adapter: AppManagerBackend; now?: () => number;
   camofox?: CamofoxControl;
+  consoleDomain?: ConsoleDomainControl;
+  incidentReader?: { key: string; journal: IncidentReader };
 }) {
-  const keys = [operatorKey, inventoryKey, ...(provisionKey === undefined ? [] : [provisionKey])];
+  const keys = [operatorKey, inventoryKey, ...(provisionKey === undefined ? [] : [provisionKey]), ...(incidentReader ? [incidentReader.key] : [])];
   if (keys.some(key => !tokenPattern.test(key)) || new Set(keys).size !== keys.length) {
     throw new Error('Invalid app-manager bridge credentials.');
   }
   const operator = Buffer.from(operatorKey), inventory = Buffer.from(inventoryKey);
   const provisioner = provisionKey === undefined ? undefined : Buffer.from(provisionKey);
+  const incidentKey = incidentReader ? Buffer.from(incidentReader.key) : undefined;
   const plans = new Map<string, Plan>(), operations = new Map<string, Operation>();
   const queue: Plan[] = [];
   let active: Promise<void> | undefined, scheduled = false, closing = false, reads = 0;
   const provisioning = new Set<Promise<Response>>();
+  const domainWrites = new Set<Promise<Response>>();
+  let consoleDomainWrite: Promise<Response> | undefined;
 
   async function preview(request: BridgeRequest): Promise<AppPreview> {
     if (request.action !== 'camofox') return adapter.preview(request);
@@ -215,14 +237,45 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
     reads++;
     try { return await fn(); } finally { reads--; }
   }
+  function readIncidents(url: URL, journal: IncidentReader) {
+    const { pathname, search, searchParams } = url;
+    if (pathname !== '/incidents') {
+      const id = incidentId.safeParse(pathname.slice('/incidents/'.length));
+      if (search || !id.success) throw new AppBridgeError('missing');
+      const incident = journal.get(id.data);
+      if (!incident) throw new AppBridgeError('missing');
+      return { incident };
+    }
+    const names = [...searchParams.keys()];
+    if (new Set(names).size !== names.length || names.some(name => !['cursor', 'limit', 'state'].includes(name))) {
+      throw new AppBridgeError('invalid');
+    }
+    const limit = searchParams.get('limit');
+    const state = searchParams.get('state');
+    if ((limit !== null && !/^\d{1,2}$/.test(limit)) || (state !== null && state !== 'open' && state !== 'recovered')) {
+      throw new AppBridgeError('invalid');
+    }
+    try { return journal.list({ cursor: searchParams.get('cursor') ?? undefined,
+      limit: limit === null ? undefined : Number(limit), state: state ?? undefined }); }
+    catch (error) { if (error instanceof InvalidIncidentQuery) throw new AppBridgeError('invalid'); throw error; }
+  }
   async function fetch(request: Request, server: Pick<Bun.Server<unknown>, 'timeout'>) {
     const match = /^Bearer ([a-f0-9]{64})$/i.exec(request.headers.get('authorization') ?? '');
     if (!match) return errorReply(new AppBridgeError('unauthorized'));
     const supplied = Buffer.from(match[1]);
     const canWrite = timingSafeEqual(supplied, operator);
     const canProvision = !!provisioner && timingSafeEqual(supplied, provisioner);
-    if (!canWrite && !canProvision && !timingSafeEqual(supplied, inventory)) return errorReply(new AppBridgeError('unauthorized'));
-    const { pathname, search } = new URL(request.url);
+    const canReadIncidents = !!incidentKey && timingSafeEqual(supplied, incidentKey);
+    if (!canWrite && !canProvision && !canReadIncidents && !timingSafeEqual(supplied, inventory)) return errorReply(new AppBridgeError('unauthorized'));
+    const url = new URL(request.url);
+    const { pathname, search } = url;
+    const incidentPath = pathname === '/incidents' || pathname.startsWith('/incidents/');
+    if (canReadIncidents || incidentPath) {
+      if (!canReadIncidents || !incidentPath || request.method !== 'GET') return errorReply(new AppBridgeError('provisionForbidden'));
+      if (closing) return errorReply(new AppBridgeError('unavailable'));
+      try { return reply(await bounded(async () => readIncidents(url, incidentReader!.journal))); }
+      catch (error) { return errorReply(error instanceof AppBridgeError ? error : new AppBridgeError('unavailable')); }
+    }
     const wordpressAlias = pathname === '/apps/wordpress/credentials';
     const provisioningPath = wordpressAlias || pathname === '/apps/credentials';
     if (provisioningPath !== canProvision) return errorReply(new AppBridgeError('provisionForbidden'));
@@ -255,6 +308,39 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
         try { return await work; } finally { provisioning.delete(work); }
       }
       if (isInventory) return reply(await bounded(() => adapter.inventory()));
+      if (pathname === '/console/domain' && consoleDomain) {
+        if (request.method === 'GET') return reply(await bounded(() => consoleDomain.status()));
+        if (request.method === 'POST') {
+          if (consoleDomainWrite) throw new AppBridgeError('consoleDomainBusy');
+          consoleDomainWrite = (async () => {
+            const input = await parseJson(request, 4096);
+            if (!only(input, ['url']) || typeof input.url !== 'string' || input.url.length > 2048) {
+              throw new AppBridgeError('consoleDomainInvalid');
+            }
+            if (closing) throw new AppBridgeError('unavailable');
+            return reply(await consoleDomain.stage(input.url));
+          })();
+          try { return await consoleDomainWrite; } finally { consoleDomainWrite = undefined; }
+        }
+      }
+      const domainApp = /^\/apps\/([a-z][a-z0-9-]{1,30})\/domains$/.exec(pathname)?.[1];
+      const domains = adapter.domains;
+      if (domainApp && domains) {
+        if (request.method === 'GET') return reply(await bounded(() => domains.list(domainApp)));
+        if (request.method === 'POST') {
+          if (domainWrites.size >= 2) throw new AppBridgeError('busy');
+          const work = (async () => {
+            const parsed = domainChange.safeParse(await parseJson(request, 1024));
+            if (!parsed.success) throw new AppBridgeError('invalid');
+            if (closing) throw new AppBridgeError('unavailable');
+            // Apply and, on failure, restore under the shared CLI mutex even if the client disconnects.
+            server.timeout(request, 120);
+            return reply(await domains.change(domainApp, parsed.data));
+          })();
+          domainWrites.add(work);
+          try { return await work; } finally { domainWrites.delete(work); }
+        }
+      }
       if (request.method === 'GET' && pathname === '/apps/camofox') {
         if (!camofox) throw new AppBridgeError('missing');
         return reply(await bounded(async () => {
@@ -304,6 +390,8 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
     await server.stop(true);
     await active;
     await Promise.allSettled(provisioning);
+    await Promise.allSettled(domainWrites);
+    await consoleDomainWrite?.catch(() => {});
     plans.clear();
     operations.clear();
   } };

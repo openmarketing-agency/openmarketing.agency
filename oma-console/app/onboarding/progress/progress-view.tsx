@@ -8,7 +8,7 @@
 
 import {
   BookOpen, Check, ChevronDown, FileText, Fingerprint, Globe, Heart, Image as ImageIcon, LoaderCircle, Megaphone,
-  MessageCircle, MessagesSquare, Rocket, Search, Sparkles, Star, TrendingUp, TriangleAlert, type LucideIcon,
+  MessageCircle, MessagesSquare, Search, Sparkles, Star, TrendingUp, TriangleAlert, type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -65,7 +65,7 @@ export function ProgressView({ initial, site }: { initial?: OnboardingProgress; 
   // Sections already on screen at load aren't news; ones that land while the page is open are.
   const [seen] = useState(() => new Set(initial?.findings?.map(({ step }) => step) ?? []));
   const ready = progress?.phase === "review";
-  const confirmed = progress?.phase === "launching" || progress?.phase === "live";
+  const confirmed = progress?.phase === "launching" || progress?.phase === "saved";
 
   useEffect(() => {
     let disposed = false;
@@ -162,7 +162,7 @@ export function ProgressView({ initial, site }: { initial?: OnboardingProgress; 
       <section className="flow-dossier" aria-labelledby="flow-dossier-heading">
         <header className="flow-dossier-header">
           <h1 id="flow-dossier-heading" key={heading}>{heading}</h1>
-          <p>{ready ? "Here’s what oma-agent found and the campaigns it plans to run. Look it over, then confirm to start."
+          <p>{ready ? "Here’s what oma-agent found and the campaigns it plans to run. Look it over, then confirm to set up your campaigns."
             : "Everything here comes from public sources, and it fills in as oma-agent finds it."}</p>
         </header>
         {sections.map(({ step, title, promise }) => {
@@ -313,21 +313,21 @@ function Campaigns({ campaigns }: { campaigns: CampaignPreview[] }) {
 
 const noError: ConfirmState = {};
 
-/** Starts the second stage. The rail keeps a short one in view; the full one ends the dossier. */
+/** Starts the second stage, which sets up the campaigns paused. The rail keeps a short one in view; the full one ends the dossier. */
 function Confirm({ compact = false }: { compact?: boolean }) {
   const [state, confirm, confirming] = useActionState(confirmPlan, noError);
   return (
     <form className="flow-confirm" data-compact={compact || undefined} action={confirm} aria-busy={confirming}>
       <div>
-        <h2>Ready to start?</h2>
-        <p>{compact ? "Nothing is posted until you approve it."
-          : "When you confirm, oma-agent captures your site’s visuals, builds your design system, refreshes the playbook, and briefs every agent. Then your campaigns start, and every new post waits for your approval."}</p>
+        <h2>Ready to confirm your plan?</h2>
+        <p>{compact ? "Your campaigns stay paused until you resume them."
+          : "oma-agent will set up your campaigns and leave them paused. Connect any tools you need, then resume each campaign when you’re ready."}</p>
         {state.error && <p className="flow-confirm-error" role="alert">{state.error}</p>}
       </div>
       <button type="submit" className="flow-confirm-button" disabled={confirming}>
         {confirming
-          ? <><LoaderCircle className="flow-spin" size={18} aria-hidden="true" />Starting your campaigns…</>
-          : <><Rocket size={18} aria-hidden="true" />Confirm and start running campaigns</>}
+          ? <><LoaderCircle className="flow-spin" size={18} aria-hidden="true" />Saving your plan…</>
+          : <><Check size={18} aria-hidden="true" />Confirm plan</>}
       </button>
     </form>
   );

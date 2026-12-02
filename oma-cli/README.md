@@ -19,7 +19,7 @@ Run `oma` from the installation directory every time. It stores Compose files, r
 
 On a connected machine matching the deployment OS and architecture, with a local Linux Docker engine on the same CPU architecture, download `https://release.openmarketing.agency/versions/X.Y.Z/oma-native-stack.json`. Run `bun oma/package.ts bundle /path/to/oma-native-stack.json /path/to/output` from this checkout. The packager fetches the matching Agent archive and pinned Console image and emits a platform-specific `.tar.gz` and `.sha256` sidecar. Transfer the bundle and sidecar from a trusted source; the checksum is an integrity check, not a signature. Transfer the CLI binary separately.
 
-Run `sudo oma install --bundle FILE` or `sudo oma upgrade --bundle FILE` on the offline host. The CLI checks the archive, CPU architecture, and loaded console image before applying it. The bundle does not contain Camofox or any catalog app. If Camofox is enabled, its pinned image must already be loaded before an offline upgrade.
+Run `sudo oma install --bundle FILE` or `sudo oma upgrade --bundle FILE` on the offline host. The CLI checks the archive, CPU architecture, and loaded Console image before applying it. Before starting the stack without network access, preload the catalog's [pinned Traefik and BusyBox helper images](src/app-manager/docker/images.ts) under their exact digest-qualified references. The bundle does not contain those images, Camofox, or any catalog app. If Camofox is enabled, its pinned image must also be local before an offline upgrade.
 
 ## Host requirements and lifecycle
 
@@ -32,13 +32,19 @@ Prepare a root-owned installation directory that your account can traverse. Run 
 - Host state is scoped to `./.oma`: the versioned Agent code is in `agent-runtime/releases/<version>/oma-agent/`, mutable agent state is under `agent/`, and console state is under `console/`. Gateway and workspace credentials are copied to `keys/` for two read-only file mounts, not stored in `./.oma/.env` or a shared Docker volume. Console signing/encryption keys stay in console storage.
 - `sudo oma upgrade --bundle FILE` upgrades an existing installation, restoring the private state snapshot on failed startup.
 
-The native console and agent listen on host loopback. Use a separate local reverse proxy for remote access. Set distinct ports in every installation; don't share the same project, key files, or account between development and production.
+Traefik serves the Console on loopback by default and is the shared gateway for public browser traffic. Next.js and the native Agent APIs are private backends. For domain settings, direct TLS, and private-host deployments, see [Console and catalog domains](../docs/ingress.md). Set distinct ports in every installation; don't share the same project, key files, or account between development and production.
 
 ## Catalog apps
 
 Run `oma apps` from the same working directory. `oma apps init` initializes the bundled catalog and Traefik under `./.oma/catalog-apps`; its Docker volumes use bind-backed storage under `./.oma/catalog-apps/volumes`. Use `oma apps catalog list`, `oma apps install wordpress`, `oma apps status`, and `oma apps backup --help`. Preview changes with `--plan --output json`. Access to Docker does not grant access to root-owned OMA state; for protected operations use the Console's **Apps** page or run the command as a host administrator. The app-only `--home` flag remains available for explicitly selecting a legacy installation.
 
 A full `oma stop`, including Ctrl+C in `make dev`, stops the installation's catalog apps and Traefik without removing their containers or data. The next stack start restores apps whose desired state is `running`; apps explicitly stopped with `oma apps stop` stay off. Public Cloudflare Quick Tunnels stop too; rerun `oma apps tunnel <app>` after startup if you need a new temporary public URL.
+
+## Incidents and Maintenance
+
+On installed native stacks, open **Incidents** in the Console to review health and delivery status, see the separate **Maintenance** board, or chat with the `maintenance` agent. One brief container exit followed by recovery doesn't create a task. Persistent app failures and crash loops create one incident per episode; an app-local startup failure doesn't prevent independent apps or the Agent from starting. The board keeps one maintenance execution slot shared between its tasks and Console chat. Diagnosis can run automatically; a card or chat request alone doesn't approve a restart or a destructive operation.
+
+If the Agent or Console is unavailable, run `sudo oma incidents list --output json` or `sudo oma doctor --output json` from the installation directory. Use `sudo oma apps status APP --output json` and `sudo oma apps logs APP --tail 100 --since 30m --output json` for more detail. The host journal stores bounded health metadata, not container logs. To pause monitoring and delivery, set `OMA_INCIDENT_MONITORING=false` in `./.oma/.env`, then stop, run `sudo oma setup`, and start the stack. Existing history and Kanban tasks are retained.
 
 ## Development and publishing
 

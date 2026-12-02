@@ -59,6 +59,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: cli-*
@@ -83,7 +84,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          base=$(cd "$GITHUB_WORKSPACE" && bash oma/release-notes-base.sh "$GITHUB_REF")
+          notes_args=(--generate-notes)
+          if [[ -n $base ]]; then notes_args+=(--notes-start-tag "$base"); fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false \
             --title "OMA CLI ${GITHUB_REF_NAME#oma-cli-}" \
             --notes 'Standalone oma binaries for Linux and macOS (AMD64 and ARM64), with SHA256SUMS.' \
+            "${notes_args[@]}" \
             "$GITHUB_REF_NAME"-{linux,darwin}-{amd64,arm64}.tar.gz SHA256SUMS

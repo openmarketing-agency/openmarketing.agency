@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as catalog from '../src/catalog-runtime';
+import * as relay from '../src/console-relay';
 import * as foreground from '../src/foreground-supervisor';
 import * as agent from '../src/native-agent';
 import * as bridge from '../src/native-app-manager';
@@ -24,9 +25,10 @@ const manifest: NativeManifest = { schema: 2, version, images: {
 
 async function withFixture(enabled: boolean, use: (fixture: {
   cli: ReturnType<typeof nativeStack>; start(): Promise<void>; browser(): boolean; running(): boolean;
+  consoleDomain(): Parameters<typeof bridge.startNativeAppManager>[0]['consoleDomain'];
   profile(): boolean; failNextConfigure(): void; failNextResume(): void; assertUndisturbed(supervised?: boolean): Promise<void>;
   workers(): string[]; key(): string; holdConfigure(): { entered: Promise<void>; release(): void }; hasLock(): boolean;
-}) => Promise<void>) {
+}) => Promise<void>, consoleUrlOverride?: true) {
   const dir = fs.mkdtempSync(join(tmpdir(), 'oma-camofox-'));
   const cwd = process.cwd(), mask = process.umask(), oma = join(dir, '.oma');
   const settings = nativeDeploymentSettings(dir, {}, enabled);
@@ -36,7 +38,8 @@ async function withFixture(enabled: boolean, use: (fixture: {
   fs.mkdirSync(join(oma, 'logs'), { mode: 0o700 });
   const identity = { uid: 1001, gid: fs.lstatSync(oma).gid };
   fs.writeFileSync(join(oma, 'native-install.json'), JSON.stringify({ schema: 1, agentUser: 'test-agent', identity,
-    consoleIdentity: { uid: 1002, gid: 1002 }, settings }));
+    consoleIdentity: { uid: 1002, gid: 1002 }, settings, consoleUrlOverride }));
+  fs.writeFileSync(join(oma, '.env'), 'OMA_APP_URL=http://saved.example.test:3000\n', { mode: 0o600 });
   fs.writeFileSync(join(oma, 'oma-native-stack.json'), JSON.stringify(manifest));
   fs.writeFileSync(join(oma, 'compose.native.yaml'), 'fixture');
   if (enabled) fs.writeFileSync(browserFile, '12'.repeat(32), { mode: 0o600 });
@@ -47,6 +50,7 @@ async function withFixture(enabled: boolean, use: (fixture: {
   let configureGate: (() => Promise<void>) | undefined;
   const stops: string[] = [];
   const states = new Set<agent.NativeAgentService>();
+  let consoleDomain: Parameters<typeof bridge.startNativeAppManager>[0]['consoleDomain'];
   const lstat = fs.lstatSync, fstat = fs.fstatSync;
   // Exercise the real filesystem and Unix socket on unprivileged CI; model only root ownership.
   const mocks = [spyOn(process, 'geteuid').mockReturnValue(0),
@@ -80,7 +84,12 @@ async function withFixture(enabled: boolean, use: (fixture: {
       async stop(name: agent.NativeAgentService) { states.delete(name); },
       async shutdown() { states.clear(); }, failure: new Promise(() => {}),
     })) as typeof foreground.createForegroundSupervisor),
-    spyOn(bridge, 'startNativeAppManager').mockReturnValue({ async close() {}, hostname: '127.0.0.1', port: 0 }),
+    spyOn(bridge, 'startNativeAppManager').mockImplementation(options => {
+      consoleDomain = options.consoleDomain;
+      return { async close() {}, hostname: '127.0.0.1', port: 0 };
+    }),
+    // Relay ownership and transport are covered by the dedicated ingress fixture.
+    spyOn(relay, 'startConsoleRelay').mockResolvedValue(async () => {}),
     spyOn(catalog, 'catalogConfigured').mockResolvedValue(true),
     spyOn(catalog, 'syncCatalogRuntime').mockImplementation(async (_oma, action) => {
       if (action === 'stop') { stops.push(action); await tunnel.stop(true); appRunning = false; tunnelUrl = ''; }
@@ -114,7 +123,7 @@ async function withFixture(enabled: boolean, use: (fixture: {
     }, browser: () => fs.existsSync(browserFile), running: () => camofoxRunning, profile: () => profiled,
     failNextConfigure: () => { failConfigure = true; }, failNextResume: () => { failResume = true; },
     key: () => fs.readFileSync(browserFile, 'utf8'), workers: () => [...states],
-    hasLock: () => fs.existsSync(join(oma, '.operation')),
+    hasLock: () => fs.existsSync(join(oma, '.operation')), consoleDomain: () => consoleDomain,
     holdConfigure() {
       const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
       configureGate = () => { entered.resolve(); return released.promise; };
@@ -138,6 +147,15 @@ async function withFixture(enabled: boolean, use: (fixture: {
     }
   }
 }
+
+test('the installed supervisor reports an environment override from its pin, not the staged file', async () => {
+  await withFixture(false, async fixture => {
+    await fixture.start();
+    const domain = fixture.consoleDomain();
+    expect(domain).toBeDefined();
+    expect(await domain!.status()).toEqual({ url: 'http://localhost:3000', applied: true });
+  }, true);
+});
 
 for (const enable of [true, false]) {
   test(`installed CLI ${enable ? 'enables' : 'disables'} Camofox without stopping the catalog or fixture tunnel`, async () => {

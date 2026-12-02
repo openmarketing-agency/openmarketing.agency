@@ -162,6 +162,12 @@ def kanban_command(args: argparse.Namespace) -> int:
     # `--board <slug>` pins HERMES_KANBAN_BOARD for the duration of this call so it inherits the
     # exact resolution the dispatcher uses for workers.
     board_override = getattr(args, "board", None)
+    if action == "create":
+        from hermes_cli.oma_maintenance_slot import operator_board
+        try:
+            board_override = operator_board(getattr(args, "assignee", None), board_override)
+        except ValueError as exc:
+            return _err(f"kanban: {exc}")
     board_scope = contextlib.nullcontext()
     if board_override:
         try:

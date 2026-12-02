@@ -10,7 +10,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from .errors import WorkspaceError
 from . import external_mcp
-from .managed_mcp import Upstream, authorize, authorize_external
+from .managed_mcp import API_APPS, Upstream, authorize, authorize_external
 
 MAX_BODY = 4 * 1024 * 1024
 
@@ -109,6 +109,10 @@ def dispatch(endpoint: Upstream | None, request, *, external=None, local=None) -
         try:
             if local and method == "tools/call" and params["name"] in {tool["name"] for tool in local[0]}:
                 result = local[1](params["name"], params.get("arguments", {}))
+            elif local and endpoint is None and not external:
+                if method == "tools/call":
+                    return 200, _error(ident, -32602, f"Unknown tool: {params['name']}")
+                result = {"tools": local[0]}
             elif external:
                 result = anyio.run(external, method, params)
             elif endpoint is not None:
@@ -157,7 +161,12 @@ def serve(handler, campaign_id: str, app: str, token: str, *, endpoint_id: str |
         return handler.reply(415, {"message": f"{connector} MCP requires a JSON body with a content length."})
     try:
         local = None
-        if endpoint is not None and endpoint.app == "openscreen":
+        if endpoint is not None and endpoint.app in API_APPS:
+            from . import app_api
+
+            local = (app_api.tools(endpoint.app), partial(app_api.call, home, endpoint.app, endpoint.binding, endpoint.agent))
+            endpoint = None
+        elif endpoint is not None and endpoint.app == "openscreen":
             from . import openscreen_files
 
             local = (openscreen_files.TOOLS, partial(openscreen_files.call, home, endpoint))

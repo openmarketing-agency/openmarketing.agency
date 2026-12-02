@@ -21,6 +21,17 @@ export type TaskBoard = z.infer<typeof board>;
 export type TaskDetail = z.infer<typeof taskDetail>;
 export type TaskActionResult = { error?: string; message?: string };
 
+export function selectTaskBoard(boards: TaskBoard[], slug: unknown) {
+  return taskKey.safeParse(slug).success ? boards.find((board) => board.slug === slug) : undefined;
+}
+
+export function selectTaskCard(boards: TaskBoard[], coordinate: unknown, filter?: string | string[]) {
+  if (typeof coordinate !== "string") return null;
+  const [board, id, ...rest] = coordinate.split("/");
+  if (rest.length || !taskKey.safeParse(id).success || (filter !== undefined && filter !== board)) return null;
+  return selectTaskBoard(boards, board) ? { board, id } : null;
+}
+
 type TaskRow = { board: Pick<TaskBoard, "slug" | "name">; task: TaskBoard["tasks"][number] };
 const statuses = new Map([
   ["blocked", "Blocked"], ["review", "In review"], ["running", "In progress"],

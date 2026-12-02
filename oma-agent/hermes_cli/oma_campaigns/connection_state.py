@@ -17,8 +17,6 @@ EXTERNAL_ENDPOINT = re.compile(rf"(?:{IDENTIFIER.pattern}|{WORKSPACE_ENDPOINT.pa
 INSTANCE = re.compile(r"inst_[a-f0-9]{12}")
 DEPLOYMENT = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 CONNECTORS = {"wordpress", "listmonk", "ghost", "umami", "openscreen"}
-MANAGED_PUBLISHERS = {"wordpress": "WordPress", "ghost": "Ghost"}
-PUBLICATION_BINDING_REVISIONS = {"wordpress": "integration_connections_edit", "ghost": "ghost_connection_edit"}
 COMPOSIO = "composio"
 _FIELDS = {
     "oma-managed": {"instance_id": INSTANCE, "app_id": IDENTIFIER, "deployment_id": DEPLOYMENT},

@@ -6,6 +6,9 @@ import { cliHostPlatform, installCli, upgradeCli } from './self-update';
 import { applyStack, browserStatus, cleanDevStack, devStack, installed, lifecycle, logs, setBrowser, stackStatus, superviseInstalledAgent } from './stack';
 import { consoleProbe, installedCatalogDocker, nativeHostPlatform } from './native-stack';
 import { cleanLocalDev, isLocalDev, localDevStatus, runLocalDev, setupLocalDev, startLocalBackground, stopLocalDev } from './local-dev';
+import { saveConsoleOrigin } from './console-domain';
+import { nativeDeploymentSettings } from './native-compose';
+import { incidentHistory } from './incidents';
 
 const help = `OMA CLI
 
@@ -16,12 +19,14 @@ const help = `OMA CLI
   oma setup                            Prepare stopped services
   oma start|stop|restart [target]       Control agent, console, or camofox
   oma status|doctor                    Inspect the installed stack
+  oma incidents list [CURSOR]          Read host incident history, even if Agent is down
   oma logs <target> [--follow]         Service logs (agent, gateway, kanban, workspace, console, camofox)
   oma camofox enable|disable|status    Manage the optional browser
   oma dev CONSOLE_SOURCE [IMAGE]       Watch console source in a native dev install
   oma dev-clean                       Stop and remove dev containers; keep installation data
   oma dev-setup                       Build and prepare a local dev stack from the checkout
   oma dev-start                       Start only a local checkout's dev stack in the background
+  oma console domain show|set [URL]    Read or stage the Console origin
   oma apps --help                      Manage catalog apps from the host
   oma cli --help                       Manage the CLI binary independently
   oma --version                        Show the CLI version
@@ -97,6 +102,19 @@ async function main([command, ...args]: string[]) {
   if (command === 'cli') return cliCommand(args);
   const { positional, output } = outputOptions(args);
   switch (command) {
+    case 'console': {
+      const [noun, verb, value] = positional;
+      if (noun !== 'domain') return invalid();
+      if (verb === 'show' && positional.length === 2) {
+        const url = nativeDeploymentSettings(process.cwd()).console.OMA_APP_URL;
+        return emit(output, { url }, url);
+      }
+      if (verb === 'set' && positional.length === 3) {
+        const url = await saveConsoleOrigin(process.cwd(), value);
+        return emit(output, { url, applied: false }, `Saved ${url}. Restart dev, or stop, run oma setup, and start the installed stack to apply.`);
+      }
+      return invalid();
+    }
     case 'dev-setup':
       if (output || positional.length) return invalid();
       return setupLocalDev();
@@ -166,9 +184,20 @@ async function main([command, ...args]: string[]) {
       emit(output, s, !s.version ? 'OMA is not installed. Run oma install.' : [
         `OMA ${s.version}: ${s.ready ? 'ready' : 'not ready'}`, ...s.services.map(x => `${x.name}: ${x.state}${x.health ? ` (${x.health})` : ''}`),
         ...Object.entries(s.credentials ?? {}).map(([name, state]) => `Credential ${name}: ${state}`),
+        ...(s.incidents ? ['unavailable' in s.incidents ? 'Incidents: journal unavailable' :
+          `Incidents: ${s.incidents.open} open, ${s.incidents.pending} pending delivery${s.incidents.enabled ? '' : ' (monitoring disabled)'}`] : []),
       ].join('\n'));
       if (command === 'doctor' && !s.ready) process.exitCode = 1;
       return;
+    }
+    case 'incidents': {
+      if (positional[0] !== 'list' || positional.length > 2) return invalid();
+      if (!installed()) throw new Error('OMA is not installed. Run oma install.');
+      const page = incidentHistory(resolve('.oma'), { cursor: positional[1] });
+      return emit(output, page, [
+        ...page.incidents.map(i => `${i.id}  ${i.state}  ${i.target}  ${i.evidence.reason}  ${i.task_id ?? i.delivery}`),
+        ...(page.next_cursor ? [`Next page: oma incidents list ${page.next_cursor}`] : []),
+      ].join('\n') || 'No OMA incidents recorded.');
     }
     case 'logs': {
       const [target, follow] = positional;

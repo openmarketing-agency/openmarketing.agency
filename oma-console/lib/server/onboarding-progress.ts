@@ -41,6 +41,7 @@ const board = z.object({
   state: z.enum(["missing", "ready"]), cards: z.array(card).max(200), campaignIds: z.array(workspaceId).max(5),
   confirmed: z.boolean(), provisioningComplete: z.boolean(), provisioningFailed: z.boolean(),
 });
+const pausedConfirmation = board.extend({ confirmed: z.literal(true), startCampaigns: z.literal(false) });
 
 /**
  * While the board is missing, the run that received the link tells why:
@@ -235,8 +236,11 @@ export async function onboardingHome(userId: string) {
   }
 }
 
-/** Starts the second stage: visuals, design system, playbook refresh, agent briefs, then the campaigns. */
+/** Starts onboarding setup without starting the campaigns. */
 export async function confirmOnboarding() {
-  const reply = board.safeParse(await workspaceRequest("/workspace/onboarding/confirm", {}, "POST"));
-  if (!reply.success) throw new WorkspaceRequestError(502, "oma-agent returned an invalid onboarding board.");
+  // Do not send an empty request: older agents interpret it as permission to start.
+  const reply = await workspaceRequest("/workspace/onboarding/confirm", { startCampaigns: false }, "POST");
+  if (!pausedConfirmation.safeParse(reply).success) {
+    throw new WorkspaceRequestError(502, "oma-agent did not confirm paused campaign setup. Update the Agent and try again.");
+  }
 }

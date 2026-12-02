@@ -50,7 +50,7 @@ flowchart TB
     Runtime -->|"Inference"| Provider["Model provider"]
 ```
 
-The browser talks to the console. Next.js authenticates server-side to the Workspace API with a dedicated bearer token. Workspace port `18643` and the headless Kanban port `19119` listen on host loopback by default. The operator manages optional catalog apps and their Traefik ingress separately on the host. [Generated Compose](../oma-cli/src/native-compose.ts) · [CLI lifecycle](../oma-cli/src/native-stack.ts)
+The browser reaches the Console or a public catalog app through the shared Traefik ingress. Next.js authenticates server-side to the Workspace API with a dedicated bearer token. Workspace port `18643` and the headless Kanban port `19119` stay on host loopback by default. The operator manages routes and catalog apps through OMA's CLI or authenticated Console operations. [Ingress](ingress.md) · [Generated Compose](../oma-cli/src/native-compose.ts) · [CLI lifecycle](../oma-cli/src/native-stack.ts)
 
 ## 2. Sign-in and agent setup
 
@@ -138,11 +138,13 @@ sequenceDiagram
     Next-->>User: Review the saved plan and campaign teams
     User->>Next: Confirm the plan
     Next->>WS: POST /workspace/onboarding/confirm
-    WS->>Agent: Add design and campaign cards, then schedule provisioning
-    Next-->>User: Show launch progress on Campaigns
+    WS->>Agent: Add setup cards and schedule paused provisioning
+    Next-->>User: Show setup progress on Campaigns
 ```
 
-The console uses the Kanban card keys to report research stages. The playbook card saves the playbook and the draft campaign IDs together. It records decisions for the five areas in the [SEO capabilities reference](../oma-agent/skills/oma/oma-campaigns/references/seo-capabilities.md). When search is a priority, onboarding requires separate Content, Technical SEO, and Brand Authority drafts. Each can start with research, an audit, or a draft if write access is unavailable. The draft plan assigns each selected campaign its own first deliverable and external write targets. The user reviews the proposals before the deferred cards write the campaign definitions and role briefs. Each card writes a primary plan with owners, deliverables and review checks. Onboarding validates optional Composio suggestions against the steps they support and saves them separately from selected connections. Cron installs the validated campaigns, syncs their authored jobs, then resumes them.
+The console uses the Kanban card keys to report research stages. The playbook card saves the playbook and the draft campaign IDs together. It records decisions for the five areas in the [SEO capabilities reference](../oma-agent/skills/oma/oma-campaigns/references/seo-capabilities.md). When search is a priority, onboarding requires separate Content, Technical SEO, and Brand Authority drafts. Each can start with research, an audit, or a draft if write access is unavailable. The draft plan assigns each selected campaign its own first deliverable and external write targets. The user reviews the proposals before the deferred cards write the campaign definitions and role briefs. Each card writes a primary plan with owners, deliverables and review checks. Onboarding validates optional Composio suggestions against the steps they support and saves them separately from selected connections.
+
+Cron installs the validated campaigns, creates their Kanban boards and agent profiles, and syncs their authored jobs without activating them. New campaigns stay paused so the user can connect any required tools before manually resuming them. Onboarding does not change the lifecycle of existing campaigns.
 
 **Try again** uses the saved link and reuses existing cards. **Skip setup** records a skip and opens Campaigns. The older interactive flow remains at **Onboarding backup**.
 
@@ -198,7 +200,7 @@ Campaign and OMA agent records author sources as `integration_connections`. The 
 
 In campaign YAML, `integration_connections.composio` is a single `{source: composio, integrations: [github, slack]}` entry. Other sources retain their app-specific entries. Listing an app in `integrations` alone does not select Composio. Workspace updates the group on **Connect**, sync rewrites legacy explicit per-app entries to the same shape, and switching the last app away removes the shared route from the campaign’s agent profiles on sync. The app list controls when the router is installed; it does not restrict the upstream router’s permissions.
 
-For [registered managed app MCP endpoints](environment-variables.md#mcp-for-oma-managed-apps), campaign sync generates one route per app for every campaign role. The routes share a per-profile `OMA_MCP_KEY`; it is scoped to Workspace's managed MCP paths, not the Console API. Workspace checks the live binding and deployment and uses the app's own upstream credential. It forwards the upstream tools without role-based filtering. The existing managed WordPress worker still enforces approval for OMA publication records; direct provider writes via upstream MCP are separate and use the upstream account's permissions.
+For [registered managed app MCP endpoints](environment-variables.md#mcp-for-oma-managed-apps), campaign sync generates one route per app for every campaign role. The routes share a per-profile `OMA_MCP_KEY`; it is scoped to Workspace's managed MCP paths, not the Console API. Workspace checks the live binding and deployment and uses the app's own upstream credential. It forwards the upstream tools without role-based filtering. For WordPress and Listmonk there is no upstream MCP: Workspace answers the route itself with one REST passthrough tool (`wordpress_api`, `listmonk_api`) that attaches the credential Connect stored. Direct writes through any of these tools use the app account's permissions and are not checked against publication approvals.
 
 ## 6. Campaign save, sync, deploy, and start
 
@@ -298,7 +300,7 @@ sequenceDiagram
 
 This flow requires an agent image that supports native publications. The private API lists previews with `GET /workspace/campaigns/{id}/publications` and approves with `POST /workspace/campaigns/{id}/publications/{publication-id}/approve`. The browser submits the displayed revision. The Next.js server derives the operator ID from the session. The agent owns the publication record, queue, and result, so a queued approval can be tracked separately from provider publication success.
 
-The trusted Workspace worker handles managed WordPress and Ghost delivery. The publisher requests delivery of the approved revision through the publication queue. Workspace keeps the publishing credentials private, checks the pinned deployment before a write, and records the verified remote post ID and permalink. If a write response is lost, Workspace uses the recorded draft ID to check the outcome by reading the post.
+Every platform, OMA-managed apps included, is delivered the same way. The publisher claims the approved revision, publishes it with its own tools, reads the item back, and records the provider ID and URL with `publications finish`. The publication shows as published only after that receipt. Workspace is only the interface: it holds credentials, routes the managed MCP tools, keeps the publication records and approvals, and serves the Console. If the publisher can't tell whether a send went out, it checks the platform rather than sending again.
 
 **Code to read** · [Approvals route](<../oma-console/app/(console)/(workspace)/approvals/page.tsx>) · [Publication response validation](../oma-console/lib/server/agent-publications.ts) · [Approval action](../oma-console/app/actions/workspace.ts) · [Agent workspace routes](../oma-agent/hermes_cli/oma_workspace/server.py)
 

@@ -3,9 +3,10 @@
 > [!NOTE]
 > OMA is still in active development. Features and setup instructions may change.
 
-OMA is a self-hosted workspace for marketing campaigns and tool connections. The stack includes the [Next.js console](oma-console/) and [OMA Agent (Hermes)](oma-agent/). The [`oma` CLI](oma-cli/) also manages optional catalog apps and their Traefik ingress. The agent runtime preserves existing workspace records and profiles and ships the OMA Agent starters, not repository campaign templates or skills.
+OMA is a self-hosted workspace for marketing campaigns and tool connections. The stack includes the [Next.js console](oma-console/) and [OMA Agent (Hermes)](oma-agent/). The [`oma` CLI](oma-cli/) manages one Traefik ingress for the Console and public routes from optional catalog apps. The agent runtime preserves existing workspace records and profiles and ships the OMA Agent starters, not repository campaign templates or skills.
 
 New to the codebase? See the [architecture and workflow diagrams](docs/architecture.md).
+For custom domains, see [Console and catalog domains](docs/ingress.md).
 
 ## Run OMA
 
@@ -62,9 +63,9 @@ If setup is blocked by stale catalog volume registrations and the original state
 
 CLI installations store the versioned agent runtime in `./.oma/agent-runtime/releases/`, Hermes profiles and workspace records in `./.oma/agent`, console SQLite and keys in `./.oma/console`, and optional app state in `./.oma/catalog-apps`. The console gets its own data bind and two read-only service key files from `./.oma/keys/`; it does not mount agent state. Docker-agent installations and bundles are no longer supported; `oma` does not convert or remove their files.
 
-Initialize catalog apps from the host with `oma apps init --channel pinned --http-port 9080` if needed. A full `oma stop` (or Ctrl+C in `make dev`) stops this installation's catalog apps, including Traefik, without deleting their data. Startup restores apps marked to run; apps explicitly stopped with `oma apps stop` stay off. The Agent and Console cannot manage the host Docker daemon.
+Full-stack startup prepares the bundled Traefik and catalog if they have not been initialized. Install optional apps from the Console or with `oma apps install`. A full `oma stop` (or Ctrl+C in `make dev`) stops this installation's Traefik and catalog apps without deleting their data. Startup restores apps marked to run; apps explicitly stopped with `oma apps stop` stay off. The Agent and Console cannot manage the host Docker daemon.
 
-Create the installation's single account at [http://localhost:3000/register](http://localhost:3000/register). On the first sign-in after setup is enabled, enter the provider, model, HTTPS base URL, and API key, and choose a shared reasoning effort. After both agents sync, enter a website or GitHub repository link. The console saves it in SQLite and starts the onboarding Kanban board. Follow brand, market, and social research on the progress page, then review the playbook and draft campaigns. Confirm to build the design system and start the campaigns. If the agent connection is unavailable, retry with the saved link. You can skip setup and go straight to Campaigns. The signed-in [agent onboarding backup](http://localhost:3000/onboarding-backup) retains the previous conversation flow.
+Create the installation's single account at [http://localhost:3000/register](http://localhost:3000/register). On the first sign-in after setup is enabled, enter the provider, model, HTTPS base URL, and API key, and choose a shared reasoning effort. After both agents sync, enter a website or GitHub repository link. The console saves it in SQLite and starts the onboarding Kanban board. Follow brand, market, and social research on the progress page, then review the playbook and draft campaigns. Select **Confirm plan** to finish setup. Campaigns are installed paused so you can connect any needed tools before choosing **Resume campaign**. If the agent connection is unavailable, retry with the saved link. You can skip setup and go straight to Campaigns. The signed-in [agent onboarding backup](http://localhost:3000/onboarding-backup) retains the previous conversation flow.
 
 Run `oma apps doctor` to check the optional catalog and `sudo oma logs agent --follow` to inspect agent activity.
 

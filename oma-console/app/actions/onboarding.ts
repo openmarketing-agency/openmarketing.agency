@@ -22,8 +22,8 @@ export async function confirmPlan(): Promise<ConfirmState> {
   } catch (error) {
     if (error instanceof WorkspaceRequestError) return { error: error.message };
     console.error("Onboarding confirmation failed", error instanceof Error ? error.name : "Unknown error");
-    return { error: "Couldn’t start your campaigns. Try again." };
+    return { error: "Couldn’t confirm your plan. Try again." };
   }
   revalidatePath("/dashboard");
-  redirect("/dashboard?onboarding=started", "replace");
+  redirect("/dashboard", "replace");
 }

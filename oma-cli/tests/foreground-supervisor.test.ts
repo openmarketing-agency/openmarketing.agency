@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createForegroundSupervisor } from '../src/foreground-supervisor';
+import { createForegroundSupervisor, WorkerFailure } from '../src/foreground-supervisor';
 
 async function until(check: () => boolean) {
   for (let i = 0; i < 200; i++) {
@@ -42,6 +42,8 @@ test('foreground supervisor reports exhaustion instead of restarting forever', a
     supervisor.start('workspace', { cwd: '/', env: {}, argv: ['/bin/sh', '-c', 'exit 7'] });
     const failure = await Promise.race([supervisor.failure, Bun.sleep(1500).then(() => undefined)]);
     expect(failure?.message).toMatch(/workspace.*restart limit/i);
+    expect(failure).toBeInstanceOf(WorkerFailure);
+    expect(failure).toMatchObject({ worker: 'workspace', reason: 'restart_limit', exitCode: 7 });
     expect(supervisor.state('workspace')).toBe('failed');
   } finally { await supervisor.shutdown(); }
 });

@@ -36,13 +36,6 @@ CREATE TABLE IF NOT EXISTS publication_revisions (
 );
 """
 _INDEX = "CREATE INDEX IF NOT EXISTS idx_publications_task ON publications(task_id);"
-_WORDPRESS_QUEUE = """
-CREATE TABLE IF NOT EXISTS wordpress_publication_queue (
-    publication_id TEXT PRIMARY KEY REFERENCES publications(id),
-    revision INTEGER NOT NULL,
-    run_id INTEGER NOT NULL
-);
-"""
 
 
 def _existing_file(directory: Path, name: str) -> Path | None:
@@ -133,5 +126,4 @@ def connect_campaign_data(directory: Path, *, write: bool = False):
                 if "scheduled_at" not in columns:
                     conn.execute("ALTER TABLE publications ADD COLUMN scheduled_at TEXT")
                     conn.execute("ALTER TABLE publications ADD COLUMN schedule_version INTEGER NOT NULL DEFAULT 0")
-                conn.execute(_WORDPRESS_QUEUE)
             yield conn
