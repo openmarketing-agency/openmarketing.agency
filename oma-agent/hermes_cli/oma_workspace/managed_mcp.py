@@ -15,7 +15,7 @@ from hermes_constants import named_profile_is_live
 from utils import atomic_write_text
 
 from .integration_bindings import _managed_target, _read_private
-from . import external_mcp
+from . import DEFAULT_WORKSPACE_PORT, external_mcp
 from .wordpress_journal import private_directory
 
 KEY_NAME = "OMA_MCP_KEY"
@@ -152,7 +152,7 @@ def _external_upstream(home: Path, campaign_id: str, app: str, binding: dict) ->
 def campaign_routes(campaign_id: str, bindings: dict) -> dict:
     if not bindings:
         return {}
-    port = int(os.environ.get("OMA_WORKSPACE_PORT", "8643"))
+    port = int(os.environ.get("OMA_WORKSPACE_PORT", DEFAULT_WORKSPACE_PORT))
     if not 1024 <= port <= 65535:
         raise ValueError("Invalid managed MCP listener port")
     routes = {}

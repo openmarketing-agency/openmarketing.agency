@@ -115,7 +115,7 @@ function fixture() {
   }
   const options: NativeAgentOptions = { project: prefix, omaDir, releaseDir,
     identity: { uid, gid: primaryGroup || gid }, consoleIdentity: { uid: administrator || consoleUid, gid: primaryGroup || gid },
-    ports: { gateway: 8642, workspace: 8643, dashboard: 9119, console: 3000 } };
+    ports: { gateway: 18642, workspace: 18643, dashboard: 19119, console: 3000 } };
   const gateway = 'gateway-test-value-that-must-stay-private';
   const workspace = 'a'.repeat(64);
   const dashboard = 'dashboard-test-value-that-must-stay-private';
@@ -145,7 +145,7 @@ describe('native setup', () => {
       expect(bootstrap.slice(-2)).toEqual(['--native', '--provision-missing']);
       expect(bootOptions?.stdin).toContain('def bootstrap_native(');
       expect(bootOptions?.env?.HERMES_HOME).toBe(f.agentHome);
-      expect(bootOptions?.env?.OMA_GATEWAY_PORT).toBe('8642');
+      expect(bootOptions?.env?.OMA_GATEWAY_PORT).toBe('18642');
       expect(bootOptions?.env).not.toHaveProperty('OPENROUTER_API_KEY');
       expect(seed.slice(-5)).toEqual(['hermes_cli.oma_campaigns.standalone', 'seed', '--install-dir',
         join(f.options.releaseDir, f.paths.repoDir), '--ensure-maintenance']);
@@ -275,8 +275,12 @@ describe('native lifecycle', () => {
       expect(await f.agent.start()).toEqual({ credentialsChanged: true });
       expect(f.operations).toEqual(['start gateway', 'start kanban', 'start workspace']);
       expect(f.probes).toEqual(['/v1/models', '/api/plugins/kanban/boards', '/health']);
+      expect(f.launches[0].env.API_SERVER_PORT).toBe('18642');
+      expect(f.launches[1].argv.slice(-2)).toEqual(['--port', '19119']);
       const workspace = f.launches[2];
       expect(workspace.env.OMA_WORKSPACE_HOST).toBe('127.0.0.1');
+      expect(workspace.env.OMA_WORKSPACE_PORT).toBe('18643');
+      expect(workspace.env.HERMES_DASHBOARD_PORT).toBe('19119');
       const launcher = join(f.options.releaseDir, f.paths.commands.hermes);
       expectInstalledArgv(workspace.argv, f.options.identity, launcher);
       expect(workspace.argv.slice(-3)).toEqual([launcher, '--run-module', 'hermes_cli.oma_workspace.server']);
@@ -511,8 +515,8 @@ describe('native lifecycle', () => {
     const f = fixture();
     try {
       const foreground = { state: () => 'inactive' as const, stop: async () => {}, start: () => { throw new Error('unexpected start'); } };
-      const agent = nativeAgent(f.options, { adminUid: f.administrator, run: f.run, foreground, portAvailable: async port => port !== 8643 });
-      await expect(agent.start()).rejects.toThrow('8643');
+      const agent = nativeAgent(f.options, { adminUid: f.administrator, run: f.run, foreground, portAvailable: async port => port !== 18643 });
+      await expect(agent.start()).rejects.toThrow('18643');
       expect(f.calls).toHaveLength(0);
     } finally { rmSync(f.root, { recursive: true, force: true }); }
   });

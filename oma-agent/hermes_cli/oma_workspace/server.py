@@ -39,6 +39,7 @@ from hermes_cli.oma_campaigns import connection_state
 from hermes_cli.oma_campaigns.integrations import canonical_integration_id, integration_catalog
 from tools.mcp_approved_http import load_endpoints
 
+from . import DEFAULT_WORKSPACE_PORT
 from .channels import ChannelSettingsError, read_channel_settings, update_channel_settings
 from .custom_mcp import MCPCheckError, check_tools, toolkit_connections
 from . import integration_bindings as bindings
@@ -2854,7 +2855,7 @@ class AuthenticatedWorkspaceHandler(WorkspaceHandler):
 
 def workspace_listener(env):
     host = env.get("OMA_WORKSPACE_HOST", "127.0.0.1")
-    raw = env.get("OMA_WORKSPACE_PORT", "8643")
+    raw = env.get("OMA_WORKSPACE_PORT", DEFAULT_WORKSPACE_PORT)
     if host not in ("127.0.0.1", "0.0.0.0") or not re.fullmatch(r"[0-9]{4,5}", raw):
         raise ValueError("Invalid workspace listener")
     port = int(raw)

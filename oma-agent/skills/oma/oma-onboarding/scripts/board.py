@@ -89,6 +89,7 @@ class Spec:
     runtime: str = "60m"
     values: dict = field(default_factory=dict)
     slot: tuple[str, int] | None = None
+    user_summary: str = field(kw_only=True)
 
 
 @dataclass
@@ -141,24 +142,33 @@ def first_stage(url: str) -> list[Spec]:
     """The first stage, which ``start`` creates; parents first."""
     return [
         Spec("brand-core", "Brand: website, channels, integrations, docs", "brand-core", skills=("oma-brand",),
-             values={"url": url}),
-        Spec("market", "Brand: market research", "market", ("brand-core",), ("oma-brand",)),
+             values={"url": url},
+             user_summary="Research the brand's website, public channels, integrations, and documentation."),
+        Spec("market", "Brand: market research", "market", ("brand-core",), ("oma-brand",),
+             user_summary="Find out who buys the product, what prompts them to buy, and how the market is changing."),
         Spec("creatives-own", "Creatives: the brand's own posts and summary", "creatives-posts", ("brand-core",),
-             ("oma-creatives",), "120m", {"target": "own", "name": "the brand"}),
+             ("oma-creatives",), "120m", {"target": "own", "name": "the brand"},
+             user_summary="Collect and summarize the brand's unpaid posts. Ads are handled separately."),
         Spec("playbook", "Strategy: playbook and campaigns", "playbook",
-             ("brand-core", "market", "creatives-own"), ("oma-playbook",)),
+             ("brand-core", "market", "creatives-own"), ("oma-playbook",),
+             user_summary="Use the research to write a marketing playbook and draft prioritized campaigns for review."),
     ]
 
 
 def confirmed_stage() -> list[Spec]:
     """The stage ``confirm`` adds; its parents include cards of the first stage."""
     return [
-        Spec("visuals", "Brand: screenshots and visual assets", "visuals", ("brand-core",), ("oma-brand",)),
-        Spec("design-system", "Brand: design system", "design-system", ("visuals", "creatives-own"), ("oma-brand",)),
+        Spec("visuals", "Brand: screenshots and visual assets", "visuals", ("brand-core",), ("oma-brand",),
+             user_summary="Capture screenshots and collect reusable brand assets for future marketing work."),
+        Spec("design-system", "Brand: design system", "design-system", ("visuals", "creatives-own"), ("oma-brand",),
+             user_summary="Document the brand's visual and writing guidelines using its assets and posts as examples."),
         Spec("playbook-refresh", "Strategy: playbook refresh", "playbook-refresh", ("playbook", "design-system"),
-             ("oma-playbook",)),
+             ("oma-playbook",),
+             user_summary="Update the marketing playbook with the design guidelines and any additional research."),
         *(Spec(f"campaign-{n}", f"Campaign {n}: agents and plan", "campaign", ("playbook-refresh",),
-               ("oma-campaigns", "oma-agents"), slot=("campaign", n)) for n in range(1, CAMPAIGN_SLOTS + 1)),
+               ("oma-campaigns", "oma-agents"), slot=("campaign", n),
+               user_summary=f"If campaign {n} was recommended, turn its draft into a plan and define each agent's role.")
+          for n in range(1, CAMPAIGN_SLOTS + 1)),
     ]
 
 
@@ -168,30 +178,39 @@ PROFILES = tuple(f"competitor-{n}" for n in range(1, COMPETITORS + 1))
 def competitor_research() -> list[Spec]:
     """On request: discovery, five profiles, their posts (ads deferred), and the landscape."""
     specs = [Spec("discovery", "Competitors: discover, score and tier", "discovery", ("brand-core",),
-                  ("oma-competitors",)),
+                  ("oma-competitors",),
+                  user_summary="Find and rank competitors to choose up to five direct rivals for deeper research."),
              *(Spec(key, f"Competitor {n}: profile and teardown", "competitor", ("discovery",), ("oma-competitors",),
-                    slot=("profile", n)) for n, key in enumerate(PROFILES, 1))]
+                    slot=("profile", n),
+                    user_summary=f"If a competitor was ranked {n}, profile its product, positioning, and marketing.")
+               for n, key in enumerate(PROFILES, 1))]
     specs += [Spec(f"creatives-competitor-{n}-posts", f"Creatives: competitor {n} posts and summary", "creatives-posts",
-                   (profile,), ("oma-creatives",), "120m", slot=("creatives", n)) for n, profile in enumerate(PROFILES, 1)]
+                   (profile,), ("oma-creatives",), "120m", slot=("creatives", n),
+                   user_summary=f"If a competitor was ranked {n}, collect and summarize its unpaid posts. Ads are handled separately.")
+              for n, profile in enumerate(PROFILES, 1)]
     specs.append(Spec("landscape", "Competitors: landscape", "landscape",
                       ("creatives-own", *PROFILES, *(f"creatives-competitor-{n}-posts" for n in range(1, COMPETITORS + 1))),
-                      ("oma-competitors",)))
+                      ("oma-competitors",),
+                      user_summary="Compare the researched competitors and their posts to show where the brand can stand out."))
     return specs
 
 
 def own_ads() -> list[Spec]:
     """On request: the brand's ad libraries, replacing the deferred records."""
     return [Spec("creatives-own-ads", "Creatives: the brand's own ads", "creatives-ads", ("creatives-own",),
-                 ("oma-creatives",), "120m", {"target": "own", "name": "the brand"})]
+                 ("oma-creatives",), "120m", {"target": "own", "name": "the brand"},
+                 user_summary="Collect and summarize the brand's ads from public ad libraries where available.")]
 
 
 def competitor_ads() -> list[Spec]:
     """Part of the ads stage once competitor research is on the board: five competitors' ads, a landscape update."""
     ads = [Spec(f"creatives-competitor-{n}-ads", f"Creatives: competitor {n} ads", "creatives-ads",
-                (f"creatives-competitor-{n}-posts", "landscape"), ("oma-creatives",), "120m", slot=("creatives", n))
+                (f"creatives-competitor-{n}-posts", "landscape"), ("oma-creatives",), "120m", slot=("creatives", n),
+                user_summary=f"If a competitor was ranked {n}, collect and summarize its publicly available ads.")
            for n in range(1, COMPETITORS + 1)]
     return [*ads, Spec("landscape-ads", "Competitors: landscape with ads", "landscape-ads",
-                       ("creatives-own-ads", *(spec.key for spec in ads)), ("oma-competitors",))]
+                       ("creatives-own-ads", *(spec.key for spec in ads)), ("oma-competitors",),
+                       user_summary="Update the competitor comparison with what the brand's and competitors' ads reveal.")]
 
 
 def requested(state: dict) -> list[Spec]:
@@ -254,7 +273,8 @@ def create(graph: Graph, spec: Spec, ids: dict[str, str]) -> str:
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as handle:
         handle.write(_body(graph, spec))
     args = ["create", spec.title, "--assignee", "default", "--body-file", handle.name,
-            "--idempotency-key", f"onboarding:{spec.key}", "--max-runtime", spec.runtime, "--max-retries", "2",
+            "--user-summary", spec.user_summary, "--idempotency-key", f"onboarding:{spec.key}",
+            "--max-runtime", spec.runtime, "--max-retries", "2",
             "--created-by", CREATOR, "--json"]
     for parent in spec.parents:
         args += ["--parent", ids[parent]]
