@@ -789,6 +789,8 @@ async def apply_whatsapp_onboarding(pairing_id: str, body: WhatsAppOnboardingApp
         if record.proc is None or record.proc.poll() is not None:
             _whatsapp_onboarding_sessions.pop(pairing_id, None)
 
+    if not body.restart_gateway:
+        return {"ok": True, "platform": "whatsapp", "needs_restart": False, "restart_started": False}
     restart_result = _restart_gateway_after_whatsapp_onboarding(effective_profile)
     return {"ok": True, "platform": "whatsapp", "needs_restart": not restart_result["restart_started"], **restart_result}
 

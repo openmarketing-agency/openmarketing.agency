@@ -35,30 +35,33 @@ class _FakeProc:
 
 
 
-def test_apply_whatsapp_onboarding_saves_pairing_policy(monkeypatch):
+@pytest.mark.parametrize("mode, restart", [("bot", True), ("self-chat", False)])
+def test_apply_whatsapp_onboarding_saves_pairing_policy(monkeypatch, mode, restart):
     from hermes_cli import web_server as ws
 
     saved = {}
     removed = []
     enabled = []
+    restarts = []
 
     monkeypatch.setattr(_cfg_mod, "save_env_value", lambda key, value: saved.setdefault(key, value))
     monkeypatch.setattr(_cfg_mod, "remove_env_value", lambda key: removed.append(key))
     monkeypatch.setattr(_web_server_messaging, "_write_platform_enabled", lambda platform, value: enabled.append((platform, value)))
-    monkeypatch.setattr(
-        _web_server_messaging,
-        "_restart_gateway_after_whatsapp_onboarding",
-        lambda profile=None: {"restart_started": True, "restart_pid": 12345},
-    )
+    def restart_gateway(profile=None):
+        restarts.append(profile)
+        return {"restart_started": True, "restart_pid": 12345}
+
+    monkeypatch.setattr(_web_server_messaging, "_restart_gateway_after_whatsapp_onboarding", restart_gateway)
 
     record = _web_server_messaging._WhatsAppOnboardingSession(
         proc=None,
-        mode="bot",
+        mode=mode,
         allowed_users="",
         session_path="/tmp/session",
         expires_at="2099-01-01T00:00:00Z",
         expires_at_ts=time.time() + 600,
         status="connected",
+        account_phone="15551234567",
     )
     _web_server_messaging._whatsapp_onboarding_sessions.clear()
     _web_server_messaging._whatsapp_onboarding_sessions["pairing"] = record
@@ -66,16 +69,19 @@ def test_apply_whatsapp_onboarding_saves_pairing_policy(monkeypatch):
     result = asyncio.run(
         _rt_messaging.apply_whatsapp_onboarding(
             "pairing",
-            _web_models.WhatsAppOnboardingApply(mode="bot", allowed_users=""),
+            _web_models.WhatsAppOnboardingApply(mode=mode, allowed_users="", restart_gateway=restart),
         )
     )
 
     assert result["ok"] is True
-    assert saved["WHATSAPP_MODE"] == "bot"
+    assert saved["WHATSAPP_MODE"] == mode
     assert saved["WHATSAPP_DM_POLICY"] == "pairing"
     assert saved["WHATSAPP_ENABLED"] == "true"
     assert "WHATSAPP_ALLOWED_USERS" not in removed
     assert enabled == [("whatsapp", True)]
+    assert result["restart_started"] is restart
+    assert restarts == ([None] if restart else [])
+    assert saved.get("WHATSAPP_ALLOWED_USERS") == ("15551234567" if mode == "self-chat" else None)
     assert "pairing" not in _web_server_messaging._whatsapp_onboarding_sessions
 
 

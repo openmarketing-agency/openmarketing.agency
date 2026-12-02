@@ -38,7 +38,9 @@
   max-width: 40rem;
   padding: 4px 14px 18px;
 }
-.channel-form p, .channel-help { font-size: 0.875rem; line-height: 1.5; color: var(--muted); }
+.channel-form p { font-size: 0.875rem; line-height: 1.5; color: var(--muted); }
+.channel-form p[role="alert"] { color: var(--negative); }
+.channel-link-code { display: block; width: min(100%, 18rem); height: auto; }
 .channel-form code { overflow-wrap: anywhere; }
 .channel-form a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .channel-setup-guide > summary {
@@ -59,7 +61,6 @@
 .channel-setup-guide li + li { margin-top: 7px; }
 .channel-fields { display: grid; min-width: 0; gap: 12px; }
 .channel-field { display: grid; gap: 5px; min-width: 0; font-size: 0.875rem; font-weight: 550; }
-.channel-help { margin-block: 8px 12px; }
 .channels-settings .notice { margin-block: 8px 12px; }
 
 @container (max-width: 21rem) {
