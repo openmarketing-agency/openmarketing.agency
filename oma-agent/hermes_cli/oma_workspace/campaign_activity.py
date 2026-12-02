@@ -370,6 +370,48 @@ def log_page(text, offset):
     return {"text": result, "nextOffset": next_offset}
 
 
+_MAIN_TEXT = ("content", "output", "text", "result", "message", "error")
+
+
+def readable(text):
+    """Show a JSON tool result as text: short fields as `name: value` lines, then its main text.
+
+    Empty values and false flags (is_binary, not_found and the like) are left out."""
+    try:
+        value = json.loads(text) if text[:1] in "{[" else None
+    except (ValueError, RecursionError):
+        return text
+    if not isinstance(value, (dict, list)):
+        return text
+    if isinstance(value, list):
+        return json.dumps(value, ensure_ascii=False, indent=2)
+    main = next((key for key in _MAIN_TEXT if isinstance(value.get(key), str) and value[key]), None)
+    lines, nested = [], {}
+    for key, item in value.items():
+        if key == main:
+            continue
+        if item is None or item is False or item == "" or item == [] or item == {}:
+            continue
+        if isinstance(item, (dict, list)) or (isinstance(item, str) and ("\n" in item or len(item) > 200)):
+            nested[key] = item
+        else:
+            lines.append(f"{key}: {json.dumps(item, ensure_ascii=False) if not isinstance(item, str) else item}")
+    parts = ["\n".join(lines)] if lines else []
+    if main:
+        parts.append(value[main])
+    if nested:
+        parts.append(json.dumps(nested, ensure_ascii=False, indent=2))
+    return "\n\n".join(parts) or text
+
+
+def arguments_text(arguments):
+    try:
+        value = json.loads(arguments)
+    except (ValueError, RecursionError):
+        return arguments
+    return json.dumps(value, ensure_ascii=False, indent=2) if isinstance(value, (dict, list)) else arguments
+
+
 def tool_calls(value, clean):
     try:
         calls = json.loads(value or "[]")
@@ -384,7 +426,7 @@ def tool_calls(value, clean):
             if isinstance(name, str):
                 if not isinstance(arguments, str):
                     arguments = json.dumps(arguments, ensure_ascii=False) if isinstance(arguments, (dict, list)) else ""
-                result.append({"name": clean(name)[:200], "arguments": clean(arguments)})
+                result.append({"name": clean(name)[:200], "arguments": clean(arguments_text(arguments))})
     return result
 
 
@@ -403,6 +445,8 @@ def message_content(row, clean, chat_suffix):
     text = row["content"] if isinstance(row["content"], str) else ""
     if chat_suffix and row["role"] == "user":
         text = text.removesuffix(chat_suffix)
+    if row["role"] == "tool":
+        text = readable(text)
     return clean(text), tool_calls(row["tool_calls"], clean)
 
 
