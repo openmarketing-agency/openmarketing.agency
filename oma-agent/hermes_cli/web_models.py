@@ -85,6 +85,8 @@ class WhatsAppOnboardingApply(BaseModel):
     mode: Optional[str] = None
     allowed_users: Optional[str] = None
     profile: Optional[str] = None
+    # OMA's gateway watches channel settings under its own supervisor.
+    restart_gateway: bool = True
 
 class AudioTranscriptionRequest(BaseModel):
     data_url: str

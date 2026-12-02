@@ -2,48 +2,44 @@
 
 "use client";
 
-import { ChevronDown, Gamepad2, Hash, MessageCircle, MessagesSquare, RefreshCw, Send, ShieldCheck } from "lucide-react";
+import { ChevronDown, Gamepad2, MessageCircle, RefreshCw, Send, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
+import { WhatsAppLink } from "@/components/whatsapp-link";
 import { ChannelSetupGuide } from "@/components/channel-setup-guide";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { Channel, ChannelSettings, ChannelUpdate, ConnectableChannel } from "@/lib/channel-settings";
+import type { ChannelSettings, ChannelUpdate, PersonalChannel } from "@/lib/channel-settings";
 
 import "./channels-settings.css";
 
+type CredentialChannel = Exclude<PersonalChannel, "whatsapp">;
+
 const channelNames = {
   telegram: "Telegram",
-  slack: "Slack",
-  whatsapp_cloud: "WhatsApp Business",
-  whatsapp: "WhatsApp linked device",
+  whatsapp: "WhatsApp",
   discord: "Discord",
   signal: "Signal",
-  google_chat: "Google Chat",
-} satisfies Record<Channel, string>;
+} satisfies Record<PersonalChannel, string>;
 
 const connectionDetails = {
   telegram: { icon: Send, allowedLabel: "Allowed Telegram user IDs", placeholder: "123456789, 987654321", button: "Connect Telegram" },
-  slack: { icon: Hash, allowedLabel: "Allowed Slack member IDs", placeholder: "U012ABC3456, U078DEF9012", button: "Connect Slack" },
-  whatsapp_cloud: { icon: MessageCircle, allowedLabel: "Allowed WhatsApp phone numbers", placeholder: "15551234567, 15557654321", button: "Connect WhatsApp" },
   discord: { icon: Gamepad2, allowedLabel: "Allowed Discord user IDs", placeholder: "284102345871466496", button: "Connect Discord" },
   signal: { icon: ShieldCheck, allowedLabel: "Allowed Signal phone numbers or UUIDs", placeholder: "+15551234567", button: "Connect Signal" },
-  google_chat: { icon: MessagesSquare, allowedLabel: "Allowed Google Chat email addresses", placeholder: "you@example.com", button: "Connect Google Chat" },
-} satisfies Record<ConnectableChannel, { icon: typeof Send; allowedLabel: string; placeholder: string; button: string }>;
+} satisfies Record<CredentialChannel, { icon: typeof Send; allowedLabel: string; placeholder: string; button: string }>;
 
-const connectableChannels = Object.keys(connectionDetails) as ConnectableChannel[];
-const serviceAccountFileLimit = 8192;
+const connectableChannels = Object.keys(connectionDetails) as CredentialChannel[];
 
-function channelStatus(settings: ChannelSettings, platform: Channel) {
+function channelStatus(settings: ChannelSettings, platform: PersonalChannel) {
   const connection = settings.connections[platform];
   if (!connection) return "Agent update required";
   const { configured, disabled, state } = connection;
   if (disabled) return "Disabled";
-  if (state === "connected") return platform === "whatsapp_cloud" ? "Webhook listening" : "Connected";
+  if (state === "connected") return "Connected";
   if (state === "fatal") return "Connection error";
   if (state === "connecting" || state === "retrying") return "Connecting";
-  if (configured) return settings.gatewayRunning ? "Credentials saved" : "Gateway offline";
+  if (configured) return settings.gatewayRunning ? (platform === "whatsapp" ? "Link saved" : "Credentials saved") : "Gateway offline";
   return "Not connected";
 }
 
@@ -52,7 +48,7 @@ function Field({ id, label, children }: { id: string; label: string; children: R
 }
 
 function SecretField({ platform, field, label, saved, maxLength }: {
-  platform: ConnectableChannel;
+  platform: CredentialChannel;
   field: string;
   label: string;
   saved: boolean;
@@ -69,7 +65,7 @@ function SecretField({ platform, field, label, saved, maxLength }: {
 }
 
 function ConnectionRow({ platform, settings, busy, save }: {
-  platform: ConnectableChannel;
+  platform: CredentialChannel;
   settings: ChannelSettings;
   busy: boolean;
   save: (update: ChannelUpdate) => Promise<boolean>;
@@ -78,7 +74,6 @@ function ConnectionRow({ platform, settings, busy, save }: {
   const connection = settings.connections[platform];
   const saved = (key: string) => connection?.savedFields.includes(key) ?? false;
   const fields = connection?.publicFields;
-  const [fileError, setFileError] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -86,46 +81,11 @@ function ConnectionRow({ platform, settings, busy, save }: {
     const data = new FormData(form);
     const read = (key: string) => String(data.get(key) ?? "").trim();
     const allowedUsers = read("allowedUsers");
-    let update: ChannelUpdate;
-    switch (platform) {
-      case "telegram":
-      case "discord":
-        update = { kind: "connection", platform, values: { allowedUsers, botToken: read("botToken") } };
-        break;
-      case "slack":
-        update = { kind: "connection", platform, values: { allowedUsers, botToken: read("botToken"), appToken: read("appToken") } };
-        break;
-      case "whatsapp_cloud":
-        update = { kind: "connection", platform, values: {
-          allowedUsers, phoneNumberId: read("phoneNumberId"), accessToken: read("accessToken"),
-          appSecret: read("appSecret"), verifyToken: read("verifyToken"),
-        } };
-        break;
-      case "signal":
-        update = { kind: "connection", platform, values: { allowedUsers, httpUrl: read("httpUrl"), account: read("account") } };
-        break;
-      case "google_chat": {
-        const file = data.get("serviceAccountJson");
-        let serviceAccountJson = "";
-        setFileError("");
-        if (file instanceof File && file.name) {
-          if (file.size === 0 || file.size > serviceAccountFileLimit) {
-            setFileError("Choose a service account JSON file between 1 byte and 8 KB.");
-            return;
-          }
-          try {
-            serviceAccountJson = await file.text();
-          } catch {
-            setFileError("Couldn’t read the key file. Choose it again and retry.");
-            return;
-          }
-        }
-        update = { kind: "connection", platform, values: { allowedUsers, subscriptionName: read("subscriptionName"), serviceAccountJson } };
-        break;
-      }
-    }
+    const update: ChannelUpdate = platform === "signal"
+      ? { kind: "connection", platform, values: { allowedUsers, httpUrl: read("httpUrl"), account: read("account") } }
+      : { kind: "connection", platform, values: { allowedUsers, botToken: read("botToken") } };
     if (await save(update)) {
-      for (const input of form.querySelectorAll<HTMLInputElement>('input[type="password"], input[type="file"]')) input.value = "";
+      for (const input of form.querySelectorAll<HTMLInputElement>('input[type="password"]')) input.value = "";
     }
   }
 
@@ -148,23 +108,6 @@ function ConnectionRow({ platform, settings, busy, save }: {
           {platform === "discord" && (
             <SecretField platform={platform} field="botToken" label="Discord bot token" saved={saved("botToken")} maxLength={512} />
           )}
-          {platform === "slack" && (
-            <>
-              <SecretField platform={platform} field="botToken" label="Bot User OAuth Token (xoxb-)" saved={saved("botToken")} maxLength={4096} />
-              <SecretField platform={platform} field="appToken" label="App-level token (xapp-)" saved={saved("appToken")} maxLength={4096} />
-            </>
-          )}
-          {platform === "whatsapp_cloud" && (
-            <>
-              <Field id="channel-phone-number-id" label="Phone number ID">
-                <Input id="channel-phone-number-id" name="phoneNumberId" defaultValue={settings.phoneNumberId}
-                  inputMode="numeric" maxLength={25} required />
-              </Field>
-              <SecretField platform={platform} field="accessToken" label="Access token" saved={saved("accessToken")} maxLength={4096} />
-              <SecretField platform={platform} field="appSecret" label="App secret" saved={saved("appSecret")} maxLength={32} />
-              <SecretField platform={platform} field="verifyToken" label="Webhook verify token (16 or more characters)" saved={saved("verifyToken")} maxLength={256} />
-            </>
-          )}
           {platform === "signal" && (
             <>
               <Field id="signal-http-url" label="signal-cli HTTP URL">
@@ -179,28 +122,11 @@ function ConnectionRow({ platform, settings, busy, save }: {
               </Field>
             </>
           )}
-          {platform === "google_chat" && (
-            <>
-              <Field id="google-chat-subscription" label="Pub/Sub subscription name">
-                <Input id="google-chat-subscription" name="subscriptionName" maxLength={320} spellCheck={false}
-                  defaultValue={fields?.subscriptionName} placeholder="projects/my-project/subscriptions/chat-events"
-                  required={!saved("subscriptionName")} />
-              </Field>
-              <Field id="google-chat-service-key" label="Service account JSON key">
-                <Input id="google-chat-service-key" name="serviceAccountJson" type="file" accept=".json,application/json"
-                  aria-invalid={Boolean(fileError)} aria-describedby="google-chat-key-help"
-                  onChange={() => setFileError("")} required={!saved("serviceAccountJson")} />
-              </Field>
-              <p id="google-chat-key-help" role={fileError ? "alert" : undefined}>
-                {fileError || (saved("serviceAccountJson") ? "Key saved. Choose a new file to replace it." : "Choose the JSON key downloaded from Google Cloud.")}
-              </p>
-            </>
-          )}
           <Field id={`${platform}-allowed-users`} label={allowedLabel}>
             <Input id={`${platform}-allowed-users`} name="allowedUsers" defaultValue={connection.allowedUsers} maxLength={4096}
               placeholder={placeholder} required />
           </Field>
-          <p>{platform === "whatsapp_cloud" || platform === "signal"
+          <p>{platform === "signal"
             ? "Include the country code in phone numbers and separate entries with commas."
             : "Separate entries with commas."} Existing gateway access rules still apply.</p>
           <div><Button type="submit">{connection.configured ? "Save credentials" : button}</Button></div>
@@ -246,8 +172,6 @@ export function ChannelsSettings({ initial, initialError }: { initial?: ChannelS
     }
   }
 
-  const hasBridge = settings?.connections.whatsapp.configured || settings?.connections.whatsapp.state;
-
   return (
     <div className="channels-settings">
       <section aria-labelledby="connections-heading">
@@ -263,11 +187,21 @@ export function ChannelsSettings({ initial, initialError }: { initial?: ChannelS
           <>
             {!settings.gatewayRunning && <p className="notice">The gateway is offline. Saved changes apply when it starts.</p>}
             <div className="channel-connections">
+              <details className="channel-connection">
+                <summary>
+                  <MessageCircle size={18} aria-hidden="true" />
+                  <h3>{channelNames.whatsapp}</h3>
+                  <span className="channel-status" data-live={settings.connections.whatsapp.state === "connected"}>
+                    {channelStatus(settings, "whatsapp")}
+                  </span>
+                  <ChevronDown className="channel-chevron" size={16} aria-hidden="true" />
+                </summary>
+                <WhatsAppLink connection={settings.connections.whatsapp} onLinked={() => void load()} />
+              </details>
               {connectableChannels.map((platform) => (
                 <ConnectionRow key={platform} platform={platform} settings={settings} busy={busy} save={load} />
               ))}
             </div>
-            {hasBridge && <p className="channel-help">WhatsApp linked device · {channelStatus(settings, "whatsapp")}</p>}
           </>
         )}
       </section>

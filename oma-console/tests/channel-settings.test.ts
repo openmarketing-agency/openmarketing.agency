@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { channelSettings } from "../lib/channel-settings";
+import { channelSettings, whatsappLinkRequest, whatsappLinkStatus } from "../lib/channel-settings";
 
 const unconfigured = {
   configured: false,
@@ -60,7 +60,7 @@ test("missing required connections and invalid Slack data still fail validation"
   }
 });
 
-test("Channels shows connections and setup help when the agent has saved routes", (t) => {
+test("Channels offers personal connections and hides workplace forms when the agent has saved routes", (t) => {
   const require = createRequire(import.meta.url);
   const style = require.resolve("../components/channels-settings.css");
   const previous = require.cache[style];
@@ -87,12 +87,22 @@ test("Channels shows connections and setup help when the agent has saved routes"
   const html = renderToStaticMarkup(createElement(ChannelsSettings, { initial: settings }));
   assert.match(html, /Connections/);
   assert.match(html, /Allowed Telegram user IDs/);
-  assert.match(html, /Connect Slack/);
-  assert.match(html, /Connect WhatsApp/);
+  assert.match(html, /Link WhatsApp/);
+  assert.match(html, /Message yourself/);
   assert.match(html, /Connect Discord/);
   assert.match(html, /Connect Signal/);
-  assert.match(html, /Connect Google Chat/);
-  assert.match(html, /Service account JSON key/);
   assert.match(html, /Setup guide/);
-  assert.doesNotMatch(html, /Chat routing|Chat ID|Add route/);
+  assert.doesNotMatch(html, /Chat routing|Chat ID|Add route|Slack|Google Chat|WhatsApp Business|Access token/);
+});
+
+test("WhatsApp setup accepts only personal pairing actions and square QR matrices", () => {
+  const pairingId = "x".repeat(22);
+  assert.equal(whatsappLinkRequest.safeParse({ action: "start", reset: false }).success, true);
+  assert.equal(whatsappLinkRequest.safeParse({ action: "apply", pairingId }).success, true);
+  assert.equal(whatsappLinkRequest.safeParse({ action: "start", reset: false, mode: "bot" }).success, false);
+  assert.equal(whatsappLinkRequest.safeParse({ action: "status", pairingId: "../start" }).success, false);
+  const status = { pairingId, state: "waiting", error: null };
+  const qr = Array.from({ length: 29 }, () => "0".repeat(29));
+  assert.equal(whatsappLinkStatus.safeParse({ ...status, qr }).success, true);
+  assert.equal(whatsappLinkStatus.safeParse({ ...status, qr: [...qr, "1".repeat(29)] }).success, false);
 });

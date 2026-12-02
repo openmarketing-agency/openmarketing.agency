@@ -1794,24 +1794,93 @@ def approve_campaign_publication(root, campaign_id, publication_id, request):
     return campaign_publications(root, campaign_id, publication_id=publication_id, request=request, operation="approve")
 
 
-def read_kanban_dashboard(home, route):
-    # Keep the Hermes dashboard token inside the outer container. These requests never follow redirects.
+def request_local_dashboard(home, path, method="GET", body=None, *, timeout=2):
+    """Call the same installation's dashboard without forwarding its session token."""
     try:
         with open_directory(home) as directory:
             token, _ = read_file(directory, ".oma-dashboard-token")
         port = int(os.environ.get("HERMES_DASHBOARD_PORT", "9119"))
-        with closing(HTTPConnection("127.0.0.1", port, timeout=2)) as connection:
-            connection.request("GET", KANBAN_API + route, headers={"X-Hermes-Session-Token": token.decode().strip()})
+        with closing(HTTPConnection("127.0.0.1", port, timeout=timeout)) as connection:
+            connection.request(method, path, body=body, headers={
+                "X-Hermes-Session-Token": token.decode().strip(),
+                "Content-Type": "application/json",
+            })
             response = connection.getresponse()
             payload = response.read(2 * 1024 * 1024 + 1)
             if len(payload) > 2 * 1024 * 1024:
-                raise ValueError("Kanban response exceeds size limit.")
+                raise ValueError("Dashboard response exceeds size limit.")
             result = json.loads(payload)
     except (OSError, HTTPException, ValueError, WorkspaceError, RecursionError):
+        raise WorkspaceError(503, "Could not reach the local agent dashboard.") from None
+    return response.status, result
+
+
+def read_kanban_dashboard(home, route):
+    try:
+        status, result = request_local_dashboard(home, KANBAN_API + route)
+    except WorkspaceError:
         raise WorkspaceError(503, "Could not read the Kanban board status.") from None
     if not isinstance(result, dict):
         raise WorkspaceError(502, "Kanban returned invalid board data.")
-    return response.status, result
+    return status, result
+
+
+def manage_whatsapp_link(home, request):
+    """Proxy only the personal WhatsApp flow and render its QR locally."""
+    if not isinstance(request, dict):
+        raise WorkspaceError(422, "Choose a WhatsApp setup action.")
+    action = request.get("action")
+    base = "/api/messaging/whatsapp/onboarding/"
+    if action == "start" and set(request) == {"action", "reset"} and type(request["reset"]) is bool:
+        path, method = base + "start", "POST"
+        body = json.dumps({"mode": "self-chat", "reset_session": request["reset"]})
+    else:
+        pairing_id = request.get("pairingId")
+        if (action not in ("status", "apply", "cancel") or set(request) != {"action", "pairingId"}
+                or not isinstance(pairing_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{22}", pairing_id)):
+            raise WorkspaceError(422, "Invalid WhatsApp setup action.")
+        path = base + pairing_id
+        # OMA's supervisor owns the gateway. Its profile watcher reloads the saved settings.
+        method, body = {"status": ("GET", None), "apply": ("POST", '{"mode":"self-chat","restart_gateway":false}'),
+                        "cancel": ("DELETE", None)}[action]
+        if action == "apply":
+            path += "/apply"
+
+    status, result = request_local_dashboard(home, path, method, body, timeout=10)
+    if status in (404, 410) and action != "start":
+        raise WorkspaceError(410, "WhatsApp setup expired. Start a new link.")
+    if status == 409:
+        if action == "apply":
+            raise WorkspaceError(409, "WhatsApp is still finishing the link. Try saving again in a moment.")
+        raise WorkspaceError(409, "WhatsApp is in use. Cancel the other setup or wait for it to finish.")
+    if status != 200 or not isinstance(result, dict):
+        raise WorkspaceError(502, "The agent could not complete WhatsApp setup.")
+    if action in ("apply", "cancel"):
+        if result.get("ok") is not True:
+            raise WorkspaceError(502, "The agent could not complete WhatsApp setup.")
+        return {"ok": True}
+
+    pairing_id = result.get("pairing_id")
+    state = result.get("status")
+    if (not isinstance(pairing_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{22}", pairing_id)
+            or result.get("mode") != "self-chat"
+            or state not in ("starting", "waiting", "connected", "error", "expired", "cancelled")):
+        raise WorkspaceError(502, "The agent returned an invalid WhatsApp setup status.")
+    qr = result.get("qr_payload")
+    matrix = None
+    if state == "waiting" and isinstance(qr, str) and qr.isascii() and 0 < len(qr) <= 1024:
+        import qrcode
+
+        code = qrcode.QRCode(border=4)
+        code.add_data(qr)
+        matrix = ["".join("1" if dark else "0" for dark in row) for row in code.get_matrix()]
+    error = None
+    if state == "error":
+        detail = result.get("error")
+        error = ("This account requires a passkey. Use the local Hermes WhatsApp setup to link it."
+                 if isinstance(detail, str) and detail.startswith("This WhatsApp account requires passkey")
+                 else "Could not link WhatsApp. Start a new link and try again.")
+    return {"pairingId": pairing_id, "state": state, "qr": matrix, "error": error}
 
 
 def resolve_campaign_board(home, data):
@@ -2626,6 +2695,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             "/workspace/documents/layout": self.post_document_layout,
             "/workspace/onboarding/start": self.post_onboarding,
             "/workspace/onboarding/confirm": self.post_onboarding,
+            "/workspace/channels/whatsapp": self.post_whatsapp_link,
         }.get(self.path)
         if handler:
             return handler()
@@ -2785,6 +2855,20 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         else:
             status = 409 if lifecycle and result.get("missing_model") else 202 if lifecycle and result["state"] == "pausing" else 200
             self.reply(status, result)
+
+    def post_whatsapp_link(self):
+        try:
+            if self.headers.get_content_type() != "application/json":
+                raise WorkspaceError(415, "WhatsApp setup requires a JSON request.")
+            result = manage_whatsapp_link(self.server.root.parent, self.read_update(1024))
+        except WorkspaceError as error:
+            self.reply(error.status, {"message": str(error)})
+        except (ValueError, RecursionError):
+            self.reply(400, {"message": "Invalid WhatsApp setup request."})
+        except OSError:
+            self.reply(503, {"message": "Could not reach WhatsApp setup."})
+        else:
+            self.reply(200, result)
 
     def put_channels(self):
         try:
