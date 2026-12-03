@@ -19,8 +19,8 @@ import { tunnelHost } from './managed-tunnel-command';
 import { readManagedConnectorState } from './managed-tunnel-peer';
 import { checkManagerHome } from './native-app-operations';
 import { planConsoleIngress, resolveNativeSettings, type NativeSettings } from './native-compose';
-import { consoleOrigin } from './native-console-origin';
-import { operatorConfigName, parseOperatorConfig, readOperatorConfigSource, serializeOperatorConfig, type OperatorConfig } from './operator-config';
+import { consoleOrigin, publicHttpConsoleOrigin } from './native-console-origin';
+import { operatorConfigName, operatorHostingMode, parseOperatorConfig, readOperatorConfigSource, serializeOperatorConfig, type OperatorConfig } from './operator-config';
 
 export type HostingMode = NonNullable<NonNullable<OperatorConfig['ingress']>['mode']>;
 export type HostingStatus = {
@@ -31,6 +31,7 @@ export type HostingStatus = {
   acmeEmail?: string;
   bindAddress?: string;
   httpPort?: number;
+  recoveryPort?: number;
   trustedProxyIps?: string[];
   transition?: HostingApplyState;
   provisioningUrl?: string;
@@ -40,7 +41,7 @@ export type HostingStatus = {
 };
 
 const changeSchema = z.strictObject({
-  action: z.enum(['plan', 'apply', 'resume']), mode: z.enum(['local', 'direct', 'external', 'tunnel', 'managed-tunnel']),
+  action: z.enum(['plan', 'apply', 'resume']), mode: operatorHostingMode.or(z.literal('managed-tunnel')),
   consoleUrl: z.string().min(1).max(512).optional(), acmeEmail: z.string().max(254).trim().pipe(z.email()).optional(),
   bindAddress: z.string().max(15).refine(value => isIP(value) === 4).optional(),
   httpPort: z.number().int().min(1).max(65535).optional(), trustedProxyIps: z.array(z.string().min(1).max(64)).max(32).optional(),
@@ -62,6 +63,7 @@ export type HostingSettingsOptions = {
   readTransition?: (directory: string) => HostingApplyState | undefined | Promise<HostingApplyState | undefined>;
   activate?: (transition: HostingTransition) => Promise<void>;
   allowUnconfiguredController?: boolean;
+  allowPublicHttp?: boolean;
 };
 
 const invalid = (message?: string) => new AppBridgeError('consoleDomainInvalid', message);
@@ -84,7 +86,7 @@ export function parseHostingChange(input: unknown): HostingChange {
     mode !== 'managed-tunnel' && (provisioningUrl !== undefined || installationId !== undefined || enrollmentToken !== undefined) ||
     mode !== 'tunnel' && connectorToken !== undefined || action !== 'apply' && (connectorToken !== undefined || enrollmentToken !== undefined) ||
     mode === 'managed-tunnel' && consoleUrl !== undefined ||
-    (mode === 'tunnel' || mode === 'managed-tunnel') && (bindAddress !== undefined || httpPort !== undefined)) {
+    (mode === 'tunnel' || mode === 'managed-tunnel' || mode === 'public-http') && (bindAddress !== undefined || httpPort !== undefined)) {
     throw invalid('Use only the fields supported by the selected hosting mode.');
   }
   return consoleUrl === undefined ? parsed.data : { ...parsed.data, consoleUrl: hostingOrigin(consoleUrl).origin };
@@ -141,19 +143,26 @@ function makeCandidate(current: OperatorConfig, input: HostingChange & { mode: H
   const saved = (current.ingress?.mode ?? 'local') === mode;
   const publicMode = mode !== 'local';
   const before = resolveNativeSettings(current, browser);
-  const consolePort = before.ports.console;
+  const consolePort = current.ingress?.mode === 'public-http'
+    ? resolveNativeSettings({ ports: current.ports }, browser).ports.console : before.ports.console;
   const bindAddress = input.bindAddress ?? (saved ? current.ingress?.bindAddress : undefined) ?? (mode === 'direct' ? '0.0.0.0' : '127.0.0.1');
   const httpPort = input.httpPort ?? (saved ? current.ingress?.httpPort : undefined) ?? (mode === 'local' ? consolePort : mode === 'direct' ? 80 : 8080);
   const acmeEmail = input.acmeEmail ?? (saved ? current.ingress?.acmeEmail : undefined);
   const trustedProxyIps = input.trustedProxyIps ?? (saved ? current.ingress?.trustedProxyIps : undefined);
   const savedOrigin = saved && current.console?.url ? hostingOrigin(current.console.url) : undefined;
   const privateOrigin = savedOrigin && isLocalOrigin(savedOrigin) && Number(savedOrigin.port || 80) === consolePort ? savedOrigin.origin : undefined;
-  const origin = hostingOrigin(input.consoleUrl ?? (publicMode ? savedOrigin?.origin ?? '' : privateOrigin ?? `http://localhost:${consolePort}`));
+  const requestedOrigin = input.consoleUrl ?? (publicMode ? savedOrigin?.origin ?? '' : privateOrigin ?? `http://localhost:${consolePort}`);
+  let origin: URL;
+  if (mode === 'public-http') {
+    if (!requestedOrigin) throw invalid('Provide --console with the public HTTP origin on first setup.');
+    try { origin = publicHttpConsoleOrigin(requestedOrigin); }
+    catch (error) { throw invalid((error as Error).message); }
+  } else origin = hostingOrigin(requestedOrigin);
   if (!publicMode) {
     if (!isLocalOrigin(origin) || bindAddress !== '127.0.0.1') {
       throw invalid('Local hosting requires a private loopback HTTP Console.');
     }
-  } else {
+  } else if (mode !== 'public-http') {
     try { tunnelHost(origin.hostname); }
     catch { throw invalid('Enter a public DNS hostname for the Console.'); }
     if (origin.protocol !== 'https:') throw invalid('Public Console hosting requires HTTPS.');
@@ -163,8 +172,8 @@ function makeCandidate(current: OperatorConfig, input: HostingChange & { mode: H
     }
   }
   const candidate: OperatorConfig = { ...current,
-    console: { ...current.console, url: origin.origin, cookieSecure: publicMode, ...(publicMode ? { registrationEnabled: false } : {}) },
-    ingress: { mode, bindAddress, httpPort, httpsPort: current.ingress?.httpsPort, privatePort: current.ingress?.privatePort,
+    console: { ...current.console, url: origin.origin, cookieSecure: origin.protocol === 'https:', ...(publicMode ? { registrationEnabled: false } : {}) },
+    ingress: { mode, ...(mode !== 'public-http' ? { bindAddress, httpPort } : {}), httpsPort: current.ingress?.httpsPort, privatePort: current.ingress?.privatePort,
       ...(acmeEmail ? { acmeEmail } : {}), ...(trustedProxyIps ? { trustedProxyIps: [...new Set(trustedProxyIps)].sort() } : {}) },
   };
   try {
@@ -177,7 +186,9 @@ function makeCandidate(current: OperatorConfig, input: HostingChange & { mode: H
 
 function statusOf(mode: HostingStatus['mode'], expected: NativeSettings, managed: boolean, applied: boolean): HostingStatus {
   const listeners = expected.ingress!.listeners;
-  return { mode, consoleUrl: expected.console.OMA_APP_URL, managed, applied, bindAddress: listeners.bind_address, httpPort: listeners.http_port,
+  return { mode, consoleUrl: expected.console.OMA_APP_URL, managed, applied,
+    ...(mode === 'public-http' ? { bindAddress: '0.0.0.0', httpPort: listeners.public_console_port, recoveryPort: expected.ports.console }
+      : { bindAddress: listeners.bind_address, httpPort: listeners.http_port }),
     ...(listeners.acme_email ? { acmeEmail: listeners.acme_email } : {}),
     ...(mode === 'external' ? { trustedProxyIps: expected.ingress!.trustedPeers } : {}) };
 }
@@ -215,7 +226,7 @@ export function assertNoHostingAliasExposure(apps: InstalledApp[], previous: Ali
 export function createHostingSettingsControl(directory: string, {
   running, browser, ready, isCurrent, docker, activate, hasOwner = () => privateOwner(directory, docker),
   readTransition = async directory => (await import('./hosting-settings-apply')).readHostingApplyState(directory),
-  allowUnconfiguredController = false,
+  allowUnconfiguredController = false, allowPublicHttp = false,
 }: HostingSettingsOptions): HostingSettingsControl {
   directory = realpathSync(directory);
   const oma = join(directory, '.oma'), file = join(oma, operatorConfigName);
@@ -255,6 +266,7 @@ export function createHostingSettingsControl(directory: string, {
     },
     async change(value) {
       const input = parseHostingChange(value);
+      if (input.mode === 'public-http' && !allowPublicHttp) throw invalid('Public HTTP can only be configured from the host CLI.');
       assertInstalled();
       const applying = input.action !== 'plan';
       const run = async (): Promise<HostingChangeResult> => {
@@ -308,7 +320,7 @@ export function createHostingSettingsControl(directory: string, {
         const { mode } = input;
         const { text, settings, unchanged } = makeCandidate(current, { ...input, mode }, browser?.() ?? false, tunnel?.peer);
         const result: HostingChangeResult = { ...statusOf(mode, settings, false, applied(settings)), ...(tunnel ? { origin: tunnel.origin } : {}),
-          appDomains: [], dnsRequired: mode !== 'local' };
+          appDomains: [], dnsRequired: mode !== 'local' && mode !== 'public-http' };
         if (!applying) {
           await validateCatalogIngress(oma, settings).catch(error => {
             if (error instanceof Error && /^Console hostname .*already used by/.test(error.message)) throw new AppBridgeError('consoleDomainClaimed');

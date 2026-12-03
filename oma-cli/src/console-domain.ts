@@ -44,6 +44,9 @@ async function withConsoleOriginOperation<T>(directory: string, work: (stage: St
       const current = parseOperatorConfig(source);
       if (current.console?.platformManaged || readHostingEnrollment(oma)) throw new AppBridgeError('consoleDomainManaged');
       if (current.ingress?.mode === 'tunnel' && current.console?.url && consoleOrigin(current.console.url).origin !== url) throw new ManagedConsoleDomain();
+      if (current.ingress?.mode === 'public-http' && current.console?.url && consoleOrigin(current.console.url).origin !== url) {
+        throw new AppBridgeError('consoleDomainOverride', 'Change the public HTTP URL with oma hosting setup --mode public-http.');
+      }
       const candidate = { ...current, console: { ...current.console, url } };
       const text = current.console?.url === url ? source : serializeOperatorConfig(candidate);
       const persist = async () => {

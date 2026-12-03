@@ -6,13 +6,16 @@ import { assertNoHostingAliasExposure, createHostingSettingsControl, parseHostin
 import { randomUUID } from 'node:crypto';
 import { Context } from '../src/app-manager/core/context';
 import { acquireLock } from '../src/app-manager/core/lock';
+import { consoleRoutes } from '../src/app-manager/routing';
 import { Manifest } from '../src/app-manager/schemas';
-import { queueHostingApply } from '../src/hosting-settings-apply';
+import { queueHostingApply, runQueuedHostingApply } from '../src/hosting-settings-apply';
+import { saveConsoleOrigin } from '../src/console-domain';
 import { nativeDeploymentSettings, planConsoleIngress, resolveNativeSettings } from '../src/native-compose';
 import { readOperatorConfig } from '../src/operator-config';
 
 const localUrl = 'http://localhost:3000';
 const directUrl = 'https://console.example.test';
+const publicHttpUrl = 'http://203.0.113.10:3000';
 
 async function fixture(run: (data: { dir: string; oma: string; file: string }) => Promise<void>) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'oma-hosting-settings-')));
@@ -58,6 +61,61 @@ test('hosting plans are read-only and use safe mode-specific listener defaults',
   expect(await readFile(file, 'utf8')).toBe(original);
   expect(await lstat(join(oma, 'catalog-apps')).catch(error => error.code)).toBe('ENOENT');
   expect(await lstat(join(oma, '.operation')).catch(error => error.code)).toBe('ENOENT');
+}));
+
+test('public HTTP previews and queues a Console-only listener while keeping recovery local', async () => fixture(async ({ dir, file }) => {
+  const original = '# preserve operator preferences\nconsole: {docsEnabled: false}\n';
+  await writeFile(file, original, { mode: 0o600 });
+  const control = createHostingSettingsControl(dir, { running: nativeDeploymentSettings(dir), allowPublicHttp: true, hasOwner: () => true,
+    activate: transition => queueHostingApply(dir, transition, { launch: async () => {} }) });
+  const input = { mode: 'public-http', consoleUrl: publicHttpUrl };
+  expect(await control.change({ ...input, action: 'plan' })).toMatchObject({ ...input, bindAddress: '0.0.0.0', httpPort: 3000, dnsRequired: false });
+  expect(await readFile(file, 'utf8')).toBe(original);
+  expect(await control.change({ ...input, action: 'apply' })).toMatchObject({ ...input, applied: false, transition: { state: 'applying' } });
+  const settings = nativeDeploymentSettings(dir);
+  expect(settings.console).toMatchObject({ OMA_APP_URL: publicHttpUrl, OMA_COOKIE_SECURE: 'false', OMA_REGISTRATION_ENABLED: 'false', OMA_DOCS_ENABLED: 'false' });
+  const plan = planConsoleIngress(settings);
+  expect(plan.config).toMatchObject({ bind_address: '127.0.0.1', public_console_port: 3000, http_port: 3001, console_port: 3001, tls: 'off' });
+  expect(consoleRoutes(plan, 'http://oma-console-backend:13000').http.routers).toMatchObject({
+    'oma-core-console': { rule: 'Host(`203.0.113.10`)', entryPoints: ['public-console'] },
+    'oma-core-console-recovery': { rule: 'Host(`localhost`)', entryPoints: ['web'] },
+  });
+  expect(await control.status()).toMatchObject({ ...input, transition: { state: 'applying' } });
+  const lifecycle: string[] = [];
+  await runQueuedHostingApply(dir, { responseGraceMs: 0, lifecycle: async verb => { lifecycle.push(verb); } });
+  expect(lifecycle).toEqual(['stop', 'setup', 'start']);
+  const updated = createHostingSettingsControl(dir, { running: nativeDeploymentSettings(dir) });
+  expect(await updated.status()).toMatchObject({ ...input, applied: true, transition: { state: 'pending',
+    message: expect.stringContaining('Verify the HTTP URL') } });
+}));
+
+test('public HTTP needs the first URL and owner, reuses the saved URL, and restores the normal private port', async () => fixture(async ({ dir }) => {
+  const request = { mode: 'public-http', action: 'apply' };
+  let owner = false;
+  const control = createHostingSettingsControl(dir, { running: nativeDeploymentSettings(dir), allowPublicHttp: true, hasOwner: () => owner });
+  await expect(control.change(request)).rejects.toThrow(/--console.*first setup/);
+  await expect(control.change({ ...request, consoleUrl: publicHttpUrl })).rejects.toThrow(/first Console owner privately/);
+  owner = true;
+  await control.change({ ...request, consoleUrl: publicHttpUrl });
+  await expect(saveConsoleOrigin(dir, 'http://203.0.113.11:3000')).rejects.toThrow(/oma hosting setup --mode public-http/);
+  const repeat = createHostingSettingsControl(dir, { running: nativeDeploymentSettings(dir), allowPublicHttp: true, hasOwner: () => true,
+    activate: async () => { throw new Error('unexpected restart'); } });
+  expect(await repeat.change(request)).toMatchObject({ consoleUrl: publicHttpUrl, applied: true, recoveryPort: 3001 });
+  expect(await control.change({ action: 'apply', mode: 'local' })).toMatchObject({ consoleUrl: localUrl, httpPort: 3000 });
+  expect(planConsoleIngress(nativeDeploymentSettings(dir)).config.public_console_port).toBeUndefined();
+}));
+
+test('public HTTP rejects bypassing the CLI and invalid or conflicting origins', async () => fixture(async ({ dir }) => {
+  const input = { mode: 'public-http', action: 'plan' };
+  const running = nativeDeploymentSettings(dir);
+  const bridge = createHostingSettingsControl(dir, { running });
+  await expect(bridge.change({ ...input, consoleUrl: publicHttpUrl })).rejects.toThrow(/host CLI/);
+  const control = createHostingSettingsControl(dir, { running, allowPublicHttp: true });
+  for (const consoleUrl of ['http://127.0.0.2:3000', 'http://0.0.0.0:3000', directUrl, 'http://console.example.test:3000',
+    'http://[::1]:3000', 'http://203.0.113.10:18642', `${publicHttpUrl}/admin`]) {
+    await expect(control.change({ ...input, consoleUrl })).rejects.toThrow();
+  }
+  await expect(control.change({ ...input, consoleUrl: publicHttpUrl, bindAddress: '127.0.0.1' })).rejects.toThrow(/fields supported/);
 }));
 
 test('tunnel previews are read-only and only the pinned controller can be selected from the Console', async () => fixture(async ({ dir, oma, file }) => {

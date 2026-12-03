@@ -11,6 +11,7 @@ import { writeVolume, syncRouteVolume } from '../docker/volumes';
 // Container port Traefik listens on for private routes; published only as 127.0.0.1:<private_port>.
 export const PRIVATE_ENTRYPOINT_PORT = 8090;
 export const RECOVERY_ENTRYPOINT_PORT = 8091;
+export const PUBLIC_CONSOLE_ENTRYPOINT_PORT = 8092;
 export const consoleRouteFile = '_oma-core-console.yml';
 export const consoleNetwork = (ctx: Context) => `${ctx.volumePrefix}core_console`;
 export const ingressProbeHost = (ingress: InstanceConfig['ingress']) =>
@@ -281,6 +282,9 @@ export async function configureTraefik(ctx: Context, verifyRoutes = true) {
   staticConfig.entryPoints.private = { address: `:${PRIVATE_ENTRYPOINT_PORT}` };
   if (config.ingress.console_port && config.ingress.console_port !== config.ingress.http_port) {
     staticConfig.entryPoints.recovery = { address: `:${RECOVERY_ENTRYPOINT_PORT}` };
+  }
+  if (config.ingress.public_console_port !== undefined) {
+    staticConfig.entryPoints['public-console'] = { address: `:${PUBLIC_CONSOLE_ENTRYPOINT_PORT}` };
   }
   if (config.ingress.tls === 'acme') {
     staticConfig.entryPoints.websecure = { address: ':443' };

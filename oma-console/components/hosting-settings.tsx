@@ -10,14 +10,16 @@ import { CloudflareDashboardLink } from "./cloudflare-dashboard-link";
 
 const modeNames = {
   local: "Private only",
+  "public-http": "Public HTTP",
   direct: "Direct HTTPS",
   external: "External reverse proxy",
   tunnel: "Tunnel — your Cloudflare",
   "managed-tunnel": "Managed tunnel — hosting controller",
 } as const;
 
+const hostingInputMode = z.enum(["local", "direct", "external", "tunnel", "managed-tunnel"]);
 const statusSchema = z.object({
-  mode: z.enum(["local", "direct", "external", "tunnel", "managed-tunnel"]),
+  mode: z.enum([...hostingInputMode.options, "public-http"]),
   consoleUrl: z.string(),
   managed: z.boolean(),
   applied: z.boolean(),
@@ -32,7 +34,7 @@ const statusSchema = z.object({
   transition: z.object({ state: z.enum(["applying", "pending", "live", "failed"]), message: z.string().optional() }).optional(),
 });
 type HostingStatus = z.infer<typeof statusSchema>;
-const changeSchema = statusSchema.extend({ appDomains: z.array(z.string()), dnsRequired: z.boolean() });
+const changeSchema = statusSchema.extend({ mode: hostingInputMode, appDomains: z.array(z.string()), dnsRequired: z.boolean() });
 type HostingChange = z.infer<typeof changeSchema>;
 type StandardInputs = Pick<HostingStatus, "acmeEmail" | "bindAddress" | "httpPort" | "trustedProxyIps"> & {
   mode: "local" | "direct" | "external";
@@ -41,6 +43,7 @@ type StandardInputs = Pick<HostingStatus, "acmeEmail" | "bindAddress" | "httpPor
 type TunnelInputs = { mode: "tunnel"; consoleUrl: string };
 type ManagedInputs = { mode: "managed-tunnel"; provisioningUrl: string; installationId: string };
 type HostingInputs = StandardInputs | TunnelInputs | ManagedInputs;
+type HostingInputMode = HostingInputs["mode"];
 type HostingPlan = { inputs: HostingInputs; result: HostingChange };
 type ResumeRequest = { mode: "managed-tunnel"; action: "resume" };
 type HostingUpdate = (HostingInputs & { action: "plan" }) | (StandardInputs & { action: "apply" }) |
@@ -106,6 +109,7 @@ const modeSelectClass = "h-11 w-full rounded-md border border-input bg-card px-3
 
 const cloudflareDnsHelp: Record<HostingStatus["mode"], string> = {
   local: "Private only does not need public DNS. Use Cloudflare DNS Records only for domains you manage separately.",
+  "public-http": "Public HTTP does not require public DNS. Use Cloudflare DNS Records only for domains you manage separately.",
   direct: "If Cloudflare hosts your domain, select its zone and add a record for the Console hostname pointing to this server’s public ingress.",
   external: "If Cloudflare hosts your domain, select its zone and point the Console hostname to your public reverse proxy, not the private OMA listener.",
   tunnel: "A published application route creates its DNS record in Cloudflare. Use DNS Records to check that record, not to set up the route itself.",
@@ -136,11 +140,12 @@ function HostingStatusView({ status }: { status: HostingStatus }) {
     failed: "Hosting change failed",
   }[transition.state] : applied ? mode === "local" ? "Applied" : "Applied; public reachability not verified" : "Pending apply";
   const waiting = transition?.state === "applying" || (transition?.state === "pending" && !applied);
-  const checkPublic = !privateManaged && mode !== "local" && applied && (!transition || transition.state === "pending");
+  const checkPublic = !privateManaged && mode !== "local" && mode !== "public-http" && applied && (!transition || transition.state === "pending");
 
   return <div className="grid gap-1 text-sm" role="status">
     <p>{modeNames[mode]} · {label}</p>
     <p>{privateManaged ? "Private recovery address" : "Console address"}: <strong className="break-all">{consoleUrl}</strong></p>
+    {mode === "public-http" && <p className="text-muted-foreground">Public HTTP is unencrypted and can only be enabled from the OMA CLI.</p>}
     {privateManaged && <p className="text-muted-foreground">The assigned Console URL is not published yet. Continue using private recovery.</p>}
     {status.connectorState && <p>Connector status: <strong>{status.connectorState}</strong></p>}
     {transition?.message && <p className="break-words text-muted-foreground">{transition.message}</p>}
@@ -166,7 +171,7 @@ function httpsOrigin(value?: string) {
 
 const trustedControllerHelp = "Ask your host administrator to set hosting.trustedProvisioningUrl to the trusted controller origin (HTTPS), then check status again.";
 
-export function HostingModeFields({ mode, status }: { mode: HostingStatus["mode"]; status: HostingStatus }) {
+export function HostingModeFields({ mode, status }: { mode: HostingInputMode; status: HostingStatus }) {
   if (mode === "local") return <p className="text-sm text-muted-foreground">Keep the Console on its private loopback address. Access it from the host or through SSH port forwarding.</p>;
   if (mode === "managed-tunnel") {
     const trustedOrigin = httpsOrigin(status.provisioningUrl);
@@ -207,7 +212,7 @@ export function HostingModeFields({ mode, status }: { mode: HostingStatus["mode"
   </>;
 }
 
-export function readHostingInputs(data: FormData, mode: HostingStatus["mode"], trustedProvisioningUrl?: string): HostingInputs {
+export function readHostingInputs(data: FormData, mode: HostingInputMode, trustedProvisioningUrl?: string): HostingInputs {
   if (mode === "local") return { mode };
   const get = (name: string) => String(data.get(name) ?? "").trim();
   if (mode === "managed-tunnel") {
@@ -290,9 +295,9 @@ export function HostingEditor({ initial }: { initial: HostingStatus }) {
   const [error, setError] = useState<string>();
   const [uncertain, setUncertain] = useState(false);
   const readOnly = status.managed || status.mode === "managed-tunnel" || status.mode === "tunnel" && status.connectorState !== "disabled";
-  const editableModes: HostingStatus["mode"][] = ["local", "direct", "external"];
+  const editableModes: HostingInputMode[] = ["local", "direct", "external"];
   if (status.mode === "local" && status.applied) editableModes.push("tunnel", "managed-tunnel");
-  const canPreview = mode !== "managed-tunnel" || !!httpsOrigin(status.provisioningUrl);
+  const canPreview = mode !== "public-http" && (mode !== "managed-tunnel" || !!httpsOrigin(status.provisioningUrl));
   const applying = busy === "apply" || status.transition?.state === "applying";
   const canResume = status.mode === "managed-tunnel" && status.canResume === true;
 
@@ -379,10 +384,11 @@ export function HostingEditor({ initial }: { initial: HostingStatus }) {
             if (value) setMode(value);
             setError(undefined);
           }}>
+            {status.mode === "public-http" && <option value="public-http" disabled>{modeNames["public-http"]} (current)</option>}
             {editableModes.map((value) => <option key={value} value={value}>{modeNames[value]}</option>)}
           </select>
         </label>
-        <HostingModeFields key={`${mode}-${formVersion}`} mode={mode} status={status} />
+        {mode !== "public-http" && <HostingModeFields key={`${mode}-${formVersion}`} mode={mode} status={status} />}
         {!plan && <Button type="submit" className="justify-self-start" disabled={!canPreview}>{busy === "plan" ? "Planning…" : "Plan hosting change"}</Button>}
       </fieldset>
     </form>}

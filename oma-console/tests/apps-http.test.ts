@@ -46,6 +46,26 @@ test("hosting exposes a distinct read-only managed tunnel status without leaking
   assert.deepEqual(host.calls.map(call => call.path), ["/console/hosting"]);
 });
 
+test("hosting exposes CLI-only public HTTP as read-only status", async (t) => {
+  const status = { mode: "public-http", consoleUrl: "http://192.0.2.42:3000", bindAddress: "0.0.0.0", httpPort: 3000,
+    managed: false, applied: true };
+  const host = await fixture(t);
+  host.setHostingStatus(status);
+  const url = `${origin}/api/settings/hosting`;
+  const response = await hostingResponse(new Request(url), user);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), status);
+
+  for (const action of ["plan", "apply"]) {
+    const rejected = await hostingResponse(new Request(url, {
+      method: "POST", headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ action, mode: status.mode, consoleUrl: status.consoleUrl, httpPort: status.httpPort }),
+    }), user);
+    assert.equal(rejected.status, 422);
+  }
+  assert.deepEqual(host.calls, [{ path: "/console/hosting", auth: `Bearer ${key}`, body: undefined }]);
+});
+
 function consoleDomain(body?: unknown, options?: { origin?: string; fetchSite?: string; who?: () => Promise<{ id: string } | null> }) {
   return consoleDomainResponse(new Request(`${origin}/api/settings/console-domain`, {
     method: body === undefined ? "GET" : "POST",
@@ -58,6 +78,8 @@ function consoleDomain(body?: unknown, options?: { origin?: string; fetchSite?: 
 
 async function fixture(t: import("node:test").TestContext, camofox?: { status: number; body: unknown }) {
   const calls: Array<{ path: string; auth?: string; body?: unknown }> = [];
+  let hostingStatus: object = { mode: "managed-tunnel", managed: true, applied: false, consoleUrl: origin,
+    connectorState: "missing", canResume: true, installationToken: key };
   let campaigns: unknown = [];
   let aliases = publicRoutes.routes[0].domains;
   const server = createServer(async (req, res) => {
@@ -68,8 +90,7 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
     calls.push({ path, auth: req.headers.authorization, body });
     res.setHeader("Content-Type", "application/json");
     if (path === "/console/hosting") {
-      res.end(JSON.stringify({ mode: "managed-tunnel", managed: true, applied: false, consoleUrl: origin,
-        connectorState: "missing", canResume: true, installationToken: key }));
+      res.end(JSON.stringify(hostingStatus));
       return;
     }
     if (path === "/apps/camofox" && camofox) {
@@ -140,7 +161,7 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
     process.env[name] = value;
     t.after(() => { if (old === undefined) delete process.env[name]; else process.env[name] = old; });
   }
-  return { calls, setCampaigns: (value: unknown) => { campaigns = value; } };
+  return { calls, setCampaigns: (value: unknown) => { campaigns = value; }, setHostingStatus: (value: object) => { hostingStatus = value; } };
 }
 
 test("reads and stages the Console URL using only the private operator bridge", async (t) => {

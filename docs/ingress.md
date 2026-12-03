@@ -31,6 +31,8 @@ sudo oma hosting setup --mode direct --console https://console.example.com \
 
 After privately creating the owner, use `--apply` instead of `--plan`. The host closes public registration and applies the change. Use `sudo oma hosting status` to check the result, then verify the public URL and sign in. Traefik terminates HTTPS and obtains certificates from Let's Encrypt. OMA does not modify DNS or firewall rules for direct HTTPS.
 
+For temporary access using only an IPv4 address and a restricted inbound rule, see [Public HTTP by IP](hosting-modes.md#6-public-http-by-ip-public-http). That mode is CLI-only and does not provide encryption.
+
 ## Private host (Agent37)
 
 - **Enrolled Agent37 VM:** [enrollment, connector start and Console provisioning](managed-tunnel.md#enrolled-installations) are separate host commands. Use Agent37's API for VM lifecycle and SSH for commands inside the VM. The connector forwards the original public `Host` directly to Traefik; the Console does not use Agent37's preview proxy or public ports. This repository provides the VM workflow, not the hosting controller or enrolled app publication.

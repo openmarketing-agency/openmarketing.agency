@@ -1,7 +1,7 @@
 import { isAbsolute, join } from 'node:path';
 import { isIP } from 'node:net';
 import type { InstanceConfig } from './app-manager/schemas';
-import { consoleOrigin } from './native-console-origin';
+import { consoleOrigin, publicHttpConsoleOrigin } from './native-console-origin';
 import { relayDirectory, relayEntrypoint, relayMount } from './console-relay';
 import { readOperatorConfig, type OperatorConfig } from './operator-config';
 import { readManagedTunnelPeer } from './managed-tunnel-peer';
@@ -28,21 +28,32 @@ export function resolveNativeSettings(config: OperatorConfig, browser = false, m
   const { console: policy, ingress, maintenance, ports: overrides } = config;
   const ports: NativePorts = { ...defaultPorts };
   for (const key of Object.keys(ports) as (keyof NativePorts)[]) ports[key] = overrides?.[key] ?? ports[key];
+  const backendPort = overrides?.consoleBackend ?? 13000;
+  const privatePort = ingress?.privatePort ?? 8090;
+  const publicOrigin = ingress?.mode === 'public-http' ? publicHttpConsoleOrigin(policy?.url ?? '') : undefined;
+  const publicPort = publicOrigin ? Number(publicOrigin.port || 80) : undefined;
+  if (publicPort === ports.console) {
+    const occupied = new Set([...Object.values(ports), backendPort, privatePort]);
+    let recoveryPort = defaultPorts.console + 1;
+    while (occupied.has(recoveryPort)) recoveryPort++;
+    ports.console = recoveryPort;
+  }
   const active = Object.entries(ports).filter(([name]) => name !== 'camofox' || browser).map(([, port]) => port);
   if (new Set(active).size !== active.length) throw new Error('OMA native listeners require distinct ports.');
-  const url = consoleOrigin(policy?.url ?? `http://localhost:${ports.console}`);
+  const url = publicOrigin ?? consoleOrigin(policy?.url ?? `http://localhost:${ports.console}`);
   const console = { OMA_APP_URL: url.origin, OMA_CORS_ORIGINS: JSON.stringify(policy?.corsOrigins ?? []),
     OMA_COOKIE_SECURE: String(policy?.cookieSecure ?? (url.protocol === 'https:')),
     OMA_REGISTRATION_ENABLED: String(policy?.registrationEnabled ?? true), OMA_DOCS_ENABLED: String(policy?.docsEnabled ?? true) };
   const direct = ingress?.mode === 'direct';
-  const bind_address = ingress?.bindAddress ?? (direct ? '0.0.0.0' : '127.0.0.1');
+  const bind_address = publicOrigin ? '127.0.0.1' : ingress?.bindAddress ?? (direct ? '0.0.0.0' : '127.0.0.1');
   const listeners: Partial<IngressConfig> = { tls: direct ? 'acme' : 'off', bind_address,
-    http_port: ingress?.httpPort ?? (direct ? 80 : bind_address === '127.0.0.1' ? ports.console : 8080),
-    https_port: ingress?.httpsPort ?? 443, private_port: ingress?.privatePort ?? 8090,
+    http_port: publicOrigin ? ports.console : ingress?.httpPort ?? (direct ? 80 : bind_address === '127.0.0.1' ? ports.console : 8080),
+    https_port: ingress?.httpsPort ?? 443, private_port: privatePort,
+    ...(publicPort === undefined ? {} : { public_console_port: publicPort }),
     acme_email: ingress?.acmeEmail ?? null };
   const trustedPeers = ingress?.mode === 'tunnel' ? managedPeer && isIP(managedPeer) ? [managedPeer] : [] : ingress?.trustedProxyIps ?? [];
   return { ports, console, ...(policy?.platformManaged ? { platformManaged: true } : {}), incidentMonitoring: maintenance?.incidentMonitoring ?? true,
-    ingress: { listeners, backendPort: overrides?.consoleBackend ?? 13000, trustedPeers, ...(ingress?.mode === 'tunnel' ? { tunnel: true } : {}) } };
+    ingress: { listeners, backendPort, trustedPeers, ...(ingress?.mode === 'tunnel' ? { tunnel: true } : {}) } };
 }
 
 export function planConsoleIngress(settings: NativeSettings, previous?: Pick<InstanceConfig, 'ingress' | 'base_domain'>) {
@@ -60,8 +71,10 @@ export function planConsoleIngress(settings: NativeSettings, previous?: Pick<Ins
   const local = origin.hostname === 'localhost' || origin.hostname === '127.0.0.1';
   const https = origin.protocol === 'https:';
   const sharedRecovery = config.console_port === config.http_port && bind_address === '127.0.0.1';
+  const publicHttp = config.public_console_port !== undefined;
   const ports = [settings.ports.gateway, settings.ports.workspace, settings.ports.dashboard, settings.ports.appManager,
     settings.ports.camofox, settings.ingress?.backendPort ?? 13000, config.private_port, config.http_port,
+    ...(publicHttp ? [config.public_console_port] : []),
     ...(tls === 'acme' ? [config.https_port] : []), ...(!sharedRecovery ? [config.console_port] : [])];
   if (new Set(ports).size !== ports.length) throw new Error('OMA native and ingress listeners require distinct ports (except shared loopback HTTP/Console).');
   if (tls === 'acme' && bind_address === '127.0.0.1') throw new Error('Direct ACME requires a publicly reachable ingress bind address and HTTP challenge.');
@@ -71,10 +84,15 @@ export function planConsoleIngress(settings: NativeSettings, previous?: Pick<Ins
   const trustedPeers = https && tls === 'off' ? settings.ingress?.trustedPeers ?? [] : [];
   if (https && tls === 'off' && !trustedPeers.length) throw new Error('Configure an ingress for HTTPS: use direct ACME, managed tunnel setup, or ingress.trustedProxyIps for an external proxy.');
   const canonicalPort = Number(origin.port || (https ? 443 : 80));
-  if ((!https || tls === 'acme') && canonicalPort !== (local ? config.console_port : https ? config.https_port : config.http_port)) {
+  if (publicHttp) {
+    publicHttpConsoleOrigin(origin.origin);
+    if (!sharedRecovery || tls !== 'off' || canonicalPort !== config.public_console_port) {
+      throw new Error('Public HTTP needs a separate listener and a loopback recovery route.');
+    }
+  } else if ((!https || tls === 'acme') && canonicalPort !== (local ? config.console_port : https ? config.https_port : config.http_port)) {
     throw new Error('console.url port must match the configured ingress listener.');
   }
-  return { config, origin, trustedPeers, entrypoint: local ? sharedRecovery ? 'web' : 'recovery' : tls === 'acme' ? 'websecure' : 'web' };
+  return { config, origin, trustedPeers, entrypoint: publicHttp ? 'public-console' : local ? sharedRecovery ? 'web' : 'recovery' : tls === 'acme' ? 'websecure' : 'web' };
 }
 
 const noChown = { create_host_path: false };
