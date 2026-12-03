@@ -2,7 +2,7 @@ import { version } from '../package.json';
 import { resolve } from 'node:path';
 import { runApps } from './app-manager/cli';
 import { cliVersions, compare, nativeVersions, versionArg, type Channel } from './release';
-import { cliHostPlatform, installCli, upgradeCli } from './self-update';
+import { cliHostPlatform, installCli, managedCliForUpgrade, upgradeCli } from './self-update';
 import { applyQueuedHosting, applyStack, browserStatus, cleanDevStack, devStack, installed, lifecycle, logs, setBrowser, stackStatus, superviseInstalledAgent } from './stack';
 import { consoleProbe, installedCatalogDocker, installedTunnelSettings, nativeHostPlatform } from './native-stack';
 import { cleanLocalDev, isLocalDev, localDevStatus, runLocalDev, setupLocalDev, startLocalBackground, stopLocalDev } from './local-dev';
@@ -43,7 +43,7 @@ const help = `OMA CLI
 Structured commands accept --output text|json (default: text).`;
 const cliHelp = `Manage the OMA executable (independent from Docker and the stack):
 
-  oma cli install            Install the extracted native binary at /usr/local/bin/oma
+  oma cli install            Install the extracted native binary at ~/.local/bin/oma (no sudo)
   oma cli status             Show the running CLI version and executable
   oma cli versions           List stable releases for this CLI host platform
   oma cli updates            Check for a newer CLI release
@@ -141,6 +141,7 @@ async function cliCommand([command, ...args]: string[]) {
     if (positional.length > 1) return invalid();
     const requested = positional[0] && versionArg(positional[0]);
     if (requested && compare(requested, version) <= 0) throw new Error(`CLI upgrade must be newer than ${version}.`);
+    managedCliForUpgrade();
     const platform = cliHostPlatform();
     const list = await cliVersions(platform);
     const target = requested || list[0];
@@ -151,8 +152,8 @@ async function cliCommand([command, ...args]: string[]) {
   }
   if (positional.length) return invalid();
   if (command === 'install') {
-    const changed = await installCli();
-    return emit(output, { version, changed }, changed ? `Installed oma-cli ${version}.` : `oma-cli ${version} is already installed.`);
+    const { changed, executable } = await installCli();
+    return emit(output, { version, changed }, changed ? `Installed oma-cli ${version} at ${executable}.` : `oma-cli ${version} is already installed at ${executable}.`);
   }
   if (command === 'status') return emit(output, { version, executable: process.execPath }, `oma-cli ${version} (${process.execPath})`);
   if (command === 'versions' || command === 'updates') return catalog('cli', command, output);

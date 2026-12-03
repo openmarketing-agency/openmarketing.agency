@@ -4,14 +4,14 @@ The `oma` binary runs on the host, supervises the native Agent itself, and keeps
 
 ## Install and manage
 
-Use the [CLI release index](https://release.openmarketing.agency/oma-cli/versions/releases.json) to find a version. Download the archive matching your OS and architecture and `SHA256SUMS` from `https://release.openmarketing.agency/oma-cli/versions/X.Y.Z/`. Verify the matching checksum, extract the archive, and run `sudo ./oma cli install`. This installs only `/usr/local/bin/oma`; it doesn't need Docker. Run administrative stack commands with `sudo` from the installation directory. Older Linux-only releases do not provide macOS artifacts.
+Use the [CLI release index](https://release.openmarketing.agency/oma-cli/versions/releases.json) to find a version. Download the archive matching your OS and architecture and `SHA256SUMS` from `https://release.openmarketing.agency/oma-cli/versions/X.Y.Z/`. Verify the matching checksum, extract the archive, and run `./oma cli install` without `sudo`. This installs only `~/.local/bin/oma` and doesn't need Docker. If the directory isn't on `PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to your Bash or Zsh startup file, or run `~/.local/bin/oma` directly. The installer does not edit shell files or replace a system binary at `/usr/local/bin/oma`. The separate administrative stack commands still require `sudo`; invoke them with an administrator-managed CLI binary. Older Linux-only releases do not provide macOS artifacts.
 
 | Stack commands | CLI commands |
 | --- | --- |
 | `oma versions` lists stable stack releases for this platform. | `oma cli versions` lists matching CLI releases. |
 | `oma install [X.Y.Z]` verifies the native agent archive, pulls the pinned console image, and prepares stopped services. | `oma cli status` shows the running executable and CLI version. |
 | `oma updates` checks for a newer stack release. | `oma cli updates` checks for a newer binary. |
-| `oma upgrade [X.Y.Z]` preserves installation state, checks readiness when the stack was running, and restores the snapshot on failed startup. | `sudo oma cli upgrade [X.Y.Z]` verifies and atomically replaces the managed binary only. |
+| `oma upgrade [X.Y.Z]` preserves installation state, checks readiness when the stack was running, and restores the snapshot on failed startup. | `oma cli upgrade [X.Y.Z]` verifies and atomically replaces the per-user binary without `sudo`. |
 
 Run `oma` from the installation directory every time. It stores Compose files, release metadata and settings in `./.oma`, Agent data in `./.oma/agent`, and the Console database and keys in `./.oma/console`. Use `sudo oma hosting setup --help` or [Settings → Hosting](../docs/hosting-modes.md) to configure public hosting. Optional host settings go in `.oma/config.yaml` ([example](../config.example.yaml)); the old stack `.env` and corresponding shell overrides are not read. Each directory has a separate Compose project; use distinct host ports when running more than one. The Docker daemon must have access to the directory for bind mounts. `status` and `doctor` support `--output text|json`; progress goes to stderr. For local development, build a native binary with `bun run build --current`.
 
