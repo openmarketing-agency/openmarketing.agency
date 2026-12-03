@@ -1012,3 +1012,7 @@
 .campaign-integration-preview { display: grid; gap: 4px; justify-items: start; width: min(100%, 36rem); padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--ground); font-size: 0.875rem; overflow-wrap: anywhere; }
 .campaign-integration-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--muted); font-size: 0.875rem; }
 .campaign-integration-panel a { text-decoration: underline; }
+
+.campaign-activity-log .campaign-log-warning { color: var(--warning); background: var(--warning-soft); }
+.campaign-activity-log .campaign-log-error { color: var(--negative); background: var(--negative-soft); font-weight: 600; }
+.campaign-activity-log .campaign-log-heading { font-weight: 600; }

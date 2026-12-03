@@ -45,17 +45,37 @@ function Pager({ offset, next, step, onPage, singular }: {
   </div>;
 }
 
-function TextPages({ path, fields, refresh, empty, label, markdown = false }: {
+/** Readable runtime logs mark problems with ⚠ (warning) or ✕ (error) after the time column. */
+function LogLines({ text, label }: { text: string; label: string }) {
+  return <pre className="campaign-activity-log" tabIndex={0} aria-label={label}>
+    {text.split("\n").map((line, index) => {
+      const problem = /^\s*(?:\d\d:\d\d:\d\d)?\s+(⚠|✕) /.exec(line)?.[1];
+      const heading = /^(?:Summary|Problems \(\d+\)|Events|── .*)$/.test(line);
+      return <span key={index} className={problem === "✕" ? "campaign-log-error" : problem ? "campaign-log-warning" : heading ? "campaign-log-heading" : undefined}>
+        {line}{"\n"}</span>;
+    })}
+  </pre>;
+}
+
+function TextPages({ path, fields, refresh, empty, label, markdown = false, runtime = false }: {
   path: string; fields: Record<string, string | number>; refresh: number; empty: string; label: string; markdown?: boolean;
+  /** A Hermes runtime log: Workspace summarizes it unless the raw text is asked for. */
+  runtime?: boolean;
 }) {
   const [offset, setOffset] = useState(0);
-  const result = useCampaignFeed<CampaignActivityText>(pathWith(path, { ...fields, offset }), refresh, offset === 0);
+  const [raw, setRaw] = useState(false);
+  const result = useCampaignFeed<CampaignActivityText>(pathWith(path, { ...fields, offset, ...(raw && { format: "raw" }) }), refresh, offset === 0);
   return <>
+    {runtime && <div className="campaign-progress-filters" role="group" aria-label={`${label} format`}>
+      <Button type="button" variant="ghost" aria-pressed={!raw} onClick={() => { setRaw(false); setOffset(0); }}>Summary</Button>
+      <Button type="button" variant="ghost" aria-pressed={raw} onClick={() => { setRaw(true); setOffset(0); }}>Raw log</Button>
+    </div>}
     {!result && <p role="status">Loading {label.toLowerCase()}…</p>}
     {result?.error && <p className="form-error" role="status">{result.error}</p>}
     {result?.data && <>
       {!result.data.text ? <p>{empty}</p>
         : markdown ? <MarkdownContent className="doc-compact campaign-activity-markdown" text={result.data.text} />
+        : runtime && !raw ? <LogLines text={result.data.text} label={label} />
         : <pre className="campaign-activity-log" tabIndex={0} aria-label={label}>{result.data.text}</pre>}
       <Pager offset={offset} next={result.data.nextOffset} step={24000} onPage={setOffset} singular={label} />
     </>}
@@ -106,7 +126,8 @@ function Detail({ item, path, refresh, onParent }: {
   const fields = { kind: item.kind, profile: item.profile, ref: item.ref };
   const parent = item.parent;
   if (item.kind !== "session") {
-    return <TextPages path={path} fields={fields} refresh={refresh} empty="No output has been recorded yet." label="Log" />;
+    return <TextPages path={path} fields={fields} refresh={refresh} empty="No output has been recorded yet." label="Log"
+      runtime={item.kind === "profile-log"} />;
   }
   return <>
     <div className="campaign-progress-row campaign-activity-identity"><code>{item.ref}</code>
@@ -119,7 +140,7 @@ function Detail({ item, path, refresh, onParent }: {
     </div>
     {view === "transcript" ? <Transcript path={path} fields={fields} refresh={refresh} />
       : <TextPages path={path} fields={{ ...fields, view: "log" }} refresh={refresh}
-        empty="No retained runtime logs are tagged with this session." label="Runtime log" />}
+        empty="No retained runtime logs are tagged with this session." label="Runtime log" runtime />}
   </>;
 }
 
