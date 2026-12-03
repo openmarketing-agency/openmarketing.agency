@@ -4,16 +4,25 @@ The `oma` binary runs on the host, supervises the native Agent itself, and keeps
 
 ## Install and manage
 
-Use the [CLI release index](https://release.openmarketing.agency/oma-cli/versions/releases.json) to find a version. Download the archive matching your OS and architecture and `SHA256SUMS` from `https://release.openmarketing.agency/oma-cli/versions/X.Y.Z/`. Verify the matching checksum, extract the archive, and run `./oma cli install` without `sudo`. This installs only `~/.local/bin/oma` and doesn't need Docker. If the directory isn't on `PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to your Bash or Zsh startup file, or run `~/.local/bin/oma` directly. The installer does not edit shell files or replace a system binary at `/usr/local/bin/oma`. The separate administrative stack commands still require `sudo`; invoke them with an administrator-managed CLI binary. Older Linux-only releases do not provide macOS artifacts.
+Use the [CLI release index](https://release.openmarketing.agency/oma-cli/versions/releases.json) to find a version. Download the archive matching your OS and architecture and `SHA256SUMS` from `https://release.openmarketing.agency/oma-cli/versions/X.Y.Z/`. Verify the matching checksum, extract the archive, and run `sudo ./oma cli install` to put a root-owned binary at `/usr/local/bin/oma`. It doesn't need Docker. The destination and its parents must be root-owned and not writable by group or others; do not relax ownership checks on shared directories. For administrative stack commands, use `sudo /usr/local/bin/oma` if `sudo oma` cannot find it or resolves another copy.
+
+For an optional per-user copy, run `./oma cli install` without `sudo` to install `~/.local/bin/oma`. If the directory isn't on `PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to your Bash or Zsh startup file, or run `~/.local/bin/oma` directly. Neither installer edits shell files. Older Linux-only releases do not provide macOS artifacts.
 
 | Stack commands | CLI commands |
 | --- | --- |
 | `oma versions` lists stable stack releases for this platform. | `oma cli versions` lists matching CLI releases. |
 | `oma install [X.Y.Z]` verifies the native agent archive, pulls the pinned console image, and prepares stopped services. | `oma cli status` shows the running executable and CLI version. |
 | `oma updates` checks for a newer stack release. | `oma cli updates` checks for a newer binary. |
-| `oma upgrade [X.Y.Z]` preserves installation state, checks readiness when the stack was running, and restores the snapshot on failed startup. | `oma cli upgrade [X.Y.Z]` verifies and atomically replaces the per-user binary without `sudo`. |
+| `oma upgrade [X.Y.Z]` preserves installation state, checks readiness when the stack was running, and restores the snapshot on failed startup. | `sudo /usr/local/bin/oma cli upgrade [X.Y.Z]` updates the system binary; `~/.local/bin/oma cli upgrade` updates only the user's copy. |
+| `sudo oma uninstall` stops the stack and removes its core containers, retaining its data. | `sudo /usr/local/bin/oma cli uninstall` removes the system binary; `~/.local/bin/oma cli uninstall` removes only the user's copy. |
 
 New installs default to `/opt/oma`. Stack commands find this installation regardless of the current directory, unless the current directory has a protected `.oma` from an existing or deliberately staged installation. OMA stores Compose files, release metadata and settings in `.oma` under the selected directory, Agent data in `.oma/agent`, and the Console database and keys in `.oma/console`. Use `sudo oma hosting setup --help` or [Settings → Hosting](../docs/hosting-modes.md) to configure public hosting. Optional host settings go in `.oma/config.yaml` ([example](../config.example.yaml)); the old stack `.env` and corresponding shell overrides are not read. Each directory has a separate Compose project; use distinct host ports when running more than one. The Docker daemon must have access to the directory for bind mounts. `status` and `doctor` support `--output text|json`; install progress goes to stderr. For local development, build a native binary with `bun run build --current`.
+
+### Uninstall
+
+Run `sudo oma uninstall` before removing the system CLI. This stops the Agent, Console, ingress, managed connector, and catalog services, then removes the core Compose containers. Catalog app containers, volumes, images, DNS records, and all `.oma` data remain. The command renames `oma-native-stack.json` to `oma-native-stack.uninstalled.json` inside `.oma` so a later install cannot silently reuse the retained data. To reactivate the same installation, restore the manifest to its original name in that directory, then run `sudo oma setup` and `sudo oma start`.
+
+`oma cli uninstall` unlinks only the executable you invoked from the managed location. It does not stop services or change any stack state.
 
 ## Offline bundles
 
