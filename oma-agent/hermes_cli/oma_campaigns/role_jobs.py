@@ -23,7 +23,6 @@ _OWNER = "oma_job_id"
 _LEGACY_PREFIX = "oma:"
 CONTROL_JOBS = "oma-control-jobs.json"
 AWAITING_ACTIVATION = "Created by OMA sync; awaiting operator activation."
-WAIT_FOR_SCHEDULE = "oma_wait_for_schedule"
 
 
 class JobInProgress(Exception):
@@ -120,9 +119,6 @@ def _new_job(source_id: str, declaration: dict, previous: dict | None = None) ->
     seed = {"id": "oma-" + uuid4().hex[:24], _OWNER: source_id, "created_at": created_at, "enabled": False}
     if "interpreter" in previous:
         seed["interpreter"] = previous["interpreter"]
-    if not one_time and not previous.get("last_run_at") and previous.get(WAIT_FOR_SCHEDULE):
-        # A later definition sync can replace the record before the edited schedule first fires.
-        seed[WAIT_FOR_SCHEDULE] = True
     replacement = merge_job_definition(seed, definition)
     replacement.update(
         enabled=runnable, state="scheduled" if runnable else "paused", next_run_at=next_run if runnable else None,
@@ -154,9 +150,6 @@ def replace_role_schedule(current: list, source_id: str, definition: dict) -> tu
                 or cancellable_execution(previous["id"])):
             raise JobInProgress("This job is running. Try again after its current run finishes.")
     replacement = _new_job(source_id, definition, previous)
-    if replacement["schedule"]["kind"] != "once" and not (previous and previous.get("last_run_at")):
-        # Resuming after an explicit edit must honor its cadence even before its first run.
-        replacement[WAIT_FOR_SCHEDULE] = True
     if previous is None:
         return [*current, replacement], set()
     if replacement["schedule"]["kind"] != "once" and previous.get("last_run_at"):

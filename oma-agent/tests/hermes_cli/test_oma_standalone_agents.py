@@ -593,3 +593,14 @@ def test_campaign_analyst_skills_are_refused_on_other_roles(tmp_path):
     with pytest.raises(ValueError, match="belongs to the campaign analyst"):
         resolve_agent_skills(["social-media-analytics"], "demo__orchestrator", index)
     assert resolve_agent_skills(["social-media-analytics"], "demo__analyst", index) == {"social-media-analytics": pkg}
+
+
+def test_validate_agent_flags_analyst_skills_on_other_roles(tmp_path, capsys):
+    from hermes_cli.oma_campaigns.__main__ import main
+
+    record = tmp_path / "config.yaml"
+    for agent_id, code in (("demo__orchestrator", 1), ("demo__analyst", 0)):
+        record.write_text(f"id: {agent_id}\ncampaign_id: demo\nname: Demo\ndescription: Demo role.\n"
+                          "oma_skills: [social-strategy, social-media-analytics]\n")
+        assert main(["validate", "agent", str(record)]) == code
+    assert "belong to the campaign analyst" in capsys.readouterr().err

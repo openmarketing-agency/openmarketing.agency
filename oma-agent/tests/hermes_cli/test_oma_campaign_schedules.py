@@ -206,7 +206,7 @@ def test_edit_rearms_completed_job_as_pinned_one_time(workspace):
 
 
 @pytest.mark.parametrize("scenario", ["untouched", "edited", "edited_then_resynced"])
-def test_first_resume_uses_the_regular_slot_only_after_a_schedule_edit(workspace, scenario):
+def test_first_resume_runs_new_jobs_at_once_even_after_a_schedule_edit(workspace, scenario):
     root, profile = workspace
     edited = scenario != "untouched"
     if edited:
@@ -223,13 +223,9 @@ def test_first_resume_uses_the_regular_slot_only_after_a_schedule_edit(workspace
     before = next(job for job in read_native(profile) if job.get("oma_job_id") == JOB)
     _prepare_recurring_jobs([profile])
     after = next(job for job in read_native(profile) if job.get("oma_job_id") == JOB)
-    if edited:
-        assert not queued(after)
-        assert after["next_run_at"] == before["next_run_at"]
-        assert datetime.fromisoformat(after["next_run_at"]) > datetime.now(UTC)
-    else:
-        assert queued(after)
-        assert after[RESTORE_KEY] == before["next_run_at"]
+    # A job that has never run starts on resume, then follows its schedule, whether or not it was edited.
+    assert queued(after)
+    assert after[RESTORE_KEY] == before["next_run_at"]
 
 
 def test_edit_retains_paused_state_and_parks_relative_time(workspace):

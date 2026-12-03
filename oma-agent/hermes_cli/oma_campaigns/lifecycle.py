@@ -17,7 +17,7 @@ from hermes_cli.config import atomic_config_write, read_user_config_raw
 from hermes_cli.config_backend import require_file_tooling
 from hermes_cli.kanban_db_connect import _dispatch_tick_lock, connect_closing
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _install_lock, _status, ensure_analyst
-from hermes_cli.oma_campaigns.role_jobs import AWAITING_ACTIVATION, WAIT_FOR_SCHEDULE
+from hermes_cli.oma_campaigns.role_jobs import AWAITING_ACTIVATION
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.source import DEFAULT_CAMPAIGN_MODE, _member, campaign_role_id, read_mapping
 from utils.files import atomic_json_write
@@ -66,11 +66,10 @@ def _prepare_profile_schedule(now: datetime) -> None:
             continue
         last_run = job.get("last_run_at") or started.get(job["id"], {}).get("started_at")
         if not last_run:
-            if queued(job):
-                continue
-            if not job.get(WAIT_FOR_SCHEDULE):
+            if not queued(job):
+                # First work starts on resume, even after a schedule edit; the schedule takes over after it.
                 trigger_job(job["id"])
-                continue
+            continue
         due = _parse_aware(job.get("next_run_at"))
         if due is None or due > now:
             continue

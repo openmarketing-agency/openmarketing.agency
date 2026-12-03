@@ -97,7 +97,9 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "validate":
-            validate_record(args.kind, read_mapping(args.path), args.path)
+            record = read_mapping(args.path)
+            validate_record(args.kind, record, args.path)
+            _check_reserved_skills(args.kind, record)
             print(json.dumps({"kind": args.kind, "valid": True}))
             return 0
         home = (_analytics_home(args.id, write=args.command == "analytics-save")
@@ -108,6 +110,18 @@ def main(argv=None) -> int:
     except (ValueError, OSError) as exc:
         print(f"OMA campaigns: {exc}", file=sys.stderr)
         return 1
+
+
+def _check_reserved_skills(kind: str, record: dict) -> None:
+    """Catch analyst-only skills while the planner drafts, before install refuses them."""
+    from agent.skill_selection import OMA_ANALYST_SKILLS
+
+    agent_id = str(record.get("id") or "")
+    skills = record.get("oma_skills") if isinstance(record.get("oma_skills"), list) else []
+    reserved = sorted(set(skills) & OMA_ANALYST_SKILLS)
+    if kind == "agent" and reserved and not agent_id.endswith("__analyst"):
+        raise ValueError(f"{agent_id}: {', '.join(reserved)} belong to the campaign analyst that OMA adds; "
+                         "remove them from this role's oma_skills")
 
 
 if __name__ == "__main__":
