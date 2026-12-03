@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { lstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createForegroundSupervisor } from '../src/foreground-supervisor';
@@ -43,3 +43,54 @@ test('supervisor control refuses a substituted non-socket without modifying it',
     expect(lstatSync(path).isFile()).toBe(true);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test.skipIf(process.platform !== 'linux')('stop waits for the supervisor to close after a status poll is reset', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oma-agent-test-'));
+  mkdirSync(join(dir, '.oma'), { mode: 0o700 });
+  const supervisor = Bun.spawn(['python3', '-u', '-c', `
+import json, os, select, socket
+
+path = '.oma/agent.sock'
+with socket.socket(socket.AF_UNIX) as listener:
+    listener.settimeout(5)
+    listener.bind(path)
+    os.chmod(path, 0o600)
+    listener.listen()
+    print('ready')
+
+    def reply(command, phase):
+        client, _ = listener.accept()
+        with client, client.makefile('rb') as source:
+            client.settimeout(5)
+            assert source.readline() == (command + '\\n').encode()
+            status = dict(version='1.2.3', phase=phase, credentialsChanged=False,
+                          services=dict(gateway='inactive', kanban='inactive', workspace='inactive'))
+            client.sendall(json.dumps(status).encode())
+
+    reply('status', 'ready')
+    reply('stop', 'stopping')
+    client, _ = listener.accept()
+    with client:
+        # Linux sends ECONNRESET when a Unix stream closes with unread data.
+        assert select.select([client], [], [], 5)[0]
+    reply('status', 'stopping')
+    reply('status', 'stopping')
+    os.unlink(path)
+`], { cwd: dir, stdout: 'pipe', stderr: 'pipe' });
+  const readiness = supervisor.stdout.getReader();
+  try {
+    expect(new TextDecoder().decode((await readiness.read()).value).trim()).toBe('ready');
+    const modulePath = new URL('../src/native-supervisor.ts', import.meta.url).pathname;
+    const stop = Bun.spawn([process.execPath, '-e', `await (await import(${JSON.stringify(modulePath)})).stopAgentSupervisor('1.2.3')`],
+      { cwd: dir, stdout: 'pipe', stderr: 'pipe' });
+    const [code, error] = await Promise.all([stop.exited, new Response(stop.stderr).text()]);
+    expect(code, error).toBe(0);
+    const [fixtureCode, fixtureError] = await Promise.all([supervisor.exited, new Response(supervisor.stderr).text()]);
+    expect(fixtureCode, fixtureError).toBe(0);
+  } finally {
+    readiness.releaseLock();
+    supervisor.kill();
+    await supervisor.exited;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 10_000);
