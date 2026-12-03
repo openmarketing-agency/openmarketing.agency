@@ -15,6 +15,8 @@ from urllib.parse import quote
 
 from hermes_platform.host.facts import os_family
 
+from .runtime_logs import readable_log
+
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,200}")
@@ -365,6 +367,11 @@ def delegated_logs(home, profiles, owner, ref):
     return "".join(sorted(lines))
 
 
+def runtime_log_page(text, offset, query):
+    """Hermes runtime logs read as a summary and events unless the raw text is asked for."""
+    return log_page(text if query.get("format") == "raw" else readable_log(text), offset)
+
+
 def log_page(text, offset):
     result, next_offset = page(text, offset, LOG_PAGE_SIZE)
     return {"text": result, "nextOffset": next_offset}
@@ -494,7 +501,7 @@ def read_detail(home, profiles, prefix, legacy, board, board_workspaces, campaig
             clean = redactor(home, folder)
             if kind == "profile-log" and profile != "default" and matches(LOG_FILE, ref):
                 with directory("logs", folder) as logs:
-                    return log_page(clean(read_text(logs, ref)), offset)
+                    return runtime_log_page(clean(read_text(logs, ref)), offset, query)
             if kind == "job-log" and profile != "default":
                 job, _, filename = ref.partition("/")
                 if matches(SLUG, job) and matches(CRON_FILE, filename):
@@ -511,7 +518,7 @@ def read_detail(home, profiles, prefix, legacy, board, board_workspaces, campaig
                             return complete_message(db, ref, query.get("message"), offset, clean, suffix)
                         return transcript(db, ref, offset, clean, suffix)
                 text = delegated_logs(home, profiles, profile, ref) if session["category"] == "delegated" else clean(session_log(folder, ref))
-                return log_page(text, offset)
+                return runtime_log_page(text, offset, query)
     except (FileNotFoundError, NotADirectoryError):
         raise missing from None
     except (OSError, sqlite3.Error, RecursionError):
@@ -528,6 +535,8 @@ def read_activity(home, campaign_id, profiles, board, request, partial=False):
     offset = request.get("offset", 0)
     if type(offset) is not int or not 0 <= offset <= 2_000_000_000:
         raise ValueError("Invalid activity offset")
+    if request.get("format") not in (None, "raw"):
+        raise ValueError("Invalid activity format")
     request = {**request, "offset": offset}
     workspaces = (str(home / "kanban" / "boards" / board / "workspaces") if board and board != "default" else
                   str(home / "kanban" / "workspaces") if board else None)

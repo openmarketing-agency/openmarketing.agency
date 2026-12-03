@@ -27,6 +27,7 @@ const transcript = z.object({
 
 const listQuery = z.strictObject({ category: category.optional(), agent: workspaceId.optional(), offset });
 const detailQuery = z.strictObject({ kind, profile, ref: reference, offset, view: z.enum(["log", "message"]).optional(),
+  format: z.literal("raw").optional(),
   message: z.string().regex(/^\d{1,16}$/).transform(Number).pipe(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).optional(),
 }).refine((query) => query.view === "message" ? query.kind === "session" && query.message !== undefined : query.message === undefined);
 export const campaignActivityQuery = z.union([listQuery, detailQuery]);

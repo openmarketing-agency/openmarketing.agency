@@ -1,7 +1,7 @@
-import json
 """Campaign history reads the live WAL without leaving the verified profile."""
 
 from contextlib import closing
+import json
 import os
 import sqlite3
 import subprocess
@@ -124,3 +124,20 @@ def test_tool_results_and_arguments_read_as_text_not_escaped_json():
         assert readable(text) == text
     assert arguments_text('{"path": "a.md", "limit": 5}') == '{\n  "path": "a.md",\n  "limit": 5\n}'
     assert arguments_text("not json") == "not json"
+
+
+@pytest.mark.platforms("linux", "macos")
+def test_profile_runtime_log_reads_as_a_summary_unless_raw_is_asked_for(tmp_path):
+    logs = tmp_path / "profiles" / "demo__analyst" / "logs"
+    logs.mkdir(parents=True)
+    raw = ("2026-12-02 12:03:52,320 INFO hermes_cli.plugins: Plugin 'fal' registered image_gen provider\n"
+           "2026-12-02 12:03:57,204 INFO agent.conversation_loop: API call #1: model=m provider=p in=8479 out=244 "
+           "total=8723 latency=2.8s id=g\n")
+    (logs / "agent.log").write_text(raw)
+    request = {**_SCOPE, "kind": "profile-log", "profile": "demo__analyst", "ref": "agent.log"}
+    readable = read_activity(tmp_path, "demo", ["default", "demo__analyst"], None, request)["text"]
+    assert readable.startswith("Summary\n") and "Model call #1 · 2.8s · 8.5k in · 244 out" in readable
+    assert "Plugin" not in readable
+    assert read_activity(tmp_path, "demo", ["default", "demo__analyst"], None, {**request, "format": "raw"})["text"] == raw
+    with pytest.raises(ValueError):
+        read_activity(tmp_path, "demo", ["default", "demo__analyst"], None, {**request, "format": "html"})
