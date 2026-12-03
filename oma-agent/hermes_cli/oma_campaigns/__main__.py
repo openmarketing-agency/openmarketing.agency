@@ -10,6 +10,7 @@ from hermes_cli.oma_campaigns.analytics_cron import analyst_profile, analytics_s
 from hermes_cli.oma_campaigns.install import configure, create, default_home, install, installed
 from hermes_cli.oma_campaigns.integrations import brand_candidates
 from hermes_cli.oma_campaigns.lifecycle import set_lifecycle, set_mode
+from hermes_cli.oma_campaigns.monitoring import read_plan
 from hermes_cli.oma_campaigns.schema import KINDS, validate_record
 from hermes_cli.oma_campaigns.source import campaign_role_id, read_mapping
 from hermes_constants import get_default_hermes_root, get_hermes_home
@@ -59,6 +60,7 @@ def main(argv=None) -> int:
         read.add_argument(f"--{flag}")
     read.add_argument("--before", type=int)
     read.add_argument("--limit", type=int, default=50)
+    commands.add_parser("analytics-plan", help="Read the campaign's saved monitoring plan").add_argument("id")
     breakdown = commands.add_parser("analytics-breakdown", help="Read a saved campaign analytics breakdown")
     breakdown.add_argument("id")
     breakdown.add_argument("source")
@@ -91,6 +93,8 @@ def main(argv=None) -> int:
         "analytics-breakdown": lambda home, args: list_analytics(
             home, args.id, source=args.source, breakdown=args.breakdown, metric=args.metric,
             before=args.before, limit=args.limit),
+        "analytics-plan": lambda home, args: read_plan(home, args.id) or {
+            "campaign_id": args.id, "plan": None, "note": "No monitoring plan is saved yet; collect what the goals ask for."},
         "lifecycle": lambda home, args: set_lifecycle(home, args.id, args.state),
         "mode": lambda home, args: set_mode(home, args.id, args.mode),
     }

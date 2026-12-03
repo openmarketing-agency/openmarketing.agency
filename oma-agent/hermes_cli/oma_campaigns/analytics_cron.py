@@ -10,8 +10,21 @@ JOB_ID = "oma-campaign-analytics"
 JOB_NAME = "Campaign analytics"
 _LEGACY_COLLECTOR = "oma-managed-campaign-analytics.py"
 SCHEDULE = "every 6h"
-PROMPT = (
+_PREVIOUS_PROMPT = (
     "Refresh analytics for your own campaign. Load the analytics-dataset skill and read existing observations first. "
+    "Use ga4-analytics, google-search-analytics, and social-media-analytics for the campaign's relevant connected "
+    "sources; use composio-analytics when discovering reads through Composio. Fetch only missing or stale "
+    "measurements through authorized read-only tools for verified properties or accounts. Start with recent complete "
+    "periods and bounded pages. Save and read back verified observations using the campaign analytics CLI. "
+    "Summarize what you saved and which sources were unavailable or partial. Do not publish, reply, manage "
+    "connections, or treat unavailable metrics as zero."
+)
+PROMPT = (
+    "Refresh analytics for your own campaign. Read its monitoring plan first with "
+    "`hermes --run-module hermes_cli.oma_campaigns analytics-plan <campaign ID>`: collect exactly its measures, "
+    "saving each under the plan's source and metric names, and skip oma-publications, which OMA collects itself. "
+    "Without a saved plan, collect what the campaign's goals ask for. "
+    "Load the analytics-dataset skill and read existing observations first. "
     "Use ga4-analytics, google-search-analytics, and social-media-analytics for the campaign's relevant connected "
     "sources; use composio-analytics when discovering reads through Composio. Fetch only missing or stale "
     "measurements through authorized read-only tools for verified properties or accounts. Start with recent complete "
@@ -38,7 +51,7 @@ def analyst_profile(profile: Path) -> bool:
 
 def is_managed_job(profile: Path, job: dict) -> bool:
     legacy = job.get("script") == _LEGACY_COLLECTOR and job.get("no_agent") is True
-    native = not job.get("script") and job.get("no_agent") is False and job.get("prompt") == PROMPT
+    native = not job.get("script") and job.get("no_agent") is False and job.get("prompt") in (PROMPT, _PREVIOUS_PROMPT)
     return (job.get("id") == JOB_ID and (native or legacy)
             and job.get("deliver") == "local" and job.get("failure_deliver") in (None, "local")
             and analyst_profile(profile))
@@ -128,7 +141,7 @@ def refresh_analytics(home: Path, campaign_id: str) -> dict:
             raise AnalyticsError(409, "The campaign analyst job is unavailable or paused.")
         status = _status(job)
         if status["state"] == "idle":
-            if job.get("no_agent"):
+            if job.get("no_agent") or job.get("prompt") != PROMPT:
                 ensure_job(profile)
                 job = get_job(JOB_ID)
             queued = _queue_run_now(job) if job else None

@@ -45,6 +45,7 @@ from .custom_mcp import MCPCheckError, check_tools, toolkit_connections
 from . import integration_bindings as bindings
 from . import external_mcp, managed_mcp
 from .errors import WorkspaceError
+from .monitoring_plan import plan_in_background, read_campaign_plan
 from .onboarding import (
     confirm_onboarding, onboarding_activity, onboarding_post_media, onboarding_posts, onboarding_progress, start_onboarding,
 )
@@ -1021,6 +1022,15 @@ def stream_document_layout(root, messages):
         raise WorkspaceError(502, "The default agent’s model request failed. Check its provider settings and try again.") from None
 
 
+def monitoring_completion(root):
+    """The default agent's one-shot answer for a campaign's monitoring plan."""
+    return lambda system, message: default_agent_completion(
+        root, system, message, max_tokens=4000, timeout=60.0,
+        unavailable="Monitoring plans need oma-agent’s default profile.",
+        truncated="The default agent reached its response limit before finishing the monitoring plan.",
+        empty="The default agent returned an empty monitoring plan.")
+
+
 def generate_analytics(root, request):
     sections = {"tasks", "timeline", "schedules", "publications"}
     required = {"scope", "targetId", "campaignIds", "prompt"}
@@ -1045,6 +1055,18 @@ def generate_analytics(root, request):
         if len(data.encode("utf-8")) > 36 * 1024:
             raise WorkspaceError(422, "The campaign observation context is too large.")
         user_message = "Generate the campaign analytics dashboard using the live query and this JSON sample.\n\n" + data
+        try:
+            plan = read_campaign_plan(root, target_id)["plan"]
+        except WorkspaceError:
+            plan = None  # An unreadable plan must not block the dashboard.
+        if plan:
+            brief = {"summary": plan.get("summary"), "gaps": plan.get("gaps", []), "measures": [
+                {key: measure.get(key) for key in ("label", "question", "source", "metric", "unit", "window", "headline")}
+                for measure in plan.get("measures", [])]}
+            user_message += ("\n\nMonitoring plan: what this campaign's owner needs to watch. Match measurement_fields to its "
+                             "measures by source and metric. Lead with the headline measures, then the others, and use "
+                             "each measure's label and question for titles and descriptions.\n\n"
+                             + json.dumps(brief, ensure_ascii=False, separators=(",", ":")))
     elif "snapshot" in request:
         snapshot = request["snapshot"]
         if (not isinstance(snapshot, dict) or snapshot.keys() != sections | {"updatedAt", "campaignCount"}
@@ -1699,6 +1721,12 @@ def change_campaign_lifecycle(root, campaign_id, request):
             raise WorkspaceError(503, "Could not confirm the campaign state. Reload it before retrying.") from None
         if not isinstance(result, dict) or result.get("id") != campaign_id or result.get("state") not in ("paused", "pausing", "resumed"):
             raise WorkspaceError(502, "oma-agent returned an invalid campaign state.")
+        if result["state"] == "resumed" and request["state"] == "resumed":
+            # Decide what the owner monitors and hand it to the analyst; a current plan is kept.
+            try:
+                plan_in_background(root, campaign_id, monitoring_completion(root))
+            except WorkspaceError:
+                pass  # Already planning.
         return {
             "id": campaign_id, "state": result["state"], "revision": sha256(read_file(record)[0]).hexdigest(),
             **({"missing_model": True, "message": "Configure a campaign model before resuming."}
@@ -2520,6 +2548,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         changes = re.fullmatch(r"/workspace/campaigns/([^/]+)/changes", self.path)
         analytics = re.fullmatch(r"/workspace/campaigns/([^/?]+)/analytics(/status)?(?:\?(.*))?", self.path)
         progress = re.fullmatch(r"/workspace/campaigns/([^/]+)/progress", self.path)
+        monitoring = re.fullmatch(r"/workspace/campaigns/([a-z0-9]+(?:-[a-z0-9]+)*)/monitoring", self.path)
         task = re.fullmatch(r"/workspace/campaigns/([^/]+)/tasks/([^/]+)", self.path)
         workspace_task = self.task_path.fullmatch(self.path)
         try:
@@ -2561,6 +2590,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = campaign_analytics(self.server.root, analytics[1], "status" if analytics[2] else "", analytics[3] or "")
             elif progress:
                 result = campaign_progress(self.server.root, progress[1])
+            elif monitoring:
+                result = read_campaign_plan(self.server.root, monitoring[1])
             elif task:
                 result = campaign_task_activity(self.server.root, *task.groups())
             elif document:
@@ -2668,6 +2699,20 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         }.get(self.path)
         if handler:
             return handler()
+        monitoring = re.fullmatch(r"/workspace/campaigns/([a-z0-9]+(?:-[a-z0-9]+)*)/monitoring", self.path)
+        if monitoring:
+            try:
+                if self.headers.get("Content-Length", "0") != "0" or self.headers.get("Transfer-Encoding"):
+                    raise WorkspaceError(422, "Planning takes no request body.")
+                read_campaign_plan(self.server.root, monitoring[1])  # 404 for an unknown campaign
+                result = plan_in_background(self.server.root, monitoring[1], monitoring_completion(self.server.root), replace=True)
+            except WorkspaceError as error:
+                self.reply(error.status, {"message": str(error)})
+            except OSError:
+                self.reply(503, {"message": "Could not read the agent workspace."})
+            else:
+                self.reply(202, result)
+            return
         refresh = re.fullmatch(r"/workspace/campaigns/([^/?]+)/analytics/refresh(?:\?(.*))?", self.path)
         if refresh:
             try:

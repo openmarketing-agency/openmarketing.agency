@@ -10,6 +10,7 @@ import { dashboardOutline, dashboardSystemPrompt, validateAnalyticsProgram } fro
 import { compactStatCards, repairDashboard, starterDashboard } from "./analytics-repair";
 import { campaignObservationContext, measurementField, queryCampaignObservations, type MeasurementField } from "./campaign-observations";
 import { readCampaignProgress } from "./campaign-progress";
+import { planScope, readMonitoringPlan } from "./campaign-monitoring";
 
 type AnalyticsKey = { userId: string; id: string };
 
@@ -77,6 +78,27 @@ export function queryAnalytics(key: AnalyticsKey, range: AnalyticsDateRange) {
   return queryCampaignObservations(key.id, range, readLayout(key).measurementFields);
 }
 
+/**
+ * With a monitoring plan, the dashboard shows what the campaign's owner needs: only the observations and
+ * fields the plan names. Without one, or if the plan can't be read, every collected measurement is offered.
+ */
+type ObservationContext = Awaited<ReturnType<typeof campaignObservationContext>>;
+
+async function scopedToPlan(id: string, context: ObservationContext): Promise<ObservationContext> {
+  const plan = await readMonitoringPlan(id).then((view) => view.plan, () => null);
+  if (!plan) return context;
+  const observations = planScope(plan, context.observations);
+  if (!observations.length) {
+    throw new WorkspaceRequestError(409, "The analyst hasn't saved any of the monitoring plan's measures yet. "
+      + "Its collection task is on the campaign's Kanban board; generate the dashboard once it has saved data.");
+  }
+  const fields = planScope(plan, context.measurement_fields);
+  const kept = new Set(fields.map((field) => field.id));
+  const groups = context.snapshot_groups.map((group) => ({ ...group, fields: group.fields.filter((field) => kept.has(field)) }))
+    .filter((group) => group.fields.length);
+  return { ...context, observations, measurement_fields: fields, snapshot_groups: groups };
+}
+
 export async function generateAnalytics(key: AnalyticsKey, regenerate = false): Promise<AnalyticsView> {
   const db = getDb();
   const attempt = randomUUID();
@@ -98,7 +120,7 @@ export async function generateAnalytics(key: AnalyticsKey, regenerate = false): 
   const previous = existing.previousSource ? dashboardOutline(existing.previousSource) : undefined;
 
   try {
-    const observationContext = await campaignObservationContext(key.id, now);
+    const observationContext = await scopedToPlan(key.id, await campaignObservationContext(key.id, now));
     // Without sample records the agent cannot see the value structure and only repeats the example layout.
     if (!observationContext.observations.length) {
       throw new WorkspaceRequestError(409,
