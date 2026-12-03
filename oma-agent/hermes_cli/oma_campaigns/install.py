@@ -433,6 +433,9 @@ def campaign_soul(soul: str, agent_id: str, orchestrator: str, agents: tuple[str
         "When the destination is known, re-run the save command with `--id <id> --revision <revision>` and the full JSON "
         "to update that same record.\n\n"
         "Route authorized edits to existing live content to the publisher instead of saving them as new publications.\n\n"
+        "If your tools include `oma-shlink`, replace each link to the brand's own pages in the content with a short "
+        f"link from `shlink_api`, tagged `{campaign_id}`, so the campaign can count its clicks. Reuse the link you "
+        "made for the same URL rather than creating another, and leave links to other sites as they are.\n\n"
         if agent_id not in (analyst_id, publisher_id) else ""
     )
     return (
