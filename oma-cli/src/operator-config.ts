@@ -24,6 +24,8 @@ const schema = z.strictObject({
     bindAddress: z.string().refine(value => isIP(value) === 4).optional(), httpPort: port.optional(), httpsPort: port.optional(),
     privatePort: port.optional(), acmeEmail: z.string().trim().pipe(z.email()).optional(),
     trustedProxyIps: z.array(z.string().refine(isPeer)).optional() }).optional(),
+  hosting: z.strictObject({ trustedProvisioningUrl: z.string().max(2048).refine(value =>
+    /^https:\/\/[a-z0-9.:[\]-]+\/?$/i.test(value) && URL.parse(value)?.protocol === 'https:').optional() }).optional(),
   maintenance: z.strictObject({ incidentMonitoring: z.boolean().optional() }).optional(),
   ports: z.strictObject({ gateway: nativePort, workspace: nativePort, dashboard: nativePort, console: nativePort,
     consoleBackend: nativePort, camofox: nativePort, appManager: nativePort }).optional(),

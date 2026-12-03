@@ -1,0 +1,348 @@
+import { randomUUID } from 'node:crypto';
+import { lstatSync, realpathSync } from 'node:fs';
+import { mkdir, rm, rmdir } from 'node:fs/promises';
+import { isIP } from 'node:net';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
+import { Context, type DockerOptions } from './app-manager/core/context';
+import { OmaError } from './app-manager/core/errors';
+import { now, write } from './app-manager/core/fs';
+import { acquireLock } from './app-manager/core/lock';
+import type { InstalledApp } from './app-manager/schemas';
+import { readCatalogApps, stageConsoleIngress, validateCatalogIngress } from './catalog-runtime';
+import { AppBridgeError } from './host-app-manager';
+import { readHostingEnrollment } from './hosting-enrollment';
+import type { HostingApplyState } from './hosting-settings-apply';
+import { tunnelHost } from './managed-tunnel-command';
+import { readManagedConnectorState } from './managed-tunnel-peer';
+import { checkManagerHome } from './native-app-operations';
+import { planConsoleIngress, resolveNativeSettings, type NativeSettings } from './native-compose';
+import { consoleOrigin } from './native-console-origin';
+import { operatorConfigName, parseOperatorConfig, readOperatorConfigSource, serializeOperatorConfig, type OperatorConfig } from './operator-config';
+
+export type HostingMode = NonNullable<NonNullable<OperatorConfig['ingress']>['mode']>;
+export type HostingStatus = {
+  mode: HostingMode | 'managed-tunnel';
+  consoleUrl: string;
+  managed: boolean;
+  applied: boolean;
+  acmeEmail?: string;
+  bindAddress?: string;
+  httpPort?: number;
+  trustedProxyIps?: string[];
+  transition?: HostingApplyState;
+  provisioningUrl?: string;
+  origin?: string;
+  connectorState?: 'ready' | 'disabled' | 'missing' | 'starting' | 'degraded' | 'unavailable';
+  canResume?: boolean;
+};
+
+const changeSchema = z.strictObject({
+  action: z.enum(['plan', 'apply', 'resume']), mode: z.enum(['local', 'direct', 'external', 'tunnel', 'managed-tunnel']),
+  consoleUrl: z.string().min(1).max(512).optional(), acmeEmail: z.string().max(254).trim().pipe(z.email()).optional(),
+  bindAddress: z.string().max(15).refine(value => isIP(value) === 4).optional(),
+  httpPort: z.number().int().min(1).max(65535).optional(), trustedProxyIps: z.array(z.string().min(1).max(64)).max(32).optional(),
+  provisioningUrl: z.string().max(2048).optional(), installationId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(),
+  connectorToken: z.string().min(1).max(16384).regex(/^[A-Za-z0-9_+/=-]+$/).optional(),
+  enrollmentToken: z.string().min(1).max(4096).regex(/^[A-Za-z0-9._~+/-]+=*$/).optional(),
+});
+export type HostingChange = z.infer<typeof changeSchema>;
+export type HostingChangeResult = HostingStatus & { appDomains: string[]; dnsRequired: boolean };
+export type HostingSettingsControl = { status(): Promise<HostingStatus>; change(input: unknown): Promise<HostingChangeResult> };
+export type HostingTransition = { previous: string; next: string; mode: HostingMode; consoleUrl: string; previousExisted?: boolean };
+export type HostingSettingsOptions = {
+  running: NativeSettings;
+  docker?: DockerOptions;
+  browser?: () => boolean;
+  ready?: () => boolean;
+  isCurrent?: () => boolean;
+  hasOwner?: () => boolean | Promise<boolean>;
+  readTransition?: (directory: string) => HostingApplyState | undefined | Promise<HostingApplyState | undefined>;
+  activate?: (transition: HostingTransition) => Promise<void>;
+  allowUnconfiguredController?: boolean;
+};
+
+const invalid = (message?: string) => new AppBridgeError('consoleDomainInvalid', message);
+const busy = () => new AppBridgeError('consoleDomainBusy');
+function hostingOrigin(value: string) {
+  try { return consoleOrigin(value); }
+  catch { throw invalid('Enter a Console origin with no path, credentials, query, or fragment.'); }
+}
+const isLocalOrigin = (url: URL) => url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
+
+export function parseHostingChange(input: unknown): HostingChange {
+  const parsed = changeSchema.safeParse(input);
+  if (!parsed.success) throw invalid('Invalid hosting settings request.');
+  const { action, mode, acmeEmail, trustedProxyIps, consoleUrl, connectorToken, enrollmentToken, provisioningUrl, installationId, bindAddress, httpPort } = parsed.data;
+  if (action === 'resume') {
+    if (mode !== 'managed-tunnel' || Object.keys(parsed.data).length !== 2) throw invalid('Resume requires the existing managed enrollment.');
+    return parsed.data;
+  }
+  if (mode !== 'direct' && acmeEmail !== undefined || mode !== 'external' && trustedProxyIps !== undefined ||
+    mode !== 'managed-tunnel' && (provisioningUrl !== undefined || installationId !== undefined || enrollmentToken !== undefined) ||
+    mode !== 'tunnel' && connectorToken !== undefined || action !== 'apply' && (connectorToken !== undefined || enrollmentToken !== undefined) ||
+    mode === 'managed-tunnel' && consoleUrl !== undefined ||
+    (mode === 'tunnel' || mode === 'managed-tunnel') && (bindAddress !== undefined || httpPort !== undefined)) {
+    throw invalid('Use only the fields supported by the selected hosting mode.');
+  }
+  return consoleUrl === undefined ? parsed.data : { ...parsed.data, consoleUrl: hostingOrigin(consoleUrl).origin };
+}
+
+function protectedDirectory(path: string) {
+  const entry = lstatSync(path, { throwIfNoEntry: false });
+  if (entry && (!entry.isDirectory() || entry.uid !== process.geteuid?.() || (entry.mode & 0o022))) {
+    throw new Error('OMA state must be a real directory writable only by its owner.');
+  }
+  return !!entry;
+}
+
+// Enroll/provision and the legacy managed-tunnel command take this lock first.
+async function withHostingOperation<T>(oma: string, work: () => Promise<T>) {
+  const tunnel = join(oma, 'managed-tunnel-operation');
+  const lock = join(oma, '.operation');
+  for (const path of [tunnel, join(tunnel, 'state'), join(tunnel, 'state', 'lock')]) protectedDirectory(path);
+  const release = await acquireLock(tunnel, { pid: process.pid, opId: randomUUID(), command: 'hosting-settings', started_at: now() }, 0).catch(error => {
+    if (error instanceof OmaError && error.code === 'LOCK_HELD') throw busy();
+    throw error;
+  });
+  try {
+    await mkdir(lock, { mode: 0o700 }).catch(error => { if (error.code === 'EEXIST') throw busy(); throw error; });
+    try { return await work(); }
+    finally { await rmdir(lock); }
+  } finally { await release(); }
+}
+
+async function privateOwner(directory: string, docker?: DockerOptions) {
+  const unavailable = () => new AppBridgeError('unavailable', 'Could not verify the private Console owner. Start the installed Console and retry.');
+  if (process.geteuid?.() !== 0) throw unavailable();
+  const dir = realpathSync(directory);
+  try {
+    const { consoleOwnerBootstrap, hasInstallationOwner } = await import('./owner-bootstrap');
+    // The supervisor supplies its installation-pinned binary/env. Without that
+    // pin, only the root-only CLI helper may choose the native backend.
+    if (docker?.dockerBinary && docker.dockerEnv) {
+      return await consoleOwnerBootstrap(dir, { binary: docker.dockerBinary, env: docker.dockerEnv }).hasInstallationOwner();
+    }
+    if (!docker && dir === realpathSync(process.cwd())) return await hasInstallationOwner();
+  } catch { throw unavailable(); }
+  throw unavailable();
+}
+
+function matchesRunning(running: NativeSettings, expected: NativeSettings) {
+  return running.console.OMA_APP_URL === expected.console.OMA_APP_URL &&
+    running.console.OMA_COOKIE_SECURE === expected.console.OMA_COOKIE_SECURE &&
+    running.console.OMA_REGISTRATION_ENABLED === expected.console.OMA_REGISTRATION_ENABLED &&
+    Boolean(running.platformManaged) === Boolean(expected.platformManaged) &&
+    running.ports.console === expected.ports.console && isDeepStrictEqual(running.ingress, expected.ingress);
+}
+
+function makeCandidate(current: OperatorConfig, input: HostingChange & { mode: HostingMode }, browser: boolean, peer?: string) {
+  const { mode } = input;
+  const saved = (current.ingress?.mode ?? 'local') === mode;
+  const publicMode = mode !== 'local';
+  const before = resolveNativeSettings(current, browser);
+  const consolePort = before.ports.console;
+  const bindAddress = input.bindAddress ?? (saved ? current.ingress?.bindAddress : undefined) ?? (mode === 'direct' ? '0.0.0.0' : '127.0.0.1');
+  const httpPort = input.httpPort ?? (saved ? current.ingress?.httpPort : undefined) ?? (mode === 'local' ? consolePort : mode === 'direct' ? 80 : 8080);
+  const acmeEmail = input.acmeEmail ?? (saved ? current.ingress?.acmeEmail : undefined);
+  const trustedProxyIps = input.trustedProxyIps ?? (saved ? current.ingress?.trustedProxyIps : undefined);
+  const savedOrigin = saved && current.console?.url ? hostingOrigin(current.console.url) : undefined;
+  const privateOrigin = savedOrigin && isLocalOrigin(savedOrigin) && Number(savedOrigin.port || 80) === consolePort ? savedOrigin.origin : undefined;
+  const origin = hostingOrigin(input.consoleUrl ?? (publicMode ? savedOrigin?.origin ?? '' : privateOrigin ?? `http://localhost:${consolePort}`));
+  if (!publicMode) {
+    if (!isLocalOrigin(origin) || bindAddress !== '127.0.0.1') {
+      throw invalid('Local hosting requires a private loopback HTTP Console.');
+    }
+  } else {
+    try { tunnelHost(origin.hostname); }
+    catch { throw invalid('Enter a public DNS hostname for the Console.'); }
+    if (origin.protocol !== 'https:') throw invalid('Public Console hosting requires HTTPS.');
+    if (mode === 'direct' && (!acmeEmail || bindAddress.startsWith('127.'))) throw invalid('Direct HTTPS requires an ACME email and a reachable ingress listener.');
+    if (mode === 'external' && (!trustedProxyIps?.length || httpPort === consolePort)) {
+      throw invalid('External HTTPS requires trusted proxy addresses and an HTTP origin port separate from private Console recovery.');
+    }
+  }
+  const candidate: OperatorConfig = { ...current,
+    console: { ...current.console, url: origin.origin, cookieSecure: publicMode, ...(publicMode ? { registrationEnabled: false } : {}) },
+    ingress: { mode, bindAddress, httpPort, httpsPort: current.ingress?.httpsPort, privatePort: current.ingress?.privatePort,
+      ...(acmeEmail ? { acmeEmail } : {}), ...(trustedProxyIps ? { trustedProxyIps: [...new Set(trustedProxyIps)].sort() } : {}) },
+  };
+  try {
+    const text = serializeOperatorConfig(candidate);
+    const settings = resolveNativeSettings(candidate, browser, peer);
+    planConsoleIngress(settings);
+    return { text, settings, unchanged: saved && matchesRunning(before, settings) };
+  } catch { throw invalid(); }
+}
+
+function statusOf(mode: HostingStatus['mode'], expected: NativeSettings, managed: boolean, applied: boolean): HostingStatus {
+  const listeners = expected.ingress!.listeners;
+  return { mode, consoleUrl: expected.console.OMA_APP_URL, managed, applied, bindAddress: listeners.bind_address, httpPort: listeners.http_port,
+    ...(listeners.acme_email ? { acmeEmail: listeners.acme_email } : {}),
+    ...(mode === 'external' ? { trustedProxyIps: expected.ingress!.trustedPeers } : {}) };
+}
+
+function hostingOwnership(oma: string, current: OperatorConfig, running: NativeSettings) {
+  const connector = readManagedConnectorState(oma);
+  const platform = Boolean(current.console?.platformManaged || running.platformManaged || readHostingEnrollment(oma) || connector?.mode === 'cloud');
+  return { connector, platform, tunnel: current.ingress?.mode === 'tunnel' || connector?.enabled === true };
+}
+
+function savedAliases(apps: InstalledApp[]) {
+  return [...new Set(apps.flatMap(app => app.manifest.routes.filter(route => !route.private)
+    .flatMap(route => app.domains[route.name] ?? []).map(host => host.toLowerCase().replace(/\.$/, ''))))].sort();
+}
+
+type AliasIngress = { config: ReturnType<typeof planConsoleIngress>['config']; trustedPeers: unknown };
+function exposure({ config, trustedPeers }: AliasIngress) {
+  const peers = Array.isArray(trustedPeers) ? [...new Set(trustedPeers)].sort() : [];
+  const direct = config.tls === 'acme';
+  if (!direct && !peers.length && config.bind_address === '127.0.0.1') return undefined;
+  return { tls: config.tls, bind: config.bind_address, port: direct ? config.https_port : config.http_port, peers };
+}
+
+/** The caller holds the catalog mutation lock during staging or route activation. */
+export function assertNoHostingAliasExposure(apps: InstalledApp[], previous: AliasIngress | undefined, next: AliasIngress) {
+  const after = exposure(next), before = previous && exposure(previous);
+  // A reverse proxy can still forward to an unchanged port after downgrading
+  // to local. Dropping the peer gate on that listener would broaden access.
+  const dropsProxyGate = !after && before?.tls === 'off' && before.peers.length > 0 && before.port === next.config.http_port;
+  if ((dropsProxyGate || after && !isDeepStrictEqual(before, after)) && savedAliases(apps).length) {
+    throw new AppBridgeError('consoleDomainOverride', 'Changing these listeners would expose saved app aliases. Review their publication before applying hosting.');
+  }
+}
+
+export function createHostingSettingsControl(directory: string, {
+  running, browser, ready, isCurrent, docker, activate, hasOwner = () => privateOwner(directory, docker),
+  readTransition = async directory => (await import('./hosting-settings-apply')).readHostingApplyState(directory),
+  allowUnconfiguredController = false,
+}: HostingSettingsOptions): HostingSettingsControl {
+  const oma = join(directory, '.oma'), file = join(oma, operatorConfigName);
+  const ctx = new Context({ home: join(oma, 'catalog-apps') });
+  const installedApps = () => { checkManagerHome(ctx); return readCatalogApps(ctx); };
+  const checkCurrent = () => { if (ready?.() === false || isCurrent?.() === false) throw busy(); };
+  const applied = (expected: NativeSettings) => ready?.() !== false && isCurrent?.() !== false && matchesRunning(running, expected);
+  const assertInstalled = () => {
+    if (!protectedDirectory(oma)) throw new Error('OMA is not installed. Run sudo oma install first.');
+  };
+  const expectedController = (config: OperatorConfig) => URL.parse(config.hosting?.trustedProvisioningUrl ?? '')?.origin;
+  const applyingTunnel = { state: 'applying' } as const;
+  return {
+    async status() {
+      assertInstalled();
+      const config = parseOperatorConfig(readOperatorConfigSource(oma));
+      const mode = config.ingress?.mode ?? 'local';
+      const ownership = hostingOwnership(oma, config, running);
+      const expected = resolveNativeSettings(config, browser?.(), mode === 'tunnel' ? ownership.connector?.peer : undefined);
+      const transition = await readTransition(directory);
+      const base = statusOf(ownership.platform ? 'managed-tunnel' : mode, expected,
+        ownership.platform || ownership.tunnel && ownership.connector?.mode !== 'own', transition?.state !== 'applying' && applied(expected));
+      if (ownership.platform) {
+        const status = await (await import('./hosting-managed-setup')).readManagedSetupState(directory);
+        return { ...base, ...(status.consoleUrl ? { consoleUrl: status.consoleUrl, applied: base.applied && !!expected.platformManaged } : {}), connectorState: status.connector,
+          ...(status.operation === 'queued' || status.operation === 'running' ? { transition: applyingTunnel } :
+            status.operation === 'failed' || status.operation === 'interrupted' ? { transition: { state: 'failed', message: status.message } } :
+            status.publication === 'live' && status.connector === 'ready' ? { transition: { state: 'live' } } :
+            { transition: { state: 'pending', message: status.message } }), canResume: status.canResume };
+      }
+      const provisioningUrl = expectedController(config);
+      const tunnel = ownership.connector?.mode === 'own' && mode === 'tunnel'
+        ? await (await import('./managed-tunnel-connector')).managedConnectorStatus(oma, docker) : undefined;
+      return { ...base, ...(transition ? { transition } : {}), ...(provisioningUrl ? { provisioningUrl } : {}),
+        ...(tunnel ? { origin: tunnel.origin, connectorState: tunnel.state } : {}) };
+    },
+    async change(value) {
+      const input = parseHostingChange(value);
+      assertInstalled();
+      const applying = input.action !== 'plan';
+      const run = async (): Promise<HostingChangeResult> => {
+        if (applying) {
+          checkCurrent();
+          if ((await readTransition(directory))?.state === 'applying') throw busy();
+        }
+        const source = readOperatorConfigSource(oma), existed = !!lstatSync(file, { throwIfNoEntry: false });
+        const current = parseOperatorConfig(source);
+        const ownership = hostingOwnership(oma, current, running);
+        if (input.action === 'resume') {
+          if (!readHostingEnrollment(oma)) throw invalid('Enroll this installation before resuming managed Hosting.');
+          await (await import('./hosting-managed-setup')).resumeManagedSetup(directory);
+          return { ...statusOf('managed-tunnel', running, true, false), appDomains: [], dnsRequired: false, transition: applyingTunnel };
+        }
+        if (ownership.platform) throw new AppBridgeError('consoleDomainManaged');
+        if (ownership.tunnel && ownership.connector?.mode !== 'own' || ownership.connector?.mode === 'own' &&
+          (current.ingress?.mode === 'tunnel' && ownership.connector.activation !== 'disabled' || input.mode === 'managed-tunnel')) {
+          throw new AppBridgeError('consoleDomainOverride');
+        }
+        if (input.mode === 'managed-tunnel' || input.mode === 'tunnel') {
+          if ((current.ingress?.mode ?? 'local') !== 'local' || running.ingress?.listeners.bind_address !== '127.0.0.1'
+            || !isLocalOrigin(hostingOrigin(running.console.OMA_APP_URL))) throw invalid('Apply Private only hosting before setting up a tunnel.');
+        }
+        if (input.mode === 'managed-tunnel') {
+          const { provisioningUrl, installationId, enrollmentToken } = input;
+          const origin = provisioningUrl && /^https:\/\/[a-z0-9.:[\]-]+\/?$/i.test(provisioningUrl) && URL.parse(provisioningUrl)?.origin;
+          if (!origin || !installationId || (!allowUnconfiguredController && expectedController(current) !== origin)) {
+            throw invalid('Enter the installation ID and the HTTPS provisioning origin trusted by the host.');
+          }
+          const result: HostingChangeResult = { ...statusOf(input.mode, running, false, false), appDomains: [], dnsRequired: false, provisioningUrl: origin };
+          if (!applying) return result;
+          if (!enrollmentToken) throw invalid('Managed tunnel setup requires a one-time enrollment token.');
+          if (!await hasOwner()) throw invalid('Create the first Console owner privately before enrollment.');
+          await (await import('./hosting-managed-setup')).applyManagedSetup(directory, { provisioningUrl: origin, installationId, enrollmentToken });
+          return { ...result, managed: true, transition: applyingTunnel };
+        }
+        let tunnel: { peer: string; origin: string } | undefined;
+        if (input.mode === 'tunnel') {
+          const { planOwnTunnel, stageOwnTunnel } = await import('./hosting-own-tunnel');
+          if (!input.consoleUrl) throw invalid('Enter the public HTTPS Console origin.');
+          let plan: ReturnType<typeof planOwnTunnel>;
+          try { plan = planOwnTunnel(input.consoleUrl); } catch { throw invalid('Enter a public HTTPS Console origin using the standard port.'); }
+          // The isolated connector listener must not implicitly publish saved aliases.
+          if (savedAliases(await installedApps()).length) throw new AppBridgeError('consoleDomainOverride', 'Review saved app aliases in Apps → Domains before enabling the tunnel.');
+          if (!applying) return { ...statusOf('tunnel', running, false, false), ...plan, appDomains: [], dnsRequired: true };
+          if (!input.connectorToken || !docker || !activate) throw invalid('Tunnel setup requires a Cloudflare connector token and the installed local Docker host.');
+          if (!await hasOwner()) throw invalid('Create the first Console owner privately before enabling a tunnel.');
+          tunnel = await stageOwnTunnel(directory, { consoleUrl: plan.consoleUrl, connectorToken: input.connectorToken }, { docker });
+        }
+        const { mode } = input;
+        const { text, settings, unchanged } = makeCandidate(current, { ...input, mode }, browser?.() ?? false, tunnel?.peer);
+        const result: HostingChangeResult = { ...statusOf(mode, settings, false, applied(settings)), ...(tunnel ? { origin: tunnel.origin } : {}),
+          appDomains: [], dnsRequired: mode !== 'local' };
+        if (!applying) {
+          await validateCatalogIngress(oma, settings).catch(error => {
+            if (error instanceof Error && /^Console hostname .*already used by/.test(error.message)) throw new AppBridgeError('consoleDomainClaimed');
+            throw error;
+          });
+          return { ...result, appDomains: savedAliases(await installedApps()) };
+        }
+        if (mode !== 'local' && !tunnel && !await hasOwner()) throw invalid('Create the first Console owner privately before applying public hosting.');
+        const next = unchanged && existed ? source : text;
+        await stageConsoleIngress(oma, settings, async () => {
+          let before: AliasIngress | undefined;
+          try { before = planConsoleIngress(running); } catch { /* Unproven prior exposure is not grandfathered. */ }
+          const apps = await installedApps();
+          if (mode === 'tunnel' && savedAliases(apps).length) throw new AppBridgeError('consoleDomainOverride');
+          assertNoHostingAliasExposure(apps, before, planConsoleIngress(settings));
+          result.appDomains = savedAliases(apps);
+          checkCurrent();
+          if (readOperatorConfigSource(oma) !== source || !!lstatSync(file, { throwIfNoEntry: false }) !== existed) throw busy();
+          if (next !== source) await write(file, next, 0o600);
+        });
+        if (!activate) return { ...result, applied: false };
+        if (result.applied) return result;
+        // Queue only; waiting for the lifecycle here would deadlock .operation.
+        try { await activate({ previous: source, previousExisted: existed, next, mode, consoleUrl: result.consoleUrl }); }
+        catch (error) {
+          if (next !== source) {
+            if (readOperatorConfigSource(oma) !== next) throw new AppBridgeError('failed', 'Hosting activation was not queued, and the staged settings changed before rollback.');
+            if (existed) await write(file, Buffer.from(source), 0o600);
+            else await rm(file);
+          }
+          throw error;
+        }
+        return { ...result, applied: false, transition: applyingTunnel };
+      };
+      return applying ? withHostingOperation(oma, run) : run();
+    },
+  };
+}

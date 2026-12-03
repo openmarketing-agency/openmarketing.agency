@@ -19,10 +19,22 @@ async function runCli(args: string[], cwd?: string, entry = cli) {
 }
 const runFixtureCli = (args: string[], cwd: string) => runCli(args, cwd, fixtureCli);
 
-test('ingress help documents both setup modes without touching an installation', async () => {
+test('hosting mode help distinguishes interactive setup from enrollment and documents all five modes', async () => {
+  const [setup, enroll] = await Promise.all([runCli(['hosting', 'setup', '--help']), runCli(['hosting', 'enroll', '--help'])]);
+  expect(setup.code).toBe(0);
+  expect(setup.out).toContain('--mode local|direct|external|tunnel|managed-tunnel');
+  expect(setup.out).toContain('--plan (default)');
+  expect(setup.out).toContain('--connector-token-stdin');
+  expect(setup.out).toContain('--resume');
+  expect(enroll.code).toBe(0);
+  expect(enroll.out).toContain('--enrollment-token-stdin');
+});
+
+test('root help directs interactive users to Hosting while legacy ingress help remains available', async () => {
   const [overall, ingress] = await Promise.all([runCli(['--help']), runCli(['ingress', 'setup', '--help'])]);
   expect(overall.code).toBe(0);
-  expect(overall.out).toContain('oma ingress setup');
+  expect(overall.out).toContain('oma hosting setup|status');
+  expect(overall.out).not.toContain('oma ingress setup');
   expect(ingress.code).toBe(0);
   expect(ingress.out).toContain('--mode direct');
   expect(ingress.out).toContain('--mode tunnel');

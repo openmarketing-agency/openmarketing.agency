@@ -26,8 +26,12 @@ const bridgeKeyFile = join(data, "fake-operator-key");
 await writeFile(bridgeKeyFile, bridgeKey, { mode: 0o600 });
 let configuredUrl = origin;
 const bridge = createServer(async (req, res) => {
-  if (req.url !== "/console/domain" || req.headers.authorization !== `Bearer ${bridgeKey}`) {
+  if (!["/console/domain", "/console/hosting"].includes(req.url) || req.headers.authorization !== `Bearer ${bridgeKey}`) {
     res.writeHead(404).end();
+    return;
+  }
+  if (req.url === "/console/hosting") {
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ mode: "local", consoleUrl: origin, managed: false, applied: true }));
     return;
   }
   if (req.method === "POST") {
@@ -72,8 +76,8 @@ function request(path, options) {
   return fetch(origin + path, { redirect: "manual", signal: AbortSignal.timeout(requestTimeoutMs), ...options });
 }
 
-async function assertRedirect(path, destination) {
-  const response = await request(path);
+async function assertRedirect(path, destination, headers) {
+  const response = await request(path, { headers });
   assert.equal(response.status, 307, path);
   assert.equal(new URL(response.headers.get("location"), origin).href, origin + destination);
 }
@@ -117,6 +121,7 @@ try {
   await assertRedirect("/tasks", "/login?next=%2Ftasks");
   await assertRedirect("/settings/channels", "/login?next=%2Fsettings%2Fchannels");
   await assertRedirect("/settings/console", "/login?next=%2Fsettings%2Fconsole");
+  await assertRedirect("/settings/hosting", "/login?next=%2Fsettings%2Fhosting");
   await assertRedirect("/external-mcps", "/login?next=%2Fexternal-mcps");
   assert.equal((await request("/api/external-mcps")).status, 401);
   const loginPage = await assertPage("/login?next=%2Fdashboard", "Sign in");
@@ -149,6 +154,9 @@ try {
   const headers = { cookie: "oma_access=" + token };
 
   const domainPath = "/api/settings/console-domain";
+  const hostingPath = "/api/settings/hosting";
+  assert.equal((await request(hostingPath)).status, 401);
+  assert.deepEqual(await (await request(hostingPath, { headers })).json(), { mode: "local", consoleUrl: origin, managed: false, applied: true });
   assert.equal((await request(domainPath)).status, 401);
   const consoleDomain = await request(domainPath, { headers });
   assert.equal(consoleDomain.status, 200);
@@ -177,9 +185,10 @@ try {
     await assertPage(path, "Workspace chat", headers);
   }
   await assertPage("/settings", 'href="/settings/channels"', headers);
-  await assertPage("/settings", 'href="/settings/console"', headers);
+  await assertPage("/settings", 'href="/settings/hosting"', headers);
   await assertPage("/settings/channels", "Connect messaging channels", headers);
-  await assertPage("/settings/console", "Canonical Console URL", headers);
+  await assertPage("/settings/hosting", "Hosting Settings", headers);
+  await assertRedirect("/settings/console", "/settings/hosting", headers);
   const channelsPath = "/api/workspace/channels";
   assert.ok([307, 401].includes((await request(channelsPath)).status));
   assert.equal((await request(channelsPath, { headers })).status, 503);

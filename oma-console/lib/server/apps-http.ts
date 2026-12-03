@@ -12,6 +12,46 @@ const PLAN_ERROR = "This app plan is invalid or expired. Preview the change agai
 const BINDING_ERROR = "Couldn’t verify campaign connections. Removal is blocked until the workspace can be checked.";
 const CAMOFOX_PATH = "/apps/camofox";
 const CONSOLE_DOMAIN_PATH = "/console/domain";
+const HOSTING_PATH = "/console/hosting";
+const hostingMode = z.enum(["local", "direct", "external", "tunnel", "managed-tunnel"]);
+const hostingFields = {
+  mode: hostingMode,
+  acmeEmail: z.string().max(254).optional(),
+  bindAddress: z.string().max(45).optional(),
+  httpPort: z.number().int().min(1).max(65535).optional(),
+  trustedProxyIps: z.array(z.string().max(64)).max(32).optional(),
+};
+const hostingInput = z.strictObject({
+  ...hostingFields, action: z.enum(["plan", "apply", "resume"]), consoleUrl: z.string().max(512).optional(),
+  provisioningUrl: z.string().max(2048).optional(), installationId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(),
+  connectorToken: z.string().min(1).max(16384).regex(/^[A-Za-z0-9_+/=-]+$/).optional(),
+  enrollmentToken: z.string().min(1).max(4096).regex(/^[A-Za-z0-9._~+/-]+=*$/).optional(),
+}).refine(input => {
+  if (input.action === "resume") return input.mode === "managed-tunnel" && Object.keys(input).length === 2;
+  return (input.connectorToken === undefined || input.mode === "tunnel" && input.action === "apply") &&
+    (input.enrollmentToken === undefined || input.mode === "managed-tunnel" && input.action === "apply") &&
+    (input.mode === "managed-tunnel" || input.provisioningUrl === undefined && input.installationId === undefined);
+});
+const hostingStatus = z.object({
+  ...hostingFields,
+  consoleUrl: z.string().max(512).refine(value => {
+    const url = URL.parse(value);
+    return !!url && ["http:", "https:"].includes(url.protocol) && url.origin === value;
+  }),
+  managed: z.boolean(), applied: z.boolean(),
+  provisioningUrl: z.string().max(2048).optional(),
+  origin: z.string().regex(/^http:\/\/oma-tunnel-origin:(?:80|8093)$/).optional(),
+  connectorState: z.enum(["ready", "disabled", "missing", "starting", "degraded", "unavailable"]).optional(),
+  canResume: z.boolean().optional(),
+  transition: z.object({ state: z.enum(["applying", "pending", "live", "failed"]), message: z.string().max(512).optional() }).optional(),
+});
+const hostingChange = hostingStatus.extend({ appDomains: z.array(z.string().max(253)), dnsRequired: z.boolean() });
+const hostingErrors: Record<number, string> = {
+  403: "This installation’s hosting is managed and cannot be changed here.",
+  404: "This host does not support Hosting settings. Update the OMA host runtime.",
+  409: "The host could not change hosting. Check the preview, existing domains, and any operation in progress.",
+  422: "Check the Console URL, mode, and required hosting settings.",
+};
 const CONSOLE_DOMAIN_ERRORS: Record<number, string> = {
   400: "Enter a Console URL without credentials, a path, a query, or a fragment.",
   403: "This Console URL is managed by the hosting provider and cannot be changed here.",
@@ -176,6 +216,33 @@ function publicOperation({ operation_id, status, error, error_code, progress }: 
       return { ...receipt, error: BINDING_ERROR };
     default:
       return { ...receipt, error: "The host app manager could not complete this change. Check the host app manager history for details." };
+  }
+}
+
+export async function hostingResponse(request: Request, session: () => Promise<{ id: string } | null>) {
+  try {
+    if (!await session()) return json({ error: "Sign in to manage hosting." }, 401);
+    if (new URL(request.url).search) return json({ error: "This endpoint doesn’t take query parameters." }, 422);
+    if (request.method === "POST") {
+      if (!sameOriginPost(request)) return json({ error: "Change hosting from Settings." }, 403);
+      if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+        return json({ error: "Send an application/json request." }, 415);
+      }
+      const input = hostingInput.safeParse(await readJson(request, 20 * 1024));
+      if (!input.success) return json({ error: hostingErrors[422] }, 422);
+      if (input.data.connectorToken || input.data.enrollmentToken) {
+        const origin = URL.parse(request.headers.get("origin") ?? "");
+        if (!origin || origin.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)) {
+          return json({ error: "Use the private loopback Console or the host CLI to enter a tunnel credential." }, 403);
+        }
+      }
+      return json(await managerRequest(await appManager(), HOSTING_PATH, hostingChange, input.data, { errors: hostingErrors, timeoutMs: 30_000 }));
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "Method not allowed." }, 405);
+    return json(await managerRequest(await appManager(), HOSTING_PATH, hostingStatus, undefined, { errors: hostingErrors }));
+  } catch (error) {
+    if (error instanceof ApiError && error.status !== 503) return json({ error: error.detail }, error.status);
+    return json({ error: "Hosting settings are unavailable. Check that the OMA host app manager is running." }, 503);
   }
 }
 

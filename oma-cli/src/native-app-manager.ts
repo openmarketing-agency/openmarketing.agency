@@ -120,18 +120,19 @@ export function createNativeAppBackend(home: string, guard: (target: DeploymentT
   };
 }
 
-export function startNativeAppManager({ oma, ports, credentials, camofox, consoleDomain, docker, incidents }: {
+export function startNativeAppManager({ oma, ports, credentials, camofox, consoleDomain, hosting, docker, incidents }: {
   oma: string; ports: { appManager: number; workspace: number };
   credentials: { operatorKey: string; inventoryKey: string; workspaceKey: string; provisionKey?: string; incidentKey?: string };
   camofox?: CamofoxControl;
   consoleDomain?: ConsoleDomainControl;
+  hosting?: Parameters<typeof serveHostAppManager>[0]['hosting'];
   docker?: DockerOptions;
   incidents?: IncidentReader;
 }) {
   const { operatorKey, inventoryKey, workspaceKey, provisionKey, incidentKey } = credentials;
   if (provisionKey === workspaceKey) throw new Error('App-manager credential audiences must use different keys.');
   const adapter = createNativeAppBackend(join(oma, 'catalog-apps'), workspaceRemovalGuard(ports.workspace, workspaceKey), docker);
-  try { return serveHostAppManager({ port: ports.appManager, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain,
+  try { return serveHostAppManager({ port: ports.appManager, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain, hosting,
     incidentReader: incidents && incidentKey ? { key: incidentKey, journal: incidents } : undefined }); }
   catch { throw new Error(`Could not start the host app manager on loopback port ${ports.appManager}.`); }
 }
