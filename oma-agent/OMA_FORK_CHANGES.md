@@ -254,7 +254,7 @@ The private workspace API serves `GET /workspace/campaigns/<id>/analytics` with 
 
 Before provisioning, onboarding checks that every authored role has a nonempty, role-specific `SOUL.md` beside its config. It verifies the installed profiles and board before reporting creation complete. Missing role records or provisioning errors are blockers, not successful draft creation. Missing account connections do not block local provisioning. Social & Community review prompts explicitly check new comments, replies, mentions, and tagged posts on the selected channels, not just whether the account is connected. The skill update does not rewrite saved personas, declarations, or registered cron jobs.
 
-The setup agent checks reusable brand-asset categories and records source/license evidence or concrete gaps. If a competitor’s pricing page cannot be read, it uses permitted first-party alternatives and distinguishes indexed or conflicting figures from live verification. Verified, relevant social channels prompt consideration of a focused Social & Community campaign; a public profile link is not publishing access.
+The setup agent checks reusable brand-asset categories and records source/license evidence or concrete gaps. If a competitor’s pricing page cannot be read, it uses permitted first-party alternatives and distinguishes indexed or conflicting figures from live verification. Campaign planning builds a Social & Community campaign on every connected or verified social account: a connected account is used whatever its name or handle, an empty account is grown from its first post rather than deferred, and a connected Reddit user account works in existing subreddits.
 
 ## 8. Fork-added inspection commands
 
