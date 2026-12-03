@@ -7,6 +7,8 @@ import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'n
 import type { createForegroundSupervisor } from './foreground-supervisor';
 import { incidentTaskId, type Incident } from './incidents';
 import type { AgentWorkerState } from './native-supervisor';
+import type { NativeDockerPin } from './native-docker';
+import { validateInstallationDirectory } from './installation-directory';
 // @ts-ignore Bun embeds the Python source; TypeScript only knows the YAML text declaration.
 import bootstrapSource from '../runtime/bootstrap.py' with { type: 'text' };
 
@@ -328,22 +330,22 @@ const dashboardReader = [
   '    sys.stdout.buffer.write(token.strip())',
 ].join('\n');
 
-function checkProjectParent(projectDir: string) {
-  if (!validPath(projectDir) || projectDir === '/') throw new Error('Select a canonical native OMA installation directory.');
-  for (let path = projectDir; ; path = dirname(path)) {
-    const stat = metadata(path);
-    if (!stat?.isDirectory() || stat.uid !== 0 || (mode(stat) & 0o022)) {
-      throw new Error('The OMA installation and all parents must be real root-owned directories, not group- or other-writable.');
-    }
-    if (path === '/') return;
+export async function verifyInstallDockerAccess(identity: NativeAgentIdentity, docker: NativeDockerPin, runner: NativeAgentRunner = run) {
+  if (runner === run) requireNativeAdmin();
+  if (![identity.uid, identity.gid].every(validId)) throw new Error('Invalid native OMA agent identity.');
+  const result = await runner(installedAgentArgv(identity, [docker.binary, 'version', '--format', '{{.Server.Version}}']), {
+    cwd: '/', env: { HOME: '/nonexistent', DOCKER_CONFIG: '/nonexistent', DOCKER_HOST: docker.host }, timeout: 15_000,
+  });
+  if (result.code !== 0 || !result.stdout.trim()) {
+    throw new Error(`The installing account (UID ${identity.uid}) could not reach Docker at ${docker.host}. Run docker info without sudo as that user; an administrator must grant access if needed. No Docker permissions were changed.`);
   }
 }
 
 /** Call before creating .oma, to avoid modifying an unsupported installation directory. */
-export async function validateNativeAgentProject(projectDir: string, identity: NativeAgentIdentity) {
+export async function validateNativeAgentProject(projectDir: string, identity: NativeAgentIdentity, create = false) {
   requireNativeAdmin();
   if (![identity.uid, identity.gid].every(validId)) throw new Error('Invalid native OMA agent identity.');
-  checkProjectParent(projectDir);
+  validateInstallationDirectory(projectDir, create);
   const access = await run(installedAgentArgv(identity, ['/bin/test', '-x', projectDir]));
   if (access.code !== 0) throw new Error('The OMA installation directory must be traversable by the Agent account.');
 }
@@ -387,7 +389,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   function checkInstallation() {
     if (runner === run && !localDev) {
       requireNativeAdmin();
-      checkProjectParent(dirname(omaDir));
+      validateInstallationDirectory(dirname(omaDir));
     }
     const stat = metadata(omaDir);
     if (!stat?.isDirectory() || realpathSync(omaDir) !== omaDir || !fileOwner(stat, { uid: adminUid, gid: identity.gid }) || mode(stat) !== (localDev ? 0o700 : 0o710)) {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { mkdir, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -10,6 +10,7 @@ import { stageConsoleIngress } from './catalog-runtime';
 import { provisionHostedConsole, type HostedConsoleDependencies } from './hosting-console';
 import { installedCatalogDocker, installedNative, installedTunnelSettings } from './native-stack';
 import { lifecycle } from './stack';
+import { stackProjectDirectory, validateInstallationDirectory } from './installation-directory';
 
 export const hostingHelp = 'Usage: sudo oma hosting enroll --provisioning-url HTTPS_URL --installation-id ID --enrollment-token-stdin';
 export const ownerHelp = 'Usage: sudo oma register --email EMAIL [--password-stdin]';
@@ -61,9 +62,10 @@ async function hiddenPassword() {
   } finally { rl.close(); }
 }
 
-function nativeInstallation() {
-  if (process.geteuid?.() !== 0) throw new Error('Run this command with sudo from the OMA installation directory.');
-  const dir = realpathSync(process.cwd()), oma = join(dir, '.oma');
+function nativeInstallation(dir = stackProjectDirectory()) {
+  if (process.geteuid?.() !== 0) throw new Error('Run this command with sudo.');
+  validateInstallationDirectory(dir);
+  const oma = join(dir, '.oma');
   if (!installedNative(oma)) throw new Error('OMA is not installed. Run sudo oma install first.');
   const state = lstatSync(oma);
   if (!state.isDirectory() || state.uid !== 0 || state.mode & 0o022) throw new Error('Unsafe OMA installation directory.');
@@ -104,10 +106,10 @@ export async function runOwnerRegistration(args: string[]) {
   const flags = parseOptions(args, ['--email'], ['--password-stdin'], ownerHelp);
   const email = flags.get('--email');
   if (!email) throw new Error(ownerHelp);
-  nativeInstallation();
+  const { dir } = nativeInstallation();
   const { registerOwner } = await import('./owner-bootstrap');
   const password = flags.has('--password-stdin') ? await secretFromStdin() : await hiddenPassword();
-  await registerOwner(email, password);
+  await registerOwner(email, password, dir);
 }
 
 export function runHostedTunnelStart() {
@@ -138,8 +140,7 @@ export function runHostedConsoleProvision() {
 
 /** Fixed local operations shared by the root CLI and the detached managed hosting worker. */
 export async function installedHostingOperations(directory: string): Promise<HostedConsoleDependencies & { startConnector(): Promise<void> }> {
-  const { dir, oma } = nativeInstallation();
-  if (realpathSync(directory) !== dir) throw new Error('Managed Hosting must run from its own installation directory.');
+  const { dir, oma } = nativeInstallation(directory);
   const docker = installedCatalogDocker(dir);
   if (!docker) throw new Error('An installed local OMA Docker host is required.');
   const { hostingRequest } = await import('./hosting-enrollment');
@@ -147,7 +148,7 @@ export async function installedHostingOperations(directory: string): Promise<Hos
   const { managedConnectorStatus, startEnrolledConnector } = await import('./managed-tunnel-connector');
   return {
     startConnector: () => startEnrolledConnector(oma, docker, installedTunnelSettings(dir)),
-    hasOwner: hasInstallationOwner,
+    hasOwner: () => hasInstallationOwner(dir),
     request: (action, body) => hostingRequest(oma, action, body),
     connector: async () => {
       const deadline = Date.now() + 20_000;
@@ -159,6 +160,6 @@ export async function installedHostingOperations(directory: string): Promise<Hos
     },
     applied: () => installedTunnelSettings(dir),
     validate: (settings, persist) => stageConsoleIngress(oma, settings, persist),
-    stop: () => lifecycle('stop'), setup: () => lifecycle('setup'), start: () => lifecycle('start'),
+    stop: () => lifecycle('stop', undefined, dir), setup: () => lifecycle('setup', undefined, dir), start: () => lifecycle('start', undefined, dir),
   };
 }
