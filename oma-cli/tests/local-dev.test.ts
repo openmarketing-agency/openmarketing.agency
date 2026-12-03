@@ -114,7 +114,12 @@ test.skipIf(!supported)('cancelling Compose Watch stops a descendant that outliv
     const leader = join(cwd, 'leader.pid'), plugin = join(cwd, 'plugin.pid');
     writeFileSync(join(cwd, 'plugin.js'), `
       import { writeFileSync } from 'node:fs';
-      process.on('SIGINT', () => writeFileSync('interrupted', 'yes'));
+      process.on('SIGINT', async () => {
+        writeFileSync('interrupted', 'yes');
+        await Bun.sleep(2200);
+        writeFileSync('watch-drained', 'yes');
+        process.exit(0);
+      });
       setInterval(() => {}, 1000);
       writeFileSync('plugin.pid', String(process.pid));
     `);
@@ -127,6 +132,7 @@ test.skipIf(!supported)('cancelling Compose Watch stops a descendant that outliv
       abort.abort(reason);
       expect(await result).toBe(reason);
       expect(readFileSync(join(cwd, 'interrupted'), 'utf8')).toBe('yes');
+      expect(readFileSync(join(cwd, 'watch-drained'), 'utf8')).toBe('yes');
       const pid = readFileSync(plugin, 'utf8');
       await until(() => {
         if (process.platform === 'linux') {

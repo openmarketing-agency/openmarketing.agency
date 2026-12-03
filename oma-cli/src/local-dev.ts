@@ -1,15 +1,12 @@
-import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkoutAgentDirectory, checkoutArtifactFile, checkoutConsoleSource, checkoutVersion, pinnedCamofox, validateCheckout } from './checkout-runtime';
 import { nativeAgent } from './native-agent';
 import { nativeDeploymentSettings } from './native-compose';
-import { installedBaseEnv } from './native-docker';
 import { nativeStack } from './native-stack';
-import { agentSocket, queryAgentSupervisor } from './native-supervisor';
 import { initializeOperatorConfig } from './operator-config';
-import { lifecycle } from './stack';
+import { startForeground } from './stack';
 import { withStackOperation } from './stack-operation';
 
 const stat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
@@ -87,51 +84,8 @@ export async function setupLocalDev() {
   });
 }
 
-/** Foreground convenience only: follow the detached supervisor and stop on interrupt. */
-export async function runLocalDev(source: string) {
-  const dir = realpathSync(process.cwd()), { oma } = validateCheckout(dir);
+export function runLocalDev(source: string, signal: AbortSignal) {
+  const { dir } = validateCheckout(realpathSync(process.cwd()));
   checkoutConsoleSource(dir, source);
-  const before = await queryAgentSupervisor(agentSocket, 'status');
-  if (before?.phase === 'ready' && before.version === checkoutVersion) {
-    // The Agent may have been started without Console via a targeted operation.
-    await lifecycle('start', undefined, dir);
-    progress('Local OMA development is already running.');
-    return;
-  }
-  let interrupted = false;
-  const interrupt = () => { interrupted = true; };
-  const lock = join(oma, '.operation');
-  process.on('SIGINT', interrupt);
-  process.on('SIGTERM', interrupt);
-  let started = false, follow: ReturnType<typeof spawn> | undefined;
-  try {
-    await lifecycle('start', undefined, dir);
-    started = true;
-    if (interrupted) return;
-    progress('Following the supervisor log; Ctrl+C stops the stack.');
-    follow = spawn('/usr/bin/tail', ['-n', '20', '-F', '--', join(oma, 'logs', 'oma-supervisor.log')],
-      { cwd: dir, env: installedBaseEnv, detached: true, stdio: ['ignore', 'inherit', 'inherit'] });
-    let followerError: Error | undefined;
-    follow.once('error', error => { followerError = error; });
-    while (!interrupted) {
-      if (followerError || follow.exitCode !== null) throw new Error('Could not follow the supervisor log.', { cause: followerError });
-      if (!existsSync(lock) && !(await queryAgentSupervisor(agentSocket, 'status')) && !existsSync(lock)) return;
-      await Bun.sleep(250);
-    }
-  } finally {
-    follow?.kill('SIGTERM');
-    try {
-      if (started && interrupted) {
-        const deadline = performance.now() + 360_000;
-        while (existsSync(lock)) {
-          if (performance.now() >= deadline) throw new Error('An OMA operation is still in progress. Run oma stop once it finishes.');
-          await Bun.sleep(100);
-        }
-        await lifecycle('stop', undefined, dir);
-      }
-    } finally {
-      process.off('SIGINT', interrupt);
-      process.off('SIGTERM', interrupt);
-    }
-  }
+  return startForeground(signal, dir);
 }

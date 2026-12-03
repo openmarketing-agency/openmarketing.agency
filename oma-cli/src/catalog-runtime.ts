@@ -539,7 +539,7 @@ export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', 
         try { await stopQuickTunnel(ctx, app.id); }
         catch { failures.push(`${app.id} tunnel`); }
       }
-      try { await compose(ctx, app.id, ['stop']); }
+      try { await compose(ctx, app.id, ['stop', '--timeout', '-1'], { timeout: 0 }); }
       catch { failures.push(app.id); }
     };
     await Promise.all(apps.filter(app => app.id !== 'traefik').map(stop));

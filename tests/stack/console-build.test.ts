@@ -94,6 +94,7 @@ test.each([
   try {
     for (const dir of ['bin', 'oma', 'oma-cli', 'oma-console']) mkdirSync(join(scratch, dir));
     copyFileSync(join(root, 'Makefile'), join(scratch, 'Makefile'));
+    copyFileSync(join(root, 'oma/dev-foreground.py'), join(scratch, 'oma/dev-foreground.py'));
     const trace = join(scratch, 'trace');
     writeFileSync(trace, '');
     const pathBinary = join(scratch, 'bin/oma');

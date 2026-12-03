@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { signalOwnedGroup, waitForOwnedGroup } from './owned-process-group';
 
 /** Stop Compose Watch and its CLI plugin together before the stack tears down. */
 export async function watchLocalCompose(args: readonly [string, ...string[]], options: {
@@ -14,19 +15,7 @@ export async function watchLocalCompose(args: readonly [string, ...string[]], op
   let onAbort!: () => void;
   const aborted = new Promise<void>(resolve => { onAbort = resolve; });
   signal.addEventListener('abort', onAbort, { once: true });
-  function signalGroup(value: NodeJS.Signals | 0) {
-    if (!child.pid) return false;
-    try { return process.kill(-child.pid, value); }
-    catch (error) {
-      const { code } = error as NodeJS.ErrnoException;
-      if (code === 'ESRCH') return false;
-      // macOS can report EPERM when checking a group whose leader has just exited.
-      if (code === 'EPERM' && value === 0 && process.platform === 'darwin') {
-        return child.exitCode === null && child.signalCode === null;
-      }
-      throw error;
-    }
-  }
+
   try {
     const result = await Promise.race([exited, aborted]);
     signal.throwIfAborted();
@@ -34,13 +23,8 @@ export async function watchLocalCompose(args: readonly [string, ...string[]], op
   } finally {
     signal.removeEventListener('abort', onAbort);
     // The Docker CLI can exit before its Compose plugin. Drain the entire owned group.
-    if (signalGroup('SIGINT')) {
-      const deadline = performance.now() + 2_000;
-      while (performance.now() < deadline && signalGroup(0)) await Bun.sleep(25);
-      if (signalGroup(0)) signalGroup('SIGKILL');
-      const stopped = await Promise.race([exited.then(() => true, () => true), Bun.sleep(1_000).then(() => false)]);
-      if (!stopped) throw new Error('Could not stop Docker Compose Watch.');
-    }
+    if (signalOwnedGroup(child, 'SIGINT')) await waitForOwnedGroup(child);
+    await exited;
   }
 }
 

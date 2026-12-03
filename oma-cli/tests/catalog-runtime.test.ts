@@ -15,6 +15,8 @@ import { managedConnectorStatePath } from '../src/managed-tunnel-peer';
 import * as connector from '../src/managed-tunnel-connector';
 import { catalogFixture } from './fixtures/catalog-runtime';
 
+const tunnelId = 'a'.repeat(64);
+
 async function fixture(run: (ctx: Context, oma: string, calls: string[], fail: Set<string>) => Promise<void>) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'oma-catalog-runtime-')));
   const oma = join(root, '.oma');
@@ -32,9 +34,9 @@ async function fixture(run: (ctx: Context, oma: string, calls: string[], fail: S
       Name: consoleNetwork(ctx), Driver: 'bridge', Internal: true, Labels: { 'oma.core.console': ctx.namespace },
     }]) : argv[1] === 'volume' && argv[2] === 'inspect' ? JSON.stringify([{
       Options: { device: ctx.volumeDirectory(argv[3]), type: 'none', o: 'bind' },
-    }]) : action === 'inspect' ? JSON.stringify([{ Config: { Labels: {
+    }]) : action === 'inspect' ? JSON.stringify([{ Id: tunnelId, Config: { Labels: {
       'oma.instance': 'inst_fixture', 'oma.tunnel.app': 'wordpress',
-    } }, State: { Running: !calls.includes(`stop ${id}`) } }]) : '';
+    } }, State: { Running: !calls.includes(`stop ${tunnelId}`) } }]) : '';
     return spawn(['/bin/sh', '-c', 'printf "%s" "$1"; exit "$2"', 'fake-docker', reply, fail.has(call) ? '1' : '0'], options);
   }) as typeof Bun.spawn);
   try { await run(ctx, oma, calls, fail); }
@@ -183,9 +185,8 @@ test('a queued own-tunnel socket proof failure rolls back while ordinary boot ke
 test('stack shutdown stops its catalog projects and live tunnel without changing which apps come back', async () => fixture(async (ctx, oma, calls) => {
   await installFixture(ctx);
   const locks = await Promise.all((await ctx.apps()).map(app => readFile(ctx.p('apps', app.id, 'app.lock.json'), 'utf8')));
-  const tunnel = `${ctx.appProject('wordpress')}-tunnel`;
   await syncCatalogRuntime(oma, 'stop');
-  expect(calls).toContain(`stop ${tunnel}`);
+  expect(calls).toContain(`stop ${tunnelId}`);
   expect(calls).toContain(`stop ${ctx.appProject('wordpress')}`);
   expect(calls).toContain(`stop ${ctx.appProject('ghost')}`);
   expect(calls.at(-1)).toBe(`stop ${ctx.appProject('traefik')}`);

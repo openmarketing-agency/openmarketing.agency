@@ -120,7 +120,7 @@ The native Agent reads and writes brands, playbooks, campaigns, and agent record
 
 The console serves [API documentation](http://localhost:3000/docs) and a [database readiness endpoint](http://localhost:3000/health/ready).
 
-Press Ctrl+C to stop `make dev`. For installed stacks, run `oma stop` from the installation directory before copying persistent data (use `sudo /usr/local/bin/oma stop` for an administrator-managed stack).
+Press Ctrl+C to stop `make dev` or `oma dev`. For an installed stack, use `oma start --foreground` for the same behavior; plain `oma start` still runs in the background. Repeated Ctrl+C presses do not cut the shutdown short: the command waits for its containers and native Gateway to stop. Before copying persistent data from a background stack, run `oma stop` from the installation directory (use `sudo /usr/local/bin/oma stop` for an administrator-managed stack).
 
 ### Optional Camofox
 

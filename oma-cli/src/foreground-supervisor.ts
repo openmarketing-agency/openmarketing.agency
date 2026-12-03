@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, constants, fstatSync, openSync } from 'node:fs';
+import { signalOwnedGroup, waitForOwnedGroup } from './owned-process-group';
 
 export type ForegroundCommand = {
   argv: readonly [string, ...string[]];
@@ -26,37 +27,20 @@ type Worker = {
   stopping: boolean;
 };
 
-function signalGroup(pid: number, signal: NodeJS.Signals | 0, child: ChildProcess) {
-  try { process.kill(-pid, signal); return true; }
-  catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    if (code === 'ESRCH') return false;
-    if (code === 'EPERM' && signal === 0) {
-      // kill(0) may see a Darwin group during exit before the child exit event.
-      // Give the owned child time to exit instead of failing teardown.
-      return process.platform !== 'darwin' || (child.exitCode === null && child.signalCode === null);
-    }
-    throw new Error(`Could not signal OMA worker group ${pid} (${signal}, ${code ?? 'unknown'}, exit=${child.exitCode}, signal=${child.signalCode}): ${(error as Error).message}`);
-  }
-}
-
-export function createForegroundSupervisor<Name extends string>({ retries = 3, retryDelayMs = 500, stopTimeoutMs = 5_000 } = {}) {
+export function createForegroundSupervisor<Name extends string>({ retries = 3, retryDelayMs = 500, stopWarningMs = 30_000 } = {}) {
   const workers = new Map<Name, Worker>();
   let reportFailure!: (failure: WorkerFailure<Name>) => void;
   const failure = new Promise<WorkerFailure<Name>>(resolve => { reportFailure = resolve; });
   let closing = false;
   let teardown: Promise<void> | undefined;
 
-  async function terminate(child: ChildProcess | undefined, ended: Promise<void> | undefined) {
-    const pid = child?.pid;
-    if (child && pid && signalGroup(pid, 'SIGTERM', child)) {
-      const deadline = performance.now() + stopTimeoutMs;
-      while (performance.now() < deadline && signalGroup(pid, 0, child)) await Bun.sleep(25);
-      if (signalGroup(pid, 0, child)) signalGroup(pid, 'SIGKILL', child);
+  async function terminate(name: Name, child: ChildProcess | undefined, ended: Promise<void> | undefined) {
+    if (child && signalOwnedGroup(child, 'SIGTERM')) {
+      const warning = setTimeout(() => console.error(`==> Still waiting for OMA ${name} to shut down gracefully.`), stopWarningMs);
+      try { await waitForOwnedGroup(child); }
+      finally { clearTimeout(warning); }
     }
-    if (ended) await Promise.race([ended, Bun.sleep(1_000).then(() => {
-      if (child?.exitCode === null && child.signalCode === null) throw new Error('Could not stop an owned OMA worker.');
-    })]);
+    await ended;
   }
 
   function launch(name: Name, worker: Worker) {
@@ -94,7 +78,7 @@ export function createForegroundSupervisor<Name extends string>({ retries = 3, r
     void worker.ended.then(() => {
       if (worker.stopping) return;
       worker.state = 'activating';
-      worker.cleanup = terminate(child, undefined);
+      worker.cleanup = terminate(name, child, undefined);
       return worker.cleanup.then(() => {
         if (worker.stopping) return;
         worker.cleanup = undefined;
@@ -129,7 +113,7 @@ export function createForegroundSupervisor<Name extends string>({ retries = 3, r
     if (!worker) return;
     worker.stopping = true;
     clearTimeout(worker.timer);
-    worker.cleanup ??= terminate(worker.child, worker.ended);
+    worker.cleanup ??= terminate(name, worker.child, worker.ended);
     await worker.cleanup;
     workers.delete(name);
   }

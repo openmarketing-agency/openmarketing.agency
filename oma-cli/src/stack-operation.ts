@@ -15,13 +15,16 @@ export function assertStackOperation(oma: string, owner: string) {
 }
 
 /** Stack and artifact work use the same per-installation inode-bound mutex. */
-export async function withStackOperation<T>(oma: string, work: () => T | Promise<T>, bridge = false): Promise<T> {
+export async function withStackOperation<T>(oma: string, work: () => T | Promise<T>, bridge = false, wait = false): Promise<T> {
   const lock = join(oma, '.operation');
-  try { mkdirSync(lock, { mode: 0o700 }); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    if (bridge) throw new AppBridgeError('busy');
-    throw new Error('Another OMA stack operation is in progress.');
+  while (true) {
+    try { mkdirSync(lock, { mode: 0o700 }); break; }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      if (bridge) throw new AppBridgeError('busy');
+      if (!wait) throw new Error('Another OMA stack operation is in progress.');
+      await Bun.sleep(100);
+    }
   }
   const owner = stackOperationIdentity(oma);
   try { return await work(); }
