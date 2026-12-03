@@ -1675,8 +1675,11 @@ def sync_campaign_configuration(root, campaign_id, request, *, deploy=False):
         payload = json.dumps(env).encode()
         command_env = {"HERMES_HOME": str(root.parent)}
         if managed_mcp.configured(root.parent):
+            # Sync routes an API app (Listmonk, WordPress) only once it can read the app inventory, so it needs
+            # the inventory's address and read key; the provisioning key stays with Workspace.
             command_env.update({name: os.environ[name] for name in ("OMA_CONNECTOR_PRIVATE_DIR", "OMA_WORKSPACE_PORT",
-                                                                   external_mcp.ADMIN_KEY_ENV)
+                                                                   external_mcp.ADMIN_KEY_ENV, "OMA_APP_MANAGER_URL",
+                                                                   "OMA_APP_MANAGER_INVENTORY_KEY_FILE")
                                 if name in os.environ})
         try:
             run_campaign_command(root, command, command_env, payload=payload)
