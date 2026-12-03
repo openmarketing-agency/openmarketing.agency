@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { provisionHostedConsole, type HostedConsoleDependencies } from '../src/hosting-console';
@@ -84,6 +84,26 @@ test('rolls back to private config if local setup fails before activation', () =
   expect(await readFile(file, 'utf8')).toBe(privateConfig);
   expect(events).not.toContain('activate-console');
   expect(events.slice(-3)).toEqual(['stop', 'setup', 'start']);
+}));
+
+test('checkout provisioning holds one operation lock across staging and rollback', () => fixture(async ({ oma, file, deps, events }) => {
+  const lock = join(oma, '.operation');
+  deps.withOperation = async work => {
+    await mkdir(lock, { mode: 0o700 });
+    try { return await work(); } finally { await rmdir(lock); }
+  };
+  const firstStart = deps.start;
+  let failOnce = true;
+  deps.start = async () => {
+    expect((await lstat(lock)).isDirectory()).toBe(true);
+    if (failOnce) { failOnce = false; throw new Error('fixture dev start failed'); }
+    await firstStart();
+  };
+  await expect(provisionHostedConsole(oma, deps)).rejects.toThrow('fixture dev start failed');
+  expect(await readFile(file, 'utf8')).toBe(privateConfig);
+  expect(events.slice(-3)).toEqual(['stop', 'setup', 'start']);
+  expect(events).not.toContain('activate-console');
+  await expect(lstat(lock)).rejects.toMatchObject({ code: 'ENOENT' });
 }));
 
 test('invalid controller echoes and activation failures do not invent published status or undo local intent', () => fixture(async ({ oma, deps }) => {

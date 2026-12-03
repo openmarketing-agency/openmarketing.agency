@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fsyncSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import type { DockerOptions } from './app-manager/core/context';
 import { validateCatalogIngress } from './catalog-runtime';
 import { nativeDeploymentSettings, type NativeSettings } from './native-compose';
 import { consoleOrigin } from './native-console-origin';
@@ -25,6 +26,20 @@ type Journal = z.infer<typeof journalSchema>;
 export type HostingApplyState = z.infer<typeof resultSchema> | { state: 'applying'; message?: string };
 export type HostingApplyInput = { previous: string; next: string; mode: z.infer<typeof operatorHostingMode>; consoleUrl: string; previousExisted?: boolean };
 export type HostingLifecycleVerb = 'stop' | 'setup' | 'start';
+/** Shared readiness gate after the stack applies the isolated tunnel routes. */
+export async function verifyHostingConnector(oma: string, docker: DockerOptions, mode: HostingApplyInput['mode']) {
+  if (mode !== 'tunnel') return;
+  const { managedConnectorStatus } = await import('./managed-tunnel-connector');
+  const deadline = performance.now() + 25_000;
+  do {
+    const { state } = await managedConnectorStatus(oma, docker);
+    if (state === 'ready') return;
+    if (state !== 'starting') break;
+    await Bun.sleep(500);
+  } while (performance.now() < deadline);
+  throw new Error('Cloudflare did not confirm the tunnel connector is ready.');
+}
+
 export type HostingApplyDependencies = {
   /** Run the fixed native lifecycle command body under the worker's .operation lock. Start must prove local readiness. */
   lifecycle(verb: HostingLifecycleVerb): Promise<void>;

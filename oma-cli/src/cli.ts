@@ -4,14 +4,14 @@ import { runApps } from './app-manager/cli';
 import { cliVersions, compare, nativeVersions, versionArg, type Channel } from './release';
 import { cliHostPlatform, installCli, managedCliForUpgrade, uninstallCli, upgradeCli } from './self-update';
 import { applyQueuedHosting, applyStack, browserStatus, cleanDevStack, devStack, installed, lifecycle, logs, setBrowser, stackStatus, superviseInstalledAgent, uninstallStack } from './stack';
-import { consoleProbe, installedCatalogDocker, installedTunnelSettings, nativeHostPlatform } from './native-stack';
+import { consoleProbe, installedCatalogDocker, nativeHostPlatform } from './native-stack';
 import { cleanLocalDev, isLocalDev, localDevStatus, runLocalDev, setupLocalDev, startLocalBackground, stopLocalDev } from './local-dev';
 import { saveConsoleOrigin } from './console-domain';
 import { nativeDeploymentSettings } from './native-compose';
 import { incidentHistory } from './incidents';
 import { ingressHelp, readIngressSetup, runDirectIngress } from './ingress-command';
 import { parseTunnelCommand, tunnelHelp } from './managed-tunnel-command';
-import { hostingHelp, ownerHelp, runHostedConsoleProvision, runHostedTunnelStart, runHostingEnrollment, runOwnerRegistration } from './hosting-command';
+import { cliHostingSettings, hostingHelp, ownerHelp, runHostedConsoleProvision, runHostedTunnelStart, runHostingEnrollment, runOwnerRegistration } from './hosting-command';
 import { stackProjectDirectory } from './installation-directory';
 
 const help = `OMA CLI
@@ -186,14 +186,11 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
         return console.log(verb === 'setup' ? hostingSetupHelp : 'Usage: oma hosting status [--output text|json]');
       }
       const { positional, output } = outputOptions(options);
-      const { createHostingSettingsControl, parseHostingChange } = await import('./hosting-settings');
+      const { parseHostingChange } = await import('./hosting-settings');
       if (verb === 'status' && positional.length) return invalid();
       const requested = verb === 'setup' ? hostingSettingsOptions(positional) : undefined;
       const input = requested && parseHostingChange(requested.input);
-      const dir = projectDirectory();
-      if (!installed(dir)) throw new Error('OMA is not installed in this directory. Run oma install first.');
-      const control = createHostingSettingsControl(dir, { running: installedTunnelSettings(dir), docker: installedCatalogDocker(dir), allowUnconfiguredController: true, allowPublicHttp: true,
-        activate: async transition => (await import('./hosting-settings-apply')).queueHostingApply(dir, transition) });
+      const control = await cliHostingSettings(projectDirectory());
       if (input && requested?.secret) {
         await control.change({ ...input, action: 'plan' });
         input[requested.secret] = await readHostingSecret(requested.secret === 'connectorToken' ? 16384 : 4096);

@@ -10,16 +10,14 @@ import { Context, type DockerOptions } from './app-manager/core/context';
 import { fs, now, write, writeJson } from './app-manager/core/fs';
 import { acquireLock } from './app-manager/core/lock';
 import { validateCatalogIngress } from './catalog-runtime';
-import { inInstallationDirectory, validateStackProjectDirectory } from './installation-directory';
+import { hostingTarget } from './hosting-command';
 import { CloudflareTunnel, type CloudflareOwnership } from './managed-tunnel-cloudflare';
 import { disableManagedConnector, managedConnectorStatus, prepareManagedConnector } from './managed-tunnel-connector';
 import { selectedTunnelRoutes, stageTunnelConfig, type TunnelCommand } from './managed-tunnel-command';
 import { readManagedConnectorState, readManagedTunnelPeer } from './managed-tunnel-peer';
 import { checkManagerHome } from './native-app-operations';
 import { resolveNativeSettings, type NativeSettings } from './native-compose';
-import { installedCatalogDocker, installedTunnelSettings } from './native-stack';
 import { operatorConfigName, parseOperatorConfig, readOperatorConfigSource, serializeOperatorConfig, type OperatorConfig } from './operator-config';
-import { lifecycle, stackStatus } from './stack';
 
 const account = z.string().regex(/^[0-9a-f]{32}$/);
 const remoteSchema = z.object({ accountId: account, zoneId: account, zoneName: z.string(), name: z.string(), owner: z.uuid(),
@@ -28,6 +26,7 @@ const savedSchema = z.object({ version: z.literal(1), remote: remoteSchema, cons
   phase: z.enum(['pending', 'configured', 'disabled']), apps: z.record(z.string(), z.string()) });
 type State = Omit<z.infer<typeof savedSchema>, 'remote'> & { remote: CloudflareOwnership };
 type Action = Exclude<TunnelCommand, { action: 'help' }>;
+type HostingTarget = Awaited<ReturnType<typeof hostingTarget>>;
 const statePath = (oma: string) => join(oma, 'managed-tunnel.json');
 const consoleHost = (url: string) => new URL(url).hostname;
 const selectedHosts = (state: State) => [consoleHost(state.consoleUrl), ...Object.keys(state.apps)];
@@ -94,19 +93,22 @@ function requireUnchangedOperatorConfig(oma: string, expected: string | undefine
   if (operatorConfigSnapshot(oma) !== expected) throw new Error('OMA operator settings changed; inspect .oma/config.yaml and retry tunnel setup.');
 }
 
-async function updateOperatorConfig(oma: string, expected: string | undefined, candidate: string | undefined) {
+async function withStackOperation<T>(oma: string, work: () => Promise<T>) {
   const lock = join(oma, '.operation');
   await fs.mkdir(lock, { mode: 0o700 }).catch(error => {
     if (error.code === 'EEXIST') throw new Error('Another OMA stack operation is in progress; retry tunnel setup.');
     throw error;
   });
-  try {
-    requireUnchangedOperatorConfig(oma, expected);
-    const file = join(oma, operatorConfigName);
-    if (candidate === undefined) await fs.unlink(file);
-    // Keep the original YAML byte-for-byte on rollback, including CRLF.
-    else await write(file, Buffer.from(candidate, 'utf8'), 0o600);
-  } finally { await fs.rmdir(lock); }
+  try { return await work(); }
+  finally { await fs.rmdir(lock); }
+}
+
+async function updateOperatorConfig(oma: string, expected: string | undefined, candidate: string | undefined) {
+  requireUnchangedOperatorConfig(oma, expected);
+  const file = join(oma, operatorConfigName);
+  if (candidate === undefined) await fs.unlink(file);
+  // Keep the original YAML byte-for-byte on rollback, including CRLF.
+  else await write(file, Buffer.from(candidate, 'utf8'), 0o600);
 }
 
 async function publicStatus(host: string, app: string | undefined) {
@@ -150,8 +152,13 @@ function matchesManagedIngress(settings: NativeSettings, consoleUrl: string, pee
     && settings.ingress.trustedPeers.length === 1 && settings.ingress.trustedPeers[0] === peer;
 }
 
-async function prepareLocal(dir: string, oma: string, docker: DockerOptions, state: State, connectorToken: string,
+async function prepareLocal(target: HostingTarget, state: State, connectorToken: string,
   operator: string | undefined, candidate: string, staged: OperatorConfig) {
+  const { oma, docker, lifecycle, settings, kind } = target;
+  const update = (expected: string | undefined, next: string | undefined) => {
+    const writeConfig = () => updateOperatorConfig(oma, expected, next);
+    return kind === 'dev' ? writeConfig() : withStackOperation(oma, writeConfig);
+  };
   const previous = await managedConnectorStatus(oma, docker);
   const prepared = await prepareManagedConnector(oma, docker, connectorToken);
   let stopped = false, updated = false;
@@ -160,16 +167,16 @@ async function prepareLocal(dir: string, oma: string, docker: DockerOptions, sta
     const peer = readManagedTunnelPeer(oma);
     if (!peer || peer !== prepared.peer) throw new Error('The managed connector did not save its exact peer reservation.');
     if (previous.state === 'ready' && previous.peer === peer && candidate === operator
-      && matchesManagedIngress(installedTunnelSettings(dir), state.consoleUrl, peer)) return;
+      && matchesManagedIngress(settings(), state.consoleUrl, peer)) return;
     await validateCatalogIngress(oma, resolveNativeSettings(staged, false, peer));
-    await lifecycle('stop', undefined, dir);
+    await lifecycle('stop');
     stopped = true;
     if (candidate !== operator) {
-      await updateOperatorConfig(oma, operator, candidate);
+      await update(operator, candidate);
       updated = true;
     }
-    await lifecycle('setup', undefined, dir);
-    await lifecycle('start', undefined, dir);
+    await lifecycle('setup');
+    await lifecycle('start');
     const deadline = Date.now() + 20_000;
     for (;;) {
       const observed = await managedConnectorStatus(oma, docker);
@@ -182,10 +189,10 @@ async function prepareLocal(dir: string, oma: string, docker: DockerOptions, sta
     try { await disableManagedConnector(oma, docker); } catch { failedRecovery.push('disable the connector'); }
     if (stopped) {
       try {
-        await lifecycle('stop', undefined, dir);
-        if (updated) await updateOperatorConfig(oma, candidate, operator);
-        await lifecycle('setup', undefined, dir);
-        await lifecycle('start', undefined, dir);
+        await lifecycle('stop');
+        if (updated) await update(candidate, operator);
+        await lifecycle('setup');
+        await lifecycle('start');
       } catch { failedRecovery.push('restore the previous local stack configuration'); }
     }
     if (failedRecovery.length) throw new Error(`${(error as Error).message} Could not ${failedRecovery.join(' or ')}; use local OMA recovery before retrying.`);
@@ -200,10 +207,8 @@ function emit(json: boolean, data: Awaited<ReturnType<typeof status>>) {
 }
 
 export async function runManagedTunnel(command: Action, directory = process.cwd()) {
-  const dir = await fs.realpath(directory), oma = join(dir, '.oma');
-  validateStackProjectDirectory(dir);
-  const docker = installedCatalogDocker(dir);
-  if (!docker) throw new Error('Install OMA before configuring a managed tunnel.');
+  const target = await hostingTarget(await fs.realpath(directory));
+  const { dir, oma, docker } = target;
   if (command.action === 'status') return emit(command.json, await status(oma, docker, await tunnelState(oma)));
   const run = async () => {
     if ((await import('./hosting-enrollment')).readHostingEnrollment(oma)) {
@@ -256,7 +261,7 @@ export async function runManagedTunnel(command: Action, directory = process.cwd(
     const candidate = staged === config && operator !== undefined ? operator : serializeOperatorConfig(staged);
     if (!current) {
       const catalog = await ctx.config();
-      const running = installedTunnelSettings(dir);
+      const running = target.settings();
       if (catalog.ingress.tls === 'acme' || running.ingress?.listeners.tls === 'acme' || running.ingress?.trustedPeers.length) {
         throw new Error('This installation uses direct TLS or a manually managed edge. Remove that ingress configuration explicitly before enabling a managed tunnel.');
       }
@@ -277,7 +282,7 @@ export async function runManagedTunnel(command: Action, directory = process.cwd(
         'No changes made. Apply verifies Cloudflare ownership and DNS conflicts before writing. Use --apply to proceed.',
       ].join('\n'));
     }
-    if (command.action === 'setup' && !(await inInstallationDirectory(dir, () => stackStatus())).ready) {
+    if (command.action === 'setup' && !(await target.ready())) {
       throw new Error('Start OMA and verify the private Console before applying a managed tunnel.');
     }
     const cloud = new CloudflareTunnel(await managementToken(command));
@@ -288,10 +293,14 @@ export async function runManagedTunnel(command: Action, directory = process.cwd(
     await checkpoint();
     if (command.action === 'setup') {
       const connectorToken = await cloud.ensure(state.remote, checkpoint);
-      await prepareLocal(dir, oma, docker, state, connectorToken, operator, candidate, staged);
+      const prepare = () => prepareLocal(target, state, connectorToken, operator, candidate, staged);
+      // Dev lifecycle commands share the caller's lock across stop, write, restart and rollback.
+      // Installed lifecycle commands acquire that lock independently.
+      if (target.kind === 'dev') await withStackOperation(oma, prepare);
+      else await prepare();
     }
     const connector = await managedConnectorStatus(oma, docker);
-    const applied = installedTunnelSettings(dir);
+    const applied = target.settings();
     if (connector.state !== 'ready' || !connector.peer || !connector.origin || !matchesManagedIngress(applied, state.consoleUrl, connector.peer)) {
       throw new Error('Local managed ingress is not ready; fix or reapply tunnel setup before publishing DNS.');
     }

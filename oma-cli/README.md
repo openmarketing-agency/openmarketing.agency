@@ -75,6 +75,8 @@ For full-stack development on macOS or Linux, run `make dev-install` from the so
 
 The OMA supervisor starts the Gateway for the checkout's Agent home. Local Hermes clients can attach once the stack is ready. If a client reports that the Gateway is managed by OMA, use `make dev` or `make dev-background` to start the stack.
 
+The full dev stack uses the same [Hosting modes](../docs/hosting-modes.md) as an installed stack. Change them in **Settings → Hosting** or with `./oma-cli/dist/oma hosting setup`; Public HTTP remains CLI-only. Preview works after `make dev-install`; start the stack and create its private owner before applying a public mode. Applying a Hosting change restarts the dev services without switching between foreground Watch and background mode.
+
 `make dev-clean` stops the session and removes its Compose containers without deleting `.oma/` or images. Foreground Watch syncs the Console’s application directories and Next.js configuration through separate paths. The container installs its own dependencies and generates its own build output. The Agent runs from the prepared runtime and needs a rebuild to pick up Agent source edits. Set `OMA_BIN` to an absolute executable path to skip rebuilding the CLI. `make dev-console` is still available without the Agent.
 
 Camofox is off by default. To enable it, open **Apps → Camofox** in the full dev Console. It requires Docker Engine 28 or later and listens only on loopback (`OMA_CAMOFOX_PORT`, default `9377`). Enabling or disabling it briefly restarts Agent services. Stopping the stack or running `make dev-clean` keeps the setting for the next start; disable it in Apps to turn it off persistently.

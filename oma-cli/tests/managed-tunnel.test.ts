@@ -1,11 +1,17 @@
 import { expect, spyOn, test } from 'bun:test';
+import { Resolver } from 'node:dns/promises';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
+import { Context } from '../src/app-manager/core/context';
+import { queryDevSupervisor } from '../src/dev-control';
+import { runDevSession } from '../src/dev-session';
 import { CloudflareTunnel } from '../src/managed-tunnel-cloudflare';
 import { parseTunnelCommand } from '../src/managed-tunnel-command';
 import * as connector from '../src/managed-tunnel-connector';
+import { readManagedConnectorState } from '../src/managed-tunnel-peer';
 import { runManagedTunnel } from '../src/managed-tunnel';
 import * as native from '../src/native-stack';
 import { nativeDeploymentSettings } from '../src/native-compose';
@@ -48,6 +54,137 @@ async function fixture(testRun: (paths: { root: string; oma: string; yaml: strin
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+async function devFixture(testRun: (paths: { root: string; oma: string; trace: string; endpoint: string; events: string[] }) => Promise<void>) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'omt-'))), oma = join(root, '.oma');
+  const socket = join(root, 'docker.sock'), endpoint = `unix://${socket}`, server = createServer();
+  const docker = join(root, 'docker'), trace = join(root, 'docker.log'), events: string[] = [];
+  let session: ReturnType<typeof runDevSession> | undefined;
+  try {
+    for (const dir of ['.oma/agent-runtime/releases/dev', '.oma/agent', '.oma/console', 'oma-agent/scripts/bundles', 'oma', 'oma-console/scripts']) {
+      mkdirSync(join(root, dir), { mode: 0o700, recursive: true });
+    }
+    for (const file of ['oma-agent/scripts/bundles/native.py', 'oma/pyproject.toml', 'oma-console/scripts/compose-startup.cjs',
+      '.oma/agent-runtime/releases/dev/manifest.json']) writeFileSync(join(root, file), '{}', { mode: 0o600 });
+    writeFileSync(join(oma, 'local-dev'), '1\n', { mode: 0o600 });
+    writeFileSync(docker, `#!/bin/sh
+printf '%s %s\n' "$DOCKER_HOST" "$*" >> "\${0%/*}/docker.log"
+[ "$1 $2" = 'container inspect' ] || exit 99
+printf 'No such container\n' >&2
+exit 1
+`, { mode: 0o700 });
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(socket, resolve);
+    });
+    session = runDevSession(root, {
+      async prepareDocker() { return { binary: docker, host: endpoint, home: root }; },
+      async setup() { events.push('setup'); },
+      start() {
+        const settings = nativeDeploymentSettings(root);
+        events.push(`start ${settings.console.OMA_APP_URL}`);
+        return { applied: Promise.resolve(settings), async stop() { events.push('stop'); } };
+      },
+    });
+    // Consume an early failure while waiting for the socket; cleanup awaits it again.
+    void session.catch(() => {});
+    for (let attempt = 0; attempt < 200 && (!events.length || existsSync(join(oma, '.operation'))); attempt++) {
+      await Bun.sleep(10);
+    }
+    expect(await queryDevSupervisor('status', root)).toBe('ready');
+    await testRun({ root, oma, trace, endpoint, events });
+  } finally {
+    try {
+      if (session) {
+        await queryDevSupervisor('stop', root);
+        await session;
+      }
+    } finally {
+      if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+}
+
+test.skipIf(process.getuid?.() === 0)('tunnel status reads connector state in prepared dev without a native installation', () => devFixture(async ({ root, oma }) => {
+  saveConnectorPeer(oma);
+  const output = spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await runManagedTunnel({ action: 'status', json: true }, root);
+    expect(JSON.parse(output.mock.calls[0][0])).toEqual({ state: 'not configured', connector: { state: 'degraded', peer, origin: 'http://oma-tunnel-origin:80' }, hosts: [] });
+  } finally { output.mockRestore(); }
+}));
+
+test.skipIf(process.getuid?.() === 0)('dev BYO tunnel disable previews without changes and disables only the local connector on apply', () => devFixture(async ({ root, oma, trace, endpoint, events }) => {
+  const directory = join(oma, 'managed-tunnel');
+  mkdirSync(directory, { mode: 0o700 });
+  const state = { version: 1, owner, mode: 'own', enabled: true, peer, consoleUrl, activation: 'active' } as const;
+  writeFileSync(join(directory, 'connector.json'), JSON.stringify(state), { mode: 0o600 });
+  const output = spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await runManagedTunnel({ action: 'disable', apply: false, json: true }, root);
+    expect(JSON.parse(output.mock.calls[0][0])).toEqual({ apply: false, stopConnector: true, keepCloudflare: true });
+    expect(readManagedConnectorState(oma)).toEqual(state);
+    expect(existsSync(trace)).toBe(false);
+    await runManagedTunnel({ action: 'disable', apply: true, json: true }, root);
+    expect(readManagedConnectorState(oma)).toEqual({ ...state, enabled: false, activation: 'disabled' });
+    expect(JSON.parse(output.mock.calls[1][0])).toMatchObject({ connector: { state: 'disabled', peer } });
+    const commands = readFileSync(trace, 'utf8').trim().split('\n');
+    expect(commands).toHaveLength(2);
+    const [workload, namespace] = commands;
+    expect(workload.replace(endpoint, 'pinned')).toMatch(/^pinned container inspect oma-[a-f0-9]{16}-cloudflared$/);
+    expect(namespace).toBe(`${workload}-net`);
+    expect(existsSync(join(oma, 'managed-tunnel.json'))).toBe(false);
+    expect(events).toEqual(['start http://localhost:3000']);
+  } finally { output.mockRestore(); }
+}));
+
+test.skipIf(process.getuid?.() === 0)('tunnel commands refuse a checkout that is neither prepared nor installed', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'omt-')));
+  try {
+    await expect(runManagedTunnel({ action: 'status', json: true }, root)).rejects.toThrow(/install/i);
+    await expect(runManagedTunnel({ action: 'disable', apply: true, json: true }, root)).rejects.toThrow(/install/i);
+    expect(existsSync(join(root, '.oma'))).toBe(false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test.skipIf(process.getuid?.() === 0)('Cloudflare API setup restarts the dev target and sync uses its applied ingress', () => devFixture(async ({ root, oma, events }) => {
+  const tokenFile = join(root, 'management-token'), yaml = join(oma, 'config.yaml');
+  writeFileSync(tokenFile, 'fake-management-token-for-unit-test', { mode: 0o600 });
+  writeFileSync(yaml, earlier, { mode: 0o600 });
+  const ctx = new Context({ home: join(oma, 'catalog-apps') });
+  mkdirSync(ctx.home, { mode: 0o700 });
+  await ctx.saveConfig({ instance_id: 'dev', base_domain: 'localhost', ingress: { http_port: 80, https_port: 443, private_port: 8090, tls: 'off', acme_email: null },
+    channel: 'stable', release_url: 'https://release.example.test', updates: 'off',
+    backup: { repository: null, nightly_window: '01:00-05:00', policy: 'self-managed' }, heartbeat: { url: null } });
+  const origin = 'http://oma-tunnel-origin:80';
+  const preflight = spyOn(CloudflareTunnel.prototype, 'preflight').mockResolvedValue('example.test');
+  const ensure = spyOn(CloudflareTunnel.prototype, 'ensure').mockResolvedValue('fixture-connector-token');
+  const publish = spyOn(CloudflareTunnel.prototype, 'sync').mockResolvedValue(undefined);
+  const prepare = spyOn(connector, 'prepareManagedConnector').mockImplementation(async () => {
+    saveConnectorPeer(oma);
+    return { peer, origin };
+  });
+  const disable = spyOn(connector, 'disableManagedConnector').mockResolvedValue(undefined);
+  const status = spyOn(connector, 'managedConnectorStatus').mockImplementation(async () => events.includes(`start ${consoleUrl}`)
+    ? { state: 'ready', peer, origin } : { state: 'missing' });
+  const dns4 = spyOn(Resolver.prototype, 'resolve4').mockResolvedValue([]);
+  const dns6 = spyOn(Resolver.prototype, 'resolve6').mockResolvedValue([]);
+  const output = spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await runManagedTunnel(setup('--apply', '--close-registration', '--api-token-file', tokenFile, '--output', 'json'), root);
+    expect(JSON.parse(output.mock.calls[0][0])).toMatchObject({ state: 'configured', connector: { state: 'ready', peer } });
+    expect(events).toEqual(['start http://localhost:3000', 'stop', 'setup', `start ${consoleUrl}`]);
+    expect(parse(readFileSync(yaml, 'utf8'))).toMatchObject({ console: { url: consoleUrl, registrationEnabled: false }, ingress: { mode: 'tunnel' } });
+    expect(publish).toHaveBeenCalledTimes(1);
+
+    await runManagedTunnel({ action: 'sync', apply: true, json: true, publish: [], unpublish: [], tokenStdin: false, tokenFile }, root);
+    expect(JSON.parse(output.mock.calls[1][0])).toMatchObject({ state: 'configured', connector: { state: 'ready', peer } });
+    expect(events).toEqual(['start http://localhost:3000', 'stop', 'setup', `start ${consoleUrl}`]);
+    expect(ensure).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledTimes(2);
+  } finally { for (const mock of [preflight, ensure, publish, prepare, disable, status, dns4, dns6, output]) mock.mockRestore(); }
+}));
 
 test('tunnel setup can preview open registration but apply ignores legacy dotenv and requires explicit closure', () => fixture(async ({ dotenv, yaml }) => {
   writeFileSync(dotenv, 'OMA_REGISTRATION_ENABLED=false\n', { mode: 0o600 });
