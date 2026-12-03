@@ -1,4 +1,4 @@
-"""Exercise plan refresh and proposed campaigns against saved records and the Workspace API."""
+"""Exercise GEO campaign proposals and the retired toolkit endpoint against the Workspace API."""
 
 from contextlib import contextmanager, nullcontext
 from hashlib import sha256
@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from hermes_cli.oma_workspace import campaign_tool_replan, server
+from hermes_cli.oma_workspace import campaign_geo_suggestion, server
 from hermes_cli.oma_workspace.errors import WorkspaceError
 from hermes_yaml import safe_load
 
@@ -61,83 +61,27 @@ def _workspace_http(root):
             thread.join()
 
 
-def test_tool_refresh_saves_suggestions_without_changing_the_plan_or_connections(workspace, monkeypatch):
+def test_retired_tool_plan_endpoint_cannot_change_campaign_or_connections(workspace):
     root, record, agent, _ = workspace
-    original = safe_load(record.read_text())
+    original = record.read_bytes()
     original_agent = agent.read_bytes()
-
-    def suggest(_home, saved):
-        assert saved["plans"] == original["plans"]
-        return ["bing-webmaster-tools"]
-
-    monkeypatch.setattr(campaign_tool_replan, "generate_tool_suggestions", suggest)
-
     with _workspace_http(root) as request:
         refresh = request("/workspace/campaigns/authority/tool-plan", json.dumps({"revision": _revision(record)}).encode())
-        with urlopen(refresh, timeout=5) as response:
-            result = json.load(response)
-
-    saved = safe_load(record.read_text())
-    assert result == {"revision": _revision(record), "taskCount": 0, "suggestionCount": 1}
-    assert saved.pop("tool_suggestions") == ["bing-webmaster-tools"]
-    assert saved == original
+        with pytest.raises(HTTPError) as error:
+            urlopen(refresh, timeout=5)
+    assert error.value.code == 404
+    assert record.read_bytes() == original
     assert agent.read_bytes() == original_agent
 
 
-def test_refresh_rejects_plan_changes_during_model_generation(workspace, monkeypatch):
-    root, record, _, _ = workspace
-    changed = record.read_text().replace("Review the brand's approved scope before outreach.", "Audit secured mentions.")
-
-    def edit_plan(_home, _saved):
-        record.write_text(changed)
-        return ["bing-webmaster-tools"]
-
-    monkeypatch.setattr(campaign_tool_replan, "generate_tool_suggestions", edit_plan)
-    with pytest.raises(WorkspaceError, match="campaign changed") as error:
-        server.regenerate_campaign_tool_plan(root, "authority", {"revision": _revision(record)}, Lock())
-    assert error.value.status == 409
-    assert record.read_text() == changed
-
-
-def test_refresh_hides_old_review_directive_and_preserves_declared_routes(workspace, monkeypatch):
+def test_projection_hides_legacy_review_directive_without_overwriting_the_record(workspace):
     root, record, _, legacy = workspace
-    record.write_text(record.read_text().replace("integrations: [gmail]", "integrations: [gmail, serpapi, listmonk]"))
     original = safe_load(record.read_text())
     plan = original["plans"]
-    record.write_text(json.dumps({**original, "plans": [server.TOOL_PLAN_REVIEW, *plan], "tool_plan": legacy}))
+    old_source = json.dumps({**original, "plans": [server.TOOL_PLAN_REVIEW, *plan], "tool_plan": legacy})
+    record.write_text(old_source)
     assert server.records(root)["campaigns"][0]["plans"] == plan
-
-    def suggest(_home, saved):
-        assert saved["plans"] == plan
-        return ["bing-webmaster-tools"]
-
-    monkeypatch.setattr(campaign_tool_replan, "generate_tool_suggestions", suggest)
-
-    result = server.regenerate_campaign_tool_plan(root, "authority", {"revision": _revision(record)}, Lock())
-
-    saved = safe_load(record.read_text())
-    assert result["suggestionCount"] == 1
-    assert saved["tool_suggestions"] == ["bing-webmaster-tools"]
-    assert saved["integrations"] == ["gmail", "serpapi", "listmonk"]
-    assert saved["integration_connections"] == {"gmail": {"source": "composio"}}
-    assert saved["plans"] == plan
-    assert saved["tool_plan"] == legacy  # Older saved schedules may still reference these notes.
-
-
-@pytest.mark.parametrize("reason", ["running", "stale"])
-def test_refresh_checks_pause_and_revision_before_calling_model(workspace, monkeypatch, reason):
-    root, record, _, _ = workspace
-    if reason == "running":
-        record.write_text(record.read_text().replace("lifecycle_state: paused", "lifecycle_state: resumed"))
-    revision = _revision(record) if reason == "running" else "0" * 64
-
-    def generate(*args):
-        pytest.fail("A stale or running campaign must not call the model.")
-
-    monkeypatch.setattr(campaign_tool_replan, "generate_tool_suggestions", generate)
-    with pytest.raises(WorkspaceError) as error:
-        server.regenerate_campaign_tool_plan(root, "authority", {"revision": revision}, Lock())
-    assert error.value.status == 409
+    assert record.read_text() == old_source  # Older schedules may still reference the saved task list.
 
 
 @pytest.fixture
@@ -196,8 +140,8 @@ def test_geo_suggestion_http_is_normalized_cached_and_leaves_existing_campaigns_
         calls.append(kwargs)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(generated)))])
 
-    monkeypatch.setattr(campaign_tool_replan, "bind_profile_scope", lambda home: nullcontext())
-    monkeypatch.setattr(campaign_tool_replan, "call_llm", respond)
+    monkeypatch.setattr(campaign_geo_suggestion, "bind_profile_scope", lambda home: nullcontext())
+    monkeypatch.setattr(campaign_geo_suggestion, "call_llm", respond)
     with _workspace_http(root) as request:
         with pytest.raises(HTTPError) as invalid:
             urlopen(request("/workspace/campaign-suggestions", b'{"name":"ignored"}'), timeout=5)
@@ -209,7 +153,7 @@ def test_geo_suggestion_http_is_normalized_cached_and_leaves_existing_campaigns_
         with urlopen(request("/workspace"), timeout=5) as response:
             records = json.load(response)
 
-    expected = {**generated, "tasks": [generated["tasks"][key] for key in campaign_tool_replan.AI_CHECKS]}
+    expected = {**generated, "tasks": [generated["tasks"][key] for key in campaign_geo_suggestion.AI_CHECKS]}
     assert result == {"suggestion": expected}
     assert records["campaignSuggestion"] == expected
     assert [campaign["id"] for campaign in records["campaigns"]] == ["authority"]
@@ -240,7 +184,7 @@ def test_geo_suggestion_requires_unowned_work_and_verified_brand(geo_workspace, 
     def fail(*args):
         pytest.fail("An ineligible workspace must not call the model.")
 
-    monkeypatch.setattr(campaign_tool_replan, "generate_geo_campaign_suggestion", fail)
+    monkeypatch.setattr(campaign_geo_suggestion, "generate_geo_campaign_suggestion", fail)
     assert server.suggest_geo_campaign(root, {}, Lock()) == {"suggestion": None}
     assert not brand.with_name(".geo-campaign-suggestion.json").exists()
 
@@ -251,9 +195,9 @@ def test_geo_suggestion_rejects_stale_brand_context(geo_workspace, monkeypatch):
     def suggest(home, context):
         brand.write_text(brand.read_text().replace("https://example.com/shop", "https://example.com/launch"))
         generated = _geo_model_reply()
-        return {**generated, "tasks": [generated["tasks"][key] for key in campaign_tool_replan.AI_CHECKS]}
+        return {**generated, "tasks": [generated["tasks"][key] for key in campaign_geo_suggestion.AI_CHECKS]}
 
-    monkeypatch.setattr(campaign_tool_replan, "generate_geo_campaign_suggestion", suggest)
+    monkeypatch.setattr(campaign_geo_suggestion, "generate_geo_campaign_suggestion", suggest)
     with pytest.raises(WorkspaceError) as stale:
         server.suggest_geo_campaign(root, {}, Lock())
     assert stale.value.status == 409
@@ -266,8 +210,8 @@ def test_geo_suggestion_handles_model_failure_and_releases_the_request_lock(geo_
     def fail(**kwargs):
         raise RuntimeError("Private provider routing failure")
 
-    monkeypatch.setattr(campaign_tool_replan, "bind_profile_scope", lambda home: nullcontext())
-    monkeypatch.setattr(campaign_tool_replan, "call_llm", fail)
+    monkeypatch.setattr(campaign_geo_suggestion, "bind_profile_scope", lambda home: nullcontext())
+    monkeypatch.setattr(campaign_geo_suggestion, "call_llm", fail)
     with _workspace_http(root) as request:
         geo_request = request("/workspace/campaign-suggestions", b"{}")
         for _ in range(2):
@@ -287,14 +231,15 @@ def test_geo_suggestion_handles_model_failure_and_releases_the_request_lock(geo_
 ])
 def test_geo_model_cannot_add_unavailable_routes_or_skip_fallback(geo_workspace, monkeypatch, field, value, message):
     root, record, *_ = geo_workspace
-    context = campaign_tool_replan.geo_suggestion_context(root.parent, [safe_load(record.read_text())])
+    context = campaign_geo_suggestion.geo_suggestion_context(root.parent, [safe_load(record.read_text())])
+    assert context is not None
     generated = _geo_model_reply()
     generated["tasks"]["ai-baseline"][field] = value
 
     def respond(**kwargs):
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(generated)))])
 
-    monkeypatch.setattr(campaign_tool_replan, "bind_profile_scope", lambda home: nullcontext())
-    monkeypatch.setattr(campaign_tool_replan, "call_llm", respond)
+    monkeypatch.setattr(campaign_geo_suggestion, "bind_profile_scope", lambda home: nullcontext())
+    monkeypatch.setattr(campaign_geo_suggestion, "call_llm", respond)
     with pytest.raises(ValueError, match=message):
-        campaign_tool_replan.generate_geo_campaign_suggestion(root.parent, context)
+        campaign_geo_suggestion.generate_geo_campaign_suggestion(root.parent, context)

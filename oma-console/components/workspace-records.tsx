@@ -53,7 +53,7 @@ export function campaignLifecycleLabel(campaign: SavedCampaign) {
 export function CampaignOverview({ workspace, campaign }: { workspace: AgentWorkspace; campaign: SavedCampaign }) {
   const playbook = workspace.playbooks.find((item) => item.id === campaign.playbookId);
   const brand = workspace.brands.find((item) => item.id === playbook?.brandId);
-  const showToolLink = campaign.suggestedIntegrations?.some(({ slug }) => slug) || Boolean(campaign.requiredIntegrations?.length);
+  const showToolLink = Boolean(campaign.requiredIntegrations?.length);
   const hasPlan = campaign.goals.length > 0 || campaign.plans.length > 0 || showToolLink;
   const hasDetails = Boolean(playbook?.brandId || campaign.playbookId || campaign.board || campaign.model);
   return (

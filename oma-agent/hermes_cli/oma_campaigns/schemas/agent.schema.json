@@ -14,28 +14,54 @@
     "model": { "$ref": "#/$defs/model", "description": "The agent's explicit model override. Omit it to inherit the campaign model." },
     "mcp_servers": false,
     "effective": false,
-    "integration_connections": { "$ref": "urn:oma:campaign#/$defs/integration_connections" },
     "composio_router": {
+      "description": "Legacy default-agent router; Settings migrates it into integration_connections.",
       "type": ["object", "null"], "required": ["url", "headers"], "additionalProperties": false,
       "properties": {
         "url": { "type": "string", "pattern": "^https://" },
-        "headers": { "type": "object", "minProperties": 1, "maxProperties": 1,
-          "propertyNames": { "enum": ["x-api-key", "x-consumer-api-key"] },
-          "additionalProperties": { "const": "${COMPOSIO_API_KEY}" }
-        }
+        "headers": { "$ref": "#/$defs/composio_headers" }
       }
     },
     "all-keys": { "$ref": "#/$defs/key_names", "readOnly": true },
     "available-keys": { "$ref": "#/$defs/key_names", "readOnly": true },
     "version": { "description": "Legacy template metadata. Not required or copied to the native profile." }
   },
-  "if": { "properties": { "campaign_id": { "type": "string" } }, "required": ["campaign_id"] },
-  "then": { "properties": { "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*__[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])" } } },
+  "allOf": [
+    {
+      "if": { "properties": { "campaign_id": { "type": "string" } }, "required": ["campaign_id"] },
+      "then": { "properties": { "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*__[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])" } } }
+    },
+    {
+      "if": { "properties": { "id": { "const": "default" }, "campaign_id": { "type": "null" } }, "required": ["id", "campaign_id"] },
+      "then": { "properties": { "integration_connections": { "$ref": "#/$defs/default_connections" } } },
+      "else": { "properties": { "integration_connections": { "$ref": "urn:oma:campaign#/$defs/integration_connections" } } }
+    }
+  ],
   "$defs": {
     "text": { "type": "string", "pattern": "\\S" },
     "profile_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}(?![\\s\\S])" },
     "model": { "type": ["string", "object"], "description": "Native Hermes model shorthand or mapping." },
-
+    "default_connections": {
+      "type": "object",
+      "propertyNames": { "$ref": "urn:oma:campaign#/properties/id", "maxLength": 64 },
+      "properties": {
+        "composio": {
+          "description": "Shared router setup for the default agent. Null explicitly clears it.",
+          "type": ["object", "null"], "required": ["source", "url", "headers"], "additionalProperties": false,
+          "properties": {
+            "source": { "const": "composio" },
+            "url": { "type": "string", "pattern": "^https://" },
+            "headers": { "$ref": "#/$defs/composio_headers" }
+          }
+        }
+      },
+      "additionalProperties": { "$ref": "urn:oma:campaign#/$defs/integration_connection" }
+    },
+    "composio_headers": {
+      "type": "object", "minProperties": 1, "maxProperties": 1,
+      "propertyNames": { "enum": ["x-api-key", "x-consumer-api-key"] },
+      "additionalProperties": { "const": "${COMPOSIO_API_KEY}" }
+    },
     "key_names": {
       "type": "array", "uniqueItems": true,
       "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])" }

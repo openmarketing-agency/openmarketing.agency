@@ -37,34 +37,30 @@ test("lists campaign integrations together and opens Composio Connect for missin
   const { CampaignIntegrationRow } = require(rowPath) as typeof import("../components/campaign-integration-row");
   const { CampaignIntegrations } = require(toolsPath) as typeof import("../components/campaign-tools");
   const props = { status, campaignId: "demo", revision: "a".repeat(64), disabled: false, refresh() {} };
-  const suggestion = { ...row, suggested: true };
-  const suggested = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: suggestion }));
-  assert.match(suggested, /aria-label="Connect WordPress"[^>]*>Connect<\/button>/);
-  assert.match(suggested, /data-connected="true">Connected in Composio/);
-  assert.doesNotMatch(suggested, /Current source|Saved source|sync required|Change source|<select|External MCP|OMA-managed/);
-
-  const unconfigured = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
-    ...props, row: suggestion, status: { configured: false, connections: {} },
-  }));
-  assert.match(unconfigured, /Composio setup required/);
-  assert.match(unconfigured, /href="\/settings#composio-url"/);
-  assert.doesNotMatch(unconfigured, />Connect<\/button>|<select/);
-
-  const unauthorized = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
-    ...props, row: suggestion, status: { configured: true, connections: { wordpress_com: false } },
-  }));
-  assert.match(unauthorized, />Not connected</);
-  assert.match(unauthorized, /href="https:\/\/dashboard\.composio\.dev\/~\/org\/connect"/);
-  assert.doesNotMatch(unauthorized, />Connect<\/button>|<select/);
-
-  const unsupported = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: { ...suggestion, composio: null } }));
-  assert.equal(unsupported, "");
 
   const selected = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row }));
-  assert.match(selected, /Current source/);
+  assert.match(selected, />No source chosen</);
+  assert.match(selected, />Composio account authorized · not selected for this campaign</);
+  assert.doesNotMatch(selected, /data-connected=|Saved source|sync required/);
   assert.match(selected, />Change source<\/button>/);
 
+  const unsynced = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: { ...row, applied: false } }));
+  assert.match(unsynced, />No source chosen</);
+  assert.match(unsynced, />Sync required</);
+  assert.doesNotMatch(unsynced, /Saved source|Saved · sync required/);
+
+  const optedOut = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
+    ...props, row: { ...row, explicit: true, applied: false },
+  }));
+  assert.match(optedOut, />Saved source: No connection</);
+  assert.match(optedOut, />Composio account authorized · not selected for this campaign</);
+  assert.match(optedOut, />Saved · sync required</);
+
   const missing = { configured: true, connections: { wordpress_com: false } };
+  const optedOutWithoutAuth = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
+    ...props, row: { ...row, explicit: true }, status: missing,
+  }));
+  assert.doesNotMatch(optedOutWithoutAuth, /Open Composio Connect|>Not connected</);
   const bound: ToolIntegration = { ...row, binding: { source: "composio" } };
   const reconnect = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: bound, status: missing }));
   assert.match(reconnect, />Not connected</);
@@ -72,24 +68,22 @@ test("lists campaign integrations together and opens Composio Connect for missin
   assert.match(reconnect, />Change source<\/button>/);
 
   const connected = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: bound }));
-  assert.match(connected, /data-connected="true">Connected in Composio/);
+  assert.match(connected, />Current source: Composio</);
+  assert.match(connected, /data-connected="true">Composio account authorized/);
   assert.doesNotMatch(connected, /Open Composio Connect/);
 
-  const unverified = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
-    ...props, row: suggestion, status: { configured: true, connections: {} },
+  const savedComposio = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
+    ...props, row: { ...bound, explicit: true, applied: false },
   }));
-  assert.match(unverified, /Connection status unavailable/);
-  assert.doesNotMatch(unverified, /Not connected|Open Composio Connect/);
+  assert.match(savedComposio, />Saved source: Composio</);
+  assert.match(savedComposio, />Saved · sync required</);
 
   const gitHub: ToolIntegration = {
-    ...suggestion, id: "github", name: "GitHub", local: false, composio: "github", deployments: [],
+    ...row, id: "github", name: "GitHub", local: false, composio: "github", deployments: [],
   };
   const campaign: SavedCampaign = {
     id: "demo", name: "Demo", description: "", version: "", playbookId: "", orchestrator: "", agentIds: [],
-    goals: [], plans: [], board: "", suggestedIntegrations: [
-      { id: "github", name: "GitHub", slug: "github" },
-      { id: "mailchimp", name: "Mailchimp", slug: "mailchimp" },
-    ],
+    goals: [], plans: [], board: "",
   };
   const combined = renderToStaticMarkup(createElement(CampaignIntegrations, {
     campaign, disabled: false, refresh() {},
@@ -98,10 +92,9 @@ test("lists campaign integrations together and opens Composio Connect for missin
   }));
   assert.equal(combined.match(/<ul class="campaign-tools-list">/g)?.length, 1);
   assert.match(combined, /<h3 id="campaign-integrations">Integrations<\/h3>/);
-  assert.match(combined, /WordPress.*GitHub.*Mailchimp/);
+  assert.match(combined, /WordPress.*GitHub.*Not connected.*Open Composio Connect/);
   assert.equal(combined.match(/>GitHub<\/strong>/g)?.length, 1);
-  assert.equal(combined.match(/make dev-install/g)?.length, 1);
-  assert.doesNotMatch(combined, /Selected integrations|Suggested integrations|No integrations selected/);
+  assert.doesNotMatch(combined, /No integrations saved/);
 });
 
 function choice(source: Parameters<typeof connectionForSource>[3], integration = row) {
@@ -167,7 +160,8 @@ test("replacement of any saved identity field cannot get the old binding", () =>
 test("External MCP is selectable even without a local connector, toolkit or approved endpoint", () => {
   const externalOnly = { ...row, local: false, local_status: "unsupported", composio: null, deployments: [], external_endpoints: [] };
   assert.deepEqual(toolSourceOptions(externalOnly), [
-    { source: "oma-managed", enabled: false }, { source: "composio", enabled: false }, { source: "external-mcp", enabled: true },
+    { source: "oma-managed", enabled: false }, { source: "composio", enabled: false },
+    { source: "external-mcp", enabled: true }, { source: "none", enabled: true },
   ]);
   assert.equal(choice({ source: "external-mcp", endpointId: "endpoint-1" }, externalOnly), undefined);
   assert.deepEqual(choice({ source: "external-mcp", endpointId: "endpoint-1" }, { ...externalOnly, external_endpoints: row.external_endpoints }), {
@@ -197,6 +191,19 @@ test("External MCP choices display registered names and save the stable ID", () 
 test("choosing the current Composio binding is a no-op, but an implicit source can still be saved", () => {
   assert.equal(choice({ source: "composio" }, { ...row, binding: { source: "composio" }, composio_status: "connected" }), undefined);
   assert.deepEqual(choice({ source: "composio" }, { ...row, composio_status: "connected" }), { source: "composio" });
+});
+
+test("No connection stages null before or after the default without revoking Composio authorization", () => {
+  const none = { source: "none" } as const;
+  const optedOut = { ...row, explicit: true };
+  assert.equal(choice({ source: "" }), undefined, "the placeholder is not an opt-out");
+  assert.equal(choice(none), null, "opt out before an automatic source has been saved");
+  assert.equal(choice(none, { ...row, explicit: true, binding: { source: "composio" } }), null);
+  assert.equal(choice(none, { ...row, explicit: true, binding }), null);
+  assert.equal(choice(none, { ...row, explicit: true, binding: { source: "external-mcp", endpoint_id: "endpoint-1" } }), null);
+  assert.equal(choice(none, optedOut), undefined, "already opted out");
+  assert.equal(toolSourceOptions(optedOut).find(({ source }) => source === "none")?.enabled, false);
+  assert.deepEqual(choice({ source: "composio" }, optedOut), { source: "composio" });
 });
 
 test("only a different approved External MCP endpoint is a complete new choice", () => {

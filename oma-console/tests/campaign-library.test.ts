@@ -4,13 +4,20 @@ import assert from "node:assert/strict";
 import Module, { createRequire } from "node:module";
 import { test } from "node:test";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { CampaignKanban } from "../components/campaign-kanban";
 import { CampaignLibrary } from "../components/campaign-library";
 import { campaignAgentIds, campaignLifecycleLabel, CampaignAgents, CampaignOverview } from "../components/workspace-records";
 import { type AgentWorkspace, type SavedCampaign } from "../lib/server/agent-workspace";
+
+function renderLibrary(props: ComponentProps<typeof CampaignLibrary>) {
+  const noop = () => {};
+  return renderToStaticMarkup(createElement(AppRouterContext.Provider, {
+    value: { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: "test" },
+  }, createElement(CampaignLibrary, props)));
+}
 
 test("shows an empty campaign list when the agent has saved none", () => {
   const html = renderToStaticMarkup(createElement(CampaignLibrary, { saved: [] }));
@@ -33,16 +40,16 @@ test("shows a single setup action and explains when saved links need a retry", (
 });
 
 test("lists an agent-saved campaign without a bundled fallback", () => {
-  const html = renderToStaticMarkup(createElement(CampaignLibrary, {
+  const html = renderLibrary({
     saved: [{ id: "seo", name: "Retail search", description: "", version: "", agentCount: 1 }],
-  }));
+  });
   assert.match(html, /Retail search/);
   assert.match(html, /href="\/campaigns\/seo"/);
   assert.doesNotMatch(html, /href="\/campaigns\/social-media"|Mission owner/);
 });
 
 test("shows OMA’s GEO proposal outside the saved campaigns list", () => {
-  const html = renderToStaticMarkup(createElement(CampaignLibrary, {
+  const html = renderLibrary({
     saved: [{ id: "technical-seo", name: "Technical SEO", description: "", version: "", agentCount: 1 }],
     suggestion: {
       name: "AI Search Visibility", description: "Measure citations across AI search surfaces.", goals: ["Track linked sources."],
@@ -50,19 +57,19 @@ test("shows OMA’s GEO proposal outside the saved campaigns list", () => {
         verification: "Save cited source URLs.", toolsets: ["web"], connectors: ["dataforseo"],
         fallback: "Record citations from supported public surfaces." }],
     },
-  }));
+  });
   assert.match(html, /Suggested GEO campaign.*AI Search Visibility.*Capture the baseline.*Save cited source URLs/);
   assert.match(html, /\/campaigns\/technical-seo/);
   assert.doesNotMatch(html, /href="\/campaigns\/ai-search/);
 });
 
 test("shows board task counts with the campaign lifecycle in the list", () => {
-  const html = renderToStaticMarkup(createElement(CampaignLibrary, {
+  const html = renderLibrary({
     saved: [{
       id: "seo", name: "Retail search", description: "", version: "", agentCount: 1, status: "Running",
       kanban: { state: "ready", counts: { done: 3, blocked: 1, ready: 0, running: 2 } },
     }],
-  }));
+  });
   assert.match(html, />Running</);
   assert.match(html, /aria-label="Kanban task counts"/);
   assert.match(html, /2 in progress.*1 blocked.*3 done/);
@@ -157,14 +164,13 @@ test("renders Markdown inside campaign goals and plan steps", () => {
   assert.match(html, /&lt;b&gt;raw&lt;\/b&gt;/);
 });
 
-test("shows the primary campaign plan and links to Tools for Composio suggestions", () => {
+test("shows the primary campaign plan and links to Tools for declared Composio connections", () => {
   const saved = {
     ...campaign,
     goals: ["Understand the mobile checkout experience."],
     plans: ["Record page speed and mobile metrics on the storefront."],
-    suggestedIntegrations: [
+    requiredIntegrations: [
       { id: "page-vitals", name: "PageVitals", slug: "page_vitals" },
-      { id: "local-only", name: "Local-only option", slug: null },
     ],
     toolPlan: {
       tasks: [{
@@ -177,7 +183,7 @@ test("shows the primary campaign plan and links to Tools for Composio suggestion
   const html = renderToStaticMarkup(createElement(CampaignOverview, { workspace, campaign: saved }));
   assert.match(html, /<li>Understand the mobile checkout experience\.<\/li>/);
   assert.match(html, /<span>Record page speed and mobile metrics on the storefront\.<\/span>/);
-  assert.doesNotMatch(html, /Planned tasks|Measure mobile speed|Sample the storefront|Social channels|Record buyer questions|Local-only option|Suggested integrations|PageVitals/);
+  assert.doesNotMatch(html, /Planned tasks|Measure mobile speed|Sample the storefront|Social channels|Record buyer questions|PageVitals/);
   assert.match(html, /href="\/campaigns\/seo\?view=tools"[^>]*>Manage tool connections/);
 });
 
@@ -197,30 +203,24 @@ test("shows the saved plan with an Edit plan action instead of a hidden form", (
   });
   const { CampaignPlanEditor } = require(editorsPath) as typeof import("../components/campaign-editors");
   const content = createElement("p", null, "Saved plan");
-  const html = renderToStaticMarkup(createElement(CampaignPlanEditor, { campaign, revision: "r1", refreshDisabled: false }, content));
+  const html = renderToStaticMarkup(createElement(CampaignPlanEditor, { campaign, revision: "r1" }, content));
   assert.match(html, /class="campaign-plan-toolbar"/);
   assert.match(html, /Edit plan<\/button><\/div><\/div><p>Saved plan<\/p>$/);
   assert.doesNotMatch(html, /<form|<details|textarea/);
   assert.doesNotMatch(html, /Suggest tools from plan/);
 
-  const noop = () => {};
   const paused = { ...campaign, installationState: "installed", lifecycleState: "paused" };
-  const pausedHtml = renderToStaticMarkup(createElement(AppRouterContext.Provider, {
-    value: { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: "test" },
-  }, createElement(CampaignPlanEditor, { campaign: paused, revision: "r1", refreshDisabled: false }, content)));
-  assert.match(pausedHtml, /Suggest tools from plan.*Edit plan.*Saved plan/);
-  assert.doesNotMatch(pausedHtml, /Regenerate planned tasks/);
+  const pausedHtml = renderToStaticMarkup(createElement(CampaignPlanEditor, { campaign: paused, revision: "r1" }, content));
+  assert.match(pausedHtml, /Edit plan.*Saved plan/);
+  assert.doesNotMatch(pausedHtml, /Suggest tools from plan|Regenerate planned tasks/);
 });
 
-test("offers a clearly labeled tool suggestion batch for paused campaigns", () => {
-  const noop = () => {};
-  const html = renderToStaticMarkup(createElement(AppRouterContext.Provider, {
-    value: { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: "test" },
-  }, createElement(CampaignLibrary, {
-    saved: [{ id: "seo", name: "Retail search", description: "", version: "", agentCount: 1, toolSuggestionRevision: "r1" }],
-  })));
-  assert.match(html, />Suggest tools from paused plans<\/button>/);
-  assert.doesNotMatch(html, /Regenerate paused tool plans/);
+test("offers an independent AI search coverage check with saved campaigns", () => {
+  const html = renderLibrary({
+    saved: [{ id: "seo", name: "Retail search", description: "", version: "", agentCount: 1, status: "Resumed" }],
+  });
+  assert.match(html, />Check AI search coverage<\/button>/);
+  assert.doesNotMatch(html, /Suggest tools from paused plans|Regenerate paused tool plans/);
 });
 
 test("derives readable agent names and initials from profile IDs", async () => {

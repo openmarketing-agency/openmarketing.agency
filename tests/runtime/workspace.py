@@ -62,7 +62,7 @@ with TemporaryDirectory() as temporary:
     assert saved["playbooks"][0]["brandId"] == "example"
     assert saved["campaigns"][0]["playbookId"] == "growth"
     assert saved["campaigns"][0]["goals"] == ["Qualified leads"]
-    assert "toolSuggestions" not in saved["campaigns"][0]
+    assert "suggestedIntegrations" not in saved["campaigns"][0]
     assert saved["campaigns"][0]["integrationConfigInvalid"] is False
     wordpress = {"id": "wordpress", "name": "WordPress", "slug": "wordpress_com", "local": True}
     assert [row for row in workspace.campaign_integration_catalog() if row["slug"] == "wordpress_com"] == [wordpress]
@@ -73,7 +73,7 @@ with TemporaryDirectory() as temporary:
         {"id": "google-analytics", "name": "Google Analytics 4", "slug": "google_analytics"},
         wordpress,
     ]
-    assert saved["agents"][0]["jobs"] == [{"name": "brief", "schedule": "weekly"}]
+    assert saved["agents"][0]["jobs"] == [{"id": "brief", "name": "brief", "schedule": "weekly"}]
     update = {
         "revision": saved["brands"][0]["revision"], "name": "New name",
         "description": "New description", "knowledge_base": "New knowledge\nKeep both lines.",
@@ -120,7 +120,7 @@ with TemporaryDirectory() as temporary:
     ]
     assert current["campaigns"][1]["requiredIntegrations"] == []
     assert current["campaigns"][1]["integrationConfigInvalid"] is False
-    base = "id: social\nname: Social campaign\ntool_suggestions: [github]\n"
+    base = "id: social\nname: Social campaign\n"
     for value in ("", "integrations: []\n"):
         new_campaign.write_text(base + value)
         saved_social = records(root)["campaigns"][1]

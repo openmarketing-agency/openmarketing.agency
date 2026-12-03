@@ -133,8 +133,8 @@ class ComposioConnectionsTest(unittest.TestCase):
             )
             agent = root / "agents" / "default" / "config.yaml"
             agent.parent.mkdir(parents=True)
-            agent.write_text(json.dumps({"id": "default", "name": "Default", "composio_router": {
-                "url": COMPOSIO_URL, "headers": {"x-api-key": "${COMPOSIO_API_KEY}"},
+            agent.write_text(json.dumps({"id": "default", "name": "Default", "integration_connections": {
+                "composio": {"source": "composio", "url": COMPOSIO_URL, "headers": {"x-api-key": "${COMPOSIO_API_KEY}"}},
             }}), encoding="utf-8")
             self.assertFalse(workspace.campaign_tool_connections(root, "launch")["configured"])
             (home / ".env").write_text("COMPOSIO_API_KEY=ak_fixture\n", encoding="utf-8")

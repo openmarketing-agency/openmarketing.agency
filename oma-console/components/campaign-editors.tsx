@@ -5,7 +5,6 @@
 import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { saveCampaignPlanAction, syncCampaignAgentsAction } from "@/app/actions/workspace";
-import { SuggestCampaignTools } from "@/components/suggest-campaign-tools";
 import type { CampaignConfigurationResult, SavedCampaign } from "@/lib/server/agent-workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -177,8 +176,8 @@ function PlanForm({ campaign, revision, action, pending, error, onCancel }: {
 }
 
 /** Shows the saved plan with an Edit plan action, and swaps it for the editor in place. */
-export function CampaignPlanEditor({ campaign, revision, refreshDisabled, children }: {
-  campaign: SavedCampaign; revision: string; refreshDisabled: boolean; children?: ReactNode;
+export function CampaignPlanEditor({ campaign, revision, children }: {
+  campaign: SavedCampaign; revision: string; children?: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -199,9 +198,6 @@ export function CampaignPlanEditor({ campaign, revision, refreshDisabled, childr
     <div className="campaign-plan-toolbar">
       {notice ? <p className="workspace-save-status" role="status">{notice}</p> : <span />}
       <div className="flex flex-wrap items-start gap-2">
-        {campaign.installationState === "installed" && campaign.lifecycleState === "paused" &&
-          <SuggestCampaignTools campaigns={[{ id: campaign.id, name: campaign.name, revision }]}
-            disabled={refreshDisabled} />}
         <Button type="button" variant="outline" size="sm" onClick={() => { setNotice(undefined); setEditing(true); }}>
           Edit plan
         </Button>

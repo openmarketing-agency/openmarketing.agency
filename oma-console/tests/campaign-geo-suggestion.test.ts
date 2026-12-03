@@ -1,4 +1,4 @@
-/** Verifies tool suggestions from saved campaign plans and the independent GEO proposal contract. */
+/** Verifies the independent AI search campaign proposal contract. */
 
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -6,20 +6,14 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loadAgentWorkspace, requestCampaignSuggestion, suggestToolsFromCampaignPlan } from "../lib/server/agent-workspace";
+import { loadAgentWorkspace, requestCampaignSuggestion } from "../lib/server/agent-workspace";
 import { sameOriginPost } from "../lib/server/http";
 
-test("requests tool suggestions from the saved plan and checks for a separate GEO campaign", async (t) => {
+test("checks for a separate GEO campaign without editing the saved campaigns", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "oma-"));
   const socket = join(dir, "ws");
   const previous = process.env.OMA_WORKSPACE_SOCKET;
-  const revision = "a".repeat(64);
-  const result = { revision: "b".repeat(64), taskCount: 0, suggestionCount: 1 };
-  const task = {
-    task: "Establish page-speed baseline", agent: "lead__auditor", toolsets: ["browser"],
-    work: "Run mobile and desktop tests.", verification: "Save the public metrics for each tested URL.",
-  };
-  const plan = { tasks: [task], checks: { "page-speed": task.task } };
+
   const suggestion = {
     name: "AI Search Visibility",
     description: "Track brand citations in AI answers about retail footwear.",
@@ -28,16 +22,16 @@ test("requests tool suggestions from the saved plan and checks for a separate GE
       toolsets: ["web"], connectors: [], fallback: "Capture available public results." }],
     cadence: "Weekly",
   };
-  let savedPlan: typeof plan | undefined = undefined;
+
   let savedSuggestion: unknown = undefined;
   let status = 200;
-  let response: unknown = result;
+  let response: unknown = { suggestion };
   const writes: { method?: string; url?: string; body: unknown }[] = [];
   const server = createServer(async (req, res) => {
     if (req.url === "/workspace") {
       res.end(JSON.stringify({ brands: [], playbooks: [], agents: [], skipped: 0, campaignSuggestion: savedSuggestion, campaigns: [{
         id: "demo", name: "Demo", description: "", playbookId: "", version: "", orchestrator: "",
-        agentIds: [], goals: [], plans: [], board: "", toolPlan: savedPlan,
+        agentIds: [], goals: [], plans: [], board: "",
       }] }));
       return;
     }
@@ -57,29 +51,8 @@ test("requests tool suggestions from the saved plan and checks for a separate GE
 
   assert.equal((await loadAgentWorkspace()).records?.campaigns[0]?.id, "demo");
   assert.equal((await loadAgentWorkspace()).records?.campaignSuggestion, undefined);
-  await assert.rejects(suggestToolsFromCampaignPlan("demo", { revision, integrations: [] }), { status: 422 });
-  assert.deepEqual(writes, []);
-  assert.deepEqual(await suggestToolsFromCampaignPlan("demo", { revision }), result);
-  assert.deepEqual(writes, [{ method: "POST", url: "/workspace/campaigns/demo/tool-plan", body: { revision } }]);
-
-  savedPlan = plan;
-  const campaign = (await loadAgentWorkspace()).records?.campaigns[0];
-  assert.ok(campaign);
-  assert.equal("toolPlan" in campaign, false, "an older runtime's obsolete task plan is ignored");
-
-  status = 409;
-  const message = "This campaign changed. Refresh before suggesting tools from its plan.";
-  response = { message };
-  await assert.rejects(suggestToolsFromCampaignPlan("demo", { revision }), { status: 409, message });
-
-  status = 200;
-  response = { taskCount: 1 };
-  await assert.rejects(suggestToolsFromCampaignPlan("demo", { revision }), { status: 502 });
-
-  writes.length = 0;
   await assert.rejects(requestCampaignSuggestion({ campaignId: "demo" }), { status: 422 });
   assert.deepEqual(writes, []);
-  response = { suggestion };
   assert.deepEqual(await requestCampaignSuggestion({}), response);
   assert.deepEqual(writes, [{ method: "POST", url: "/workspace/campaign-suggestions", body: {} }]);
   savedSuggestion = { ...suggestion, privateField: "Excluded from public projection." };

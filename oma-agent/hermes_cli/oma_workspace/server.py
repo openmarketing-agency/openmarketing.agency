@@ -37,7 +37,7 @@ from ruamel.yaml.scalarstring import LiteralScalarString
 
 from hermes_cli.oma_campaigns import connection_state
 from hermes_cli.oma_campaigns.integrations import canonical_integration_id, composio_integration_ids, integration_catalog
-from tools.mcp_approved_http import load_endpoints
+from tools.mcp_approved_http import DIRECT_MCP_ENV_PREFIX, POLICY_KEY, load_endpoints
 
 from . import DEFAULT_WORKSPACE_PORT
 from .channels import ChannelSettingsError, read_channel_settings, update_channel_settings
@@ -333,17 +333,11 @@ def model_name(value):
     return string(value) or string(mapping(value).get("default"))
 
 
-def _catalog_tool(key, item, *, allow_local=True):
+def _catalog_tool(key, item):
     tool = {"id": key, "name": item["name"], "slug": item.get("composio")}
-    if allow_local and item.get("local") is True:
+    if item.get("local") is True:
         tool["local"] = True
     return tool
-
-
-def _suggested_integration_ids(entries, composio_ids, selected):
-    suggestions = dict.fromkeys(canonical_integration_id(key) for key in strings(entries))
-    return [key for key in suggestions if key in composio_ids and key not in selected
-            and connection_state.matches(INTEGRATION_ID, key)]
 
 
 def _project_tool_plan(plan, allowed_connectors):
@@ -380,13 +374,10 @@ def campaign_integrations(data):
         item = catalog.get(key, {})
         if (explicit.get(key) or {}).get("source") == "composio" and item.get("composio"):
             required.append(_catalog_tool(key, item))
-    suggested = [_catalog_tool(key, catalog[key], allow_local=False)
-                 for key in _suggested_integration_ids(data.get("tool_suggestions"), composio_ids, seen)]
     categories = dict.fromkeys(category for value in strings(data.get("integration_categories")) if (category := value.strip()))
     plan = _project_tool_plan(data.get("tool_plan"), composio_ids | seen)
     return {
         "requiredIntegrations": required,
-        "suggestedIntegrations": suggested,
         "integrationCategories": list(categories),
         **({"toolPlan": plan} if isinstance(plan, dict) else {}),
         "integrationConfigInvalid": invalid,
@@ -785,52 +776,6 @@ def _campaign_plan_steps(data):
     return [step for step in strings(data.get("plans")) if step != TOOL_PLAN_REVIEW]
 
 
-def _check_tool_plan_target(data, source, revision):
-    if sha256(source).hexdigest() != revision:
-        raise WorkspaceError(409, "This campaign changed. Reload its plan before suggesting tools.")
-    if data.get("installation_state") != "installed" or data.get("lifecycle_state") != "paused":
-        raise WorkspaceError(409, "Pause the installed campaign before refreshing its tool suggestions.")
-
-
-def regenerate_campaign_tool_plan(root, campaign_id, request, edit_lock):
-    """Refresh optional integrations from the saved campaign plan through the existing API."""
-    from hermes_cli.oma_workspace.campaign_tool_replan import generate_tool_suggestions
-
-    if (not isinstance(request, dict) or set(request) != {"revision"}
-            or not isinstance(request["revision"], str) or not re.fullmatch(r"[a-f0-9]{64}", request["revision"])):
-        raise WorkspaceError(422, "Include the current campaign revision to refresh tool suggestions.")
-    home = root.parent.resolve()
-    revision = request["revision"]
-    with edit_lock, editable_record(root, "campaigns", campaign_id) as (_, source, _):
-        saved = parse_record(source, campaign_id)
-        _check_tool_plan_target(saved, source, revision)
-    try:
-        suggested = generate_tool_suggestions(home, {**saved, "plans": _campaign_plan_steps(saved)})
-    except ValueError:
-        raise WorkspaceError(502, "OMA couldn’t suggest tools from the campaign plan. Try again.") from None
-
-    with edit_lock, editable_record(root, "campaigns", campaign_id) as (record, source, mode):
-        current = parse_record(source, campaign_id)
-        _check_tool_plan_target(current, source, revision)
-        suggestions = _suggested_integration_ids(suggested, composio_integration_ids(integration_catalog()),
-                                                 set(connection_state.selected_ids(current)))
-        yaml = roundtrip_yaml()
-        document = yaml.load(source)
-        if isinstance(document.get("plans"), list):
-            for index in reversed(range(len(document["plans"]))):
-                if document["plans"][index] == TOOL_PLAN_REVIEW:
-                    del document["plans"][index]
-        document["tool_suggestions"] = suggestions
-        output = StringIO()
-        yaml.dump(document, output)
-        updated = output.getvalue().encode()
-        if len(updated) > MAX_FILE_SIZE:
-            raise WorkspaceError(422, "The tool suggestions are too large to save.")
-        if updated != source:
-            replace_file(record, "config.yaml", mode, updated, lambda: read_file(record)[0] == source)
-    return {"revision": sha256(updated).hexdigest(), "taskCount": 0, "suggestionCount": len(suggestions)}
-
-
 GEO_SUGGESTION_FILE = ".geo-campaign-suggestion.json"
 
 
@@ -846,7 +791,7 @@ def _geo_context_revision(context):
 
 
 def _saved_geo_suggestion(source, context):
-    from hermes_cli.oma_workspace.campaign_tool_replan import validate_geo_campaign_suggestion
+    from hermes_cli.oma_workspace.campaign_geo_suggestion import validate_geo_campaign_suggestion
 
     if source is None or context is None:
         return None
@@ -864,7 +809,7 @@ def project_geo_suggestion(root, campaigns):
         with open_directory(root) as workspace, open_directory("brand", workspace) as brand:
             source = _geo_suggestion_source(brand)
         if source is not None:
-            from hermes_cli.oma_workspace.campaign_tool_replan import geo_suggestion_context
+            from hermes_cli.oma_workspace.campaign_geo_suggestion import geo_suggestion_context
 
             return _saved_geo_suggestion(source, geo_suggestion_context(root.parent, campaigns))
     except (OSError, WorkspaceError, ValueError):
@@ -874,7 +819,7 @@ def project_geo_suggestion(root, campaigns):
 
 def suggest_geo_campaign(root, request, edit_lock):
     """Save a portfolio-level proposal without creating a campaign or altering onboarding."""
-    from hermes_cli.oma_workspace.campaign_tool_replan import (
+    from hermes_cli.oma_workspace.campaign_geo_suggestion import (
         generate_geo_campaign_suggestion,
         geo_suggestion_context,
         validate_geo_campaign_suggestion,
@@ -1412,7 +1357,8 @@ def legacy_default_composio_router(record):
 
 def default_composio_server(record):
     """Return the default agent's setup-managed Composio server, if its record has one."""
-    server = mapping(record.get("composio_router", legacy_default_composio_router(record)))
+    configured, router = connection_state.default_composio_router(record)
+    server = mapping(router if configured else legacy_default_composio_router(record))
     url = configuration_url(server.get("url"))
     if not url:
         return None
@@ -1466,16 +1412,32 @@ def standalone_key_name(provider):
 
 
 def update_default_composio_server(document, url, header, credential_revision):
-    """Stage shared Composio router setup separately from connection choices."""
-    if not url:
-        document["composio_router"] = None
+    """Save the default agent's router connection, migrating recognized older settings."""
+    legacy = legacy_default_composio_router(document)
+    if url is None and legacy is None and "composio_router" not in document:
         return
-    if header:
-        headers = CommentedMap({header: "${" + COMPOSIO_KEY + "}"})
-        headers.yaml_add_eol_comment(f"Credential revision {credential_revision or token_hex(16)}", key=header)
+    configured, router = connection_state.default_composio_router(document)
+    previous = router if configured else legacy
+    if url is None:
+        updated = previous
+    elif not url:
+        updated = None
     else:
-        headers = document["composio_router"]["headers"]
-    document["composio_router"] = {"url": url, "headers": headers}
+        if header:
+            headers = CommentedMap({header: "${" + COMPOSIO_KEY + "}"})
+            headers.yaml_add_eol_comment(f"Credential revision {credential_revision or token_hex(16)}", key=header)
+        elif previous is not None and "headers" in previous:
+            headers = previous["headers"]
+        else:
+            raise WorkspaceError(422, "Enter the Composio API key for this MCP URL.")
+        updated = {"url": url, "headers": headers}
+    connections = document.setdefault(connection_state.CONNECTIONS, CommentedMap())
+    if not isinstance(connections, dict):
+        raise WorkspaceError(422, "The saved integration connections must be a YAML mapping.")
+    connections[connection_state.COMPOSIO] = None if updated is None else {"source": connection_state.COMPOSIO, **updated}
+    document.pop("composio_router", None)
+    if legacy is not None:
+        del document["mcp_servers"]
 
 
 def update_standalone_model(root, request):
@@ -1557,12 +1519,7 @@ def update_standalone_model(root, request):
                         raise WorkspaceError(422, "The saved agent settings must be a YAML mapping.")
                     agent["reasoning_effort"] = reasoning
                 if agent_id == "default":
-                    legacy_router = legacy_default_composio_router(document)
-                    if legacy_router is not None:
-                        document.setdefault("composio_router", legacy_router)
-                        del document["mcp_servers"]
-                    if "composioUrl" in request:
-                        update_default_composio_server(document, composio_url, composio_header, credential_revision)
+                    update_default_composio_server(document, composio_url, composio_header, credential_revision)
                 text = StringIO()
                 yaml.dump(document, text)
                 updated = text.getvalue().encode()
@@ -1653,6 +1610,14 @@ def sync_campaign_configuration(root, campaign_id, request, *, deploy=False):
             raise WorkspaceError(409, "Stop the campaign before syncing its settings.")
         try:
             connection_state.validate_routing(data)
+            direct = {key: connection_state.inline_mcp_server(binding)
+                      for key, binding in connection_state.saved_bindings(data).items() if binding and "url" in binding}
+            if any(name.startswith(DIRECT_MCP_ENV_PREFIX) for name in env):
+                from hermes_cli.oma_campaigns.settings import inline_mcp_credential_keys
+
+                allowed = inline_mcp_credential_keys(direct)
+                if any(name.startswith(DIRECT_MCP_ENV_PREFIX) and name not in allowed for name in env):
+                    raise ValueError("Only supply credentials referenced by an inline External MCP in this campaign.")
         except ValueError as error:
             raise WorkspaceError(422, str(error)) from None
         model = mapping(data.get("model"))
@@ -1928,7 +1893,7 @@ def campaign_tool_connections(root, campaign_id, edit_lock=None):
     if edit_lock is None or not result["configured"]:
         return result
     defaults = [row["id"] for row in result["integrations"]
-                if not row["suggested"] and not row["explicit"] and row["composio"]
+                if not row["explicit"] and row["composio"]
                 and result["connections"].get(row["composio"]) is True]
     if defaults and default_composio_bindings(root, campaign_id, defaults, edit_lock):
         result = _campaign_tool_connections(root, campaign_id, probe=(True, result["connections"], None))
@@ -1976,8 +1941,6 @@ def _campaign_tool_connections(root, campaign_id, *, probe=None):
     external_endpoints = [{"id": name, "name": endpoint.name} for name, endpoint in sorted(endpoints.items())]
     inventory = None
     catalog = integration_catalog()
-    suggestions = dict.fromkeys(_suggested_integration_ids(data.get("tool_suggestions"), composio_integration_ids(catalog), effective))
-    routes = {**effective, **suggestions}
     if any(catalog.get(key, {}).get("local") for key in effective):
         try:
             inventory = bindings.load_inventory()
@@ -1985,20 +1948,24 @@ def _campaign_tool_connections(root, campaign_id, *, probe=None):
             pass
     # Check every mapped toolkit, not only the rows already routed through Composio, so the
     # console can show which tools are connected in Composio before a source is chosen.
-    slugs = sorted({catalog[key]["composio"] for key in routes if catalog.get(key, {}).get("composio")})
+    slugs = sorted({catalog[key]["composio"] for key in effective if catalog.get(key, {}).get("composio")})
     configured, connections, error = query_campaign_composio(root, slugs) if probe is None else probe
     rows = []
-    for key, selected in routes.items():
+    for key, selected in effective.items():
         item = catalog.get(key, {})
-        suggested = key in suggestions
-        binding, slug = (None if suggested else saved.get(key)), item.get("composio")
-        local_status, deployments = ("unsupported", []) if suggested else bindings.local_status(root.parent, key, item, binding, inventory)
+        binding, slug = saved.get(key), item.get("composio")
+        local_status, deployments = bindings.local_status(root.parent, key, item, binding, inventory)
         status = _composio_status(slug, selected, configured, connections, error)
-        rows.append({"id": key, "name": item.get("name", key), "composio": slug, "local": not suggested and bool(item.get("local")),
-                     "binding": binding, "explicit": not suggested and key in saved, "effective_source": selected,
+        if binding and selected == "external-mcp" and "url" in binding:
+            try:
+                approved = connection_state.inline_mcp_server(binding)[POLICY_KEY]
+            except ValueError:
+                approved = "unapproved_inline"
+            binding = {"source": selected, "endpoint_id": approved}
+        rows.append({"id": key, "name": item.get("name", key), "composio": slug, "local": bool(item.get("local")),
+                     "binding": binding, "explicit": key in saved, "effective_source": selected,
                      "composio_status": status, "deployments": deployments, "local_status": local_status,
-                     "suggested": suggested, "applied": suggested or applied,
-                     "external_endpoints": [] if suggested else external_endpoints})
+                     "applied": applied, "external_endpoints": external_endpoints})
     return {"revision": sha256(source).hexdigest(), "configured": configured, "connections": connections, "integrations": rows}
 
 
@@ -2109,6 +2076,8 @@ def update_campaign_integration_connection(root, campaign_id, request, edit_lock
         binding = connection_state.parse_binding(request["binding"])
     except ValueError as error:
         raise WorkspaceError(422, str(error)) from None
+    if binding and binding["source"] == "external-mcp" and "url" in binding:
+        raise WorkspaceError(422, "Author inline External MCP connections in the campaign YAML.")
     if binding and connection_state.WORKSPACE_ENDPOINT.fullmatch(binding.get("endpoint_id", "")) and not external_admin:
         raise WorkspaceError(403, "Connect registered External MCPs from the authenticated Console.")
 
@@ -2118,13 +2087,7 @@ def update_campaign_integration_connection(root, campaign_id, request, edit_lock
         current = parse_record(source, campaign_id)
         selected = connection_state.selected_ids(current)
         if key not in selected:
-            suggestions = _suggested_integration_ids(current.get("tool_suggestions"), composio_integration_ids(integration_catalog()), selected)
-            if binding is None or binding["source"] != connection_state.COMPOSIO or key not in suggestions:
-                raise WorkspaceError(422, "Choose a selected integration or connect a suggested toolkit through Composio.")
-            declared = current.get("integrations", [])
-            if not isinstance(declared, list) or len(selected) != len(declared):
-                raise WorkspaceError(422, "Fix the campaign’s saved integrations before connecting another provider.")
-            selected.append(key)
+            raise WorkspaceError(422, "Choose an integration declared by this campaign.")
         try:
             saved = connection_state.saved_bindings(current)
             proposed = {**current, "integrations": selected,
@@ -2719,7 +2682,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         approval = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/(approve|schedule|post-now)", self.path)
         connection = re.fullmatch(r"/workspace/campaigns/([^/]+)/integration-connection", self.path)
         activity = re.fullmatch(r"/workspace/campaigns/([^/]+)/activity", self.path)
-        path = re.fullmatch(r"/workspace/(campaigns|agents)/([^/]+)/(sync|deploy|plan-chat|tool-plan|tool-connections)", self.path)
+        path = re.fullmatch(r"/workspace/(campaigns|agents)/([^/]+)/(sync|deploy|plan-chat|tool-connections)", self.path)
         shared_model = self.path == "/workspace/agents/model"
         campaign_suggestion = self.path == "/workspace/campaign-suggestions"
         selection_import = self.path == "/workspace/tool-selections/import"
@@ -2730,13 +2693,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.reply(404, {"message": "Unknown workspace request."})
             return
         try:
-            tool_plan = path and path[3] == "tool-plan"
             connection_refresh = path and path[3] == "tool-connections"
-            if (approval or connection or tool_plan or connection_refresh or campaign_suggestion) and self.headers.get_content_type() != "application/json":
+            if (approval or connection or connection_refresh or campaign_suggestion) and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "This update requires a JSON request.")
             if task and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "Task updates require a JSON request.")
-            request = self.read_update(1024 if approval or tool_plan or connection_refresh or campaign_suggestion
+            request = self.read_update(1024 if approval or connection_refresh or campaign_suggestion
                                        else 4096 if connection else 32 * 1024 if task else MAX_FILE_SIZE)
             if connection:
                 binding = request.get("binding") if isinstance(request, dict) else None
@@ -2766,14 +2728,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             elif path and path[1] == "agents":
                 with self.server.edit_lock:
                     result = sync_agent_configuration(self.server.root, path[2], request)
-            elif campaign_suggestion or (path and path[3] in {"plan-chat", "tool-plan"}):
+            elif campaign_suggestion or (path and path[3] == "plan-chat"):
                 if not self.server.plan_chat_lock.acquire(blocking=False):
                     raise WorkspaceError(429, "A campaign suggestion is already running. Try again in a moment.")
                 try:
                     if campaign_suggestion:
                         result = suggest_geo_campaign(self.server.root, request, self.server.edit_lock)
-                    elif tool_plan:
-                        result = regenerate_campaign_tool_plan(self.server.root, path[2], request, self.server.edit_lock)
                     else:
                         result = ask_campaign_plan(self.server.root, path[2], request)
                 finally:

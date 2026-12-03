@@ -12,7 +12,6 @@ Run by the cards:
   board.py brief <home> <card-key>       a slot card prints its instructions once its target is known
   board.py slots <home>                  the discovery card checks the index and records each slot's target
   board.py campaigns <home> <plan.yaml>  the playbook card saves its campaigns, with their agents, as drafts
-  board.py validate-tools <home> <campaign>  check tool suggestions against the staged campaign plan
   board.py merge-config <home> <file>    merge a YAML fragment into oma/brand/config.yaml under a lock
   board.py provision <home> [--when-ready]  install the enriched campaigns paused (run by the cron job)
 
@@ -50,7 +49,6 @@ import tempfile
 import time
 
 from hermes_cli._startup_fast import project_root_str
-from hermes_cli.oma_campaigns.tool_plan import validate_tool_plan
 from hermes_platform.resolver import locate_command
 from pm.environments import payload_command_dir, project_python
 from ruamel.yaml import YAML
@@ -626,7 +624,7 @@ def _seo_problems(seo: object, plan: list[dict]) -> list[str]:
     return problems
 
 
-def campaigns(graph: Graph, plan_path: Path, *, require_seo_coverage: bool = False, require_tool_plan: bool = False) -> dict:
+def campaigns(graph: Graph, plan_path: Path, *, require_seo_coverage: bool = False) -> dict:
     """Save the playbook's campaigns as drafts in ``oma/campaigns/``: a name, a description, and the agents' roles."""
     proposal = _load(plan_path)
     plan = proposal.get("campaigns") if isinstance(proposal, dict) else None
@@ -638,9 +636,11 @@ def campaigns(graph: Graph, plan_path: Path, *, require_seo_coverage: bool = Fal
     saved = []
     for c in plan:
         cid, record = c["id"], graph.home / "oma" / "campaigns" / c["id"] / "config.yaml"
-        if not _load(record).get("installation_state"):  # never touch a campaign that is installed or installing
+        draft = _load(record)
+        if not draft.get("installation_state"):  # never touch a campaign that is installed or installing
             _dump(record, {"id": cid, "name": c["name"].strip(), "description": c["description"].strip(),
-                           "orchestrator": f"{cid}__orchestrator", "agents": [f"{cid}__{role}" for role in c["agents"]]})
+                           "orchestrator": f"{cid}__orchestrator", "agents": [f"{cid}__{role}" for role in c["agents"]],
+                           **{key: draft[key] for key in ("integrations", "integration_connections") if key in draft}})
             checked = _campaign(graph.home, "validate", "campaign", str(record))
             if "error" in checked:
                 raise SystemExit(f"ERROR: the draft {record} does not validate: {checked['error']}")
@@ -651,64 +651,12 @@ def campaigns(graph: Graph, plan_path: Path, *, require_seo_coverage: bool = Fal
                  for c in plan if "execution" in c}
     state = _load(graph.state_path)
     state.update(campaigns=[c["id"] for c in plan], campaign_execution=execution)
-    if require_tool_plan:
-        state["require_tool_plan"] = True
     if "seo" in proposal:
         state["seo_coverage"] = proposal["seo"]
     else:
         state.pop("seo_coverage", None)
     _dump(graph.state_path, state)
     return {"drafts": saved}
-
-
-def _definition_with_tools(graph: Graph, cid: str, definition: Path, state: dict) -> dict:
-    staging = definition.parent / f"{cid}.tools.yaml"
-    if not staging.is_file():
-        raise ValueError(f"{staging.name} is missing. The campaign card must save its task and tool plan")
-    try:
-        campaign, plan = _load(definition), _load(staging)
-    except YAMLError:
-        raise ValueError("The staged campaign and its tool plan must contain valid YAML") from None
-    if not isinstance(campaign, dict) or campaign.get("id") != cid:
-        raise ValueError("The staged campaign definition must have the same ID as its draft")
-    scope = (state.get("campaign_execution") or {}).get(cid, {})
-    if state.get("require_tool_plan"):
-        # Task planners can propose tools. Only the saved draft can supply prior connection choices.
-        draft = _load(graph.home / "oma" / "campaigns" / cid / "config.yaml")
-        campaign["integrations"] = draft.get("integrations", [])
-        campaign.pop("integration_connections", None)
-        if "integration_connections" in draft:
-            campaign["integration_connections"] = draft["integration_connections"]
-
-    if isinstance(plan, dict) and "suggestions" in plan:
-        from hermes_cli.oma_workspace.campaign_tool_replan import validate_plan_tool_suggestions
-
-        steps = campaign.get("plans")
-        if not isinstance(steps, list) or not steps or any(not isinstance(step, str) or not step.strip() for step in steps):
-            raise ValueError("Write the ordered campaign plan before suggesting tools.")
-        campaign.pop("tool_plan", None)
-        return {**campaign, "tool_suggestions": validate_plan_tool_suggestions(campaign, plan)}
-
-    # An older staged campaign may already refer to its original task file in its scheduled job.
-    if state.get("require_tool_plan"):
-        from hermes_cli.oma_workspace.campaign_tool_replan import validate_generated_tool_plan
-
-        suggestions = validate_generated_tool_plan(graph.home, campaign, plan)
-    else:
-        suggestions = validate_tool_plan(graph.home, campaign, plan, require_social=scope.get("social_scope") is True)
-    return {**campaign, "tool_suggestions": suggestions, "tool_plan": plan}
-
-
-def check_tools(graph: Graph, cid: str) -> dict:
-    """Validate the proposed work without changing the staged or saved campaign."""
-    if not CAMPAIGN_ID.fullmatch(cid):
-        raise SystemExit("ERROR: give a canonical campaign ID")
-    definition = graph.home / "oma" / "staging" / f"{cid}.yaml"
-    try:
-        campaign = _definition_with_tools(graph, cid, definition, _load(graph.state_path))
-    except (OSError, ValueError) as error:
-        raise SystemExit(f"ERROR: {error}") from None
-    return {"id": cid, "tool_suggestions": campaign["tool_suggestions"]}
 
 
 def _campaign(home: Path, *args: str) -> dict:
@@ -728,6 +676,27 @@ def _campaign(home: Path, *args: str) -> dict:
     return json.loads(done.stdout or "{}")
 
 
+def _promote_campaign_draft(record: Path, definition: Path) -> None:
+    from hermes_cli.oma_campaigns.install import _install_lock
+
+    # Campaign Tools can save a source after the plan was staged. Read the draft
+    # under the same lock as Connect so promotion cannot replace that choice.
+    with _install_lock(record):
+        draft, staged = _load(record), _load(definition)
+        if not isinstance(draft, dict) or not isinstance(staged, dict) or staged.get("id") != draft.get("id"):
+            raise ValueError("The staged campaign must have the same ID as its saved draft.")
+        if draft.get("installation_state") or "kanban_board" in draft:
+            raise ValueError("The campaign changed during provisioning. Reload its saved state and retry.")
+        declared = [staged.get("integrations", []), draft.get("integrations", [])]
+        if not all(isinstance(items, list) and all(isinstance(item, str) for item in items) for items in declared):
+            raise ValueError("Campaign integrations must be lists of integration IDs.")
+        if "integrations" in staged or "integrations" in draft:
+            staged["integrations"] = list(dict.fromkeys(item for items in declared for item in items))
+        if "integration_connections" in draft:
+            staged["integration_connections"] = draft["integration_connections"]
+        _dump(record, staged)
+
+
 def _install(graph: Graph, cid: str) -> dict:
     """Install and sync campaigns without activating their jobs or starting work."""
     home = graph.home
@@ -744,19 +713,18 @@ def _install(graph: Graph, cid: str) -> dict:
         if not definition.is_file():
             return {"id": cid, "state": "draft" if draft else "missing",
                     "error": f"{definition} is missing; its card did not enrich it"}
-        if state.get("require_tool_plan") or definition.with_name(f"{cid}.tools.yaml").is_file():
+        if draft:
             try:
-                _dump(definition, _definition_with_tools(graph, cid, definition, state))
+                _promote_campaign_draft(record, definition)
+            except YAMLError:
+                return {"id": cid, "state": "draft", "error": "The draft and staged campaign must contain valid YAML."}
             except (OSError, ValueError) as error:
-                return {"id": cid, "state": "draft" if draft else "missing", "error": str(error)}
+                return {"id": cid, "state": "draft", "error": str(error)}
+
         # Persist intent before installation so a retry can distinguish a paused new campaign
         # from a pre-existing one an operator paused.
         pending.add(cid)
         _dump(graph.state_path, {**state, "launching_campaigns": sorted(pending)})
-        if draft:
-            temp = record.with_name("config.yaml.part")
-            temp.write_text(definition.read_text(encoding="utf-8"), encoding="utf-8")
-            temp.replace(record)
         status = _campaign(home, "install", cid) if draft else _campaign(home, "create", str(definition))
         error = status.get("error")
         if error:
@@ -863,11 +831,8 @@ COMMANDS = {
                lambda graph, args: revise(graph, args.request_file)),
     "brief": ((("key", {}),), lambda graph, args: brief(graph, args.key)),
     "slots": ((), lambda graph, args: slots(graph)),
-    "campaigns": ((("plan", {"type": Path}), ("--require-seo-coverage", {"action": "store_true"}),
-                   ("--require-tool-plan", {"action": "store_true"})),
-                  lambda graph, args: campaigns(graph, args.plan, require_seo_coverage=args.require_seo_coverage,
-                                                require_tool_plan=args.require_tool_plan)),
-    "validate-tools": ((("campaign_id", {}),), lambda graph, args: check_tools(graph, args.campaign_id)),
+    "campaigns": ((("plan", {"type": Path}), ("--require-seo-coverage", {"action": "store_true"})),
+                  lambda graph, args: campaigns(graph, args.plan, require_seo_coverage=args.require_seo_coverage)),
     "merge-config": ((("file", {"type": Path}),), lambda graph, args: merge_config(graph.home, args.file)),
     "provision": ((("--when-ready", {"action": "store_true"}),), lambda graph, args: provision(graph, args.when_ready)),
     "status": ((), lambda graph, args: status(graph)),
@@ -884,7 +849,7 @@ def main(argv=None) -> int:
             command.add_argument(flag, **options)
     args = parser.parse_args(argv)
     graph = Graph(args.home.resolve(), getattr(args, "synthesis_model", None))
-    lock = (nullcontext() if args.command in {"brief", "merge-config", "status", "validate-tools"}
+    lock = (nullcontext() if args.command in {"brief", "merge-config", "status"}
             else skill_file_lock(graph.state_path.with_suffix(".lock")))
     with lock:
         result = COMMANDS[args.command][1](graph, args)

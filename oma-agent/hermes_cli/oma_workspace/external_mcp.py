@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 
 from hermes_cli.oma_campaigns.connection_state import WORKSPACE_ENDPOINT
-from tools.mcp_approved_http import MAX_BODY, ApprovedEndpoint, approved_http_client, approved_https_url
+from tools.mcp_approved_http import MAX_BODY, ApprovedEndpoint, approved_http_client, approved_https_url, checked_auth_headers
 from utils import atomic_write_text
 
 from .errors import WorkspaceError
@@ -29,10 +29,7 @@ MAX_REQUEST = 32 * 1024
 REGISTRY_LIMIT = 2 * 1024 * 1024
 UNAVAILABLE = "External MCP registration requires a protected native Workspace."
 INVALID_DESTINATION = "Enter a public HTTPS MCP URL with a public IPv4 address on port 443. Credentials belong in headers."
-_HEADERS = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}")
-_RESERVED = frozenset({"accept", "accept-encoding", "connection", "content-encoding", "content-length",
-                      "content-type", "expect", "forwarded", "host", "keep-alive", "last-event-id", "origin",
-                      "referer", "te", "trailer", "transfer-encoding", "upgrade", "user-agent", "via"})
+
 _REGISTRY_LOCK = Lock()
 _PROBE = Lock()
 _DNS_SLOTS = BoundedSemaphore(4)
@@ -75,21 +72,6 @@ class Entry:
                 "status": self.status, "tool_count": self.tool_count}
 
 
-def _headers(raw) -> dict[str, str]:
-    if not isinstance(raw, dict) or len(raw) > 8:
-        raise ValueError
-    headers = {}
-    for name, value in raw.items():
-        lower = name.lower()
-        if (not _HEADERS.fullmatch(name) or lower in headers or lower in _RESERVED
-                or lower.startswith(("proxy-", "mcp-", "sec-", "x-forwarded-"))
-                or not isinstance(value, str) or not 1 <= len(value) <= 1024 or not value.strip()
-                or any(not 32 <= ord(char) < 127 for char in value)):
-            raise ValueError
-        headers[lower] = value
-    return headers
-
-
 def _entry(name, url, headers, status="not-tested", tool_count=None) -> Entry:
     if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 120 or not name.isprintable()
             or not approved_https_url(url, (url,)) or status not in ("not-tested", "ready", "failed")):
@@ -97,7 +79,7 @@ def _entry(name, url, headers, status="not-tested", tool_count=None) -> Entry:
     if (status == "ready" and (type(tool_count) is not int or tool_count <= 0)
             or status != "ready" and tool_count is not None):
         raise ValueError
-    headers = _headers(headers)
+    headers = checked_auth_headers(headers)
     if _contains_secret([name, url], headers):
         raise ValueError
     return Entry(name.strip(), url, headers, status, tool_count)

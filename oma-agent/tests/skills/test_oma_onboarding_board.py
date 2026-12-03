@@ -199,6 +199,9 @@ def test_start_builds_the_first_stage_and_waits_without_scheduling_anything(boar
 
 @pytest.mark.platforms("posix")
 def test_workspace_starts_a_real_board_and_confirms_only_after_research(tmp_path, monkeypatch, workspace_onboarding):
+    from hermes_cli.oma_workspace import onboarding
+
+    monkeypatch.setattr(onboarding, "project_python", lambda _root: Path(sys.executable))
     sync_skills(quiet=True)
     script = Path(json.loads(skill_view("oma/oma-onboarding"))["skill_dir"]) / "scripts/board.py"
     checkout = Path(__file__).resolve().parents[2]
@@ -587,7 +590,7 @@ def test_parallel_cards_merge_their_own_config_keys(board):
     assert not (home / "oma/brand/.config.lock").exists()
 
 
-def test_provision_saves_suggestions_from_primary_plan_without_duplicate_tasks(board):
+def test_provision_uses_primary_plan_and_declared_integrations_without_a_tool_sidecar(board):
     run, home = board.run, board.home
     board.env.update(HERMES_KANBAN_HOME=str(home), HERMES_DISABLE_LAZY_INSTALLS="1")
     board.env.pop("HERMES_KANBAN_DB", None)
@@ -596,24 +599,27 @@ def test_provision_saves_suggestions_from_primary_plan_without_duplicate_tasks(b
     proposal = home / "launch.yaml"
     _write(proposal, {"campaigns": [{"id": "prelaunch", "name": "First drop", "description": "Prepare the opt-in list.",
                                     "agents": ["orchestrator", "publisher"]}]})
-    run("campaigns", str(home), str(proposal), "--require-tool-plan")
+    run("campaigns", str(home), str(proposal))
+    record = home / "oma/campaigns/prelaunch/config.yaml"
+    yaml = YAML(typ="safe")
+    _write(record, {**yaml.load(record.read_text()), "integrations": ["github"], "integration_connections": {"github": None}})
+    run("campaigns", str(home), str(proposal))
+    draft = yaml.load(record.read_text())
+    assert draft["integrations"] == ["github"] and draft["integration_connections"] == {"github": None}
     board.finish(*board.tasks())
     run("confirm", str(home), worker=False)
-    brief = run("brief", str(home), "campaign-1").replace("\\", "/")
-    assert "/oma-campaigns/scripts/campaign.py integrations" in brief
     board.finish(*(f"Campaign {n}: agents and plan" for n in range(1, 6)))
 
-    record = home / "oma/campaigns/prelaunch/config.yaml"
     staging = home / "oma/staging/prelaunch.yaml"
-    yaml = YAML(typ="safe")
-    original = record.read_text()
+    state = home / "oma/brand/.onboarding.yaml"
+    _write(state, {**yaml.load(state.read_text()), "require_tool_plan": True})  # An older, in-progress onboarding.
     plans = ["Audit the signup form and confirm a successful server response.",
              "Draft the welcome and launch sequence. Review the connected opt-in audience before sending."]
-    _write(staging, {**yaml.load(original), "model": "provider/test-model", "plans": plans, "integrations": ["mailchimp"],
-                     "integration_connections": {"composio": {"source": "composio", "integrations": ["mailchimp"]}}})
-    fail = json.loads(run("provision", str(home), "--when-ready", worker=False))["campaigns"][0]
-    assert fail["state"] == "draft" and "prelaunch.tools.yaml is missing" in fail["error"]
-    assert record.read_text() == original
+    _write(staging, {**draft, "model": "provider/test-model", "plans": plans,
+                     "integrations": ["mailchimp", *draft["integrations"]]})
+    # A connection saved from Campaign Tools after staging must survive provisioning.
+    chosen = {"composio": {"source": "composio", "integrations": ["github"]}, "slack": None}
+    _write(record, {**draft, "integrations": ["github", "slack"], "integration_connections": chosen})
 
     for role in ("orchestrator", "publisher"):
         owner = home / "oma/agents" / f"prelaunch__{role}"
@@ -621,21 +627,13 @@ def test_provision_saves_suggestions_from_primary_plan_without_duplicate_tasks(b
                                         "description": "Prepare a launch sequence.",
                                         "agent": {"enabled_toolsets": ["file", "kanban"]}})
         (owner / "SOUL.md").write_text(f"Prepare launch work as the {role}.\n")
-    _write(staging.with_name("prelaunch.tools.yaml"), {"suggestions": [
-        {"step": 2, "connector": "mailchimp", "reason": "Verify the opted-in audience before launch delivery."},
-    ]})
-    read_only = json.loads(run("validate-tools", str(home), "prelaunch"))
-    assert read_only["tool_suggestions"] == ["mailchimp"]
-    assert record.read_text() == original
-    assert "tool_suggestions" not in yaml.load(staging.read_text())
-
     result = json.loads(run("provision", str(home), worker=False))["campaigns"][0]
     assert result["state"] == "installed" and "error" not in result, result
     saved = yaml.load(record.read_text())
-    assert saved["tool_suggestions"] == ["mailchimp"]
     assert saved["plans"] == plans
-    assert "tool_plan" not in saved
-    assert saved["integrations"] == [] and not saved.get("integration_connections")
+    assert saved["integrations"] == ["mailchimp", "github", "slack"]
+    assert saved["integration_connections"] == chosen
+    assert "tool_suggestions" not in saved
 
 
 def test_provision_retries_job_sync_and_leaves_jobs_disabled_until_manual_resume(board):

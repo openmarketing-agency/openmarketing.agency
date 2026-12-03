@@ -24,6 +24,9 @@ def _validator(kind: str) -> Draft202012Validator:
 
 
 def validate_record(kind: str, record: dict, context: str | Path) -> None:
+    if kind == "campaign" and "tool_suggestions" in record:
+        # Older saved campaigns may contain this retired field. It no longer affects validation or routing.
+        record = {key: value for key, value in record.items() if key != "tool_suggestions"}
     if kind == "campaign" and record.get("installation_state") == "installed" and "analytics_datasets" in record:
         # Keep installed PR #55 records usable without reading or rewriting the retired setting.
         record = {key: value for key, value in record.items() if key != "analytics_datasets"}

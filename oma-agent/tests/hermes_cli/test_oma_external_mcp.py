@@ -48,9 +48,9 @@ def test_external_registry_campaign_flow(bundle, workspace, monkeypatch, caplog)
 
     original_dns = socket.getaddrinfo
 
-    def dns(host, port, **kwargs):
+    def dns(host, port, *args, **kwargs):
         if host == "127.0.0.1":
-            return original_dns(host, port, **kwargs)
+            return original_dns(host, port, *args, **kwargs)
         assert host.rstrip(".") == "mcp.example.test" and port == 443
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))]
 
@@ -157,9 +157,9 @@ def test_external_registry_campaign_flow(bundle, workspace, monkeypatch, caplog)
 def test_registration_rejects_mixed_dns_without_opening_http(workspace, tmp_path, monkeypatch):
     original_dns = socket.getaddrinfo
 
-    def dns(host, port, **kwargs):
+    def dns(host, port, *args, **kwargs):
         if host == "127.0.0.1":
-            return original_dns(host, port, **kwargs)
+            return original_dns(host, port, *args, **kwargs)
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.4.4", port)),
                 (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", port, 0, 0))]
 
@@ -179,9 +179,9 @@ def test_registration_rejects_mixed_dns_without_opening_http(workspace, tmp_path
 def test_registry_rejects_unsupported_urls_before_dns(workspace, tmp_path, monkeypatch, url):
     original_dns = socket.getaddrinfo
 
-    def unexpected(host, port, **kwargs):
+    def unexpected(host, port, *args, **kwargs):
         if host == "127.0.0.1":
-            return original_dns(host, port, **kwargs)
+            return original_dns(host, port, *args, **kwargs)
         pytest.fail("invalid URLs must not resolve or connect")
 
     monkeypatch.setattr(socket, "getaddrinfo", unexpected)

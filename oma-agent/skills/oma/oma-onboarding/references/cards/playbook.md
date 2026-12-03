@@ -48,6 +48,6 @@ seo:
       rationale: <Local demand and eligible locations, or why it does not apply>
 ```
 
-Run `{python} {board} campaigns {home} <file> --require-seo-coverage --require-tool-plan`. It saves each campaign as a draft in `oma/campaigns/<id>/config.yaml` with its agents named `<id>__<role>`. If validation fails, revise the proposal using the reported errors before completing the card. The execution scope informs the confirmed campaign card. Account access and approval are checked separately.
+Run `{python} {board} campaigns {home} <file> --require-seo-coverage`. It saves each campaign as a draft in `oma/campaigns/<id>/config.yaml` with its agents named `<id>__<role>`. If validation fails, revise the proposal using the reported errors before completing the card. The execution scope informs the confirmed campaign card. Account access and approval are checked separately.
 
 **Check:** the playbook validates with the campaign helper as `oma-playbook` describes, the SEO decisions agree with the submitted draft scopes, and the campaigns command printed the drafts.

@@ -13,6 +13,36 @@ from tools.mcp_tool_errors import _make_mcp_body_cap_transport
 
 POLICY_KEY = "oma_approved_endpoint"
 MAX_BODY = 1024 * 1024
+_HEADER_NAME = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}")
+_RESERVED_HEADERS = frozenset({"accept", "accept-encoding", "connection", "content-encoding", "content-length",
+                               "content-type", "expect", "forwarded", "host", "keep-alive", "last-event-id", "origin",
+                               "referer", "te", "trailer", "transfer-encoding", "upgrade", "user-agent", "via"})
+DIRECT_MCP_ENV_PREFIX = "OMA_DIRECT_MCP_"
+_AUTH_REF = re.compile(r"(?:(?:Bearer|Basic) )?\$\{(OMA_DIRECT_MCP_[A-Z0-9]+(?:_[A-Z0-9]+)*__[A-Z0-9][A-Z0-9_]{0,63})\}")
+
+
+def checked_auth_headers(raw) -> dict[str, str]:
+    if not isinstance(raw, dict) or len(raw) > 8:
+        raise ValueError("Invalid External MCP auth headers.")
+    headers = {}
+    for name, value in raw.items():
+        lower = name.lower() if isinstance(name, str) else ""
+        if (not isinstance(name, str) or not _HEADER_NAME.fullmatch(name) or lower in headers or lower in _RESERVED_HEADERS
+                or lower.startswith(("proxy-", "mcp-", "sec-", "x-forwarded-"))
+                or not isinstance(value, str) or not 1 <= len(value) <= 1024 or not value.strip()
+                or any(not 32 <= ord(char) < 127 for char in value)):
+            raise ValueError("Invalid External MCP auth headers.")
+        headers[lower] = value
+    return headers
+
+
+def checked_auth_refs(raw, endpoint_id: str | None = None) -> dict[str, str]:
+    headers = checked_auth_headers(raw)
+    prefix = DIRECT_MCP_ENV_PREFIX + (endpoint_id.upper().replace("-", "_") + "__" if endpoint_id else "")
+    if any(not (ref := _AUTH_REF.fullmatch(value)) or not ref[1].startswith(prefix)
+           for value in headers.values()):
+        raise ValueError("Inline External MCP headers require endpoint-scoped OMA_DIRECT_MCP_* credential references.")
+    return headers
 
 
 @dataclass(frozen=True)
