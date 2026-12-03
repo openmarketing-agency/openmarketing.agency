@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CampaignToolSync } from "@/components/campaign-editors";
 import { CampaignIntegrationRow } from "@/components/campaign-integration-row";
+import { CampaignToolPicker } from "@/components/campaign-tool-picker";
 import type { CampaignToolConnections, SavedCampaign } from "@/lib/server/agent-workspace";
 import { Button } from "@/components/ui/button";
 
@@ -79,8 +80,13 @@ export function CampaignIntegrations({ campaign, status, disabled, refresh }: {
     <section className="campaign-tools-section" aria-labelledby="campaign-integrations">
       <div className="campaign-tools-section-heading">
         <h3 id="campaign-integrations">Integrations</h3>
-        <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={refresh}>Refresh connections</Button>
+        <span className="inline-flex flex-wrap items-center gap-2">
+          <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={refresh}>Refresh connections</Button>
+        </span>
       </div>
+      <CampaignToolPicker campaignId={campaign.id} revision={data?.revision}
+        added={new Set(rows.map(({ id }) => id))}
+        disabled={disabled || loading || !data || Boolean(campaign.integrationConfigInvalid)} onAdded={refresh} />
       {error && <p role="alert" className="form-error">{error}</p>}
       {loading && !data && <p role="status">Checking tool connections…</p>}
       {rows.some(({ binding }) => binding?.source === "composio") && <p>

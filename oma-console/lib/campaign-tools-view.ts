@@ -110,7 +110,7 @@ export function connectionForSource(
     }
     case "composio":
       return row.binding?.source !== "composio" && row.composio && status.configured
-        && (row.composio_status === "not-selected" || status.connections[row.composio] === true)
+        && (row.composio_status === "not-selected" || status.connections[row.composio] === true || row.composio_instant === true)
         ? { source: "composio" } : undefined;
   }
 }

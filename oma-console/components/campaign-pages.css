@@ -1017,6 +1017,30 @@
 .campaign-activity-log .campaign-log-error { color: var(--negative); background: var(--negative-soft); font-weight: 600; }
 .campaign-activity-log .campaign-log-heading { font-weight: 600; }
 
+/* Campaign → Tools: search Composio and add a tool. */
+.campaign-tool-picker { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--ground); }
+.campaign-tool-picker p { margin: 0; }
+.campaign-tool-picker a { text-decoration: underline; }
+.campaign-tool-picker-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.campaign-tool-picker-controls > input { flex: 1 1 16rem; }
+.campaign-tool-picker-filter { display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; }
+.campaign-tool-picker-results { display: grid; gap: 6px; max-height: 26rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.campaign-tool-picker-results > li {
+  display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card, var(--background));
+}
+.campaign-tool-picker-results img { width: 28px; height: 28px; border-radius: 6px; object-fit: contain; }
+.campaign-tool-picker-results > li > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.campaign-tool-picker-logo {
+  display: grid; width: 28px; height: 28px; place-items: center; border-radius: 6px;
+  background: var(--border); font-weight: 650; text-transform: uppercase;
+}
+.campaign-instant-guide { display: grid; gap: 6px; max-width: 40rem; font-size: 0.8125rem; color: var(--muted); }
+.campaign-instant-guide > summary { cursor: pointer; color: var(--foreground, inherit); font-weight: 600; }
+.campaign-instant-guide p, .campaign-instant-guide ol { margin: 0; }
+.campaign-instant-guide ol { display: grid; gap: 4px; padding-left: 1.25rem; }
+.campaign-instant-guide a { text-decoration: underline; }
+
 .campaign-run { display: grid; gap: 20px; min-width: 0; }
 .campaign-run section { display: grid; gap: 8px; min-width: 0; }
 .campaign-run section > [data-slot="button"] { justify-self: start; }
