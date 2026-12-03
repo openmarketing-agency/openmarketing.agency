@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
     paths: ['oma-cli/**', '.github/workflows/oma-cli.yml', '.github/workflows/release-cli.yml']
+  workflow_dispatch: # Non-publishing preflight on all four release platforms.
 
 permissions:
   contents: read
@@ -13,8 +14,9 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: ${{ github.event_name != 'workflow_dispatch' }}
       matrix:
-        runner: [ubuntu-24.04, macos-15]
+        runner: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-24.04","ubuntu-24.04-arm","macos-15-intel","macos-15"]' || '["ubuntu-24.04","macos-15"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
@@ -30,9 +32,27 @@ jobs:
           bun install --frozen-lockfile
           bun run typecheck
           bun test
-          bun run build --current
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 ]]; then
+            bun run build
+          else
+            bun run build --current
+          fi
           test "$(dist/oma --version)" = "$(bun -p 'require("./package.json").version')"
           dist/oma cli status --output json
           dist/oma apps --home "$RUNNER_TEMP/oma-apps" init --plan --output json |
             jq -e '.ok and any(.data.steps[]; startswith("Use bundled catalog "))'
           test ! -e "$RUNNER_TEMP/oma-apps"
+      - name: Validate the packaged CLI archive
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: oma-cli
+        run: |
+          stage="$RUNNER_TEMP/cli-stage"
+          unpacked="$RUNNER_TEMP/cli-unpacked"
+          archive="$RUNNER_TEMP/oma-cli.tar.gz"
+          mkdir -p "$stage" "$unpacked"
+          install -m 0755 dist/oma "$stage/oma"
+          cp LICENSE LICENSE.omactl "$stage/"
+          COPYFILE_DISABLE=1 tar -czf "$archive" -C "$stage" oma LICENSE LICENSE.omactl
+          test "$(tar -tzf "$archive")" = "$(printf '%s\n' oma LICENSE LICENSE.omactl)"
+          tar -xzf "$archive" -C "$unpacked"
+          test "$("$unpacked/oma" --version)" = "$(bun -p 'require("./package.json").version')"
