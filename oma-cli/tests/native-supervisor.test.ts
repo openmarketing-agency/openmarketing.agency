@@ -10,7 +10,7 @@ const empty = { gateway: 'inactive', kanban: 'inactive', workspace: 'inactive' }
 test('installed supervisor reports worker state, then shuts down over its private socket', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'oma-agent-test-'));
   const path = join(dir, 'agent.sock');
-  const supervisor = createForegroundSupervisor<'gateway'>({ stopTimeoutMs: 300 });
+  const supervisor = createForegroundSupervisor<'gateway'>();
   let stop!: () => void;
   const stopping = new Promise<void>(resolve => { stop = resolve; });
   try {

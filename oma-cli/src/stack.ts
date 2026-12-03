@@ -42,6 +42,11 @@ export function lifecycle(command: 'setup' | 'start' | 'stop' | 'restart', targe
   return inInstallationDirectory(dir, () => stack.lifecycle(artifacts, command, target));
 }
 
+export function startForeground(signal: AbortSignal, dir = stackProjectDirectory()) {
+  const stack = runtime(dir), artifacts = requireArtifacts(stack);
+  return inInstallationDirectory(dir, () => stack.foreground(artifacts, signal));
+}
+
 export type HostingLifecycle = (verb: 'stop' | 'setup' | 'start') => Promise<void>;
 export function withHostingLifecycle<T>(dir: string, work: (run: HostingLifecycle) => Promise<T>) {
   const stack = runtime(dir);
@@ -84,11 +89,11 @@ export async function browserStatus() {
 
 export const hasRuntime = (dir: string) => Boolean(runtime(dir).currentArtifacts());
 
-export function devStack(source: string, image: string) {
+export function devStack(source: string, image: string, signal: AbortSignal) {
   const dir = workingDir();
   const manifest = installed(dir);
   if (!manifest) throw new Error('Prepare a native development installation: oma install --dev --bundle FILE.');
-  return native(dir).dev(manifest, resolve(source), image);
+  return native(dir).dev(manifest, resolve(source), image, signal);
 }
 
 export async function cleanDevStack() {

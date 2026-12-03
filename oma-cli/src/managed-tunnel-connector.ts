@@ -287,8 +287,12 @@ const inspectNamespace = (local: Installation, state: State, signal?: AbortSigna
 async function removeOwned(local: Installation, state: State) {
   const container = await inspectConnector(local, state);
   const namespace = state.mode === 'own' ? await inspectNamespace(local, state) : undefined;
-  if (container) await requireCommand(local, ['rm', '-f', container.Id], 'Could not stop the owned managed connector.');
-  if (namespace) await requireCommand(local, ['rm', '-f', namespace.Id], 'Could not stop the owned connector network namespace.');
+  if (container) {
+    if (container.State?.Running) await requireCommand(local, ['stop', '--time', '-1', container.Id], 'Could not stop the owned managed connector.', undefined, 0);
+    await requireCommand(local, ['rm', container.Id], 'Could not remove the stopped connector.');
+  }
+  // This disposable PID 1 sleep holds only a network namespace and cannot drain.
+  if (namespace) await requireCommand(local, ['rm', '-f', namespace.Id], 'Could not remove the owned connector network namespace.');
 }
 
 /** Temporary shutdown preserves the desired state across installed-stack starts. */

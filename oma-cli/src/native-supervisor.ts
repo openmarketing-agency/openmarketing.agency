@@ -31,7 +31,10 @@ export async function queryAgentSupervisor(path: string, command: 'status' | 'st
       if (error.code === 'ECONNREFUSED' || error.code === 'ENOENT') resolve(null);
       else reject(error);
     });
-    client.once('connect', () => client.write(`${command}\n`));
+    client.once('connect', () => {
+      if (command === 'watch-off') client.setTimeout(0);
+      client.write(`${command}\n`);
+    });
     let data = '';
     client.on('data', chunk => {
       data += chunk;
@@ -69,7 +72,7 @@ export async function serveAgentSupervisor(path: string, status: () => AgentSupe
       else if (input === 'stop\n') socket.end(JSON.stringify(status()), stop);
       else if (input === 'watch-on\n' || input === 'watch-off\n') {
         socket.removeAllListeners('data');
-        socket.setTimeout(8_000);
+        socket.setTimeout(input === 'watch-on\n' ? 8_000 : 0);
         const failed = () => socket.end(JSON.stringify({ error: 'watch' }));
         if (!watch) failed();
         else void watch(input === 'watch-on\n').then(() => socket.end(JSON.stringify(status())), failed);
@@ -102,9 +105,7 @@ export async function stopAgentSupervisor(version: string) {
   if (before) {
     if (before.version !== version) throw new Error(`OMA agent supervisor owns release ${before.version}, not ${version}.`);
     await queryAgentSupervisor(agentSocket, 'stop');
-    const deadline = performance.now() + 120_000;
     while (await queryAgentSupervisor(agentSocket, 'status')) {
-      if (performance.now() >= deadline) throw new Error('OMA agent supervisor did not stop. Check its logs.');
       await Bun.sleep(100);
     }
   }
@@ -141,10 +142,7 @@ export async function startAgentSupervisor(version: string, cwd: string, logPath
     if (!failure && child.exitCode === null && child.signalCode === null) {
       const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
       child.kill('SIGTERM');
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try { await Promise.race([exited, new Promise<void>(resolve => { timer = setTimeout(resolve, 25_000); })]); }
-      finally { clearTimeout(timer); }
-      if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await exited; }
+      await exited;
     }
     throw error;
   }

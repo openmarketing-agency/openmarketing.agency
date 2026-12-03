@@ -296,7 +296,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
     try {
       if (targets.includes('console') && lstatSync(composeFile, { throwIfNoEntry: false })) {
         try { if (checkout && await supervisorStatus(manifest.version)) await queryAgentSupervisor(agentSocket, 'watch-off'); }
-        finally { compose(['stop', 'console', ...(pin.settings.ingress && process.platform === 'linux' ? ['console-relay'] : [])]); }
+        finally { compose(['stop', '--timeout', '-1', 'console', ...(pin.settings.ingress && process.platform === 'linux' ? ['console-relay'] : [])]); }
       }
     } finally {
       try {
@@ -307,7 +307,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
           await syncCatalogRuntime(oma, 'stop', catalogDocker());
         }
       } finally {
-        if (targets.includes('camofox') && browser() && lstatSync(composeFile, { throwIfNoEntry: false })) compose(['stop', 'camofox']);
+        if (targets.includes('camofox') && browser() && lstatSync(composeFile, { throwIfNoEntry: false })) compose(['stop', '--timeout', '-1', 'camofox']);
       }
     }
   }
@@ -726,13 +726,13 @@ export function nativeStack(dir: string, project: string, checkout = false) {
   }
 
   type LifecycleVerb = 'setup' | 'start' | 'stop' | 'restart' | 'dev-clean';
-  const hostingWorkerLock = Symbol('hosting worker holds .operation');
+  const heldOperation = Symbol('caller holds .operation');
   function checkoutInitialPin(pinDocker = true): NativePin {
     const { account } = validateCheckout(dir);
     return { schema: 1, agentUser: String(account.uid), identity: account, consoleIdentity: account, dev: true,
       settings: nativeDeploymentSettings(dir, browser()), ...(pinDocker && process.platform === 'darwin' ? { docker: hostDocker().pin } : {}) };
   }
-  async function lifecycle(manifest: RuntimeArtifacts, command: LifecycleVerb, target?: StackTarget, lock?: typeof hostingWorkerLock) {
+  async function lifecycle(manifest: RuntimeArtifacts, command: LifecycleVerb, target?: StackTarget, lock?: typeof heldOperation) {
     verifyNativeHost();
     const run = async () => {
       const initial = checkout && !hasPin();
@@ -771,12 +771,47 @@ export function nativeStack(dir: string, project: string, checkout = false) {
         catch (error) { await stop(manifest, pin, targets.filter(name => !existing.includes(name))); throw error; }
       }
     };
-    await (lock === hostingWorkerLock ? run() : withLock(run));
+    await (lock === heldOperation ? run() : withLock(run));
+  }
+  async function foreground(manifest: RuntimeArtifacts, signal: AbortSignal) {
+    const started = await withLock(async () => {
+      if (signal.aborted) return false;
+      verifyNativeHost();
+      if ((await running(manifest)).length) throw new Error('OMA is already running. Use oma logs agent --follow, or stop it before starting in the foreground.');
+      if (signal.aborted) return false;
+      await lifecycle(manifest, 'start', undefined, heldOperation);
+      return true;
+    });
+    if (!started) return;
+    try {
+      if (!signal.aborted) {
+        progress('Following the supervisor log; Ctrl+C stops the stack.');
+        const tail = new AbortController();
+        const cancel = () => tail.abort();
+        signal.addEventListener('abort', cancel, { once: true });
+        const lock = join(oma, '.operation');
+        const watch = async () => {
+          while (!tail.signal.aborted) {
+            if (!existsSync(lock) && !await supervisorStatus(manifest.version) && !existsSync(lock)) return;
+            await Bun.sleep(250);
+          }
+        };
+        try {
+          const follow = waitFor('/usr/bin/tail', ['-n', '20', '-F', '--', join(oma, 'logs', 'oma-supervisor.log')], installedBaseEnv, tail.signal);
+          await Promise.race([follow, watch()]);
+          cancel();
+          await follow;
+        } finally { signal.removeEventListener('abort', cancel); cancel(); }
+      }
+    } finally {
+      await withStackOperation(oma, () => lifecycle(manifest, 'stop', undefined, heldOperation), false, true);
+      progress('OMA stack stopped.');
+    }
   }
   async function applyQueuedHosting(manifest: RuntimeArtifacts) {
     const { runQueuedHostingApply, verifyHostingConnector } = await import('./hosting-settings-apply');
     await runQueuedHostingApply(dir, {
-      lifecycle: verb => lifecycle(manifest, verb, undefined, hostingWorkerLock),
+      lifecycle: verb => lifecycle(manifest, verb, undefined, heldOperation),
       verify: mode => verifyHostingConnector(oma, catalogDocker(), mode),
     });
   }
@@ -940,7 +975,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
     const row = enabled ? containers().find(item => item.Service === 'camofox') : undefined;
     return { enabled, running: row?.State === 'running', healthy: row?.Health === 'healthy' };
   }
-  async function dev(manifest: NativeManifest, source: string, image: string) {
+  async function dev(manifest: NativeManifest, source: string, image: string, signal: AbortSignal) {
     verifyNativeHost();
     if (!/^oma-console:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(image)) throw new Error('Use a locally built oma-console:TAG development image.');
     const dirSource = realpathSync(source);
@@ -950,16 +985,23 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       if (!pin.dev) throw new Error('Development requires a separate installation prepared with oma install --dev.');
       await verifyPin(pin);
       docker(['image', 'inspect', image]);
-      if ((await running(manifest)).includes('console')) compose(['stop', 'console']);
+      if ((await running(manifest)).length) throw new Error('Stop OMA before starting in the foreground.');
+      if (signal.aborted) return;
       await writeCompose(manifest, pin, dirSource, image);
       try {
         await start(manifest, pin, ['camofox', 'agent', 'console']);
-        await waitFor(hostDocker().binary, ['compose', '--project-name', projectName, '--project-directory', dir,
-          '--env-file', '/dev/null', '-f', composeFile, 'watch', '--no-up', 'console'], hostDocker().env);
+        if (!signal.aborted) {
+          progress('Watching Console source; Ctrl+C stops the stack.');
+          const { binary, env } = hostDocker();
+          const { command } = composeInvocation(dir, oma, projectName, composeFile, ['watch', '--no-up', 'console'], false);
+          try { await watchLocalCompose([binary, ...command], { cwd: dir, env, signal }); }
+          catch (error) { if (error !== signal.reason) throw error; }
+        }
       } finally {
         await stop(manifest, pin, ['console', 'agent', 'camofox']);
         await writeCompose(manifest, pin);
       }
+      progress('OMA stack stopped.');
     });
   }
   async function assertCheckoutStopped() {
@@ -968,21 +1010,25 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       throw new Error('Stop OMA before rebuilding checkout artifacts.');
     }
   }
-  return { apply, uninstall, currentArtifacts, assertCheckoutStopped, lifecycle: (manifest: RuntimeArtifacts, command: LifecycleVerb, target?: StackTarget) => lifecycle(manifest, command, target),
+  return { apply, uninstall, currentArtifacts, assertCheckoutStopped, foreground, lifecycle: (manifest: RuntimeArtifacts, command: LifecycleVerb, target?: StackTarget) => lifecycle(manifest, command, target),
     withHostingLifecycle: <T>(artifacts: RuntimeArtifacts, work: (run: (verb: 'stop' | 'setup' | 'start') => Promise<void>) => Promise<T>) =>
-      withLock(() => work(verb => lifecycle(artifacts, verb, undefined, hostingWorkerLock))),
+      withLock(() => work(verb => lifecycle(artifacts, verb, undefined, heldOperation))),
     applyQueuedHosting, status, logs, setBrowser, browserStatus, dev, supervise };
 }
 
-function waitFor(command: string, args: string[], env: Record<string, string>) {
+function waitFor(command: string, args: string[], env: Record<string, string>, stopping?: AbortSignal) {
   return new Promise<void>((accept, reject) => {
-    const child = spawn(command, args, { env, stdio: 'inherit' });
+    const child = spawn(command, args, { env, stdio: 'inherit', detached: Boolean(stopping) });
     const interrupt = () => { child.kill('SIGINT'); };
     const terminate = () => { child.kill('SIGTERM'); };
-    process.on('SIGINT', interrupt); process.on('SIGTERM', terminate);
+    if (stopping) {
+      stopping.addEventListener('abort', interrupt, { once: true });
+      if (stopping.aborted) interrupt();
+    } else { process.on('SIGINT', interrupt); process.on('SIGTERM', terminate); }
     child.on('error', reject);
     child.on('close', (code, signal) => {
       process.off('SIGINT', interrupt); process.off('SIGTERM', terminate);
+      stopping?.removeEventListener('abort', interrupt);
       if (code === 0 || code === 130 || signal === 'SIGINT' || signal === 'SIGTERM') accept();
       else reject(new Error(`${command} exited with ${code ?? signal}.`));
     });

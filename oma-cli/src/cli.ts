@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { runApps } from './app-manager/cli';
 import { cliVersions, compare, nativeVersions, versionArg, type Channel } from './release';
 import { cliHostPlatform, installCli, managedCliForUpgrade, uninstallCli, upgradeCli } from './self-update';
-import { applyQueuedHosting, applyStack, browserStatus, cleanDevStack, devStack, hasRuntime, installed, lifecycle, logs, setBrowser, stackStatus, superviseInstalledAgent, uninstallStack } from './stack';
+import { applyQueuedHosting, applyStack, browserStatus, cleanDevStack, devStack, hasRuntime, installed, lifecycle, logs, setBrowser, stackStatus, startForeground, superviseInstalledAgent, uninstallStack } from './stack';
+import { withGracefulInterrupt } from './graceful-interrupt';
 import { installedCatalogDocker, nativeHostPlatform } from './native-stack';
 import { isCheckout, checkoutVersion, validateCheckout } from './checkout-runtime';
 import { runLocalDev, setupLocalDev } from './local-dev';
@@ -23,6 +24,7 @@ const help = `OMA CLI
   oma upgrade [X.Y.Z | --bundle FILE]   Upgrade the stack
   oma reconfigure                       Apply saved settings to an installed stack without starting it
   oma start|stop|restart [target]       Control agent, console, or camofox
+  oma start --foreground               Run a stopped stack; Ctrl+C waits for shutdown
   oma register --help                   Create the first Console owner privately
   oma status|doctor                    Inspect the installed stack
   oma incidents list [CURSOR]          Read host incident history, even if Agent is down
@@ -314,13 +316,14 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
       if (output || positional.length < 1 || positional.length > 2 || positional.some(arg => arg.startsWith('--'))) return invalid();
       if (isCheckout(process.cwd())) {
         if (positional.length !== 1) return invalid();
-        return runLocalDev(positional[0]);
+        return withGracefulInterrupt(['dev', ...positional], signal => runLocalDev(positional[0], signal));
       }
-      return devStack(positional[0], positional[1] ?? 'oma-console:dev');
+      return withGracefulInterrupt(['dev', ...positional], signal => devStack(positional[0], positional[1] ?? 'oma-console:dev', signal));
     case 'dev-clean':
       if (output || positional.length) return invalid();
-      console.log(await cleanDevStack() ? 'Development stack stopped; installation data and images kept.' : 'No native OMA development installation to clean.');
-      return;
+      return withGracefulInterrupt(['dev-clean'], async () => {
+        console.log(await cleanDevStack() ? 'Development stack stopped; installation data and images kept.' : 'No native OMA development installation to clean.');
+      });
     case 'reconfigure': case 'setup': {
       if (!output && positional.length === 1 && ['--help', '-h'].includes(positional[0])) {
         return console.log('Usage: oma reconfigure\n\nApply saved settings to a stopped, installed stack. oma setup remains an alias.');
@@ -329,8 +332,12 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
       return lifecycle('setup', undefined, projectDirectory());
     }
     case 'start': case 'stop': case 'restart': {
+      if (command === 'start' && !output && positional.length === 1 && positional[0] === '--foreground') {
+        return withGracefulInterrupt(['start', '--foreground'], signal => startForeground(signal));
+      }
       const target = targets.find(name => name === positional[0]);
       if (output || positional.length > 1 || (positional[0] && positional[0] !== 'all' && !target)) return invalid();
+      if (command !== 'start') return withGracefulInterrupt([command, ...positional], () => lifecycle(command, target));
       return lifecycle(command, target);
     }
     case 'status': case 'doctor': {

@@ -36,7 +36,7 @@ _dev-image:
 
 # Start the full stack in the foreground with console source Watch.
 dev-native: _dev-cli _dev-image
-	"$(dev_cli)" dev "$$(pwd -P)/oma-console"
+	exec python3 oma/dev-foreground.py "$(dev_cli)" dev "$$(pwd -P)/oma-console"
 
 # Start the same supervised dev stack in the background, including Console Watch.
 dev-background: _dev-cli _dev-image

@@ -500,7 +500,8 @@ async function enrolledFixture({ oma, respond, networks }: ConnectorFixture) {
   const traefik = { Id: 'b'.repeat(64), State: { Running: true, StartedAt: start },
     Config: { Labels: { 'com.docker.compose.project': ctx.appProject('traefik'), 'com.docker.compose.service': 'traefik' } },
     NetworkSettings: { Networks: attachments } };
-  let connector: { Id: string; Name: string } | undefined, namespace: { Id: string; Name: string } | undefined, peer: string;
+  let connector: { Id: string; Name: string; State: { Running: boolean; StartedAt: string } } | undefined;
+  let namespace: { Id: string; Name: string } | undefined, peer: string;
   const logs: string[] = [], probedHosts: string[] = [];
   let firewallDenied = false, unavailableChecks = 0, onReady: (() => void) | undefined;
   respond(args => {
@@ -561,8 +562,13 @@ async function enrolledFixture({ oma, respond, networks }: ConnectorFixture) {
     if (command === 'run' && (args.includes('tar') || args.includes('sh'))) return {};
     if (command === 'run' && args.includes('NET_ADMIN')) return firewallDenied ? { code: 1, stderr: 'test firewall denied' } : {};
     if (command === 'logs') return { stdout: logs.join('\n') };
-    if (command === 'rm' && connector?.Id === name) {
-      for (const net of networks.values()) delete net.Containers[name];
+    if (command === 'stop' && connector && args.at(-1) === connector.Id && flag(args, '--time') === '-1') {
+      connector.State.Running = false;
+      return {};
+    }
+    if (command === 'rm' && connector && verb === connector.Id) {
+      if (connector.State.Running) return { code: 1, stderr: 'container is still running' };
+      for (const net of networks.values()) delete net.Containers[verb];
       connector = undefined;
       return {};
     }
