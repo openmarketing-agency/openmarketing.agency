@@ -4364,12 +4364,96 @@ async def test_oma_alert_opens_a_dm_only_for_a_known_slack_workspace(adapter):
     assert await adapter.oma_notification_dm("U123USER") == "D123DM"
     client.conversations_open.assert_awaited_once_with(users="U123USER")
     assert adapter.scope_id_for_chat("D123DM") == team_id
+    assert adapter.oma_notification_scope("D123DM") == team_id
+    assert adapter.oma_notification_scope("D999UNVERIFIED") is None
 
     client.conversations_open.return_value = {"channel": {"id": "G123GROUP"}}
     assert await adapter.oma_notification_dm("U456USER") is None
+    assert adapter.oma_notification_scope("G123GROUP") is None
     adapter._team_clients["T234567"] = MagicMock()
     assert await adapter.oma_notification_dm("U123USER") is None
+    assert adapter.oma_notification_scope("D123DM") is None
     assert client.conversations_open.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_personal_oma_slack_buttons_use_verified_message_and_actor(adapter, monkeypatch):
+    from gateway import oma_alert_actions as actions
+
+    team_id, user_id, chat_id, ts = "T012345", "U123USER", "D123DM", "1700000000.000123"
+    client = adapter._app.client
+    adapter._team_clients = {team_id: client}
+    client.conversations_open = AsyncMock(return_value={"channel": {"id": chat_id}})
+    client.chat_postMessage = AsyncMock(return_value={"ts": ts})
+    client.chat_update = AsyncMock()
+    assert await adapter.oma_notification_dm(user_id) == chat_id
+
+    code = "abcdef12"
+    alert = actions.OmaAlert("approval", code, "Review this publication.", (
+        actions.AlertButton("Approve and queue", "approve", code, "primary"),
+    ), "", "")
+    metadata = {"oma_personal_alert": True, "user_id": user_id, "scope_id": team_id}
+    assert not (await adapter.send_oma_alert(chat_id, alert, {**metadata, "user_id": "U2OTHER"})).success
+    client.chat_postMessage.assert_not_awaited()
+    assert (await adapter.send_oma_alert(chat_id, alert, metadata)).message_id == ts
+    [button] = client.chat_postMessage.await_args.kwargs["blocks"][1]["elements"]
+    assert button["action_id"] == "oma_dm_approve"
+    assert button["text"]["text"] == "Approve and queue"
+
+    adapter._register_oma_alert_handlers(adapter._app)
+    matcher = adapter._app.action.call_args.args[0]
+    assert matcher.fullmatch(button["action_id"])
+    assert matcher.fullmatch("oma_approve")
+    personal = AsyncMock(return_value=actions.ActionResult(True, "Approved.", final=True))
+    manual = AsyncMock(return_value=actions.ActionResult(True, "Approved manually.", final=True))
+    monkeypatch.setattr(actions, "act_on_personal_alert", personal, raising=False)
+    monkeypatch.setattr(actions, "act", manual)
+    body = {"team": {"id": team_id}, "channel": {"id": chat_id},
+            "message": {"ts": ts}, "user": {"id": user_id, "name": "Reviewer"}}
+    await adapter._handle_oma_alert_action(AsyncMock(), body, button)
+    personal.assert_awaited_once_with("slack", chat_id, user_id, ts, "Reviewer", "approve", code, scope_id=team_id)
+    manual.assert_not_awaited()
+
+    for invalid in ({"team": {"id": "TFOREIGN"}}, {"channel": {"id": "C123GROUP"}}, {"message": {}}):
+        await adapter._handle_oma_alert_action(AsyncMock(), {**body, **invalid}, button)
+    assert personal.await_count == 1
+
+    await adapter._handle_oma_alert_action(AsyncMock(), body, {**button, "action_id": "oma_approve"})
+    manual.assert_awaited_once_with("slack", chat_id, "Reviewer", "approve", code, thread_id="")
+
+
+@pytest.mark.asyncio
+async def test_personal_oma_slack_modal_uses_the_submitting_workspace_and_member(adapter, monkeypatch):
+    from gateway import oma_alert_actions as actions
+
+    team_id, user_id, chat_id, ts = "T012345", "U123USER", "D123DM", "1700000000.000123"
+    client = adapter._app.client
+    adapter._team_clients = {team_id: client}
+    client.views_open = AsyncMock()
+    client.chat_postMessage = AsyncMock()
+    personal = AsyncMock(return_value=actions.ActionResult(True, "Answer sent.", final=True))
+    legacy = AsyncMock()
+    label = AsyncMock(return_value="Private question")
+    monkeypatch.setattr(actions, "act_on_personal_alert", personal, raising=False)
+    monkeypatch.setattr(actions, "act", legacy)
+    monkeypatch.setattr(actions, "comment_label", label)
+    body = {"team": {"id": team_id}, "channel": {"id": chat_id}, "trigger_id": "trigger",
+            "message": {"ts": ts}, "user": {"id": user_id, "name": "Reviewer"}}
+    code = "abcdef12"
+    await adapter._handle_oma_alert_action(AsyncMock(), body, {"action_id": "oma_dm_comment", "value": code})
+    label.assert_not_awaited()
+    view = client.views_open.await_args.kwargs["view"]
+    assert view["callback_id"] == "oma_dm_alert_comment"
+    view["state"] = {"values": {"oma_alert_comment_block": {"oma_alert_comment_value": {"value": "6:00 PM"}}}}
+    invalid_ack = AsyncMock()
+    await adapter._handle_oma_alert_comment(invalid_ack, {**body, "team": {"id": "TFOREIGN"}}, view)
+    invalid_ack.assert_awaited_once_with(response_action="errors", errors={"oma_alert_comment_block": "Open this alert in your Slack DM."})
+    personal.assert_not_awaited()
+
+    await adapter._handle_oma_alert_comment(AsyncMock(), body, view)
+    personal.assert_awaited_once_with("slack", chat_id, user_id, ts, "Reviewer", "comment", code, "6:00 PM", scope_id=team_id)
+    legacy.assert_not_awaited()
+    client.chat_postMessage.assert_awaited_once_with(channel=chat_id, thread_ts=ts, text="Answer sent.")
 
 
 class TestEnsureDmConversation:

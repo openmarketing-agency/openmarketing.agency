@@ -502,6 +502,11 @@ class SignalAdapter(BasePlatformAdapter):
         logger.debug("Signal: message from %s in %s: %s", redact_phone(sender), chat_id[:20], (text or "")[:50])
         await self.handle_message(event)
 
+    def _is_queue_text_debounce_candidate(self, event: MessageEvent) -> bool:
+        # Preserve the quote and text of each private reply for OMA alert actions.
+        return (not (event.source.chat_type == "dm" and event.reply_to_message_id)
+                and super()._is_queue_text_debounce_candidate(event))
+
     def _group_allowed(self, group_id: str) -> bool:
         """Group policy from SIGNAL_GROUP_ALLOWED_USERS: unset → groups disabled; IDs → only those
         groups; "*" → all. DM auth is run.py's (_is_user_authorized)."""

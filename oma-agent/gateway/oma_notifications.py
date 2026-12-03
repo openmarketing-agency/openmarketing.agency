@@ -21,7 +21,7 @@ from agent.secret_scope import load_env_file
 from gateway.config import Platform
 from gateway.config_loader import load_legacy_gateway_json
 from gateway.delivery import looks_like_telegram_private_chat_id, resolve_delivery_transport
-from gateway.oma_alert_actions import bind_runner, build_alert, remember_alert
+from gateway.oma_alert_actions import PERSONAL_ALERT_KINDS, PERSONAL_ALERT_PLATFORMS, bind_runner, build_alert, remember_alert
 from gateway.session_identity import identity_of
 from hermes_cli.config import FailedConfigRead, cfg_get, read_raw_config_readonly
 from hermes_cli.managed_scope import load_managed_config, load_managed_env
@@ -108,10 +108,16 @@ class Destination:
         if self.discord_dm_approval(kind):
             # Give pending approvals that previously went out as text a button once.
             payload += ("discord-dm-approval",)
+        if self.personal_actions(kind):
+            payload += ("personal-actions", self.user_id)
         return hashlib.sha256(json.dumps(payload).encode()).hexdigest()
 
     def discord_dm_approval(self, kind: AlertKind) -> bool:
         return kind == "approval" and self.automatic and self.platform == "discord" and bool(self.user_id)
+
+    def personal_actions(self, kind: AlertKind) -> bool:
+        return (self.automatic and self.platform in PERSONAL_ALERT_PLATFORMS and kind in PERSONAL_ALERT_KINDS
+                and (self.platform != "slack" or bool(self.scope_id)))
 
     def has_private_details(self) -> bool:
         # A Telegram DM is addressed by the recipient's own user ID.
@@ -178,7 +184,7 @@ def _personal_recipients(home: Path, raw: dict, managed: dict, rows: list) -> tu
         if len(users) == 1:
             (user_id,) = users
             if re.fullmatch(USER_IDS[platform], user_id):
-                recipients.append((platform, user_id))
+                recipients.append((platform, user_id.lower() if platform == "signal" else user_id))
     if "whatsapp" not in custom:
         # The connected bridge supplies its own identity for Message yourself.
         recipients.append(("whatsapp", ""))
@@ -332,10 +338,11 @@ class OmaNotifications:
             return None
         try:
             chat_id = _identifier(await asyncio.wait_for(resolve_dm(user_id), timeout=_SEND_TIMEOUT))
+            scope_id = _identifier(adapter.oma_notification_scope(chat_id)) if chat_id and platform == "slack" else ""
         except Exception:
             logger.debug("OMA could not resolve a private alert chat on %s.", platform)
             return None
-        return Destination(platform, chat_id, user_id=user_id, automatic=True) if chat_id else None
+        return Destination(platform, chat_id, scope_id=scope_id, user_id=user_id, automatic=True) if chat_id else None
 
     async def _deliver(self, runner, kind, items, settings, path, receipts) -> None:
         if not items:
@@ -350,10 +357,12 @@ class OmaNotifications:
                 if sent_id is None:
                     break
                 discord_dm = target.discord_dm_approval(kind)
-                if target.actionable or discord_dm:
+                personal = target.personal_actions(kind)
+                if target.actionable or discord_dm or personal:
                     await asyncio.to_thread(
                         remember_alert, self.home, kind, item, target.platform, target.chat_id, sent_id,
                         discord_dm_user=target.user_id if discord_dm else "",
+                        personal_recipient=(target.user_id or target.chat_id, target.scope_id) if personal else None,
                     )
                 if item.image_url:
                     await self._send_image(runner, target, item.image_url)
@@ -397,12 +406,15 @@ class OmaNotifications:
             platform, transport, metadata = route
             native = getattr(transport.adapter, "send_oma_alert", None)
             discord_dm = target.discord_dm_approval(kind)
+            personal = target.personal_actions(kind)
             if discord_dm:
                 if not callable(native):
                     return None
                 metadata["oma_discord_dm_approval"] = True
+            if personal:
+                metadata["oma_personal_alert"] = True
             details = ""
-            if kind in _ACTION_KINDS and target.has_private_details() and not transport.is_relay:
+            if kind in _ACTION_KINDS and (target.has_private_details() or personal) and not transport.is_relay:
                 details = await asyncio.to_thread(self._private_details, kind, item)
                 if details is None:
                     return None  # Refresh a stale snapshot before sending the corresponding controls.
@@ -414,7 +426,7 @@ class OmaNotifications:
                     if getattr(detail_send, "success", False) is not True:
                         return None
             alert = build_alert(kind, item, url, details_above=bool(details))
-            if not alert.buttons or not (target.actionable or discord_dm):
+            if not alert.buttons or not (target.actionable or discord_dm or personal):
                 # Informational alerts don't grant permission to act on a new source or route.
                 send = transport.send(platform, target.chat_id, alert.text, metadata)
             elif not transport.is_relay and callable(native):
@@ -425,7 +437,13 @@ class OmaNotifications:
             if getattr(result, "success", False) is not True:
                 return None
             sent_id = str(getattr(result, "message_id", None) or "")
-            return None if discord_dm and not sent_id else sent_id
+            if personal and platform == Platform.SIGNAL and not sent_id:
+                # Signal quotes use signal-cli's send timestamp instead of SendResult.message_id.
+                response = getattr(result, "raw_response", None)
+                timestamp = response.get("timestamp") if isinstance(response, dict) else None
+                if type(timestamp) is int and timestamp > 0:
+                    sent_id = str(timestamp)
+            return None if (discord_dm or personal) and not sent_id else sent_id
         except Exception:
             logger.debug("OMA alert send failed on %s.", target.platform)
             return None

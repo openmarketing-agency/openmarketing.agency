@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Optional
@@ -26,6 +27,7 @@ _GROUP_CHAT_TYPES = frozenset({"group", "forum", "channel"})
 _GROUP_FORUM_TYPES = frozenset({"group", "forum"})
 _TRUTHY = frozenset({"true", "1", "yes"})
 _BOT_LOOP_GUARD_INIT_LOCK = threading.Lock()
+_SIGNAL_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I | re.ASCII)
 logger = logging.getLogger(__name__)
 
 # ``<PLATFORM>_ALLOWED_USERS`` / ``<PLATFORM>_ALLOW_ALL_USERS``, the group-chat allowlist env and
@@ -172,9 +174,26 @@ def _normalize_nostr_allow_entries(entries: set) -> set:
     return set(entries) | {h for e in entries if e.lower().startswith("npub1") and (h := _npub_to_hex(e))}
 
 
+def _native_dm_alias(source) -> str:
+    """The alternate sender ID attached by the adapter that authenticated this private message."""
+    alias = getattr(source, "user_id_alt", None)
+    if source.chat_type != "dm" or getattr(source, "delivered_via_upstream_relay", False) or not isinstance(alias, str):
+        return ""
+    from gateway.session_identity import identity_of
+
+    identity = identity_of(source)
+    return alias if identity and getattr(identity.adapter(), "platform", None) == source.platform else ""
+
+
 def _principal_matches_allowlist(source, user_id: str, allowed_ids: set) -> bool:
     """Whether *user_id* (under any platform-specific alias) is in *allowed_ids*."""
     check_ids = {user_id}
+
+    if source.platform == Platform.SIGNAL:
+        # Native signal-cli envelopes can identify the same sender by both phone and UUID.
+        aliases = (user_id, _native_dm_alias(source))
+        check_ids.update(alias.lower() for alias in aliases if _SIGNAL_UUID.fullmatch(alias))
+        allowed_ids = allowed_ids | {alias.lower() for alias in allowed_ids if _SIGNAL_UUID.fullmatch(alias)}
 
     # WhatsApp (Baileys + Cloud): phone<->LID / JID aliases match the same principal.
     if source.platform in {Platform.WHATSAPP, Platform.WHATSAPP_CLOUD}:
@@ -183,6 +202,8 @@ def _principal_matches_allowlist(source, user_id: str, allowed_ids: set) -> bool
         normalized_user_id = _normalize_whatsapp_identifier(user_id)
         if normalized_user_id:
             check_ids.add(normalized_user_id)
+        if source.platform == Platform.WHATSAPP and (verified_alias := _native_dm_alias(source)):
+            check_ids.update(_expand_whatsapp_auth_aliases(verified_alias))
 
     platform_value = source.platform.value if source.platform is not None else None
     # SimpleX: SIMPLEX_ALLOWED_USERS matches only the stable numeric contactId (user_id).
@@ -669,7 +690,8 @@ class GatewayAuthorizationMixin:
             adapter = self._authorization_adapter(source.platform, profile=adapter_profile)
             dm_check = getattr(adapter, "_is_dm_allowed", None) if adapter is not None else None
             if callable(dm_check):
-                return bool(dm_check(user_id))
+                alias = _native_dm_alias(source) if source.platform == Platform.WHATSAPP else ""
+                return bool(dm_check(user_id) or (alias and dm_check(alias)))
         return True
 
     def _adapter_extra_allowlist_authorizes(self, source, user_id, is_group) -> bool:

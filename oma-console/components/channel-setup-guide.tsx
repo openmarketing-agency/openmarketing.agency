@@ -25,6 +25,7 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
             <li><strong>Save in OMA.</strong> After WhatsApp accepts the scan, select <strong>Save connection</strong>. Give the gateway up to 30 seconds, then select <strong>Refresh status</strong> and look for <strong>Connected</strong>.</li>
             <li><strong>Send a test message.</strong> In WhatsApp, tap <strong>New chat</strong>, choose your own contact labeled <strong>Message yourself</strong>, and send <em>Hello</em>. Look for replies and automatic approval and blocker alerts in that chat.</li>
           </ol>
+          <p><strong>Act on an alert.</strong> Reply to the alert with <em>approve</em>, your comment, or your answer. For a command approval, reply <em>approve</em> to run it once or <em>deny</em> to stop it.</p>
           <p><strong>QR expired?</strong> Select <strong>Link WhatsApp</strong> again. If the device was unlinked and OMA shows a connection error, select <strong>Relink WhatsApp</strong>.</p>
         </>
       )}
@@ -60,7 +61,7 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
             <li><strong>Connect in OMA.</strong> Fill in <strong>App-Level Token (xapp-)</strong>, <strong>Bot User OAuth Token (xoxb-)</strong>, and <strong>Allowed Slack member IDs</strong> below. Select <strong>Connect Slack</strong>. Give the gateway up to 30 seconds, then select <strong>Refresh status</strong>.</li>
             <li><strong>Send a test message.</strong> Once OMA shows <strong>Connected</strong>, open your app under <strong>Apps</strong> in Slack and send <em>Hello</em> in <strong>Messages</strong>.</li>
           </ol>
-          <p><strong>Get alerts in a DM.</strong> Keep only your own ID in <strong>Allowed Slack member IDs</strong>. OMA sends approval and blocker alerts to the app’s <strong>Messages</strong> tab.</p>
+          <p><strong>Get alerts in a DM.</strong> Keep only your own ID in <strong>Allowed Slack member IDs</strong>. OMA sends approvals, blockers, and questions to the app’s <strong>Messages</strong> tab. Use the buttons on each alert to approve, comment, or answer.</p>
           <p><strong>Can’t send a DM?</strong> Check the App Home Messages Tab settings. If you can send a message and get no reply, check that <code>message.im</code> is subscribed, reinstall after permission changes, and verify both tokens and your member ID. <a href="https://hermes-agent.nousresearch.com/docs/user-guide/messaging/slack#troubleshooting" target="_blank" rel="noreferrer">Hermes Slack troubleshooting</a></p>
         </>
       )}
@@ -69,7 +70,8 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
           <li>On the OMA Agent host, install <a href="https://github.com/AsamK/signal-cli" target="_blank" rel="noreferrer">signal-cli</a> and run <code>signal-cli link -n OMA</code>. Link it from <strong>Signal → Settings → Linked Devices</strong>.</li>
           <li>Run <code>signal-cli --account +15551234567 daemon --http 127.0.0.1:8080</code> with your linked phone number and keep the daemon running.</li>
           <li>Enter the daemon’s loopback URL, linked phone number, and allowed sender numbers or UUIDs. Select <strong>Connect Signal</strong> and refresh the status.</li>
-          <li>Message the linked account from an allowed sender. OMA sends approval and blocker alerts to the allowed account when you save just one sender. If that’s your linked number, look in <strong>Note to Self</strong>.</li>
+          <li>Message the linked account from an allowed sender. OMA sends approvals, blockers, and questions there when you save just one sender. If that’s your linked number, look in <strong>Note to Self</strong>.</li>
+          <li>Reply to the alert with <em>approve</em>, your comment, or your answer. For a command approval, reply <em>approve</em> to run it once or <em>deny</em> to stop it.</li>
         </ol>
       )}
     </details>

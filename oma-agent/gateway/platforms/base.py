@@ -1541,6 +1541,9 @@ def coerce_plaintext_gateway_command(event: MessageEvent) -> None:
         if getattr(getattr(event, "source", None), "chat_type", None) != "dm":
             return
         if any(pattern.match(text) for pattern in _PLAINTEXT_GATEWAY_RESTART_PATTERNS):
+            if event.reply_to_message_id:
+                # A verified OMA alert may still consume the original text as an answer.
+                event._plaintext_gateway_command_text = event.text
             event.text = "/restart"
 
 
