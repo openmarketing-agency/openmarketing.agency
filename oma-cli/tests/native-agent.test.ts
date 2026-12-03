@@ -109,7 +109,12 @@ test('fresh install requires Docker daemon access under the invoking identity an
     expect(options?.cwd).toBe('/');
     return { code: 0, stdout: '29.0.0' };
   })).resolves.toBeUndefined();
-  await expect(verifyInstallDockerAccess({ uid, gid }, { binary, host }, async () => ({ code: 1, stdout: '' })))
+  await expect(verifyInstallDockerAccess({ uid, gid }, { binary, host }, async () => ({
+    code: 1, stdout: '', stderr: 'dial unix /var/run/docker.sock: connect: permission denied',
+  }))).rejects.toThrow(/UID 7711.*does not have permission to access Docker.*\/var\/run\/docker\.sock/);
+  await expect(verifyInstallDockerAccess({ uid, gid }, { binary, host }, async () => ({
+    code: 1, stdout: '', stderr: 'dial unix /var/run/docker.sock: connect: connection refused',
+  })))
     .rejects.toThrow(/UID 7711.*\/var\/run\/docker\.sock.*without sudo/);
 });
 
