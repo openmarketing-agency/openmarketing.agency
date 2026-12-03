@@ -56,6 +56,7 @@ const read = (path: string) => {
   } finally { closeSync(fd); }
 };
 const nativeManifestName = 'oma-native-stack.json';
+const retiredManifestName = 'oma-native-stack.uninstalled.json';
 export function installedNative(oma: string) {
   const root = lstatSync(oma, { throwIfNoEntry: false });
   if (!root) return null;
@@ -474,6 +475,7 @@ export function nativeStack(dir: string, project: string) {
     finally { rmSync(lock, { recursive: true, force: true }); }
   }
   async function apply(command: 'install' | 'upgrade', args: { requested?: string; bundle?: string; dev?: boolean; createProject?: boolean }) {
+    refuseRetiredState();
     const current = installedNative(oma);
     if (args.dev && current) throw new Error('Use a new, separate directory for a development installation.');
     if (command === 'install' && current) {
@@ -502,6 +504,7 @@ export function nativeStack(dir: string, project: string) {
     if (current) protectedDir(oma, { uid: 0, gid: identity.gid }, 0o710);
     else if (!existing) protectedDir(oma, { uid: 0, gid: identity.gid }, 0o710, true);
     return inInstallationDirectory(dir, () => withLock(async () => {
+      refuseRetiredState();
       if (JSON.stringify(installedNative(oma)) !== JSON.stringify(current)) throw new Error('The native release changed; retry the command.');
       if (!current) { chownSync(oma, 0, identity.gid); chmodSync(oma, 0o710); }
       protectedDir(runtimeDir, { uid: 0, gid: 0 }, 0o755, true);
@@ -598,6 +601,29 @@ export function nativeStack(dir: string, project: string) {
       return activate(staged);
     }));
   }
+  function refuseRetiredState() {
+    if (lstatSync(join(oma, retiredManifestName), { throwIfNoEntry: false })) {
+      throw new Error(`An uninstalled OMA stack has retained data at ${oma}. Restore its saved manifest or choose a separate protected installation directory.`);
+    }
+  }
+
+  async function uninstall(manifest: NativeManifest) {
+    progress('Checking the local Docker Engine and Compose');
+    verifyNativeHost();
+    await withLock(async () => {
+      refuseRetiredState();
+      const pin = readPin(oma);
+      await verifyPin(pin);
+      if (!isDeepStrictEqual(installedNative(oma), manifest)) throw new Error('The native release changed; retry the command.');
+      progress('Stopping OMA and removing its core containers');
+      await stop(manifest, pin, ['console', 'agent', 'camofox']);
+      // Keep volumes and images, and leave catalog data at its pinned paths.
+      compose(['down']);
+      renameSync(join(oma, nativeManifestName), join(oma, retiredManifestName));
+    });
+    return oma;
+  }
+
   type LifecycleVerb = 'setup' | 'start' | 'stop' | 'restart' | 'dev-clean';
   const hostingWorkerLock = Symbol('hosting worker holds .operation');
   async function lifecycle(manifest: NativeManifest, command: LifecycleVerb, target?: StackTarget, lock?: typeof hostingWorkerLock) {
@@ -829,7 +855,7 @@ export function nativeStack(dir: string, project: string) {
       }
     });
   }
-  return { apply, lifecycle: (manifest: NativeManifest, command: LifecycleVerb, target?: StackTarget) => lifecycle(manifest, command, target),
+  return { apply, uninstall, lifecycle: (manifest: NativeManifest, command: LifecycleVerb, target?: StackTarget) => lifecycle(manifest, command, target),
     applyQueuedHosting, status, logs, setBrowser, browserStatus, dev, supervise };
 }
 

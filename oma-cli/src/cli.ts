@@ -2,8 +2,8 @@ import { version } from '../package.json';
 import { join } from 'node:path';
 import { runApps } from './app-manager/cli';
 import { cliVersions, compare, nativeVersions, versionArg, type Channel } from './release';
-import { cliHostPlatform, installCli, managedCliForUpgrade, upgradeCli } from './self-update';
-import { applyQueuedHosting, applyStack, browserStatus, cleanDevStack, devStack, installed, lifecycle, logs, setBrowser, stackStatus, superviseInstalledAgent } from './stack';
+import { cliHostPlatform, installCli, managedCliForUpgrade, uninstallCli, upgradeCli } from './self-update';
+import { applyQueuedHosting, applyStack, browserStatus, cleanDevStack, devStack, installed, lifecycle, logs, setBrowser, stackStatus, superviseInstalledAgent, uninstallStack } from './stack';
 import { consoleProbe, installedCatalogDocker, installedTunnelSettings, nativeHostPlatform } from './native-stack';
 import { cleanLocalDev, isLocalDev, localDevStatus, runLocalDev, setupLocalDev, startLocalBackground, stopLocalDev } from './local-dev';
 import { saveConsoleOrigin } from './console-domain';
@@ -29,6 +29,7 @@ const help = `OMA CLI
   oma camofox enable|disable|status    Manage the optional browser
   oma dev CONSOLE_SOURCE [IMAGE]       Watch console source in a native dev install
   oma dev-clean                       Stop and remove dev containers; keep installation data
+  oma uninstall                       Remove the installed stack's core containers; keep its data
   oma dev-setup                       Build and prepare a local dev stack from the checkout
   oma dev-start                       Start only a local checkout's dev stack in the background
   oma console domain show|set [URL]    Read or stage the Console origin
@@ -44,11 +45,12 @@ const help = `OMA CLI
 Structured commands accept --output text|json (default: text).`;
 const cliHelp = `Manage the OMA executable (independent from Docker and the stack):
 
-  oma cli install            Install the extracted native binary at ~/.local/bin/oma (no sudo)
+  oma cli install            Install at /usr/local/bin/oma with sudo, or ~/.local/bin/oma without it
   oma cli status             Show the running CLI version and executable
   oma cli versions           List stable releases for this CLI host platform
   oma cli updates            Check for a newer CLI release
-  oma cli upgrade [X.Y.Z]    Replace only the managed executable`;
+  oma cli upgrade [X.Y.Z]    Replace only the managed executable
+  oma cli uninstall          Remove only the managed executable; leave the stack alone`;
 const invalid = (): never => { throw new Error('Unknown command or arguments. Run oma --help.'); };
 const hostingSetupHelp = `Usage: sudo oma hosting setup --mode local|direct|external|tunnel|managed-tunnel [--plan (default) | --apply] [--output text|json]
 
@@ -155,6 +157,10 @@ async function cliCommand([command, ...args]: string[]) {
   if (command === 'install') {
     const { changed, executable } = await installCli();
     return emit(output, { version, changed }, changed ? `Installed oma-cli ${version} at ${executable}.` : `oma-cli ${version} is already installed at ${executable}.`);
+  }
+  if (command === 'uninstall') {
+    const data = uninstallCli();
+    return emit(output, data, data.changed ? `Removed ${data.executable}. Stack state was not changed.` : `No CLI installed at ${data.executable}.`);
   }
   if (command === 'status') return emit(output, { version, executable: process.execPath }, `oma-cli ${version} (${process.execPath})`);
   if (command === 'versions' || command === 'updates') return catalog('cli', command, output);
@@ -290,6 +296,13 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
       }
       const result = await applyStack(command, requested, bundle, dev);
       return emit(output, result, result.changed ? `OMA ${result.version} ${command === 'install' ? 'installed. Run oma start.' : 'upgraded.'}` : `OMA ${result.version} is unchanged.`);
+    }
+    case 'uninstall': {
+      if (positional.length) return invalid();
+      if (process.geteuid?.() !== 0) throw new Error('Run sudo oma uninstall to remove the installed stack.');
+      if (isLocalDev()) throw new Error('This is a local development checkout. Use make dev-clean instead.');
+      const data = await uninstallStack();
+      return emit(output, data, data.changed ? `OMA stack uninstalled. Data and configuration retained at ${data.retained}.` : 'No OMA stack is installed.');
     }
     case 'versions': case 'updates':
       if (positional.length) return invalid();

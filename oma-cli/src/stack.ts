@@ -28,6 +28,13 @@ export async function stackStatus(doctor = false): Promise<StackStatus> {
   return current ? inInstallationDirectory(dir, () => native(dir).status(current, doctor)) : { version: null, ready: false, services: [] };
 }
 
+export async function uninstallStack() {
+  const dir = stackProjectDirectory();
+  const manifest = installed(dir);
+  if (!manifest) return { changed: false, retained: null };
+  return { changed: true, retained: await inInstallationDirectory(dir, () => native(dir).uninstall(manifest)) };
+}
+
 export function lifecycle(command: 'setup' | 'start' | 'stop' | 'restart', target?: StackTarget, dir = stackProjectDirectory()) {
   const manifest = requireInstalled(dir);
   return inInstallationDirectory(dir, () => native(dir).lifecycle(manifest, command, target));

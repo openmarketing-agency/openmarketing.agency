@@ -17,6 +17,7 @@ For custom domains, see [Console and catalog domains](docs/ingress.md).
 Install the standalone [OMA CLI](oma-cli/README.md) with local Docker and Compose. The installer uses `https://release.openmarketing.agency` for online installs, update checks, and upgrades. Run the install from your existing non-root account, which must be able to reach the local Docker daemon without `sudo`. OMA creates `/opt/oma` by default. No separate Agent account is needed. On macOS, use a release that includes a native macOS artifact and meet the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
 
 ```sh
+sudo ./oma cli install  # From the verified CLI archive; installs /usr/local/bin/oma
 sudo oma install
 sudo oma start
 sudo oma updates

@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, closeSync, constants, copyFileSync, fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, copyFileSync, fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { cliAsset, extract, hostNativePlatform, releaseUrl, sha256 } from './release';
 
 export const cliHostPlatform = hostNativePlatform;
+const systemBin = '/usr/local/bin';
 declare const OMA_COMPILED: boolean;
 const systemEnv = { PATH: '/usr/bin:/bin', HOME: '/var/empty', LC_ALL: 'C' };
 const runSystem = (command: string, args: string[]) => spawnSync(command, args, {
@@ -14,41 +15,46 @@ const runSystem = (command: string, args: string[]) => spawnSync(command, args, 
 function safe(path: string, owner: number, file = false) {
   const value = lstatSync(path, { throwIfNoEntry: false });
   if (!value || value.uid !== owner || (value.mode & 0o022) || (file ? !value.isFile() : !value.isDirectory())) {
-    throw new Error(`${path} must be a ${file ? 'regular file' : 'directory'} owned by the current user, not a symlink or writable by group or others.`);
+    throw new Error(`${path} must be a ${file ? 'regular file' : 'directory'} owned by ${owner === 0 ? 'root' : 'the current user'}, not a symlink or writable by group or others.`);
   }
 }
 
-function userInstallPath(command: string, create = false) {
+function installPath(create = false) {
   cliHostPlatform();
   const uid = process.getuid?.();
-  if (!uid || process.geteuid?.() !== uid) {
-    throw new Error(`Run ${command} as your regular user, without sudo.`);
-  }
+  if (uid === undefined || process.geteuid?.() !== uid) throw new Error('OMA CLI management requires matching real and effective user IDs.');
   if (typeof OMA_COMPILED === 'undefined' || !OMA_COMPILED) throw new Error('Use a compiled OMA CLI binary.');
+  if (uid === 0) {
+    for (const directory of ['/usr', '/usr/local', systemBin]) prepareDirectory(directory, uid, create);
+    return { uid, bin: systemBin, executable: join(systemBin, 'oma'), sudo: 'sudo ', pathBin: undefined };
+  }
   const home = homedir();
   if (!isAbsolute(home)) throw new Error('OMA CLI installation requires an absolute home directory.');
   const physicalHome = realpathSync(home);
   safe(physicalHome, uid);
   const local = join(physicalHome, '.local'), bin = join(local, 'bin');
-  for (const directory of [local, bin]) {
-    if (!lstatSync(directory, { throwIfNoEntry: false })) {
-      if (!create) throw new Error('Install the CLI at ~/.local/bin/oma before upgrading it. Run ./oma cli install without sudo.');
-      try { mkdirSync(directory, { mode: 0o755 }); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-    }
-    safe(directory, uid);
-  }
-  return { uid, bin, executable: join(bin, 'oma'), pathBin: join(home, '.local', 'bin') };
+  for (const directory of [local, bin]) prepareDirectory(directory, uid, create);
+  return { uid, bin, executable: join(bin, 'oma'), sudo: '', pathBin: join(home, '.local', 'bin') };
 }
 
-function showPathHint(bin: string, pathBin: string) {
+function prepareDirectory(directory: string, uid: number, create: boolean) {
+  if (!lstatSync(directory, { throwIfNoEntry: false })) {
+    if (!create) return;
+    try { mkdirSync(directory, { mode: 0o755 }); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  }
+  safe(directory, uid);
+}
+
+function showPathHint(bin: string, pathBin?: string) {
+  if (!pathBin) return;
   const entries = (process.env.PATH ?? '').split(delimiter).filter(isAbsolute).map(entry => resolve(entry));
   if (entries.includes(bin) || entries.includes(pathBin)) return;
   console.error(`Add ~/.local/bin to PATH if needed. For Bash or Zsh, add to your shell startup file:\n  export PATH="$HOME/.local/bin:$PATH"`);
 }
 
 export async function installCli() {
-  const { uid, bin, executable: cliPath, pathBin } = userInstallPath('./oma cli install', true);
+  const { uid, bin, executable: cliPath, pathBin, sudo } = installPath(true);
   const stage = mkdtempSync(join(bin, '.oma-install-'));
   try {
     const executable = join(stage, 'oma');
@@ -68,7 +74,7 @@ export async function installCli() {
         showPathHint(bin, pathBin);
         return { changed: false, executable: cliPath };
       }
-      throw new Error(`${cliPath} already exists. Use oma cli upgrade to update a managed binary.`);
+      throw new Error(`${cliPath} already exists. Use ${sudo}${cliPath} cli upgrade to update a managed binary.`);
     }
     chmodSync(executable, 0o755);
     linkSync(executable, cliPath);
@@ -78,10 +84,21 @@ export async function installCli() {
 }
 
 export function managedCliForUpgrade() {
-  const { uid, bin, executable: cliPath } = userInstallPath('oma cli upgrade');
-  if (realpathSync(process.execPath) !== cliPath) throw new Error(`Run ${cliPath} cli upgrade, or install it first with ./oma cli install.`);
+  const { uid, bin, executable: cliPath, sudo } = installPath();
+  if (realpathSync(process.execPath) !== cliPath) throw new Error(`Run ${sudo}${cliPath} cli upgrade, or install it first with ${sudo}./oma cli install.`);
   safe(cliPath, uid, true);
-  return { bin, cliPath };
+  return { uid, bin, cliPath };
+}
+
+export function uninstallCli() {
+  const { uid, executable } = installPath();
+  if (!lstatSync(executable, { throwIfNoEntry: false })) return { changed: false, executable };
+  safe(executable, uid, true);
+  if (realpathSync(process.execPath) !== executable) {
+    throw new Error(`Run ${uid === 0 ? 'sudo ' : ''}${executable} cli uninstall to remove that managed executable.`);
+  }
+  unlinkSync(executable);
+  return { changed: true, executable };
 }
 
 function downloadCliReleaseFile(url: string, path: string, name: string) {
@@ -90,7 +107,7 @@ function downloadCliReleaseFile(url: string, path: string, name: string) {
 }
 
 export async function upgradeCli(version: string, downloadFile = downloadCliReleaseFile) {
-  const { bin, cliPath } = managedCliForUpgrade();
+  const { uid, bin, cliPath } = managedCliForUpgrade();
   const asset = cliAsset(version, cliHostPlatform());
   const stage = mkdtempSync(join(bin, '.oma-upgrade-'));
   try {
@@ -107,8 +124,11 @@ export async function upgradeCli(version: string, downloadFile = downloadCliRele
     const executable = join(stage, 'oma');
     extract(archive, 'oma', executable);
     chmodSync(executable, 0o755);
-    // This command refuses root; the staged candidate executes only as the caller.
-    const result = runSystem(executable, ['--version']);
+    // Permit only traversal of the root-owned staging directory for the unprivileged probe.
+    if (uid === 0) chmodSync(stage, 0o711);
+    const result = uid !== 0 ? runSystem(executable, ['--version']) : process.platform === 'darwin'
+      ? runSystem('/usr/bin/sudo', ['-n', '-H', '-u', 'nobody', '--', executable, '--version'])
+      : runSystem('/usr/sbin/runuser', ['-u', 'nobody', '--', executable, '--version']);
     if (result.error || result.status !== 0 || result.stdout.trim() !== version) {
       throw new Error('Downloaded CLI could not be verified as the requested release.');
     }
