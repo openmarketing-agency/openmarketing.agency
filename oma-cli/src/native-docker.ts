@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import { run } from './docker';
 
@@ -40,7 +40,15 @@ export function installedDocker(pin?: NativeDockerPin) {
       (process.env.DOCKER_CONTEXT && process.env.DOCKER_CONTEXT !== 'default'))) {
       throw new Error('Native OMA requires the local rootful Docker socket, not a remote or rootless context.');
     }
-    if (!lstatSync(realpathSync(host.slice('unix://'.length))).isSocket()) throw new Error('Installed OMA needs a local Docker socket.');
+    const socketPath = host.slice('unix://'.length);
+    const socket = statSync(socketPath, { throwIfNoEntry: false });
+    if (!socket?.isSocket()) {
+      const issue = socket ? 'Not a Docker socket' : 'Docker socket not found';
+      const help = mac
+        ? 'Install Docker if needed, start your local Docker VM, and make sure its Unix socket is available at this path.'
+        : 'Install Docker if needed. On systemd hosts, run `sudo systemctl start docker`. Verify with `sudo docker info` and `sudo docker compose version`.';
+      throw new Error(`${issue} at ${socketPath}. OMA requires a running local Docker Engine with Compose v2 and does not install Docker. ${help}`);
+    }
     if (command(['version', '--format', '{{.Server.Os}}/{{.Server.Arch}}']).trim() !== imagePlatform ||
       /rootless/.test(command(['info', '--format', '{{json .SecurityOptions}}']))) {
       throw new Error(`Installed OMA requires a local rootful Docker engine on ${imagePlatform}.`);
