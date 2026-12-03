@@ -126,7 +126,7 @@ function reservationOrigin(value: unknown) {
   } catch { /* Untrusted controller data. */ }
 }
 
-/** Both the detached worker and the root provisioning CLI honor the same pinned reservation. */
+/** Both the detached worker and the provisioning CLI honor the same pinned reservation. */
 export function confirmManagedSetupReservation(oma: string, response: unknown) {
   const enrollment = readHostingEnrollment(oma);
   if (!enrollment) throw new Error('Managed Hosting enrollment is required.');
@@ -184,7 +184,7 @@ async function enrollUnderLocks(directory: string, input: ManagedSetupInput,
   return enrollHosting(oma, input.provisioningUrl, input.installationId, input.enrollmentToken, transport);
 }
 
-/** Root SSH enrollment may replay the same identity idempotently without starting or publishing anything. */
+/** CLI enrollment may replay the same identity idempotently without starting or publishing anything. */
 export function enrollManagedInstallation(directory: string, input: ManagedSetupInput, options: EnrollmentOptions = {}) {
   return enrollUnderLocks(realpathSync(directory), input, options, true);
 }
@@ -248,8 +248,10 @@ export async function readManagedSetupState(directory: string, probe = probeConn
 export async function runManagedSetupWorker(directory: string, injected?: ManagedSetupWorkerDependencies) {
   directory = realpathSync(directory);
   const oma = join(directory, '.oma');
-  if (!injected && (process.geteuid?.() !== 0 || directory !== realpathSync(process.cwd()))) {
-    throw new Error('Run the managed Hosting worker as root from its own OMA installation.');
+  if (!injected) {
+    if (directory !== realpathSync(process.cwd())) throw new Error('Run the managed Hosting worker from its own OMA installation.');
+    const { requireHostingInstallation } = await import('./hosting-command');
+    requireHostingInstallation(directory);
   }
   const enrollment = readHostingEnrollment(oma);
   if (!enrollment || readJob(oma, enrollment)?.operation !== 'queued') return;

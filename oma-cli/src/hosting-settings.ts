@@ -14,6 +14,7 @@ import { readCatalogApps, stageConsoleIngress, validateCatalogIngress } from './
 import { AppBridgeError } from './host-app-manager';
 import { readHostingEnrollment } from './hosting-enrollment';
 import type { HostingApplyState } from './hosting-settings-apply';
+import { validateStackProjectDirectory } from './installation-directory';
 import { tunnelHost } from './managed-tunnel-command';
 import { readManagedConnectorState } from './managed-tunnel-peer';
 import { checkManagerHome } from './native-app-operations';
@@ -113,18 +114,16 @@ async function withHostingOperation<T>(oma: string, work: () => Promise<T>) {
   } finally { await release(); }
 }
 
-async function privateOwner(directory: string, docker?: DockerOptions) {
+async function privateOwner(dir: string, docker?: DockerOptions) {
   const unavailable = () => new AppBridgeError('unavailable', 'Could not verify the private Console owner. Start the installed Console and retry.');
-  if (process.geteuid?.() !== 0) throw unavailable();
-  const dir = realpathSync(directory);
   try {
+    validateStackProjectDirectory(dir);
     const { consoleOwnerBootstrap, hasInstallationOwner } = await import('./owner-bootstrap');
-    // The supervisor supplies its installation-pinned binary/env. Without that
-    // pin, only the root-only CLI helper may choose the native backend.
+    // The native supervisor supplies its installation-pinned binary and env.
     if (docker?.dockerBinary && docker.dockerEnv) {
       return await consoleOwnerBootstrap(dir, { binary: docker.dockerBinary, env: docker.dockerEnv }).hasInstallationOwner();
     }
-    if (!docker && dir === realpathSync(process.cwd())) return await hasInstallationOwner();
+    if (!docker && dir === realpathSync(process.cwd())) return await hasInstallationOwner(dir);
   } catch { throw unavailable(); }
   throw unavailable();
 }
@@ -218,13 +217,15 @@ export function createHostingSettingsControl(directory: string, {
   readTransition = async directory => (await import('./hosting-settings-apply')).readHostingApplyState(directory),
   allowUnconfiguredController = false,
 }: HostingSettingsOptions): HostingSettingsControl {
+  directory = realpathSync(directory);
   const oma = join(directory, '.oma'), file = join(oma, operatorConfigName);
   const ctx = new Context({ home: join(oma, 'catalog-apps') });
   const installedApps = () => { checkManagerHome(ctx); return readCatalogApps(ctx); };
   const checkCurrent = () => { if (ready?.() === false || isCurrent?.() === false) throw busy(); };
   const applied = (expected: NativeSettings) => ready?.() !== false && isCurrent?.() !== false && matchesRunning(running, expected);
   const assertInstalled = () => {
-    if (!protectedDirectory(oma)) throw new Error('OMA is not installed. Run sudo oma install first.');
+    if (process.geteuid?.() !== 0) validateStackProjectDirectory(directory);
+    if (!protectedDirectory(oma)) throw new Error('OMA is not installed. Run oma install first.');
   };
   const expectedController = (config: OperatorConfig) => URL.parse(config.hosting?.trustedProvisioningUrl ?? '')?.origin;
   const applyingTunnel = { state: 'applying' } as const;

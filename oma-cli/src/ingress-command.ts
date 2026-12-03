@@ -16,9 +16,9 @@ import { operatorConfigName, parseOperatorConfig, readOperatorConfigSource, seri
 
 export const ingressHelp = `Configure public ingress for an installed OMA stack:
 
-  sudo oma ingress setup [--plan|--apply]       Choose a mode in a terminal
-  sudo oma ingress setup direct --console HTTPS_URL --acme-email EMAIL [--close-registration] [--plan|--apply]
-  sudo oma ingress setup tunnel --console HTTPS_URL --account-id ID --zone-id ID [--publish HOST] [--close-registration] [--plan|--apply]
+  oma ingress setup [--plan|--apply]       Choose a mode in a terminal
+  oma ingress setup direct --console HTTPS_URL --acme-email EMAIL [--close-registration] [--plan|--apply]
+  oma ingress setup tunnel --console HTTPS_URL --account-id ID --zone-id ID [--publish HOST] [--close-registration] [--plan|--apply]
 
 Setup previews by default. Add --output json for scripted output.
 Use --mode direct or --mode tunnel instead of the positional mode if preferred.
@@ -116,7 +116,8 @@ export async function readIngressSetup(args: string[], dir = process.cwd()) {
   } finally { terminal?.close(); }
 }
 
-const activation = 'sudo oma stop && sudo oma setup && sudo oma start';
+const operatorCli = process.geteuid?.() === 0 ? 'sudo oma' : 'oma';
+const activation = `${operatorCli} stop && ${operatorCli} setup && ${operatorCli} start`;
 const registrationGuidance = 'Create the first Console account privately, then use --apply --close-registration to set console.registrationEnabled: false.';
 
 function protectedDirectory(path: string) {
@@ -146,7 +147,7 @@ async function withIngressOperation<T>(oma: string, work: () => Promise<T>): Pro
 export async function runDirectIngress(directory: string, setup: DirectSetup, hasNativeStack = (oma: string) => Boolean(installedNative(oma))) {
   const oma = join(directory, '.oma');
   if (!protectedDirectory(oma) || !hasNativeStack(oma)) {
-    throw new Error('OMA is not installed. Run sudo oma install first.');
+    throw new Error(`OMA is not installed. Run ${operatorCli} install first.`);
   }
   const run = async () => {
     if (setup.apply && !hasNativeStack(oma)) throw new Error('The native OMA installation changed; retry ingress setup.');

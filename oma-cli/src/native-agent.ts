@@ -8,7 +8,7 @@ import type { createForegroundSupervisor } from './foreground-supervisor';
 import { incidentTaskId, type Incident } from './incidents';
 import type { AgentWorkerState } from './native-supervisor';
 import type { NativeDockerPin } from './native-docker';
-import { validateInstallationDirectory } from './installation-directory';
+import { validateInstallationDirectory, validateStackProjectDirectory } from './installation-directory';
 // @ts-ignore Bun embeds the Python source; TypeScript only knows the YAML text declaration.
 import bootstrapSource from '../runtime/bootstrap.py' with { type: 'text' };
 
@@ -43,6 +43,13 @@ const run: NativeAgentRunner = (argv, options = {}) => new Promise(resolve => {
 });
 
 const validId = (id: number) => Number.isInteger(id) && id > 0 && id < 0xffffffff;
+export function nativeCallerIdentity(): NativeAgentIdentity {
+  const uid = process.geteuid!(), gid = process.getegid!();
+  if (!validId(uid) || !validId(gid) || uid !== process.getuid?.() || gid !== process.getgid?.()) {
+    throw new Error('Run OMA as a regular user with matching real and effective UID and GID.');
+  }
+  return { uid, gid };
+}
 const validPort = (port: number) => Number.isInteger(port) && port >= 1024 && port <= 65535;
 const validPath = (path: string) => isAbsolute(path) && normalize(path) === path && !/[\p{Cc}%]/u.test(path);
 const projectPattern = /^oma-[a-f0-9]{16}$/;
@@ -264,6 +271,7 @@ interface NativeAgentDependencies {
   run?: NativeAgentRunner;
   adminUid?: number;
   localDev?: boolean;
+  callerOwned?: boolean;
   foreground?: Pick<ReturnType<typeof createForegroundSupervisor<NativeAgentService>>, 'state' | 'start' | 'stop'>;
   serviceStates?: () => Promise<Record<NativeAgentService, AgentWorkerState>>;
   signal?: AbortSignal;
@@ -353,8 +361,9 @@ export async function validateNativeAgentProject(projectDir: string, identity: N
 /** The stack layer serializes mutations and publishes only a verified, immutable release. */
 export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAgentDependencies = {}) {
   const runner = dependencies.run ?? run;
-  const { localDev, foreground } = dependencies;
-  const adminUid = localDev ? process.geteuid?.() ?? 0 : dependencies.adminUid ?? 0;
+  const { localDev, callerOwned, foreground } = dependencies;
+  const sameUser = localDev || callerOwned;
+  const adminUid = sameUser ? process.geteuid?.() ?? 0 : dependencies.adminUid ?? 0;
   const now = dependencies.now ?? (() => performance.now());
   const sleep = dependencies.sleep ?? ((ms: number) => Bun.sleep(ms));
   const request = dependencies.request ?? loopbackRequest;
@@ -366,7 +375,13 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   if (localDev && (!foreground || adminUid === 0 || identity.uid !== adminUid || identity.gid !== process.getegid?.())) {
     throw new Error('Run local OMA development as the non-root checkout owner.');
   }
-  if (![identity.uid, identity.gid, consoleIdentity.uid, consoleIdentity.gid].every(validId) || (!localDev && identity.uid === consoleIdentity.uid)) {
+  if (callerOwned) {
+    const caller = nativeCallerIdentity();
+    if (identity.uid !== caller.uid || identity.gid !== caller.gid || consoleIdentity.uid !== caller.uid || consoleIdentity.gid !== caller.gid) {
+      throw new Error('Run OMA as the account that owns this installation.');
+    }
+  }
+  if (![identity.uid, identity.gid, consoleIdentity.uid, consoleIdentity.gid].every(validId) || (!sameUser && identity.uid === consoleIdentity.uid)) {
     throw new Error('Invalid native OMA identity; agent and console need distinct non-root UIDs.');
   }
   const usedPorts = [ports.gateway, ports.workspace, ports.dashboard, ports.console,
@@ -388,12 +403,12 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
 
   function checkInstallation() {
     if (runner === run && !localDev) {
-      requireNativeAdmin();
-      validateInstallationDirectory(dirname(omaDir));
+      if (!callerOwned) requireNativeAdmin();
+      validateStackProjectDirectory(dirname(omaDir));
     }
     const stat = metadata(omaDir);
-    if (!stat?.isDirectory() || realpathSync(omaDir) !== omaDir || !fileOwner(stat, { uid: adminUid, gid: identity.gid }) || mode(stat) !== (localDev ? 0o700 : 0o710)) {
-      throw new Error(localDev ? 'Local development requires a private, user-owned real .oma directory (0700).' :
+    if (!stat?.isDirectory() || realpathSync(omaDir) !== omaDir || !fileOwner(stat, { uid: adminUid, gid: identity.gid }) || mode(stat) !== (sameUser ? 0o700 : 0o710)) {
+      throw new Error(sameUser ? 'OMA requires a private, user-owned real .oma directory (0700).' :
         'Unsafe .oma directory; expected an administrator-owned real directory with the agent GID (0710).');
     }
   }
@@ -401,7 +416,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   function runtime() {
     checkInstallation();
     const state = metadata(home);
-    if (!state?.isDirectory() || mode(state) !== 0o700) throw new Error('Unsafe OMA agent home; expected a real directory (0700).');
+    if (!state?.isDirectory() || mode(state) !== 0o700 || (callerOwned && !fileOwner(state, identity))) throw new Error('Unsafe OMA agent home; expected a real directory (0700).');
     return resolveRelease(omaDir, releaseDir, adminUid);
   }
 
@@ -409,7 +424,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     HERMES_INSTALL_ROOT: release.repoDir, HERMES_RUNTIME_DIR: release.tools, XDG_CACHE_HOME: join(home, '.cache'),
     PYTHONPYCACHEPREFIX: join(home, '.cache', 'hermes-pycache'), OMA_GATEWAY_PORT: String(ports.gateway), OMA_MAINTENANCE_QUEUE: '1' });
 
-  const agentArgv = (command: readonly [string, ...string[]]) => localDev ? command : installedAgentArgv(identity, command);
+  const agentArgv = (command: readonly [string, ...string[]]) => sameUser ? command : installedAgentArgv(identity, command);
   const asAgent = (command: readonly [string, ...string[]], settings: CommandOptions) => runner(agentArgv(command), { cwd: home, ...settings });
 
   const bootstrap = (release: ReturnType<typeof runtime>, args: string[], extra: Record<string, string> = {}, timeout?: number) =>
@@ -458,8 +473,8 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
       return mode(stat);
     };
     directory(connectorPrivate, identity, 0o700);
-    const provisionMode = directory(provisionPrivate, adminGroup, localDev ? 0o700 : 0o710, provision && !localDev);
-    directory(inventoryPrivate, adminGroup, localDev ? 0o700 : 0o710);
+    const provisionMode = directory(provisionPrivate, adminGroup, sameUser ? 0o700 : 0o710, provision && !sameUser);
+    directory(inventoryPrivate, adminGroup, sameUser ? 0o700 : 0o710);
     if (!privateDirectory(keys, adminUid, provision)) throw new Error('Missing OMA service credentials.');
     let credentialsChanged = false;
     const readKey = (path: string, owner: NativeAgentIdentity) => {
@@ -492,7 +507,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     }
     if (!consoleAdmin) createKey(consoleAdminPath, consoleIdentity, externalKey);
     if (!agentAdmin) createKey(externalAdminPath, identity, externalKey);
-    if (!localDev && provisionMode === 0o700) {
+    if (!sameUser && provisionMode === 0o700) {
       // Old Linux installs hand Workspace this file via stdin. Keep its bytes,
       // inode and Agent-only 0400 mode; allow only group traversal of the root-owned parent.
       chmodSync(provisionPrivate, 0o710);

@@ -182,7 +182,7 @@ test('a real terminal guides direct setup through missing inputs and previews by
     expect(await child.exited).toBe(0);
     expect(answers).toEqual([]);
     expect(transcript.join('')).toContain('No changes made');
-    expect(transcript.join('')).toContain('sudo oma ingress setup --apply');
+    expect(transcript.join('')).toContain(`run ${process.geteuid?.() === 0 ? 'sudo ' : ''}oma ingress setup --apply`);
     expect(await readdir(oma)).toEqual([operatorConfigName]);
     expect(await readFile(file, 'utf8')).toBe(configSource);
   });
@@ -208,7 +208,8 @@ test('direct apply atomically stages only ingress and explains the remaining lif
     const result = await runFixtureCli([...directArgs, '--apply'], root);
     expect(result).toMatchObject({ code: 0, err: '' });
     expect(result.out).toContain('not active');
-    expect(result.out).toContain('sudo oma stop && sudo oma setup && sudo oma start');
+    const command = process.geteuid?.() === 0 ? 'sudo oma' : 'oma';
+    expect(result.out).toContain(`${command} stop && ${command} setup && ${command} start`);
     expect(await parseOperatorConfig(await readFile(file, 'utf8'))).toEqual({ ...parseOperatorConfig(configSource),
       console: { ...parseOperatorConfig(configSource).console, url: 'https://console.example.test', cookieSecure: true },
       ingress: { ...parseOperatorConfig(configSource).ingress, mode: 'direct', acmeEmail: 'ops@example.test' },

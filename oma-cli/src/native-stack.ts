@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 
-import { freeLoopbackPort, nativeAgent, nativeAgentServices, resolveNativeAgentUser, resolveNativeInstallUser, validateNativeAgentProject, verifyInstallDockerAccess, type NativeAgentIdentity, type NativeAgentService } from './native-agent';
+import { freeLoopbackPort, nativeAgent, nativeAgentServices, nativeCallerIdentity, resolveNativeAgentUser, resolveNativeInstallUser, validateNativeAgentProject, verifyInstallDockerAccess, type NativeAgentIdentity, type NativeAgentService } from './native-agent';
 import { createForegroundSupervisor } from './foreground-supervisor';
 import { agentSocket, queryAgentSupervisor, serveAgentSupervisor, startAgentSupervisor, stopAgentSupervisor, type AgentSupervisorStatus } from './native-supervisor';
 import { restoreNativeState, snapshotNativeState } from './native-backup';
@@ -21,7 +21,7 @@ import { incidentJournal, incidentSummary, type IncidentInput } from './incident
 import { catalogSubject, coreSubject, dockerFailure, incidentMonitor } from './incident-monitor';
 import { dockerImagePlatform, installedBaseEnv, installedDocker, type NativeDockerPin } from './native-docker';
 import { run as runDocker } from './docker';
-import { inInstallationDirectory } from './installation-directory';
+import { inInstallationDirectory, validateStackProjectDirectory } from './installation-directory';
 import { AppBridgeError } from './host-app-manager';
 import type { AppStage, ReportAppProgress } from './app-manager/core/progress';
 import { nativeTransition } from './native-transition';
@@ -51,7 +51,7 @@ const read = (path: string) => {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const st = fstatSync(fd);
-    if (!st.isFile() || st.nlink !== 1 || st.size > 128 * 1024 || st.uid !== 0 || (st.mode & 0o022)) throw new Error(`Unsafe OMA file: ${path}`);
+    if (!st.isFile() || st.nlink !== 1 || st.size > 128 * 1024 || st.uid !== process.geteuid?.() || (st.mode & 0o022)) throw new Error(`Unsafe OMA file: ${path}`);
     return readFileSync(fd, 'utf8');
   } finally { closeSync(fd); }
 };
@@ -61,6 +61,7 @@ export function installedNative(oma: string) {
   const root = lstatSync(oma, { throwIfNoEntry: false });
   if (!root) return null;
   if (!root.isDirectory()) throw new Error('Refusing a symlinked or non-directory .oma path.');
+  if (root.uid !== process.geteuid?.() || (root.mode & 0o022)) throw new Error('Run OMA as the account that owns this .oma directory.');
   if (lstatSync(join(oma, 'local-dev'), { throwIfNoEntry: false })) {
     throw new Error('This checkout has a local development install. Use a separate directory for a released stack.');
   }
@@ -82,7 +83,13 @@ export function nativeHostPlatform() {
 
 function protectedDir(path: string, expected: NativeAgentIdentity, mode: number, create = false) {
   const info = lstatSync(path, { throwIfNoEntry: false });
-  if (!info && create) { mkdirSync(path, { mode }); chownSync(path, expected.uid, expected.gid); chmodSync(path, mode); return; }
+  if (!info && create) {
+    mkdirSync(path, { mode });
+    const created = lstatSync(path);
+    if (created.uid !== expected.uid || created.gid !== expected.gid) chownSync(path, expected.uid, expected.gid);
+    chmodSync(path, mode);
+    return;
+  }
   if (!info?.isDirectory() || info.uid !== expected.uid || info.gid !== expected.gid || (info.mode & 0o7777) !== mode) {
     throw new Error(`Unsafe OMA directory or unexpected owner: ${path}`);
   }
@@ -105,11 +112,11 @@ const browserSocket = './.oma/logs/camofox.sock';
 function browserSocketEntry() {
   const parent = lstatSync('./.oma/logs', { throwIfNoEntry: false });
   if (!parent) return;
-  if (!parent.isDirectory() || parent.uid !== 0 || (parent.mode & 0o7777) !== 0o700) {
+  if (!parent.isDirectory() || parent.uid !== process.geteuid?.() || (parent.mode & 0o7777) !== 0o700) {
     throw new Error('Unsafe OMA supervisor logs directory.');
   }
   const entry = lstatSync(browserSocket, { throwIfNoEntry: false });
-  if (entry && (!entry.isSocket() || entry.uid !== 0 || (entry.mode & 0o777) !== 0o600)) {
+  if (entry && (!entry.isSocket() || entry.uid !== process.geteuid?.() || (entry.mode & 0o777) !== 0o600)) {
     throw new Error('Unsafe OMA Camofox supervisor socket.');
   }
   return entry;
@@ -142,10 +149,12 @@ export function installedCatalogDocker(dir: string) {
   const oma = join(dir, '.oma');
   if (!lstatSync(join(oma, nativeManifestName), { throwIfNoEntry: false })) return;
   if (!installedNative(oma)) return;
+  validateStackProjectDirectory(dir);
   const docker = installedDocker(readPin(oma).docker);
   return { dockerEnv: docker.env, dockerBinary: docker.binary };
 }
 export function installedTunnelSettings(dir: string): NativeSettings {
+  validateStackProjectDirectory(dir);
   return readPin(join(dir, '.oma')).settings;
 }
 function containerList(raw: string): Container[] {
@@ -175,6 +184,8 @@ Promise.all([
 `;
 
 export function nativeStack(dir: string, project: string) {
+  const uid = process.geteuid!();
+  const callerOwned = uid !== 0;
   const oma = join(dir, '.oma');
   const runtimeDir = join(oma, 'agent-runtime');
   const browserFile = join(oma, 'camofox.key');
@@ -189,7 +200,7 @@ export function nativeStack(dir: string, project: string) {
   const catalogDocker = () => ({ dockerBinary: hostDocker().binary, dockerEnv: hostDocker().env });
   function verifyNativeHost() {
     const platform = nativeHostPlatform();
-    if (process.geteuid?.() !== 0) throw new Error('Run native stack actions as an administrator (sudo).');
+    if (callerOwned) nativeCallerIdentity();
     hostDocker().verify(dockerImagePlatform(platform));
     return platform;
   }
@@ -213,13 +224,25 @@ export function nativeStack(dir: string, project: string) {
   }
   const withAgent = (version: string, pin: NativePin, dependencies?: Parameters<typeof nativeAgent>[1]) => nativeAgent({ project, omaDir: oma,
     releaseDir: join(runtimeDir, 'releases', version), identity: pin.identity, consoleIdentity: pin.consoleIdentity,
-    ports: { ...pin.settings.ports, camofox: browser() ? pin.settings.ports.camofox : undefined } }, dependencies ?? {
+    ports: { ...pin.settings.ports, camofox: browser() ? pin.settings.ports.camofox : undefined } }, { callerOwned, ...(dependencies ?? {
     serviceStates: async () => (await supervisorStatus(version))?.services ?? { gateway: 'inactive', kanban: 'inactive', workspace: 'inactive' },
-  });
+  }) });
+  async function verifyOwner(pin: NativePin) {
+    if (callerOwned) {
+      const { uid, gid } = nativeCallerIdentity();
+      if (pin.agentUser !== String(uid) || pin.identity.uid !== uid || pin.identity.gid !== gid ||
+          pin.consoleIdentity.uid !== uid || pin.consoleIdentity.gid !== gid) {
+        throw new Error('Run OMA as the account that owns this installation.');
+      }
+    } else {
+      await resolveNativeAgentUser(pin.agentUser, pin.consoleIdentity.uid, pin.identity);
+    }
+  }
   async function verifyPin(pin: NativePin) {
-    await resolveNativeAgentUser(pin.agentUser, pin.consoleIdentity.uid, pin.identity);
-    await validateNativeAgentProject(dir, pin.identity);
-    protectedDir(oma, { uid: 0, gid: pin.identity.gid }, 0o710);
+    await verifyOwner(pin);
+    if (callerOwned) validateStackProjectDirectory(dir);
+    else await validateNativeAgentProject(dir, pin.identity);
+    protectedDir(oma, { uid, gid: pin.identity.gid }, callerOwned ? 0o700 : 0o710);
   }
   const writePin = (pin: NativePin) => atomic(configPath(oma), JSON.stringify(pin) + '\n');
   async function writeCompose(manifest: NativeManifest, pin: NativePin, devSource?: string, devImage?: string) {
@@ -290,7 +313,7 @@ export function nativeStack(dir: string, project: string) {
       } else {
         await assertNoUnmanagedAgent(manifest.version, pin);
         const logDir = join(oma, 'logs');
-        protectedDir(logDir, { uid: 0, gid: lstatSync(logDir, { throwIfNoEntry: false })?.gid ?? 0 }, 0o700, true);
+        protectedDir(logDir, { uid, gid: lstatSync(logDir, { throwIfNoEntry: false })?.gid ?? process.getegid!() }, 0o700, true);
         changed = await startAgentSupervisor(manifest.version, dir, join(logDir, 'oma-supervisor.log'));
       }
     }
@@ -475,6 +498,7 @@ export function nativeStack(dir: string, project: string) {
     finally { rmSync(lock, { recursive: true, force: true }); }
   }
   async function apply(command: 'install' | 'upgrade', args: { requested?: string; bundle?: string; dev?: boolean; createProject?: boolean }) {
+    if (callerOwned) validateStackProjectDirectory(dir);
     refuseRetiredState();
     const current = installedNative(oma);
     if (args.dev && current) throw new Error('Use a new, separate directory for a development installation.');
@@ -487,27 +511,29 @@ export function nativeStack(dir: string, project: string) {
     progress('Checking the local Docker Engine and Compose');
     const platform = verifyNativeHost();
     const beforePin = current ? readPin(oma) : undefined;
-    const configuredConsoleUid = beforePin ? undefined : account('OMA_CONSOLE_UID');
+    if (beforePin) await verifyOwner(beforePin);
+    const configuredConsoleUid = callerOwned || beforePin ? undefined : account('OMA_CONSOLE_UID');
+    const caller = callerOwned ? nativeCallerIdentity() : undefined;
     const { agentUser, identity, consoleUid } = beforePin
-      ? { agentUser: beforePin.agentUser, consoleUid: beforePin.consoleIdentity.uid,
-          identity: await resolveNativeAgentUser(beforePin.agentUser, beforePin.consoleIdentity.uid, beforePin.identity) }
-      : await resolveNativeInstallUser(account('SUDO_UID'), configuredConsoleUid === undefined ? undefined : numeric(configuredConsoleUid, 'OMA_CONSOLE_UID'));
-    const consoleIdentity = beforePin?.consoleIdentity ?? { uid: consoleUid, gid: numeric(account('OMA_CONSOLE_GID') ?? '1000', 'OMA_CONSOLE_GID') };
-    if (!current) {
+      ? { agentUser: beforePin.agentUser, identity: beforePin.identity, consoleUid: beforePin.consoleIdentity.uid }
+      : caller ? { agentUser: String(caller.uid), identity: caller, consoleUid: caller.uid }
+        : await resolveNativeInstallUser(account('SUDO_UID'), configuredConsoleUid === undefined ? undefined : numeric(configuredConsoleUid, 'OMA_CONSOLE_UID'));
+    const consoleIdentity = beforePin?.consoleIdentity ?? caller ?? { uid: consoleUid, gid: numeric(account('OMA_CONSOLE_GID') ?? '1000', 'OMA_CONSOLE_GID') };
+    if (!current && !callerOwned) {
       progress(`Checking Docker access for the installing account (UID ${identity.uid})`);
       await verifyInstallDockerAccess(identity, hostDocker().pin);
     }
     progress(`Preparing the installation at ${dir}`);
-    await validateNativeAgentProject(dir, identity, args.createProject && !current);
+    if (!callerOwned) await validateNativeAgentProject(dir, identity, args.createProject && !current);
     const existing = lstatSync(oma, { throwIfNoEntry: false });
-    if (existing && (!existing.isDirectory() || existing.uid !== 0 || (existing.mode & 0o022))) throw new Error('Expected a root-owned and non-writable-by-others .oma directory.');
-    if (current) protectedDir(oma, { uid: 0, gid: identity.gid }, 0o710);
-    else if (!existing) protectedDir(oma, { uid: 0, gid: identity.gid }, 0o710, true);
+    const owner = { uid, gid: identity.gid }, mode = callerOwned ? 0o700 : 0o710;
+    if (existing && (!existing.isDirectory() || existing.uid !== uid || (existing.mode & 0o022))) throw new Error('Expected a real .oma directory owned by the stack operator and not writable by other users.');
+    if (current || callerOwned || !existing) protectedDir(oma, owner, mode, !current);
     return inInstallationDirectory(dir, () => withLock(async () => {
       refuseRetiredState();
       if (JSON.stringify(installedNative(oma)) !== JSON.stringify(current)) throw new Error('The native release changed; retry the command.');
-      if (!current) { chownSync(oma, 0, identity.gid); chmodSync(oma, 0o710); }
-      protectedDir(runtimeDir, { uid: 0, gid: 0 }, 0o755, true);
+      if (!current && !callerOwned) { chownSync(oma, 0, identity.gid); chmodSync(oma, mode); }
+      protectedDir(runtimeDir, { uid, gid: caller?.gid ?? 0 }, 0o755, true);
       const settings = nativeDeploymentSettings(dir, browser());
       await validateCatalogIngress(oma, settings);
       const pin: NativePin = { schema: 1, agentUser, identity, consoleIdentity, settings, dev: beforePin?.dev ?? args.dev,

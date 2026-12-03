@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertNoHostingAliasExposure, createHostingSettingsControl, parseHostingChange } from '../src/hosting-settings';
@@ -15,7 +15,7 @@ const localUrl = 'http://localhost:3000';
 const directUrl = 'https://console.example.test';
 
 async function fixture(run: (data: { dir: string; oma: string; file: string }) => Promise<void>) {
-  const dir = await mkdtemp(join(tmpdir(), 'oma-hosting-settings-'));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'oma-hosting-settings-')));
   const oma = join(dir, '.oma'), file = join(oma, 'config.yaml');
   try {
     await mkdir(oma, { mode: 0o700 });
@@ -32,6 +32,18 @@ test('hosting status distinguishes configured listeners from the running install
     bindAddress: '0.0.0.0', httpPort: 80, acmeEmail: 'ops@example.test' });
   expect((await lstat(file)).isFile()).toBe(true);
   expect(await readFile(file, 'utf8')).toContain('ops@example.test');
+}));
+
+test('hosting settings stay bound to the canonical supervisor project', async () => fixture(async ({ dir }) => {
+  const alias = join(dir, 'alias');
+  const other = join(dir, 'other');
+  await mkdir(join(other, '.oma'), { recursive: true, mode: 0o700 });
+  await writeFile(join(other, '.oma', 'config.yaml'), 'console: {url: http://localhost:3400}\nports: {console: 3400}\n', { mode: 0o600 });
+  await symlink(dir, alias);
+  const control = createHostingSettingsControl(alias, { running: nativeDeploymentSettings(dir) });
+  await rm(alias);
+  await symlink(other, alias);
+  expect(await control.status()).toMatchObject({ consoleUrl: localUrl, applied: true });
 }));
 
 test('hosting plans are read-only and use safe mode-specific listener defaults', async () => fixture(async ({ dir, oma, file }) => {
@@ -91,6 +103,56 @@ test('the strict hosting change contract rejects unsafe origins, credentials and
 }));
 
 const directApply = { action: 'apply', mode: 'direct', consoleUrl: directUrl, acmeEmail: 'ops@example.test' } as const;
+
+test.skipIf(process.geteuid?.() === 0)('caller-owned Hosting verifies the private owner via the supervisor Docker client', async () => fixture(async ({ dir, oma }) => {
+  const dockerBinary = join(dir, 'docker');
+  const trace = join(dir, 'docker-status.json');
+  const reply = join(dir, 'owner-status');
+  const network = join(dir, 'fixture-network.json');
+  const connectorToken = 'fixture-connector-token';
+  const dockerEnv = { DOCKER_HOST: 'unix:///fixture-pinned.sock' };
+  await writeFile(dockerBinary, `#!${process.execPath}
+const args = process.argv.slice(2);
+if (process.env.DOCKER_HOST !== ${JSON.stringify(dockerEnv.DOCKER_HOST)} || args.includes(${JSON.stringify(connectorToken)})) process.exit(1);
+if (args[0] === 'ps') console.log('${'a'.repeat(64)}');
+else if (args[0] === 'exec' && args.at(-1) === 'status') {
+  await Bun.write(${JSON.stringify(trace)}, JSON.stringify({ args, host: process.env.DOCKER_HOST, input: await Bun.stdin.text() }));
+  console.log('oma-owner-bootstrap-v1:' + await Bun.file(${JSON.stringify(reply)}).text());
+} else if (args[0] === 'network' && args[1] === 'create') {
+  const flag = name => args[args.indexOf(name) + 1];
+  const Labels = Object.fromEntries(args.flatMap((arg, i) => arg === '--label' ? [args[i + 1].split('=')] : []));
+  await Bun.write(${JSON.stringify(network)}, JSON.stringify([{ Id: '${'b'.repeat(64)}', Name: args.at(-1), Driver: flag('--driver'),
+    Internal: args.includes('--internal'), Labels, IPAM: { Driver: 'default', Config: [{ Subnet: flag('--subnet'), IPRange: flag('--ip-range') }] } }]));
+} else if (args[0] === 'network' && args[1] === 'inspect') {
+  const state = Bun.file(${JSON.stringify(network)});
+  if (!await state.exists()) { console.error('No such network'); process.exit(1); }
+  console.log(await state.text());
+} else process.exit(1);
+`, { mode: 0o700 });
+  const running = nativeDeploymentSettings(dir);
+  const control = createHostingSettingsControl(dir, { running, docker: { dockerBinary, dockerEnv }, activate: async () => {} });
+  const tunnelApply = { action: 'apply', mode: 'tunnel', consoleUrl: directUrl, connectorToken };
+  await writeFile(reply, 'empty');
+  for (const input of [directApply,
+    { action: 'apply', mode: 'external', consoleUrl: directUrl, trustedProxyIps: ['127.0.0.1'] },
+    tunnelApply,
+  ]) await expect(control.change(input)).rejects.toThrow(/first Console owner privately/);
+  expect(readOperatorConfig(oma)).toEqual({});
+  expect(await lstat(network).catch(error => error.code)).toBe('ENOENT');
+  const call = JSON.parse(await readFile(trace, 'utf8'));
+  expect(call).toEqual({ args: ['exec', 'a'.repeat(64), 'node', '/app/.owner-bootstrap/scripts/owner-bootstrap.js', 'status'],
+    host: dockerEnv.DOCKER_HOST, input: '' });
+  await writeFile(reply, 'ready');
+  await expect(control.change(directApply)).resolves.toMatchObject({ mode: 'direct', transition: { state: 'applying' } });
+  await expect(control.change({ action: 'apply', mode: 'external', consoleUrl: directUrl, trustedProxyIps: ['127.0.0.1'] }))
+    .resolves.toMatchObject({ mode: 'external', transition: { state: 'applying' } });
+  await control.change({ action: 'apply', mode: 'local' });
+  const tunnel = await control.change(tunnelApply);
+  expect(tunnel).toMatchObject({ mode: 'tunnel', transition: { state: 'applying' } });
+  expect(JSON.stringify(tunnel)).not.toContain(connectorToken);
+  expect((await lstat(join(oma, 'managed-tunnel', 'connector-token'))).mode & 0o777).toBe(0o600);
+  expect(readOperatorConfig(oma)).toMatchObject({ console: { cookieSecure: true, registrationEnabled: false } });
+}));
 
 test('public apply requires a private owner, then atomically stages secure settings without activation', async () => fixture(async ({ dir, oma, file }) => {
   const original = '# operator notes\nconsole: {docsEnabled: false}\nmaintenance: {incidentMonitoring: false}\n';
