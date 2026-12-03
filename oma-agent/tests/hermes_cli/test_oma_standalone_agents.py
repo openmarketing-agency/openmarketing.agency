@@ -581,3 +581,15 @@ def test_existing_maintenance_profile_loads_replacement_without_removing_legacy_
             assert not json.loads(skill_view(name, preprocess=False))["success"]
     assert all(path.read_bytes() == old_content for path in old_copies)
     assert (maintenance / "SOUL.md").read_text(encoding="utf-8") == "Keep my persona"
+
+
+def test_campaign_analyst_skills_are_refused_on_other_roles(tmp_path):
+    from hermes_cli.oma_campaigns.source import resolve_agent_skills
+
+    pkg = tmp_path / "social-media-analytics"
+    pkg.mkdir()
+    (pkg / "SKILL.md").write_text("x")
+    index = {"social-media-analytics": [pkg]}
+    with pytest.raises(ValueError, match="belongs to the campaign analyst"):
+        resolve_agent_skills(["social-media-analytics"], "demo__orchestrator", index)
+    assert resolve_agent_skills(["social-media-analytics"], "demo__analyst", index) == {"social-media-analytics": pkg}

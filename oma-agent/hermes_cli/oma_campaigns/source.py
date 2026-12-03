@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import hermes_yaml as yaml
-from agent.skill_selection import OMA_DEFAULT_ONLY_SKILLS, OMA_MAINTENANCE_ONLY_SKILLS
+from agent.skill_selection import OMA_ANALYST_SKILLS, OMA_DEFAULT_ONLY_SKILLS, OMA_MAINTENANCE_ONLY_SKILLS
 from hermes_constants import PROFILE_ID_RE
 from hermes_cli.oma_campaigns.bundle import bundle_dir
 from hermes_cli.oma_campaigns.schema import validate_record
@@ -124,6 +124,8 @@ def resolve_skills(names: object, context: str, index: dict[str, list[Path]],
     selected = {}
     for name in _names(names, f"{context}.oma_skills"):
         paths = index.get(name, [])
+        if name in excluded and name in OMA_ANALYST_SKILLS:
+            raise ValueError(f"{context}: skill {name!r} belongs to the campaign analyst; remove it from this role")
         if len(paths) != 1 or not PROFILE_ID_RE.fullmatch(name) or name in excluded:
             raise ValueError(f"{context}: skill {name!r} must resolve to one eligible OMA package (found {len(paths)})")
         if any(path.is_symlink() or not (path.is_file() or path.is_dir()) for path in paths[0].rglob("*")):
@@ -141,8 +143,12 @@ def _job_ids(value: object, context: str) -> list[str]:
 def resolve_agent_skills(names: object, agent_id: str, index: dict[str, list[Path]],
                          *, defaults: tuple[str, ...] = ()) -> dict[str, Path]:
     authored = _names(names, f"{agent_id}.oma_skills")
+    # Sync reserves the analytics skills for the analyst profile; refuse them here too, before install.
+    excluded = OMA_DEFAULT_ONLY_SKILLS | OMA_MAINTENANCE_ONLY_SKILLS
+    if not agent_id.endswith("__analyst"):
+        excluded |= OMA_ANALYST_SKILLS
     return resolve_skills([*authored, *(name for name in defaults if name not in authored)], agent_id, index,
-                          excluded=OMA_DEFAULT_ONLY_SKILLS | OMA_MAINTENANCE_ONLY_SKILLS)
+                          excluded=excluded)
 
 
 def _read_agent(root: Path, campaign_id: str, agent_id: str, index: dict[str, list[Path]],
