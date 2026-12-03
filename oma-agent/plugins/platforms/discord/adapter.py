@@ -4131,6 +4131,25 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
             except (asyncio.CancelledError, Exception):
                 pass
 
+    async def oma_notification_dm(self, user_id: str) -> Optional[str]:
+        """Resolve an explicitly selected person's ID to this bot's one-to-one DM."""
+        client = self._client
+        if not self.is_connected or client is None or not re.fullmatch(r"[1-9][0-9]{16,19}", user_id):
+            return None
+        recipient_id = int(user_id)
+        try:
+            user = client.get_user(recipient_id) or await client.fetch_user(recipient_id)
+            if user.id != recipient_id or user.bot:
+                return None
+            channel = await user.create_dm()
+        except discord.HTTPException:
+            logger.debug("Could not open a Discord DM for OMA alerts.")
+            return None
+        if (self._client is client and self.is_connected and isinstance(channel, discord.DMChannel)
+                and getattr(channel.recipient, "id", None) == recipient_id):
+            return str(channel.id)
+        return None
+
     async def get_chat_info(self, chat_id: str) -> dict[str, Any]:
         """Get information about a Discord channel."""
         if not self._client:

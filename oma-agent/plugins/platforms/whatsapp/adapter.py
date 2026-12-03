@@ -704,6 +704,21 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             return await _authenticated_bridge_health(
                 session, f"http://127.0.0.1:{self._bridge_port}", self._bridge_token, aiohttp.ClientTimeout(total=2))
 
+    async def oma_notification_dm(self, user_id: str) -> Optional[str]:
+        """Get the linked account's own chat from the authenticated self-chat bridge."""
+        token = self._bridge_token
+        if user_id or not self.is_connected or not token:
+            return None
+        authenticated, health = await self._probe_bridge_health()
+        if (not authenticated or not isinstance(health, dict) or not self.is_connected
+                or token != self._bridge_token or health.get("status") != "connected"
+                or health.get("session") != str(self._session_path)):
+            return None
+        chat_id = health.get("selfChatJid")
+        if isinstance(chat_id, str) and re.fullmatch(r"[1-9][0-9]{0,29}@(s\.whatsapp\.net|lid)", chat_id):
+            return chat_id
+        return None
+
     def _ensure_bridge_deps(self, bridge_dir: Path) -> bool:
         """npm install when node_modules is missing OR package.json hash != stamp file. False = fatal error set."""
         _dep_stamp = bridge_dir / "node_modules" / ".hermes-pkg-hash"  # holds the package.json hash of the last install
@@ -1199,6 +1214,8 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             last_message_id = None
             for idx, chunk in enumerate(chunks):
                 payload: dict[str, Any] = {"chatId": chat_id, "message": chunk}
+                if metadata and metadata.get("oma_whatsapp_self_chat") is True:
+                    payload["selfChatOnly"] = True
                 if reply_to and idx == 0:
                     payload["replyTo"] = reply_to  # Reply-to on the first chunk only.
                 result = await self._post_bridge_message("send", payload, timeout=30)
@@ -1223,11 +1240,15 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             return SendResult(success=False, error=str(e))
 
     @_needs_bridge
-    async def _send_media_to_bridge(self, chat_id: str, file_path: str, media_type: str, caption: Optional[str] = None, file_name: Optional[str] = None) -> SendResult:
+    async def _send_media_to_bridge(self, chat_id: str, file_path: str, media_type: str,
+                                    caption: Optional[str] = None, file_name: Optional[str] = None,
+                                    *, self_chat_only: bool = False) -> SendResult:
         if not os.path.exists(file_path):
             return SendResult(success=False, error=f"File not found: {file_path}")
         jid = to_whatsapp_jid(chat_id)
         payload: dict[str, Any] = {"chatId": jid, "filePath": file_path, "mediaType": media_type}
+        if self_chat_only:
+            payload["selfChatOnly"] = True
         payload.update({k: v for k, v in (("caption", caption), ("fileName", file_name)) if v})
         result = await self._post_bridge_message("send-media", payload, timeout=120)
         if result.success and result.message_id:
@@ -1270,7 +1291,10 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         """Download image URL to cache, send natively via bridge (``metadata`` honors the base contract)."""
         try:
             local_path = await cache_image_from_url(image_url)
-            return await self._send_media_to_bridge(chat_id, local_path, "image", caption)
+            return await self._send_media_to_bridge(
+                chat_id, local_path, "image", caption,
+                self_chat_only=bool(metadata and metadata.get("oma_whatsapp_self_chat") is True),
+            )
         except Exception:
             return await super().send_image(chat_id, image_url, caption, reply_to, metadata)
 

@@ -4352,6 +4352,26 @@ class TestDownloadTokenWorkspaceRouting:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.asyncio
+async def test_oma_alert_opens_a_dm_only_for_a_known_slack_workspace(adapter):
+    team_id = "T012345"
+    adapter._running = True
+    client = adapter._app.client
+    client.conversations_open = AsyncMock(return_value={"channel": {"id": "D123DM"}})
+    adapter._team_clients = {team_id: client}
+
+    assert await adapter.oma_notification_dm("U123USER") == "D123DM"
+    assert await adapter.oma_notification_dm("U123USER") == "D123DM"
+    client.conversations_open.assert_awaited_once_with(users="U123USER")
+    assert adapter.scope_id_for_chat("D123DM") == team_id
+
+    client.conversations_open.return_value = {"channel": {"id": "G123GROUP"}}
+    assert await adapter.oma_notification_dm("U456USER") is None
+    adapter._team_clients["T234567"] = MagicMock()
+    assert await adapter.oma_notification_dm("U123USER") is None
+    assert client.conversations_open.await_count == 2
+
+
 class TestEnsureDmConversation:
     @pytest.mark.asyncio
     async def test_user_id_target_is_opened_as_dm(self, adapter):

@@ -932,13 +932,29 @@ app.get('/messages', (req, res) => {
   res.json(msgs);
 });
 
+function selfChatJid() {
+  if (WHATSAPP_MODE !== 'self-chat' || connectionState !== 'connected') return null;
+  for (const address of [sock?.user?.id, sock?.user?.lid]) {
+    const jid = normalizeWhatsAppId(address);
+    if (/^[1-9][0-9]{0,29}@(s\.whatsapp\.net|lid)$/.test(jid)) return jid;
+  }
+  return null;
+}
+
+function requireCurrentSelfChat(chatId, selfChatOnly) {
+  // The account can be relinked between the alert lookup and its send.
+  if (selfChatOnly === true && chatId !== selfChatJid()) {
+    throw new Error('The linked WhatsApp self-chat changed');
+  }
+}
+
 // Send a message
 app.post('/send', async (req, res) => {
   if (!sock || connectionState !== 'connected') {
     return res.status(503).json({ error: 'Not connected to WhatsApp' });
   }
 
-  const { chatId, message, replyTo, mentions } = req.body;
+  const { chatId, message, replyTo, mentions, selfChatOnly } = req.body;
   if (!chatId || !message) {
     return res.status(400).json({ error: 'chatId and message are required' });
   }
@@ -953,6 +969,7 @@ app.post('/send', async (req, res) => {
         mentions: i === 0 ? mentions : undefined,
         messageStore,
       });
+      requireCurrentSelfChat(chatId, selfChatOnly);
       const sent = await sendWithTimeout(chatId, payload, options);
       trackSentMessageId(sent);
       messageStore.remember(sent);
@@ -1012,7 +1029,7 @@ app.post('/send-media', async (req, res) => {
     return res.status(503).json({ error: 'Not connected to WhatsApp' });
   }
 
-  const { chatId, filePath, mediaType, caption, fileName, mentions } = req.body;
+  const { chatId, filePath, mediaType, caption, fileName, mentions, selfChatOnly } = req.body;
   if (!chatId || !filePath) {
     return res.status(400).json({ error: 'chatId and filePath are required' });
   }
@@ -1098,6 +1115,7 @@ app.post('/send-media', async (req, res) => {
 
     msgPayload = addMentions(msgPayload, mentions);
 
+    requireCurrentSelfChat(chatId, selfChatOnly);
     const sent = await sendWithTimeout(chatId, msgPayload);
     trackSentMessageId(sent);
     messageStore.remember(sent);
@@ -1229,6 +1247,7 @@ app.get('/health', (req, res) => {
     sendReadReceipts: SEND_READ_RECEIPTS,
     // path.resolve, not realpath: the adapter compares against os.path.abspath, which keeps symlinks.
     session: path.resolve(SESSION_DIR),
+    selfChatJid: selfChatJid(),
     capabilities: { outboundMentions: true },
   });
 });

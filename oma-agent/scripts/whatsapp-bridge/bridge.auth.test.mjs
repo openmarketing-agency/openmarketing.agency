@@ -115,9 +115,27 @@ test('bridge.js serves /auth-proof openly and puts every other route behind the 
 
     const bearer = { authorization: `Bearer ${token}` };
     assert.equal((await request('GET', '/messages', undefined, bearer)).status, 200);
-    assert.equal((await request('GET', '/health', undefined, bearer)).status, 200);
+    const health = await request('GET', '/health', undefined, bearer);
+    assert.equal(health.status, 200);
+    const { selfChatJid } = await health.json();
+    assert.equal(selfChatJid, '15551234567@s.whatsapp.net');
+
+    // If account linking changes between target resolution and delivery, the old
+    // ID must never reach the WhatsApp socket as an ordinary contact.
+    const filePath = path.join(dir, 'preview.png');
+    writeFileSync(filePath, 'fixture image');
+    for (const [route, payload] of [
+      ['/send', { message: 'A post needs approval' }],
+      ['/send-media', { filePath, mediaType: 'image' }],
+    ]) {
+      const refused = await request('POST', route, { ...payload, chatId: CHAT, selfChatOnly: true }, bearer);
+      assert.equal(refused.status, 500);
+      assert.equal((await refused.json()).error, 'The linked WhatsApp self-chat changed');
+      const sent = await request('POST', route, { ...payload, chatId: selfChatJid, selfChatOnly: true }, bearer);
+      assert.equal(sent.status, 200, output);
+    }
     assert.equal((await request('POST', '/send', ROUTES[3][2], bearer)).status, 200, output);
-    assert.match(readFileSync(sentFile, 'utf8'), /send/);
+    assert.equal(readFileSync(sentFile, 'utf8'), 'send\nsend\nsend\n');
   } finally {
     if (child && child.exitCode === null) {
       const exited = new Promise(resolve => child.once('exit', resolve));
