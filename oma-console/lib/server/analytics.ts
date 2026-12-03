@@ -10,7 +10,7 @@ import { dashboardOutline, dashboardSystemPrompt, validateAnalyticsProgram } fro
 import { compactStatCards, repairDashboard, starterDashboard } from "./analytics-repair";
 import { campaignObservationContext, measurementField, queryCampaignObservations, type MeasurementField } from "./campaign-observations";
 import { readCampaignProgress } from "./campaign-progress";
-import { planScope, readMonitoringPlan } from "./campaign-monitoring";
+import { planScope, readMonitoringPlan, type MonitoringPlan } from "./campaign-monitoring";
 
 type AnalyticsKey = { userId: string; id: string };
 
@@ -72,6 +72,39 @@ function readLayout(key: AnalyticsKey) {
 export function readAnalytics(key: AnalyticsKey): AnalyticsView {
   const { report, generating } = readLayout(key);
   return { report, generating };
+}
+
+/** When this process last tried a plan's first dashboard, so a failure is retried later rather than on every read. */
+const autoStarted = new Map<string, number>();
+export const autoRetryMs = 5 * 60_000;
+
+/** Start the first dashboard by itself: only without one, only for a monitoring plan, and not again within the retry wait. */
+export function shouldAutoGenerate(view: AnalyticsView, plan: MonitoringPlan | null, plannedRows: number, marker: string,
+  started: Map<string, number>, now = Date.now()) {
+  const last = started.get(marker);
+  return !view.report && !view.generating && plan !== null && plannedRows > 0 && (last === undefined || now - last >= autoRetryMs);
+}
+
+/**
+ * Read the dashboard, and start the first one once the analyst has saved any of the plan's measures.
+ * Generation runs on after this returns; the reader polls while `generating` is true.
+ */
+export async function readOrStartAnalytics(key: AnalyticsKey): Promise<AnalyticsView> {
+  const view = readAnalytics(key);
+  if (view.report || view.generating) return view;
+  const plan = await readMonitoringPlan(key.id).then((result) => result.plan, () => null);
+  const marker = plan ? `${key.userId}:${key.id}:${plan.created_at}` : "";
+  const last = autoStarted.get(marker);
+  const rows = plan && (last === undefined || Date.now() - last >= autoRetryMs)
+    ? await campaignObservationContext(key.id, Date.now()).then((context) => planScope(plan, context.observations).length, () => 0) : 0;
+  if (!shouldAutoGenerate(view, plan, rows, marker, autoStarted)) return view;
+  autoStarted.set(marker, Date.now());
+  // The generation lease is written before generateAnalytics first awaits, so a second reader sees `generating`.
+  generateAnalytics(key).catch((error: unknown) => {
+    // The next read after autoRetryMs tries again; until then the tab offers Generate dashboard.
+    console.warn(`First dashboard for campaign ${key.id} not generated:`, error instanceof Error ? error.message : error);
+  });
+  return { ...view, generating: true };
 }
 
 export function queryAnalytics(key: AnalyticsKey, range: AnalyticsDateRange) {

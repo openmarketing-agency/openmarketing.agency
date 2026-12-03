@@ -35,3 +35,18 @@ test("a saved plan reads without its storage fields, and the prompt says how to 
   assert.equal("context" in parsed, false);
   assert.match(dashboardSystemPrompt, /Monitoring plan: when the user message includes one/);
 });
+
+test("the first dashboard starts by itself after planned data arrives, and retries a failure later", async () => {
+  const { autoRetryMs, shouldAutoGenerate } = await import("../lib/server/analytics");
+  const empty = { report: null, generating: false };
+  const started = new Map<string, number>();
+  const now = 1_000_000;
+  assert.equal(shouldAutoGenerate(empty, plan, 4, "u:c:1", started, now), true);
+  assert.equal(shouldAutoGenerate(empty, plan, 0, "u:c:1", started, now), false, "no planned data yet");
+  assert.equal(shouldAutoGenerate(empty, null, 4, "", started, now), false, "no plan");
+  assert.equal(shouldAutoGenerate({ ...empty, generating: true }, plan, 4, "u:c:1", started, now), false, "already generating");
+  started.set("u:c:1", now);
+  assert.equal(shouldAutoGenerate(empty, plan, 4, "u:c:1", started, now + 1000), false, "just tried");
+  assert.equal(shouldAutoGenerate(empty, plan, 4, "u:c:1", started, now + autoRetryMs), true, "a failed try is retried later");
+  assert.equal(shouldAutoGenerate(empty, plan, 4, "u:c:2", started, now), true, "a new plan gets its own first dashboard");
+});
