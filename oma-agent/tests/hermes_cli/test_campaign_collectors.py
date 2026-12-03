@@ -15,7 +15,7 @@ from datetime import timedelta
 
 def collect(ctx):
     day = ctx.now.date()
-    return [{"source": "listmonk", "account": "", "metric": "open_rate", "unit": "ratio", "dimensions": {"issue": "3"},
+    return [{"source": "listmonk", "account": ctx.campaign_id, "metric": "open_rate", "unit": "ratio", "dimensions": {"issue": "3"},
              "period_start": (day - timedelta(days=1)).isoformat(), "period_end": day.isoformat(), "value": 0.42}]
 '''
 
@@ -48,15 +48,16 @@ def test_save_refuses_code_that_reaches_past_ctx_tool(home, code, problem):
 
 def test_rows_must_match_the_measure_and_schema():
     measure = PLAN["measures"][0]
-    row = {"source": "listmonk", "account": "", "metric": "open_rate", "unit": "ratio", "dimensions": {},
+    row = {"source": "listmonk", "account": "news", "metric": "open_rate", "unit": "ratio", "dimensions": {},
            "period_start": "2026-12-01", "period_end": "2026-12-02", "value": 0.5}
-    assert collectors.validate_rows([row], measure) == [row]
+    assert collectors.validate_rows([row], measure, "news") == [row]
     for broken, problem in (({**row, "metric": "opens"}, "`metric` must be 'open_rate'"),
                             ({**row, "value": "0.5"}, "finite number"), ({**row, "value": True}, "finite number"),
                             ({**row, "period_end": "2026-12-01"}, "positive duration"),
+                            ({**row, "account": "list-1"}, "`account` must be 'news'"),
                             ({key: value for key, value in row.items() if key != "unit"}, "exactly source")):
         with pytest.raises(collectors.CollectorError, match=problem):
-            collectors.validate_rows([broken], measure)
+            collectors.validate_rows([broken], measure, "news")
 
 
 def test_only_tested_unchanged_code_runs_on_refresh(home):

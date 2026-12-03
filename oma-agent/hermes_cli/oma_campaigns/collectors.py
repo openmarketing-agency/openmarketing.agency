@@ -118,8 +118,11 @@ def save_collector(home: Path, campaign_id: str, measure_id: str, code: str) -> 
             **_record(home, campaign_id, measure_id, code=_digest(code), saved_at=_now(), tested=False, error=None)}
 
 
-def validate_rows(rows, measure: dict) -> list[dict]:
-    """The fixed schema the dashboard reads, with the measure's own source, metric and unit."""
+def validate_rows(rows, measure: dict, campaign_id: str) -> list[dict]:
+    """The fixed schema the dashboard reads: the measure's source, metric and unit, the campaign as account.
+
+    The dashboard is designed from the plan before any data exists, binding each measure by exactly these
+    names, so a row that differs would never appear on it."""
     if not isinstance(rows, list) or len(rows) > MAX_ROWS:
         raise CollectorError(f"collect(ctx) must return a list of at most {MAX_ROWS} rows.")
     for index, row in enumerate(rows):
@@ -129,9 +132,11 @@ def validate_rows(rows, measure: dict) -> list[dict]:
         except AnalyticsError as error:
             raise CollectorError(f"{where}: {error} Use exactly source, account, metric, period_start, period_end, "
                                  "value, unit and dimensions.") from None
-        for key in ("source", "metric", "unit"):
-            if row[key] != measure[key]:
-                raise CollectorError(f"{where}: `{key}` must be {measure[key]!r} for this measure, not {row[key]!r}.")
+        for key, expected in (("source", measure["source"]), ("metric", measure["metric"]), ("unit", measure["unit"]),
+                              ("account", campaign_id)):
+            if row[key] != expected:
+                raise CollectorError(f"{where}: `{key}` must be {expected!r} for this measure, not {row[key]!r}."
+                                     + (" Put a list, property or channel in dimensions." if key == "account" else ""))
         value = row["value"]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
             raise CollectorError(f"{where}: `value` must be a finite number.")
@@ -156,11 +161,26 @@ def _servers(profile: Path) -> dict:
     return servers
 
 
+def _child_pythonpath() -> str:
+    """The repo plus the runtime's extra site-packages, so the child can import mcp/anyio.
+
+    The dev runtime keeps its dependencies in a separate venv, exposed to this process as
+    HERMES_SITE (or already on PYTHONPATH by the launcher); a normal install has them in the
+    interpreter itself, so nothing extra is added there.
+    """
+    parts = [str(Path(__file__).resolve().parents[2])]
+    for source in (os.environ.get("HERMES_SITE"), os.environ.get("PYTHONPATH")):
+        for entry in (source or "").split(os.pathsep):
+            if entry and entry not in parts and os.path.isdir(entry):
+                parts.append(entry)
+    return os.pathsep.join(parts)
+
+
 def _execute(profile: Path, campaign_id: str, measure: dict, code: str) -> list[dict]:
     payload = json.dumps({"code": code, "measure": measure, "campaign_id": campaign_id, "servers": _servers(profile)})
     with TemporaryDirectory(prefix="oma-collector-") as scratch:
         env = {"PATH": os.environ.get("PATH", ""), "HOME": scratch, "TMPDIR": scratch, "PYTHONDONTWRITEBYTECODE": "1",
-               "PYTHONPATH": str(Path(__file__).resolve().parents[2])}
+               "PYTHONPATH": _child_pythonpath()}
         try:
             done = subprocess.run([sys.executable, "-m", "hermes_cli.oma_campaigns.collector_child"], input=payload,
                                   capture_output=True, text=True, timeout=TIMEOUT, cwd=scratch, env=env, check=False)
@@ -174,7 +194,7 @@ def _execute(profile: Path, campaign_id: str, measure: dict, code: str) -> list[
         raise CollectorError("The collector crashed: " + (done.stderr.strip().splitlines() or ["no output"])[-1][:300]) from None
     if result.get("error"):
         raise CollectorError(result["error"][:600])
-    return validate_rows(result.get("rows"), measure)
+    return validate_rows(result.get("rows"), measure, campaign_id)
 
 
 def try_collector(home: Path, profile: Path, campaign_id: str, measure_id: str) -> dict:

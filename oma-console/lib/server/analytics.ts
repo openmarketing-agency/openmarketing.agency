@@ -8,9 +8,9 @@ import { loadAgentWorkspace, workspaceRequest, WorkspaceRequestError } from "./a
 import { analyticsQueryResult, summarizeAnalytics } from "./analytics-data";
 import { dashboardOutline, dashboardSystemPrompt, validateAnalyticsProgram } from "./analytics-program";
 import { compactStatCards, repairDashboard, starterDashboard } from "./analytics-repair";
-import { campaignObservationContext, measurementField, queryCampaignObservations, type MeasurementField } from "./campaign-observations";
+import { campaignObservationContext, measurementField, promptSnapshotGroups, queryCampaignObservations, type MeasurementField } from "./campaign-observations";
 import { readCampaignProgress } from "./campaign-progress";
-import { planScope, readMonitoringPlan, type MonitoringPlan } from "./campaign-monitoring";
+import { plannedFields, planScope, readMonitoringPlan, type MonitoringPlan } from "./campaign-monitoring";
 
 type AnalyticsKey = { userId: string; id: string };
 
@@ -79,14 +79,15 @@ const autoStarted = new Map<string, number>();
 export const autoRetryMs = 5 * 60_000;
 
 /** Start the first dashboard by itself: only without one, only for a monitoring plan, and not again within the retry wait. */
-export function shouldAutoGenerate(view: AnalyticsView, plan: MonitoringPlan | null, plannedRows: number, marker: string,
+export function shouldAutoGenerate(view: AnalyticsView, plan: MonitoringPlan | null, marker: string,
   started: Map<string, number>, now = Date.now()) {
   const last = started.get(marker);
-  return !view.report && !view.generating && plan !== null && plannedRows > 0 && (last === undefined || now - last >= autoRetryMs);
+  return !view.report && !view.generating && plan !== null && (last === undefined || now - last >= autoRetryMs);
 }
 
 /**
- * Read the dashboard, and start the first one once the analyst has saved any of the plan's measures.
+ * Read the dashboard, and start the first one as soon as the campaign has a monitoring plan: the plan names
+ * every measure, so the layout doesn't wait for data and fills in as collectors save rows.
  * Generation runs on after this returns; the reader polls while `generating` is true.
  */
 export async function readOrStartAnalytics(key: AnalyticsKey): Promise<AnalyticsView> {
@@ -94,10 +95,7 @@ export async function readOrStartAnalytics(key: AnalyticsKey): Promise<Analytics
   if (view.report || view.generating) return view;
   const plan = await readMonitoringPlan(key.id).then((result) => result.plan, () => null);
   const marker = plan ? `${key.userId}:${key.id}:${plan.created_at}` : "";
-  const last = autoStarted.get(marker);
-  const rows = plan && (last === undefined || Date.now() - last >= autoRetryMs)
-    ? await campaignObservationContext(key.id, Date.now()).then((context) => planScope(plan, context.observations).length, () => 0) : 0;
-  if (!shouldAutoGenerate(view, plan, rows, marker, autoStarted)) return view;
+  if (!shouldAutoGenerate(view, plan, marker, autoStarted)) return view;
   autoStarted.set(marker, Date.now());
   // The generation lease is written before generateAnalytics first awaits, so a second reader sees `generating`.
   generateAnalytics(key).catch((error: unknown) => {
@@ -120,16 +118,11 @@ type ObservationContext = Awaited<ReturnType<typeof campaignObservationContext>>
 async function scopedToPlan(id: string, context: ObservationContext): Promise<ObservationContext> {
   const plan = await readMonitoringPlan(id).then((view) => view.plan, () => null);
   if (!plan) return context;
-  const observations = planScope(plan, context.observations);
-  if (!observations.length) {
-    throw new WorkspaceRequestError(409, "The analyst hasn't saved any of the monitoring plan's measures yet. "
-      + "Its collection task is on the campaign's Kanban board; generate the dashboard once it has saved data.");
-  }
-  const fields = planScope(plan, context.measurement_fields);
-  const kept = new Set(fields.map((field) => field.id));
-  const groups = context.snapshot_groups.map((group) => ({ ...group, fields: group.fields.filter((field) => kept.has(field)) }))
-    .filter((group) => group.fields.length);
-  return { ...context, observations, measurement_fields: fields, snapshot_groups: groups };
+  // Saved rows of a planned measure keep their sampled periods; a measure with none yet is still offered.
+  const saved = new Map(planScope(plan, context.measurement_fields).map((field) => [field.id, field]));
+  const fields = plannedFields(plan, id).map((field) => ({ ...field, ...saved.get(field.id), label: field.label }));
+  return { ...context, observations: planScope(plan, context.observations), measurement_fields: fields,
+    snapshot_groups: promptSnapshotGroups(fields) };
 }
 
 export async function generateAnalytics(key: AnalyticsKey, regenerate = false): Promise<AnalyticsView> {

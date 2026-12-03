@@ -3,6 +3,7 @@
 import { z } from "zod";
 
 import { workspaceRequest, WorkspaceRequestError } from "./agent-workspace";
+import { measurementFieldId, type MeasurementField } from "./campaign-observations";
 
 const measure = z.object({
   id: z.string(), label: z.string(), question: z.string(), source: z.string(), metric: z.string(),
@@ -35,6 +36,18 @@ export async function planMonitoring(id: string) {
 }
 
 /** Keep only the observations and fields a plan names, matched by source and metric. */
+/**
+ * The plan's measures as dashboard fields, so a dashboard can be designed before any data is saved. Collectors
+ * save every row under the campaign's ID as its account, with one number as its value, so these IDs are the
+ * ones their rows will bind to.
+ */
+export function plannedFields(plan: MonitoringPlan, campaignId: string): (MeasurementField & { label: string; periods: number; active: boolean })[] {
+  return plan.measures.map(({ source, metric, unit, label }) => ({
+    id: measurementFieldId(source, campaignId, metric, unit, []), source, account: campaignId, metric, unit, path: [],
+    numeric: true, label, periods: 0, active: false,
+  }));
+}
+
 export function planScope<T extends { source: string; metric: string }>(plan: MonitoringPlan, items: T[]) {
   const wanted = new Set(plan.measures.map(({ source, metric }) => JSON.stringify([source, metric])));
   return items.filter(({ source, metric }) => wanted.has(JSON.stringify([source, metric])));

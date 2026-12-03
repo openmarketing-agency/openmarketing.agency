@@ -243,8 +243,9 @@ def _task_body(plan: dict, campaign_id: str) -> str:
         "- Imports: json, math, statistics, re, datetime, collections, itertools, functools, decimal, "
         "urllib.parse, zoneinfo. No files, network, eval or private attributes.",
         "- Each row is exactly {source, account, metric, period_start, period_end, value, unit, dimensions}, with "
-        "the measure's source, metric and unit, a finite number as value, and ISO dates (period_start before "
-        "period_end). `ctx.now` is the current UTC time; `ctx.measure` is the measure.",
+        "the measure's source, metric and unit, `ctx.campaign_id` as account (put a list, property or channel in "
+        "dimensions), a finite number as value, and ISO dates (period_start before period_end). `ctx.now` is the "
+        "current UTC time; `ctx.measure` is the measure.",
         "- A per-send measure is one row per sent issue: the send's day as the period and "
         "`{\"issue\": \"<provider campaign ID>\"}` as dimensions. A weekly or 28d measure is one total per "
         "complete period with `{}`.",

@@ -42,6 +42,18 @@ export const measurementField = z.object({
 });
 export type MeasurementField = z.infer<typeof measurementField>;
 
+/** A measurement's binding ID. A refreshed layout must never reuse an old ID for a different measurement. */
+export function measurementFieldId(source: string, account: string, metric: string, unit: string, path: ValuePath) {
+  return "m" + createHash("sha256").update(JSON.stringify([source, account, metric, unit, path])).digest("hex").slice(0, 16);
+}
+
+/** The snapshot groups the generation prompt lists: member fields by ID. */
+export function promptSnapshotGroups(fields: MeasurementField[]) {
+  return snapshotGroups(fields).map((group) => ({
+    id: group.id, source: group.source, unit: group.unit, ...(group.label && { family: group.label }), fields: group.fields.map((field) => field.id),
+  }));
+}
+
 const metricNames: Record<string, string> = {
   screenPageViews: "Page views", screenpageviews: "Page views", pageviews: "Page views", activeUsers: "Active users",
   newUsers: "New users", totalUsers: "Total users", engagedSessions: "Engaged sessions", engagementRate: "Engagement rate",
@@ -243,8 +255,7 @@ export async function campaignObservationContext(id: string, now: number) {
       if (existing) {
         existing.numeric &&= numeric;
       } else if (byPath.size < measurementFieldLimit) {
-        // A refreshed layout must never reuse an old binding ID for a different measurement.
-        const id = "m" + createHash("sha256").update(key).digest("hex").slice(0, 16);
+        const id = measurementFieldId(source, account, metric, unit, path);
         const field = { id, source, account, metric, unit, path, numeric };
         const size = Buffer.byteLength(JSON.stringify(field)) + 1;
         if (fieldBytes + size <= fieldPromptBudget) {
@@ -265,9 +276,7 @@ export async function campaignObservationContext(id: string, now: number) {
     start: window.get("start"), end: window.get("end"),
     sample_truncated: page.next_cursor !== null || observations.length !== page.observations.length,
     measurement_fields: fields,
-    snapshot_groups: snapshotGroups(fields).map((group) => ({
-      id: group.id, source: group.source, unit: group.unit, ...(group.label && { family: group.label }), fields: group.fields.map((field) => field.id),
-    })),
+    snapshot_groups: promptSnapshotGroups(fields),
   };
 }
 
