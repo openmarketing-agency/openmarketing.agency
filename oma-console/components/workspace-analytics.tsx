@@ -15,7 +15,9 @@ import {
   analyticsDateRange, legacyAnalyticsQueryTool, observationQueryTool,
   type AnalyticsCollectorStatus, type AnalyticsView, type ObservationQueryResult,
 } from "@/lib/analytics";
-import { analyticsLibrary } from "@/lib/analytics-library";
+import { AnalyticsTooltips, analyticsLibrary } from "@/lib/analytics-library";
+
+const noTooltips: Record<string, string> = {};
 import { observationDashboard } from "@/lib/observation-dashboard";
 import "./workspace-analytics.css";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -182,6 +184,7 @@ export function WorkspaceAnalytics({ id }: { id: string }) {
             path={path}
             collectorPath={`/api/campaigns/${id}/analytics`}
             headerSlots={headerSlots}
+            tooltips={report.dataSource === "observations" ? report.tooltips : undefined}
           />
           {report.dataSource !== "observations" && <OpenUIAnalytics source={report.source} path={path} />}
         </>
@@ -195,8 +198,8 @@ export function WorkspaceAnalytics({ id }: { id: string }) {
 
 type HeaderSlots = { meta: HTMLElement | null; actions: HTMLElement | null };
 
-function OpenUIAnalytics({ source, path, collectorPath, headerSlots }: {
-  source: string; path: string; collectorPath?: string; headerSlots?: HeaderSlots;
+function OpenUIAnalytics({ source, path, collectorPath, headerSlots, tooltips }: {
+  source: string; path: string; collectorPath?: string; headerSlots?: HeaderSlots; tooltips?: Record<string, string>;
 }) {
   const [lastCollectedAt, setLastCollectedAt] = useState<string | null>(null);
   const tools = useMemo(() => ({
@@ -215,16 +218,18 @@ function OpenUIAnalytics({ source, path, collectorPath, headerSlots }: {
 
   return (
     <ThemeProvider lightTheme={analyticsTheme}>
-      <Renderer response={source} library={analyticsLibrary} toolProvider={tools} publishObservability={false}>
-        {collectorPath && headerSlots && <DashboardToolbar path={collectorPath} lastCollectedAt={lastCollectedAt} slots={headerSlots} />}
-        <Renderer.QueryError>
-          <div className="analytics-feedback" role="alert">
-            <p className="form-error">Couldn’t load the dashboard data.</p>
-            <Renderer.Retry className={buttonVariants({ variant: "outline" })}>Try again</Renderer.Retry>
-          </div>
-        </Renderer.QueryError>
-        <Renderer.Content className="analytics-canvas" />
-      </Renderer>
+      <AnalyticsTooltips.Provider value={tooltips ?? noTooltips}>
+        <Renderer response={source} library={analyticsLibrary} toolProvider={tools} publishObservability={false}>
+          {collectorPath && headerSlots && <DashboardToolbar path={collectorPath} lastCollectedAt={lastCollectedAt} slots={headerSlots} />}
+          <Renderer.QueryError>
+            <div className="analytics-feedback" role="alert">
+              <p className="form-error">Couldn’t load the dashboard data.</p>
+              <Renderer.Retry className={buttonVariants({ variant: "outline" })}>Try again</Renderer.Retry>
+            </div>
+          </Renderer.QueryError>
+          <Renderer.Content className="analytics-canvas" />
+        </Renderer>
+      </AnalyticsTooltips.Provider>
     </ThemeProvider>
   );
 }

@@ -65,6 +65,8 @@ export type AnalyticsReport = {
   generation?: { systemPrompt: string; userMessage?: string; repairs?: string[] };
   /** The agent's drafts failed validation, so the console saved the starter built from the campaign's measurements. */
   fallback?: boolean;
+  /** What each KPI label or card title shows, in one sentence, for its hover tooltip. Filled in on read. */
+  tooltips?: Record<string, string>;
 };
 export type AnalyticsView = {
   report: AnalyticsReport | null;

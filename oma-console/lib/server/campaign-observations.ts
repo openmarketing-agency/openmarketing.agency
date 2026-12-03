@@ -35,6 +35,8 @@ export const measurementField = z.object({
   numeric: z.boolean(),
   /** A readable name for headings and KPI labels. */
   label: z.string().optional(),
+  /** One sentence saying what the number is, shown when the reader hovers its tile or card. */
+  description: z.string().optional(),
   /** Distinct saved periods in the generation sample. A trend needs at least three. */
   periods: z.number().int().nonnegative().optional(),
   /** Whether the newest sampled value is a nonzero number. Designs lead with active measurements. */

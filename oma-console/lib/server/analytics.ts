@@ -7,7 +7,7 @@ import { getDb, writeTransaction } from "../db";
 import { loadAgentWorkspace, workspaceRequest, WorkspaceRequestError } from "./agent-workspace";
 import { analyticsQueryResult, summarizeAnalytics } from "./analytics-data";
 import { dashboardOutline, dashboardSystemPrompt, validateAnalyticsProgram } from "./analytics-program";
-import { compactStatCards, repairDashboard, starterDashboard } from "./analytics-repair";
+import { compactStatCards, repairDashboard, starterDashboard, tooltipsFor } from "./analytics-repair";
 import { campaignObservationContext, measurementField, promptSnapshotGroups, queryCampaignObservations, type MeasurementField } from "./campaign-observations";
 import { readCampaignProgress } from "./campaign-progress";
 import { plannedFields, planScope, readMonitoringPlan, type MonitoringPlan } from "./campaign-monitoring";
@@ -92,8 +92,8 @@ export function shouldAutoGenerate(view: AnalyticsView, plan: MonitoringPlan | n
  */
 export async function readOrStartAnalytics(key: AnalyticsKey): Promise<AnalyticsView> {
   const view = readAnalytics(key);
-  if (view.report || view.generating) return view;
   const plan = await readMonitoringPlan(key.id).then((result) => result.plan, () => null);
+  if (view.report || view.generating) return withTooltips(key, view, plan);
   const marker = plan ? `${key.userId}:${key.id}:${plan.created_at}` : "";
   if (!shouldAutoGenerate(view, plan, marker, autoStarted)) return view;
   autoStarted.set(marker, Date.now());
@@ -146,6 +146,14 @@ export async function prepareCampaignDashboard(key: AnalyticsKey, wait = (ms: nu
   } finally {
     preparing.delete(marker);
   }
+}
+
+/** Each tile and card explains itself on hover, from the plan's description of its measure when there is one. */
+function withTooltips(key: AnalyticsKey, view: AnalyticsView, plan: MonitoringPlan | null): AnalyticsView {
+  if (view.report?.dataSource !== "observations") return view;
+  const planned = new Map((plan ? plannedFields(plan, key.id) : []).map((field) => [field.id, field.description]));
+  const fields = readLayout(key).measurementFields.map((field) => ({ ...field, description: planned.get(field.id) ?? field.description }));
+  return { ...view, report: { ...view.report, tooltips: tooltipsFor(view.report.source, fields) } };
 }
 
 export function queryAnalytics(key: AnalyticsKey, range: AnalyticsDateRange) {
