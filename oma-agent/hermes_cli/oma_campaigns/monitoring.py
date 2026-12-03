@@ -199,7 +199,7 @@ def parse_reply(text: str):
 def read_plan(home: Path, campaign_id: str) -> dict | None:
     directory, _ = _campaign(home, campaign_id)
     try:
-        data = json.loads(_member(directory, PLAN_FILE).read_text(encoding="utf-8"))
+        data = json.loads(_member(directory, PLAN_FILE).read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return None
     except (OSError, ValueError):

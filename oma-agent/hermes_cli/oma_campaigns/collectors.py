@@ -23,6 +23,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from hermes_cli._startup_fast import project_root_str
 from hermes_cli.oma_campaigns.analytics import AnalyticsError, _prepare, campaign_dir, save_observations
 from hermes_cli.oma_campaigns.monitoring import read_plan
 from hermes_cli.oma_campaigns.source import _member, read_mapping
@@ -86,7 +87,7 @@ def _folder(home: Path, campaign_id: str, *, create: bool = False) -> Path:
 
 def _status(home: Path, campaign_id: str) -> dict:
     try:
-        data = json.loads(_member(_folder(home, campaign_id), STATUS).read_text(encoding="utf-8"))
+        data = json.loads(_member(_folder(home, campaign_id), STATUS).read_text(encoding="utf-8-sig"))
     except (FileNotFoundError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -101,7 +102,7 @@ def _record(home: Path, campaign_id: str, measure_id: str, **fields) -> dict:
 
 def _code(home: Path, campaign_id: str, measure_id: str) -> str:
     try:
-        return _member(_folder(home, campaign_id), f"{measure_id}.py").read_text(encoding="utf-8")
+        return _member(_folder(home, campaign_id), f"{measure_id}.py").read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         raise CollectorError(f"No collector is saved for `{measure_id}`.") from None
 
@@ -168,7 +169,7 @@ def _child_pythonpath() -> str:
     HERMES_SITE (or already on PYTHONPATH by the launcher); a normal install has them in the
     interpreter itself, so nothing extra is added there.
     """
-    parts = [str(Path(__file__).resolve().parents[2])]
+    parts = [project_root_str()]
     for source in (os.environ.get("HERMES_SITE"), os.environ.get("PYTHONPATH")):
         for entry in (source or "").split(os.pathsep):
             if entry and entry not in parts and os.path.isdir(entry):

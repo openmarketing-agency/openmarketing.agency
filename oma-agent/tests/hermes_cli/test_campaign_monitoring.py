@@ -189,7 +189,9 @@ def test_a_plan_written_before_the_analyst_exists_reaches_it_on_start(home, monk
         return "task-1"
 
     monkeypatch.setattr(monitoring, "queue_task", queue)
-    complete = lambda system, message: json.dumps(PLAN)  # noqa: E731
+    def complete(system, message):
+        return json.dumps(PLAN)
+
     root = home / "oma"
     first = monitoring_plan._plan(root, "news", complete, replace=False)
     assert first["task_id"] is None and "task_id" not in first["plan"]
