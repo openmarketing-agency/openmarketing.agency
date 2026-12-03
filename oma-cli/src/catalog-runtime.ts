@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { parse, stringify } from 'yaml';
 import { ensureDeploymentId } from './app-manager/apps/deployments';
 import { Context, type DockerOptions } from './app-manager/core/context';
-import { fs, now, write, writeJson } from './app-manager/core/fs';
+import { fs, hash, now, write, writeJson } from './app-manager/core/fs';
 import { init } from './app-manager/core/init';
 import { acquireLock } from './app-manager/core/lock';
 import { OmaError } from './app-manager/core/errors';
@@ -228,9 +228,23 @@ async function applyConsoleIngress(ctx: Context, plan: ReturnType<typeof planCon
     (connector?.mode === 'own' && connector.activation !== 'disabled' && settings.ingress?.tunnel && connector.consoleUrl === plan.origin.origin ||
       connector?.mode === 'cloud' && settings.platformManaged && (!connector.consoleUrl || connector.consoleUrl === plan.origin.origin));
   const entrypoint = isolated ? enrolledTunnelEntry : plan.config.public_console_port !== undefined ? publicHttpEntry : undefined;
+  // Preserve alias attestations across ordinary startup, but not after an applied
+  // hosting target changes and later returns to the same address and listeners.
+  const aliasMode = isolated ? settings.platformManaged ? 'managed-tunnel' : 'tunnel'
+    : entrypoint === publicHttpEntry ? 'public-http' : plan.config.tls === 'acme' ? 'direct'
+      : plan.trustedPeers.length ? settings.ingress?.tunnel ? 'legacy-tunnel' : 'external' : 'local';
+  const aliasTarget = hash(JSON.stringify([aliasMode, plan.origin.origin, plan.config.bind_address, plan.config.http_port,
+    plan.config.https_port, plan.config.public_console_port, [...plan.trustedPeers].sort(),
+    settings.ingress?.tunnel ? connector?.owner : undefined]));
+  let previousAliasHosting;
+  try { previousAliasHosting = JSON.parse(oldReservation ?? '{}')?.app_alias_hosting; }
+  catch { /* A replacement reservation has a new target. */ }
+  const aliasRevision = previousAliasHosting?.target === aliasTarget && typeof previousAliasHosting.revision === 'string'
+    ? previousAliasHosting.revision : randomUUID();
   const nextReservation = { host: plan.origin.hostname,
     ...(plan.config.console_port === plan.config.http_port ? { recovery_host: 'localhost' } : {}),
     external_https: plan.trustedPeers.length > 0,
+    app_alias_hosting: { mode: aliasMode, target: aliasTarget, revision: aliasRevision },
     ...(entrypoint ? { app_alias_entrypoint: entrypoint } : {}),
     ...(plan.trustedPeers.length ? { trusted_peers: plan.trustedPeers } : {}) };
   const entrypointChanged = entrypoint !== aliasEntrypoint(oldReservation);

@@ -169,6 +169,10 @@ export const AppLock = z.object({
   state: z.enum(['running', 'stopped', 'failed', 'degraded', 'needs_human']),
   links: z.record(z.string(), AppId),
   domains: z.record(z.string(), z.array(z.string())),
+  domain_access: z.array(z.object({
+    route: z.string(), host: z.string(), generation: z.uuid().optional(),
+    confirmation: z.object({ revision: z.string().regex(/^[a-f0-9]{64}$/), at: z.iso.datetime() }).optional(),
+  })).optional(),
   tunnel: z
     .object({
       url: z.string().regex(/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/),

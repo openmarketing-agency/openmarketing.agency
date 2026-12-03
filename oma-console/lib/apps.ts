@@ -43,17 +43,32 @@ export const appInventory = z.object({
 const target = { app_id: appId, deployment_id: appResourceId };
 const routeName = z.string().regex(/^[a-z][a-z0-9-]*$/);
 const hostname = z.string().max(253).regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i);
-export const appDomains = z.object({ routes: z.array(z.object({
+const domainRevision = z.string().regex(/^[a-f0-9]{64}$/);
+const aliasAccess = z.object({
+  host: hostname,
+  url: z.string().max(270),
+  revision: domainRevision,
+  confirmed_at: z.iso.datetime().optional(),
+}).refine(({ host, url }) => {
+  const parsed = URL.parse(url);
+  return !!parsed && ["http:", "https:"].includes(parsed.protocol) && parsed.hostname === host && parsed.origin === url;
+});
+const domainRoute = z.object({
   name: routeName,
   host: hostname,
   domains: z.array(hostname),
-})) });
+  public_access: z.array(aliasAccess).optional(),
+}).refine(({ domains, public_access }) => !public_access || public_access.every(({ host }) => domains.includes(host)));
+export const appDomains = z.object({ routes: z.array(domainRoute) });
 export type AppDomains = z.infer<typeof appDomains>;
-export const appDomainChange = z.strictObject({
-  action: z.enum(["add", "remove"]),
+const domainFields = {
   route: routeName,
   host: z.string().max(254).transform((host) => host.replace(/\.$/, "")).pipe(hostname.toLowerCase()),
-});
+};
+export const appDomainChange = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.enum(["add", "remove"]), ...domainFields }),
+  z.strictObject({ action: z.literal("confirm-public-access"), ...domainFields, revision: domainRevision }),
+]);
 export type AppDomainChange = z.input<typeof appDomainChange>;
 
 const configName = z.string().regex(/^[A-Z][A-Z0-9_]{0,47}$/);

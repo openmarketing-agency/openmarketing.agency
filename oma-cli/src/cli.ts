@@ -203,6 +203,8 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
       return emit(output, result, [`Hosting: ${result.mode} — ${result.consoleUrl}`,
         result.transition?.message ?? (input?.action === 'plan' ? 'Preview only; no settings changed.' : result.applied ? 'Settings applied.'
           : result.mode === 'public-http' && result.transition?.state === 'applying' ? 'Activation in progress. Run oma hosting status to check.' : 'Settings not yet applied.'),
+        ...(result.publicAccess === 'confirmed' ? ['Public access confirmed by an operator.'] : result.publicAccess === 'unconfirmed'
+          ? ['After checking the public address from another network, use Settings → Hosting → Confirm public access.'] : []),
         ...(result.mode === 'public-http' ? [`Public HTTP is unencrypted. Restrict inbound TCP ${result.httpPort} to trusted clients.`,
           `Private recovery: http://localhost:${result.recoveryPort}`] : []),
         ...(result.connectorState ? [`Connector: ${result.connectorState}`] : []),

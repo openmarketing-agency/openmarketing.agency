@@ -13,6 +13,7 @@ import { operatorConfigName, operatorHostingMode, parseOperatorConfig } from './
 import { assertStackOperation, stackOperationIdentity } from './stack-operation';
 
 const checkpoint = 'hosting-apply.json';
+const publicAccessReceipt = 'console-public-access';
 const maxSource = 64 * 1024;
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const jobSchema = z.object({ id: z.uuid(), previous: z.string().max(maxSource), previousExisted: z.boolean(), next: digest,
@@ -123,6 +124,21 @@ export function readHostingApplyState(directory: string): HostingApplyState | un
 function operatorDigest(oma: string) {
   const source = operatorSource(oma);
   return source ? hash(source) : null;
+}
+
+type PublicAccessTarget = { source: string; mode: string; consoleUrl: string; connectorOwner?: string };
+
+function publicAccessFingerprint({ source, mode, consoleUrl, connectorOwner }: PublicAccessTarget) {
+  return hash(JSON.stringify([source, mode, consoleUrl, connectorOwner]));
+}
+
+export function hasConsolePublicAccessReceipt(oma: string, target: PublicAccessTarget) {
+  return privateFile(join(oma, publicAccessReceipt), 64, 0o600)?.toString('utf8') === publicAccessFingerprint(target);
+}
+
+/** The caller has checked the active origin and holds the hosting operation locks. */
+export function recordConsolePublicAccess(oma: string, target: PublicAccessTarget) {
+  writePrivate(oma, publicAccessReceipt, publicAccessFingerprint(target));
 }
 
 /** Called by the new supervisor while holding the catalog route mutation lock. */

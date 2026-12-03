@@ -89,6 +89,30 @@ test('hosting bridge plans without writes and reports a durable rollback through
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+test('the real hosting bridge records public access for the operator and reports it through a new bridge', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'oma-hosting-bridge-'));
+  const state = join(dir, '.oma');
+  const path = '/console/hosting';
+  const consoleUrl = 'https://console.example.test';
+  const config = `console: {url: ${consoleUrl}, registrationEnabled: false}\ningress: {mode: direct, acmeEmail: ops@example.test}\n`;
+  const confirmation = { action: 'confirm-public-access', mode: 'direct', consoleUrl };
+  try {
+    await mkdir(state, { mode: 0o700 });
+    await writeFile(join(state, 'config.yaml'), config, { mode: 0o600 });
+    const control = () => createHostingSettingsControl(dir, { running: nativeDeploymentSettings(dir) });
+    await withBridge(async call => {
+      expect((await call(path, reader, confirmation)).status).toBe(403);
+      expect((await call(path, provisioner, confirmation)).status).toBe(403);
+      expect(await (await call(path, operator)).json()).toMatchObject({ publicAccess: 'unconfirmed' });
+      expect((await call(path, operator, { ...confirmation, consoleUrl: 'https://stale.example.test' })).status).toBe(409);
+      expect(await (await call(path, operator, confirmation)).json()).toMatchObject({ publicAccess: 'confirmed' });
+    }, backend(), undefined, provisioner, control());
+    await withBridge(async call => {
+      expect(await (await call(path, operator)).json()).toMatchObject({ consoleUrl, publicAccess: 'confirmed' });
+    }, backend(), undefined, provisioner, control());
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test('auth takes precedence and the inventory key can only read inventory', async () => {
   let reads = 0;
   await withBridge(async request => {

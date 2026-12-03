@@ -76,6 +76,91 @@ test('the operator can read public route names, generated hosts and saved aliase
   } finally { await server.close(); }
 });
 
+test('Public HTTP records an operator-confirmed exact alias without changing the route or running Docker', async () => {
+  const ctx = await fixture(true);
+  const config = await ctx.config();
+  await ctx.saveConfig({ ...config, ingress: { ...config.ingress, bind_address: '127.0.0.1', public_console_port: 18081 } });
+  await writeJson(ctx.p('system', 'traefik', 'console-host.json'), { host: '192.0.2.42', app_alias_entrypoint: 'public-console' });
+  const app = await ctx.app('testapp');
+  app.domains = { web: ['Saved.Example.Test.', 'other.example.test', 'local.localhost'], docs: ['media.example.test'] };
+  await ctx.saveApp(app);
+  await renderRoutes(ctx, app);
+  const route = Bun.file(ctx.p('system', 'traefik', 'dynamic', 'testapp.yml'));
+  const originalRoute = await route.text();
+  await writeFile(ctx.opts.dockerBinary!, '#!/bin/sh\nprintf called > "${0%/*}/docker-called"\nexit 1\n');
+  const server = bridge(ctx);
+  try {
+    const { routes } = await (await server.call('testapp', operatorKey)).json();
+    expect(routes[0].domains).toEqual(['saved.example.test', 'other.example.test', 'local.localhost']);
+    expect(routes[0].public_access).toEqual([
+      { host: 'saved.example.test', url: 'http://saved.example.test:18081', revision: expect.any(String) },
+      { host: 'other.example.test', url: 'http://other.example.test:18081', revision: expect.any(String) },
+    ]);
+    const request = { action: 'confirm-public-access', host: 'saved.example.test', route: 'web', revision: routes[0].public_access[0].revision };
+    expect((await server.call('testapp', undefined, request)).status).toBe(401);
+    expect((await server.call('testapp', provisionKey, request)).status).toBe(403);
+    expect((await server.call('testapp', operatorKey, { ...request, route: 'docs' })).status).toBe(409);
+    expect((await server.call('testapp', operatorKey, { ...request, host: 'other.example.test' })).status).toBe(409);
+    const result = await server.call('testapp', operatorKey, request);
+    expect(result.status).toBe(200);
+    const { routes: confirmed } = await result.json();
+    expect(confirmed[0].public_access).toEqual([
+      { ...routes[0].public_access[0], confirmed_at: expect.any(String) }, routes[0].public_access[1],
+    ]);
+    expect(confirmed[1]).toEqual(routes[1]);
+    expect(await route.text()).toBe(originalRoute);
+    expect(await Bun.file(ctx.p('docker-called')).exists()).toBe(false);
+  } finally { await server.close(); }
+  const reopened = bridge(ctx);
+  try {
+    const { routes } = await (await reopened.call('testapp', operatorKey)).json();
+    expect(routes[0].public_access[0]).toHaveProperty('confirmed_at');
+  } finally { await reopened.close(); }
+});
+
+test('removing and re-adding an alias invalidates both its receipt and the old confirmation request', async () => {
+  const ctx = await fixture(true);
+  const config = await ctx.config();
+  await ctx.saveConfig({ ...config, ingress: { ...config.ingress, bind_address: '127.0.0.1', public_console_port: 18081 } });
+  await writeJson(ctx.p('system', 'traefik', 'console-host.json'), { host: '192.0.2.42', app_alias_entrypoint: 'public-console' });
+  await writeFile(ctx.opts.dockerBinary!, `#!/bin/sh
+case "$1 $2" in
+  'volume inspect') printf '[{"Options":{"device":"%s/volumes/traefik_dynamic","type":"none","o":"bind"}}]\n' "\${0%/*}";;
+  'run --rm') /bin/cat > /dev/null;;
+esac
+`);
+  const server = bridge(ctx);
+  const app = 'testapp', host = 'saved.example.test', route = 'web';
+  try {
+    const access = async () => (await (await server.call(app, operatorKey)).json()).routes[0].public_access?.[0];
+    const before = await access();
+    const confirm = { action: 'confirm-public-access', host, route, revision: before.revision };
+    expect((await server.call(app, operatorKey, confirm)).status).toBe(200);
+    await domain(ctx, 'remove', app, host);
+    expect(await access()).toBeUndefined();
+    await domain(ctx, 'add', app, host);
+    expect(await access()).not.toHaveProperty('confirmed_at');
+    expect((await access()).revision).not.toBe(before.revision);
+    expect((await server.call(app, operatorKey, confirm)).status).toBe(409);
+  } finally { await server.close(); }
+});
+
+test('private hosting and app routes refuse confirmation', async () => {
+  const ctx = await fixture(true);
+  const config = await ctx.config();
+  await ctx.saveConfig({ ...config, ingress: { ...config.ingress, bind_address: '127.0.0.1', tls: 'off' } });
+  await writeJson(ctx.p('system', 'traefik', 'console-host.json'), { host: 'localhost' });
+  await installFixture(ctx, 'privateapp', [{ ...publicRoute, private: true }], { web: ['saved.example.test'] });
+  const server = bridge(ctx);
+  try {
+    const request = { action: 'confirm-public-access', host: 'saved.example.test', route: 'web', revision: 'a'.repeat(64) };
+    expect((await server.call('testapp', operatorKey, request)).status).toBe(409);
+    expect((await server.call('privateapp', operatorKey, request)).status).toBe(404);
+    expect((await (await server.call('testapp', operatorKey)).json()).routes[0]).not.toHaveProperty('public_access');
+    expect((await ctx.app('testapp')).domain_access).toBeUndefined();
+  } finally { await server.close(); }
+});
+
 test('the bridge and CLI see the same aliases and remove them by canonical DNS name', async () => {
   const ctx = await fixture();
   const server = bridge(ctx);

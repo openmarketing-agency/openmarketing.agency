@@ -114,7 +114,11 @@ const configChange = z.strictObject({
   values: z.record(z.string().regex(/^[A-Z][A-Z0-9_]{0,47}$/), z.string().max(512).nullable())
     .refine(values => Object.keys(values).length <= 32),
 });
-const domainChange = z.strictObject({ action: z.enum(['add', 'remove']), route: z.string().regex(/^[a-z][a-z0-9-]*$/), host: z.string().min(1).max(254) });
+const domainFields = { route: z.string().regex(/^[a-z][a-z0-9-]*$/), host: z.string().min(1).max(254) };
+const domainChange = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.enum(['add', 'remove']), ...domainFields }),
+  z.strictObject({ action: z.literal('confirm-public-access'), ...domainFields, revision: z.string().regex(/^[a-f0-9]{64}$/) }),
+]);
 
 async function parseJson(request: Request, limit = bodyLimit) {
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json' || !request.body) {

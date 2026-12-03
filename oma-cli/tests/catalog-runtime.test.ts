@@ -6,6 +6,7 @@ import { parse, stringify } from 'yaml';
 import { CatalogDockerUnavailable, probeConsoleIngress, syncCatalogRuntime, validateCatalogIngress } from '../src/catalog-runtime';
 import { loadManifest } from '../src/app-manager/catalog';
 import { Context } from '../src/app-manager/core/context';
+import { confirmDomainAccess, listDomains } from '../src/app-manager/apps/domains';
 import { write, writeJson } from '../src/app-manager/core/fs';
 import { consoleNetwork, consoleRouteFile, consoleRoutes, renderRoutes } from '../src/app-manager/routing';
 import { resolveNativeSettings, planConsoleIngress } from '../src/native-compose';
@@ -87,6 +88,52 @@ test('Public HTTP routes exact app aliases and the Console on one port without p
   expect(Object.values(await appRouters()).some((router: any) => router.entryPoints.includes('public-console'))).toBe(false);
 }));
 
+test('reapplying an unchanged public target preserves a receipt, but switching away and back invalidates it', () => fixture(async (ctx, oma) => {
+  await installFixture(ctx);
+  const app = await ctx.app('wordpress');
+  const route = app.manifest.routes[0].name, host = 'saved.example.test';
+  await ctx.saveApp({ ...app, domains: { [route]: [host] } });
+  const settings = resolveNativeSettings({ ingress: { mode: 'public-http' },
+    console: { url: 'http://203.0.113.10:3000', registrationEnabled: false } });
+  const apply = () => syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+  const access = async () => (await listDomains(ctx, app.id)).routes[0].public_access?.[0];
+  await apply();
+  const target = (await access())!;
+  const confirmation = { action: 'confirm-public-access', host, route, revision: target.revision } as const;
+  await confirmDomainAccess(ctx, app.id, confirmation);
+  await apply();
+  expect(await access()).toMatchObject({ revision: target.revision, confirmed_at: expect.any(String) });
+  await syncCatalogRuntime(oma, 'start', undefined, undefined, resolveNativeSettings({}));
+  expect(await access()).toBeUndefined();
+  await apply();
+  expect((await access())?.revision).not.toBe(target.revision);
+  expect(await access()).not.toHaveProperty('confirmed_at');
+  await expect(confirmDomainAccess(ctx, app.id, confirmation)).rejects.toMatchObject({ code: 'DOMAIN_CONFIRMATION_STALE' });
+}));
+
+test('direct and external HTTPS provide a confirmation target matching the applied alias origin', () => fixture(async (ctx, oma) => {
+  await installFixture(ctx);
+  const app = await ctx.app('wordpress');
+  const route = app.manifest.routes[0].name, host = 'saved.example.test';
+  await ctx.saveApp({ ...app, domains: { [route]: [host] } });
+  for (const [settings, expected] of [
+    [resolveNativeSettings({ console: { url: 'https://console.example.test:18443' }, ingress: {
+      mode: 'direct', httpsPort: 18443, acmeEmail: 'operator@example.test',
+    } }), `https://${host}:18443`],
+    [resolveNativeSettings({ console: { url: 'https://console.example.test' }, ingress: {
+      mode: 'external', httpPort: 18080, trustedProxyIps: ['192.0.2.1'],
+    } }), `https://${host}`],
+  ] as const) {
+    await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+    const pending = (await listDomains(ctx, app.id)).routes[0].public_access?.[0];
+    expect(pending).toMatchObject({ host, url: expected });
+    expect(pending?.revision).toMatch(/^[a-f0-9]{64}$/);
+    expect(pending).not.toHaveProperty('confirmed_at');
+    await confirmDomainAccess(ctx, app.id, { action: 'confirm-public-access', host, route, revision: pending!.revision });
+    expect((await listDomains(ctx, app.id)).routes[0].public_access?.[0]).toHaveProperty('confirmed_at');
+  }
+}));
+
 test('own and enrolled tunnel aliases use the restricted connector entrypoint, not the local app listener', () => fixture(async (ctx, oma) => {
   await installFixture(ctx);
   const app = (await ctx.apps()).find(row => row.id === 'wordpress')!;
@@ -101,6 +148,12 @@ test('own and enrolled tunnel aliases use the restricted connector entrypoint, n
       const settings = resolveNativeSettings({ ingress: { mode: 'tunnel', httpPort: 18080 },
         console: { url: consoleUrl, registrationEnabled: false, ...(mode === 'cloud' ? { platformManaged: true } : {}) } }, false, peer);
       await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+      const pending = (await listDomains(ctx, app.id)).routes[0].public_access?.[0];
+      expect(pending).toMatchObject({ host: 'saved.example.test', url: 'https://saved.example.test' });
+      expect(pending?.revision).toMatch(/^[a-f0-9]{64}$/);
+      expect(pending).not.toHaveProperty('confirmed_at');
+      await confirmDomainAccess(ctx, app.id, { action: 'confirm-public-access', host: pending!.host, route: route.name, revision: pending!.revision });
+      expect((await listDomains(ctx, app.id)).routes[0].public_access?.[0]).toHaveProperty('confirmed_at');
       const { routers } = parse(await readFile(ctx.p('system', 'traefik', 'dynamic', 'wordpress.yml'), 'utf8')).http;
       const aliases = Object.values(routers).filter((router: any) => router.rule.includes('saved.example.test'));
       expect(aliases).toEqual([expect.objectContaining({ rule: 'Host(`saved.example.test`) && (ClientIP(`10.11.12.10`))', entryPoints: ['oma-tunnel'], service: `wordpress-${route.name}` })]);
@@ -239,6 +292,7 @@ test('an unchanged route refreshes stale Console reservation metadata without re
   await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
   expect(JSON.parse(await readFile(reservation, 'utf8'))).toEqual({
     host: 'console.example.test', external_https: true, trusted_peers: ['192.0.2.1'],
+    app_alias_hosting: { mode: 'external', target: expect.stringMatching(/^[a-f0-9]{64}$/), revision: expect.any(String) },
   });
   expect(calls.filter(call => call.endsWith(ctx.appProject('traefik')))).toEqual([`up ${ctx.appProject('traefik')}`]);
 }));
