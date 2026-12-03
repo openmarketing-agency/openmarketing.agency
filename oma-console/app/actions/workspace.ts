@@ -10,6 +10,7 @@ import { approveCampaignPublication, changeCampaignPublicationSchedule, postCamp
 import { completeAgentSetup, needsAgentSetup, requireAgentSetup } from "@/lib/server/agent-setup";
 import { saveCampaignIntegrationConnection, type IntegrationBinding } from "@/lib/server/agent-workspace";
 import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-setup";
+import { prepareCampaignDashboard } from "@/lib/server/analytics";
 import { changeCampaignRunState, saveCampaignPlan, syncCampaignAgents, workspaceId, approveWorkspacePublication, listWorkspacePublications, publicationRevision, brandUpdate, knowledgeUpdate, playbookUpdate, saveCampaignConfiguration, saveCampaignMode, saveStandaloneModel, saveWorkspaceRecord, WorkspaceRequestError, type CampaignConfigurationResult, type StandaloneModelResult, type WorkspaceEdit } from "@/lib/server/agent-workspace";
 
 export async function saveWorkspaceEdit(
@@ -168,7 +169,12 @@ export async function deployCampaignAction(
   _previous: CampaignConfigurationResult,
   form: FormData,
 ): Promise<CampaignConfigurationResult> {
-  return runCampaignAction(id, () => saveCampaignConfiguration(id, Object.fromEntries(form), true));
+  return runCampaignAction(id, async (userId) => {
+    const result = await saveCampaignConfiguration(id, Object.fromEntries(form), true);
+    // Deploy writes the monitoring plan; the dashboard is designed from it in the background, ready with the campaign.
+    if (!("error" in result && result.error)) void prepareCampaignDashboard({ userId, id });
+    return result;
+  });
 }
 
 export async function loadSavedCampaignPublications(id: string, before?: number) {

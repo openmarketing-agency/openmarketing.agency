@@ -2,7 +2,7 @@
 
 import { analyticsDateRange } from "@/lib/analytics";
 import { getSessionUser } from "@/lib/dal";
-import { generateAnalytics, queryAnalytics, queryLegacyAnalytics, readAnalytics, requireAnalyticsCampaign } from "@/lib/server/analytics";
+import { generateAnalytics, queryAnalytics, queryLegacyAnalytics, readOrStartAnalytics, requireAnalyticsCampaign } from "@/lib/server/analytics";
 import { workspaceId, WorkspaceRequestError } from "@/lib/server/agent-workspace";
 
 type Context = RouteContext<"/api/workspace/analytics/campaigns/[id]">;
@@ -39,7 +39,7 @@ async function analytics(request: Request, { params }: Context) {
       return Response.json(result, { headers });
     }
     await requireAnalyticsCampaign(id);
-    const result = generate ? await generateAnalytics(key, params.get("regenerate") === "1") : readAnalytics(key);
+    const result = generate ? await generateAnalytics(key, params.get("regenerate") === "1") : await readOrStartAnalytics(key);
     return Response.json(result, { headers });
   } catch (error) {
     if (error instanceof WorkspaceRequestError) {
