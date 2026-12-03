@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync, statSync, type Stats } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 import { run } from './docker';
@@ -10,31 +10,76 @@ export type NativeDockerPin = { binary: string; host: string };
 export const dockerImagePlatform = (hostPlatform: string) => `linux/${hostPlatform.split('/')[1]}`;
 
 const linuxDocker: NativeDockerPin = { binary: '/usr/bin/docker', host: 'unix:///var/run/docker.sock' };
+const defaultMacDocker = '/usr/local/bin/docker';
+const homebrewPrefixes = ['/opt/homebrew', '/usr/local'];
+const macAdminGid = 80;
 
-function trustedExecutable(path: string, uid: number) {
+type DockerPathInfo = Pick<Stats, 'uid' | 'gid' | 'mode' | 'isFile' | 'isDirectory' | 'isSymbolicLink'>;
+type DockerPaths = { resolve(path: string): string; stat(path: string): DockerPathInfo };
+const dockerPaths: DockerPaths = { resolve: realpathSync, stat: lstatSync };
+function notTrusted() {
+  return new Error('Installed macOS OMA requires Docker to be owned by the stack user or administrator and not publicly writable.');
+}
+
+export function trustedMacDocker(path: string, uid: number, paths = dockerPaths) {
   if (!isAbsolute(path)) throw new Error('OMA_DOCKER_BIN must be an absolute executable path.');
-  const real = realpathSync(path);
-  for (let current = real; ; current = dirname(current)) {
-    const info = lstatSync(current);
-    if (![0, uid].includes(info.uid) || (info.mode & 0o022) || (current === real ? !info.isFile() || !(info.mode & 0o111) : !info.isDirectory())) {
-      throw new Error('Installed macOS OMA requires Docker to be owned by the stack user or administrator and not publicly writable.');
+  const real = paths.resolve(path);
+  const homebrewEntry = homebrewPrefixes.find(base => path === `${base}/bin/docker`);
+  const cellar = `${homebrewEntry}/Cellar/docker/`;
+  const prefix = uid !== 0 && homebrewEntry && real.startsWith(cellar) &&
+    /^[^/]+\/bin\/docker$/.test(real.slice(cellar.length)) ? homebrewEntry : undefined;
+  const trustedOwner = (entry: DockerPathInfo) => entry.uid === 0 || entry.uid === uid;
+  const checkDirectories = (path: string) => {
+    for (let current = path; ; current = dirname(current)) {
+      const entry = paths.stat(current);
+      // Standard Homebrew directories may be writable by macOS administrators,
+      // but never by a regular group or other users. Never allow this under sudo.
+      const brewAdmin = prefix && (current === prefix || current.startsWith(`${prefix}/`)) && entry.gid === macAdminGid;
+      if (!entry.isDirectory() || !trustedOwner(entry) || (entry.mode & (brewAdmin ? 0o002 : 0o022))) throw notTrusted();
+      if (current === '/') break;
     }
-    if (current === '/') break;
+  };
+  const executable = paths.stat(real);
+  if (!executable.isFile() || !trustedOwner(executable) || (executable.mode & 0o022) || !(executable.mode & 0o111)) throw notTrusted();
+  checkDirectories(dirname(real));
+  if (homebrewEntry) {
+    const link = paths.stat(path);
+    if ((prefix && !link.isSymbolicLink()) || !trustedOwner(link)) throw notTrusted();
+    checkDirectories(dirname(path));
   }
-  return real;
+  // Save the standard Homebrew link so a formula upgrade doesn't strand the pin.
+  return { binary: real, pin: prefix ? path : real };
+}
+
+const macDockerDiscovery = {
+  locate: () => Bun.which('docker') ?? (existsSync('/opt/homebrew/bin/docker') ? '/opt/homebrew/bin/docker' : null),
+  trust: trustedMacDocker,
+  socket(binary: string, context?: string): string {
+    const result = run(binary, ['context', 'inspect', '--format', '{{json .Endpoints.docker.Host}}', ...(context ? ['--', context] : [])], true, installedBaseEnv, 15_000);
+    return JSON.parse(result);
+  },
+};
+
+export function resolveMacDocker(pin: NativeDockerPin | undefined, env: NodeJS.ProcessEnv, uid: number, discovery = macDockerDiscovery) {
+  const path = pin?.binary ?? (env.OMA_DOCKER_BIN || (uid === 0 ? null : discovery.locate()) || defaultMacDocker);
+  let executable: ReturnType<typeof trustedMacDocker>;
+  try { executable = discovery.trust(path, uid); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    throw new Error(`Docker executable not found at ${path}. Install the Docker CLI or select a trusted executable with OMA_DOCKER_BIN.`, { cause: error });
+  }
+  const host = pin?.host ?? (env.DOCKER_HOST || (uid === 0 ? linuxDocker.host : discovery.socket(executable.binary, env.DOCKER_CONTEXT)));
+  if (typeof host !== 'string' || !host.startsWith('unix:///') || /[\x00\r\n]/.test(host)) {
+    throw new Error('Installed OMA requires a local Unix Docker socket, not a remote Docker context.');
+  }
+  return { binary: executable.binary, pin: { binary: executable.pin, host } };
 }
 
 export function installedDocker(pin?: NativeDockerPin) {
   const mac = process.platform === 'darwin';
   const uid = process.geteuid!();
-  const selected = mac ? pin ?? { binary: process.env.OMA_DOCKER_BIN || '/usr/local/bin/docker',
-    host: process.env.DOCKER_HOST || 'unix:///var/run/docker.sock' } : linuxDocker;
-  const { host } = selected;
-  if (!host.startsWith('unix:///') || host.includes('\n') || host.includes('\r')) {
-    throw new Error('Installed OMA requires a local Unix Docker socket, not a remote Docker context.');
-  }
-  const binary = mac ? trustedExecutable(selected.binary, uid) : selected.binary;
-  const dockerPin = { binary, host };
+  const { binary, pin: dockerPin } = mac ? resolveMacDocker(pin, process.env, uid) : { binary: linuxDocker.binary, pin: linuxDocker };
+  const { host } = dockerPin;
   const env = { ...installedBaseEnv, DOCKER_HOST: host };
   const command = (args: string[], extra: NodeJS.ProcessEnv = {}) => run(binary, args, true, { ...env, ...extra });
   const probe = (args: string[]) => run(binary, args, true, env, 15_000);
