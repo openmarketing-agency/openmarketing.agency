@@ -5,12 +5,14 @@ calls one of the analyst profile's MCP routes. Restricted builtins back up the p
 """
 
 import builtins
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 import importlib
 import json
 import sys
 
 import anyio
+from anyio.from_thread import start_blocking_portal
 
 from hermes_cli.oma_campaigns.collectors import ALLOWED_IMPORTS, BLOCKED_NAMES
 
@@ -28,7 +30,8 @@ def _decode(result) -> object:
         return text
 
 
-async def _call(server: dict, name: str, arguments: dict):
+@asynccontextmanager
+async def _session(server: dict):
     from mcp import ClientSession
     from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
@@ -36,28 +39,54 @@ async def _call(server: dict, name: str, arguments: dict):
         async with streamable_http_client(server["url"], http_client=client) as streams:
             async with ClientSession(streams[0], streams[1]) as session:
                 await session.initialize()
-                with anyio.fail_after(TOOL_TIMEOUT):
-                    result = await session.call_tool(name, arguments)
+                yield session
+
+
+async def _call(session, name: str, arguments: dict):
+    with anyio.fail_after(TOOL_TIMEOUT):
+        result = await session.call_tool(name, arguments)
     if getattr(result, "isError", False):
         raise RuntimeError(f"{name} returned an error: {str(_decode(result))[:400]}")
     return _decode(result)
 
 
+class Tools:
+    """One MCP session per server for the whole run: connecting costs more than most calls."""
+
+    def __init__(self, servers: dict):
+        self.names = sorted(servers)
+        self._servers, self._open, self._runner, self._portal = servers, {}, None, None
+
+    def call(self, server: str, name: str, arguments: dict):
+        if server not in self._servers:
+            raise ValueError(f"No MCP route named {server!r}; this profile has {sorted(self._servers) or 'none'}.")
+        if not isinstance(name, str) or not isinstance(arguments, dict):
+            raise ValueError("Call ctx.tool(server, tool_name, {arguments}).")
+        if self._portal is None:
+            self._runner = start_blocking_portal()
+            self._portal = self._runner.__enter__()
+        if server not in self._open:
+            manager = self._portal.wrap_async_context_manager(_session(self._servers[server]))
+            self._open[server] = (manager, manager.__enter__())
+        return self._portal.call(_call, self._open[server][1], name, arguments)
+
+    def close(self) -> None:
+        for manager, _ in self._open.values():
+            try:
+                manager.__exit__(None, None, None)
+            except Exception:  # A session that fails to close has already done its work.
+                pass
+        if self._runner is not None:
+            self._runner.__exit__(None, None, None)
+
+
 class Context:
     """What a collector sees: its campaign, its measure, the time, and the profile's tools."""
 
-    def __init__(self, campaign_id: str, measure: dict, servers: dict):
+    def __init__(self, campaign_id: str, measure: dict, tools: Tools):
         self.campaign_id, self.measure, self.now = campaign_id, dict(measure), datetime.now(UTC)
-        self.servers = sorted(servers)
-        self.tool = lambda server, name, arguments=None: self._tool(servers, server, name, arguments or {})
-
-    @staticmethod
-    def _tool(servers: dict, server: str, name: str, arguments: dict):
-        if server not in servers:
-            raise ValueError(f"No MCP route named {server!r}; this profile has {sorted(servers) or 'none'}.")
-        if not isinstance(name, str) or not isinstance(arguments, dict):
-            raise ValueError("Call ctx.tool(server, tool_name, {arguments}).")
-        return anyio.run(_call, servers[server], name, arguments)
+        self.servers = tools.names
+        self.tool = lambda server, name, arguments=None: tools.call(server, name, arguments or {})
 
 
 def _import(name, globals=None, locals=None, fromlist=(), level=0):
@@ -71,8 +100,8 @@ def main() -> int:
     request = json.loads(sys.stdin.read())
     safe = {key: value for key, value in vars(builtins).items() if key not in BLOCKED_NAMES}
     namespace = {"__builtins__": {**safe, "__import__": _import}, "__name__": "collector"}
-    ctx = Context(request["campaign_id"], request["measure"], request["servers"])
-    del request["servers"]
+    tools = Tools(request.pop("servers"))
+    ctx = Context(request["campaign_id"], request["measure"], tools)
     try:
         exec(compile(request["code"], "collector.py", "exec"), namespace)  # Checked code, restricted builtins.
         rows = namespace["collect"](ctx)
@@ -81,6 +110,8 @@ def main() -> int:
         while isinstance(error, BaseExceptionGroup) and len(error.exceptions) == 1:
             error = error.exceptions[0]  # anyio wraps the real cause, such as a refused connection.
         print(json.dumps({"error": f"{type(error).__name__}: {error}"}))
+    finally:
+        tools.close()
     return 0
 
 

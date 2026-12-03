@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { dashboardSystemPrompt, validateAnalyticsProgram } from "../lib/server/analytics-program";
-import { compactStatCards, measurementLabel, printDashboard, recordsSection, repairDashboard, starterDashboard } from "../lib/server/analytics-repair";
+import { compactStatCards, measurementLabel, printDashboard, recordsSection, repairDashboard, starterDashboard, tooltipsFor } from "../lib/server/analytics-repair";
 import type { MeasurementField } from "../lib/server/campaign-observations";
 
 const field = (id: string, path: MeasurementField["path"], numeric = true, metric = "search_performance", source = "google-search-console"): MeasurementField =>
@@ -151,4 +151,15 @@ test("rows of single-number cards become KPI strips, and stat cards beside a cha
   // A Stat beside a chart is the design's hero pairing, so it stays a card.
   assert.match(compact, /Card\("Followers", \[Stat\(/);
   assert.equal(compactStatCards(compact, fields), compact);
+});
+
+test("every tile and card explains what it shows on hover, from its measure's description", () => {
+  const described = fields.map((item, index) => index === 0 ? { ...item, description: "Clicks from Google search results." } : item);
+  const tips = tooltipsFor(starterDashboard(described), described);
+  const values = Object.values(tips);
+  assert.ok(values.includes("Clicks from Google search results."), JSON.stringify(tips));
+  // A measure without a description still says what it is and where it comes from.
+  assert.ok(values.some((tip) => tip.endsWith("from LinkedIn.")), JSON.stringify(tips));
+  assert.ok(values.includes("Every saved record behind this dashboard, newest first."), "the records table explains itself");
+  assert.deepEqual(tooltipsFor("not a program", described), {});
 });

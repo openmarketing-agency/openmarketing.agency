@@ -660,3 +660,61 @@ export function compactStatCards(source: string, fields: MeasurementField[] = []
   });
   return changed ? printDashboard(sections) : source;
 }
+
+
+// ---------------------------------------------------------------------------------------------------------
+// Tooltips
+
+const datasetInfo: Record<string, string> = {
+  sources: "How many records each connected source has saved in this period.",
+  observations: "Every saved record behind this dashboard, newest first.",
+};
+
+/** Every binding anywhere inside a node, in reading order. */
+function bindingsIn(value: unknown, found: Binding[] = []): Binding[] {
+  const binding = bindingOf(value);
+  if (binding) {
+    found.push(binding);
+  } else if (isElementNode(value)) {
+    Object.values(value.props).forEach((prop) => bindingsIn(prop, found));
+  } else if (Array.isArray(value)) {
+    value.forEach((item) => bindingsIn(item, found));
+  }
+  return found;
+}
+
+/**
+ * What each KPI tile and card shows, in one sentence for its hover tooltip, keyed by the tile's label or the
+ * card's title: the description of the first measurement it binds, or what the sources and records datasets
+ * are. Computed on every read, so saved dashboards get tooltips too and a new plan's descriptions apply at once.
+ */
+export function tooltipsFor(source: string, fields: MeasurementField[]): Record<string, string> {
+  let root: Node | null | undefined;
+  try {
+    root = parser.parse(source).root;
+  } catch {
+    return {};
+  }
+  const byId = new Map(fields.map((field) => [field.id, field]));
+  const tips: Record<string, string> = {};
+  const infoOf = (node: Node) => {
+    for (const binding of bindingsIn(node.typeName === "Kpi" ? node.props.value : node.props.content)) {
+      if (binding.dataset === "measurements") {
+        const field = byId.get(binding.id);
+        if (field) return field.description ?? `${labelOf(field)} from ${sourceName(field.source)}.`;
+      } else if (binding.dataset in datasetInfo) {
+        return datasetInfo[binding.dataset];
+      }
+    }
+  };
+  const visit = (value: unknown) => {
+    if (Array.isArray(value)) return value.forEach(visit);
+    if (!isElementNode(value)) return;
+    const name = text(value.typeName === "Kpi" ? value.props.label : value.typeName === "Card" ? value.props.title : undefined);
+    const info = name && infoOf(value);
+    if (name && info && !(name in tips)) tips[name] = info;
+    Object.values(value.props).forEach(visit);
+  };
+  visit(root);
+  return tips;
+}

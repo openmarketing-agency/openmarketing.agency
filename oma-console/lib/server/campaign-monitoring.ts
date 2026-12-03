@@ -6,7 +6,7 @@ import { workspaceRequest, WorkspaceRequestError } from "./agent-workspace";
 import { measurementFieldId, type MeasurementField } from "./campaign-observations";
 
 const measure = z.object({
-  id: z.string(), label: z.string(), question: z.string(), source: z.string(), metric: z.string(),
+  id: z.string(), label: z.string(), question: z.string(), description: z.string().optional(), source: z.string(), metric: z.string(),
   unit: z.string(), window: z.string(), how: z.string(), headline: z.boolean(),
 });
 export const monitoringPlan = z.object({
@@ -42,9 +42,10 @@ export async function planMonitoring(id: string) {
  * ones their rows will bind to.
  */
 export function plannedFields(plan: MonitoringPlan, campaignId: string): (MeasurementField & { label: string; periods: number; active: boolean })[] {
-  return plan.measures.map(({ source, metric, unit, label }) => ({
+  // Plans written before measures had a description explain each one by the question it answers.
+  return plan.measures.map(({ source, metric, unit, label, description, question }) => ({
     id: measurementFieldId(source, campaignId, metric, unit, []), source, account: campaignId, metric, unit, path: [],
-    numeric: true, label, periods: 0, active: false,
+    numeric: true, label, description: description ?? question, periods: 0, active: false,
   }));
 }
 
