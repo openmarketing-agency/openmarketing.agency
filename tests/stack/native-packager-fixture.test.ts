@@ -82,21 +82,22 @@ cp "$AGENTS/$asset" "$output"
   return { agents, out, archive, packageStack, registry, calls: () => readFileSync(calls, 'utf8') };
 }
 
-test('local native bundle uses exactly a checksummed native archive and the tagged console image', () => fixture(f => {
-  const arm = f.archive('arm64'); // No amd64 input is needed for this bundle.
-  stdout(f.packageStack('bundle-local', version, true));
-  const bundle = join(f.out, bundleName);
-  expect(readdirSync(f.out).sort()).toEqual([bundleName, `${bundleName}.sha256`]);
-  expect(readFileSync(`${bundle}.sha256`, 'utf8')).toBe(`${sha256(readFileSync(bundle))}  ${bundleName}\n`);
+test.each(['amd64', 'arm64'])('local native bundle uses only its Linux %s archive and Console image', (arch: 'amd64' | 'arm64') => fixture(f => {
+  const platform = `linux/${arch}`, name = `oma-v${version}-linux-${arch}.tar.gz`;
+  const agent = f.archive(arch);
+  stdout(f.packageStack('bundle-local', version, true, platform));
+  const bundle = join(f.out, name);
+  expect(readdirSync(f.out).sort()).toEqual([name, `${name}.sha256`]);
+  expect(readFileSync(`${bundle}.sha256`, 'utf8')).toBe(`${sha256(readFileSync(bundle))}  ${name}\n`);
   const tar = (...args: string[]) => stdout(command(['tar', ...args]));
   expect(tar('-tzf', bundle).toString().trim().split('\n')).toEqual(['oma-native-stack.json', 'images.tar', 'agent.tar.gz']);
   const manifest = JSON.parse(tar('-xOzf', bundle, 'oma-native-stack.json').toString());
-  expect(manifest).toEqual({ schema: 2, version, platform: 'linux/arm64', images: { console: { ref: releaseRef, id }, camofox: expect.any(String) }, agent: { 'linux/arm64': arm } });
-  expect(sha256(tar('-xOzf', bundle, 'agent.tar.gz'))).toBe(arm.sha256);
+  expect(manifest).toEqual({ schema: 2, version, platform, images: { console: { ref: releaseRef, id }, camofox: expect.any(String) }, agent: { [platform]: agent } });
+  expect(sha256(tar('-xOzf', bundle, 'agent.tar.gz'))).toBe(agent.sha256);
   expect(tar('-xOzf', bundle, 'images.tar').toString()).toBe(`${releaseRef}\n`);
-  expect(f.calls()).toContain('docker save --platform linux/arm64 -o ');
+  expect(f.calls()).toContain(`docker save --platform ${platform} -o `);
   expect(f.calls()).not.toMatch(/docker (pull|tag)|curl /);
-}));
+}, arch));
 
 test('local native bundle rejects tamper and correct-checksum wrong architecture before saving images', () => fixture(f => {
   const { asset } = f.archive('arm64');

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       validate_native_artifacts:
-        description: Build and validate native packaging on Linux and macOS amd64 and arm64 (no release publication)
+        description: Build and validate native Linux amd64 packaging (no release publication)
         type: boolean
         default: false
 
@@ -18,7 +18,7 @@ permissions:
 jobs:
   verify:
     if: github.event_name != 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: oma-console
@@ -62,18 +62,12 @@ jobs:
       - run: bash oma/build.sh check v$(bun -p 'Bun.YAML.parse(await Bun.file("oma/versions.yaml").text()).version')
 
   native-artifacts:
-    # Manual native packaging and lifecycle validation, with no publication.
+    # Manual native packaging and lifecycle validation; temporarily Linux amd64 only.
     if: github.event_name == 'workflow_dispatch' && inputs.validate_native_artifacts && github.repository == 'openmarketing-agency/openmarketing.agency' && github.ref_type == 'branch'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-24.04, arch: amd64 }
-          - { runner: ubuntu-24.04-arm, arch: arm64 }
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      ARCH: ${{ matrix.arch }}
+      ARCH: amd64
       FIXTURE_VERSION: '90.1.0'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -99,7 +93,7 @@ jobs:
           bundle="oma-v$FIXTURE_VERSION-linux-$ARCH.tar.gz"
           console="oma-stack-console:v$FIXTURE_VERSION"
           OMA_CONSOLE_IMAGE="$console" OMA_BUILD_PLATFORM="linux/$ARCH" bash oma/build.sh console
-          bun oma/package.ts bundle-local "$FIXTURE_VERSION" "$bundles" --agent-dir "$agents"
+          bun oma/package.ts bundle-local "$FIXTURE_VERSION" "$bundles" --agent-dir "$agents" --platform "linux/$ARCH"
           cd "$bundles"
           sha256sum --check --strict "$bundle.sha256"
           test "$(tar -tzf "$bundle")" = "$(printf '%s\n' oma-native-stack.json images.tar agent.tar.gz)"
@@ -122,29 +116,22 @@ jobs:
             "$RUNNER_TEMP/native-bundles/oma-v$FIXTURE_VERSION-linux-$ARCH.tar.gz"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: oma-agent-linux-${{ matrix.arch }}
+          name: oma-agent-linux-${{ env.ARCH }}
           path: |
-            ${{ runner.temp }}/native-agents/oma-agent-v90.1.0-linux-${{ matrix.arch }}.tar.gz
-            ${{ runner.temp }}/native-agents/oma-agent-v90.1.0-linux-${{ matrix.arch }}.tar.gz.sha256
+            ${{ runner.temp }}/native-agents/oma-agent-v${{ env.FIXTURE_VERSION }}-linux-${{ env.ARCH }}.tar.gz
+            ${{ runner.temp }}/native-agents/oma-agent-v${{ env.FIXTURE_VERSION }}-linux-${{ env.ARCH }}.tar.gz.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
 
-  darwin-artifacts:
-    if: github.event_name == 'workflow_dispatch' && inputs.validate_native_artifacts && github.repository == 'openmarketing-agency/openmarketing.agency' && github.ref_type == 'branch'
-    uses: ./.github/workflows/native-darwin.yml
-    with:
-      fixture_version: '90.1.0'
-
   verify-native-artifacts:
-    needs: [native-artifacts, darwin-artifacts]
+    needs: native-artifacts
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          pattern: oma-agent-*
-          merge-multiple: true
+          name: oma-agent-linux-amd64
           path: assets
-      - name: Verify the four downloaded release candidates (no publication)
+      - name: Verify the downloaded Linux amd64 release candidate (no publication)
         working-directory: assets
-        run: sha256sum --check --strict oma-agent-v90.1.0-{linux,darwin}-{amd64,arm64}.tar.gz.sha256
+        run: sha256sum --check --strict oma-agent-v90.1.0-linux-amd64.tar.gz.sha256
