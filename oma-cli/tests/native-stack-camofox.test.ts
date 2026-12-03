@@ -52,7 +52,7 @@ async function withFixture(enabled: boolean, use: (fixture: {
   workers(): string[]; key(): string; holdConfigure(): { entered: Promise<void>; release(): void }; hasLock(): boolean;
   composeCalls: string[][]; failNextDown(): void;
 }) => Promise<void>) {
-  const dir = fs.mkdtempSync(join(tmpdir(), 'oma-camofox-'));
+  const dir = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'oma-camofox-')));
   const cwd = process.cwd(), mask = process.umask(), oma = join(dir, '.oma');
   const settings = nativeDeploymentSettings(dir, enabled);
   const browserFile = join(oma, 'camofox.key');
