@@ -1655,19 +1655,21 @@ The summary model **must** have a context window at least as large as your main 
 
 ## OMA Channel Notifications
 
-The running messaging gateway sends alerts for open publication approvals, blocked Kanban tasks, native host incidents that have reached the managed **Maintenance** board, and onboarding plans awaiting confirmation. Blocker alerts identify tasks that need operator input. The gateway also sends a generic notice for an open structured clarification or tool approval in OMA Console chat.
+The running messaging gateway sends alerts for open publication approvals, blocked Kanban tasks, native host incidents that have reached the managed **Maintenance** board, and onboarding plans awaiting confirmation. Blocker alerts identify tasks that need operator input. The gateway also sends alerts for structured questions and tool approvals awaiting a response in OMA Console chat.
 
 When Telegram, Discord, Slack, or Signal is connected and has one saved allowed user, OMA sends alerts to that user’s private chat. Telegram users must tap **Start** in their bot chat first. In Signal, alerts to the linked number appear in **Note to Self**. A linked personal WhatsApp account receives alerts in **Message yourself**.
 
 An explicit `gateway.oma_notifications.destinations` entry takes precedence over automatic delivery on its platform. Each entry requires `platform` and `chat_id` and may include `thread_id` and `scope_id` for routing. Use quoted strings for IDs. Set `gateway.oma_notifications.auto_direct_messages` to `false` to turn off automatic delivery while keeping explicit destinations. The existing `auto_telegram_dm: false` setting still opts Telegram out. Set `gateway.oma_notifications.enabled` to `false` to disable alerts and the OMA attention commands.
 
-`gateway.oma_notifications.console_url` is the OMA Console origin used to build review links. An approval alert shows the campaign, the post title, the platform and account, a caption preview of up to 700 characters, the release time, and a review link when configured. Where the platform supports it, the first image follows as a separate message. A blocker alert shows the task, its reason, and a link when configured.
+`gateway.oma_notifications.console_url` is the OMA Console origin used to build review links. An approval alert shows the campaign, the post title, the platform and account, the release time, and a review link when configured. Private actionable alerts in Telegram, Slack, Signal, and personal WhatsApp include a separate message with the draft text or blocker details. Where the platform supports it, the first image follows as a separate message.
 
-You can act on publication and blocker alerts in automatic Telegram DMs and explicitly configured destination chats. Telegram, Slack, Discord, and WhatsApp Business support **Approve and queue**, **Comment**, and **Unblock** buttons in these chats. You can also reply `approve` to approve a publication, send your comment in reply to a blocker, or reply `unblock` to resume the task. Alert codes support typed commands such as `approve 1a2b3c4d`.
+Automatic Slack, Signal, and personal WhatsApp alerts support publication approvals, blocker comments, and answers to open Console questions. Slack provides buttons and a reply form. In Signal or WhatsApp, reply to the alert or use the printed command. For a Console tool approval, use **Approve once** or **Deny** in Slack, or reply `approve` or `deny` in Signal or WhatsApp. The action applies to the exact alert and its current private recipient.
 
-Open **Incidents** for incident details and the onboarding progress page to confirm an onboarding plan. The content of Console prompts and their responses stay in the original Console chat. Respond to prompts received directly in a messaging app in their original chat. Enter credentials or answer informal questions where the agent requests them.
+Automatic Discord publication alerts show **Approve and queue** in the recipient’s DM. Automatic Telegram and explicitly configured destination chats support publication and blocker actions. To act from a text alert, reply `approve` to a publication, reply with your comment to a blocker, or reply `unblock` to resume the task.
 
-The `/approval` and `/blockers` lists are available in chats served by the default OMA Agent where the gateway’s messaging and slash command rules allow them. To open full blocker details, add a direct-chat destination and set its `user_id` to the operator’s ID from `/whoami`.
+Review open incidents on **Incidents** and confirm plans on the onboarding progress page. Enter credentials or answer informal questions where the agent requests them.
+
+The `/approval` and `/blockers` lists are available in chats served by the default OMA Agent where the gateway’s messaging and slash command rules allow them.
 
 Set `allow_actions: true` on an authorized direct-chat destination to let that operator confirm reviewed publication approvals and add blocker replies with `/approval` and `/blockers`. This setting does not affect the alert buttons, replies and codes described above. Replies are task comments. Review confirmations expire after ten minutes and are tied to the sender, chat, publication revision, and schedule version.
 

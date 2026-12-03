@@ -1,4 +1,4 @@
-"""Tests for WhatsApp owner-message metadata and source-level text tagging.
+"""Tests how WhatsApp projects authenticated bridge identities and exact alert replies.
 
 The Node bridge sets ``fromOwner: true`` on inbound `fromMe` messages that
 look owner-typed (linked-device send, not echoed from /send) when the
@@ -6,8 +6,8 @@ operator opts into ``WHATSAPP_FORWARD_OWNER_MESSAGES``.  These tests pin
 the adapter's responsibility: lift that flag onto
 ``MessageEvent.metadata["whatsapp_from_owner"]``, prefix ``MessageEvent.text``
 with ``[owner reply] ``, and otherwise leave metadata absent and text
-unchanged.  The env-var gate itself lives in the bridge — the adapter just
-trusts the payload.
+unchanged. Self-chat messages carry the linked JID separately so an alert
+reply can match its sender and quoted stanza across phone and LID chat forms.
 """
 
 from __future__ import annotations
@@ -91,5 +91,88 @@ def test_from_owner_does_not_double_prefix_when_already_tagged():
     assert event is not None
     assert event.metadata.get("whatsapp_from_owner") is True
     assert event.text == "[owner reply] already tagged"
+
+
+@pytest.mark.asyncio
+async def test_self_chat_reply_carries_the_verified_chat_and_stanza_even_on_a_lid():
+    adapter = _make_adapter()
+    self_chat = "6281234567890@s.whatsapp.net"
+    lid = "67890123456789@lid"
+    payload = _dm_payload(
+        chatId=lid, senderId=lid, selfChatJid=self_chat, hasQuotedMessage=False, quotedMessageId="OMA-ALERT",
+    )
+
+    event = await adapter._build_message_event(payload)
+
+    assert event is not None
+    assert event.source.chat_id == lid
+    assert event.source.user_id == lid
+    assert event.source.user_id_alt == self_chat
+    assert event.metadata["whatsapp_self_chat"] == self_chat
+    assert event.reply_to_message_id == "OMA-ALERT"
+    assert event.text == payload["body"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allow_from, accepted", [
+    ("6281234567890", True),
+    ("67890123456789@lid", True),
+    ("6281234567891", False),
+])
+async def test_self_chat_reply_honors_the_configured_allowlist(allow_from, accepted):
+    adapter = _make_adapter()
+    adapter._dm_policy = "allowlist"
+    adapter._allow_from = {allow_from}
+    lid = "67890123456789@lid"
+    event = await adapter._build_message_event(
+        _dm_payload(chatId=lid, senderId=lid, selfChatJid="6281234567890@s.whatsapp.net"),
+    )
+
+    assert (event is not None) is accepted
+
+
+@pytest.mark.asyncio
+async def test_personal_whatsapp_alert_replies_keep_separate_targets():
+    adapter = _make_adapter()
+    adapter._send_read_receipt = AsyncMock()
+    adapter.handle_message = AsyncMock()
+    adapter._enqueue_text_event = MagicMock()
+    adapter._busy_text_mode = "queue"
+    chat = "6281234567890@s.whatsapp.net"
+
+    for body, target in (("approve", "APPROVAL"), ("My answer", "QUESTION")):
+        await adapter._process_inbound(_dm_payload(body=body, selfChatJid=chat, quotedMessageId=target))
+    replies = [call.args[0] for call in adapter.handle_message.await_args_list]
+
+    assert [(event.text, event.reply_to_message_id) for event in replies] == [
+        ("approve", "APPROVAL"), ("My answer", "QUESTION"),
+    ]
+    assert all(not adapter._is_queue_text_debounce_candidate(event) for event in replies)
+    adapter._enqueue_text_event.assert_not_called()
+    await adapter._process_inbound(_dm_payload(selfChatJid=chat))
+    ordinary = adapter._enqueue_text_event.call_args.args[0]
+    assert adapter._is_queue_text_debounce_candidate(ordinary)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("overrides", [
+    {"isGroup": True},
+    {"fromOwner": True},
+    {"chatId": "6281234567890@broadcast"},
+    {"selfChatJid": "6281234567890@g.us"},
+    {"selfChatJid": None},
+])
+async def test_nonself_payloads_do_not_get_an_oma_self_chat_identity(overrides):
+    adapter = _make_adapter()
+    adapter._should_process_message = lambda *_args, **_kwargs: True
+    payload = _dm_payload(selfChatJid="6281234567890@s.whatsapp.net", quotedMessageId="OMA-ALERT")
+    payload.update(overrides)
+
+    event = await adapter._build_message_event(payload)
+
+    assert event is not None
+    assert "whatsapp_self_chat" not in event.metadata
+    assert event.source.user_id_alt is None
+    assert event.reply_to_message_id is None
 
 

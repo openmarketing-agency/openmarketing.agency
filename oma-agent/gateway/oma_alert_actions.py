@@ -10,8 +10,8 @@ platform also accepts a reply to the alert or a typed ``<action> <code> [text]``
 * Console tool approval: ``allow`` (approve once) and ``deny``
 * Console question: ``comment`` with the answer
 
-Anyone in a configured destination chat may act; the chat itself is the authorization boundary, so an
-action from any other chat is ignored.
+Actions in configured destinations use the destination's chat authorization. Automatic personal
+alerts also verify the delivery, recipient, and current native connection.
 """
 
 from __future__ import annotations
@@ -53,15 +53,17 @@ _ACTION_KINDS = {
 }
 _RECORD_KINDS = frozenset(kind for kinds in _ACTION_KINDS.values() for kind in kinds)
 _CONSOLE_KINDS = frozenset(("tool_approval", "console_input"))
+PERSONAL_ALERT_PLATFORMS = frozenset(("slack", "signal", "whatsapp"))
+PERSONAL_ALERT_KINDS = frozenset(("approval", "blocker", *_CONSOLE_KINDS))
 _COMMENT_TITLES = {"blocker": "Comment on blocker", "input": "Request plan changes", "console_input": "Answer OMA"}
 _STORE_LIMIT = 500
 _COMMENT_LIMIT = 4000
 _LOCK = threading.Lock()
-_RUNNER = None  # the gateway runner, bound by the notifier, to answer Console prompts
+_RUNNER = None  # The notifier binds the active runner for actions that need a live adapter.
 
 
 def bind_runner(runner) -> None:
-    """Remember the gateway runner so a chat can answer the Console prompts it was alerted to."""
+    """Bind the gateway runner for alert actions that need a live adapter."""
     global _RUNNER
     _RUNNER = runner
 
@@ -211,7 +213,8 @@ def _save(home: Path, data: dict) -> None:
 
 
 def remember_alert(home: Path, kind: str, item: AttentionItem, platform: str, chat_id: str,
-                   message_id: Optional[str]) -> None:
+                   message_id: Optional[str], *, discord_dm_user: str = "",
+                   personal_recipient: tuple[str, str] | None = None) -> None:
     """Record what an alert's code refers to, and the sent message a reply would point at."""
     code = item_code(kind, item)
     with _LOCK:
@@ -220,10 +223,20 @@ def remember_alert(home: Path, kind: str, item: AttentionItem, platform: str, ch
         messages = [m for m in record.get("messages", []) if isinstance(m, list) and len(m) == 3]
         if message_id:
             messages.append([platform, chat_id, str(message_id)])
+        discord_approval = ([chat_id, discord_dm_user, str(message_id)]
+                            if kind == "approval" and platform == "discord" and discord_dm_user and message_id
+                            else record.get("discord_dm_approval"))
+        deliveries = record.get("personal_deliveries")
+        deliveries = dict(deliveries) if isinstance(deliveries, dict) else {}
+        if personal_recipient is not None and message_id:
+            user_id, scope_id = personal_recipient
+            deliveries[platform] = [chat_id, user_id, scope_id, str(message_id)]
         data[code] = {
             "kind": kind, "key": list(item.key), "label": item.label, "at": time.time(),
             "schedule_version": item.schedule_version, "messages": messages[-20:],
             **({"choices": list(item.choices)} if item.choices else {}),
+            **({"discord_dm_approval": discord_approval} if discord_approval else {}),
+            **({"personal_deliveries": deliveries} if deliveries else {}),
         }
         _save(home, data)
 
@@ -441,6 +454,105 @@ async def act(platform: str, chat_id: str, user_name: str, action: str, code: st
                       action, code, body)
 
 
+def _approve_discord_dm_sync(home: Path, chat_id: str, user_id: str, message_id: str,
+                             name: str, code: str) -> ActionResult:
+    from gateway.oma_notifications import OmaNotifications
+
+    # Recheck the saved allowlist in case the operator changed or disabled the connection.
+    if ("discord", user_id) not in OmaNotifications(home).settings().direct_recipients:
+        return ActionResult(False, "This Discord account is no longer set up for OMA approval alerts.")
+    record = _record(home, code)
+    if record is None:
+        return ActionResult(False, "OMA hasn't verified this approval button yet. Try again or open OMA.")
+    if record["kind"] != "approval" or record.get("discord_dm_approval") != [chat_id, user_id, message_id]:
+        return ActionResult(False, "This button belongs to a different OMA approval message.")
+    return _apply(home, record, _actor(name, "discord"), "approve", "")
+
+
+async def approve_discord_dm(chat_id: str, user_id: str, message_id: str, name: str, code: str) -> ActionResult:
+    """Approve a publication from the exact Discord DM message sent to the saved recipient."""
+    from gateway.config import Platform
+    from gateway.delivery import resolve_delivery_transport
+
+    runner = _RUNNER
+    transport = resolve_delivery_transport(Platform.DISCORD, runner.config, runner.adapters) if runner else None
+    if transport is None or transport.is_relay or not transport.adapter.is_connected:
+        return ActionResult(False, "Connect Discord in OMA before approving from this chat.")
+    return await asyncio.to_thread(_approve_discord_dm_sync, _home(), chat_id, user_id, message_id, name, code)
+
+
+def _personal_delivery(record, platform: str) -> list:
+    deliveries = record.get("personal_deliveries") if record else None
+    proof = deliveries.get(platform) if isinstance(deliveries, dict) else None
+    return proof if isinstance(proof, list) and len(proof) == 4 else []
+
+
+def _check_personal_alert(home: Path, platform: str, chat_id: str, user_id: str, scope_id: str,
+                          message_id: str, action: str, code: str, body: str) -> ActionResult | dict:
+    from gateway.oma_notifications import OmaNotifications
+
+    record = _record(home, code)
+    proof = _personal_delivery(record, platform)
+    if not proof or not user_id or proof[:3] != [chat_id, user_id, scope_id] or (message_id and proof[3] != message_id):
+        return ActionResult(False, "OMA could not verify this alert. Use the original alert in your private chat.")
+    kind = record["kind"]
+    if kind not in PERSONAL_ALERT_KINDS or (action != "hint" and kind not in _ACTION_KINDS.get(action, ())):
+        return ActionResult(False, "That action does not apply to this alert.")
+    if action == "comment" and not body.strip():
+        return ActionResult(False, "Enter your reply.")
+    # A changed allowlist, a manual destination, or a disconnect revokes the automatic route.
+    current = (platform, "" if platform == "whatsapp" else user_id)
+    if current not in OmaNotifications(home).settings().direct_recipients:
+        return ActionResult(False, "This chat is no longer set up for automatic OMA alerts.")
+    return record
+
+
+async def _connected_personal_chat(runner, platform: str, chat_id: str, user_id: str, scope_id: str) -> bool:
+    from gateway.config import Platform
+    from gateway.delivery import resolve_delivery_transport
+
+    transport = resolve_delivery_transport(Platform(platform), runner.config, runner.adapters) if runner else None
+    if transport is None or transport.is_relay or not transport.adapter.is_connected:
+        return False
+    if platform == "signal":
+        return not scope_id and chat_id == user_id
+    adapter = transport.adapter
+    try:
+        chat = await asyncio.wait_for(adapter.oma_notification_dm("" if platform == "whatsapp" else user_id), timeout=3)
+        if platform == "slack":
+            return chat == chat_id and bool(scope_id) and adapter.oma_notification_scope(chat_id) == scope_id
+        return not scope_id and chat == chat_id == user_id
+    except Exception:
+        logger.debug("OMA could not verify the private alert chat on %s.", platform)
+        return False
+
+
+async def act_on_personal_alert(platform: str, chat_id: str, user_id: str, message_id: str, name: str,
+                                action: str, code: str, body: str = "", *, scope_id: str = "") -> ActionResult:
+    """Apply an action only to an alert delivered to this verified private chat and actor."""
+    if platform not in PERSONAL_ALERT_PLATFORMS:
+        return ActionResult(False, "This chat does not support automatic OMA actions.")
+    home = _home()
+    checked = await asyncio.to_thread(
+        _check_personal_alert, home, platform, chat_id, user_id, scope_id, message_id, action, code, body,
+    )
+    if isinstance(checked, ActionResult):
+        return checked
+    if not await _connected_personal_chat(_RUNNER, platform, chat_id, user_id, scope_id):
+        return ActionResult(False, "Reconnect this channel in OMA to act on alerts.")
+    if action == "hint":
+        return ActionResult(False, body)
+    actor = _actor(name, platform)
+    if checked["kind"] in _CONSOLE_KINDS:
+        from gateway.platforms.api_server_authority_runs import console_attention_prompts
+
+        kind = "approval" if checked["kind"] == "tool_approval" else "clarify"
+        if (*checked["key"], kind) not in console_attention_prompts(_RUNNER):
+            return ActionResult(False, "This Console request has already been answered or expired.", final=True)
+        return await _answer_console(checked, actor, action, body)
+    return await asyncio.to_thread(_apply, home, checked, actor, action, body)
+
+
 def _comment_prompt_sync(home: Path, platform: str, chat_ids: tuple[str, ...], code: str) -> ActionResult:
     if not _admitted(home, platform, chat_ids):
         return ActionResult(False, "This chat is not set up to act on OMA alerts.")
@@ -503,7 +615,35 @@ _HINTS = {
 }
 
 
-def _reply_target(home: Path, event: MessageEvent) -> Optional[tuple[str, str, str]]:
+def _personal_origins(home: Path, event: MessageEvent) -> tuple[tuple[str, str, str], ...]:
+    """Return candidate chat, actor, and workspace IDs from a native private reply."""
+    from gateway.session_identity import identity_of
+
+    source = event.source
+    platform = source.platform.value
+    if (platform not in PERSONAL_ALERT_PLATFORMS or source.chat_type != "dm" or event.internal
+            or not event.allow_gateway_control or source.delivered_via_upstream_relay):
+        return ()
+    identity = identity_of(source)
+    adapter = (getattr(_RUNNER, "adapters", None) or {}).get(source.platform)
+    if (identity is None or identity.authorization_home != home or identity.runtime_home != home
+            or adapter is None or identity.adapter() is not adapter):
+        return ()
+    if platform == "whatsapp":
+        own = event.metadata.get("whatsapp_self_chat")
+        return ((own, own, ""),) if isinstance(own, str) and own else ()
+    if platform == "signal":
+        if not source.user_id or source.chat_id != source.user_id:
+            return ()
+        senders = dict.fromkeys(value.lower() for value in (source.user_id, source.user_id_alt) if value)
+        return tuple((sender, sender, "") for sender in senders)
+    if source.user_id and source.scope_id:
+        return ((source.chat_id, source.user_id, source.scope_id),)
+    return ()
+
+
+def _reply_target(home: Path, event: MessageEvent,
+                  origins: tuple[tuple[str, str, str], ...] = ()) -> Optional[tuple[str, str, str]]:
     """``(action, code, body)`` when the message answers an OMA alert, else None."""
     text = (event.text or "").strip()
     if not text:
@@ -512,12 +652,28 @@ def _reply_target(home: Path, event: MessageEvent) -> Optional[tuple[str, str, s
         action, code, body = match[1].lower(), match[2].lower(), (match[3] or "").strip()
         return (action, code, body) if action != "comment" or body else None
     reply_to = getattr(event, "reply_to_message_id", None)
-    if not reply_to or text.startswith(("/", "!")):
+    if not reply_to:
         return None
     source = event.source
-    code = _code_for_message(home, source.platform.value, str(source.chat_id), str(reply_to))
+    platform = source.platform.value
+    chats = dict.fromkeys((str(source.chat_id), *(chat for chat, _, _ in origins)))
+    code = next((match for chat in chats if (match := _code_for_message(home, platform, chat, str(reply_to)))), None)
     if code is None or (record := _record(home, code)) is None:
         return None
+    if text.startswith(("/", "!")):
+        # Treat paths and rewritten admin phrases as literal text only in a reply to a
+        # verified personal alert that accepts free text.
+        proof = _personal_delivery(record, platform)
+        if (record["kind"] not in _ACTION_KINDS["comment"] or not proof
+                or tuple(proof[:3]) not in origins or proof[3] != str(reply_to)):
+            return None
+        original = getattr(event, "_plaintext_gateway_command_text", None)
+        if original is None and (command := event.get_command()):
+            from hermes_cli.commands import resolve_command
+
+            if resolve_command(command) is not None:
+                return None
+        text = (original or text).strip()
     action = _reply_action(record["kind"], text)
     if action == "hint":
         return ("hint", code, _HINTS[record["kind"]].format(code=code))
@@ -531,13 +687,30 @@ async def intercept(event: MessageEvent) -> Optional[str]:
     source = event.source
     try:
         home = _home()
-        target = await asyncio.to_thread(_reply_target, home, event)
+        origins = _personal_origins(home, event)
+        target = await asyncio.to_thread(_reply_target, home, event, origins)
         if target is None:
             return None
         platform, chat_ids = source.platform.value, (str(source.chat_id or ""), str(source.thread_id or ""))
+        action, code, body = target
+        if platform in PERSONAL_ALERT_PLATFORMS:
+            record = await asyncio.to_thread(_record, home, code)
+            proof = _personal_delivery(record, platform)
+            reply_to = str(event.reply_to_message_id or "")
+            if proof and (
+                proof[3] == reply_to
+                or (not reply_to and proof[0] in (chat_ids[0], *(chat for chat, _, _ in origins))
+                    and not await asyncio.to_thread(_admitted, home, platform, chat_ids))
+            ):
+                if tuple(proof[:3]) not in origins:
+                    return "OMA could not verify this reply. Use the original alert in your private chat."
+                result = await act_on_personal_alert(
+                    platform, proof[0], proof[1], reply_to, source.user_name or proof[1],
+                    action, code, body, scope_id=proof[2],
+                )
+                return result.message
         if not await asyncio.to_thread(_admitted, home, platform, chat_ids):
             return None  # not an alert chat: the message belongs to the agent
-        action, code, body = target
         if action == "hint":
             return body
         result = await _run(platform, chat_ids, _actor(source.user_name or source.user_id, platform), action, code, body)

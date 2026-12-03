@@ -596,7 +596,8 @@ async function startSocket() {
     }
   });
 
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+  const inboundSocket = sock;
+  inboundSocket.ev.on('messages.upsert', async ({ messages, type }) => {
     // In self-chat mode, your own messages commonly arrive as 'append' rather
     // than 'notify'. Accept both and filter agent echo-backs below.
     if (type !== 'notify' && type !== 'append') return;
@@ -846,6 +847,13 @@ async function startSocket() {
         continue;
       }
 
+      // Only owner-authored messages on the current socket in Message yourself
+      // can act on an OMA alert. Both official JID forms bind to one alert chat.
+      if (sock === inboundSocket && msg.key.fromMe === true && !isGroup) {
+        const ownChats = selfChatJids();
+        if (ownChats.includes(normalizeWhatsAppId(chatId))) event.selfChatJid = ownChats[0];
+      }
+
       messageStore.remember(msg);
       // Remember this message's already-downloaded media/text so a later
       // reply to it (even uncaptioned media) can resolve the original
@@ -932,13 +940,14 @@ app.get('/messages', (req, res) => {
   res.json(msgs);
 });
 
+function selfChatJids() {
+  if (WHATSAPP_MODE !== 'self-chat' || connectionState !== 'connected') return [];
+  return [sock?.user?.id, sock?.user?.lid].map(normalizeWhatsAppId)
+    .filter(jid => /^[1-9][0-9]{0,29}@(s\.whatsapp\.net|lid)$/.test(jid));
+}
+
 function selfChatJid() {
-  if (WHATSAPP_MODE !== 'self-chat' || connectionState !== 'connected') return null;
-  for (const address of [sock?.user?.id, sock?.user?.lid]) {
-    const jid = normalizeWhatsAppId(address);
-    if (/^[1-9][0-9]{0,29}@(s\.whatsapp\.net|lid)$/.test(jid)) return jid;
-  }
-  return null;
+  return selfChatJids()[0] ?? null;
 }
 
 function requireCurrentSelfChat(chatId, selfChatOnly) {

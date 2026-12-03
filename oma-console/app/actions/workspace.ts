@@ -8,7 +8,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/dal";
 import { approveCampaignPublication, changeCampaignPublicationSchedule, postCampaignPublicationNow } from "@/lib/server/agent-publications";
 import { completeAgentSetup, needsAgentSetup, requireAgentSetup } from "@/lib/server/agent-setup";
-import { saveCampaignIntegrationConnection, type IntegrationBinding } from "@/lib/server/agent-workspace";
+import { saveCampaignIntegrationConnection, updateCampaignIntegrations, type IntegrationBinding } from "@/lib/server/agent-workspace";
 import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-setup";
 import { prepareCampaignDashboard } from "@/lib/server/analytics";
 import { changeCampaignRunState, saveCampaignPlan, syncCampaignAgents, workspaceId, approveWorkspacePublication, listWorkspacePublications, publicationRevision, brandUpdate, knowledgeUpdate, playbookUpdate, saveCampaignConfiguration, saveCampaignMode, saveStandaloneModel, saveWorkspaceRecord, WorkspaceRequestError, type CampaignConfigurationResult, type StandaloneModelResult, type WorkspaceEdit } from "@/lib/server/agent-workspace";
@@ -82,6 +82,14 @@ export async function saveCampaignIntegrationConnectionAction(
 ) {
   return runCampaignAction(id, () => saveCampaignIntegrationConnection(id, {
     revision, integration_id: integrationId, binding,
+  }));
+}
+
+export async function updateCampaignToolAction(
+  id: string, integrationId: string, action: "add" | "remove", revision: string,
+) {
+  return runCampaignAction(id, () => updateCampaignIntegrations(id, {
+    revision, integration_id: integrationId, action,
   }));
 }
 

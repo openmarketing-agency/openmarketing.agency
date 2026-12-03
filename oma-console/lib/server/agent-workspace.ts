@@ -550,10 +550,13 @@ const toolIntegration = z.object({
   external_endpoints: z.array(z.object({ id: connectionId, name: z.string() })), applied: z.boolean(),
   explicit: z.boolean().optional(), effective_source: z.enum(["oma-managed", "composio", "external-mcp"]).nullish(),
   composio_status: z.string().optional(),
+  // Instant toolkits run on the Composio balance; they don't need a connected account.
+  composio_instant: z.boolean().optional(),
 }).transform((row) => row.id === "wordpress" && row.name.toLowerCase() === "wordpress" ? { ...row, name: "WordPress" } : row);
 export type ToolIntegration = z.infer<typeof toolIntegration>;
 const toolConnections = z.object({
   configured: z.boolean(), connections: z.record(toolkitSlug, z.boolean().nullable()),
+  instant: z.record(toolkitSlug, z.boolean()).optional(),
   revision: revision.optional(),
   // Old Agents included undeclared recommendations; do not render them or treat them as required for start.
   integrations: z.preprocess(
@@ -619,14 +622,15 @@ async function campaignToolReadiness(
     ? `Campaign started without a connection for: ${missing.map(({ name }) => name).join(", ")}. `
       + "Tasks that need these tools may fail or give weaker results. Connect them in Tools for the best results."
     : undefined;
-  for (const { name, binding, deployments, local_status, composio, external_endpoints } of selected) {
+  for (const { name, binding, deployments, local_status, composio, composio_instant, external_endpoints } of selected) {
     if (binding?.source === "oma-managed" && !deployments.some((deployment) =>
       deployment.instance_id === binding.instance_id && deployment.app_id === binding.app_id
       && deployment.deployment_id === binding.deployment_id && deployment.state === "running" && deployment.url
       && (!local_status || ["ready", "running", "connected"].includes(local_status)))) {
       return { error: `${name}: Start or reconnect the saved local deployment in Tools before starting the campaign.` };
     }
-    if (binding?.source === "composio" && (!composio || !tools.configured || tools.connections[composio] !== true)) {
+    if (binding?.source === "composio" && (!composio || !tools.configured
+      || (tools.connections[composio] !== true && !composio_instant))) {
       return { error: `${name}: Check the saved Composio connection in Tools before starting the campaign.` };
     }
     if (binding?.source === "external-mcp" && !external_endpoints.some(({ id }) => id === binding.endpoint_id)) {
@@ -634,6 +638,51 @@ async function campaignToolReadiness(
     }
   }
   return { warning };
+}
+
+const catalogTool = z.object({
+  id: workspaceId, slug: toolkitSlug, name: z.string(), instant: z.boolean().default(false),
+  local: z.boolean().optional(),
+  logo: z.string().nullish().transform((value) => {
+    const url = URL.parse(value ?? "");
+    return url?.protocol === "https:" && !url.username && !url.password ? url.href : null;
+  }),
+});
+export type CatalogTool = z.infer<typeof catalogTool>;
+const catalogSearch = z.object({ results: z.array(catalogTool).max(100), total: z.number().int().nonnegative() });
+export type CatalogSearch = z.infer<typeof catalogSearch>;
+
+/** Search the agent's integration catalog (Composio toolkits, with Composio Instant support marked). */
+export async function searchCampaignIntegrations(query: string, instantOnly = false): Promise<CatalogSearch> {
+  const params = new URLSearchParams({ q: query.trim().slice(0, 100), limit: "40", ...(instantOnly ? { instant: "1" } : {}) });
+  const result = catalogSearch.safeParse(await workspaceRequest(`/workspace/campaign-integrations?${params}`));
+  if (!result.success) throw new WorkspaceRequestError(502, "The agent workspace returned an invalid tool catalog.");
+  return result.data;
+}
+
+const campaignIntegrationsUpdate = z.strictObject({
+  revision, integration_id: workspaceId, action: z.enum(["add", "remove"]),
+});
+
+/** Add a Composio toolkit to the campaign's tools, or remove a tool and its saved source. */
+export async function updateCampaignIntegrations(id: string, input: unknown): Promise<CampaignConfigurationResult> {
+  const parsed = campaignIntegrationsUpdate.safeParse(input);
+  if (!workspaceId.safeParse(id).success || !parsed.success) {
+    throw new WorkspaceRequestError(422, "Reload the campaign and choose a tool to add or remove.");
+  }
+  return withCampaignEdit(id, async () => {
+    try {
+      z.object({ revision }).parse(await workspaceRequest(`/workspace/campaigns/${id}/integrations`, parsed.data, "POST"));
+      return { staged: true };
+    } catch (error) {
+      const status = error instanceof WorkspaceRequestError ? error.status : 502;
+      const message = status === 409 || status === 422
+        ? (error as WorkspaceRequestError).message
+        : [404, 405, 501].includes(status) ? "Update oma-agent to add or remove campaign tools."
+        : "Couldn’t confirm the tool change. Refresh before retrying.";
+      throw new WorkspaceRequestError(status, message);
+    }
+  });
 }
 
 const integrationConnectionUpdate = z.strictObject({

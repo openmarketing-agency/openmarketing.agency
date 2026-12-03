@@ -82,6 +82,19 @@ class TestSignalAdapterInit:
         assert "group123" in adapter.group_allow_from
 
 
+    def test_quoted_direct_reply_is_not_debounced_with_other_text(self, monkeypatch):
+        from gateway.platforms.event import MessageEvent
+        from gateway.session import SessionSource
+
+        adapter = _make_signal_adapter(monkeypatch)
+        adapter._busy_text_mode = "queue"
+        source = SessionSource(Platform.SIGNAL, "+15555550100", chat_type="dm", user_id="+15555550100")
+        event = MessageEvent(text="Use the existing account.", source=source)
+        assert adapter._is_queue_text_debounce_candidate(event)
+        event.reply_to_message_id = "1234567890000"
+        assert not adapter._is_queue_text_debounce_candidate(event)
+
+
 class TestSignalConnectCleanup:
     """Regression coverage for failed connect() cleanup."""
 
