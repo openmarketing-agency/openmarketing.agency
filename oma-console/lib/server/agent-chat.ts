@@ -124,11 +124,13 @@ async function sendRequest(config: Gateway, path: string, options: {
   body?: object;
   turnId?: string;
   streamSignal?: AbortSignal;
+  consoleRun?: boolean;
 } = {}) {
   const headers = new Headers({ Authorization: `Bearer ${config.key}` });
   if (options.body) headers.set("Content-Type", "application/json");
   if (options.turnId) headers.set("Idempotency-Key", options.turnId);
   if (options.streamSignal) headers.set("Accept", "text/event-stream");
+  if (options.consoleRun) headers.set("X-OMA-Console-Run", "1");
   let response: Response;
   try {
     response = await fetch(config.baseUrl + path, {
@@ -278,7 +280,7 @@ export async function startAgentRun(userId: string, input: unknown, scope?: Prof
   const agentMessage = await messageWithCampaignContext(message, campaignId);
   const config = await gateway(campaignId ? "default" : scope);
   const response = await sendRequest(config, "/runs", {
-    turnId, body: { session_id: sessionId, input: agentMessage },
+    turnId, body: { session_id: sessionId, input: agentMessage }, consoleRun: true,
   });
   const result = z.object({ run_id: runId }).safeParse(await readJson(response));
   if (!result.success) throw new AgentChatError(502, "oma-agent didn’t return a valid run identifier.");

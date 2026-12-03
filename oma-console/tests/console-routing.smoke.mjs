@@ -184,6 +184,12 @@ try {
   assert.ok([307, 401].includes((await request(channelsPath)).status));
   assert.equal((await request(channelsPath, { headers })).status, 503);
   assert.equal((await request(channelsPath, { method: "PUT", headers })).status, 415);
+  const updateSlack = (requestOrigin) => request(channelsPath, {
+    method: "PUT", headers: { ...headers, "Content-Type": "application/json", Origin: requestOrigin },
+    body: JSON.stringify({ kind: "connection", platform: "slack", values: { allowedUsers: "U12345" } }),
+  });
+  assert.equal((await updateSlack("https://other.example.test")).status, 403);
+  assert.equal((await updateSlack(origin)).status, 503);
   const dashboardPage = await assertPage("/dashboard", 'href="/tasks"', headers);
   assert.match(dashboardPage, /src="\/oma-wordmark\.svg"/);
   await assertPage("/dashboard", 'aria-label="Open navigation"', headers);

@@ -277,6 +277,8 @@ def _initialize_run_state(self, *, store_factory) -> None:
     self._run_shutdown_requested_at: Optional[float] = None
     # Streaming run id -> its canonical admission id, held while that request observes the turn.
     self._run_admission_aliases: dict[str, str] = {}
+    # Opted-in Console runs retain prompt identity only. The SSE stream keeps the content.
+    self._oma_console_prompts: dict[str, dict[tuple[str, int], str]] = {}
     (
         self._run_owners, self._run_streams, self._run_streams_created, self._active_run_agents,
         self._active_run_tasks, self._run_statuses, self._run_approval_sessions,
@@ -604,6 +606,18 @@ class _RunLaunch:
         if self.owner._run_streams.get(self.run_id) is self.queue:
             self.queue.put_nowait(event)
 
+    def put_control_event(self, event_type: str, prompt: dict) -> None:
+        """Publish the existing control frame and maintain its independent OMA alert identity."""
+        self.put_event(_run_event(self.run_id, event_type, **prompt))
+        prompts = self.owner._oma_console_prompts.get(self.run_id)
+        if prompts is not None:
+            identity = (prompt["prompt_id"], prompt["execution_generation"])
+            kind, _, phase = event_type.partition(".")
+            if phase == "request":
+                prompts[identity] = kind
+            elif phase == "settled":
+                prompts.pop(identity, None)
+
     def release_maintenance_slot(self, _task):
         if self.maintenance_slot is not None:
             self.maintenance_slot.close()
@@ -619,7 +633,7 @@ def _forget_run(self, run_id: str, *tables) -> None:
 def _retire_live_run(self, run_id: str) -> None:
     """Retire agent/task/approval control state once the executor-backed task is done."""
     _forget_run(self, run_id, self._active_run_agents, self._active_run_tasks, self._run_approval_sessions,
-                self._stopping_run_ids, self._shutdown_interrupted_run_ids)
+                self._stopping_run_ids, self._shutdown_interrupted_run_ids, self._oma_console_prompts)
 
 
 def _drop_run_transport(self, run_id: str) -> None:
@@ -923,6 +937,12 @@ async def _launch_run(self, request, launch, body, selected_session_id, idempote
             idempotency_scope, idempotency_key, _openai_error)
         if refused is not None:
             return refused
+    # The normal bearer gate has already authenticated this private API request. The Console
+    # marker opts it into generic reminders and carries no permission to answer prompts.
+    if (launch.admission is not None and launch.request_profile in (None, "default")
+            and request.headers.get("X-OMA-Console-Run") == "1" and not _uses_room_run_auth(self, request)
+            and self._expected_api_key()):
+        self._oma_console_prompts[run_id] = {}
     self._activate_admitted_request()
     if admitted is not None:
         task = self._active_run_tasks[run_id] = asyncio.create_task(
@@ -1173,7 +1193,7 @@ async def _execute_run(self, run: _RunLaunch, *, _api_server) -> None:
                 # Same authority prompt the WS viewer and GET pending_controls expose, on the
                 # run's own stream so a streaming-only client learns it must respond.
                 with suppress(Exception):
-                    loop.call_soon_threadsafe(run.put_event, _run_event(run_id, event_type, **prompt))
+                    loop.call_soon_threadsafe(run.put_control_event, event_type, prompt)
 
             def _tool_start(call_id, name, args):
                 from agent.display import build_tool_preview

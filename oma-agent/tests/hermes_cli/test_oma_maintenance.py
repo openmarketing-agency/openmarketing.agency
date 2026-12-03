@@ -109,6 +109,39 @@ def test_recovery_without_a_card_skips_catalog_but_queues_core_diagnostics(insta
         assert [(t.id, t.status) for t in kb.list_tasks(conn)] == [(receipt["task_id"], "ready")]
 
 
+def test_alert_feed_reports_one_entry_per_open_host_incident(installation):
+    from hermes_cli.oma_maintenance import IncidentAlert, ensure, publish, read_open_incident_alerts
+
+    assert read_open_incident_alerts() == ()
+    assert not kb.board_exists("maintenance")
+    ensure()
+    assert read_open_incident_alerts() == ()
+    record = incident()
+    receipt = publish(record)
+    with connect_closing(board="maintenance") as conn:
+        conn.execute("UPDATE tasks SET body = ? WHERE id = ?", ("Operator's private diagnostic notes", receipt["task_id"]))
+        conn.commit()
+    assert read_open_incident_alerts() == (IncidentAlert(record["id"], "wordpress-demo", "unhealthy"),)
+
+    publish({**record, "occurrences": 3, "last_seen": 1700000060000, "evidence": {"reason": "restarting"}})
+    assert read_open_incident_alerts() == (IncidentAlert(record["id"], "wordpress-demo", "restarting"),)
+    publish({**record, "state": "recovered", "last_seen": 1700000090000})
+    publish(record)  # An old outbox retry must not revive the recovered episode.
+    assert read_open_incident_alerts() == ()
+
+
+def test_alert_feed_requires_a_matching_managed_incident_card(installation):
+    from hermes_cli.oma_maintenance import ensure, publish, read_open_incident_alerts
+
+    ensure()
+    record = incident()
+    receipt = publish(record)
+    with connect_closing(board="maintenance") as conn:
+        conn.execute("UPDATE tasks SET created_by = ? WHERE id = ?", ("other-agent", receipt["task_id"]))
+        conn.commit()
+    assert read_open_incident_alerts() == ()
+
+
 def test_parked_profile_does_not_accept_publications(installation):
     from hermes_cli.oma_maintenance import MaintenanceError, ensure, publish
 

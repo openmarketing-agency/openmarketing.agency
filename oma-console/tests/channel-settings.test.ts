@@ -65,8 +65,8 @@ test("Telegram setup gives users the commands and automatic alert steps in the U
   const html = renderToStaticMarkup(createElement(ChannelSetupGuide, { platform: "telegram" }));
   assert.match(html, /<code>\/approval<\/code>/);
   assert.match(html, /<code>\/blockers<\/code>/);
-  assert.match(html, /Save credentials/);
-  assert.doesNotMatch(html, /config\.yaml|chat_id|user_id|oma_notifications/);
+  assert.match(html, /tap <strong>Start<\/strong> in the bot chat, OMA automatically sends approval and blocker alerts there/);
+  assert.doesNotMatch(html, /Save credentials|config\.yaml|chat_id|user_id|oma_notifications/);
 });
 
 test("Channels shows Slack credentials, status, and controls with the other connections", (t) => {

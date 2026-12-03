@@ -1,6 +1,7 @@
-"""Pinned native host handoff for the OMA incident outbox."""
+"""Publish native host incidents to Maintenance and provide bounded alert metadata."""
 
 import argparse
+from contextlib import closing
 from dataclasses import dataclass
 import json
 import re
@@ -10,6 +11,7 @@ import sys
 from hermes_constants import get_default_hermes_root, named_profile_is_live
 from hermes_cli import kanban_db as kb
 from hermes_cli.kanban_db_connect import connect_closing, write_txn
+from hermes_cli.sqlite_safe_read import connect_tracked
 
 BOARD = PROFILE = "maintenance"
 OWNER = "oma-incident-monitor-v1"
@@ -22,10 +24,21 @@ _FIELDS = set("id source target app_id instance_id deployment_id first_seen last
 _REASONS = set("unhealthy exited missing restarting dependency starting startup restart_loop restart_limit docker_unavailable".split())
 _SERVICE_STATES = set("running exited dead created restarting paused removing missing unknown".split())
 _HEALTH = {"healthy", "unhealthy", "starting", "none"}
+_ALERT_HEADER = re.compile(
+    r"\AOMA monitor incident `([0-9A-Fa-f-]{36})` — \*\*open\*\*\n\n"
+    r"Source: `(?:catalog|core|infrastructure)`; target: `([A-Za-z0-9_-]{1,128})`; reason: `([a-z_]{1,32})`\.\n"
+)
 
 
 class MaintenanceError(ValueError):
     """Refuse without acknowledging the host outbox entry."""
+
+
+@dataclass(frozen=True)
+class IncidentAlert:
+    id: str
+    target: str
+    reason: str
 
 
 def _token(value, rule):
@@ -177,6 +190,38 @@ def publish(value):
         board_ready()
         task_id = _write_incident(conn, incident)
     return {"board": BOARD, "task_id": task_id}
+
+
+def read_open_incident_alerts() -> tuple[IncidentAlert, ...]:
+    """Read still-open incidents handed off to this installation's managed Maintenance board."""
+    board = kb.board_dir(BOARD)
+    metadata = kb.board_metadata_path(BOARD)
+    path = kb.kanban_db_path(BOARD)
+    if path.parent != board or any(candidate.is_symlink() for candidate in (board, metadata, path)):
+        return ()
+    try:
+        board_ready()
+    except MaintenanceError:
+        return ()
+    if not path.is_file():
+        return ()
+    with closing(connect_tracked(path.as_uri() + "?mode=ro", uri=True, timeout=0.25, tracking_path=path)) as conn:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'oma_incidents'").fetchone() is None:
+            return ()
+        # The host projection body starts with validated tokens from Incident.body().
+        # Read just that header for compatibility with existing boards, never task text or logs.
+        rows = conn.execute("""
+            SELECT i.incident_id, substr(i.body, 1, 320)
+            FROM oma_incidents AS i JOIN tasks AS t ON t.id = i.task_id
+            WHERE i.state = 'open' AND t.created_by = ? AND t.idempotency_key = i.incident_id
+            ORDER BY i.last_seen, i.incident_id
+        """, (OWNER,))
+        alerts = []
+        for incident_id, header in rows:
+            match = _ALERT_HEADER.match(header) if isinstance(header, str) else None
+            if match and _token(incident_id, _UUID) and match[1] == incident_id and match[3] in _REASONS:
+                alerts.append(IncidentAlert(incident_id, match[2], match[3]))
+        return tuple(alerts)
 
 
 def _read_incident():

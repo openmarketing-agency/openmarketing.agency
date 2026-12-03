@@ -27,7 +27,7 @@ export async function PUT(request: Request) {
   const parsed = channelUpdate.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return reply({ error: "Check the channel settings or chat route and try again." }, 422);
   const update = parsed.data;
-  const changesAccess = update.kind === "enabled" || (update.kind === "connection" && update.platform === "telegram");
+  const changesAccess = update.kind === "enabled" || update.kind === "connection";
   if (changesAccess && !sameOriginPost(request)) {
     return reply({ error: "Change channel connections from the Console." }, 403);
   }

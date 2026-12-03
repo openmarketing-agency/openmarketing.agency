@@ -126,13 +126,25 @@ If Slack says sending messages is turned off, check the **Messages Tab** setting
 
 Send `/approval` to see posts waiting for approval or `/blockers` to see blocked tasks. Use either command in a chat where the default OMA Agent lets you run Hermes commands. Send `/approval 2` or `/blockers 2` for the next page. In Slack, you can also send `!approval` or `!blockers` as a regular message.
 
-### Get approval and blocker alerts
+### Get OMA alerts
 
-In **Settings → Channels → Telegram**, save the bot with just your Telegram user ID. OMA sends alerts to your private bot chat automatically. For an existing connection, expand **Telegram** and select **Save credentials** once. You can leave the token field blank.
+OMA sends alerts automatically when the messaging gateway is running. It checks for publications awaiting approval, blocked tasks, open host incidents that have reached the **Maintenance** board, and onboarding plans ready to confirm. A blocker alert says when a task needs your input. OMA also sends a notice when a Console chat is waiting for an answer to a structured question or approval for a tool command.
+
+For Telegram, Discord, Slack, and Signal, enter just your own ID as the allowed user in **Settings → Channels**. Alerts work on new and existing connections.
+
+- **Telegram** sends alerts to your private bot chat after you tap **Start**.
+- **Discord** sends alerts to your DM with the bot.
+- **Slack** sends alerts to the app’s **Messages** tab.
+- **Signal** sends alerts to the single allowed account. If you allowed your linked number, look in **Note to Self**.
+- **Personal WhatsApp** sends alerts to **Message yourself**.
+
+You can act on automatic publication and blocker alerts in Telegram. For other notices, open the matching item in OMA. Review incidents on **Incidents** and confirm onboarding plans on the onboarding progress page.
+
+Answer Console chat prompts in the original Console chat. The alert uses a generic summary and the prompt stays in the chat. When an agent prompts you directly in a messaging app, respond in that chat.
 
 #### Custom alert destinations
 
-To send alerts to another chat, edit `.oma/agent/config.yaml` in your OMA installation directory. Use `/whoami` in the chat to find your user ID and use your messaging app to look up the chat ID. If you run `/sethome` in that chat, Hermes records those IDs in the home channel settings. A custom Telegram destination takes precedence over automatic alerts. Set `gateway.oma_notifications.auto_telegram_dm` to `false` to turn off automatic Telegram destinations, or set `gateway.oma_notifications.enabled` to `false` to turn off OMA alerts and attention commands.
+To send alerts to another chat, edit `.oma/agent/config.yaml` in your OMA installation directory. Use `/whoami` in the chat to find your user ID and use your messaging app to look up the chat ID. If you run `/sethome` in that chat, Hermes records those IDs in the home channel settings. A custom destination takes precedence over automatic alerts on that platform. Set `gateway.oma_notifications.auto_direct_messages` to `false` to turn off automatic destinations while keeping your custom ones. The existing `auto_telegram_dm: false` setting still opts Telegram out. Set `gateway.oma_notifications.enabled` to `false` to turn off OMA alerts and attention commands.
 
 ```yaml
 gateway:
@@ -148,7 +160,7 @@ gateway:
 - Add one entry for each chat that should get alerts. Use `telegram`, `slack`, `whatsapp_cloud`, `whatsapp`, `discord`, `signal`, or `google_chat`. Copy `thread_id` and `scope_id` from `platforms.<platform>.home_channel` if they are needed for routing. Relay destinations require a `user_id` or `scope_id`.
 - An approval alert shows the campaign, the post title, the platform and account, a caption preview and the release time, with a review link. The first image follows as its own message. A blocker alert shows the task, why it is blocked and a link to it. Everyone in a destination chat sees this content.
 - A Telegram DM addressed to the configured user's own ID with `allow_actions: true` gets the full draft text or blocker details and recent comments before the action buttons.
-- Anyone in a destination chat can act on an alert. On Telegram, Slack, Discord and WhatsApp Business, use the alert's buttons: **Approve and queue** for publications, and **Comment** or **Unblock** for blockers. On every platform, you can reply to the alert instead. Reply `approve` to approve a publication. Reply with any text to comment on a blocker, or reply `unblock` to resume it. You can also send the command printed in the alert, such as `approve 1a2b3c4d`, `comment 1a2b3c4d Use the brand account` or `unblock 1a2b3c4d`. Messages in other chats are ignored. Hermes tool approvals still use the existing `/approve` flow.
+- Anyone in a destination chat can act on publication approval or blocker alerts. On Telegram, Slack, Discord, and WhatsApp Business, select **Approve and queue** for publications or **Comment** or **Unblock** for blockers. On any platform, reply `approve` to approve a publication, reply with a comment on a blocker, or reply `unblock` to resume the task. You can also use the command printed in the alert, such as `approve 1a2b3c4d`, `comment 1a2b3c4d Use the brand account`, or `unblock 1a2b3c4d`.
 - For draft previews and approvals or blocker replies, add the operator’s private chat as a destination with `allow_actions: true`. Use their ID from `/whoami` as `user_id`. In Telegram, use the same numeric ID as `chat_id`. In Discord, use the DM’s **Copy Channel ID** as `chat_id`. A private destination with `user_id` can open blocker details. Alert buttons, replies, and codes work in the configured chats that receive them.
 - Select a pending publication with `/approval review <campaign/publication>`, using the reference shown by `/approval`. Review the destination and content, and open the full OMA preview for attachments or longer drafts. Send the `/approval confirm <code>` command from the same chat within 10 minutes. A change to the revision or release time requires a new review.
 - `/blockers` groups tasks by board and shows a short reason for each. In an authorized private chat, use `/blockers show <board/task> [page]` for the full reason and comments. Use `/blockers reply <board/task> <message>` to add your input to a blocked task.

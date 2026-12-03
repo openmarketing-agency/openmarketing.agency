@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 from itertools import groupby
 import json
@@ -23,17 +23,21 @@ from gateway.delivery import looks_like_telegram_private_chat_id, resolve_delive
 from gateway.oma_alert_actions import build_alert, remember_alert
 from gateway.session_identity import identity_of
 from hermes_cli.config import FailedConfigRead, cfg_get, read_raw_config_readonly
-from hermes_cli.managed_scope import load_managed_config
+from hermes_cli.managed_scope import load_managed_config, load_managed_env
 from hermes_cli.oma_workspace.channel_actions import ChannelActions
+from hermes_cli.oma_workspace.channels import CONNECTION_FIELDS, USER_IDS
 from hermes_cli.oma_workspace.paths import managed_path
 from utils import atomic_json_write
 
 if TYPE_CHECKING:
-    from hermes_cli.oma_workspace.attention import AttentionItem, AttentionKind
+    from hermes_cli.oma_workspace.attention import AlertKind, AttentionItem, AttentionKind
 
 logger = logging.getLogger(__name__)
 _PLATFORMS = frozenset(("telegram", "slack", "whatsapp_cloud", "whatsapp", "discord", "signal", "google_chat"))
-_KINDS: tuple[AttentionKind, ...] = ("approval", "blocker")
+_PERSONAL_BOTS = ("telegram", "discord", "slack", "signal")
+_ACTION_KINDS = frozenset(("approval", "blocker"))
+_CONSOLE_KINDS = ("console_input", "tool_approval")
+_KINDS: tuple[AlertKind, ...] = ("approval", "blocker", "incident", "input", *_CONSOLE_KINDS)
 _ACTION_DM_REQUIRED = "Use an OMA-authorized direct chat for this action."
 _INTERVAL = 15
 _SEND_TIMEOUT = 12
@@ -95,10 +99,10 @@ class Destination:
             and (not self.scope_id or self.scope_id == source.scope_id)
         )
 
-    def receipt(self, kind: AttentionKind, item: AttentionItem) -> str:
+    def receipt(self, kind: AlertKind, item: AttentionItem) -> str:
         # Destination routing identifies a send. Changing the reader does not repeat an alert.
         payload = (self.platform, self.chat_id, self.thread_id, self.scope_id, kind, item.key)
-        if self.has_private_details():
+        if kind in _ACTION_KINDS and self.has_private_details():
             payload += ("private-details",)
         return hashlib.sha256(json.dumps(payload).encode()).hexdigest()
 
@@ -107,12 +111,66 @@ class Destination:
         return (self.platform == "telegram" and self.allow_actions and not self.scope_id
                 and self.chat_id == self.user_id and looks_like_telegram_private_chat_id(self.chat_id))
 
+    @property
+    def actionable(self) -> bool:
+        # Telegram's fixed user-to-chat mapping is checked again when handling the alert action.
+        return not self.automatic or self.platform == "telegram"
+
 
 @dataclass(frozen=True)
 class Settings:
     console_url: str
     destinations: tuple[Destination, ...]
     enabled: bool = True
+    direct_recipients: tuple[tuple[str, str], ...] = ()
+
+
+def _console_alerts(runner) -> dict[str, list[AttentionItem]]:
+    from gateway.platforms.api_server_authority_runs import console_attention_prompts
+    from hermes_cli.oma_workspace.attention import AttentionItem
+
+    items = {kind: [] for kind in _CONSOLE_KINDS}
+    for run_id, prompt_id, generation, kind in console_attention_prompts(runner):
+        topic = "tool_approval" if kind == "approval" else "console_input"
+        items[topic].append(AttentionItem(
+            (run_id, prompt_id, generation),
+            "Return to the Console conversation to respond.",
+            "/dashboard",
+        ))
+    return items
+
+
+def _personal_recipients(home: Path, raw: dict, managed: dict, rows: list) -> tuple[tuple[str, str], ...]:
+    """Read the sole explicitly allowed recipient for each saved personal bot."""
+    if (raw.get("auto_direct_messages", True) is not True
+            or managed.get("auto_direct_messages", True) is not True
+            or "destinations" in managed):
+        return ()
+    # A manual destination takes precedence even if its fields currently fail validation.
+    custom = {row["platform"] for row in rows if isinstance(row, dict) and isinstance(row.get("platform"), str)}
+    telegram_dm = managed.get("auto_telegram_dm", raw.get("auto_telegram_dm"))
+    if telegram_dm is not None and telegram_dm is not True:
+        custom.add("telegram")
+    env = load_env_file(managed_path(home, ".env"))
+    managed_env = load_managed_env()
+    recipients = []
+    for platform in _PERSONAL_BOTS:
+        fields = (key for key, _ in CONNECTION_FIELDS[platform].values())
+        if platform in custom or not all(env.get(key) and managed_env.get(key, env[key]) == env[key] for key in fields):
+            continue
+        key = f"{platform.upper()}_ALLOWED_USERS"
+        saved = env.get(key, "")
+        if managed_env.get(key, saved) != saved:
+            continue  # A local connection must not override an administrator's access policy.
+        users = {user.strip() for user in saved.split(",")}
+        if len(users) == 1:
+            (user_id,) = users
+            if re.fullmatch(USER_IDS[platform], user_id):
+                recipients.append((platform, user_id))
+    if "whatsapp" not in custom:
+        # The connected bridge supplies its own identity for Message yourself.
+        recipients.append(("whatsapp", ""))
+    return tuple(recipients)
 
 
 class OmaNotifications:
@@ -129,30 +187,28 @@ class OmaNotifications:
                 managed = load_managed_config(strict=True)
             except (OSError, ValueError, YAMLError):
                 return Settings("", (), enabled=False)
-            enabled = cfg_get(managed, "gateway", "oma_notifications", "enabled", default=True)
-            if enabled is not True:
+            policy = cfg_get(managed, "gateway", "oma_notifications", default={})
+            if not isinstance(policy, dict) or policy.get("enabled", True) is not True:
                 return Settings("", (), enabled=False)
             gateway = config.get("gateway", {})
             raw = gateway.get("oma_notifications", {}) if isinstance(gateway, dict) else None
             if not isinstance(raw, dict) or raw.get("enabled", True) is not True:
                 return Settings("", (), enabled=False)
-            rows = raw.get("destinations", [])
+            rows = policy.get("destinations", raw.get("destinations", []))
             if not isinstance(rows, list):
                 return Settings("", (), enabled=False)
             destinations = tuple(dict.fromkeys(
                 target for row in rows if (target := Destination.parse(row)) is not None
             ))
-            # A hand-configured Telegram destination takes precedence over the Console-managed DM.
-            if raw.get("auto_telegram_dm") is True and not any(
-                isinstance(row, dict) and row.get("platform") == "telegram" for row in rows
-            ):
-                env = load_env_file(managed_path(self.home, ".env"))
-                users = {user.strip() for user in env.get("TELEGRAM_ALLOWED_USERS", "").split(",")}
-                if env.get("TELEGRAM_BOT_TOKEN") and len(users) == 1:
-                    (user_id,) = users
-                    if re.fullmatch(r"[1-9][0-9]{0,19}", user_id):
-                        destinations += (Destination("telegram", user_id, user_id=user_id, automatic=True),)
-            return Settings(_console_url(raw.get("console_url")), destinations)
+            recipients = _personal_recipients(self.home, raw, policy, rows)
+            # Telegram uses the user ID as the private chat ID, so its existing alert actions
+            # can continue to check the current recipient without calling the bot API.
+            destinations += tuple(
+                Destination(platform, user_id, user_id=user_id, automatic=True)
+                for platform, user_id in recipients if platform == "telegram"
+            )
+            return Settings(_console_url(raw.get("console_url")), destinations,
+                            direct_recipients=tuple(recipient for recipient in recipients if recipient[0] != "telegram"))
 
     def command(self, event, kind: AttentionKind) -> str:
         """Handle a command after normal gateway user admission and slash access checks."""
@@ -216,19 +272,51 @@ class OmaNotifications:
 
     async def tick(self, runner) -> None:
         settings = await asyncio.to_thread(self.settings)
-        if not settings.destinations:
+        connected = [
+            (platform, user_id, transport.adapter)
+            for platform, user_id in settings.direct_recipients
+            if (transport := resolve_delivery_transport(Platform(platform), runner.config, runner.adapters)) is not None
+            and not transport.is_relay and transport.adapter.is_connected
+        ]
+        if not settings.destinations and not connected:
             return
         from hermes_cli.oma_workspace.attention import read_attention
 
         path, receipts = await asyncio.to_thread(self._receipts)
+        resolved = not connected
+        console_items = None
         for kind in _KINDS:
             try:
-                items, partial = await asyncio.to_thread(read_attention, self.home, kind)
-                if partial:
-                    logger.warning("OMA %s notification scan could not read every source.", kind)
+                if kind in _CONSOLE_KINDS:
+                    if console_items is None:
+                        console_items = _console_alerts(runner)
+                    items = console_items[kind]
+                else:
+                    items, partial = await asyncio.to_thread(read_attention, self.home, kind)
+                    if partial:
+                        logger.warning("OMA %s notification scan could not read every source.", kind)
+                if items and not resolved:
+                    private_targets = await asyncio.gather(*(
+                        self._personal_destination(platform, user_id, adapter) for platform, user_id, adapter in connected
+                    ))
+                    settings = replace(settings, destinations=settings.destinations + tuple(filter(None, private_targets)))
+                    resolved = True
                 await self._deliver(runner, kind, items, settings, path, receipts)
             except (OSError, sqlite3.Error, ValueError):
                 logger.warning("OMA %s notification scan could not finish.", kind)
+
+    async def _personal_destination(self, platform: str, user_id: str, adapter) -> Destination | None:
+        if platform == "signal":
+            return Destination(platform, user_id, user_id=user_id, automatic=True)
+        resolve_dm = getattr(adapter, "oma_notification_dm", None)
+        if not callable(resolve_dm):
+            return None
+        try:
+            chat_id = _identifier(await asyncio.wait_for(resolve_dm(user_id), timeout=_SEND_TIMEOUT))
+        except Exception:
+            logger.debug("OMA could not resolve a private alert chat on %s.", platform)
+            return None
+        return Destination(platform, chat_id, user_id=user_id, automatic=True) if chat_id else None
 
     async def _deliver(self, runner, kind, items, settings, path, receipts) -> None:
         if not items:
@@ -242,7 +330,8 @@ class OmaNotifications:
                 sent_id = await self._send_alert(runner, target, kind, item, settings.console_url)
                 if sent_id is None:
                     break
-                await asyncio.to_thread(remember_alert, self.home, kind, item, target.platform, target.chat_id, sent_id)
+                if target.actionable and kind in _ACTION_KINDS:
+                    await asyncio.to_thread(remember_alert, self.home, kind, item, target.platform, target.chat_id, sent_id)
                 if item.image_url:
                     await self._send_image(runner, target, item.image_url)
                 receipts.add(receipt)
@@ -261,18 +350,22 @@ class OmaNotifications:
         # Relay must carry explicit recipient provenance across a restart.
         if transport.is_relay and (target.automatic or not (target.user_id or target.scope_id)):
             return None
+        if target.automatic and not transport.adapter.is_connected:
+            return None
         metadata = runner._thread_metadata_for_target(
             platform, target.chat_id, target.thread_id or None, adapter=transport.adapter,
         )
         metadata = _interim_metadata(metadata)
         metadata["non_conversational"] = True
+        if target.automatic and platform == Platform.WHATSAPP:
+            metadata["oma_whatsapp_self_chat"] = True
         if target.user_id:
             metadata["user_id"] = target.user_id
         if target.scope_id:
             metadata["scope_id"] = target.scope_id
         return platform, transport, metadata
 
-    async def _send_alert(self, runner, target: Destination, kind: AttentionKind,
+    async def _send_alert(self, runner, target: Destination, kind: AlertKind,
                           item: AttentionItem, url: str) -> str | None:
         """Send with native buttons when the adapter has them; returns the message id ("" if unknown) or None."""
         try:
@@ -281,7 +374,7 @@ class OmaNotifications:
             platform, transport, metadata = route
             native = getattr(transport.adapter, "send_oma_alert", None)
             details = ""
-            if target.has_private_details() and not transport.is_relay:
+            if kind in _ACTION_KINDS and target.has_private_details() and not transport.is_relay:
                 details = await asyncio.to_thread(self._private_details, kind, item)
                 if details is None:
                     return None  # Refresh a stale snapshot before sending the corresponding controls.
@@ -293,7 +386,10 @@ class OmaNotifications:
                     if getattr(detail_send, "success", False) is not True:
                         return None
             alert = build_alert(kind, item, url, details_above=bool(details))
-            if not transport.is_relay and callable(native):
+            if not alert.buttons or not target.actionable:
+                # Informational alerts don't grant permission to act on a new source or route.
+                send = transport.send(platform, target.chat_id, alert.text, metadata)
+            elif not transport.is_relay and callable(native):
                 send = native(target.chat_id, alert, metadata=metadata)
             else:
                 send = transport.send(platform, target.chat_id, alert.plain_text, metadata)

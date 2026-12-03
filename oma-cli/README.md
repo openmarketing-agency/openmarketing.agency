@@ -46,6 +46,8 @@ A full `oma stop`, including Ctrl+C in `make dev`, stops the installation's cata
 
 On installed native stacks, open **Incidents** in the Console to review health and delivery status, see the separate **Maintenance** board, or chat with the `maintenance` agent. One brief container exit followed by recovery doesn't create a task. Persistent app failures and crash loops create one incident per episode; an app-local startup failure doesn't prevent independent apps or the Agent from starting. The board keeps one maintenance execution slot shared between its tasks and Console chat. Diagnosis can run automatically; a card or chat request alone doesn't approve a restart or a destructive operation.
 
+**Delivered to Maintenance** means the board received the incident. The messaging gateway sends a separate alert to connected chats for open incidents that reach the board. The gateway must be running to send those alerts. [OMA alerts setup](../oma-console/README.md#get-oma-alerts)
+
 If the Agent or Console is unavailable, run `sudo oma incidents list --output json` or `sudo oma doctor --output json` from the installation directory. Use `sudo oma apps status APP --output json` and `sudo oma apps logs APP --tail 100 --since 30m --output json` for more detail. The host journal stores bounded health metadata, not container logs. To pause monitoring and delivery, set `maintenance.incidentMonitoring: false` in `.oma/config.yaml`, then stop, run `sudo oma setup`, and start the stack. Existing history and Kanban tasks are retained.
 
 ## Development and publishing

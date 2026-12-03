@@ -25,7 +25,6 @@ from hermes_cli.oma_campaigns import publications
 from hermes_cli.oma_campaigns.source import read_mapping
 from hermes_cli.oma_campaigns.storage import connect_campaign_data
 from hermes_cli.oma_workspace.attention import read_attention
-from hermes_cli.oma_workspace.channels import update_channel_settings
 from tests import oma_campaign_fixtures
 
 bundle = oma_campaign_fixtures.bundle
@@ -112,6 +111,7 @@ async def test_alerts_default_on_for_configured_destinations_and_retry_unsent(wo
     assert alert.endswith(f'Reply "approve" to this message, or send: approve {code}')
     blocker = send.await_args_list[3].args[1]
     assert blocker.startswith("⛔ A task is blocked\n\nConfirm account access (default)\n\nChoose the correct account.")
+    assert "This task needs your input." in blocker
     assert "send: comment " in blocker and "send: unblock " in blocker
     assert send_image.await_count == 1 and send_image.await_args.args == ("-100123456789", IMAGE)
     assert send.await_args_list[1].kwargs["metadata"]["thread_id"] == "22"
@@ -136,6 +136,76 @@ async def test_alerts_default_on_for_configured_destinations_and_retry_unsent(wo
         assert kanban_db.block_task(conn, task, reason="Confirm the service account.")
     await OmaNotifications(home).tick(runner)
     assert send.await_count == 7
+
+
+INCIDENT_ID = "11111111-1111-4111-8111-111111111111"
+CONSOLE_PROMPTS = [("run-1", "prompt-1", 1, "clarify"), ("run-2", "prompt-2", 1, "approval")]
+
+
+def _incident(state="open", last_seen=200):
+    return {
+        "id": INCIDENT_ID, "source": "infrastructure", "target": "docker",
+        "app_id": None, "instance_id": None, "deployment_id": None, "first_seen": 100,
+        "last_seen": last_seen, "occurrences": 1, "state": state,
+        "evidence": {"reason": "docker_unavailable"}, "delivery": "pending", "task_id": None,
+    }
+
+
+def _attention_sources(home, monkeypatch, prompts):
+    """An open incident, an onboarding plan ready for review, and Console prompts."""
+    from gateway.platforms import api_server_authority_runs
+    from hermes_cli import oma_maintenance
+    from hermes_cli.oma_workspace.onboarding import BOARD, RESEARCH
+
+    profile = home / "profiles" / "maintenance"
+    profile.mkdir(parents=True)
+    (profile / "config.yaml").write_text("{}\n")
+    oma_maintenance.ensure()
+    oma_maintenance.publish(_incident())
+    kanban_db.create_board(BOARD)
+    with connect_closing(board=BOARD) as conn:
+        for index, card in enumerate(RESEARCH):
+            task = kanban_db.create_task(conn, title=card, created_by=BOARD, idempotency_key=f"onboarding:{card}")
+            conn.execute("UPDATE tasks SET status = 'done', completed_at = ? WHERE id = ?", (index + 1, task))
+    monkeypatch.setattr(api_server_authority_runs, "console_attention_prompts", lambda _runner: tuple(prompts))
+
+
+@pytest.mark.asyncio
+async def test_incident_onboarding_and_console_notices_are_delivered_once(workspace, monkeypatch):
+    from hermes_cli import oma_maintenance
+
+    home, source, _ = workspace
+    prompts = list(CONSOLE_PROMPTS)
+    _attention_sources(home, monkeypatch, prompts)
+    atomic_config_replace(home / "config.yaml", {"gateway": {"oma_notifications": {
+        "console_url": CONSOLE, "destinations": [{"platform": "telegram", "chat_id": USER}],
+    }}})
+    send = AsyncMock(return_value=SendResult(success=True))
+    buttons = AsyncMock(return_value=SendResult(success=True))
+    adapter = SimpleNamespace(send=send, send_oma_alert=buttons)
+    runner = SimpleNamespace(config=GatewayConfig(), adapters={Platform.TELEGRAM: adapter},
+                             _thread_metadata_for_target=lambda *_args, **_kwargs: None)
+    service = OmaNotifications(home)
+    await service.tick(runner)
+    assert [call.args[1].kind for call in buttons.await_args_list] == ["approval", "blocker"]
+    notices = [call.args[1] for call in send.await_args_list]
+    assert len(notices) == 4
+    assert f"{CONSOLE}/incidents?incident={INCIDENT_ID}#incident-detail" in notices[0]
+    assert "docker" in notices[0] and "Docker unavailable" in notices[0]
+    assert f"{CONSOLE}/onboarding/progress" in notices[1]
+    assert "Console chat needs your input" in notices[2]
+    assert "Console action needs approval" in notices[3]
+    assert all("send: " not in notice and "prompt-1" not in notice for notice in notices)
+    await OmaNotifications(home).tick(runner)
+    assert send.await_count == 4
+
+    oma_maintenance.publish(_incident("recovered", 300))
+    (source / "brand").mkdir()
+    (source / "brand" / ".onboarding.yaml").write_text("provisioning_job: confirmed\n")
+    prompts.clear()
+    assert read_attention(home, "incident") == read_attention(home, "input") == ([], False)
+    await service.tick(runner)
+    assert send.await_count == 4
 
 
 @pytest.mark.asyncio
@@ -221,26 +291,108 @@ def chat_event(text, *, chat="-100123456789", reply_to=None):
 
 
 @pytest.mark.asyncio
-async def test_telegram_console_connection_sends_alerts_in_a_dm(workspace):
+async def test_existing_telegram_connection_sends_alerts_without_saving_again(workspace):
     from gateway.run import GatewayRunner
 
     home, _, _ = workspace
-    update_channel_settings(home, {
-        "kind": "connection", "platform": "telegram",
-        "values": {"allowedUsers": USER, "botToken": "123456:" + "T" * 30},
-    })
+    (home / ".env").write_text(f"TELEGRAM_ALLOWED_USERS={USER}\nTELEGRAM_BOT_TOKEN=fixture\n")
     runner = object.__new__(GatewayRunner)
     runner.config = GatewayConfig(
         multiplex_profiles=False, platforms={Platform.TELEGRAM: PlatformConfig(enabled=True)},
     )
     send = AsyncMock(return_value=SendResult(success=True))
-    runner.adapters = {Platform.TELEGRAM: SimpleNamespace(send=send)}
+    runner.adapters = {Platform.TELEGRAM: SimpleNamespace(send=send, is_connected=True)}
     runner._thread_metadata_for_target = lambda *_args, **_kwargs: None
     await runner._oma_channel_service().tick(runner)
     assert [call.args[0] for call in send.await_args_list] == [USER, USER]
 
     assert "Pending approvals" in await runner._handle_approval_command(event_for(runner, home, "/approval"))
     assert "Choose the correct account." in await runner._handle_blockers_command(event_for(runner, home, "/blockers"))
+
+
+@pytest.mark.asyncio
+async def test_connected_personal_channels_receive_both_alerts_and_retry(workspace):
+    home, _, _ = workspace
+    (home / ".env").write_text(
+        "DISCORD_BOT_TOKEN=fixture\nDISCORD_ALLOWED_USERS=123456789012345678\n"
+        "SLACK_BOT_TOKEN=fixture\nSLACK_APP_TOKEN=fixture\nSLACK_ALLOWED_USERS=U123456\n"
+        "SIGNAL_HTTP_URL=http://127.0.0.1:8080\nSIGNAL_ACCOUNT=+15555550100\n"
+        "SIGNAL_ALLOWED_USERS=+15555550101\n"
+    )
+    targets = {
+        Platform.DISCORD: ("123456789012345678", "223456789012345678"),
+        Platform.SLACK: ("U123456", "D123456"),
+        Platform.SIGNAL: ("+15555550101", "+15555550101"),
+        Platform.WHATSAPP: ("", "15555550102@s.whatsapp.net"),
+    }
+    adapters = {
+        platform: SimpleNamespace(
+            is_connected=True, send=AsyncMock(return_value=SendResult(success=True)),
+            send_oma_alert=AsyncMock(), oma_notification_dm=AsyncMock(return_value=chat_id),
+        )
+        for platform, (_, chat_id) in targets.items()
+    }
+    runner = SimpleNamespace(
+        config=GatewayConfig(platforms={platform: PlatformConfig(enabled=True) for platform in adapters}),
+        adapters=adapters,
+        _thread_metadata_for_target=lambda *_args, **_kwargs: None,
+    )
+    discord = adapters[Platform.DISCORD]
+    discord.send.side_effect = [SendResult(success=False), SendResult(success=True)]
+    await OmaNotifications(home).tick(runner)
+    assert discord.send.await_count == 2
+    discord.send.reset_mock(side_effect=True)
+
+    service = OmaNotifications(home)
+    await service.tick(runner)
+    for platform, (user_id, chat_id) in targets.items():
+        adapter = adapters[platform]
+        if platform != Platform.SIGNAL:
+            assert adapter.oma_notification_dm.await_args_list[0].args == (user_id,)
+        alerts = [(call.args[0], call.args[1]) for call in adapter.send.await_args_list]
+        assert all(destination == chat_id for destination, _ in alerts)
+        assert "A publication needs approval" in alerts[0][1]
+        assert "Charms, your mix." in alerts[0][1]
+        if platform != Platform.DISCORD:
+            assert "Choose the correct account." in alerts[1][1]
+        assert all("send: " not in alert for _, alert in alerts)
+        adapter.send_oma_alert.assert_not_awaited()
+        if platform == Platform.WHATSAPP:
+            assert all(call.kwargs["metadata"]["oma_whatsapp_self_chat"] is True
+                       for call in adapter.send.await_args_list)
+        adapter.send.reset_mock()
+    await service.tick(runner)
+    for adapter in adapters.values():
+        adapter.send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_automatic_alerts_keep_explicit_destinations_and_skip_unavailable_or_ambiguous_channels(workspace):
+    home, _, _ = workspace
+    (home / ".env").write_text(
+        "DISCORD_BOT_TOKEN=fixture\nDISCORD_ALLOWED_USERS=123456789012345678\n"
+        "SLACK_BOT_TOKEN=fixture\nSLACK_APP_TOKEN=fixture\nSLACK_ALLOWED_USERS=U123456,U234567\n"
+    )
+    atomic_config_replace(home / "config.yaml", {"gateway": {"oma_notifications": {
+        "destinations": [{"platform": "discord", "chat_id": "223456789012345678"}],
+    }}})
+    discord, slack, whatsapp = [
+        SimpleNamespace(is_connected=True, send=AsyncMock(return_value=SendResult(success=True)),
+                        oma_notification_dm=AsyncMock())
+        for _ in range(3)
+    ]
+    whatsapp.is_connected = False
+    runner = SimpleNamespace(
+        config=GatewayConfig(),
+        adapters={Platform.DISCORD: discord, Platform.SLACK: slack, Platform.WHATSAPP: whatsapp},
+        _thread_metadata_for_target=lambda *_args, **_kwargs: None,
+    )
+    await OmaNotifications(home).tick(runner)
+    assert [call.args[0] for call in discord.send.await_args_list] == ["223456789012345678"] * 2
+    for adapter in (discord, slack, whatsapp):
+        adapter.oma_notification_dm.assert_not_awaited()
+    slack.send.assert_not_awaited()
+    whatsapp.send.assert_not_awaited()
 
 
 @pytest.mark.asyncio

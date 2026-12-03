@@ -23,7 +23,7 @@ from utils import atomic_json_write
 
 if TYPE_CHECKING:
     from gateway.platforms.event import MessageEvent
-    from hermes_cli.oma_workspace.attention import AttentionItem, AttentionKind
+    from hermes_cli.oma_workspace.attention import AlertKind, AttentionItem
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +34,12 @@ _CALLBACK = re.compile(rf"oma:(approve|unblock|comment):({_CODE})")
 _TYPED = re.compile(rf"[!/]?(approve|unblock|comment)\s+({_CODE})(?:\s+(.+))?", re.IGNORECASE | re.DOTALL)
 _APPROVE_WORDS = frozenset(("approve", "approved", "yes", "ok", "okay", "lgtm", "ship it"))
 _UNBLOCK_WORDS = frozenset(("unblock", "resume"))
+_NOTICE_TITLES = {
+    "incident": "⚠️ An OMA incident opened",
+    "input": "📋 Your onboarding plan is ready for review",
+    "console_input": "💬 An OMA Console chat needs your input",
+    "tool_approval": "🔔 An OMA Console action needs approval",
+}
 _STORE_LIMIT = 500
 _COMMENT_LIMIT = 4000
 _LOCK = threading.Lock()
@@ -69,7 +75,7 @@ class OmaAlert:
     @property
     def plain_text(self) -> str:
         """Body for platforms without buttons: the typed commands stand in for them."""
-        return self.text + f"\n\n{self.typed_hint}"
+        return self.text + (f"\n\n{self.typed_hint}" if self.typed_hint else "")
 
 
 @dataclass(frozen=True)
@@ -88,9 +94,14 @@ def parse_callback(data: str) -> Optional[tuple[str, str]]:
     return (match[1], match[2]) if match else None
 
 
-def build_alert(kind: AttentionKind, item: AttentionItem, url: str, *, details_above: bool = False) -> OmaAlert:
+def build_alert(kind: AlertKind, item: AttentionItem, url: str, *, details_above: bool = False) -> OmaAlert:
     code = item_code(kind, item)
     link = url + item.path if url else ""
+    if kind in _NOTICE_TITLES:
+        lines = [_NOTICE_TITLES[kind], item.label, item.reason]
+        if link:
+            lines.append("Open in OMA: " + link)
+        return OmaAlert(kind, code, "\n\n".join(filter(None, lines)), (), "", "")
     if kind == "approval":
         lines = ["📝 A publication needs approval", "", item.label]
         if details_above:
@@ -112,6 +123,8 @@ def build_alert(kind: AttentionKind, item: AttentionItem, url: str, *, details_a
         lines += ["", item.reason]
     if link:
         lines += ["", "Open in OMA: " + link]
+    if item.needs_input:
+        lines += ["", "This task needs your input."]
     return OmaAlert(
         kind, code, "\n".join(lines),
         (AlertButton("Comment", "comment", code), AlertButton("Unblock", "unblock", code, "primary")),

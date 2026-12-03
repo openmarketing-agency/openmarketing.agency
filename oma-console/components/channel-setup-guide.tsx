@@ -14,7 +14,7 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
             <li>When OMA shows <strong>Connected</strong>, open your bot in Telegram, tap <strong>Start</strong>, and send <code>Hello</code>.</li>
             <li>Send <code>/approval</code> to see posts waiting for approval or <code>/blockers</code> to see blocked tasks.</li>
           </ol>
-          <p><strong>Get alerts in this chat.</strong> When you save one allowed user ID, OMA sends alerts to that account’s private bot chat automatically. For an existing connection, expand <strong>Telegram</strong> in OMA and select <strong>Save credentials</strong> once. You can leave the token field blank.</p>
+          <p><strong>Get alerts in this chat.</strong> Keep only your own ID in <strong>Allowed Telegram user IDs</strong>. Once you tap <strong>Start</strong> in the bot chat, OMA automatically sends approval and blocker alerts there.</p>
         </>
       )}
       {platform === "whatsapp" && (
@@ -23,7 +23,7 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
             <li><strong>Show the QR code.</strong> Open OMA on a screen you can scan with your phone and select <strong>Link WhatsApp</strong>.</li>
             <li><strong>Link from your phone.</strong> In WhatsApp, open <strong>Settings</strong> on iPhone or the <strong>three-dot menu</strong> on Android. Tap <strong>Linked devices → Link a device</strong> and scan OMA’s QR code.</li>
             <li><strong>Save in OMA.</strong> After WhatsApp accepts the scan, select <strong>Save connection</strong>. Give the gateway up to 30 seconds, then select <strong>Refresh status</strong> and look for <strong>Connected</strong>.</li>
-            <li><strong>Send a test message.</strong> In WhatsApp, tap <strong>New chat</strong>, choose your own contact labeled <strong>Message yourself</strong>, and send <em>Hello</em>. The agent replies in that same chat.</li>
+            <li><strong>Send a test message.</strong> In WhatsApp, tap <strong>New chat</strong>, choose your own contact labeled <strong>Message yourself</strong>, and send <em>Hello</em>. Look for replies and automatic approval and blocker alerts in that chat.</li>
           </ol>
           <p><strong>QR expired?</strong> Select <strong>Link WhatsApp</strong> again. If the device was unlinked and OMA shows a connection error, select <strong>Relink WhatsApp</strong>.</p>
         </>
@@ -41,6 +41,7 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
             <li><strong>Enter your details in OMA.</strong> In Discord, turn on <strong>User Settings → Advanced → Developer Mode</strong>. Right-click your own profile and select <strong>Copy User ID</strong>. Paste that number into <strong>Allowed Discord user IDs</strong> below. Paste the token and click <strong>Connect Discord</strong>, or leave the saved token blank and click <strong>Save credentials</strong>.</li>
             <li><strong>Start chatting.</strong> In OMA, click <strong>Refresh status</strong> and look for <strong>Connected</strong>. In Discord, open your server and click <strong>Show Member List</strong>. Click the bot, select <strong>Message</strong>, and send <em>Hello</em>.</li>
           </ol>
+          <p><strong>Get alerts in a DM.</strong> Keep only your own ID in <strong>Allowed Discord user IDs</strong>. OMA sends approval and blocker alerts to your private chat with the bot.</p>
           <p><strong>Chatting in a server channel?</strong> Type <code>@YourBot hello</code> and select the bot’s name from Discord’s suggestions. The bot may open a thread for its reply. Give it <strong>Create Public Threads</strong> and <strong>Send Messages in Threads</strong> in that channel.</p>
           <p><strong>Checking OMA items?</strong> Use <code>/approval</code> for pending publications and <code>/blockers</code> for blocked tasks in any chat where Hermes allows you to run commands. Use <code>/approve</code> when the agent asks you to approve a tool command.</p>
           <p><strong>Bot still offline?</strong> Check step 2 first. After saving the two switches, select <strong>Disconnect Discord</strong> in OMA, then <strong>Reconnect Discord</strong> once it shows <strong>Disconnected</strong>.</p>
@@ -59,6 +60,7 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
             <li><strong>Connect in OMA.</strong> Fill in <strong>App-Level Token (xapp-)</strong>, <strong>Bot User OAuth Token (xoxb-)</strong>, and <strong>Allowed Slack member IDs</strong> below. Select <strong>Connect Slack</strong>. Give the gateway up to 30 seconds, then select <strong>Refresh status</strong>.</li>
             <li><strong>Send a test message.</strong> Once OMA shows <strong>Connected</strong>, open your app under <strong>Apps</strong> in Slack and send <em>Hello</em> in <strong>Messages</strong>.</li>
           </ol>
+          <p><strong>Get alerts in a DM.</strong> Keep only your own ID in <strong>Allowed Slack member IDs</strong>. OMA sends approval and blocker alerts to the app’s <strong>Messages</strong> tab.</p>
           <p><strong>Can’t send a DM?</strong> Check the App Home Messages Tab settings. If you can send a message and get no reply, check that <code>message.im</code> is subscribed, reinstall after permission changes, and verify both tokens and your member ID. <a href="https://hermes-agent.nousresearch.com/docs/user-guide/messaging/slack#troubleshooting" target="_blank" rel="noreferrer">Hermes Slack troubleshooting</a></p>
         </>
       )}
@@ -67,7 +69,7 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
           <li>On the OMA Agent host, install <a href="https://github.com/AsamK/signal-cli" target="_blank" rel="noreferrer">signal-cli</a> and run <code>signal-cli link -n OMA</code>. Link it from <strong>Signal → Settings → Linked Devices</strong>.</li>
           <li>Run <code>signal-cli --account +15551234567 daemon --http 127.0.0.1:8080</code> with your linked phone number and keep the daemon running.</li>
           <li>Enter the daemon’s loopback URL, linked phone number, and allowed sender numbers or UUIDs. Select <strong>Connect Signal</strong> and refresh the status.</li>
-          <li>Message the linked account from an allowed sender. If you linked your personal account, allow your own number and test using <strong>Note to Self</strong>.</li>
+          <li>Message the linked account from an allowed sender. OMA sends approval and blocker alerts to the allowed account when you save just one sender. If that’s your linked number, look in <strong>Note to Self</strong>.</li>
         </ol>
       )}
     </details>

@@ -79,6 +79,7 @@ def test_telegram_save_automatically_authorizes_only_the_current_single_dm(home)
 
 @pytest.mark.parametrize(("setting", "recipients"), [
     ("enabled: false", []),
+    ("auto_direct_messages: false", []),
     ("auto_telegram_dm: false", []),
     ("destinations: [{platform: telegram, chat_id: '90', user_id: '90'}]", ["90"]),
 ])

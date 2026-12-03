@@ -1,6 +1,7 @@
 """API run controls resolve durable claims, never adapter agent/task ownership."""
 from dataclasses import asdict
 
+from gateway.config import Platform
 from gateway.session_contract import SessionActor, SessionRef
 from gateway.session_results import admission_result
 from persistence import STORE_FAILURES, AuthorityRefusal
@@ -10,6 +11,15 @@ def _authority(adapter):
     """The routed profile's authority: ``/p/<profile>/`` middleware already entered its scope."""
     from gateway.session_authorities import active_authority
     return active_authority(adapter.gateway_runner)
+
+
+def console_attention_prompts(runner) -> tuple[tuple[str, str, int, str], ...]:
+    """Snapshot active Console run, prompt, generation, and kind on the gateway loop."""
+    adapter = (getattr(runner, "adapters", None) or {}).get(Platform.API_SERVER)
+    prompts = getattr(adapter, "_oma_console_prompts", {})
+    return tuple((run_id, prompt_id, generation, kind)
+                 for run_id, pending in prompts.items()
+                 for (prompt_id, generation), kind in pending.items())
 
 
 # Malformed input is 400 and a retryable refusal 503; every other reason (ownership, generation,

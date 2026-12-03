@@ -1,4 +1,4 @@
-"""Read pending OMA publications and blocked Kanban tasks without mutating either store."""
+"""Read open workspace items that need the operator's attention."""
 
 from contextlib import closing
 from dataclasses import dataclass
@@ -21,6 +21,8 @@ from hermes_cli.oma_workspace.errors import WorkspaceError
 from hermes_cli.sqlite_safe_read import connect_tracked
 
 AttentionKind = Literal["approval", "blocker"]
+WorkspaceAlertKind = Literal[AttentionKind, "incident", "input"]
+AlertKind = Literal[WorkspaceAlertKind, "console_input", "tool_approval"]
 _PUBLICATION_TITLE = re.compile(r"Publish publication ([a-f0-9]{32})")
 _WORKER_EXIT = re.compile(r"^pid [0-9]+ exited with code (-?[0-9]+)")
 _TASK_REF = re.compile(r"([a-z0-9][a-z0-9_-]{0,63})/([a-z0-9][a-z0-9_-]{0,63})")
@@ -38,6 +40,7 @@ class AttentionItem:
     board_name: str = ""
     list_label: str = ""
     list_reason: str = ""
+    needs_input: bool = False
 
 
 def _chat_text(value: object, limit: int) -> str:
@@ -177,6 +180,7 @@ def _task_item(conn: sqlite3.Connection, board: dict, task: kanban_db.Task) -> A
         board_name=_chat_text(board.get("name"), 80) or slug,
         list_label=label or task.id,
         list_reason=summary,
+        needs_input=task.block_kind == "needs_input",
     )
 
 
@@ -228,11 +232,43 @@ def show_blocker(home: Path, args: list[str]) -> str:
     return read_blocker(home, *ref.groups(), int(page))[1]
 
 
-def read_attention(home: Path, kind: AttentionKind) -> tuple[list[AttentionItem], bool]:
+def _onboarding_attention(home: Path) -> list[AttentionItem]:
+    from hermes_cli.oma_workspace.onboarding import RESEARCH, onboarding_progress
+
+    progress = onboarding_progress(home)
+    if progress["confirmed"]:
+        return []
+    done = {card["key"]: card["completedAt"] for card in progress["cards"] if card["status"] == "done"}
+    if not all(key in done for key in RESEARCH):
+        return []
+    revision = max(int(done[key] or 0) for key in RESEARCH)
+    return [AttentionItem(
+        ("onboarding", "confirm-plan", revision),
+        "Your onboarding plan is ready for review.",
+        "/onboarding/progress",
+        "Confirm the plan in OMA when you’re ready.",
+    )]
+
+
+def read_attention(home: Path, kind: WorkspaceAlertKind) -> tuple[list[AttentionItem], bool]:
     """Return open items and whether any backing campaign or board was unavailable."""
     items = []
     partial = False
     with bind_profile_scope(home, hydrate_secrets=False):
+        if kind == "incident":
+            from hermes_cli.oma_maintenance import read_open_incident_alerts
+
+            return [
+                AttentionItem(("host", incident.id, 0), _chat_text(incident.target, 100),
+                              "/incidents?" + urlencode({"incident": incident.id}) + "#incident-detail",
+                              _chat_text(incident.reason.replace("_", " ").capitalize(), 120))
+                for incident in read_open_incident_alerts()
+            ], False
+        if kind == "input":
+            try:
+                return _onboarding_attention(home), False
+            except WorkspaceError:
+                return [], True
         if kind == "approval":
             campaigns = _campaigns_dir(home)
             sources = sorted(campaigns.iterdir()) if campaigns.is_dir() else []

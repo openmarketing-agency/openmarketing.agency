@@ -49,9 +49,11 @@ test("starts and polls a scoped run, submits its clarification, and redacts the 
     if (url.endsWith("/models")) return Response.json({ data: [] });
     if (url.endsWith("/runs")) {
       assert.equal(headers.get("idempotency-key"), message.turnId);
+      assert.equal(headers.get("x-oma-console-run"), "1");
       assert.deepEqual(JSON.parse(String(options.body)), { session_id: message.sessionId, input: message.message });
       return Response.json({ run_id: runId }, { status: 202 });
     }
+    assert.equal(headers.get("x-oma-console-run"), null);
     if (url.endsWith("/clarify")) {
       assert.deepEqual(JSON.parse(String(options.body)), {
         request_id: "ask-1", execution_generation: 2, answer: "SEO",

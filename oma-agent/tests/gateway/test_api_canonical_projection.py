@@ -357,6 +357,75 @@ def test_run_status_reports_waiting_for_approval_while_a_prompt_is_pending(api, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(('key', 'console_marker', 'expect_alerts'), [
+    ('fixture-gateway-key', '1', True),
+    ('fixture-gateway-key', None, False),
+    ('', '1', False),
+])
+async def test_only_marked_authenticated_console_runs_publish_open_prompt_identities(
+        api, owner, key, console_marker, expect_alerts):
+    from gateway.config import Platform
+    from gateway.platforms.api_server_authority_runs import console_attention_prompts
+    from gateway.session_results import execution_result
+    from tools import clarify_gateway
+
+    api._api_key = key
+    owner.runner.adapters = {Platform.API_SERVER: api}
+    finish = asyncio.Event()
+    session_id = 'console-attention'
+
+    async def handle(event):
+        live = owner.sessions[session_id]
+        generation = owner.executing[session_id]
+        owner.register_approval(session_id, generation, live.route, {'request_id': 'approve-me', 'command': 'private command'})
+        live.controls.remote_responders['approve-me'] = lambda *_: None
+        entry = clarify_gateway.register('console-question', 'api', 'private question', ['private answer'])
+        owner.register_clarify(session_id, generation, entry)
+        try:
+            await asyncio.wait_for(finish.wait(), timeout=10)
+        finally:
+            clarify_gateway.resolve_gateway_clarify(entry.clarify_id, 'fixture response')
+        execution_result.get()['result'] = {'final_response': 'done'}
+        return 'done'
+
+    owner.runner._handle_message = handle
+    headers = {'Authorization': 'Bearer ' + key} if key else {}
+    if console_marker:
+        headers['X-OMA-Console-Run'] = console_marker
+    app = web.Application()
+    app.router.add_post('/v1/runs', api._handle_runs)
+    app.router.add_post('/v1/runs/{run_id}/approval', api._handle_run_approval)
+    app.router.add_post('/v1/runs/{run_id}/clarify', api._handle_run_clarify)
+    async with TestClient(TestServer(app)) as client:
+        response = await client.post('/v1/runs', json={'session_id': session_id, 'input': 'run prompts'}, headers=headers)
+        assert response.status == 202, await response.text()
+        run_id = (await response.json())['run_id']
+        task = api._active_run_tasks[run_id]
+        try:
+            await async_wait_until(
+                lambda: any(frame and frame['event'] == 'clarify.request'
+                            for _, frame in api._run_streams[run_id].backlog),
+                timeout=5, what='the Console run prompt frames',
+            )
+            generation = owner.executing[session_id]
+            expected = ((run_id, 'approve-me', generation, 'approval'),
+                        (run_id, 'console-question', generation, 'clarify'))
+            assert console_attention_prompts(owner.runner) == (expected if expect_alerts else ())
+            for kind, prompt_id, answer in (('approval', 'approve-me', {'choice': 'deny'}),
+                                            ('clarify', 'console-question', {'answer': 'fixture response'})):
+                result = await client.post(f'/v1/runs/{run_id}/{kind}', headers=headers, json={
+                    'request_id': prompt_id, 'execution_generation': generation, **answer,
+                })
+                assert result.status == 200, await result.text()
+            await async_wait_until(lambda: not console_attention_prompts(owner.runner),
+                                   timeout=5, what='settled Console prompts leave the alert feed')
+        finally:
+            finish.set()
+            await asyncio.wait_for(task, timeout=10)
+    assert console_attention_prompts(owner.runner) == ()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('path,body,marker', [
     ('/v1/chat/completions', {'messages': [{'role': 'user', 'content': 'hi'}], 'stream': True},
      '"reasoning_content": "THINKING"'),
