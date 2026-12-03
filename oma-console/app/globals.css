@@ -442,6 +442,14 @@ p {
   border-radius: 6px;
   font-size: 13px;
 }
+.form-warning {
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--warning) 30%, var(--surface));
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-radius: 6px;
+  font-size: 13px;
+}
 .spin {
   animation: spin 1s linear infinite;
 }

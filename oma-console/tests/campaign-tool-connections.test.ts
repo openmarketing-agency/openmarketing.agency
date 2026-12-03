@@ -153,8 +153,10 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   error = undefined;
   writes.length = 0;
   const model = { ...configuration, modelKey: "" };
-  assert.match((await saveCampaignConfiguration("demo", model, true)).error ?? "", /Choose a connection in Tools for: GitHub/);
-  assert.deepEqual(writes, []);
+  const unconnected = await saveCampaignConfiguration("demo", model, true);
+  assert.equal(unconnected.error, undefined, "a tool without a connection does not block start");
+  assert.match(unconnected.warning ?? "", /without a connection for: GitHub\./);
+  assert.deepEqual(writes.splice(0).map(({ url }) => url), ["config", "sync", "deploy", "lifecycle"].map((part) => `${path}/${part}`));
   assert.deepEqual(connectionCalls.splice(0), [{ method: "GET" }]);
   returned = { ...legacy, integrations: [integration, legacySuggestion] };
   assert.equal((await saveCampaignConfiguration("demo", model, true)).deployed, true, "legacy recommendations do not block start");

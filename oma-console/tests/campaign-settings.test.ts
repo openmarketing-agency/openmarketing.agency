@@ -105,13 +105,15 @@ test("saves a campaign's YAML settings, then POSTs only the requested credential
   assert.ok((await saveCampaignConfiguration("seo", { ...input, baseUrl: "http://unrelated.example.test" })).error);
   assert.ok((await saveCampaignConfiguration("seo", { ...input, revision: configuration.revision })).error);
   assert.equal(requests.length, 0);
-  // Invalid tool IDs block saving; unconnected integrations block starting.
+  // Invalid tool IDs block saving; unconnected integrations only warn when starting.
   integrationConfigInvalid = true;
   assert.match((await saveCampaignConfiguration("seo", input)).error ?? "", /unique campaign integration IDs/);
   integrationConfigInvalid = false;
   missingConnection = true;
-  assert.match((await changeCampaignRunState("seo", { revision: inputRevision, state: "resumed" })).error ?? "", /Hacker News/);
-  assert.equal(requests.length, 0);
+  const unconnected = await changeCampaignRunState("seo", { revision: inputRevision, state: "resumed" });
+  assert.equal(unconnected.error, undefined);
+  assert.match(unconnected.warning ?? "", /Hacker News/);
+  requests.length = 0;
   missingConnection = false;
   const saved = await saveCampaignConfiguration("seo", { ...input, composioUrl: "https://unrelated.example.test/mcp" });
   assert.equal(saved.synced, true);

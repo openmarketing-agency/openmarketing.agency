@@ -492,6 +492,8 @@ export type CampaignConfigurationResult = {
   staged?: boolean;
   configuration?: CampaignConfiguration;
   error?: string;
+  /** Set when the campaign started but some selected tools have no connection yet. */
+  warning?: string;
   synced?: boolean;
   deployed?: boolean;
   state?: "paused" | "pausing" | "resumed";
@@ -598,8 +600,11 @@ export async function requestCampaignSuggestion(input: unknown) {
   return result.data;
 }
 
-async function campaignToolReadiness(campaign: SavedCampaign, start: boolean) {
-  if (!start) return;
+/** Check saved connections before a start. Unconnected tools only warn: the campaign runs without them. */
+async function campaignToolReadiness(
+  campaign: SavedCampaign, start: boolean,
+): Promise<{ error?: string; warning?: string }> {
+  if (!start) return {};
   let tools: CampaignToolConnections | undefined;
   try {
     tools = await readCampaignToolConnections(campaign.id);
@@ -608,23 +613,27 @@ async function campaignToolReadiness(campaign: SavedCampaign, start: boolean) {
     if (!(error instanceof WorkspaceRequestError)) throw error;
   }
   const selected = tools?.integrations;
-  if (!selected || !tools) return "Couldn’t verify the campaign’s tool connections. Open Tools and try again.";
+  if (!selected || !tools) return { error: "Couldn’t verify the campaign’s tool connections. Open Tools and try again." };
   const missing = selected.filter((row) => !row.effective_source && !row.explicit && !row.binding);
-  if (missing.length) return `Choose a connection in Tools for: ${missing.map(({ name }) => name).join(", ")}.`;
+  const warning = missing.length
+    ? `Campaign started without a connection for: ${missing.map(({ name }) => name).join(", ")}. `
+      + "Tasks that need these tools may fail or give weaker results. Connect them in Tools for the best results."
+    : undefined;
   for (const { name, binding, deployments, local_status, composio, external_endpoints } of selected) {
     if (binding?.source === "oma-managed" && !deployments.some((deployment) =>
       deployment.instance_id === binding.instance_id && deployment.app_id === binding.app_id
       && deployment.deployment_id === binding.deployment_id && deployment.state === "running" && deployment.url
       && (!local_status || ["ready", "running", "connected"].includes(local_status)))) {
-      return `${name}: Start or reconnect the saved local deployment in Tools before starting the campaign.`;
+      return { error: `${name}: Start or reconnect the saved local deployment in Tools before starting the campaign.` };
     }
     if (binding?.source === "composio" && (!composio || !tools.configured || tools.connections[composio] !== true)) {
-      return `${name}: Check the saved Composio connection in Tools before starting the campaign.`;
+      return { error: `${name}: Check the saved Composio connection in Tools before starting the campaign.` };
     }
     if (binding?.source === "external-mcp" && !external_endpoints.some(({ id }) => id === binding.endpoint_id)) {
-      return `${name}: Select an approved external endpoint in Tools before starting the campaign.`;
+      return { error: `${name}: Select an approved external endpoint in Tools before starting the campaign.` };
     }
   }
+  return { warning };
 }
 
 const integrationConnectionUpdate = z.strictObject({
@@ -856,7 +865,7 @@ async function applyCampaignConfiguration(
   if (campaign.integrationConfigInvalid) {
     return { error: "Use a list of unique campaign integration IDs such as discord or facebook in config.yaml." };
   }
-  const toolsError = await campaignToolReadiness(campaign, start);
+  const { error: toolsError, warning } = await campaignToolReadiness(campaign, start);
   if (toolsError) return { error: toolsError };
   const path = "/workspace/campaigns/" + id;
   let stopped;
@@ -922,7 +931,7 @@ async function applyCampaignConfiguration(
           : "The campaign is still paused. Check its run settings before retrying.",
       };
     }
-    return { configuration, ...deployed, synced: true, state: lifecycle.state };
+    return { configuration, ...deployed, synced: true, state: lifecycle.state, ...(warning ? { warning } : {}) };
   } catch (error) {
     const detail = error instanceof WorkspaceRequestError && [409, 412].includes(error.status) ? " " + error.message : "";
     return { configuration: saved, ...(install ? { deployed: true } : {}),
