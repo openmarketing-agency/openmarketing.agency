@@ -35,6 +35,8 @@ export const measurementField = z.object({
   numeric: z.boolean(),
   /** A readable name for headings and KPI labels. */
   label: z.string().optional(),
+  /** One sentence saying what the number is, shown when the reader hovers its tile or card. */
+  description: z.string().optional(),
   /** Distinct saved periods in the generation sample. A trend needs at least three. */
   periods: z.number().int().nonnegative().optional(),
   /** Whether the newest sampled value is a nonzero number. Designs lead with active measurements. */
@@ -152,7 +154,12 @@ const collectorStatus = z.object({
   state: z.enum(["queued", "running", "idle", "unavailable"]),
   last_successful_refresh_at: z.iso.datetime({ offset: true }).nullable(),
 });
-const collectorRefresh = z.object({ ...collectorFields, state: z.enum(["queued", "running"]) });
+// A campaign with tested collectors refreshes within the request, so the reply can already be idle.
+const collectorRefresh = z.object({
+  ...collectorFields,
+  state: z.enum(["queued", "running", "idle"]),
+  last_successful_refresh_at: z.iso.datetime({ offset: true }).nullable().optional(),
+});
 
 const day = 86_400_000;
 const sourceNames: Record<string, string> = {

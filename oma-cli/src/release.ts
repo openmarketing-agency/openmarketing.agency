@@ -55,20 +55,26 @@ async function releaseIndex(channel: Channel, request: typeof fetch, base?: stri
     && value.every(v => typeof v === 'string' && stableVersion.test(v));
   const darwin = index?.darwin;
   const bundles = channel === 'stack' ? index?.bundles : undefined;
+  const byPlatform: Partial<Record<NativePlatform, string[]>> | undefined = channel === 'stack'
+    ? index?.bundlesByPlatform : index?.versionsByPlatform;
   if (!stableList(index?.versions) || (darwin !== undefined
       && (!stableList(darwin) || !darwin.every(v => index.versions.includes(v))))
-      || (bundles !== undefined && !stableList(bundles))) {
+      || (bundles !== undefined && !stableList(bundles))
+      || (byPlatform !== undefined && (!byPlatform || typeof byPlatform !== 'object'
+        || Array.isArray(byPlatform) || Object.entries(byPlatform).some(([key, releases]) =>
+          !nativePlatforms.some(host => host === key) || !stableList(releases))))) {
     throw new Error(`Invalid OMA ${channel} release index in R2.`);
   }
-  return { versions: index.versions, darwin: darwin ?? [], bundles: bundles ?? [] };
+  return { versions: index.versions, darwin: darwin ?? [], bundles: bundles ?? [], byPlatform: byPlatform ?? {} };
 }
 
 const orderedVersions = (versions: string[]) => [...new Set(versions)].sort((a, b) => compare(b, a));
 
 export async function cliVersions(platform: string, request: typeof fetch = fetch, base?: string) {
   const selected = cliPlatform(platform);
-  const { versions, darwin } = await releaseIndex('cli', request, base);
-  return orderedVersions(selected.startsWith('darwin/') ? darwin : versions);
+  const { versions, darwin, byPlatform } = await releaseIndex('cli', request, base);
+  const legacy = selected.startsWith('darwin/') ? darwin : versions;
+  return orderedVersions([...legacy, ...(byPlatform[selected] ?? [])]);
 }
 
 export async function sha256(path: string) {
@@ -187,10 +193,10 @@ export async function nativeRegistryManifest(version: string, request: typeof fe
 
 export async function nativeReleases(platform: string, request: typeof fetch = fetch, base?: string) {
   const selected = nativePlatform(platform);
-  const { versions, darwin, bundles } = await releaseIndex('stack', request, base);
-  const bundled = new Set(bundles);
+  const { versions, darwin, bundles, byPlatform } = await releaseIndex('stack', request, base);
+  const bundled = new Set([...bundles, ...(byPlatform[selected] ?? [])]);
   const legacy = selected.startsWith('darwin/') ? darwin : versions;
-  return orderedVersions([...legacy, ...bundles]).map(version => ({ version, format: bundled.has(version) ? 'bundle' as const : 'legacy' as const }));
+  return orderedVersions([...legacy, ...bundled]).map(version => ({ version, format: bundled.has(version) ? 'bundle' as const : 'legacy' as const }));
 }
 
 export async function nativeVersions(platform: string, request: typeof fetch = fetch, base?: string) {

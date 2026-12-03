@@ -2,8 +2,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { requireHostingInstallation } from './hosting-command';
-import { installedCatalogDocker } from './native-stack';
+import { hostingTarget, requireHostingInstallation } from './hosting-command';
 
 type Docker = { binary: string; env: NodeJS.ProcessEnv };
 const script = '/app/.owner-bootstrap/scripts/owner-bootstrap.js';
@@ -24,15 +23,17 @@ function dockerCommand(docker: Docker, args: string[], input?: string): Promise<
   });
 }
 
-export function consoleOwnerBootstrap(dir: string, docker: Docker) {
-  const project = createHash('sha256').update(dir).digest('hex').slice(0, 16);
+export function consoleOwnerBootstrap(dir: string, docker: Docker, kind: 'installed' | 'dev' = 'installed') {
+  const id = createHash('sha256').update(dir).digest('hex').slice(0, 16);
+  const project = `oma-${kind === 'dev' ? 'dev' : 'native'}-${id}`;
+  const compose = kind === 'dev' ? 'compose.local-dev.yaml' : 'compose.native.yaml';
   async function execute(action: 'status' | 'register', input?: string) {
     // Filter on Compose ownership, not a mutable container name or an HTTP port.
     // Use the full immutable container ID for exec, so replacement fails closed.
     const id = (await dockerCommand(docker, ['ps', '--quiet', '--no-trunc',
-      '--filter', `label=com.docker.compose.project=oma-native-${project}`,
+      '--filter', `label=com.docker.compose.project=${project}`,
       '--filter', 'label=com.docker.compose.service=console', '--filter', 'label=com.docker.compose.oneoff=False',
-      '--filter', `label=com.docker.compose.project.config_files=${join(dir, '.oma', 'compose.native.yaml')}`,
+      '--filter', `label=com.docker.compose.project.config_files=${join(dir, '.oma', compose)}`,
     ])).trim();
     if (!/^[0-9a-f]{64}$/.test(id)) throw new Error('Private owner bootstrap requires exactly one running Console for this installation.');
     return dockerCommand(docker, ['exec', ...(action === 'register' ? ['-i'] : []), id, 'node', script, action], input);
@@ -73,18 +74,18 @@ function requirePrivateMacDockerPin(oma: string) {
   } finally { closeSync(fd); }
 }
 
-function installation(directory: string) {
-  const { dir, oma } = requireHostingInstallation(realpathSync(directory));
-  if (process.platform === 'darwin') requirePrivateMacDockerPin(oma);
-  const docker = installedCatalogDocker(dir);
-  if (!docker) throw new Error('Owner bootstrap requires a pinned local Docker engine.');
-  return consoleOwnerBootstrap(dir, { binary: docker.dockerBinary, env: docker.dockerEnv });
+async function installation(directory: string) {
+  const { dir, oma, kind } = requireHostingInstallation(realpathSync(directory));
+  if (kind === 'installed' && process.platform === 'darwin') requirePrivateMacDockerPin(oma);
+  const { docker } = await hostingTarget(dir);
+  if (!docker.dockerBinary || !docker.dockerEnv) throw new Error('Owner bootstrap requires a pinned local Docker engine.');
+  return consoleOwnerBootstrap(dir, { binary: docker.dockerBinary, env: docker.dockerEnv }, kind);
 }
 
 export async function registerOwner(email: string, password: string, directory = process.cwd()): Promise<void> {
-  await installation(directory).registerOwner(email, password);
+  await (await installation(directory)).registerOwner(email, password);
 }
 
 export async function hasInstallationOwner(directory = process.cwd()): Promise<boolean> {
-  return installation(directory).hasInstallationOwner();
+  return (await installation(directory)).hasInstallationOwner();
 }

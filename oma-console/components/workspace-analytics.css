@@ -492,3 +492,21 @@
   .analytics-plan-measures li { grid-template-columns: 1fr; }
   .analytics-plan-measures li > * { grid-column: 1 !important; }
 }
+
+/* A tile's or card's one-sentence explanation, on hover or keyboard focus of its ⓘ. */
+.analytics-info { position: relative; height: 100%; }
+.analytics-info > :first-child { height: 100%; }
+.analytics-info-icon {
+  position: absolute; top: 10px; right: 10px; z-index: 2;
+  display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+  border: 1px solid var(--border); color: var(--muted); background: var(--surface, #fff);
+  font: italic 600 10px/1 Georgia, serif; cursor: help; opacity: .7;
+}
+.analytics-info:hover .analytics-info-icon, .analytics-info-icon:focus-visible { opacity: 1; color: var(--text); }
+.analytics-info-icon::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: -6px; width: max-content; max-width: 260px;
+  padding: 7px 10px; border-radius: 6px; background: #1f2328; color: #fff;
+  font: 400 12px/1.4 system-ui, sans-serif; text-align: left; white-space: normal;
+  opacity: 0; transform: translateY(-2px); pointer-events: none; transition: opacity .12s, transform .12s;
+}
+.analytics-info-icon:hover::after, .analytics-info-icon:focus-visible::after { opacity: 1; transform: none; }

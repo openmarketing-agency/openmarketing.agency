@@ -1,7 +1,7 @@
 /** Exercises restart and cancellation of local development sessions with isolated sockets and child processes. */
 
 import { expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -145,6 +145,21 @@ test.skipIf(!supported || process.getuid?.() === 0)('Ctrl+C during the Docker co
     }
   });
 }, 12_000);
+
+test.skipIf(!supported || process.getuid?.() === 0)('the dev Docker pin preserves the exact Unix endpoint Docker already uses', async () => {
+  await checkout(async (cwd, lock) => {
+    rmSync(lock, { recursive: true });
+    const socket = join(cwd, 'docker.sock'), endpoint = join(cwd, 'endpoint.sock');
+    const daemon = createServer();
+    await new Promise<void>(resolve => daemon.listen(socket, resolve));
+    symlinkSync(socket, endpoint);
+    writeFileSync(join(cwd, 'docker'), `#!/bin/sh\nif [ "$1" = context ]; then printf '%s\\n' 'unix://${endpoint}'; exit; fi\nprintf '%s' "$DOCKER_HOST" > daemon-pin\nexit 1\n`, { mode: 0o700 });
+    try {
+      await start(cwd, 'dev');
+      expect(readFileSync(join(cwd, 'daemon-pin'), 'utf8')).toBe(`unix://${endpoint}`);
+    } finally { daemon.close(); }
+  });
+});
 
 test.skipIf(!supported)('cancelling Compose Watch stops a descendant that outlives its Docker leader', async () => {
   await fixture(async cwd => {

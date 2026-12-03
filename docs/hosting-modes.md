@@ -6,6 +6,8 @@ Both screens link to **Cloudflare DNS Records** in every mode. If Cloudflare man
 
 Use **Settings → Hosting** or `oma hosting setup --mode …` for the modes below. Public HTTP can only be enabled from the host CLI. These instructions require matching CLI and Console builds that support the chosen mode. Managed hosting requires a compatible controller.
 
+All six modes also work in the full checkout stack (`make dev-install`, then `make dev` or `make dev-background`). Run the CLI examples with `./oma-cli/dist/oma` from the checkout and use the same **Settings → Hosting** controls in the dev Console. `make dev-console` runs only Next.js and does not provide a host stack to configure. Use a separate test hostname and controller reservation, and avoid port conflicts with any other OMA stack on the host.
+
 ## Choose a mode
 
 | Mode | Where HTTPS ends | Default OMA listener | Who configures the public Console hostname? | Setup availability |
@@ -19,7 +21,7 @@ Use **Settings → Hosting** or `oma hosting setup --mode …` for the modes bel
 
 `managed-tunnel` is a Console and CLI mode. The host identifies it from protected enrollment state, even while the installation is still private. Do not set `ingress.mode: managed-tunnel` in YAML.
 
-Run host commands from the OMA installation directory. The examples use a [user-owned stack](../oma-cli/README.md#install-and-manage): run them without `sudo` as the account that installed OMA. For an [administrator-managed stack](../oma-cli/README.md#administrator-managed-installs), use `sudo /usr/local/bin/oma` in place of `oma` and run from `/opt/oma` or your custom installation directory. In the token examples, run `sudo -v` before the prompt and use `sudo -n /usr/local/bin/oma` on the receiving side of the pipe so `sudo` cannot prompt for a password there.
+Run host commands from the OMA installation directory. The examples use a [user-owned stack](../oma-cli/README.md#install-and-manage): run them without `sudo` as the account that installed OMA. For an [administrator-managed stack](../oma-cli/README.md#administrator-managed-installs), use `sudo /usr/local/bin/oma` in place of `oma` and run from `/opt/oma` or your custom installation directory. When supplying a token on standard input, run `sudo -v` first and use `sudo -n /usr/local/bin/oma` so `sudo` cannot prompt for a password there.
 
 `oma install` does not start OMA. Run `oma start` in Private only mode and create the first owner through the private Console or `oma register --email owner@example.com`. `hosting setup` previews by default; rerun with `--apply` to confirm. `oma hosting status` shows the settings and transition status. Keep SSH or other private access open during changes.
 
@@ -81,17 +83,12 @@ oma hosting status
 2. While **Private only** is applied, choose **Settings → Hosting → Tunnel — your Cloudflare** and enter the **Console URL**. Review, then supply the **connector token** when applying. OMA starts the connector and shows its **private origin URL**. Do not point Cloudflare directly at Next.js or a VM port.
 3. Open **Cloudflare Tunnels** again and select your tunnel. Choose **Routes → Add route → Published application**. Use the hostname and private **Service URL** shown in OMA, leave the HTTP Host Header override unset, and save. Cloudflare creates the DNS record for that route. Verify that the public hostname resolves and reaches the expected Console over HTTPS. Connector readiness and public hostname readiness are separate checks.
 
-**From the CLI:** The token is read from stdin only on apply. `--apply` starts the connector; do not run `oma tunnel start` separately. In Cloudflare, set the public hostname and the private origin printed by OMA, as above.
+**From the CLI:** `--apply` starts the connector; do not run `oma tunnel start` separately. In Cloudflare, set the public hostname and the private origin printed by OMA, as above. For `--apply`, redirect standard input from an already configured secure source for the connector token. On administrator-managed stacks, `sudo -n` requires existing sudo authorization or a policy that allows the command without prompting.
 
 ```bash
 oma hosting setup --mode tunnel --console https://console.example.com --plan
-(
-  set +x
-  read -r -s -p 'Cloudflare connector token: ' connector_token || exit 1
-  printf '\n'
-  printf '%s\n' "$connector_token" | oma hosting setup --mode tunnel \
-    --console https://console.example.com --connector-token-stdin --apply
-)
+oma hosting setup --mode tunnel \
+  --console https://console.example.com --connector-token-stdin --apply
 oma hosting status
 ```
 
@@ -103,19 +100,14 @@ This setup publishes the **Console only**. It does not use the older [Cloudflare
 
 **From the private Console:** The stack operator first pins the trusted controller using `hosting.trustedProvisioningUrl` in `.oma/config.yaml`. This file is owned by the installing user for a user-owned stack and by root for an administrator-managed stack. In **Settings → Hosting → Managed tunnel**, confirm that HTTPS **Provisioning URL** and enter the reserved **Installation ID**. Review, then supply the **one-time enrollment token** and apply. The provisioning URL is the controller origin, not the Console URL. OMA saves enrollment, starts the connector, and asks the controller to publish the assigned address. If **Resume provisioning** appears, continue without entering a new token. Automated Agent37 provisioning should use the [SSH flow](hosting-controller.md) instead.
 
-**From the CLI:** Start with private OMA and an owner. Obtain the trusted controller origin, reserved ID, and short-lived token. Unlike the separate enrollment-only command, `hosting setup --apply` also queues connector startup and Console provisioning. Confirm the controller origin before supplying the token.
+**From the CLI:** Start with private OMA and an owner. Obtain the trusted controller origin, reserved ID, and short-lived token. Unlike the separate enrollment-only command, `hosting setup --apply` also queues connector startup and Console provisioning. Confirm the controller origin before supplying the token. For `--apply`, redirect standard input from an already configured secure source for the enrollment token. On administrator-managed stacks, `sudo -n` requires existing sudo authorization or a policy that allows the command without prompting.
 
 ```bash
 oma hosting setup --mode managed-tunnel --provisioning-url https://hosting.example.com \
   --installation-id INSTALLATION_ID --plan
-(
-  set +x
-  read -r -s -p 'One-time enrollment token: ' enrollment_token || exit 1
-  printf '\n'
-  printf '%s\n' "$enrollment_token" | oma hosting setup --mode managed-tunnel \
-    --provisioning-url https://hosting.example.com \
-    --installation-id INSTALLATION_ID --enrollment-token-stdin --apply
-)
+oma hosting setup --mode managed-tunnel \
+  --provisioning-url https://hosting.example.com \
+  --installation-id INSTALLATION_ID --enrollment-token-stdin --apply
 oma hosting status
 ```
 

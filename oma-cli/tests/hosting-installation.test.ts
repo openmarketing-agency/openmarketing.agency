@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runManagedSetupWorker } from '../src/hosting-managed-setup';
 import { nativeDeploymentSettings } from '../src/native-compose';
+import { consoleOwnerBootstrap } from '../src/owner-bootstrap';
 import { hostNativePlatform, nativeAgentAsset, type NativeManifest } from '../src/release';
 
 const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
@@ -35,6 +37,64 @@ async function invoke(cwd: string, args: string[], input = '') {
 }
 
 const root = process.geteuid?.() === 0;
+function prepareDevFixture(dir: string, oma: string) {
+  rmSync(join(oma, 'oma-native-stack.json'));
+  writeFileSync(join(oma, 'local-dev'), '1\n', { mode: 0o600 });
+  for (const subdirectory of ['agent', 'console', 'agent-runtime/releases/dev']) {
+    mkdirSync(join(oma, subdirectory), { mode: 0o700, recursive: true });
+  }
+  for (const file of ['oma-agent/scripts/bundles/native.py', 'oma/pyproject.toml', 'oma-console/scripts/compose-startup.cjs',
+    '.oma/agent-runtime/releases/dev/manifest.json']) {
+    mkdirSync(join(dir, file, '..'), { mode: 0o700, recursive: true });
+    writeFileSync(join(dir, file), '', { mode: 0o600 });
+  }
+}
+
+test.skipIf(root)('a prepared checkout can preview every Hosting mode without applying settings', () => project(async (dir, oma) => {
+  prepareDevFixture(dir, oma);
+  const plans = {
+    local: [],
+    tunnel: ['--console', 'https://console.example.test'],
+    'public-http': ['--console', 'http://192.0.2.20:3000'],
+    direct: ['--console', 'https://console.example.test', '--acme-email', 'owner@example.test'],
+    external: ['--console', 'https://console.example.test', '--trusted-proxy', '192.0.2.10/32', '--bind-address', '127.0.0.1', '--http-port', '18080'],
+    'managed-tunnel': ['--provisioning-url', 'https://hosting.example.test', '--installation-id', 'fixture'],
+  };
+  for (const [mode, flags] of Object.entries(plans)) {
+    const response = await invoke(dir, ['hosting', 'setup', '--mode', mode, ...flags, '--plan', '--output', 'json']);
+    expect(response).toMatchObject({ exit: 0, stderr: '' });
+    expect(JSON.parse(response.stdout)).toMatchObject({ mode, applied: false });
+  }
+  expect(existsSync(join(oma, 'config.yaml'))).toBe(false);
+  expect(existsSync(join(oma, 'hosting-apply.json'))).toBe(false);
+}));
+
+test.skipIf(root)('the managed worker admits a private dev checkout but refuses an unsafe dev marker', () => project(async (dir, oma) => {
+  prepareDevFixture(dir, oma);
+  const marker = join(oma, 'local-dev');
+  expect(await invoke(dir, ['_hosting-managed-apply'])).toEqual({ exit: 0, stdout: '', stderr: '' });
+  chmodSync(marker, 0o644);
+  expect(await invoke(dir, ['_hosting-managed-apply'])).toMatchObject({ exit: 1, stderr: expect.stringMatching(/unsafe.*dev/i) });
+}));
+
+test('checkout owner bootstrap selects only its own dev Console', () => project(async (dir, oma) => {
+  const docker = join(oma, 'docker');
+  const trace = join(oma, 'trace.json');
+  writeFileSync(docker, `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] === 'ps') {
+  await Bun.write(${JSON.stringify(trace)}, JSON.stringify(args));
+  console.log('${digest}');
+} else if (args[0] === 'exec') console.log('oma-owner-bootstrap-v1:ready');
+else process.exit(1);
+`, { mode: 0o700 });
+  const owner = consoleOwnerBootstrap(dir, { binary: docker, env: {} }, 'dev');
+  await expect(owner.hasInstallationOwner()).resolves.toBe(true);
+  const projectId = createHash('sha256').update(dir).digest('hex').slice(0, 16);
+  expect(JSON.parse(readFileSync(trace, 'utf8'))).toContain(`label=com.docker.compose.project=oma-dev-${projectId}`);
+  expect(JSON.parse(readFileSync(trace, 'utf8'))).toContain(`label=com.docker.compose.project.config_files=${join(oma, 'compose.local-dev.yaml')}`);
+}));
+
 test.skipIf(root)('the managed worker admits a private caller-owned installation from its own cwd', () => project(async dir => {
   expect(await invoke(dir, ['_hosting-managed-apply'])).toEqual({ exit: 0, stdout: '', stderr: '' });
 }));

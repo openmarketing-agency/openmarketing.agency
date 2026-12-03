@@ -2,6 +2,7 @@
 
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from threading import Lock
 
 from agent.runtime_scope import bind_profile_scope
 from hermes_cli.oma_campaigns.source import _member, campaign_role_id, read_mapping
@@ -140,7 +141,8 @@ def refresh_analytics(home: Path, campaign_id: str) -> dict:
         if not job or not is_managed_job(profile, job) or not is_job_runnable(job):
             raise AnalyticsError(409, "The campaign analyst job is unavailable or paused.")
         status = _status(job)
-        if status["state"] == "idle":
+        direct = status["state"] == "idle" and _has_collectors(home, campaign_id)
+        if status["state"] == "idle" and not direct:
             if job.get("no_agent") or job.get("prompt") != PROMPT:
                 ensure_job(profile)
                 job = get_job(JOB_ID)
@@ -148,7 +150,42 @@ def refresh_analytics(home: Path, campaign_id: str) -> dict:
             if not queued or not queued.get("manual_run_at"):
                 raise AnalyticsError(503, "Could not queue the campaign analyst.")
             status.update(state="queued", running=False, run_id=queued["manual_run_at"])
+    if direct:
+        # Tested collectors are plain code: run them now rather than wait up to a minute for the cron tick.
+        return {"campaign_id": campaign_id, **status, **_refresh_now(profile, job, campaign_id)}
     return {"campaign_id": campaign_id, **status}
+
+
+def _has_collectors(home: Path, campaign_id: str) -> bool:
+    from hermes_cli.oma_campaigns.collectors import ready
+
+    return bool(ready(home, campaign_id))
+
+
+_REFRESHING: set[str] = set()
+_REFRESH_GUARD = Lock()
+
+
+def _refresh_now(profile: Path, job: dict, campaign_id: str) -> dict:
+    from hermes_cli.oma_campaigns.analytics import AnalyticsError, last_refresh
+
+    with _REFRESH_GUARD:
+        if campaign_id in _REFRESHING:
+            return {"state": "running", "running": True}
+        _REFRESHING.add(campaign_id)
+    try:
+        with bind_profile_scope(profile, hydrate_secrets=False):
+            refresh_publications(profile, job)
+            summary = refresh_collectors(profile, job)
+    except AnalyticsError:
+        raise
+    except (OSError, ValueError) as error:
+        raise AnalyticsError(502, f"Could not refresh this campaign's data: {error}") from None
+    finally:
+        with _REFRESH_GUARD:
+            _REFRESHING.discard(campaign_id)
+    directory, _, _ = _config(profile.parent.parent, campaign_id)
+    return {"state": "idle", "running": False, "last_outcome": "ok", "summary": summary, **last_refresh(directory)}
 
 
 def refresh_publications(profile: Path, job: dict, cancel_event=None) -> int:

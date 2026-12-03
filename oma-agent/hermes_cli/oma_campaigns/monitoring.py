@@ -61,6 +61,7 @@ Reply with one JSON object and nothing else:
       "id": "open-rate",                  // lowercase slug, unique
       "label": "Open rate",                // what the owner reads, sentence case, 40 characters or fewer
       "question": "Are subscribers opening each issue?",
+      "description": "Share of each sent issue's recipients who opened it.",  // one plain sentence for the dashboard tooltip: what the number is
       "source": "listmonk",                // a connected tool's id, or oma-publications
       "metric": "open_rate",               // the metric name the analyst saves, stable across runs
       "unit": "ratio",                     // count | ratio | percent | currency | seconds
@@ -142,7 +143,8 @@ def _measure(item, index: int, sources: set[str]) -> dict:
     if not isinstance(item, dict):
         raise MonitoringError(f"{where} must be an object.")
     measure = {key: _text(item, key, limit, where) for key, limit in
-               (("id", 40), ("label", 60), ("question", 200), ("source", 64), ("metric", 64), ("how", 300))}
+               (("id", 40), ("label", 60), ("question", 200), ("description", 160), ("source", 64), ("metric", 64),
+                ("how", 300))}
     if not _SLUG.fullmatch(measure["id"]):
         raise MonitoringError(f"{where}: `id` must be a lowercase slug.")
     if measure["source"] not in sources:
@@ -257,6 +259,9 @@ def _task_body(plan: dict, campaign_id: str) -> str:
         "- A per-send measure is one row per sent issue: the send's day as the period and "
         "`{\"issue\": \"<provider campaign ID>\"}` as dimensions. A weekly or 28d measure is one total per "
         "complete period with `{}`.",
+        "- Count only this campaign's own audience: its own list, property, channel or account, found from the "
+        "campaign's saved connection or the list or property named for this campaign, never every list or "
+        "property the tool can see. Save which one in dimensions.",
         "- If the source has no data yet, return []. Never return a guess or a placeholder zero.",
         f"Save each with `{CLI} analytics-collector-save {campaign_id} <measure-id> < collector.py`. "
         "A rejected save says why; fix and save again.",
@@ -279,8 +284,9 @@ def _test_body(plan: dict, campaign_id: str) -> str:
         "number is a failure too, even when the schema passed.",
         f"4. When every collector you could write passes, run `{CLI} analytics-collect {campaign_id}` to save "
         "the first observations.",
-        f"`{CLI} analytics-collectors {campaign_id}` lists each collector's state. Reply with what passed, what "
-        "you fixed, and which measures still have no working collector and why.",
+        f"`{CLI} analytics-collectors {campaign_id}` lists each collector's state; its `missing` list must be "
+        "empty when you finish. A measure you truly can't collect is a failure to report, not a pass: reply with "
+        "what passed, what you fixed, and which measures are still missing and why.",
     ])
 
 
@@ -314,10 +320,11 @@ def queue_repair(home: Path, campaign_id: str, failures: list[dict]) -> str:
     analyst, board = _analyst_board(home, campaign_id)
     names = sorted(failure["measure"] for failure in failures)
     body = "\n".join([
-        "These collectors failed on the scheduled refresh, so their measures stopped updating:",
+        "These measures aren't updating: their collectors failed on the scheduled refresh, or have none yet:",
         *[f"- `{failure['measure']}`: {failure['error']}" for failure in failures],
         "",
-        f"For each one, find the cause (a changed tool, argument or response shape), fix the code, save it with "
+        f"For each one, find the cause (a changed tool, argument or response shape) or write the missing "
+        f"collector, save it with "
         f"`{CLI} analytics-collector-save {campaign_id} <measure-id> < collector.py`, and test it with "
         f"`{CLI} analytics-collector-test {campaign_id} <measure-id>`. Only a passing collector runs again.",
         "Reply with what broke and what you changed.",

@@ -141,6 +141,35 @@ test('stack discovery prefers the bundled format and leaves the CLI channel unch
     .rejects.toThrow(/invalid.*index/i);
 });
 
+test('stack discovery offers restricted bundles only to the matching host', async () => {
+  const payload = { versions: ['90.0.0'], darwin: ['90.0.0'], bundles: ['90.1.0'],
+    bundlesByPlatform: { 'linux/amd64': ['90.2.0'] } };
+  const request = (async (_url: string) => Response.json(payload)) as typeof fetch;
+  expect(await nativeReleases('linux/amd64', request, r2Base)).toEqual([
+    { version: '90.2.0', format: 'bundle' }, { version: '90.1.0', format: 'bundle' }, { version: '90.0.0', format: 'legacy' },
+  ]);
+  for (const other of ['linux/arm64', 'darwin/amd64', 'darwin/arm64']) {
+    expect(await nativeVersions(other, request, r2Base)).toEqual(['90.1.0', '90.0.0']);
+  }
+  expect(await cliVersions('linux/amd64', request, r2Base)).toEqual(['90.0.0']);
+  const invalid = (async (_url: string) => Response.json({ ...payload, bundlesByPlatform: { 'linux/amd64': ['latest'] } })) as typeof fetch;
+  await expect(nativeVersions('linux/amd64', invalid, r2Base)).rejects.toThrow(/invalid.*index/i);
+});
+
+test('CLI discovery offers restricted binaries only to the matching host', async () => {
+  const payload = { versions: ['90.0.0', '90.1.0'], darwin: ['90.1.0'],
+    versionsByPlatform: { 'linux/amd64': ['90.2.0'] } };
+  const request = (async (_url: string) => Response.json(payload)) as typeof fetch;
+  expect(await cliVersions('linux/amd64', request, r2Base)).toEqual(['90.2.0', '90.1.0', '90.0.0']);
+  expect(await cliVersions('linux/arm64', request, r2Base)).toEqual(['90.1.0', '90.0.0']);
+  for (const other of ['darwin/amd64', 'darwin/arm64']) {
+    expect(await cliVersions(other, request, r2Base)).toEqual(['90.1.0']);
+  }
+  expect(await nativeVersions('linux/amd64', request, r2Base)).toEqual(['90.1.0', '90.0.0']);
+  const invalid = (async (_url: string) => Response.json({ ...payload, versionsByPlatform: { 'linux/amd64': ['latest'] } })) as typeof fetch;
+  await expect(cliVersions('linux/amd64', invalid, r2Base)).rejects.toThrow(/invalid.*index/i);
+});
+
 const publishedBundle = () => ({ ...offline(), images: { console: { ref: `oma-stack-console:v${version}`, id: `sha256:${digest}` }, camofox },
   agent: { [platform]: agent(platform, hash('agent bytes')) } });
 function makeFixtureRemovable(path: string) {

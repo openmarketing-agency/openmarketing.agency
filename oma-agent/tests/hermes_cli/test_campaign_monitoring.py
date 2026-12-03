@@ -27,6 +27,7 @@ CONFIG = {
 
 def _measure(**changes):
     return {"id": "open-rate", "label": "Open rate", "question": "Are readers opening each issue?",
+            "description": "Share of each issue's recipients who opened it.",
             "source": "listmonk", "metric": "open_rate", "unit": "ratio", "window": "per-send",
             "how": "views ÷ sent per campaign from GET /api/campaigns", "headline": True, **changes}
 

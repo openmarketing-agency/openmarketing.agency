@@ -145,6 +145,46 @@ class StackPublishTests(unittest.TestCase):
         self.assertEqual(events[-2:], [("get-object", STACK_INDEX), ("put-object", STACK_INDEX)])
         self.assertCountEqual(events[:-2], [(op, key) for key in expected for op in ("put-object", "public")])
 
+    def test_platform_restricted_release_uploads_and_advertises_only_the_selected_bundle(self):
+        old = {"versions": ["1.8.0"], "darwin": ["1.8.0"], "bundles": ["1.9.0"],
+               "bundlesByPlatform": {"linux/arm64": ["1.9.1"]}}
+        events = []
+
+        def aws(_endpoint, op, *args):
+            key = args[args.index("--key") + 1]
+            events.append((op, key))
+            if op == "get-object":
+                Path(args[-1]).write_text(json.dumps(old))
+                return result('{"ETag":"rev"}')
+            if key == STACK_INDEX:
+                self.assertIn("--if-match", args)
+                body = Path(args[args.index("--body") + 1])
+                self.assertEqual(json.loads(body.read_text()), {**old, "bundlesByPlatform": {
+                    **old["bundlesByPlatform"], "linux/amd64": [STACK_VERSION]}})
+            return result()
+
+        def public(_base, key, _size):
+            events.append(("public", key))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # Other archives may be in a shared staging directory, but are not selected.
+            folder = Path(tmp)
+            archive = stack_assets(folder)[0]
+            sidecar = archive.with_suffix(".gz.sha256")
+            with patch.object(publisher, "aws", side_effect=aws), patch.object(publisher, "require_public", side_effect=public):
+                publisher.publish("stack", STACK_VERSION, folder, "bucket", "endpoint", PUBLIC_BASE, platform="linux/amd64")
+            assets = [f"versions/{STACK_VERSION}/{path.name}" for path in (archive, sidecar)]
+        self.assertEqual(events, [(op, key) for key in assets for op in ("put-object", "public")]
+                         + [("get-object", STACK_INDEX), ("put-object", STACK_INDEX)])
+
+    def test_missing_restricted_checksum_cannot_upload_or_advertise(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(publisher, "aws") as aws:
+            folder = Path(tmp)
+            stack_assets(folder)[0].with_suffix(".gz.sha256").unlink()
+            with self.assertRaisesRegex(ValueError, "Missing release asset: .*linux-amd64.tar.gz.sha256"):
+                publisher.publish("stack", STACK_VERSION, folder, "bucket", "endpoint", PUBLIC_BASE, platform="linux/amd64")
+            aws.assert_not_called()
+
     def test_index_creation_conflict_refetches_and_keeps_concurrent_changes(self):
         concurrent = {"versions": ["1.9.0"], "bundles": ["1.11.0"], "future": ["keep"]}
         writes = []
@@ -256,6 +296,43 @@ class R2PublishTests(unittest.TestCase):
             keys = [f"oma-cli/versions/1.0.0/{name}" for name in names]
             self.assertEqual(events, [(op, key) for key in keys for op in ("put-object", "public")] + [
                 ("get-object", "oma-cli/versions/releases.json"), ("put-object", "oma-cli/versions/releases.json")])
+
+    def test_restricted_cli_release_keeps_history_and_advertises_only_the_selected_platform(self):
+        index = "oma-cli/versions/releases.json"
+        archive = "oma-cli-v1.1.0-linux-amd64.tar.gz"
+        old = {"versions": ["1.0.0"], "darwin": ["1.0.0"]}
+        events = []
+
+        def aws(_endpoint, op, *args):
+            key = args[args.index("--key") + 1]
+            events.append((op, key))
+            if op == "get-object":
+                Path(args[-1]).write_text(json.dumps(old))
+                return result('{"ETag":"rev"}')
+            if key == index:
+                self.assertIn("--if-match", args)
+                body = Path(args[args.index("--body") + 1])
+                self.assertEqual(json.loads(body.read_text()), {**old, "versionsByPlatform": {"linux/amd64": ["1.1.0"]}})
+            return result()
+
+        def public(_base, key, _size):
+            events.append(("public", key))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / archive).write_bytes(b"cli fixture")
+            (folder / "oma-cli-v1.1.0-linux-arm64.tar.gz").write_bytes(b"unselected")
+            digest = hashlib.sha256(b"cli fixture").hexdigest()
+            with patch.object(publisher, "aws", side_effect=aws), patch.object(publisher, "require_public", side_effect=public):
+                (folder / "SHA256SUMS").write_text(f"{digest}  {archive}\n{digest}  unselected.tar.gz\n")
+                with self.assertRaisesRegex(ValueError, "Invalid SHA-256 sidecar"):
+                    publisher.publish("cli", "1.1.0", folder, "bucket", "endpoint", PUBLIC_BASE, platform="linux/amd64")
+                self.assertEqual(events, [])
+                (folder / "SHA256SUMS").write_text(f"{digest}  {archive}\n")
+                publisher.publish("cli", "1.1.0", folder, "bucket", "endpoint", PUBLIC_BASE, platform="linux/amd64")
+        keys = [f"oma-cli/versions/1.1.0/{name}" for name in (archive, "SHA256SUMS")]
+        self.assertEqual(events, [(op, key) for key in keys for op in ("put-object", "public")]
+                         + [("get-object", index), ("put-object", index)])
 
     def test_index_retries_a_conflict_against_latest_etag(self):
         writes = []
