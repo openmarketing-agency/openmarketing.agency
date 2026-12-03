@@ -99,8 +99,9 @@ async function assertConsoleStyles(html) {
     assert.equal(response.status, 200, path);
     return response.text();
   }))).join("\n");
-  assert.match(css, /\.bg-primary\s*\{/, "Missing Tailwind button styles");
-  assert.match(css, /\.border-input\s*\{/, "Missing Tailwind input styles");
+  // The production CSS optimizer can group selectors that have the same declaration.
+  assert.ok(/(?:^|[{},])\s*\.bg-primary\s*(?:,[^{}]+)?\{\s*background-color:\s*var\(--accent\)\s*[;}]/.test(css), "Missing Tailwind button background");
+  assert.ok(/(?:^|[{},])\s*\.border-input\s*(?:,[^{}]+)?\{\s*border-color:\s*var\(--control\)\s*[;}]/.test(css), "Missing Tailwind input border");
   assert.match(css, /--brand-harbor-blue:\s*#276392/i);
   assert.match(css, /font-family:\s*Figtree\b/);
 }
