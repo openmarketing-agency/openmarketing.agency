@@ -49,7 +49,12 @@ class GhostCredentials:
     admin_api_key: str = field(repr=False)
 
 
-ManagedCredentials = WordPressCredentials | ListmonkCredentials | GhostCredentials
+@dataclass(frozen=True)
+class ShlinkCredentials:
+    api_key: str = field(repr=False)
+
+
+ManagedCredentials = WordPressCredentials | ListmonkCredentials | GhostCredentials | ShlinkCredentials
 
 
 class AppSetupRequired(ConnectionError):
@@ -89,6 +94,12 @@ def _parse_ghost_credentials(value: dict) -> GhostCredentials:
     if value.keys() != {"admin_api_key"} or not valid_ghost_admin_key(value["admin_api_key"]):
         raise ValueError("The managed Ghost credential was invalid.")
     return GhostCredentials(value["admin_api_key"])
+
+
+def _parse_shlink_credentials(value: dict) -> ShlinkCredentials:
+    if value.keys() != {"api_key"} or not isinstance(value["api_key"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{64}", value["api_key"]):
+        raise ValueError("The managed Shlink credential was invalid.")
+    return ShlinkCredentials(value["api_key"])
 
 
 def _bridge_json(method: str, route: str, key_env: str, *, limit: int, timeout: int, body: bytes | None = None,
@@ -398,6 +409,11 @@ def _read_credential_for_app(home: Path, binding: Mapping, url: str) -> ManagedC
     payload = _stored_payload(path, url)
     if binding["app_id"] == "ghost":
         return _stored_ghost_credentials(payload)
+    if binding["app_id"] == "shlink":
+        try:
+            return _parse_shlink_credentials(payload) if payload is not None else None
+        except ValueError:
+            raise ConnectionError("The saved Shlink credential is invalid.") from None
     try:
         return _parse_listmonk_credentials(payload) if payload is not None else None
     except ValueError:
@@ -575,6 +591,58 @@ def preflight_listmonk(home: Path, binding: Mapping, check_current: Callable[[],
     return url, fresh
 
 
+def _probe_shlink(url: str, credentials: ShlinkCredentials) -> bool:
+    """Read one short URL page with the key: True when Shlink accepts it, False when it refuses the key."""
+    import httpx
+
+    from .app_api import _target
+
+    target, params, headers = _target("shlink", url, "/rest/v3/short-urls", {"itemsPerPage": 1})
+    try:
+        with httpx.Client(timeout=15, trust_env=False, follow_redirects=False) as client:
+            response = client.get(target, params=params, headers={**headers, "X-Api-Key": credentials.api_key,
+                                                                    "Accept": "application/json"})
+    except httpx.HTTPError:
+        raise ConnectionError("Shlink did not respond. Check the app and retry Connect.") from None
+    if response.status_code in (401, 403):
+        return False
+    if response.status_code != 200:
+        raise ConnectionError(f"Shlink answered {response.status_code} while checking its API key. Check the app and retry Connect.")
+    return True
+
+
+def preflight_shlink(home: Path, binding: Mapping, check_current: Callable[[], None]) -> tuple[str, ShlinkCredentials | None]:
+    checked, target = _managed_target(binding, "shlink", "Shlink")
+    url = target["url"]
+
+    def recheck():
+        if _managed_target(checked, "shlink", "Shlink")[1]["url"] != url:
+            raise ConnectionError("The Shlink URL changed during Connect. Reload its tools and retry.")
+
+    previous = _read_credential_for_app(home, checked, url)
+    if isinstance(previous, ShlinkCredentials) and _probe_shlink(url, previous):
+        recheck()
+        return url, None
+    check_current()
+    try:
+        fresh = _parse_shlink_credentials(_provision_app_credentials(checked))
+    except (OSError, ValueError, http.client.HTTPException, RecursionError):
+        raise ConnectionError("The trusted host could not provide the Shlink API key. Check the app and retry Connect.") from None
+    recheck()
+    if not _probe_shlink(url, fresh):
+        raise ConnectionError("Shlink refused its generated API key. If it was rotated, update SHLINK_API_KEY on the host.")
+    recheck()
+    return url, fresh
+
+
+def resolve_shlink(home: Path, binding: Mapping) -> dict:
+    checked, target = _managed_target(binding, "shlink", "Shlink")
+    credentials = _read_credential_for_app(home, checked, target["url"])
+    if not isinstance(credentials, ShlinkCredentials):
+        raise ConnectionError("Connect Shlink in Campaign Tools before creating short links.")
+    return {"url": target["url"], "api_key": credentials.api_key}
+
+
 _OPENSCREEN_AUTH = re.compile(r"Bearer [A-Za-z0-9_-]{64}")
 
 
@@ -614,6 +682,8 @@ def save_credentials(home: Path, binding: Mapping, url: str, credentials: Manage
     previous = _read_private(path)
     if isinstance(credentials, GhostCredentials):
         payload = {"admin_api_key": credentials.admin_api_key}
+    elif isinstance(credentials, ShlinkCredentials):
+        payload = {"api_key": credentials.api_key}
     elif isinstance(credentials, WordPressCredentials):
         payload = {"username": credentials.username, "application_password": credentials.application_password}
     else:
