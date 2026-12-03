@@ -12,6 +12,7 @@ to the analyst as a repair task.
 """
 
 import ast
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from hashlib import sha256
 import json
@@ -30,6 +31,7 @@ from hermes_cli.oma_campaigns.source import _member, read_mapping
 from utils import atomic_write_text
 
 FOLDER, STATUS = "collectors", "status.json"
+PARALLEL = 4
 MAX_CODE, MAX_ROWS, MAX_OUTPUT, TIMEOUT = 20_000, 100, 512 * 1024, 120
 ALLOWED_IMPORTS = frozenset({"json", "math", "statistics", "re", "datetime", "collections", "itertools",
                              "functools", "decimal", "urllib.parse", "zoneinfo"})
@@ -249,9 +251,21 @@ def run_collectors(home: Path, profile: Path, campaign_id: str) -> dict | None:
     if not collectors:
         return None
     results, failed = [], []
-    for measure, code in collectors:
+
+    def fetch(item):
         try:
-            saved = save_observations(home, campaign_id, _execute(profile, campaign_id, measure, code))
+            return _execute(profile, campaign_id, *item)
+        except CollectorError as error:
+            return error
+
+    # Each collector waits on its provider, so they run side by side; saving stays on this thread.
+    with ThreadPoolExecutor(max_workers=PARALLEL, thread_name_prefix="oma-collector") as pool:
+        fetched = list(pool.map(fetch, collectors))
+    for (measure, _), rows in zip(collectors, fetched, strict=True):
+        try:
+            if isinstance(rows, CollectorError):
+                raise rows
+            saved = save_observations(home, campaign_id, rows)
         except (CollectorError, AnalyticsError) as error:
             failed.append(measure)
             _record(home, campaign_id, measure["id"], last_run_at=_now(), last_ok=False, error=str(error))

@@ -304,7 +304,7 @@ function DashboardToolbar({ path, lastCollectedAt, slots }: { path: string; last
           <span className="analytics-status" data-tone={tone}>
             <span className="analytics-status-dot" aria-hidden="true" />
             <span role="status">
-              {queueing ? "Requesting refresh…" : status?.state === "queued" ? "Refresh queued"
+              {queueing ? "Refreshing data…" : status?.state === "queued" ? "Refresh queued"
                 : status?.state === "running" ? "Collecting analytics…" : status?.state === "unavailable" ? "Analyst unavailable"
                   : isLoading ? "Loading observations…" : lastCollectedAt
                     ? <>Updated <time dateTime={lastCollectedAt}>{dateTime.format(new Date(lastCollectedAt))}</time></>
