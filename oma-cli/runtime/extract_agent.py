@@ -9,6 +9,7 @@ import sys
 import tarfile
 import zlib  # Load the gzip implementation's native dependency before chroot.
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 BUNDLE_MEMBERS = {"oma-native-stack.json", "images.tar", "agent.tar.gz"}
@@ -160,57 +161,76 @@ def unpack_agent(source, directory, expected_target):
     read_manifest(directory, expected_target)
 
 
-def seal(path):
+def seal(path, root_owned):
     mode = path.lstat().st_mode
     if stat.S_ISDIR(mode):
         for child in path.iterdir():
-            seal(child)
-    os.lchown(path, 0, 0)
+            seal(child, root_owned)
+    if root_owned:
+        os.lchown(path, 0, 0)
     if not stat.S_ISLNK(mode):
         path.chmod(0o555 if mode & 0o111 or stat.S_ISDIR(mode) else 0o444)
 
 
+def unpack_confined(source, stage, target, uid, gid):
+    os.chown(stage, uid, gid)
+    pid = os.fork()
+    if pid == 0:
+        try:
+            # No access to installation state, home, sockets, or host files.
+            # The read-only archive descriptor is the only input across chroot.
+            os.chroot(stage)
+            os.chdir("/")
+            os.setgroups([])
+            os.setgid(gid)
+            os.setuid(uid)
+            unpack_agent(source, Path("/"), target)
+        except Exception as exc:
+            print(f"Invalid OMA native release: {exc}", file=sys.stderr, flush=True)
+            os._exit(1)
+        os._exit(0)
+    _, status = os.waitpid(pid, 0)
+    if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+        sys.exit(1)
+    # Reject links which resolve outside the release without the chroot's root clamp.
+    validate_links(stage)
+
+
 def publish(archive, stage, destination, target, uid, gid, digest):
-    if sys.platform not in {"linux", "darwin"} or os.geteuid() != 0 or min(uid, gid) <= 0:
-        raise ValueError("Native publication requires Linux or macOS root and a non-root runtime identity")
+    owner = os.geteuid()
+    if sys.platform not in {"linux", "darwin"} or min(uid, gid) <= 0:
+        raise ValueError("Native publication requires Linux or macOS and a non-root runtime identity")
+    if owner != 0 and (uid, gid) != (owner, os.getegid()):
+        raise ValueError("Unprivileged native publication requires the calling UID/GID")
     if not re.fullmatch("[a-f0-9]{64}", digest):
         raise ValueError("Invalid verified release digest")
     if destination.exists() or destination.is_symlink():
         receipt = destination / RECEIPT
-        if (destination.is_symlink() or not destination.is_dir() or destination.stat().st_uid != 0
+        if (destination.is_symlink() or not destination.is_dir() or destination.stat().st_uid != owner
                 or destination.stat().st_mode & 0o222 or receipt.is_symlink() or not receipt.is_file()
-                or receipt.stat().st_uid != 0 or receipt.stat().st_mode & 0o222
+                or receipt.stat().st_uid != owner or receipt.stat().st_mode & 0o222
                 or receipt.stat().st_size != 65 or receipt.read_text() != digest + "\n"):
             raise ValueError("Existing native release does not match the verified agent artifact")
         return
-    stage.mkdir(mode=0o700)
-    os.chown(stage, uid, gid)
+    def finish(candidate):
+        with (candidate / RECEIPT).open("x", encoding="ascii") as receipt:
+            receipt.write(digest + "\n")
+        seal(candidate, root_owned=owner == 0)
+        candidate.rename(destination)  # Caller holds the installation operation lock.
+
     with archive.open("rb") as source:
-        pid = os.fork()
-        if pid == 0:
-            try:
-                # No access to installation state, home, sockets, or host files.
-                # The read-only archive descriptor is the only input across chroot.
-                os.chroot(stage)
-                os.chdir("/")
-                os.setgroups([])
-                os.setgid(gid)
-                os.setuid(uid)
-                unpack_agent(source, Path("/"), target)
-            except Exception as exc:
-                print(f"Invalid OMA native release: {exc}", file=sys.stderr, flush=True)
-                os._exit(1)
-            os._exit(0)
-        _, status = os.waitpid(pid, 0)
-    if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-        sys.exit(1)
-    # Check again from outside the chroot: '..' resolution must stay inside the
-    # release even without the chroot's root clamp. The stage parent is private.
-    validate_links(stage)
-    with (stage / RECEIPT).open("x", encoding="ascii") as receipt:
-        receipt.write(digest + "\n")
-    seal(stage)
-    stage.rename(destination)  # Caller holds the installation operation lock.
+        if owner == 0:
+            stage.mkdir(mode=0o700)
+            unpack_confined(source, stage, target, uid, gid)
+            finish(stage)
+        else:
+            # A cross-parent rename requires write permission on the moved
+            # directory for "..". Stage privately next to the destination so
+            # publication is still atomic with the top directory already sealed.
+            with TemporaryDirectory(prefix=".release-", dir=destination.parent) as temporary:
+                candidate = Path(temporary)
+                unpack_agent(source, candidate, target)
+                finish(candidate)
 
 
 def main():

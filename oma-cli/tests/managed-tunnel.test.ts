@@ -9,6 +9,7 @@ import * as connector from '../src/managed-tunnel-connector';
 import { runManagedTunnel } from '../src/managed-tunnel';
 import * as native from '../src/native-stack';
 import { nativeDeploymentSettings } from '../src/native-compose';
+import { hostNativePlatform, nativeAgentAsset, type NativeManifest } from '../src/release';
 import * as stack from '../src/stack';
 
 const accountId = 'a'.repeat(32), zoneId = 'b'.repeat(32);
@@ -27,6 +28,13 @@ async function fixture(testRun: (paths: { root: string; oma: string; yaml: strin
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'oma-tunnel-config-')));
   const cwd = process.cwd(), oma = join(root, '.oma');
   mkdirSync(oma, { mode: 0o700 });
+  const platform = hostNativePlatform(), version = '1.2.3', sha256 = 'a'.repeat(64);
+  const manifest: NativeManifest = { schema: 2, version, platform,
+    images: { console: { ref: `ghcr.io/openmarketing-agency/oma-console:v${version}`, id: `sha256:${sha256}` },
+      camofox: `ghcr.io/jo-inc/camofox-browser@sha256:${sha256}` },
+    agent: { [platform]: { asset: nativeAgentAsset(version, platform), sha256 } },
+  };
+  writeFileSync(join(oma, 'oma-native-stack.json'), JSON.stringify(manifest), { mode: 0o600 });
   const install = spyOn(native, 'installedCatalogDocker').mockReturnValue({ dockerBinary: '/nonexistent/fixture',
     dockerEnv: { DOCKER_HOST: 'unix:///unused', PATH: '/usr/bin:/bin', HOME: root, LC_ALL: 'C' } });
   try {

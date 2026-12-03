@@ -16,7 +16,7 @@ import { stackProjectDirectory } from './installation-directory';
 
 const help = `OMA CLI
 
-  oma install [--dev] [X.Y.Z | --bundle FILE]  Prepare stopped services (default: /opt/oma)
+  oma install [--dev] [X.Y.Z | --bundle FILE]  Prepare stopped services in the current directory
   oma versions                          List stable stack releases
   oma updates                          Check for a newer stack release
   oma upgrade [X.Y.Z | --bundle FILE]   Upgrade the stack
@@ -52,15 +52,15 @@ const cliHelp = `Manage the OMA executable (independent from Docker and the stac
   oma cli upgrade [X.Y.Z]    Replace only the managed executable
   oma cli uninstall          Remove only the managed executable; leave the stack alone`;
 const invalid = (): never => { throw new Error('Unknown command or arguments. Run oma --help.'); };
-const hostingSetupHelp = `Usage: sudo oma hosting setup --mode local|direct|external|tunnel|managed-tunnel [--plan (default) | --apply] [--output text|json]
+const hostingSetupHelp = `Usage: oma hosting setup --mode local|direct|external|tunnel|managed-tunnel [--plan (default) | --apply] [--output text|json]
 
   direct           --console HTTPS_URL --acme-email EMAIL [--bind-address IP] [--http-port PORT]
   external         --console HTTPS_URL --trusted-proxy IP_OR_CIDR ... [--bind-address IP] [--http-port PORT]
   tunnel           --console HTTPS_URL [--connector-token-stdin (required with --apply)]
   managed-tunnel   --provisioning-url HTTPS_URL --installation-id ID [--enrollment-token-stdin (required with --apply)]
 
-  sudo oma hosting setup --mode managed-tunnel --resume [--output text|json]
-  sudo oma hosting status [--output text|json]
+  oma hosting setup --mode managed-tunnel --resume [--output text|json]
+  oma hosting status [--output text|json]
 
 Preview does not read a token or change the installation. Managed mode and the Console URL lock at enrollment.`;
 const hostingSettingsOptions = (args: string[]) => {
@@ -182,16 +182,15 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     if (verb === 'enroll' && options.length === 1 && ['--help', '-h'].includes(options[0])) return console.log(hostingHelp);
     if (verb === 'setup' || verb === 'status') {
       if (options.length === 1 && ['--help', '-h'].includes(options[0])) {
-        return console.log(verb === 'setup' ? hostingSetupHelp : 'Usage: sudo oma hosting status [--output text|json]');
+        return console.log(verb === 'setup' ? hostingSetupHelp : 'Usage: oma hosting status [--output text|json]');
       }
       const { positional, output } = outputOptions(options);
       const { createHostingSettingsControl, parseHostingChange } = await import('./hosting-settings');
       if (verb === 'status' && positional.length) return invalid();
       const requested = verb === 'setup' ? hostingSettingsOptions(positional) : undefined;
       const input = requested && parseHostingChange(requested.input);
-      if (process.geteuid?.() !== 0) throw new Error('Run this command with sudo.');
       const dir = projectDirectory();
-      if (!installed(dir)) throw new Error('OMA is not installed. Run sudo oma install first.');
+      if (!installed(dir)) throw new Error('OMA is not installed in this directory. Run oma install first.');
       const control = createHostingSettingsControl(dir, { running: installedTunnelSettings(dir), docker: installedCatalogDocker(dir), allowUnconfiguredController: true,
         activate: async transition => (await import('./hosting-settings-apply')).queueHostingApply(dir, transition) });
       if (input && requested?.secret) {
@@ -229,12 +228,14 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     const ingress = await readIngressSetup(options, dir);
     if (ingress.mode === 'tunnel') await (await import('./managed-tunnel')).runManagedTunnel(ingress.command, dir);
     else await runDirectIngress(dir, ingress, hasNativeStack);
-    if (!options.length && process.stdin.isTTY && process.stderr.isTTY) console.error('To continue in guided mode, run sudo oma ingress setup --apply.');
+    if (!options.length && process.stdin.isTTY && process.stderr.isTTY) {
+      console.error(`To continue in guided mode, run ${process.geteuid?.() === 0 ? 'sudo ' : ''}oma ingress setup --apply.`);
+    }
     return;
   }
   if (command === 'tunnel') {
     if (args[0] === 'start') {
-      if (args.length === 2 && ['--help', '-h'].includes(args[1])) return console.log('Usage: sudo oma tunnel start [--output text|json]');
+      if (args.length === 2 && ['--help', '-h'].includes(args[1])) return console.log('Usage: oma tunnel start [--output text|json]');
       const { positional, output } = outputOptions(args.slice(1));
       if (positional.length) return invalid();
       return emit(output, await runHostedTunnelStart(), 'Connector ready. No hostnames were published.');
@@ -249,7 +250,7 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     case 'console': {
       const [noun, verb, value] = positional;
       if (noun === 'provision') {
-        if (positional.length === 2 && ['--help', '-h'].includes(verb)) return console.log('Usage: sudo oma console provision [--output text|json]');
+        if (positional.length === 2 && ['--help', '-h'].includes(verb)) return console.log('Usage: oma console provision [--output text|json]');
         if (positional.length !== 1) return invalid();
         const result = await runHostedConsoleProvision();
         return emit(output, result, result.status === 'live' ? `Console published at ${result.consoleUrl}.` : `Console publication pending for ${result.consoleUrl}.`);
@@ -299,7 +300,6 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     }
     case 'uninstall': {
       if (positional.length) return invalid();
-      if (process.geteuid?.() !== 0) throw new Error('Run sudo oma uninstall to remove the installed stack.');
       if (isLocalDev()) throw new Error('This is a local development checkout. Use make dev-clean instead.');
       const data = await uninstallStack();
       return emit(output, data, data.changed ? `OMA stack uninstalled. Data and configuration retained at ${data.retained}.` : 'No OMA stack is installed.');

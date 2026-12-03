@@ -190,7 +190,7 @@ async function verifyHash(archive: string, checksum: string, label = archive) {
 
 function nativeScratch(runtimeDir: string) {
   // Caller validates the installation's ancestor ownership and holds its lock.
-  // Never let a managed path resolve through a link or an agent-writable parent.
+  // Refuse links and group/other-writable parents.
   if (basename(runtimeDir) !== 'agent-runtime' || basename(dirname(runtimeDir)) !== '.oma') {
     throw new Error('Native release scratch must be under .oma/agent-runtime.');
   }
@@ -262,14 +262,20 @@ export async function withNativeAgentDownload<T>(manifest: NativeManifest, platf
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 }
 
-/** Verifies the agent again on a private snapshot and returns the sealed release path. Never executes payload code. */
+/**
+ * Verifies a private snapshot and publishes read-only modes without executing payload code.
+ * In a caller-owned stack, the owner can change those modes; the seal is not protection from that account.
+ */
 export async function stageNativeAgent(manifest: NativeManifest, platform: string, archive: string,
   runtimeDir: string, uid: number, gid: number) {
   const selected = nativePlatform(platform);
-  if (process.geteuid?.() !== 0 || selected !== hostNativePlatform()) {
-    throw new Error(`Native publication requires root on the selected host platform (${selected}).`);
-  }
+  const host = hostNativePlatform();
+  if (selected !== host) throw new Error(`Native release platform ${selected} does not match the host platform ${host}.`);
   if (![uid, gid].every(id => Number.isSafeInteger(id) && id > 0 && id < 0xffffffff)) throw new Error('Invalid native runtime UID/GID.');
+  const owner = process.geteuid?.();
+  if (owner !== 0 && (uid !== owner || gid !== process.getegid?.())) {
+    throw new Error('Unprivileged native publication requires the calling UID/GID.');
+  }
   if (manifest.platform !== undefined && manifest.platform !== selected) throw new Error(`Native bundle platform does not match ${selected}.`);
   const artifact = nativeAgentArtifact(manifest, selected);
   const scratch = nativeScratch(runtimeDir);
@@ -283,7 +289,7 @@ export async function stageNativeAgent(manifest: NativeManifest, platform: strin
       chmodSync(releases, 0o755); // The agent must be able to traverse this installer-managed directory even under umask 077.
     }
     const dir = lstatSync(releases);
-    if (!dir.isDirectory() || dir.uid !== 0 || (dir.mode & 0o022)) throw new Error(`Unsafe native releases directory: ${releases}`);
+    if (!dir.isDirectory() || dir.uid !== owner || (dir.mode & 0o022)) throw new Error(`Unsafe native releases directory: ${releases}`);
     const destination = join(releases, manifest.version);
     runExtractor('publish', snapshot, join(scratch, 'payload'), destination,
       nativeAgentTarget(selected), String(uid), String(gid), artifact.sha256);

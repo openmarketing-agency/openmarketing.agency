@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { cliAsset, cliVersions, hostNativePlatform, nativeAgentAsset, nativeAgentTarget, nativeRegistryManifest, nativeVersions,
   parseNativeManifest, releaseUrl, stageNativeAgent, withNativeAgentDownload, withNativeBundle } from '../src/release';
-import { existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -129,6 +129,13 @@ test('Darwin catalogs omit Linux-only releases without changing the shared index
 });
 
 const hash = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
+function makeFixtureRemovable(path: string) {
+  const stat = lstatSync(path);
+  if (!stat.isDirectory()) return;
+  if (!(stat.mode & 0o200)) chmodSync(path, 0o700);
+  for (const name of readdirSync(path)) makeFixtureRemovable(join(path, name));
+}
+
 async function fixture(use: (runtimeDir: string, pack: (names: string[], metadata?: unknown, content?: Buffer | string) => string, dir: string) => Promise<void>) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'oma-native-release-')));
   try {
@@ -144,7 +151,10 @@ async function fixture(use: (runtimeDir: string, pack: (names: string[], metadat
       return archive;
     };
     await use(runtimeDir, pack, dir);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    makeFixtureRemovable(dir);
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 const nativeMembers = ['oma-native-stack.json', 'images.tar', 'agent.tar.gz'];
 // These tests launch the system Python repeatedly; hosted Intel Macs can exceed Bun's 5s default.
@@ -212,9 +222,8 @@ test('Darwin downloads use only Darwin registry metadata, never a Linux fallback
   expect(urls).toEqual([`${r2Base}/versions/${version}/${artifact.asset}`]);
 }));
 
-const extractor = new URL('../runtime/extract_agent.py', import.meta.url).pathname;
 const buildPayload = `
-import io, json, tarfile, sys
+import io, json, shlex, tarfile, sys
 archive, kind, target = sys.argv[1:]
 with tarfile.open(archive, 'w:gz') as tar:
     def add(name, data='', mode=0o644, type=tarfile.REGTYPE, link=''):
@@ -228,9 +237,10 @@ with tarfile.open(archive, 'w:gz') as tar:
     add('./manifest.json', json.dumps({'schema': 1, 'target': target, 'runtime': {
         'storePython': 'venv/bin/python', 'sitePackages': 'venv/lib/site-packages', 'repoDir': 'repo',
         'commands': {'hermes': 'bin/hermes'}}}))
-    add('./bin/hermes', '#!/bin/sh\\nexit 17\\n', 0o4777)
+    add('./bin/hermes', '#!/bin/sh\\necho ran > ' + shlex.quote(archive + '.executed') + '\\nexit 17\\n', 0o4777)
     add('./venv/lib/site-packages', type=tarfile.DIRTYPE)
     add('./repo/sentinel', 'verified agent')
+    add('./repo/sentinel-copy', type=tarfile.LNKTYPE, link='./repo/sentinel')
     add('./tools/python', 'synthetic executable', 0o755)
     add('./venv/bin/python', type=tarfile.SYMTYPE, link='../../tools/python')
     if kind == 'device':
@@ -244,10 +254,13 @@ with tarfile.open(archive, 'w:gz') as tar:
         add('./manifest.json', 'duplicate')
 `;
 
-const rootPublisher = process.geteuid?.() === 0;
+const publisherUid = process.geteuid!();
+const publisherGid = process.getegid!();
 const hostPlatform = hostNativePlatform();
 const hostTarget = nativeAgentTarget(hostPlatform);
 const runtimeId = process.platform === 'darwin' ? 4294967294 : 65534; // nobody on each supported host
+const workerUid = publisherUid === 0 ? runtimeId : publisherUid;
+const workerGid = publisherUid === 0 ? runtimeId : publisherGid;
 function releaseRegistry(sha256 = digest) {
   const source = registry();
   const darwinAgent = { 'darwin/amd64': agent('darwin/amd64'), 'darwin/arm64': agent('darwin/arm64') };
@@ -256,6 +269,14 @@ function releaseRegistry(sha256 = digest) {
     : { ...source, darwinAgent, agent: { ...source.agent, [hostPlatform]: agent(hostPlatform, sha256) } };
 }
 
+test.skipIf(publisherUid === 0)('unprivileged publication refuses a different UID or GID before touching releases', async () => fixture(async (runtimeDir, _pack, dir) => {
+  const manifest = parse(releaseRegistry());
+  for (const [uid, gid] of [[workerUid + 1, workerGid], [workerUid, workerGid + 1]]) {
+    await expect(stageNativeAgent(manifest, hostPlatform, join(dir, 'unused'), runtimeDir, uid, gid)).rejects.toThrow(/calling UID\/GID/);
+  }
+  expect(readdirSync(runtimeDir)).toEqual([]);
+}));
+
 test('payload extraction rejects devices, escaping links, duplicate paths, and mismatched targets', async () => fixture(async (runtimeDir, _pack, dir) => {
   const outside = join(dir, 'outside');
   writeFileSync(outside, 'keep');
@@ -263,50 +284,60 @@ test('payload extraction rejects devices, escaping links, duplicate paths, and m
     ['directory-through-link', /collid/i], ['duplicate', /duplicate/i], ['wrong-target', /target/i]] as const) {
     const archive = join(dir, `${kind}.tar.gz`);
     expect(Bun.spawnSync(['python3', '-I', '-c', buildPayload, archive, kind, kind === 'wrong-target' ? 'incorrect' : hostTarget]).exitCode).toBe(0);
-    if (rootPublisher) {
-      const manifest = parse(releaseRegistry(hash(readFileSync(archive))));
-      await expect(stageNativeAgent(manifest, hostPlatform, archive, runtimeDir, runtimeId, runtimeId)).rejects.toThrow(error);
-      expect(existsSync(join(runtimeDir, 'releases', version))).toBe(false);
-    } else {
-      const stage = join(dir, `stage-${kind}`);
-      mkdirSync(stage);
-      const result = Bun.spawnSync(['python3', '-I', extractor, 'unpack', archive, stage, hostTarget]);
-      expect(result.exitCode).not.toBe(0);
-      expect(result.stderr.toString()).toMatch(error);
-    }
+    const manifest = parse(releaseRegistry(hash(readFileSync(archive))));
+    await expect(stageNativeAgent(manifest, hostPlatform, archive, runtimeDir, workerUid, workerGid)).rejects.toThrow(error);
+    expect(readdirSync(join(runtimeDir, 'releases'))).toEqual([]);
+    expect(readdirSync(runtimeDir)).toEqual(['releases']);
   }
   expect(readFileSync(outside, 'utf8')).toBe('keep');
 }), extractionTestTimeout);
 
-test('a valid agent retains internal links and its launcher is not executed during validation', async () => fixture(async (runtimeDir, pack, dir) => {
+test('publishes a sealed agent as root or the calling account without executing its launcher', async () => fixture(async (runtimeDir, pack, dir) => {
   const archive = join(dir, 'runtime.tar.gz');
   expect(Bun.spawnSync(['python3', '-I', '-c', buildPayload, archive, 'valid', hostTarget]).exitCode).toBe(0);
-  const manifest = parse(releaseRegistry(hash(readFileSync(archive))));
-  let release = join(dir, 'stage');
-  if (rootPublisher) {
-    const contents = readFileSync(archive);
-    const metadata = { ...offline(), platform: hostPlatform, agent: { [hostPlatform]: agent(hostPlatform, hash(contents)) } };
-    const bundle = pack(nativeMembers, metadata, contents);
-    release = await withNativeBundle(bundle, hostPlatform, runtimeDir, async (releaseManifest, files) => {
-      const path = await stageNativeAgent(releaseManifest, hostPlatform, files.agent, runtimeDir, runtimeId, runtimeId);
-      expect(readFileSync(files.images, 'utf8')).toBe('console bytes');
-      return path;
-    });
-    const initial = lstatSync(release);
-    expect(initial.uid).toBe(0);
-    expect(initial.mode & 0o222).toBe(0);
-    expect(lstatSync(join(runtimeDir, 'releases')).mode & 0o777).toBe(0o755);
-    expect(await stageNativeAgent(manifest, hostPlatform, archive, runtimeDir, runtimeId, runtimeId)).toBe(release);
-    expect(lstatSync(release).ino).toBe(initial.ino);
-    expect(lstatSync(join(release, 'bin/hermes')).mode & 0o777).toBe(0o555);
-    await expect(stageNativeAgent(parse(releaseRegistry()), hostPlatform, archive, runtimeDir, runtimeId, runtimeId)).rejects.toThrow(/SHA-256/);
-  } else {
-    mkdirSync(release);
-    const result = Bun.spawnSync(['python3', '-I', extractor, 'unpack', archive, release, hostTarget]);
-    expect(result.stderr.toString()).toBe('');
-    expect(result.exitCode).toBe(0);
-  }
+  const contents = readFileSync(archive);
+  const checksum = hash(contents);
+  const manifest = parse(releaseRegistry(checksum));
+  const metadata = { ...offline(), platform: hostPlatform, agent: { [hostPlatform]: agent(hostPlatform, checksum) } };
+  const bundle = pack(nativeMembers, metadata, contents);
+  const release = await withNativeBundle(bundle, hostPlatform, runtimeDir, async (releaseManifest, files) => {
+    const path = await stageNativeAgent(releaseManifest, hostPlatform, files.agent, runtimeDir, workerUid, workerGid);
+    expect(readFileSync(files.images, 'utf8')).toBe('console bytes');
+    return path;
+  });
+  expect(release).toBe(join(runtimeDir, 'releases', version));
+  const initial = lstatSync(release);
+  expect(initial.uid).toBe(publisherUid);
+  expect(initial.mode & 0o7777).toBe(0o555);
+  expect(lstatSync(join(runtimeDir, 'releases')).mode & 0o777).toBe(0o755);
+  expect(await stageNativeAgent(manifest, hostPlatform, archive, runtimeDir, workerUid, workerGid)).toBe(release);
+  expect(lstatSync(release).ino).toBe(initial.ino);
+  expect(lstatSync(join(release, 'bin/hermes')).mode & 0o7777).toBe(0o555);
+  expect(lstatSync(join(release, 'repo/sentinel')).mode & 0o7777).toBe(0o444);
+  const receipt = join(release, '.oma-agent-sha256');
+  expect(lstatSync(receipt).uid).toBe(publisherUid);
+  expect(lstatSync(receipt).mode & 0o7777).toBe(0o444);
+  expect(readFileSync(receipt, 'utf8')).toBe(`${checksum}\n`);
+  expect(lstatSync(join(release, 'repo/sentinel-copy')).ino).toBe(lstatSync(join(release, 'repo/sentinel')).ino);
   expect(readFileSync(join(release, 'venv/bin/python'), 'utf8')).toBe('synthetic executable');
   expect(lstatSync(join(release, 'venv/bin/python')).isSymbolicLink()).toBe(true);
-  expect(lstatSync(join(release, 'bin/hermes')).mode & 0o4100).toBe(0o100);
+  expect(existsSync(`${archive}.executed`)).toBe(false);
+  expect(readdirSync(runtimeDir)).toEqual(['releases']);
+  await expect(stageNativeAgent(parse(releaseRegistry()), hostPlatform, archive, runtimeDir, workerUid, workerGid)).rejects.toThrow(/SHA-256/);
+}), extractionTestTimeout);
+
+test('a verified archive with a different digest cannot replace an existing release at the same version', async () => fixture(async (runtimeDir, _pack, dir) => {
+  const first = join(dir, 'first.tar.gz');
+  const second = join(dir, 'second.tar.gz');
+  const stage = (archive: string) => stageNativeAgent(parse(releaseRegistry(hash(readFileSync(archive)))), hostPlatform,
+    archive, runtimeDir, workerUid, workerGid);
+  for (const archive of [first, second]) {
+    expect(Bun.spawnSync(['python3', '-I', '-c', buildPayload, archive, 'valid', hostTarget]).exitCode).toBe(0);
+  }
+  const release = await stage(first);
+  const initial = lstatSync(release);
+  await expect(stage(second)).rejects.toThrow(/existing native release does not match/i);
+  expect(lstatSync(release).ino).toBe(initial.ino);
+  expect(readFileSync(join(release, '.oma-agent-sha256'), 'utf8')).toBe(`${hash(readFileSync(first))}\n`);
+  expect(readdirSync(join(runtimeDir, 'releases'))).toEqual([version]);
 }), extractionTestTimeout);

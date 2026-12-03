@@ -18,7 +18,9 @@ Use **Settings → Hosting** or `oma hosting setup --mode …` for the five mode
 
 `managed-tunnel` is a Console and CLI mode. The host identifies it from protected enrollment state, even while the installation is still private. Do not set `ingress.mode: managed-tunnel` in YAML.
 
-Run host commands from the OMA installation directory. Start OMA privately and create the first owner through the private Console or `sudo oma register --email owner@example.com`. `hosting setup` previews by default; rerun with `--apply` to confirm. `sudo oma hosting status` shows the settings and transition status. Keep SSH or other private access open during changes.
+Run host commands from the OMA installation directory. The examples use a [user-owned stack](../oma-cli/README.md#install-and-manage): run them without `sudo` as the account that installed OMA. For an [administrator-managed stack](../oma-cli/README.md#administrator-managed-installs), use `sudo /usr/local/bin/oma` in place of `oma` and run from `/opt/oma` or your custom installation directory. In the token examples, run `sudo -v` before the prompt and use `sudo -n /usr/local/bin/oma` on the receiving side of the pipe so `sudo` cannot prompt for a password there.
+
+`oma install` does not start OMA. Run `oma start` in Private only mode and create the first owner through the private Console or `oma register --email owner@example.com`. `hosting setup` previews by default; rerun with `--apply` to confirm. `oma hosting status` shows the settings and transition status. Keep SSH or other private access open during changes.
 
 ## 1. Private only (`local`)
 
@@ -29,25 +31,27 @@ Run host commands from the OMA installation directory. Start OMA privately and c
 **From the CLI:** This is the default on a fresh install. To switch back from Direct or External:
 
 ```bash
-sudo oma hosting setup --mode local --plan
-sudo oma hosting setup --mode local --apply
-sudo oma hosting status
+oma hosting setup --mode local --plan
+oma hosting setup --mode local --apply
+oma hosting status
 ```
 
 ## 2. Direct HTTPS (`direct`)
 
 **What changes:** Traefik itself becomes the public HTTPS endpoint. It listens on `80` for ACME HTTP-01 and on `443` for HTTPS by default. On EC2, point an `A` record at the instance’s Elastic IP and allow inbound TCP `80` and `443` in the security group. Keep recovery and Agent ports private. Add an `AAAA` record only if IPv6 actually reaches the server.
 
+The local rootful Docker daemon publishes Traefik's ports, including `80` and `443`; the OMA supervisor does not need `sudo` to bind them. On macOS, the Docker VM must also forward those ports to a Mac interface reachable by clients; a loopback-only forward is not public. See the [Docker and macOS requirements](../oma-cli/README.md#host-requirements-and-lifecycle) before deploying.
+
 **From the Console:** In **Settings → Hosting**, select **Direct HTTPS**, enter the **Console URL** (for example `https://console.example.com`, with no path) and **ACME contact email**, then **Review → Apply**. The **Bind address** and **HTTP port** are advanced and default to `0.0.0.0` and `80` for a fresh Direct configuration. The standard HTTPS port is `443`; changing it is a host setting, not a form field. If you customize the HTTP listener, ACME must still be able to reach it on public TCP `80`.
 
 **From the CLI:**
 
 ```bash
-sudo oma hosting setup --mode direct --console https://console.example.com \
+oma hosting setup --mode direct --console https://console.example.com \
   --acme-email ops@example.com --plan
-sudo oma hosting setup --mode direct --console https://console.example.com \
+oma hosting setup --mode direct --console https://console.example.com \
   --acme-email ops@example.com --apply
-sudo oma hosting status
+oma hosting status
 ```
 
 ## 3. External reverse proxy (`external`)
@@ -59,11 +63,11 @@ sudo oma hosting status
 **From the CLI:** The bind address and peer below are examples; substitute the local private interface and observed proxy source address. Repeat `--trusted-proxy` for additional peers.
 
 ```bash
-sudo oma hosting setup --mode external --console https://console.example.com \
+oma hosting setup --mode external --console https://console.example.com \
   --trusted-proxy 192.0.2.10/32 --bind-address 10.0.1.5 --http-port 8080 --plan
-sudo oma hosting setup --mode external --console https://console.example.com \
+oma hosting setup --mode external --console https://console.example.com \
   --trusted-proxy 192.0.2.10/32 --bind-address 10.0.1.5 --http-port 8080 --apply
-sudo oma hosting status
+oma hosting status
 ```
 
 ## 4. Tunnel — bring your own Cloudflare (`tunnel`)
@@ -79,44 +83,42 @@ sudo oma hosting status
 **From the CLI:** The token is read from stdin only on apply. `--apply` starts the connector; do not run `oma tunnel start` separately. In Cloudflare, set the public hostname and the private origin printed by OMA, as above.
 
 ```bash
-sudo oma hosting setup --mode tunnel --console https://console.example.com --plan
-sudo -v
+oma hosting setup --mode tunnel --console https://console.example.com --plan
 (
   set +x
   read -r -s -p 'Cloudflare connector token: ' connector_token || exit 1
   printf '\n'
-  printf '%s\n' "$connector_token" | sudo -n oma hosting setup --mode tunnel \
+  printf '%s\n' "$connector_token" | oma hosting setup --mode tunnel \
     --console https://console.example.com --connector-token-stdin --apply
 )
-sudo oma hosting status
+oma hosting status
 ```
 
-This setup publishes the **Console only**. It does not use the older [Cloudflare management API workflow](managed-tunnel.md), which can publish selected app aliases. To switch away, run `sudo oma tunnel disable --apply` on the host, then use private recovery to choose a new mode. Disabling stops the connector without deleting your Cloudflare tunnel or DNS.
+This setup publishes the **Console only**. It does not use the older [Cloudflare management API workflow](managed-tunnel.md), which can publish selected app aliases. To switch away, run `oma tunnel disable --apply` on the host, then use private recovery to choose a new mode. Disabling stops the connector without deleting your Cloudflare tunnel or DNS.
 
 ## 5. Managed tunnel — connect a hosting controller (`managed-tunnel`)
 
 **What changes:** The controller owns the tunnel, reserves the installation, and assigns a stable Console hostname. The VM receives separate installation and connector credentials, never the controller’s Cloudflare management credential. **OMA locks the mode and Console URL as soon as enrollment succeeds**, before the connector starts or the public URL exists. A failed setup or disconnected connector does not unlock them. Private recovery stays available. Moving out of managed hosting would require a separate controller-led disconnect or migration; there is no mode switch for it. The enrolled tunnel publishes the **Console only**.
 
-**From the private Console:** The host administrator first pins the trusted controller using `hosting.trustedProvisioningUrl` in the root-owned `.oma/config.yaml`. In **Settings → Hosting → Managed tunnel**, confirm that HTTPS **Provisioning URL** and enter the reserved **Installation ID**. Review, then supply the **one-time enrollment token** and apply. The provisioning URL is the controller origin, not the Console URL. OMA saves enrollment, starts the connector, and asks the controller to publish the assigned address. If **Resume provisioning** appears, continue without entering a new token. Automated Agent37 provisioning should use the [SSH flow](hosting-controller.md) instead.
+**From the private Console:** The stack operator first pins the trusted controller using `hosting.trustedProvisioningUrl` in `.oma/config.yaml`. This file is owned by the installing user for a user-owned stack and by root for an administrator-managed stack. In **Settings → Hosting → Managed tunnel**, confirm that HTTPS **Provisioning URL** and enter the reserved **Installation ID**. Review, then supply the **one-time enrollment token** and apply. The provisioning URL is the controller origin, not the Console URL. OMA saves enrollment, starts the connector, and asks the controller to publish the assigned address. If **Resume provisioning** appears, continue without entering a new token. Automated Agent37 provisioning should use the [SSH flow](hosting-controller.md) instead.
 
 **From the CLI:** Start with private OMA and an owner. Obtain the trusted controller origin, reserved ID, and short-lived token. Unlike the separate enrollment-only command, `hosting setup --apply` also queues connector startup and Console provisioning. Confirm the controller origin before supplying the token.
 
 ```bash
-sudo oma hosting setup --mode managed-tunnel --provisioning-url https://hosting.example.com \
+oma hosting setup --mode managed-tunnel --provisioning-url https://hosting.example.com \
   --installation-id INSTALLATION_ID --plan
-sudo -v
 (
   set +x
   read -r -s -p 'One-time enrollment token: ' enrollment_token || exit 1
   printf '\n'
-  printf '%s\n' "$enrollment_token" | sudo -n oma hosting setup --mode managed-tunnel \
+  printf '%s\n' "$enrollment_token" | oma hosting setup --mode managed-tunnel \
     --provisioning-url https://hosting.example.com \
     --installation-id INSTALLATION_ID --enrollment-token-stdin --apply
 )
-sudo oma hosting status
+oma hosting status
 ```
 
-A `pending` provisioning response is not a live URL. Run `sudo oma hosting setup --mode managed-tunnel --resume` to continue with the same reservation and saved credentials. Do not re-enroll because DNS or TLS is pending. The controller automation commands remain separate: `oma hosting enroll` saves enrollment only, `oma tunnel start` starts the enrolled connector only, and `oma console provision` prepares and activates the assigned address. See the [controller integration guide](hosting-controller.md) for the SSH sequence.
+A `pending` provisioning response is not a live URL. Run `oma hosting setup --mode managed-tunnel --resume` to continue with the same reservation and saved credentials. Do not re-enroll because DNS or TLS is pending. The controller automation commands remain separate: `oma hosting enroll` saves enrollment only, `oma tunnel start` starts the enrolled connector only, and `oma console provision` prepares and activates the assigned address. See the [controller integration guide](hosting-controller.md) for the SSH sequence.
 
 ## Switching safely
 

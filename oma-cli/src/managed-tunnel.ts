@@ -10,6 +10,7 @@ import { Context, type DockerOptions } from './app-manager/core/context';
 import { fs, now, write, writeJson } from './app-manager/core/fs';
 import { acquireLock } from './app-manager/core/lock';
 import { validateCatalogIngress } from './catalog-runtime';
+import { inInstallationDirectory, validateStackProjectDirectory } from './installation-directory';
 import { CloudflareTunnel, type CloudflareOwnership } from './managed-tunnel-cloudflare';
 import { disableManagedConnector, managedConnectorStatus, prepareManagedConnector } from './managed-tunnel-connector';
 import { selectedTunnelRoutes, stageTunnelConfig, type TunnelCommand } from './managed-tunnel-command';
@@ -130,11 +131,6 @@ async function status(oma: string, docker: DockerOptions, state: State | null) {
     hosts: state && state.phase !== 'disabled' ? await Promise.all(selectedHosts(state).map(host => publicStatus(host, state.apps[host]))) : [] };
 }
 
-const requireOperatorDir = async (oma: string) => {
-  const dir = await fs.lstat(oma).catch(() => null);
-  if (!dir?.isDirectory() || dir.uid !== process.geteuid?.() || (dir.mode & 0o022)) throw new Error('Run this command as the OMA operator (sudo) from a prepared installation.');
-};
-
 async function selectedRoutes(ctx: Context, state: State, command: Extract<Action, { action: 'setup' | 'sync' }>) {
   const console = consoleHost(state.consoleUrl);
   if (command.publish.includes(console) || command.unpublish.includes(console)) throw new Error('The canonical Console hostname is not an app alias. Use oma tunnel disable to stop that publication.');
@@ -166,14 +162,14 @@ async function prepareLocal(dir: string, oma: string, docker: DockerOptions, sta
     if (previous.state === 'ready' && previous.peer === peer && candidate === operator
       && matchesManagedIngress(installedTunnelSettings(dir), state.consoleUrl, peer)) return;
     await validateCatalogIngress(oma, resolveNativeSettings(staged, false, peer));
-    await lifecycle('stop');
+    await lifecycle('stop', undefined, dir);
     stopped = true;
     if (candidate !== operator) {
       await updateOperatorConfig(oma, operator, candidate);
       updated = true;
     }
-    await lifecycle('setup');
-    await lifecycle('start');
+    await lifecycle('setup', undefined, dir);
+    await lifecycle('start', undefined, dir);
     const deadline = Date.now() + 20_000;
     for (;;) {
       const observed = await managedConnectorStatus(oma, docker);
@@ -186,10 +182,10 @@ async function prepareLocal(dir: string, oma: string, docker: DockerOptions, sta
     try { await disableManagedConnector(oma, docker); } catch { failedRecovery.push('disable the connector'); }
     if (stopped) {
       try {
-        await lifecycle('stop');
+        await lifecycle('stop', undefined, dir);
         if (updated) await updateOperatorConfig(oma, candidate, operator);
-        await lifecycle('setup');
-        await lifecycle('start');
+        await lifecycle('setup', undefined, dir);
+        await lifecycle('start', undefined, dir);
       } catch { failedRecovery.push('restore the previous local stack configuration'); }
     }
     if (failedRecovery.length) throw new Error(`${(error as Error).message} Could not ${failedRecovery.join(' or ')}; use local OMA recovery before retrying.`);
@@ -205,7 +201,7 @@ function emit(json: boolean, data: Awaited<ReturnType<typeof status>>) {
 
 export async function runManagedTunnel(command: Action, directory = process.cwd()) {
   const dir = await fs.realpath(directory), oma = join(dir, '.oma');
-  await requireOperatorDir(oma);
+  validateStackProjectDirectory(dir);
   const docker = installedCatalogDocker(dir);
   if (!docker) throw new Error('Install OMA before configuring a managed tunnel.');
   if (command.action === 'status') return emit(command.json, await status(oma, docker, await tunnelState(oma)));
@@ -281,7 +277,7 @@ export async function runManagedTunnel(command: Action, directory = process.cwd(
         'No changes made. Apply verifies Cloudflare ownership and DNS conflicts before writing. Use --apply to proceed.',
       ].join('\n'));
     }
-    if (command.action === 'setup' && !(await stackStatus()).ready) {
+    if (command.action === 'setup' && !(await inInstallationDirectory(dir, () => stackStatus())).ready) {
       throw new Error('Start OMA and verify the private Console before applying a managed tunnel.');
     }
     const cloud = new CloudflareTunnel(await managementToken(command));
