@@ -11,7 +11,7 @@ Install Docker Engine and Compose v2 separately and check `docker info` and `doc
 | Stack commands | CLI commands |
 | --- | --- |
 | `oma versions` lists stable stack releases for this platform. | `oma cli versions` lists matching CLI releases. |
-| `oma install [X.Y.Z]` verifies the native agent archive, pulls the pinned console image, and prepares stopped services. | `oma cli status` shows the running executable and CLI version. |
+| `oma install [X.Y.Z]` verifies the matching stack bundle, loads its Console image into Docker, and prepares stopped services. | `oma cli status` shows the running executable and CLI version. |
 | `oma updates` checks for a newer stack release. | `oma cli updates` checks for a newer binary. |
 | `oma upgrade [X.Y.Z]` preserves installation state, checks readiness when the stack was running, and restores the snapshot on failed startup. | `~/.local/bin/oma cli upgrade [X.Y.Z]` updates only the user's copy. |
 | `oma uninstall` stops the stack and removes its core containers, retaining its data. | `~/.local/bin/oma cli uninstall` removes only the user's copy. |
@@ -32,9 +32,9 @@ Run `oma uninstall` from the project directory before removing the CLI. This sto
 
 ## Offline bundles
 
-On a connected machine matching the deployment OS and architecture, with a local Linux Docker engine on the same CPU architecture, download `https://release.openmarketing.agency/versions/X.Y.Z/oma-native-stack.json`. Run `bun oma/package.ts bundle /path/to/oma-native-stack.json /path/to/output` from this checkout. The packager fetches the matching Agent archive and pinned Console image and emits a platform-specific `.tar.gz` and `.sha256` sidecar. Transfer the bundle and sidecar from a trusted source; the checksum is an integrity check, not a signature. Transfer the CLI binary separately.
+Download the stack bundle for the deployment OS and architecture and its `.sha256` sidecar from the stack's GitHub Release links. Transfer both files from a trusted source; the checksum is an integrity check, not a signature. Transfer a bundle-aware CLI binary separately. Historical releases without published bundles can still be installed online from their original Agent and Console artifacts.
 
-From the project directory on the offline host, run `oma install --bundle FILE` or `oma upgrade --bundle FILE` (use `sudo /usr/local/bin/oma` for an administrator-managed stack). The CLI checks the archive, CPU architecture, and loaded Console image before applying it. Before starting the stack without network access, preload the catalog's [pinned Traefik and BusyBox helper images](src/app-manager/docker/images.ts) under their exact digest-qualified references. The bundle does not contain those images, Camofox, or any catalog app. If Camofox is enabled, its pinned image must also be local before an offline upgrade.
+Before installing on the offline host, preload the catalog's [pinned Traefik and BusyBox helper images](src/app-manager/docker/images.ts) under their exact digest-qualified references. The bundle does not contain those images, Camofox, or any catalog app. If Camofox is enabled, its pinned image must also be local before an offline upgrade. From the project directory, run `oma install --bundle FILE` or `oma upgrade --bundle FILE` (use `sudo /usr/local/bin/oma` for an administrator-managed stack). The CLI checks the archive, CPU architecture, and loaded Console image before applying it. Online installs can pull missing third-party dependencies, but load OMA Console from the bundle.
 
 ## Host requirements and lifecycle
 
@@ -83,9 +83,9 @@ A stack tag `vX.Y.Z` must match `oma/versions.yaml`; a CLI tag `oma-cli-vX.Y.Z` 
 
 | Channel | R2 index | Version directory in `R2_BUCKET` |
 | --- | --- | --- |
-| Stack | `versions/releases.json` | `versions/X.Y.Z/` — Agent archives, checksum sidecars, and `oma-native-stack.json` |
+| Stack | `versions/releases.json` (`bundles` lists combined releases) | `versions/X.Y.Z/` — `oma-vX.Y.Z-<os>-<arch>.tar.gz` and matching `.sha256` sidecars |
 | CLI | `oma-cli/versions/releases.json` | `oma-cli/versions/X.Y.Z/` — CLI archives and `SHA256SUMS` |
 
-Each workflow also attaches the files listed in its version directory to the matching [GitHub Release](https://github.com/openmarketing-agency/openmarketing.agency/releases). CLI releases do not become the repository's Latest release. The console image stays in GHCR and the stack manifest pins its digest; offline stack bundles are not published. The workflow verifies public access to all version objects before updating the corresponding R2 index. The `oma` installer and updater still use R2, with no GitHub Releases fallback.
+The stack's [GitHub Release](https://github.com/openmarketing-agency/openmarketing.agency/releases) links to the R2 bundles instead of attaching multi-gigabyte files. New bundles carry the Console image instead of publishing it to GHCR. The Agent archive is an internal build input, not a separate download. For older CLI binaries, the legacy `versions` and `darwin` lists still point to existing historical releases; upgrade the CLI to discover bundle-format releases. CLI releases attach their own archives and do not become the repository's Latest release. Both workflows verify public access before updating their R2 index. The installer and updater use R2 with no GitHub Releases fallback.
 
 Configure `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` as Actions secrets. The R2 credentials need Object Read & Write permission on the release bucket. Set `R2_ACCOUNT_ID` and `R2_PUBLIC_URL` as Actions variables or secrets. For official releases, set `R2_PUBLIC_URL` to `https://release.openmarketing.agency`, not the S3 API endpoint, and allow index revalidation rather than forcing a CDN TTL. Tagged builds embed the configured URL in `oma`. Source tools and local builds also default to this domain; use `OMA_R2_PUBLIC_URL` only when intentionally targeting another HTTPS release base with a build that has no embedded URL. Offline bundles need no R2 configuration on the target host.

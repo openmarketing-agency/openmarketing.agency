@@ -1,7 +1,7 @@
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { run } from '../oma-cli/src/docker';
-import { darwinPlatforms, hostNativePlatform, imageRepository, linuxPlatforms, nativeAgentArtifact, nativeAgentAsset, nativeAgentTarget, nativeDockerPlatform, nativePlatform,
+import { bundledConsoleRef, darwinPlatforms, hostNativePlatform, imageRepository, linuxPlatforms, nativeAgentArtifact, nativeAgentAsset, nativeAgentTarget, nativeBundleAsset, nativeDockerPlatform, nativePlatform,
   parseNativeManifest, releaseUrl, sha256, versionArg, type NativePlatform } from '../oma-cli/src/release';
 import { stackCamofoxImage } from './manifest';
 
@@ -10,9 +10,9 @@ const nativeManifest = 'oma-native-stack.json';
 
 const [mode, value, destination, ...args] = Bun.argv.slice(2);
 function invalid(): never {
-  throw new Error('Use bun oma/package.ts registry|bundle-local X.Y.Z OUT_DIR --agent-dir DIR or bundle NATIVE_STACK_JSON OUT_DIR [--agent-dir DIR]. Bundle modes accept [--platform OS/ARCH].');
+  throw new Error('Use bun oma/package.ts registry|bundle-local|bundle-pair X.Y.Z OUT_DIR --agent-dir DIR or bundle NATIVE_STACK_JSON OUT_DIR [--agent-dir DIR]. Bundle modes accept [--platform OS/ARCH].');
 }
-if (!value || !destination || !['registry', 'bundle', 'bundle-local'].includes(mode)) invalid();
+if (!value || !destination || !['registry', 'bundle', 'bundle-local', 'bundle-pair'].includes(mode)) invalid();
 let agentDir: string | undefined, bundlePlatform: NativePlatform | undefined;
 for (let i = 0; i < args.length; i += 2) {
   const [flag, input] = [args[i], args[i + 1]];
@@ -40,8 +40,7 @@ function registryImage(version: string) {
   return { ref: `${repo}@${manifest.digest}` };
 }
 
-function bundleImage(version: string, platform: string, origin?: string) {
-  const ref = `${repo}:v${version}`;
+function bundleImage(ref: string, platform: string, origin?: string) {
   console.error(`==> Preparing console for offline ${platform}`);
   if (origin) run('docker', ['pull', '--platform', platform, origin]);
   const [id, arch] = run('docker', ['image', 'inspect', '--platform', platform, '--format', '{{.Id}} {{.Os}}/{{.Architecture}}', origin ?? ref], true).trim().split(' ');
@@ -50,16 +49,12 @@ function bundleImage(version: string, platform: string, origin?: string) {
   return { ref, id };
 }
 
-async function finishBundle(version: string, platform: NativePlatform, consoleRef: string) {
-  console.error('==> Saving the console image to the offline bundle');
-  run('docker', ['save', '--platform', nativeDockerPlatform(platform), '-o', join(staged, 'images.tar'), consoleRef]);
-  const archive = `oma-v${version}-${platform.replace('/', '-')}.tar.gz`;
-  run('tar', ['-czf', join(staged, archive), '-C', staged, nativeManifest, 'images.tar', 'agent.tar.gz'],
+async function assembleBundle(version: string, platform: NativePlatform, payload: string) {
+  const archive = nativeBundleAsset(version, platform);
+  run('tar', ['-czf', join(staged, archive), '-C', payload, nativeManifest, '-C', staged, 'images.tar', '-C', payload, 'agent.tar.gz'],
     false, { ...process.env, COPYFILE_DISABLE: '1' });
   write(`${archive}.sha256`, `${await sha256(join(staged, archive))}  ${archive}\n`);
-  move(archive);
-  move(`${archive}.sha256`);
-  console.log(join(out, archive));
+  return archive;
 }
 
 async function verifyAgent(archive: string, sidecar: string, asset: string, platform: NativePlatform, expected?: string) {
@@ -102,24 +97,48 @@ async function packageNative() {
   const manifest = input === undefined ? undefined : parseNativeManifest(input, 'registry');
   const version = manifest?.version ?? versionArg(value);
   const platform = bundlePlatform ?? hostNativePlatform();
-  const asset = nativeAgentAsset(version, platform);
-  const selected = manifest && nativeAgentArtifact(manifest, platform);
-  const archive = join(staged, 'agent.tar.gz');
-  const sidecar = join(staged, 'agent.tar.gz.sha256');
-  if (agentDir) {
-    copyFileSync(join(agentDir, asset), archive);
-    copyFileSync(join(agentDir, `${asset}.sha256`), sidecar);
-  } else {
-    download(version, `${asset}.sha256`, sidecar);
-    download(version, asset, archive);
+  const dockerPlatform = nativeDockerPlatform(platform);
+  const paired = mode === 'bundle-pair';
+  const platforms = paired ? [dockerPlatform, nativePlatform(dockerPlatform.replace('linux/', 'darwin/'))] : [platform];
+  // Only reconstruction from a historical registry manifest uses the old tag.
+  const ref = input === undefined ? bundledConsoleRef(version) : `${repo}:v${version}`;
+  const archives = [];
+  let exportedConsole: ReturnType<typeof bundleImage> | undefined;
+  for (const target of platforms) {
+    const asset = nativeAgentAsset(version, target);
+    const selected = manifest && nativeAgentArtifact(manifest, target);
+    const dir = join(staged, target.replace('/', '-'));
+    mkdirSync(dir);
+    const archive = join(dir, 'agent.tar.gz');
+    const sidecar = join(dir, 'agent.tar.gz.sha256');
+    if (agentDir) {
+      copyFileSync(join(agentDir, asset), archive);
+      copyFileSync(join(agentDir, `${asset}.sha256`), sidecar);
+    } else {
+      download(version, `${asset}.sha256`, sidecar);
+      download(version, asset, archive);
+    }
+    const agent = { [target]: await verifyAgent(archive, sidecar, asset, target, selected?.sha256) };
+    const consoleImage = exportedConsole ?? bundleImage(ref, dockerPlatform, manifest?.images.console.ref);
+    const images = { console: consoleImage, camofox: manifest?.images.camofox ?? stackCamofoxImage };
+    const metadata = json({ schema: 2, version, platform: target, images, agent });
+    parseNativeManifest(metadata, 'bundle', version);
+    writeFileSync(join(dir, nativeManifest), metadata);
+    if (!exportedConsole) {
+      console.error('==> Saving the console image to the offline bundle');
+      run('docker', ['save', '--platform', dockerPlatform, '-o', join(staged, 'images.tar'), consoleImage.ref]);
+      exportedConsole = consoleImage;
+    }
+    archives.push(await assembleBundle(version, target, dir));
+    // Keep only one verified Agent snapshot on disk at a time.
+    rmSync(dir, { recursive: true });
   }
-  const agent = { [platform]: await verifyAgent(archive, sidecar, asset, platform, selected?.sha256) };
-  const consoleImage = bundleImage(version, nativeDockerPlatform(platform), manifest?.images.console.ref);
-  const images = { console: consoleImage, camofox: manifest?.images.camofox ?? stackCamofoxImage };
-  const metadata = json({ schema: 2, version, platform, images, agent });
-  parseNativeManifest(metadata, 'bundle', version);
-  write(nativeManifest, metadata);
-  await finishBundle(version, platform, consoleImage.ref);
+  // Do not expose any outputs until every requested bundle is complete.
+  for (const archive of archives) {
+    move(archive);
+    move(`${archive}.sha256`);
+    console.log(join(out, archive));
+  }
 }
 
 try {

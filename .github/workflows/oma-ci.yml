@@ -97,7 +97,7 @@ jobs:
           bundles="$RUNNER_TEMP/native-bundles"
           asset="oma-agent-v$FIXTURE_VERSION-linux-$ARCH.tar.gz"
           bundle="oma-v$FIXTURE_VERSION-linux-$ARCH.tar.gz"
-          console="ghcr.io/openmarketing-agency/oma-console:v$FIXTURE_VERSION"
+          console="oma-stack-console:v$FIXTURE_VERSION"
           OMA_CONSOLE_IMAGE="$console" OMA_BUILD_PLATFORM="linux/$ARCH" bash oma/build.sh console
           bun oma/package.ts bundle-local "$FIXTURE_VERSION" "$bundles" --agent-dir "$agents"
           cd "$bundles"
