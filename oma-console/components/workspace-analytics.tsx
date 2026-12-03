@@ -276,10 +276,13 @@ function DashboardToolbar({ path, lastCollectedAt, slots }: { path: string; last
     setQueueing(true);
     setRefreshError("");
     try {
-      const result = await requestAnalytics<Omit<AnalyticsCollectorStatus, "last_successful_refresh_at">>(path + "/refresh", { method: "POST" });
+      const result = await requestAnalytics<Omit<AnalyticsCollectorStatus, "last_successful_refresh_at"> & {
+        last_successful_refresh_at?: string | null;
+      }>(path + "/refresh", { method: "POST" });
+      // Set even when the refresh already finished, so the next status check reloads the data.
       wasActive.current = true;
       setStatus((previous) => ({
-        ...result, last_successful_refresh_at: previous?.last_successful_refresh_at ?? null,
+        ...result, last_successful_refresh_at: result.last_successful_refresh_at ?? previous?.last_successful_refresh_at ?? null,
       }));
     } catch (error) {
       setRefreshError(error instanceof Error ? error.message : "Couldn’t queue an analytics refresh.");

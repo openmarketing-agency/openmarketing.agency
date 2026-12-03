@@ -154,7 +154,12 @@ const collectorStatus = z.object({
   state: z.enum(["queued", "running", "idle", "unavailable"]),
   last_successful_refresh_at: z.iso.datetime({ offset: true }).nullable(),
 });
-const collectorRefresh = z.object({ ...collectorFields, state: z.enum(["queued", "running"]) });
+// A campaign with tested collectors refreshes within the request, so the reply can already be idle.
+const collectorRefresh = z.object({
+  ...collectorFields,
+  state: z.enum(["queued", "running", "idle"]),
+  last_successful_refresh_at: z.iso.datetime({ offset: true }).nullable().optional(),
+});
 
 const day = 86_400_000;
 const sourceNames: Record<string, string> = {
