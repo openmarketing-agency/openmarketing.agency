@@ -25,7 +25,8 @@ import { inInstallationDirectory, validateStackProjectDirectory } from './instal
 import { AppBridgeError } from './host-app-manager';
 import type { AppStage, ReportAppProgress } from './app-manager/core/progress';
 import { nativeTransition } from './native-transition';
-import { compare, nativeRegistryManifest, nativeVersions, stageNativeAgent, withNativeAgentDownload, withNativeBundle, type NativeManifest, parseNativeManifest } from './release';
+import { compare, nativeRegistryManifest, nativeReleases, stageNativeAgent, withNativeAgentDownload, withNativeBundle,
+  withNativeBundleDownload, type NativeManifest, parseNativeManifest } from './release';
 
 export type StackTarget = 'agent' | 'console' | 'camofox';
 export type StackRow = { name: string; state: string; health: string };
@@ -554,14 +555,14 @@ export function nativeStack(dir: string, project: string) {
         progress(images ? 'Loading the bundled Console image into Docker' : 'Pulling the Console image into Docker');
         if (browser()) {
           try { docker(['image', 'inspect', manifest.images.camofox]); }
-          catch { if (images) throw new Error('Camofox is enabled but its image is not local; load it separately before offline installation.'); dockerProgress(['pull', manifest.images.camofox]); }
+          catch { if (args.bundle) throw new Error('Camofox is enabled but its image is not local; load it separately before offline installation.'); dockerProgress(['pull', manifest.images.camofox]); }
         }
         if (images) dockerProgress(['load', '-i', images]); else dockerProgress(['pull', image.ref]);
         // Existing catalog installations keep their active Traefik pin.
         for (const dependency of [HELPER_IMAGE, ...(!(await catalogConfigured(oma)) ? [TRAEFIK_IMAGE] : [])]) {
           try { docker(['image', 'inspect', dependency]); }
           catch {
-            if (images) throw new Error(`Offline OMA requires the pinned ingress image ${dependency}; load it before installing this bundle.`);
+            if (args.bundle) throw new Error(`Offline OMA requires the pinned ingress image ${dependency}; load it before installing this bundle.`);
             progress(`Pulling required image ${dependency}`);
             dockerProgress(['pull', dependency]);
           }
@@ -615,12 +616,18 @@ export function nativeStack(dir: string, project: string) {
         progress('Verifying and unpacking the offline bundle');
         return activate(await withNativeBundle(args.bundle, platform, runtimeDir, (m, files) => stage(m, files.agent, files.images)));
       }
-      const versions = await releaseStep('Checking the OMA release index', () => nativeVersions(platform));
-      if (args.requested && !versions.includes(args.requested)) throw new Error(`No native OMA release ${args.requested} in the R2 index.`);
-      const version = args.requested ?? versions[0];
-      if (!version) throw new Error('No matching native OMA release in R2. Use a verified local bundle.');
+      const releases = await releaseStep('Checking the OMA release index', () => nativeReleases(platform));
+      const selected = args.requested ? releases.find(release => release.version === args.requested) : releases[0];
+      if (!selected) throw new Error(args.requested ? `No native OMA release ${args.requested} in the R2 index.`
+        : 'No matching native OMA release in R2. Use a verified local bundle.');
+      const { version, format } = selected;
       if (current && !args.requested && compare(version, current.version) <= 0) return { version: current.version, changed: false };
       if (prior && compare(version, prior) <= 0) throw new Error(`Native upgrade must be newer than installed OMA ${prior}.`);
+      if (format === 'bundle') {
+        const staged = await releaseStep(`Downloading the OMA ${version} stack bundle for ${platform}`, () =>
+          withNativeBundleDownload(version, platform, runtimeDir, (manifest, files) => stage(manifest, files.agent, files.images)));
+        return activate(staged);
+      }
       const manifest = await releaseStep(`Fetching the OMA ${version} manifest`, () => nativeRegistryManifest(version));
       const staged = await releaseStep(`Downloading the OMA ${version} Agent for ${platform}`, () =>
         withNativeAgentDownload(manifest, platform, runtimeDir, archive => stage(manifest, archive)));
