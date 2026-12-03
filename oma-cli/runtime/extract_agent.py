@@ -215,8 +215,21 @@ def publish(archive, stage, destination, target, uid, gid, digest):
     def finish(candidate):
         with (candidate / RECEIPT).open("x", encoding="ascii") as receipt:
             receipt.write(digest + "\n")
-        seal(candidate, root_owned=owner == 0)
-        candidate.rename(destination)  # Caller holds the installation operation lock.
+        # The CLI holds the operation lock and doesn't activate the release
+        # until this returns. Some filesystems deny a non-root directory rename
+        # if the directory itself is read-only, even within the same parent.
+        if owner == 0:
+            seal(candidate, root_owned=True)
+            candidate.rename(destination)
+        else:
+            for child in candidate.iterdir():
+                seal(child, root_owned=False)
+            candidate.rename(destination)
+            try:
+                destination.chmod(0o555)
+            except OSError:
+                destination.rename(candidate)
+                raise
 
     with archive.open("rb") as source:
         if owner == 0:
@@ -224,9 +237,8 @@ def publish(archive, stage, destination, target, uid, gid, digest):
             unpack_confined(source, stage, target, uid, gid)
             finish(stage)
         else:
-            # A cross-parent rename requires write permission on the moved
-            # directory for "..". Stage privately next to the destination so
-            # publication is still atomic with the top directory already sealed.
+            # Stage privately on the destination filesystem. TemporaryDirectory
+            # also cleans up read-only children if publication fails.
             with TemporaryDirectory(prefix=".release-", dir=destination.parent) as temporary:
                 candidate = Path(temporary)
                 unpack_agent(source, candidate, target)

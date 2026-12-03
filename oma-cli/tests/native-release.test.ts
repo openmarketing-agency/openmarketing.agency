@@ -292,6 +292,36 @@ test('payload extraction rejects devices, escaping links, duplicate paths, and m
   expect(readFileSync(outside, 'utf8')).toBe('keep');
 }), extractionTestTimeout);
 
+test.skipIf(publisherUid === 0)('caller publication works where renaming a read-only directory is denied', async () => fixture(async (runtimeDir, _pack, dir) => {
+  const archive = join(dir, 'runtime.tar.gz');
+  expect(Bun.spawnSync(['python3', '-I', '-c', buildPayload, archive, 'valid', hostTarget]).exitCode).toBe(0);
+  const releases = join(runtimeDir, 'releases');
+  mkdirSync(releases);
+  const destination = join(releases, version);
+  // Hosted macOS runners deny renaming the read-only release directory. Model
+  // that restriction while exercising the real extractor on either platform.
+  const probe = `
+import os, runpy, stat, sys
+from pathlib import Path
+extractor, archive, destination, target, digest = sys.argv[1:]
+rename = Path.rename
+def require_writable_source(src, dst):
+    entry = src.lstat()
+    if stat.S_ISDIR(entry.st_mode) and not entry.st_mode & stat.S_IWUSR:
+        raise PermissionError('fixture denied renaming a read-only directory')
+    return rename(src, dst)
+Path.rename = require_writable_source
+publish = runpy.run_path(extractor)['publish']
+publish(Path(archive), Path(destination).with_name('unused'), Path(destination), target, os.geteuid(), os.getegid(), digest)
+`;
+  const result = Bun.spawnSync(['python3', '-I', '-c', probe, join(import.meta.dir, '../runtime/extract_agent.py'),
+    archive, destination, hostTarget, hash(readFileSync(archive))]);
+  expect(result.stderr.toString()).toBe('');
+  expect(result.exitCode).toBe(0);
+  expect(lstatSync(destination).mode & 0o7777).toBe(0o555);
+  expect(readdirSync(releases)).toEqual([version]);
+}), extractionTestTimeout);
+
 test('publishes a sealed agent as root or the calling account without executing its launcher', async () => fixture(async (runtimeDir, pack, dir) => {
   const archive = join(dir, 'runtime.tar.gz');
   expect(Bun.spawnSync(['python3', '-I', '-c', buildPayload, archive, 'valid', hostTarget]).exitCode).toBe(0);
