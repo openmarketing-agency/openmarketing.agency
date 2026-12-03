@@ -1809,12 +1809,13 @@ def campaign_publications(root, campaign_id, query="", *, publication_id=None, r
             if operation == "approve" and fields in ({"revision", "approver"}, {"revision", "approver", "schedule_version"}):
                 return approve_publication(*scope, **request)
             raise WorkspaceError(422, "Invalid publication update request.")
-        params = parse_qs(query, keep_blank_values=True, max_num_fields=2)
-        if set(params) - {"before", "limit"} or any(
-            len(values) != 1 or not re.fullmatch(r"[0-9]{1,16}", values[0]) for values in params.values()
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=3)
+        if set(params) - {"before", "limit", "id"} or any(len(values) != 1 for values in params.values()) or any(
+            not re.fullmatch(r"[a-f0-9]{32}" if key == "id" else r"[0-9]{1,16}", values[0]) for key, values in params.items()
         ):
             raise WorkspaceError(422, "Invalid publications page.")
-        return list_publications(root.parent, campaign_id, **{key: int(values[0]) for key, values in params.items()})
+        return list_publications(root.parent, campaign_id, **{
+            key: values[0] if key == "id" else int(values[0]) for key, values in params.items()})
     except PublicationError as exc:
         raise WorkspaceError(exc.status, str(exc)) from None
     except ValueError:

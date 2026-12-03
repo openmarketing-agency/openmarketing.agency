@@ -5,7 +5,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, FileText, Mail, MessageSquare } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { approvalPath, approvalsPath } from "@/lib/console-links";
 import type { CampaignPublication, CampaignPublicationGroup } from "@/lib/server/agent-publications";
 import { markdownText } from "@/lib/workspace-document";
 import { MarkdownContent } from "@/components/workspace-document";
@@ -153,25 +154,45 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
   );
 }
 
-export function ApprovalQueue({ groups, selected, error }: {
+export function ApprovalQueue({ groups, selected, error, initial }: {
   groups: CampaignPublicationGroup[];
   selected: boolean;
   error?: string;
+  /** The publication this page's own link names: open it, whatever its status. */
+  initial?: { campaignId: string; publicationId: string };
 }) {
   const shown = groups.filter(({ items, error, skipped }) => items.length > 0 || error || skipped);
   const entries: Entry[] = shown.flatMap((group) => group.items.map((publication) => ({ campaignId: group.id, publication })));
   const pending = entries.filter(({ publication }) => publication.status === "pending_approval").length;
-  const [filter, setFilter] = useState<Filter>(pending ? "pending" : "all");
-  const [active, setActive] = useState<string>();
-  const [detail, setDetail] = useState(false);
+  const linked = initial && entries.find((entry) => entry.campaignId === initial.campaignId && entry.publication.id === initial.publicationId);
+  const [filter, setFilter] = useState<Filter>(pending && (!linked || linked.publication.status === "pending_approval") ? "pending" : "all");
+  const [active, setActive] = useState<string | undefined>(linked && entryKey(linked));
+  const [detail, setDetail] = useState(Boolean(linked));
   const visible = entries.filter(({ publication }) => filter === "all" || publication.status === "pending_approval");
   const current = visible.find((entry) => entryKey(entry) === active) ?? visible[0];
   const index = current ? visible.indexOf(current) : -1;
+  const listPath = approvalsPath(selected ? initial?.campaignId ?? shown[0]?.id : undefined);
+
+  // The address bar always names what is open, so it can be copied and sent to someone.
+  function show(entry: Entry | undefined) {
+    window.history.replaceState(null, "", entry ? approvalPath(entry.campaignId, entry.publication.id) : listPath);
+  }
 
   function open(entry: Entry) {
+    if (entry.publication.status !== "pending_approval") setFilter("all");
     setActive(entryKey(entry));
     setDetail(true);
+    show(entry);
   }
+
+  // Links from before approvals had their own URL point at "/approvals#publication-<campaign>-<id>".
+  useEffect(() => {
+    const hash = decodeURIComponent(window.location.hash.slice(1));
+    const entry = hash && entries.find(({ campaignId, publication }) => `publication-${campaignId}-${publication.id}` === hash);
+    if (entry) window.location.replace(approvalPath(entry.campaignId, entry.publication.id));
+    // Only the address the page opened with counts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="page-content approvals-page publication-queue" data-view={detail && current ? "detail" : "list"}>
@@ -234,8 +255,8 @@ export function ApprovalQueue({ groups, selected, error }: {
           {current
             ? <PublicationReview key={entryKey(current)} {...current}
               position={{ index, total: visible.length }}
-              onMove={(step) => { const next = visible[index + step]; if (next) setActive(entryKey(next)); }}
-              onBack={() => setDetail(false)} />
+              onMove={(step) => { const next = visible[index + step]; if (next) open(next); }}
+              onBack={() => { setDetail(false); show(undefined); }} />
             : <div className="publication-review publication-review-empty">
               <h2>{filter === "pending" ? "All caught up" : "No publications"}</h2>
               <p>{filter === "pending" ? "Nothing is waiting for approval right now." : "Publications will appear here."}</p>

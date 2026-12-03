@@ -18,6 +18,7 @@ from hermes_cli.oma_campaigns.install import _campaigns_dir
 from hermes_cli.oma_campaigns.publications import PublicationError, _campaign
 from hermes_cli.oma_campaigns.storage import campaign_data_exists, connect_campaign_data
 from hermes_cli.oma_workspace.errors import WorkspaceError
+from hermes_cli.oma_workspace.links import approval_path, task_path
 from hermes_cli.sqlite_safe_read import connect_tracked
 
 AttentionKind = Literal["approval", "blocker"]
@@ -98,7 +99,7 @@ def _publication_item(campaign_id: str, campaign: str, row: sqlite3.Row) -> Atte
     return AttentionItem(
         (campaign_id, row["id"], row["revision"]),
         f"{campaign} · {title}" if title else f"{campaign} · publication {row['id'][:8]}",
-        "/approvals#publication-" + quote(campaign_id + "-" + row["id"], safe=""),
+        approval_path(campaign_id, row["id"]),
         preview="\n\n".join(part for part in (meta, _chat_block(content.get("text"), 700), attachments, release) if part),
         image_url=image,
         schedule_version=row["schedule_version"] if "schedule_version" in columns else 0,
@@ -167,7 +168,7 @@ def _task_item(conn: sqlite3.Connection, board: dict, task: kanban_db.Task) -> A
     return AttentionItem(
         (slug, task.id, event["id"] if event else 0),
         f"{_chat_text(task.title, 100) or task.id} ({slug})",
-        "/tasks?" + urlencode({"task": f"{slug}/{task.id}"}) + "#task-detail",
+        task_path(slug, task.id),
         _chat_text(reason, 160),
         board_name=_chat_text(board.get("name"), 80) or slug,
         list_label=label or task.id,

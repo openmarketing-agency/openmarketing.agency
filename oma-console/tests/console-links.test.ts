@@ -1,0 +1,17 @@
+/** The Console's shareable paths. oma-agent's tests expect the same strings (tests/hermes_cli/test_oma_console_links.py). */
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { approvalPath, approvalsPath, campaignPath, chatPath, taskPath } from "../lib/console-links";
+
+test("each screen has the same path the agent builds", () => {
+  assert.equal(approvalPath("newsletter", "a".repeat(32)), "/approvals/newsletter/" + "a".repeat(32));
+  assert.equal(approvalsPath(), "/approvals");
+  assert.equal(approvalsPath("newsletter"), "/approvals?campaign=newsletter");
+  assert.equal(taskPath("campaign-newsletter", "t_1"), "/tasks?task=campaign-newsletter%2Ft_1#task-detail");
+  assert.equal(campaignPath("newsletter"), "/campaigns/newsletter");
+  assert.equal(campaignPath("newsletter", "analytics"), "/campaigns/newsletter?view=analytics");
+  assert.equal(chatPath("abc 1"), "/chat?chat=abc+1");
+  assert.equal(approvalPath("a/b", "c?d"), "/approvals/a%2Fb/c%3Fd");
+});

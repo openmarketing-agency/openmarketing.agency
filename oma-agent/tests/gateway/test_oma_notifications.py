@@ -107,7 +107,7 @@ async def test_alerts_default_on_for_configured_destinations_and_retry_unsent(wo
     assert alert.startswith("📝 A publication needs approval\n\nDemo · Instagram charm keyword post")
     assert "Instagram · Post · clozva" in alert and "No release time set." in alert
     assert "Charms, your mix.\nComment CHARM for the guide." in alert and "1 media attachment" in alert
-    assert f"Review in OMA: {CONSOLE}/approvals#publication-demo-{PUBLICATION}" in alert
+    assert f"Review in OMA: {CONSOLE}/approvals/demo/{PUBLICATION}" in alert
     assert alert.endswith(f'Reply "approve" to this message, or send: approve {code}')
     blocker = send.await_args_list[3].args[1]
     assert blocker.startswith("⛔ A task is blocked\n\nConfirm account access (default)\n\nChoose the correct account.")
@@ -314,7 +314,7 @@ async def test_busy_slash_lists_use_current_workspace_and_check_identity(workspa
     event = event_for(runner, home, "/approval")
     handled, reply = await runner._hm_busy_slash_or_photo(event, event.source, "busy")
     assert handled and "Pending approvals" in reply
-    assert f"{CONSOLE}/approvals#publication-demo-{PUBLICATION}" in reply
+    assert f"{CONSOLE}/approvals/demo/{PUBLICATION}" in reply
     assert "bbbbbbbb" not in reply
 
     event = event_for(runner, home, "/blockers", thread="33")
