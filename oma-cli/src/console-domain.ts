@@ -28,12 +28,12 @@ function protectedState(directory: string) {
 type Stage = (url: string, validate?: (candidate: OperatorConfig, persist: () => Promise<void>) => Promise<void>) => Promise<void>;
 
 // The callback receives only a URL writer, valid while this process owns .operation.
-// For dev this is the lifetime lock; standalone CLI and installed bridge acquire it per write.
-async function withConsoleOriginOperation<T>(directory: string, work: (stage: Stage) => Promise<T>, busy = busyMessage) {
+// Standalone CLI and both bridges acquire it per write.
+async function withConsoleOriginOperation<T>(directory: string, work: (stage: Stage) => Promise<T>) {
   const oma = protectedState(directory), lock = join(oma, '.operation');
   try { await mkdir(lock, { mode: 0o700 }); }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new StackOperationBusy(busy);
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new StackOperationBusy(busyMessage);
     throw error;
   }
   let held = true;
@@ -75,18 +75,7 @@ type Options = {
   isCurrent?: () => boolean;
 };
 
-export function createConsoleDomainControl(directory: string, options: Options): ConsoleDomainControl {
-  return consoleDomainControl(directory, options, work => withConsoleOriginOperation(directory, work));
-}
-
-/** Only the local supervisor that acquired the lifetime lock can create this writer. */
-export function withLocalDevConsoleDomain<T>(directory: string, run: (control: (options: Options) => ConsoleDomainControl) => Promise<T>) {
-  return withConsoleOriginOperation(directory, stage => run(options => consoleDomainControl(directory, options, work => work(stage))),
-    'OMA dev already owns this checkout. Run oma status or oma stop.');
-}
-
-function consoleDomainControl(directory: string, { running, browser, ready, isCurrent }: Options,
-  withWriter: <T>(work: (stage: Stage) => Promise<T>) => Promise<T>): ConsoleDomainControl {
+export function createConsoleDomainControl(directory: string, { running, browser, ready, isCurrent }: Options): ConsoleDomainControl {
   const runningUrl = consoleOrigin(running.console.OMA_APP_URL).origin;
   const result = (url: string, managed = false) => ({ url, applied: url === runningUrl, ...(managed ? { managed: true } : {}) });
   const canonical = (value: string) => {
@@ -103,7 +92,7 @@ function consoleDomainControl(directory: string, { running, browser, ready, isCu
     async stage(value) {
       const url = canonical(value);
       try {
-        return await withWriter(async stage => {
+        return await withConsoleOriginOperation(directory, async stage => {
           if (ready?.() === false || isCurrent?.() === false) throw new AppBridgeError('consoleDomainBusy');
           if (running.platformManaged) throw new AppBridgeError('consoleDomainManaged');
           await stage(url, async (candidate, persist) => {

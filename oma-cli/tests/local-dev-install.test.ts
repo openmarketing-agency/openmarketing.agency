@@ -71,10 +71,15 @@ test.skipIf(process.getuid?.() === 0)('failed rebuild or candidate setup preserv
   }
 }));
 
-test.skipIf(process.getuid?.() === 0)('dev setup refuses to replace the runtime while a dev operation owns it', () => fixture(({ oma, target, setup }) => {
-  mkdirSync(join(oma, '.operation'), { mode: 0o700 });
-  const attempt = setup();
-  expect(attempt.exitCode).not.toBe(0);
-  expect(attempt.stderr.toString()).toContain('OMA dev already owns this checkout');
-  expect(existsSync(join(target, 'old-only'))).toBe(true);
+test.skipIf(process.getuid?.() === 0)('dev setup refuses to replace a runtime owned by a session or an operation', () => fixture(({ oma, target, setup }) => {
+  for (const lock of ['.dev-session', '.operation']) {
+    const path = join(oma, lock);
+    mkdirSync(path, { mode: 0o700 });
+    try {
+      const attempt = setup();
+      expect(attempt.exitCode).not.toBe(0);
+      expect(attempt.stderr.toString()).toContain('already owns this checkout');
+      expect(existsSync(join(target, 'old-only'))).toBe(true);
+    } finally { rmSync(path, { recursive: true }); }
+  }
 }));

@@ -15,23 +15,15 @@ concurrency:
   group: stack-release-${{ github.ref }}
   cancel-in-progress: false
 
-jobs:
-  darwin-build:
-    if: github.repository == 'openmarketing-agency/openmarketing.agency' && !github.event.deleted
-    uses: ./.github/workflows/native-darwin.yml
+env:
+  # Temporary: scope tagged stack releases to Linux amd64.
+  ARCH: amd64
 
+jobs:
   build:
-    needs: darwin-build
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-24.04, arch: amd64 }
-          - { runner: ubuntu-24.04-arm, arch: arm64 }
-    runs-on: ${{ matrix.runner }}
+    if: github.repository == 'openmarketing-agency/openmarketing.agency' && !github.event.deleted
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
-    env:
-      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -39,13 +31,9 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: '1.4.4'
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: oma-agent-darwin-${{ matrix.arch }}
-          path: ${{ runner.temp }}/native-agents
       - name: Set up Docker for native packaging
         run: bash tests/runtime/setup-native-docker.sh
-      - name: Build and verify the Linux and Darwin stack bundles
+      - name: Build and verify the Linux stack bundle
         env:
           OMA_R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL || secrets.R2_PUBLIC_URL }}
         run: |
@@ -61,8 +49,8 @@ jobs:
           OMA_CONSOLE_IMAGE="$console" OMA_BUILD_PLATFORM="linux/$ARCH" bash oma/build.sh console
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$console")" = "linux/$ARCH"
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$console")" = "$GITHUB_SHA"
-          bun oma/package.ts bundle-pair "$version" "$bundles" --agent-dir "$agents" --platform "linux/$ARCH"
-          rm -- "$agents/oma-agent-v$version-"{linux,darwin}"-$ARCH.tar.gz"{,.sha256}
+          bun oma/package.ts bundle-local "$version" "$bundles" --agent-dir "$agents" --platform "linux/$ARCH"
+          rm -- "$agents/$asset" "$agents/$asset.sha256"
           bun install --cwd oma-cli --frozen-lockfile
           (cd oma-cli && bun run build --current)
           # Force the smoke install to load the archive's Console, not resolve the built copy.
@@ -74,7 +62,7 @@ jobs:
           sudo bash tests/runtime/smoke-native.sh "$PWD/oma-cli/dist/oma" "$bundles/oma-v$version-linux-$ARCH.tar.gz"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: oma-stack-bundles-${{ matrix.arch }}
+          name: oma-stack-bundle-linux-${{ env.ARCH }}
           path: ${{ runner.temp }}/native-bundles/
           if-no-files-found: error
           compression-level: 0
@@ -91,18 +79,17 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          pattern: oma-stack-bundles-*
-          merge-multiple: true
+          name: oma-stack-bundle-linux-${{ env.ARCH }}
           path: ${{ runner.temp }}/native-bundles
-      - name: Publish stack bundles and update the R2 stack index
+      - name: Publish the stack bundle and update the R2 stack index
         env:
           R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL || secrets.R2_PUBLIC_URL }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: python3 oma/publish-release.py stack "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/native-bundles"
-      - name: Publish the GitHub Release with links to the verified R2 bundles
+        run: python3 oma/publish-release.py stack "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/native-bundles" --platform "linux/$ARCH"
+      - name: Publish the GitHub Release with links to the verified R2 bundle
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -114,15 +101,11 @@ jobs:
           public=$R2_PUBLIC_URL
           while [[ $public == */ ]]; do public=${public%/}; done
           downloads="$public/versions/${GITHUB_REF_NAME#v}"
+          asset="oma-$GITHUB_REF_NAME-linux-$ARCH.tar.gz"
           notes=$(
-            printf '## Stack bundles\n\nEach bundle includes the native Agent and the Console image.\n\n'
-            for os in linux darwin; do
-              for arch in amd64 arm64; do
-                asset="oma-$GITHUB_REF_NAME-$os-$arch.tar.gz"
-                printf -- '- %s/%s: [Bundle](%s/%s) · [SHA-256](%s/%s.sha256)\n' \
-                  "$os" "$arch" "$downloads" "$asset" "$downloads" "$asset"
-              done
-            done
+            printf '## Stack bundle\n\nIncludes the native Agent and the Console image.\n\n'
+            printf -- '- linux/%s: [Bundle](%s/%s) · [SHA-256](%s/%s.sha256)\n' \
+              "$ARCH" "$downloads" "$asset" "$downloads" "$asset"
           )
           gh release create "$GITHUB_REF_NAME" --verify-tag \
             --title "OMA $GITHUB_REF_NAME" --notes "$notes" "${notes_args[@]}"

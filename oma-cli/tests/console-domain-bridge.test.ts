@@ -3,7 +3,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startNativeAppManager } from '../src/native-app-manager';
-import { createConsoleDomainControl, saveConsoleOrigin, withLocalDevConsoleDomain } from '../src/console-domain';
+import { createConsoleDomainControl, saveConsoleOrigin } from '../src/console-domain';
 import { nativeDeploymentSettings } from '../src/native-compose';
 import { acquireLock } from '../src/app-manager/core/lock';
 import { Context } from '../src/app-manager/core/context';
@@ -18,7 +18,7 @@ const original = '# operator settings\nconsole:\n  registrationEnabled: false\n'
 type Options = Partial<Parameters<typeof createConsoleDomainControl>[1]>;
 type BridgeRequest = (data?: unknown, key?: string, path?: '/console/domain' | '/incidents') => Promise<Response>;
 async function fixture(run: (fixture: { dir: string; oma: string; file: string; request: BridgeRequest }) => Promise<void>,
-  options: Options = {}, dev = false) {
+  options: Options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'oma-console-domain-bridge-'));
   const oma = join(dir, '.oma'), file = join(oma, 'config.yaml');
   try {
@@ -51,8 +51,7 @@ async function fixture(run: (fixture: { dir: string; oma: string; file: string; 
         await run({ dir, oma, file, request });
       } finally { await bridge.close(); }
     };
-    if (dev) await withLocalDevConsoleDomain(dir, exercise);
-    else await exercise(options => createConsoleDomainControl(dir, options));
+    await exercise(options => createConsoleDomainControl(dir, options));
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
@@ -83,17 +82,23 @@ test('the Console domain and maintenance incident routes have separate audiences
   expect(await incidents.json()).toEqual({ incidents: [], next_cursor: null });
 }));
 
-test('the dev supervisor stages under its lifetime lock but the standalone CLI cannot', async () => fixture(async ({ dir, oma, file, request }) => {
+test('the dev bridge and standalone CLI share the short operation lock, not the dev session lock', async () => fixture(async ({ dir, oma, file, request }) => {
   const lock = join(oma, '.operation');
-  const before = await lstat(lock);
+  const session = join(oma, '.dev-session');
+  await mkdir(session, { mode: 0o700 });
+  await mkdir(lock, { mode: 0o700 });
+  const before = await lstat(session);
   const cli = new URL('./project-cli-fixture.ts', import.meta.url).pathname;
   const set = Bun.spawnSync([process.execPath, cli, 'console', 'domain', 'set', newUrl], { cwd: dir, env: { PATH: dir } });
   expect(set.exitCode).toBe(1);
   expect(set.stderr.toString()).toContain('retry');
   expect(await readFile(file, 'utf8')).toBe(original);
+  expect((await request({ url: newUrl })).status).toBe(409);
+  await rm(lock, { recursive: true });
   expect(await (await request({ url: newUrl })).json()).toEqual({ url: newUrl, applied: false });
-  expect((await lstat(lock)).ino).toBe(before.ino);
-}, {}, true));
+  expect((await lstat(session)).ino).toBe(before.ino);
+  expect(await lstat(lock).catch(error => error.code)).toBe('ENOENT');
+}));
 
 test('a tunnel-owned Console URL is reported as staged and cannot be changed via the bridge', async () => fixture(async ({ file, request }) => {
   const tunnelUrl = 'https://tunnel.example.test';
@@ -104,7 +109,7 @@ test('a tunnel-owned Console URL is reported as staged and cannot be changed via
   expect(refusal.status).toBe(409);
   expect((await refusal.json()).error).toContain('managed tunnel');
   expect(await readFile(file, 'utf8')).toBe(staged);
-}, {}, true));
+}));
 
 test('a provisioned Console URL is locked at the host bridge even while not applied', async () => fixture(async ({ file, request }) => {
   const url = 'https://managed-console.example.test';
@@ -176,4 +181,4 @@ test('staging honors the catalog lock and checks fresh claims without changing i
   expect((await request({ url: 'http://another.example.test:3000' })).status).toBe(200);
   expect(await readFile(ctx.p('omactl.yml'), 'utf8')).toBe(initial);
   expect(await lstat(ctx.p('system')).catch(error => error.code)).toBe('ENOENT');
-}, {}, true));
+}));

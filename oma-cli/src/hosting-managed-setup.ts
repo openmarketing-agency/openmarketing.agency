@@ -7,12 +7,12 @@ import { z } from 'zod';
 import { now } from './app-manager/core/fs';
 import { acquireLock, alive, type LockOwner } from './app-manager/core/lock';
 import { provisionHostedConsole, type HostedConsoleDependencies } from './hosting-console';
+import { hostingSettingsFor, hostingTarget } from './hosting-command';
 import { enrollHosting, readHostingEnrollment } from './hosting-enrollment';
 import { readManagedConnectorState } from './managed-tunnel-peer';
 import type { NativeSettings } from './native-compose';
 import { consoleOrigin } from './native-console-origin';
 import { installedBaseEnv } from './native-docker';
-import { installedCatalogDocker, installedTunnelSettings } from './native-stack';
 import { readOperatorConfig } from './operator-config';
 
 const checkpoint = 'managed-setup.json';
@@ -175,7 +175,7 @@ async function queue(directory: string, oma: string, enrollment: Enrollment, lau
 }
 
 async function enrollUnderLocks(directory: string, input: ManagedSetupInput,
-  { transport, applied = installedTunnelSettings }: EnrollmentOptions, allowReplay: boolean) {
+  { transport, applied = hostingSettingsFor }: EnrollmentOptions, allowReplay: boolean) {
   const oma = join(directory, '.oma');
   assertCallerLocks(oma);
   const prior = readHostingEnrollment(oma);
@@ -198,7 +198,7 @@ export async function applyManagedSetup(directory: string, input: ManagedSetupIn
 }
 
 /** Retry the same committed enrollment, without accepting a controller, installation ID or token. */
-export async function resumeManagedSetup(directory: string, { launch = launchWorker, applied = installedTunnelSettings }: ResumeOptions = {}) {
+export async function resumeManagedSetup(directory: string, { launch = launchWorker, applied = hostingSettingsFor }: ResumeOptions = {}) {
   directory = realpathSync(directory);
   const oma = join(directory, '.oma');
   assertCallerLocks(oma);
@@ -212,8 +212,7 @@ async function probeConnector(directory: string): Promise<ManagedSetupState['con
   const oma = join(directory, '.oma');
   try {
     if (!readManagedConnectorState(oma)) return 'missing';
-    const docker = installedCatalogDocker(directory);
-    if (!docker) return 'unavailable';
+    const { docker } = await hostingTarget(directory);
     const { managedConnectorStatus } = await import('./managed-tunnel-connector');
     return (await managedConnectorStatus(oma, docker)).state;
   } catch { return 'unavailable'; }

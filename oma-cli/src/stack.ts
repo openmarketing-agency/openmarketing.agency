@@ -48,9 +48,15 @@ export function superviseInstalledAgent(version: string) {
   return native(dir).supervise(version);
 }
 
-export function applyQueuedHosting() {
+export async function applyQueuedHosting() {
   const dir = workingDir();
   validateStackProjectDirectory(dir);
+  const { hostingTarget, requireHostingInstallation } = await import('./hosting-command');
+  if (requireHostingInstallation(dir).kind === 'dev') {
+    const { oma, docker, lifecycle } = await hostingTarget(dir);
+    const { runQueuedHostingApply, verifyHostingConnector } = await import('./hosting-settings-apply');
+    return runQueuedHostingApply(dir, { lifecycle, verify: mode => verifyHostingConnector(oma, docker, mode) });
+  }
   return native(dir).applyQueuedHosting(requireInstalled(dir));
 }
 

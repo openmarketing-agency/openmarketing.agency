@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
     paths: ['oma-cli/**', '.github/workflows/oma-cli.yml', '.github/workflows/release-cli.yml']
-  workflow_dispatch: # Non-publishing preflight on all four release platforms.
+  workflow_dispatch: # Non-publishing preflight for Linux amd64.
 
 permissions:
   contents: read
@@ -14,9 +14,9 @@ permissions:
 jobs:
   build:
     strategy:
-      fail-fast: ${{ github.event_name != 'workflow_dispatch' }}
       matrix:
-        runner: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-24.04","ubuntu-24.04-arm","macos-15-intel","macos-15"]' || '["ubuntu-24.04","macos-15"]') }}
+        # Temporary: keep the existing Linux check name while pausing other runners.
+        runner: [ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
@@ -32,11 +32,8 @@ jobs:
           bun install --frozen-lockfile
           bun run typecheck
           bun test
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 ]]; then
-            bun run build
-          else
-            bun run build --current
-          fi
+          test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
+          bun run build
           test "$(dist/oma --version)" = "$(bun -p 'require("./package.json").version')"
           dist/oma cli status --output json
           dist/oma apps --home "$RUNNER_TEMP/oma-apps" init --plan --output json |

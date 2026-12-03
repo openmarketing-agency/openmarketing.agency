@@ -345,7 +345,11 @@ export async function verifyInstallDockerAccess(identity: NativeAgentIdentity, d
     cwd: '/', env: { HOME: '/nonexistent', DOCKER_CONFIG: '/nonexistent', DOCKER_HOST: docker.host }, timeout: 15_000,
   });
   if (result.code !== 0 || !result.stdout.trim()) {
-    throw new Error(`The installing account (UID ${identity.uid}) could not reach Docker at ${docker.host}. Run docker info without sudo as that user; an administrator must grant access if needed. No Docker permissions were changed.`);
+    const account = `The installing account (UID ${identity.uid})`;
+    if (/\bpermission denied\b/i.test(result.stderr ?? '')) {
+      throw new Error(`${account} does not have permission to access Docker at ${docker.host}. Ask an administrator to grant Docker access, then run \`docker info\` without sudo before retrying.`);
+    }
+    throw new Error(`${account} could not reach Docker at ${docker.host}. Run \`docker info\` without sudo as that user and check that the local daemon is running.`);
   }
 }
 

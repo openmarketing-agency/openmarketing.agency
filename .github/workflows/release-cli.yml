@@ -7,19 +7,14 @@ on:
 permissions:
   contents: read
 
+env:
+  # Temporary: publish tagged CLI releases for Linux amd64 only.
+  ARCH: amd64
+
 jobs:
   build:
     if: github.repository == 'openmarketing-agency/openmarketing.agency' && !github.event.deleted
-    strategy:
-      matrix:
-        include:
-          - { runner: ubuntu-24.04, platform: linux-amd64 }
-          - { runner: ubuntu-24.04-arm, platform: linux-arm64 }
-          - { runner: macos-15-intel, platform: darwin-amd64 }
-          - { runner: macos-15, platform: darwin-arm64 }
-    runs-on: ${{ matrix.runner }}
-    env:
-      PLATFORM: ${{ matrix.platform }}
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -34,19 +29,19 @@ jobs:
         run: |
           version=$(bun -p 'require("./package.json").version')
           test "$GITHUB_REF_NAME" = "oma-cli-v$version"
-          test "$(bun -p 'process.platform + "-" + (process.arch === "x64" ? "amd64" : process.arch)')" = "$PLATFORM"
+          test "$(bun -p 'process.platform + "/" + (process.arch === "x64" ? "amd64" : process.arch)')" = "linux/$ARCH"
           bun install --frozen-lockfile
           bun run typecheck
           bun test
-          if [ "$PLATFORM" = linux-amd64 ]; then bun run build; else bun run build --current; fi
+          bun run build
           mkdir -p "$RUNNER_TEMP/stage" "$RUNNER_TEMP/artifact"
           install -m 0755 dist/oma "$RUNNER_TEMP/stage/oma"
           cp LICENSE LICENSE.omactl "$RUNNER_TEMP/stage/"
           test "$("$RUNNER_TEMP/stage/oma" --version)" = "$version"
-          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/artifact/$GITHUB_REF_NAME-$PLATFORM.tar.gz" -C "$RUNNER_TEMP/stage" oma LICENSE LICENSE.omactl
+          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/artifact/$GITHUB_REF_NAME-linux-$ARCH.tar.gz" -C "$RUNNER_TEMP/stage" oma LICENSE LICENSE.omactl
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: cli-${{ matrix.platform }}
+          name: cli-linux-${{ env.ARCH }}
           path: ${{ runner.temp }}/artifact/*.tar.gz
           if-no-files-found: error
 
@@ -62,21 +57,20 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          pattern: cli-*
-          merge-multiple: true
+          name: cli-linux-${{ env.ARCH }}
           path: assets
       - name: Generate CLI archive checksums
         id: prepare-assets
         working-directory: assets
-        run: sha256sum "$GITHUB_REF_NAME"-{linux,darwin}-{amd64,arm64}.tar.gz > SHA256SUMS
-      - name: Publish CLI archives and update the R2 CLI index
+        run: sha256sum "$GITHUB_REF_NAME-linux-$ARCH.tar.gz" > SHA256SUMS
+      - name: Publish the CLI archive and update the R2 CLI index
         env:
           R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL || secrets.R2_PUBLIC_URL }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: python3 oma/publish-release.py cli "${GITHUB_REF_NAME#oma-cli-v}" assets
+        run: python3 oma/publish-release.py cli "${GITHUB_REF_NAME#oma-cli-v}" assets --platform "linux/$ARCH"
       - name: Publish the CLI GitHub Release and attach its assets
         if: ${{ !cancelled() && steps.prepare-assets.outcome == 'success' }}
         working-directory: assets
@@ -89,6 +83,6 @@ jobs:
           if [[ -n $base ]]; then notes_args+=(--notes-start-tag "$base"); fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false \
             --title "OMA CLI ${GITHUB_REF_NAME#oma-cli-}" \
-            --notes 'Standalone oma binaries for Linux and macOS (AMD64 and ARM64), with SHA256SUMS.' \
+            --notes "Standalone oma binary for Linux $ARCH, with SHA256SUMS." \
             "${notes_args[@]}" \
-            "$GITHUB_REF_NAME"-{linux,darwin}-{amd64,arm64}.tar.gz SHA256SUMS
+            "$GITHUB_REF_NAME-linux-$ARCH.tar.gz" SHA256SUMS

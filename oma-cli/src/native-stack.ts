@@ -697,21 +697,10 @@ export function nativeStack(dir: string, project: string) {
     await (lock === hostingWorkerLock ? run() : withLock(run));
   }
   async function applyQueuedHosting(manifest: NativeManifest) {
-    const { runQueuedHostingApply } = await import('./hosting-settings-apply');
+    const { runQueuedHostingApply, verifyHostingConnector } = await import('./hosting-settings-apply');
     await runQueuedHostingApply(dir, {
       lifecycle: verb => lifecycle(manifest, verb, undefined, hostingWorkerLock),
-      async verify(mode) {
-        if (mode !== 'tunnel') return;
-        const { managedConnectorStatus } = await import('./managed-tunnel-connector');
-        const deadline = performance.now() + 25_000;
-        do {
-          const { state } = await managedConnectorStatus(oma, catalogDocker());
-          if (state === 'ready') return;
-          if (state !== 'starting') break;
-          await Bun.sleep(500);
-        } while (performance.now() < deadline);
-        throw new Error('Cloudflare did not confirm the tunnel connector is ready.');
-      },
+      verify: mode => verifyHostingConnector(oma, catalogDocker(), mode),
     });
   }
   async function status(manifest: NativeManifest, doctor = false): Promise<StackStatus> {
