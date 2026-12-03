@@ -75,9 +75,9 @@ function pinnedMacDocker(oma: string): NativeDockerPin {
   } finally { closeSync(fd); }
 }
 
-function installation() {
+function installation(directory: string) {
   if (process.geteuid?.() !== 0) throw new Error('Run private Console owner commands as an administrator (sudo).');
-  const dir = realpathSync(process.cwd());
+  const dir = realpathSync(directory);
   const oma = join(dir, '.oma');
   const entry = lstatSync(oma, { throwIfNoEntry: false });
   if (!entry?.isDirectory() || entry.uid !== 0 || (entry.mode & 0o022) || !installedNative(oma)) {
@@ -86,10 +86,10 @@ function installation() {
   return consoleOwnerBootstrap(dir, installedDocker(process.platform === 'darwin' ? pinnedMacDocker(oma) : undefined));
 }
 
-export async function registerOwner(email: string, password: string): Promise<void> {
-  await installation().registerOwner(email, password);
+export async function registerOwner(email: string, password: string, directory = process.cwd()): Promise<void> {
+  await installation(directory).registerOwner(email, password);
 }
 
-export async function hasInstallationOwner(): Promise<boolean> {
-  return installation().hasInstallationOwner();
+export async function hasInstallationOwner(directory = process.cwd()): Promise<boolean> {
+  return installation(directory).hasInstallationOwner();
 }

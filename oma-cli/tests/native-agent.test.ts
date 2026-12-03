@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, chownSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { nativeAgent, resolveNativeAgentUser, resolveNativeInstallUser, validateNativeAgentProject, type NativeAgentIdentity, type NativeAgentOptions, type NativeAgentRunner, type NativeAgentService } from '../src/native-agent';
+import { nativeAgent, resolveNativeAgentUser, resolveNativeInstallUser, validateNativeAgentProject, verifyInstallDockerAccess, type NativeAgentIdentity, type NativeAgentOptions, type NativeAgentRunner, type NativeAgentService } from '../src/native-agent';
 import type { ForegroundCommand } from '../src/foreground-supervisor';
 
 const uid = 7711;
@@ -97,6 +97,20 @@ test.skipIf(process.geteuid?.() !== 0 || !testCallerUid)('installed launcher pre
     chmodSync(project, 0o750);
     await validateNativeAgentProject(project, identity);
   } finally { rmSync(project, { recursive: true }); }
+});
+
+test('fresh install requires Docker daemon access under the invoking identity and pinned socket', async () => {
+  const binary = '/usr/bin/docker';
+  const host = 'unix:///var/run/docker.sock';
+  await expect(verifyInstallDockerAccess({ uid, gid }, { binary, host }, async (argv, options) => {
+    expectInstalledArgv(argv, { uid, gid }, binary);
+    expect(argv.slice(-4)).toEqual([binary, 'version', '--format', '{{.Server.Version}}']);
+    expect(options?.env?.DOCKER_HOST).toBe(host);
+    expect(options?.cwd).toBe('/');
+    return { code: 0, stdout: '29.0.0' };
+  })).resolves.toBeUndefined();
+  await expect(verifyInstallDockerAccess({ uid, gid }, { binary, host }, async () => ({ code: 1, stdout: '' })))
+    .rejects.toThrow(/UID 7711.*\/var\/run\/docker\.sock.*without sudo/);
 });
 
 function expectInstalledArgv(argv: readonly string[], identity: { uid: number; gid: number }, command: string) {

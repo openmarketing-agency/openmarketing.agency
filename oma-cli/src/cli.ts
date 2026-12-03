@@ -1,5 +1,5 @@
 import { version } from '../package.json';
-import { resolve } from 'node:path';
+import { join } from 'node:path';
 import { runApps } from './app-manager/cli';
 import { cliVersions, compare, nativeVersions, versionArg, type Channel } from './release';
 import { cliHostPlatform, installCli, upgradeCli } from './self-update';
@@ -12,10 +12,11 @@ import { incidentHistory } from './incidents';
 import { ingressHelp, readIngressSetup, runDirectIngress } from './ingress-command';
 import { parseTunnelCommand, tunnelHelp } from './managed-tunnel-command';
 import { hostingHelp, ownerHelp, runHostedConsoleProvision, runHostedTunnelStart, runHostingEnrollment, runOwnerRegistration } from './hosting-command';
+import { stackProjectDirectory } from './installation-directory';
 
 const help = `OMA CLI
 
-  oma install [--dev] [X.Y.Z | --bundle FILE]  Prepare stopped services
+  oma install [--dev] [X.Y.Z | --bundle FILE]  Prepare stopped services (default: /opt/oma)
   oma versions                          List stable stack releases
   oma updates                          Check for a newer stack release
   oma upgrade [X.Y.Z | --bundle FILE]   Upgrade the stack
@@ -159,10 +160,15 @@ async function cliCommand([command, ...args]: string[]) {
   return invalid();
 }
 
-export async function main([command, ...args]: string[], { hasNativeStack }: { hasNativeStack?: (oma: string) => boolean } = {}) {
+export async function main([command, ...args]: string[], { hasNativeStack, projectDirectory = stackProjectDirectory }: {
+  hasNativeStack?: (oma: string) => boolean; projectDirectory?: () => string;
+} = {}) {
+  const appProject = () => process.geteuid?.() !== 0 && isLocalDev() ? process.cwd() : projectDirectory();
   if (!command || ['--help', '-h'].includes(command)) { console.log(help); return; }
   if (command === '--version' && !args.length) { console.log(version); return; }
-  if (command === 'apps') return runApps(args, resolve('.oma', 'catalog-apps'), () => installedCatalogDocker(process.cwd()));
+  if (command === 'apps') {
+    return runApps(args, () => join(appProject(), '.oma', 'catalog-apps'), () => installedCatalogDocker(appProject()));
+  }
   if (command === 'hosting') {
     const [verb, ...options] = args;
     if (!verb || ['--help', '-h'].includes(verb)) return console.log(`${hostingSetupHelp}\n\nController automation (enroll only):\n  ${hostingHelp}`);
@@ -176,8 +182,9 @@ export async function main([command, ...args]: string[], { hasNativeStack }: { h
       if (verb === 'status' && positional.length) return invalid();
       const requested = verb === 'setup' ? hostingSettingsOptions(positional) : undefined;
       const input = requested && parseHostingChange(requested.input);
-      if (process.geteuid?.() !== 0 || !installed()) throw new Error('Run this command with sudo from an installed OMA directory.');
-      const dir = process.cwd();
+      if (process.geteuid?.() !== 0) throw new Error('Run this command with sudo.');
+      const dir = projectDirectory();
+      if (!installed(dir)) throw new Error('OMA is not installed. Run sudo oma install first.');
       const control = createHostingSettingsControl(dir, { running: installedTunnelSettings(dir), docker: installedCatalogDocker(dir), allowUnconfiguredController: true,
         activate: async transition => (await import('./hosting-settings-apply')).queueHostingApply(dir, transition) });
       if (input && requested?.secret) {
@@ -211,9 +218,10 @@ export async function main([command, ...args]: string[], { hasNativeStack }: { h
       return console.log(ingressHelp);
     }
     if (action !== 'setup') return invalid();
-    const ingress = await readIngressSetup(options);
-    if (ingress.mode === 'tunnel') await (await import('./managed-tunnel')).runManagedTunnel(ingress.command);
-    else await runDirectIngress(process.cwd(), ingress, hasNativeStack);
+    const dir = projectDirectory();
+    const ingress = await readIngressSetup(options, dir);
+    if (ingress.mode === 'tunnel') await (await import('./managed-tunnel')).runManagedTunnel(ingress.command, dir);
+    else await runDirectIngress(dir, ingress, hasNativeStack);
     if (!options.length && process.stdin.isTTY && process.stderr.isTTY) console.error('To continue in guided mode, run sudo oma ingress setup --apply.');
     return;
   }
@@ -226,7 +234,7 @@ export async function main([command, ...args]: string[], { hasNativeStack }: { h
     }
     const tunnel = parseTunnelCommand(args);
     if (tunnel.action === 'help') return console.log(tunnelHelp);
-    return (await import('./managed-tunnel')).runManagedTunnel(tunnel);
+    return (await import('./managed-tunnel')).runManagedTunnel(tunnel, projectDirectory());
   }
   if (command === 'cli') return cliCommand(args);
   const { positional, output } = outputOptions(args);
@@ -241,11 +249,11 @@ export async function main([command, ...args]: string[], { hasNativeStack }: { h
       }
       if (noun !== 'domain') return invalid();
       if (verb === 'show' && positional.length === 2) {
-        const url = nativeDeploymentSettings(process.cwd()).console.OMA_APP_URL;
+        const url = nativeDeploymentSettings(appProject()).console.OMA_APP_URL;
         return emit(output, { url }, url);
       }
       if (verb === 'set' && positional.length === 3) {
-        const url = await saveConsoleOrigin(process.cwd(), value);
+        const url = await saveConsoleOrigin(appProject(), value);
         return emit(output, { url, applied: false }, `Saved ${url}. Restart dev, or stop, run oma setup, and start the installed stack to apply.`);
       }
       return invalid();
@@ -333,8 +341,9 @@ export async function main([command, ...args]: string[], { hasNativeStack }: { h
     }
     case 'incidents': {
       if (positional[0] !== 'list' || positional.length > 2) return invalid();
-      if (!installed()) throw new Error('OMA is not installed. Run oma install.');
-      const page = incidentHistory(resolve('.oma'), { cursor: positional[1] });
+      const dir = projectDirectory();
+      if (!installed(dir)) throw new Error('OMA is not installed. Run oma install.');
+      const page = incidentHistory(join(dir, '.oma'), { cursor: positional[1] });
       return emit(output, page, [
         ...page.incidents.map(i => `${i.id}  ${i.state}  ${i.target}  ${i.evidence.reason}  ${i.task_id ?? i.delivery}`),
         ...(page.next_cursor ? [`Next page: oma incidents list ${page.next_cursor}`] : []),

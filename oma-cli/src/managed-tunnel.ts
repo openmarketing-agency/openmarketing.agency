@@ -203,8 +203,8 @@ function emit(json: boolean, data: Awaited<ReturnType<typeof status>>) {
     `${host.host}: DNS ${host.dns}, TLS ${host.tls}, route ${host.route}, HTTP redirect ${host.redirect}`)].join('\n'));
 }
 
-export async function runManagedTunnel(command: Action) {
-  const dir = await fs.realpath(process.cwd()), oma = join(dir, '.oma');
+export async function runManagedTunnel(command: Action, directory = process.cwd()) {
+  const dir = await fs.realpath(directory), oma = join(dir, '.oma');
   await requireOperatorDir(oma);
   const docker = installedCatalogDocker(dir);
   if (!docker) throw new Error('Install OMA before configuring a managed tunnel.');

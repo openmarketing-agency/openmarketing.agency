@@ -30,11 +30,11 @@ test('a retired installation is refused without touching its metadata', () => fi
   mkdirSync(join(cwd, '.oma'));
   const marker = join(cwd, '.oma', 'oma-stack.json');
   writeFileSync(marker, '{"schema":1}');
-  for (const command of ['install', 'start', 'status', 'dev-clean']) {
-    const out = Bun.spawnSync([process.execPath, cli, command], { cwd });
-    expect(out.exitCode).not.toBe(0);
-    expect(out.stderr.toString()).toMatch(/Docker-agent installations are no longer supported/);
-  }
+  expect(() => installedNative(join(cwd, '.oma'))).toThrow(/Docker-agent installations are no longer supported/);
+  // Explicit native development still resolves its own working directory.
+  const out = Bun.spawnSync([process.execPath, cli, 'dev-clean'], { cwd });
+  expect(out.exitCode).not.toBe(0);
+  expect(out.stderr.toString()).toMatch(/Docker-agent installations are no longer supported/);
   expect(readFileSync(marker, 'utf8')).toBe('{"schema":1}');
 }));
 

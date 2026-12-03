@@ -99,7 +99,7 @@ export async function parseIngressSetup(args: string[], prompt?: Prompt, registr
   return { mode, consoleUrl: origin.origin, acmeEmail, apply, json: output === 'json', closeRegistration: await confirmClosure() };
 }
 
-export async function readIngressSetup(args: string[]) {
+export async function readIngressSetup(args: string[], dir = process.cwd()) {
   if (!process.stdin.isTTY || !process.stderr.isTTY || args.includes(tunnelFlag)) return parseIngressSetup(args);
   let terminal: ReturnType<typeof createInterface> | undefined;
   const cancelled = new AbortController();
@@ -112,7 +112,7 @@ export async function readIngressSetup(args: string[]) {
       }
       try { return (await terminal.question(label, { signal: cancelled.signal })).trim(); }
       catch { throw new Error('Ingress setup cancelled.'); }
-    }, () => parseOperatorConfig(readOperatorConfigSource(join(process.cwd(), '.oma'))).console?.registrationEnabled !== false);
+    }, () => parseOperatorConfig(readOperatorConfigSource(join(dir, '.oma'))).console?.registrationEnabled !== false);
   } finally { terminal?.close(); }
 }
 
