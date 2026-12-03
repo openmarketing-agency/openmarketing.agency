@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { MarkdownContent } from "@/components/workspace-document";
+import { RunView } from "./campaign-run-view";
 
 const categories = {
   chat: "Campaign chat", agent: "Agent sessions and logs", worker: "Kanban workers", cron: "Scheduled jobs", delegated: "Delegated agents",
@@ -122,7 +123,7 @@ function Transcript({ path, fields, refresh }: {
 function Detail({ item, path, refresh, onParent }: {
   item: CampaignActivityEntry; path: string; refresh: number; onParent: (item: CampaignActivityEntry) => void;
 }) {
-  const [view, setView] = useState<"transcript" | "log">("transcript");
+  const [view, setView] = useState<"run" | "transcript" | "log">("run");
   const fields = { kind: item.kind, profile: item.profile, ref: item.ref };
   const parent = item.parent;
   if (item.kind !== "session") {
@@ -135,10 +136,12 @@ function Detail({ item, path, refresh, onParent }: {
         onClick={() => onParent({ ...item, ref: parent, parent: null, title: "Parent session", at: null })}>Open parent session</Button>}
     </div>
     <div className="campaign-progress-filters" role="group" aria-label="Session details">
+      <Button type="button" variant="ghost" aria-pressed={view === "run"} onClick={() => setView("run")}>Run</Button>
       <Button type="button" variant="ghost" aria-pressed={view === "transcript"} onClick={() => setView("transcript")}>Transcript</Button>
       <Button type="button" variant="ghost" aria-pressed={view === "log"} onClick={() => setView("log")}>Runtime logs</Button>
     </div>
-    {view === "transcript" ? <Transcript path={path} fields={fields} refresh={refresh} />
+    {view === "run" ? <RunView path={path} fields={fields} refresh={refresh} status={item.status} />
+      : view === "transcript" ? <Transcript path={path} fields={fields} refresh={refresh} />
       : <TextPages path={path} fields={{ ...fields, view: "log" }} refresh={refresh}
         empty="No retained runtime logs are tagged with this session." label="Runtime log" runtime />}
   </>;

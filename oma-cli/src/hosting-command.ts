@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync } from 'node:fs';
 import { mkdir, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -8,12 +7,12 @@ import { now } from './app-manager/core/fs';
 import { acquireLock } from './app-manager/core/lock';
 import { stageConsoleIngress } from './catalog-runtime';
 import { provisionHostedConsole, type HostedConsoleDependencies } from './hosting-console';
+import { stackProjectDirectory, validateStackProjectDirectory } from './installation-directory';
 import { installedCatalogDocker, installedNative, installedTunnelSettings } from './native-stack';
 import { lifecycle } from './stack';
-import { stackProjectDirectory, validateInstallationDirectory } from './installation-directory';
 
-export const hostingHelp = 'Usage: sudo oma hosting enroll --provisioning-url HTTPS_URL --installation-id ID --enrollment-token-stdin';
-export const ownerHelp = 'Usage: sudo oma register --email EMAIL [--password-stdin]';
+export const hostingHelp = 'Usage: oma hosting enroll --provisioning-url HTTPS_URL --installation-id ID --enrollment-token-stdin';
+export const ownerHelp = 'Usage: oma register --email EMAIL [--password-stdin]';
 
 function parseOptions(args: string[], values: string[], switches: string[], help: string) {
   const flags = new Map<string, string>();
@@ -62,18 +61,15 @@ async function hiddenPassword() {
   } finally { rl.close(); }
 }
 
-function nativeInstallation(dir = stackProjectDirectory()) {
-  if (process.geteuid?.() !== 0) throw new Error('Run this command with sudo.');
-  validateInstallationDirectory(dir);
+export function requireHostingInstallation(dir = stackProjectDirectory()) {
+  validateStackProjectDirectory(dir);
   const oma = join(dir, '.oma');
-  if (!installedNative(oma)) throw new Error('OMA is not installed. Run sudo oma install first.');
-  const state = lstatSync(oma);
-  if (!state.isDirectory() || state.uid !== 0 || state.mode & 0o022) throw new Error('Unsafe OMA installation directory.');
+  if (!installedNative(oma)) throw new Error('OMA is not installed. Run oma install first.');
   return { dir, oma };
 }
 
-async function hostingOperation<T>(label: string, work: (local: ReturnType<typeof nativeInstallation>) => Promise<T>) {
-  const local = nativeInstallation();
+async function hostingOperation<T>(label: string, work: (local: ReturnType<typeof requireHostingInstallation>) => Promise<T>) {
+  const local = requireHostingInstallation();
   // Share the prototype mutation lock until the old host-managed interface is retired.
   const release = await acquireLock(join(local.oma, 'managed-tunnel-operation'), {
     pid: process.pid, opId: randomUUID(), command: label, started_at: now(),
@@ -106,7 +102,7 @@ export async function runOwnerRegistration(args: string[]) {
   const flags = parseOptions(args, ['--email'], ['--password-stdin'], ownerHelp);
   const email = flags.get('--email');
   if (!email) throw new Error(ownerHelp);
-  const { dir } = nativeInstallation();
+  const { dir } = requireHostingInstallation();
   const { registerOwner } = await import('./owner-bootstrap');
   const password = flags.has('--password-stdin') ? await secretFromStdin() : await hiddenPassword();
   await registerOwner(email, password, dir);
@@ -138,9 +134,9 @@ export function runHostedConsoleProvision() {
   });
 }
 
-/** Fixed local operations shared by the root CLI and the detached managed hosting worker. */
+/** Fixed local operations shared by the CLI and the detached managed hosting worker. */
 export async function installedHostingOperations(directory: string): Promise<HostedConsoleDependencies & { startConnector(): Promise<void> }> {
-  const { dir, oma } = nativeInstallation(directory);
+  const { dir, oma } = requireHostingInstallation(directory);
   const docker = installedCatalogDocker(dir);
   if (!docker) throw new Error('An installed local OMA Docker host is required.');
   const { hostingRequest } = await import('./hosting-enrollment');

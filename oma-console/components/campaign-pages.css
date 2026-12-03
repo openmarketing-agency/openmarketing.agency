@@ -1040,3 +1040,39 @@
 .campaign-instant-guide p, .campaign-instant-guide ol { margin: 0; }
 .campaign-instant-guide ol { display: grid; gap: 4px; padding-left: 1.25rem; }
 .campaign-instant-guide a { text-decoration: underline; }
+
+.campaign-run { display: grid; gap: 20px; min-width: 0; }
+.campaign-run section { display: grid; gap: 8px; min-width: 0; }
+.campaign-run section > [data-slot="button"] { justify-self: start; }
+.campaign-run h4 { margin: 0; font-size: 0.9375rem; }
+.campaign-run-facts { margin: 0; color: var(--muted); font-size: 0.875rem; }
+.campaign-run-muted { margin: 0; color: var(--muted); font-size: 0.8125rem; }
+.campaign-run-clipped { max-height: 9rem; overflow: hidden; mask-image: linear-gradient(to bottom, #000 60%, transparent); }
+.campaign-run-preamble > summary, .campaign-run-step summary { cursor: pointer; }
+.campaign-run-steps-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.campaign-run-items { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.campaign-run-items > li { min-width: 0; }
+.campaign-run-note, .campaign-run-reply, .campaign-run-user { padding: 10px 0 4px; color: var(--muted); }
+.campaign-run-user > strong { color: var(--text); font-size: 0.8125rem; }
+.campaign-run-step summary {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: baseline; gap: 4px 10px;
+  padding: 6px 8px; border-radius: 6px; list-style: none; font-size: 0.875rem;
+}
+.campaign-run-step summary::-webkit-details-marker { display: none; }
+.campaign-run-step summary:hover { background: var(--raised); }
+.campaign-run-step summary > svg { align-self: center; color: var(--muted); }
+.campaign-run-step[data-effect="change"] summary > svg { color: var(--accent); }
+.campaign-run-step[data-status="error"] summary { background: var(--negative-soft); }
+.campaign-run-step[data-status="error"] summary > svg, .campaign-run-step[data-status="error"] .campaign-run-outcome { color: var(--negative); }
+.campaign-run-step summary > time, .campaign-run-problem > time { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+.campaign-run-step-text { min-width: 0; overflow-wrap: anywhere; }
+.campaign-run-step-text code { font-size: 0.8125rem; }
+.campaign-run-outcome { color: var(--muted); }
+.campaign-run-badge { padding: 1px 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 0.6875rem; white-space: nowrap; }
+.campaign-run-step-detail { display: grid; gap: 8px; padding: 4px 8px 12px 34px; }
+.campaign-run-problem {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 10px;
+  padding: 6px 8px; border-radius: 6px; color: var(--warning); background: var(--warning-soft); font-size: 0.875rem;
+}
+.campaign-run-problem[data-level="error"] { color: var(--negative); background: var(--negative-soft); }
+.campaign-run-problem > svg { align-self: center; }

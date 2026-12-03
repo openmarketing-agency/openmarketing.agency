@@ -42,6 +42,17 @@ test.skipIf(root)('compiled CLI installs and runs as the caller, without editing
   expect(second.stderr.toString()).toBe('');
   expect(JSON.parse(second.stdout.toString())).toEqual({ version, changed: false });
   expect(JSON.parse(run(exe, home, dir, 'cli', 'status', '--output', 'json').stdout.toString())).toEqual({ version, executable: exe });
+  const other = run(binary, home, dir, 'cli', 'uninstall');
+  expect(other.exitCode).toBe(1);
+  expect(other.stderr.toString()).toContain(`Run ${exe} cli uninstall`);
+  const marker = join(home, '.oma');
+  mkdirSync(marker);
+  const removed = run(exe, home, dir, 'cli', 'uninstall', '--output', 'json');
+  expect(removed.exitCode, removed.stderr.toString()).toBe(0);
+  expect(JSON.parse(removed.stdout.toString())).toEqual({ changed: true, executable: exe });
+  expect(lstatSync(exe, { throwIfNoEntry: false })).toBeUndefined();
+  expect(lstatSync(marker).isDirectory()).toBe(true);
+  expect(JSON.parse(run(binary, home, dir, 'cli', 'uninstall', '--output', 'json').stdout.toString())).toEqual({ changed: false, executable: exe });
 });
 
 test.skipIf(root)('compiled install refuses symlinked directories and conflicting binaries without overwriting them', () => {

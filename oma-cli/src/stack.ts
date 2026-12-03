@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { installedNative, nativeStack, type StackStatus, type StackTarget } from './native-stack';
-import { inInstallationDirectory, stackProjectDirectory, validateInstallationDirectory } from './installation-directory';
+import { inInstallationDirectory, stackProjectDirectory, validateStackProjectDirectory } from './installation-directory';
 
 const workingDir = () => realpathSync(process.cwd());
 export const installed = (dir = stackProjectDirectory()) => installedNative(join(dir, '.oma'));
@@ -18,7 +18,7 @@ const requireInstalled = (dir: string) => {
 
 export function applyStack(command: 'install' | 'upgrade', requested?: string, bundle?: string, dev = false) {
   const dir = dev ? workingDir() : stackProjectDirectory();
-  if (dev) validateInstallationDirectory(dir);
+  if (dev) validateStackProjectDirectory(dir);
   return native(dir).apply(command, { requested, bundle: bundle && resolve(bundle), dev, createProject: !dev });
 }
 
@@ -28,17 +28,29 @@ export async function stackStatus(doctor = false): Promise<StackStatus> {
   return current ? inInstallationDirectory(dir, () => native(dir).status(current, doctor)) : { version: null, ready: false, services: [] };
 }
 
+export async function uninstallStack() {
+  const dir = stackProjectDirectory();
+  const manifest = installed(dir);
+  if (!manifest) return { changed: false, retained: null };
+  return { changed: true, retained: await inInstallationDirectory(dir, () => native(dir).uninstall(manifest)) };
+}
+
 export function lifecycle(command: 'setup' | 'start' | 'stop' | 'restart', target?: StackTarget, dir = stackProjectDirectory()) {
   const manifest = requireInstalled(dir);
   return inInstallationDirectory(dir, () => native(dir).lifecycle(manifest, command, target));
 }
 
 export function superviseInstalledAgent(version: string) {
-  return native(workingDir()).supervise(version);
+  const dir = workingDir();
+  validateStackProjectDirectory(dir);
+  // An upgrade can supervise a verified staged release before committing its manifest.
+  requireInstalled(dir);
+  return native(dir).supervise(version);
 }
 
 export function applyQueuedHosting() {
   const dir = workingDir();
+  validateStackProjectDirectory(dir);
   return native(dir).applyQueuedHosting(requireInstalled(dir));
 }
 

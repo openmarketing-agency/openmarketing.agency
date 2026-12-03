@@ -8,8 +8,9 @@ import { loadAgentWorkspace, workspaceRequest, WorkspaceRequestError } from "./a
 import { analyticsQueryResult, summarizeAnalytics } from "./analytics-data";
 import { dashboardOutline, dashboardSystemPrompt, validateAnalyticsProgram } from "./analytics-program";
 import { compactStatCards, repairDashboard, starterDashboard } from "./analytics-repair";
-import { campaignObservationContext, measurementField, queryCampaignObservations, type MeasurementField } from "./campaign-observations";
+import { campaignObservationContext, measurementField, promptSnapshotGroups, queryCampaignObservations, type MeasurementField } from "./campaign-observations";
 import { readCampaignProgress } from "./campaign-progress";
+import { plannedFields, planScope, readMonitoringPlan, type MonitoringPlan } from "./campaign-monitoring";
 
 type AnalyticsKey = { userId: string; id: string };
 
@@ -73,8 +74,98 @@ export function readAnalytics(key: AnalyticsKey): AnalyticsView {
   return { report, generating };
 }
 
+/** When this process last tried a plan's first dashboard, so a failure is retried later rather than on every read. */
+const autoStarted = new Map<string, number>();
+export const autoRetryMs = 5 * 60_000;
+
+/** Start the first dashboard by itself: only without one, only for a monitoring plan, and not again within the retry wait. */
+export function shouldAutoGenerate(view: AnalyticsView, plan: MonitoringPlan | null, marker: string,
+  started: Map<string, number>, now = Date.now()) {
+  const last = started.get(marker);
+  return !view.report && !view.generating && plan !== null && (last === undefined || now - last >= autoRetryMs);
+}
+
+/**
+ * Read the dashboard, and start the first one as soon as the campaign has a monitoring plan: the plan names
+ * every measure, so the layout doesn't wait for data and fills in as collectors save rows.
+ * Generation runs on after this returns; the reader polls while `generating` is true.
+ */
+export async function readOrStartAnalytics(key: AnalyticsKey): Promise<AnalyticsView> {
+  const view = readAnalytics(key);
+  if (view.report || view.generating) return view;
+  const plan = await readMonitoringPlan(key.id).then((result) => result.plan, () => null);
+  const marker = plan ? `${key.userId}:${key.id}:${plan.created_at}` : "";
+  if (!shouldAutoGenerate(view, plan, marker, autoStarted)) return view;
+  autoStarted.set(marker, Date.now());
+  // The generation lease is written before generateAnalytics first awaits, so a second reader sees `generating`.
+  generateAnalytics(key).catch((error: unknown) => {
+    // The next read after autoRetryMs tries again; until then the tab offers Generate dashboard.
+    console.warn(`First dashboard for campaign ${key.id} not generated:`, error instanceof Error ? error.message : error);
+  });
+  return { ...view, generating: true };
+}
+
+const planWaitMs = 5 * 60_000;
+const planPollMs = 3_000;
+const dashboardAttempts = 3;
+const preparing = new Set<string>();
+
+/**
+ * Design a new campaign's dashboard as soon as its monitoring plan is written, without waiting for a reader or
+ * for data: deploy starts the plan, this waits for it, then generates, retrying a failed attempt.
+ */
+export async function prepareCampaignDashboard(key: AnalyticsKey, wait = (ms: number) => new Promise((done) => setTimeout(done, ms))) {
+  const marker = `${key.userId}:${key.id}`;
+  if (preparing.has(marker)) return;
+  preparing.add(marker);
+  try {
+    let plan: MonitoringPlan | null = null;
+    for (const deadline = Date.now() + planWaitMs; !plan && Date.now() < deadline;) {
+      await wait(planPollMs);
+      const view = await readMonitoringPlan(key.id).catch(() => null);
+      if (view && !view.planning) {
+        if (view.error && !view.plan) throw new Error(view.error);
+        plan = view.plan;
+      }
+    }
+    if (!plan) throw new Error("the monitoring plan wasn't written in time");
+    for (let attempt = 1; attempt <= dashboardAttempts; attempt++) {
+      const view = readAnalytics(key);
+      if (view.report && view.report.generatedAt >= Date.parse(plan.created_at)) return;
+      try {
+        await generateAnalytics(key, Boolean(view.report));
+        return;
+      } catch (error) {
+        if (attempt === dashboardAttempts) throw error;
+        await wait(attempt * 10_000);
+      }
+    }
+  } catch (error) {
+    // Opening the tab still starts it (readOrStartAnalytics), and Generate dashboard stays available.
+    console.warn(`Dashboard for new campaign ${key.id} not prepared:`, error instanceof Error ? error.message : error);
+  } finally {
+    preparing.delete(marker);
+  }
+}
+
 export function queryAnalytics(key: AnalyticsKey, range: AnalyticsDateRange) {
   return queryCampaignObservations(key.id, range, readLayout(key).measurementFields);
+}
+
+/**
+ * With a monitoring plan, the dashboard shows what the campaign's owner needs: only the observations and
+ * fields the plan names. Without one, or if the plan can't be read, every collected measurement is offered.
+ */
+type ObservationContext = Awaited<ReturnType<typeof campaignObservationContext>>;
+
+async function scopedToPlan(id: string, context: ObservationContext): Promise<ObservationContext> {
+  const plan = await readMonitoringPlan(id).then((view) => view.plan, () => null);
+  if (!plan) return context;
+  // Saved rows of a planned measure keep their sampled periods; a measure with none yet is still offered.
+  const saved = new Map(planScope(plan, context.measurement_fields).map((field) => [field.id, field]));
+  const fields = plannedFields(plan, id).map((field) => ({ ...field, ...saved.get(field.id), label: field.label }));
+  return { ...context, observations: planScope(plan, context.observations), measurement_fields: fields,
+    snapshot_groups: promptSnapshotGroups(fields) };
 }
 
 export async function generateAnalytics(key: AnalyticsKey, regenerate = false): Promise<AnalyticsView> {
@@ -98,9 +189,10 @@ export async function generateAnalytics(key: AnalyticsKey, regenerate = false): 
   const previous = existing.previousSource ? dashboardOutline(existing.previousSource) : undefined;
 
   try {
-    const observationContext = await campaignObservationContext(key.id, now);
-    // Without sample records the agent cannot see the value structure and only repeats the example layout.
-    if (!observationContext.observations.length) {
+    const observationContext = await scopedToPlan(key.id, await campaignObservationContext(key.id, now));
+    // Without sample records the agent cannot see the value structure and only repeats the example layout. A
+    // monitoring plan names each measure's field, so its dashboard is designed before the first rows arrive.
+    if (!observationContext.observations.length && !observationContext.measurement_fields.length) {
       throw new WorkspaceRequestError(409,
         "No observations have been collected for this campaign in the last 28 days. Refresh the data once a source has records, then generate the dashboard.");
     }

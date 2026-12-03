@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { installedDocker, type NativeDockerPin } from './native-docker';
-import { installedNative } from './native-stack';
+import { requireHostingInstallation } from './hosting-command';
+import { installedCatalogDocker } from './native-stack';
 
 type Docker = { binary: string; env: NodeJS.ProcessEnv };
 const script = '/app/.owner-bootstrap/scripts/owner-bootstrap.js';
@@ -58,32 +58,27 @@ export function consoleOwnerBootstrap(dir: string, docker: Docker) {
   };
 }
 
-function pinnedMacDocker(oma: string): NativeDockerPin {
-  // Unlike other native commands, never fall back to an ambient Docker socket
-  // from sudo's environment when sending a password to the installed Console.
+function requirePrivateMacDockerPin(oma: string) {
+  // Never send a password to a Docker backend chosen from the ambient environment.
   const fd = openSync(join(oma, 'native-install.json'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = fstatSync(fd);
-    if (!info.isFile() || info.uid !== 0 || info.nlink !== 1 || (info.mode & 0o077) || info.size > 128 * 1024) {
-      throw new Error('Expected a private, administrator-owned OMA install pin.');
+    if (!info.isFile() || info.uid !== process.geteuid?.() || info.nlink !== 1 || (info.mode & 0o077) || info.size > 128 * 1024) {
+      throw new Error('Expected a private OMA install pin owned by the stack operator.');
     }
     const { schema, docker } = JSON.parse(readFileSync(fd, 'utf8'));
     if (schema !== 1 || typeof docker?.binary !== 'string' || typeof docker.host !== 'string') {
       throw new Error('Owner bootstrap requires a pinned local Docker engine.');
     }
-    return docker;
   } finally { closeSync(fd); }
 }
 
 function installation(directory: string) {
-  if (process.geteuid?.() !== 0) throw new Error('Run private Console owner commands as an administrator (sudo).');
-  const dir = realpathSync(directory);
-  const oma = join(dir, '.oma');
-  const entry = lstatSync(oma, { throwIfNoEntry: false });
-  if (!entry?.isDirectory() || entry.uid !== 0 || (entry.mode & 0o022) || !installedNative(oma)) {
-    throw new Error('Private owner bootstrap requires a protected native OMA installation in this directory.');
-  }
-  return consoleOwnerBootstrap(dir, installedDocker(process.platform === 'darwin' ? pinnedMacDocker(oma) : undefined));
+  const { dir, oma } = requireHostingInstallation(realpathSync(directory));
+  if (process.platform === 'darwin') requirePrivateMacDockerPin(oma);
+  const docker = installedCatalogDocker(dir);
+  if (!docker) throw new Error('Owner bootstrap requires a pinned local Docker engine.');
+  return consoleOwnerBootstrap(dir, { binary: docker.dockerBinary, env: docker.dockerEnv });
 }
 
 export async function registerOwner(email: string, password: string, directory = process.cwd()): Promise<void> {

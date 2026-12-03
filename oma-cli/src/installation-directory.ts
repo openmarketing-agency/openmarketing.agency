@@ -37,9 +37,35 @@ export function validateInstallationDirectory(dir: string, create = false): void
   if (unsafe) unsafePath(unsafe);
 }
 
+export function validateStackProjectDirectory(dir: string, uid = process.geteuid!()): void {
+  if (uid === 0) return validateInstallationDirectory(dir);
+  if (!canonical(dir) || realpathSync(dir) !== dir) throw new Error('Select a canonical OMA project directory.');
+  for (let path = dir; ; path = dirname(path)) {
+    const entry = stat(path);
+    // Permit shared sticky ancestors such as /tmp, but never a shared project.
+    const shared = entry ? (entry.mode & 0o022) !== 0 && (path === dir || !(entry.mode & 0o1000)) : true;
+    if (!entry?.isDirectory() || shared || (path === dir ? entry.uid !== uid : ![0, uid].includes(entry.uid))) {
+      throw new Error(`Unsafe OMA project directory: ${path}. Use a directory owned by your account and not writable by group or others.`);
+    }
+    if (path === '/') break;
+  }
+  const state = stat(join(dir, '.oma'));
+  if (state && (!state.isDirectory() || state.uid !== uid || (state.mode & 0o7777) !== 0o700)) {
+    throw new Error(`Expected a private .oma directory owned by your account at ${dir} (0700). Use its owning account or a separate directory.`);
+  }
+}
+
 /** Recognize old or deliberately staged installations only under trusted paths. */
-export function stackProjectDirectory(cwd = realpathSync(process.cwd()), managed = managedProject): string {
-  if (canonical(cwd) && !unsafeDirectory(cwd, 'reject') && trusted(stat(join(cwd, '.oma')))) return cwd;
+export function stackProjectDirectory(cwd = realpathSync(process.cwd()), managed = managedProject, uid = process.geteuid!()): string {
+  if (uid !== 0) return cwd;
+  if (canonical(cwd)) {
+    const state = join(cwd, '.oma');
+    const entry = stat(state);
+    if (entry?.isDirectory() && entry.uid !== 0 && stat(join(state, 'native-install.json'))) {
+      throw new Error('This OMA installation belongs to a regular user. Run stack commands as that user without sudo.');
+    }
+    if (!unsafeDirectory(cwd, 'reject') && trusted(entry)) return cwd;
+  }
   if (!canonical(managed)) throw new Error('Select a canonical managed OMA installation directory.');
   const unsafe = unsafeDirectory(managed, 'allow');
   if (unsafe) unsafePath(unsafe);

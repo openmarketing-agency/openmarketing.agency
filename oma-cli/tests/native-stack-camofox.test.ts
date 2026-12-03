@@ -9,7 +9,7 @@ import * as agent from '../src/native-agent';
 import * as bridge from '../src/native-app-manager';
 import { nativeDeploymentSettings } from '../src/native-compose';
 import * as docker from '../src/native-docker';
-import { nativeStack } from '../src/native-stack';
+import { installedNative, nativeStack } from '../src/native-stack';
 import * as control from '../src/native-supervisor';
 import type { NativeManifest } from '../src/release';
 
@@ -23,13 +23,36 @@ const manifest: NativeManifest = { schema: 2, version, images: {
   'linux/arm64': { asset: `oma-agent-v${version}-linux-arm64.tar.gz`, sha256: digest },
 } };
 
+test('uninstall preserves the installation record on failure and retires it without deleting data on success', async () => {
+  await withFixture(false, async ({ cli, composeCalls, failNextDown, hasLock }) => {
+    const state = '.oma';
+    const data = join(state, 'agent', 'campaigns.json');
+    fs.mkdirSync(join(state, 'agent'));
+    fs.writeFileSync(data, 'campaign data');
+    failNextDown();
+    await expect(cli.uninstall(manifest)).rejects.toThrow('fixture compose down failed');
+    expect(installedNative(state)).toEqual(manifest);
+    expect(hasLock()).toBe(false);
+    await expect(cli.uninstall(manifest)).resolves.toBe(join(process.cwd(), state));
+    expect(installedNative(state)).toBeNull();
+    expect(JSON.parse(fs.readFileSync(join(state, 'oma-native-stack.uninstalled.json'), 'utf8'))).toEqual(manifest);
+    expect(fs.readFileSync(data, 'utf8')).toBe('campaign data');
+    expect(fs.existsSync(join(state, 'native-install.json'))).toBe(true);
+    expect(hasLock()).toBe(false);
+    expect(composeCalls.at(-1)?.at(-1)).toBe('down');
+    expect(composeCalls.flat()).not.toContain('--volumes');
+    await expect(cli.apply('install', {})).rejects.toThrow('retained data');
+  });
+});
+
 async function withFixture(enabled: boolean, use: (fixture: {
   cli: ReturnType<typeof nativeStack>; start(): Promise<void>; browser(): boolean; running(): boolean;
   consoleDomain(): Parameters<typeof bridge.startNativeAppManager>[0]['consoleDomain'];
   profile(): boolean; failNextConfigure(): void; failNextResume(): void; assertUndisturbed(supervised?: boolean): Promise<void>;
   workers(): string[]; key(): string; holdConfigure(): { entered: Promise<void>; release(): void }; hasLock(): boolean;
+  composeCalls: string[][]; failNextDown(): void;
 }) => Promise<void>) {
-  const dir = fs.mkdtempSync(join(tmpdir(), 'oma-camofox-'));
+  const dir = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'oma-camofox-')));
   const cwd = process.cwd(), mask = process.umask(), oma = join(dir, '.oma');
   const settings = nativeDeploymentSettings(dir, enabled);
   const browserFile = join(oma, 'camofox.key');
@@ -49,6 +72,8 @@ async function withFixture(enabled: boolean, use: (fixture: {
   let failConfigure = false, failResume = false;
   let configureGate: (() => Promise<void>) | undefined;
   const stops: string[] = [];
+  const composeCalls: string[][] = [];
+  let failDown = false;
   const states = new Set<agent.NativeAgentService>();
   let consoleDomain: Parameters<typeof bridge.startNativeAppManager>[0]['consoleDomain'];
   const lstat = fs.lstatSync, fstat = fs.fstatSync;
@@ -97,6 +122,12 @@ async function withFixture(enabled: boolean, use: (fixture: {
     spyOn(control, 'startAgentSupervisor').mockResolvedValue(false),
     spyOn(docker, 'installedDocker').mockReturnValue({ binary: '/fixture/docker', env: { ...docker.installedBaseEnv, DOCKER_HOST: '' }, pin: { binary: '/fixture/docker', host: '' },
       verify() {}, command(args) {
+        composeCalls.push(args);
+        if (args.includes('stop')) { if (args.includes('camofox')) camofoxRunning = false; return ''; }
+        if (args.includes('down')) {
+          if (failDown) { failDown = false; throw new Error('fixture compose down failed'); }
+          return '';
+        }
         if (!args.includes('ps')) throw new Error(`Unexpected Docker command: ${args.join(' ')}`);
         return JSON.stringify([{ Service: 'camofox', State: camofoxRunning ? 'running' : 'exited' }]);
       } }),
@@ -112,7 +143,7 @@ async function withFixture(enabled: boolean, use: (fixture: {
   try {
     process.chdir(dir);
     const stack = () => nativeStack(dir, 'oma-0123456789abcdef');
-    await use({ cli: stack(), async start() {
+    await use({ cli: stack(), composeCalls, failNextDown: () => { failDown = true; }, async start() {
       supervisor = stack().supervise(version).catch(error => { supervisorError = error; });
       for (let attempt = 0; attempt < 100; attempt++) {
         if ((await control.queryAgentSupervisor(control.agentSocket, 'status'))?.phase === 'ready') return;

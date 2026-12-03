@@ -9,6 +9,7 @@ import { Renderer, useRendererQuery } from "@openuidev/react-lang";
 import { BarChart3, RefreshCw, Sparkles } from "lucide-react";
 
 import { AnalyticsGenerationDetails } from "@/components/analytics-generation-details";
+import { CampaignMonitoringPlan } from "@/components/campaign-monitoring-plan";
 import { Loading } from "@/components/ui";
 import {
   analyticsDateRange, legacyAnalyticsQueryTool, observationQueryTool,
@@ -154,6 +155,7 @@ export function WorkspaceAnalytics({ id }: { id: string }) {
         </div>
       )}
       {actionError && <p className="form-error" role="alert">{actionError}</p>}
+      <CampaignMonitoringPlan id={id} dashboardGeneratedAt={report?.generatedAt} />
       {!view && !readError && <Loading label="Loading analytics…" />}
       {busy && <p className="analytics-notice analytics-banner" role="status">oma-agent is generating your dashboard. You can return to this tab when it’s ready.</p>}
 

@@ -6,7 +6,7 @@
 OMA is a self-hosted workspace for marketing campaigns and tool connections. The stack includes the [Next.js console](oma-console/) and [OMA Agent (Hermes)](oma-agent/). The [`oma` CLI](oma-cli/) manages one Traefik ingress for the Console and public routes from optional catalog apps. The agent runtime preserves existing workspace records and profiles and ships the OMA Agent starters, not repository campaign templates or skills.
 
 New to the codebase? See the [architecture and workflow diagrams](docs/architecture.md).
-For custom domains, see [Console and catalog domains](docs/ingress.md).
+For a public Console address, see [hosting modes](docs/hosting-modes.md). For catalog app domains, see the [ingress guide](docs/ingress.md).
 
 ## Run OMA
 
@@ -14,18 +14,23 @@ For custom domains, see [Console and catalog domains](docs/ingress.md).
 
 ### Released stack
 
-Install the standalone [OMA CLI](oma-cli/README.md) with local Docker and Compose. The installer uses `https://release.openmarketing.agency` for online installs, update checks, and upgrades. Run the install from your existing non-root account, which must be able to reach the local Docker daemon without `sudo`. OMA creates `/opt/oma` by default. No separate Agent account is needed. On macOS, use a release that includes a native macOS artifact and meet the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
+Use a standalone [OMA CLI release](oma-cli/README.md#install-and-manage) that supports user-owned stack installs. Install Docker Engine and Compose v2 separately. OMA needs a local rootful Docker engine that your account can access without `sudo`; check with `docker info` and `docker compose version`. **Access to a rootful Docker daemon is effectively root access on the Docker host.** Run only trusted Agent workloads. On macOS, use a release with a native macOS artifact and a local Docker VM with Engine 28 or later, project directory sharing, and `host.docker.internal` access to the host Agent. See the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
 
 ```sh
-sudo oma install
-sudo oma start
-sudo oma updates
-sudo oma upgrade
+./oma cli install       # From the verified CLI archive; installs ~/.local/bin/oma
+export PATH="$HOME/.local/bin:$PATH"
+mkdir -p "$HOME/oma-project"
+cd "$HOME/oma-project"
+oma install            # Prepares the stack in this directory; does not start it
+oma start
+oma status
 ```
 
-Pass an explicit `X.Y.Z` for a specific release. For offline use, keep the archive for your OS and CPU architecture and its `.sha256` sidecar together and pass `--bundle /path/to/archive.tar.gz` to `oma install` or `oma upgrade`. The bundle includes the native agent payload and console image, not the CLI, Camofox, or catalog apps. See the [bundle instructions](oma-cli/README.md#offline-bundles).
+Run stack commands from the same project directory as its owner, without `sudo`. The native supervisor and Agent run as your user; the Console runs in Docker with your UID/GID. The Console defaults to `http://localhost:3000`; create the owner privately before configuring a [public hosting mode](docs/hosting-modes.md). Optional operator settings go in `.oma/config.yaml` ([example](config.example.yaml)). After editing it, run `oma stop`, `oma setup`, then `oma start`. Gateway (`18642`), Workspace (`18643`), and Kanban (`19119`) listen on loopback. Use `oma doctor` or `oma logs console --follow` for troubleshooting.
 
-Run stack commands from any directory for the default installation. For an existing installation elsewhere, run stack commands from its original directory. The Console defaults to `http://localhost:3000`; create the owner privately before using `sudo oma ingress setup` to connect a public domain. Optional operator settings go in `/opt/oma/.oma/config.yaml` by default ([example](config.example.yaml)). For manual changes, stop OMA, run `sudo oma setup`, and start it again. Gateway (`18642`), Workspace (`18643`), and Kanban (`19119`) listen on loopback. Use `sudo oma doctor` or `sudo oma logs console --follow` for troubleshooting.
+The installer uses `https://release.openmarketing.agency` for online installs, update checks (`oma updates`), and upgrades (`oma upgrade`). Pass `X.Y.Z` to select a specific release. For offline use, keep the bundle for your OS and CPU architecture and its `.sha256` sidecar together and pass `--bundle /path/to/archive.tar.gz` to `oma install` or `oma upgrade`. The bundle includes the native Agent and Console image, not the CLI, Camofox, or catalog apps. See the [bundle instructions](oma-cli/README.md#offline-bundles).
+
+**Administrator-managed stacks:** Existing `/opt/oma` installations still use `sudo /usr/local/bin/oma` for stack commands. To install the system CLI from the verified archive, run `sudo ./oma cli install`. See [administrator-managed installs](oma-cli/README.md#administrator-managed-installs) for directory selection and permissions. Do not run the user-owned stack with `sudo`.
 
 ### Build from source
 
@@ -47,7 +52,7 @@ make dev-console   # Standalone console development, without the local agent
 
 On both macOS and Linux, `make dev-install` builds the Agent from the checkout and `make dev` runs it natively as the logged-in user, with the Console in local Docker. On macOS, Docker reaches the host Agent through `host.docker.internal` (verified with Colima); on Linux, the Console uses host networking. Use distinct ports and state for concurrent installations.
 
-Production uses the same install, start, stop, and upgrade flow on macOS and Linux. The Agent runs as the non-root user who invoked `sudo oma install`, with that account's groups, including existing Docker access. Later upgrades preserve the pinned account. On a Mac the Agent is a macOS process; only Docker's Linux containers run in the Docker VM. Run only trusted Agent workloads: profiles are not OS sandboxes.
+On a Mac the Agent is a macOS process; only Docker's Linux containers run in the Docker VM. Agent profiles are not OS sandboxes.
 
 After pulling Agent changes, stop `make dev`, run `make dev-install`, then start `make dev` again. `make dev-install` builds a fresh runtime without deleting the workspace, Console data, settings, or credentials. An ordinary `make dev` restart reuses the prepared runtime.
 
@@ -63,11 +68,11 @@ If setup is blocked by stale catalog volume registrations and the original state
 
 CLI installations store the versioned agent runtime in `./.oma/agent-runtime/releases/`, Hermes profiles and workspace records in `./.oma/agent`, console SQLite and keys in `./.oma/console`, and optional app state in `./.oma/catalog-apps`. The console gets its own data bind and two read-only service key files from `./.oma/keys/`; it does not mount agent state. Docker-agent installations and bundles are no longer supported; `oma` does not convert or remove their files.
 
-Full-stack startup prepares the bundled Traefik and catalog if they have not been initialized. Install optional apps from the Console or with `oma apps install`. A full `oma stop` (or Ctrl+C in `make dev`) stops this installation's Traefik and catalog apps without deleting their data. Startup restores apps marked to run; apps explicitly stopped with `oma apps stop` stay off. The Agent and Console cannot manage the host Docker daemon.
+Full-stack startup prepares the bundled Traefik and catalog if they have not been initialized. Install optional apps from the Console or with `oma apps install`. A full `oma stop` (or Ctrl+C in `make dev`) stops this installation's Traefik and catalog apps without deleting their data. Startup restores apps marked to run; apps explicitly stopped with `oma apps stop` stay off. The Console does not mount the Docker socket; the native Agent has its OS account's permissions, including any Docker access.
 
 Create the installation's single account at [http://localhost:3000/register](http://localhost:3000/register). On the first sign-in after setup is enabled, enter the provider, model, HTTPS base URL, and API key, and choose a shared reasoning effort. After both agents sync, enter a website or GitHub repository link. The console saves it in SQLite and starts the onboarding Kanban board. Follow brand, market, and social research on the progress page, then review the playbook and draft campaigns. Select **Confirm plan** to finish setup. Campaigns are installed paused so you can connect any needed tools before choosing **Resume campaign**. If the agent connection is unavailable, retry with the saved link. You can skip setup and go straight to Campaigns. The signed-in [agent onboarding backup](http://localhost:3000/onboarding-backup) retains the previous conversation flow.
 
-Run `oma apps doctor` to check the optional catalog and `sudo oma logs agent --follow` to inspect agent activity.
+Run `oma apps doctor` to check the optional catalog and `oma logs agent --follow` to inspect agent activity.
 
 Chat stays open on the right on desktop. On narrower screens, use **Open chat** to switch to the conversation. **Agent activity** in the panel shows public agent messages, reported token counts, and errors. The Campaigns dashboard follows onboarding after confirmation.
 
@@ -111,11 +116,11 @@ Trusted local callers can also pause or resume with `PUT /workspace/campaigns/<i
 
 In **Approvals**, review the exact publication revision, account, content, attachments, and reply target. The console reads `GET /workspace/campaigns/<id>/publications` with optional `before` and `limit` query parameters. The private `POST /workspace/campaigns/<id>/publications/<publication-id>/approve` endpoint receives the reviewed revision and the signed-in operator's ID, then queues the publisher. A stale revision returns `409`.
 
-The full stack reads and writes brands, playbooks, campaigns, and agent records under `/opt/data/oma/` in its data volume. Current agent versions save the shared brand and playbook in `brand/config.yaml` and `playbook/config.yaml` under the workspace directory. Brand pages show saved knowledge, channels and launches, research reports, documentation, and public integration evidence. **Assets** shows the palette and previews declared screenshots, logos, illustrations, icons, backgrounds, images, and supported fonts. Open an image at full size, follow a screenshot’s source page, or download a declared file up to 10 MiB. Campaign overviews show the shared brand and playbook, goals, plans, and saved agents. Open a campaign’s **Agents** tab to see the team, assigned models and tools, and scheduled work. Select an agent to open its profile. Brand details and playbook strategy edits update their YAML. Brand knowledge edits update the referenced Markdown file when the brand declares one. The dashboard lists campaigns once oma-agent has saved them.
+The native Agent reads and writes brands, playbooks, campaigns, and agent records under `.oma/agent/oma/` in the project directory. Current agent versions save the shared brand and playbook in `brand/config.yaml` and `playbook/config.yaml` under the workspace directory. Brand pages show saved knowledge, channels and launches, research reports, documentation, and public integration evidence. **Assets** shows the palette and previews declared screenshots, logos, illustrations, icons, backgrounds, images, and supported fonts. Open an image at full size, follow a screenshot’s source page, or download a declared file up to 10 MiB. Campaign overviews show the shared brand and playbook, goals, plans, and saved agents. Open a campaign’s **Agents** tab to see the team, assigned models and tools, and scheduled work. Select an agent to open its profile. Brand details and playbook strategy edits update their YAML. Brand knowledge edits update the referenced Markdown file when the brand declares one. The dashboard lists campaigns once oma-agent has saved them.
 
 The console serves [API documentation](http://localhost:3000/docs) and a [database readiness endpoint](http://localhost:3000/health/ready).
 
-Press Ctrl+C to stop `make dev`. For installed stacks use `sudo oma stop` from the installation directory before copying persistent data.
+Press Ctrl+C to stop `make dev`. For installed stacks, run `oma stop` from the installation directory before copying persistent data (use `sudo /usr/local/bin/oma stop` for an administrator-managed stack).
 
 ### Optional Camofox
 
@@ -124,9 +129,9 @@ You can enable or disable Camofox from **Settings → Agents** or the first **Se
 Camofox is off by default. The CLI uses a digest-pinned image and publishes its port on host loopback only (default `9377`). Enabling it installs the Hermes Camofox plugin where missing, enables the toolset, and writes the managed endpoint and key privately for eligible `default`, `maintenance`, and installed campaign agents. It also updates the saved OMA agent records so a later sync keeps the tool setting. Agents can opt out via `agent.disabled_toolsets: [camofox]`. The Console never receives the key.
 
 ```sh
-sudo oma camofox enable
-sudo oma start camofox
-sudo oma camofox status
+oma camofox enable
+oma start camofox
+oma camofox status
 ```
 
 `oma camofox disable` stops the service, removes the managed URL and key from agent profiles, removes `camofox` from their enabled toolsets, and disables the plugin without uninstalling it. Both commands leave separately configured endpoints and the built-in `browser` toolset alone. Re-running either command reconciles installed agents without applying unrelated saved edits. `oma stop camofox` is temporary and does not change agent settings.
