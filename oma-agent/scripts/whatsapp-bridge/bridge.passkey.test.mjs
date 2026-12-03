@@ -6,7 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
-test('bridge distinguishes interactive pairing failure from a non-retryable gateway challenge', async () => {
+test('bridge distinguishes interactive pairing errors from gateway exits that require relinking', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'hermes-passkey-'));
   const bridge = new URL('./bridge.js', import.meta.url);
   const stub = path.join(dir, 'socket.mjs');
@@ -15,6 +15,7 @@ test('bridge distinguishes interactive pairing failure from a non-retryable gate
     writeFileSync(stub, `
       export * from ${JSON.stringify(import.meta.resolve('@whiskeysockets/baileys'))};
       import { initAuthCreds } from ${JSON.stringify(import.meta.resolve('@whiskeysockets/baileys'))};
+      import { Boom } from ${JSON.stringify(import.meta.resolve('@hapi/boom'))};
       import { EventEmitter } from 'node:events';
       export async function useMultiFileAuthState() {
         const creds = initAuthCreds();
@@ -25,6 +26,11 @@ test('bridge distinguishes interactive pairing failure from a non-retryable gate
       export function makeWASocket({ auth }) {
         const socket = { ev: new EventEmitter(), ws: new EventEmitter(), authState: auth };
         setImmediate(() => {
+          if (process.env.STUB_LOGGED_OUT) {
+            const error = new Boom('Test logout', { statusCode: 401 });
+            socket.ev.emit('connection.update', { connection: 'close', lastDisconnect: { error } });
+            return;
+          }
           if (process.env.STUB_OPEN_FIRST) socket.ev.emit('connection.update', { connection: 'open' });
           socket.ws.emit('CB:notification', {
             tag: 'notification', attrs: { from: 's.whatsapp.net', type: 'passkey_prologue_request' },
@@ -47,7 +53,9 @@ test('bridge distinguishes interactive pairing failure from a non-retryable gate
     const env = extraEnv => ({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: dir, TMP: dir, HERMES_HOME: dir,
       // A gateway-spawned bridge always gets its session token; without one it refuses to serve (bridge_auth).
       HERMES_WHATSAPP_BRIDGE_TOKEN: 'passkey-test-token', ...extraEnv });
-    const run = args => spawnSync(process.execPath, argv(args), { encoding: 'utf8', timeout: 15000, windowsHide: true, env: env() });
+    const run = (args, extraEnv) => spawnSync(process.execPath, argv(args), {
+      encoding: 'utf8', timeout: 15000, windowsHide: true, env: env(extraEnv),
+    });
     // Resolves once the child exits. `alive` is true only when the marker appeared and the child was
     // still running 300 ms later, when this helper killed it; an exit right after the warning, an exit
     // before it, or the 15 s guard kill all leave it false.
@@ -86,6 +94,12 @@ test('bridge distinguishes interactive pairing failure from a non-retryable gate
     const pairJson = run(['--pair-only', '--pair-json']);
     assert.equal(pairJson.status, 1);
     assert.match(pairJson.stdout, /"event":"error","error":"passkey_required"/);
+    const loggedOut = run([], { STUB_LOGGED_OUT: '1' });
+    assert.equal(loggedOut.status, 79, loggedOut.stderr);
+    assert.match(loggedOut.stdout, /WhatsApp logged out/);
+    const pairingLoggedOut = run(['--pair-only', '--pair-json'], { STUB_LOGGED_OUT: '1' });
+    assert.equal(pairingLoggedOut.status, 1, pairingLoggedOut.stderr);
+    assert.match(pairingLoggedOut.stdout, /"event":"error","error":"logged_out","reason":401/);
     const invalid = run(['--passkey-browser', 'unused-browser']);
     assert.equal(invalid.status, 1);
     assert.match(invalid.stderr, /requires interactive --pair-only/);
