@@ -2,6 +2,8 @@
 
 **Settings → Hosting** is for the hosting mode and the **Console address only**. Configure individual app hostnames under **Apps → select the app → Domains**.
 
+Both screens link to **Cloudflare DNS Records** in every mode. If Cloudflare manages the domain, select its zone and enter the record in Cloudflare; the link does not prefill or save it. Use your own DNS provider if the domain is hosted elsewhere. Private only needs no public DNS, and the hosting controller manages DNS for its assigned Console hostname. A saved app alias does not make the app reachable through a Console-only tunnel.
+
 Use **Settings → Hosting** or `oma hosting setup --mode …` for the five modes below. These instructions require matching CLI and Console builds that include Hosting Settings; the published `v0.1.2` installer does not include them. Managed hosting requires a compatible controller.
 
 ## Choose a mode
@@ -70,9 +72,9 @@ sudo oma hosting status
 
 **From the private Console:**
 
-1. Create a **remotely managed tunnel** in your Cloudflare account and obtain its **connector token**. A connector token authorizes connecting to this tunnel; it is not a Cloudflare management API token.
+1. Use **Open Cloudflare Tunnels** to create a **remotely managed tunnel** in your Cloudflare account and obtain its **connector token**. A connector token authorizes connecting to this tunnel; it is not a Cloudflare management API token.
 2. While **Private only** is applied, choose **Settings → Hosting → Tunnel — your Cloudflare** and enter the **Console URL**. Review, then supply the **connector token** when applying. OMA starts the connector and shows its **private origin URL**. Do not point Cloudflare directly at Next.js or a VM port.
-3. In Cloudflare, add the Console’s public hostname to that tunnel, target the origin that OMA reports, and leave the HTTP Host Header override unset. Verify that the public hostname resolves and reaches the expected Console over HTTPS. Connector readiness and public hostname readiness are separate checks.
+3. Open **Cloudflare Tunnels** again and select your tunnel. Choose **Routes → Add route → Published application**. Use the hostname and private **Service URL** shown in OMA, leave the HTTP Host Header override unset, and save. Cloudflare creates the DNS record for that route. Verify that the public hostname resolves and reaches the expected Console over HTTPS. Connector readiness and public hostname readiness are separate checks.
 
 **From the CLI:** The token is read from stdin only on apply. `--apply` starts the connector; do not run `oma tunnel start` separately. In Cloudflare, set the public hostname and the private origin printed by OMA, as above.
 

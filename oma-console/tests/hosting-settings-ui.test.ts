@@ -56,6 +56,15 @@ test("private hosting offers distinct Cloudflare and hosting-controller choices"
   assert.match(html, /href="\/apps">Apps<\/a>/);
 });
 
+test("Cloudflare DNS Records are reachable from Console hosting in every mode", () => {
+  for (const status of [local, direct, { ...direct, mode: "external" } as const, byoTunnel, managedPending]) {
+    const html = renderToStaticMarkup(createElement(HostingEditor, { initial: status }));
+    assert.match(html, /href="https:\/\/dash\.cloudflare\.com\/\?to=\/:account\/:zone\/dns\/records" target="_blank" rel="noopener noreferrer"[^>]*>Open Cloudflare DNS Records/);
+  }
+  assert.match(renderToStaticMarkup(createElement(HostingEditor, { initial: local })), /Private only does not need public DNS/);
+  assert.match(renderToStaticMarkup(createElement(HostingEditor, { initial: managedPending })), /The hosting controller manages DNS for the assigned Console hostname/);
+});
+
 test("existing public modes require a switch to Private only before tunnel setup", () => {
   for (const mode of ["direct", "external"] as const) {
     const html = renderToStaticMarkup(createElement(HostingEditor, { initial: { ...direct, mode } }));
@@ -95,7 +104,7 @@ test("managed hosting is locked even before the assigned URL is published", () =
     initial: { ...managedPending, consoleUrl: publicUrl, transition: { state: "live" } },
   }));
   assert.match(live, /Live.*Console address:.*https:\/\/console\.example\.test/);
-  assert.doesNotMatch(live, /<form|<input|<select|not published yet|href="https:/);
+  assert.doesNotMatch(live, /<form|<input|<select|not published yet|href="https:\/\/console\.example\.test|Open Cloudflare Tunnels/);
 });
 
 test("managed provisioning can resume only when the host enables it", () => {
@@ -178,17 +187,26 @@ test("Cloudflare review collects an empty password and shows the private origin 
   const html = renderToStaticMarkup(createElement(HostingPlanReview, { result, onApply() {}, onEdit() {} }));
   assert.match(html, /<input type="password"[^>]*name="connectorToken"[^>]*>/);
   assert.doesNotMatch(html.match(/<input type="password"[^>]*>/)?.[0] ?? "", /value=/);
-  assert.match(html, /Cloudflare.*public hostname.*http:\/\/oma-tunnel-origin:8093.*HTTP Host Header.*original Host/);
+  assert.match(html, /Published application.*Hostname:.*console\.example\.test.*Service URL:.*http:\/\/oma-tunnel-origin:8093.*HTTP Host Header.*original Host/);
   assert.match(html, /not a Cloudflare management API token/);
-  assert.doesNotMatch(html, /Point public DNS at your reverse proxy|href="https?:/);
+  assert.match(html, /Cloudflare creates the DNS record when you save the route/);
+  assert.match(html, /href="https:\/\/dash\.cloudflare\.com\/\?to=\/:account\/tunnels"/);
+  assert.doesNotMatch(html, /Point public DNS at your reverse proxy|href="https?:[^"]*(?:oma-tunnel-origin|console\.example\.test)/);
 });
 
 test("Cloudflare status separates connector readiness from public reachability", () => {
   const html = renderToStaticMarkup(createElement(HostingEditor, { initial: byoTunnel }));
   assert.match(html, /Connector status:.*ready/);
-  assert.match(html, /Cloudflare.*public hostname.*http:\/\/oma-tunnel-origin:8093.*HTTP Host Header.*original Host/);
+  assert.match(html, /Published application.*Hostname:.*console\.example\.test.*Service URL:.*http:\/\/oma-tunnel-origin:8093.*HTTP Host Header.*original Host/);
+  assert.match(html, /Open Cloudflare Tunnels/);
   assert.match(html, /From a different network, verify DNS/);
   assert.doesNotMatch(html, /<option value="tunnel"|href="http:\/\/oma-tunnel-origin/);
+});
+
+test("Cloudflare tunnel setup links to the dashboard before a connector token is entered", () => {
+  const html = renderToStaticMarkup(createElement(HostingModeFields, { mode: "tunnel", status: local }));
+  assert.match(html, /href="https:\/\/dash\.cloudflare\.com\/\?to=\/:account\/tunnels" target="_blank" rel="noopener noreferrer"[^>]*>Open Cloudflare Tunnels/);
+  assert.doesNotMatch(html, /name="connectorToken"/);
 });
 
 test("a failed credential-bearing apply clears the field without displaying an echoed token", async (t) => {
