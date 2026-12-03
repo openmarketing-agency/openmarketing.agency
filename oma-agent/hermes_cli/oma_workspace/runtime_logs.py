@@ -17,6 +17,8 @@ TOOL_FAILED = re.compile(r"Tool (\S+) returned error \(([\d.]+)s\): (.*)$")
 TURN = re.compile(r"conversation turn: .*?\bmodel=(\S+).*?\bplatform=(\S+).*?\bmsg='(.*)'?$")
 CRON_RUN = re.compile(r"Running job '(.+?)' \(ID: [^)]*\)")
 MCP_TOOLS = re.compile(r"MCP: (\d+) tool\(s\) from (\d+) server\(s\)(?: \((\d+) failed: (.*)\))?")
+# Thread and object identities say nothing to the operator.
+THREAD_NOISE = re.compile(r"\s*\bthread=\S+")
 JSON_ERROR = re.compile(r'"error":\s*"((?:[^"\\]|\\.)*)')
 JSON_OUTPUT = re.compile(r'"output":\s*"((?:[^"\\]|\\.)*)')
 
@@ -138,7 +140,7 @@ def _event(record, stats):
         return " ", f"MCP: {found[1]} tool(s) from {found[2]} server(s)"
     marker = {"WARNING": "⚠", "ERROR": "✕", "CRITICAL": "✕"}.get(level, " ")
     short = logger.rsplit(".", 1)[-1]
-    return marker, f"{short}: {_one_line(message)}"
+    return marker, f"{short}: {_one_line(THREAD_NOISE.sub('', message))}"
 
 
 def _duration(start, end):
@@ -206,3 +208,19 @@ def readable_log(text):
     lines.append("Events")
     lines.extend(events)
     return "\n".join(lines) + "\n"
+
+
+def log_problems(text):
+    """Return (problems, stats) from Hermes log text, for views that place problems themselves.
+
+    A problem is {date, time, level, text, detail, tool}; `tool` marks a failed tool call, which a
+    transcript already shows as a failed step."""
+    stats = {"model_calls": 0, "peak": 0, "output": 0, "tools": 0, "tool_failures": 0}
+    problems = []
+    for record in _records(text):
+        event = _event(record, stats)
+        if event and event[0] in ("⚠", "✕"):
+            problems.append({"date": record["date"], "time": record["time"],
+                             "level": "error" if event[0] == "✕" else "warning", "text": event[1],
+                             "detail": _cause(record["extra"]), "tool": bool(TOOL_FAILED.search(record["message"]))})
+    return problems, stats

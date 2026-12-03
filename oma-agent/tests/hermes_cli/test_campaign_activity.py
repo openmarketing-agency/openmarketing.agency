@@ -63,12 +63,17 @@ def wal_profile(tmp_path):
 
 
 @pytest.mark.platforms("linux", "macos")
-@pytest.mark.parametrize("view", ["list", "detail"])
+@pytest.mark.parametrize("view", ["list", "detail", "run"])
 def test_campaign_history_reads_committed_wal_rows(wal_profile, view):
     if view == "list":
         listing = read_activity(wal_profile, "fixture", ["default"], None, _SCOPE)
         assert not listing["partial"]
         assert [entry["ref"] for entry in listing["entries"]] == [_SESSION]
+    elif view == "run":
+        run = read_activity(wal_profile, "fixture", ["default"], None, {
+            **_SCOPE, "kind": "session", "profile": "default", "ref": _SESSION, "view": "run",
+        })
+        assert run["result"] == "Committed in WAL" and run["items"] == [] and run["task"] is None
     else:
         transcript = read_activity(wal_profile, "fixture", ["default"], None, {
             **_SCOPE, "kind": "session", "profile": "default", "ref": _SESSION,

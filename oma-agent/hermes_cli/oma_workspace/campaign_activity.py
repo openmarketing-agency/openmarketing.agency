@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 from hermes_platform.host.facts import os_family
 
+from .run_view import run_view
 from .runtime_logs import readable_log
 
 
@@ -30,6 +31,7 @@ SECRET_NAME = re.compile(r"(?:^|_)(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?)(?:_
 PAGE_SIZE = 30
 MESSAGE_SIZE = 25
 LOG_PAGE_SIZE = 24_000
+MAX_RUN_ROWS = 20_000
 MAX_LOG_BYTES = 32 * 1024 * 1024
 CATEGORIES = {"chat", "agent", "worker", "cron", "delegated"}
 
@@ -442,7 +444,7 @@ def message_fields(db):
     visible = "AND COALESCE(display_kind, '') != 'hidden'" if "display_kind" in fields else ""
     if "_compressed_summary" in fields:
         visible += " AND COALESCE(_compressed_summary, 0) = 0"
-    optional = [name if name in fields else "NULL AS " + name for name in ("tool_calls", "tool_name")]
+    optional = [name if name in fields else "NULL AS " + name for name in ("tool_calls", "tool_name", "tool_call_id")]
     # Provider reasoning, system prompts, and hidden steering envelopes stay in the runtime.
     return f"""SELECT id, role, content, timestamp, {', '.join(optional)} FROM messages
         WHERE session_id = ? AND role IN ('user', 'assistant', 'tool') {visible}"""
@@ -512,6 +514,12 @@ def read_detail(home, profiles, prefix, legacy, board, board_workspaces, campaig
                     session = next(session_rows(db, profile, prefix, legacy, board_workspaces, ref), None)
                     if session is None:
                         raise missing
+                    if query.get("view") == "run":
+                        suffix = "\n\nCampaign ID: " + campaign_id if profile == "default" else ""
+                        rows = db.execute(message_fields(db) + " ORDER BY id LIMIT ?", (ref, MAX_RUN_ROWS)).fetchall()
+                        log = delegated_logs(home, profiles, profile, ref) if session["category"] == "delegated" \
+                            else clean(session_log(folder, ref))
+                        return run_view(rows, session["category"], log, clean, suffix)
                     if query.get("view") != "log":
                         suffix = "\n\nCampaign ID: " + campaign_id if profile == "default" else ""
                         if query.get("view") == "message":
