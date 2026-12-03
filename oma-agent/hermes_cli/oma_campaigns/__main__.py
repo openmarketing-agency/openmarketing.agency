@@ -10,6 +10,7 @@ from hermes_cli.oma_campaigns.analytics_cron import analyst_profile, analytics_s
 from hermes_cli.oma_campaigns.install import configure, create, default_home, install, installed
 from hermes_cli.oma_campaigns.integrations import brand_candidates
 from hermes_cli.oma_campaigns.lifecycle import set_lifecycle, set_mode
+from hermes_cli.oma_campaigns.collectors import collector_status, run_collectors, save_collector, try_collector
 from hermes_cli.oma_campaigns.monitoring import read_plan
 from hermes_cli.oma_campaigns.schema import KINDS, validate_record
 from hermes_cli.oma_campaigns.source import campaign_role_id, read_mapping
@@ -25,6 +26,13 @@ def _analytics_home(campaign_id: str, *, write: bool) -> Path:
             or not analyst_profile(profile)):
         raise ValueError("Use the installed Analyst profile for this campaign.")
     return home
+
+
+def _stdin_code() -> str:
+    code = sys.stdin.read(20_001)
+    if len(code) > 20_000:
+        raise ValueError("Collector code exceeds 20,000 characters.")
+    return code
 
 
 def _save_analytics(home: Path, campaign_id: str) -> dict:
@@ -61,6 +69,13 @@ def main(argv=None) -> int:
     read.add_argument("--before", type=int)
     read.add_argument("--limit", type=int, default=50)
     commands.add_parser("analytics-plan", help="Read the campaign's saved monitoring plan").add_argument("id")
+    for verb, text in (("analytics-collector-save", "Save a measure's collector code from stdin"),
+                       ("analytics-collector-test", "Run a measure's collector and check its rows without saving them")):
+        collector = commands.add_parser(verb, help=text)
+        collector.add_argument("id")
+        collector.add_argument("measure")
+    commands.add_parser("analytics-collectors", help="List the campaign's collectors and their test status").add_argument("id")
+    commands.add_parser("analytics-collect", help="Run the tested collectors and save their rows").add_argument("id")
     breakdown = commands.add_parser("analytics-breakdown", help="Read a saved campaign analytics breakdown")
     breakdown.add_argument("id")
     breakdown.add_argument("source")
@@ -93,6 +108,11 @@ def main(argv=None) -> int:
         "analytics-breakdown": lambda home, args: list_analytics(
             home, args.id, source=args.source, breakdown=args.breakdown, metric=args.metric,
             before=args.before, limit=args.limit),
+        "analytics-collector-save": lambda home, args: save_collector(home, args.id, args.measure, _stdin_code()),
+        "analytics-collector-test": lambda home, args: try_collector(home, get_hermes_home().resolve(), args.id, args.measure),
+        "analytics-collectors": lambda home, args: collector_status(home, args.id),
+        "analytics-collect": lambda home, args: run_collectors(home, get_hermes_home().resolve(), args.id) or {
+            "campaign_id": args.id, "results": [], "note": "No tested collectors yet."},
         "analytics-plan": lambda home, args: read_plan(home, args.id) or {
             "campaign_id": args.id, "plan": None, "note": "No monitoring plan is saved yet; collect what the goals ask for."},
         "lifecycle": lambda home, args: set_lifecycle(home, args.id, args.state),
@@ -106,7 +126,8 @@ def main(argv=None) -> int:
             _check_reserved_skills(args.kind, record)
             print(json.dumps({"kind": args.kind, "valid": True}))
             return 0
-        home = (_analytics_home(args.id, write=args.command == "analytics-save")
+        writes = ("analytics-save", "analytics-collector-save", "analytics-collector-test", "analytics-collect")
+        home = (_analytics_home(args.id, write=args.command in writes)
                 if args.command.startswith("analytics-") else default_home())
         result = handlers[args.command](home, args)
         print(json.dumps(result, indent=2))

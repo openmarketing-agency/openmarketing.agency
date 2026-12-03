@@ -130,8 +130,8 @@ def test_plan_that_stays_invalid_is_reported_not_saved(home):
 def test_analyst_task_names_each_measure_and_how_to_save_it(home):
     plan = monitoring.save_plan(home, "news", monitoring.validate(PLAN, monitoring.context(home, "news")), "abc")
     body = monitoring._task_body(plan, "news")
-    assert "**Open rate** (headline)" in body and "save as metric `open_rate` in `ratio`" in body
-    assert "hermes --run-module hermes_cli.oma_campaigns analytics-save news" in body
+    assert "**Open rate** (headline)" in body and "metric `open_rate` in `ratio`" in body
+    assert "hermes --run-module hermes_cli.oma_campaigns analytics-collector-save news" in body
     assert "LinkedIn followers from the issue: LinkedIn isn't connected." in body
     assert "analytics-plan news" in body
 

@@ -215,42 +215,107 @@ def save_plan(home: Path, campaign_id: str, plan: dict, digest: str) -> dict:
     return record
 
 
-def _task_body(plan: dict, campaign_id: str) -> str:
-    lines = [plan["summary"], "", "Collect these measures for the campaign's owner:"]
+def _measure_lines(plan: dict) -> list[str]:
+    lines = []
     for measure in plan["measures"]:
+        if measure["source"] == PUBLICATIONS:
+            continue
         star = " (headline)" if measure["headline"] else ""
-        lines.append(f"- **{measure['label']}**{star}: {measure['question']} Source `{measure['source']}`, save as "
-                     f"metric `{measure['metric']}` in `{measure['unit']}`, window {measure['window']}. {measure['how']}")
+        lines.append(f"- `{measure['id']}` **{measure['label']}**{star}: {measure['question']} Source "
+                     f"`{measure['source']}`, metric `{measure['metric']}` in `{measure['unit']}`, window "
+                     f"{measure['window']}. {measure['how']}")
+    return lines
+
+
+def _task_body(plan: dict, campaign_id: str) -> str:
+    """Step 1: write one collector per measure. The code, not the model, fetches on every refresh."""
+    lines = [plan["summary"], "", "Write a data collector for each measure:", *_measure_lines(plan)]
     if plan["gaps"]:
         lines += ["", "Not measurable yet (report, don't work around):"]
         lines += [f"- {gap['label']}: {gap['reason']}" for gap in plan["gaps"]]
     lines += [
         "",
-        "Load the analytics-dataset skill and follow it. Fetch each measure through the named source's authorized "
-        "read-only tools and save verified observations with "
-        f"`{CLI} analytics-save {campaign_id}`, using exactly the source and metric names above so the dashboard "
-        f"finds them. `{PUBLICATIONS}` is collected by OMA itself; skip it.",
-        "Save a per-send measure as one row per sent issue: the send's day as the period and "
-        "`{\"issue\": \"<provider campaign ID>\"}` as dimensions. Save a weekly or 28d measure as one total per "
-        "complete period with `{}` as dimensions.",
-        "Start with the headline measures. If a source can't be read, say which and why, and don't save a guess or "
-        "a zero. When you finish, reply with what you saved per measure and what is still missing.",
-        f"The plan is saved; read it again with `{CLI} analytics-plan {campaign_id}`.",
+        "A collector is Python defining `def collect(ctx):` that returns a list of observation rows. OMA runs it "
+        "on every refresh without a model, so it must work unattended.",
+        "- Reach providers only with `ctx.tool(server, tool_name, arguments)`: one of your MCP servers "
+        "(`ctx.servers` lists them) and a tool on it. Find the exact tool and arguments with your own tools "
+        "first; the collector repeats that call. It returns the tool's JSON.",
+        "- Imports: json, math, statistics, re, datetime, collections, itertools, functools, decimal, "
+        "urllib.parse, zoneinfo. No files, network, eval or private attributes.",
+        "- Each row is exactly {source, account, metric, period_start, period_end, value, unit, dimensions}, with "
+        "the measure's source, metric and unit, a finite number as value, and ISO dates (period_start before "
+        "period_end). `ctx.now` is the current UTC time; `ctx.measure` is the measure.",
+        "- A per-send measure is one row per sent issue: the send's day as the period and "
+        "`{\"issue\": \"<provider campaign ID>\"}` as dimensions. A weekly or 28d measure is one total per "
+        "complete period with `{}`.",
+        "- If the source has no data yet, return []. Never return a guess or a placeholder zero.",
+        f"Save each with `{CLI} analytics-collector-save {campaign_id} <measure-id> < collector.py`. "
+        "A rejected save says why; fix and save again.",
+        f"`{PUBLICATIONS}` is collected by OMA itself; skip it. Measures you can't reach: say which and why.",
+        f"Read the plan with `{CLI} analytics-plan {campaign_id}`. The next card tests your collectors.",
     ]
     return "\n".join(lines)
 
 
-def queue_task(home: Path, campaign_id: str, plan: dict) -> str:
-    """Hand the plan to the campaign's analyst on its Kanban board. One task per saved plan."""
+def _test_body(plan: dict, campaign_id: str) -> str:
+    """Step 2: run each collector, check its rows against the source, fix until it passes, then collect."""
+    return "\n".join([
+        "Test the collectors written in the previous card, one measure at a time:",
+        *_measure_lines(plan),
+        "",
+        f"1. `{CLI} analytics-collector-test {campaign_id} <measure-id>` runs the collector and checks its rows "
+        "against the dashboard's schema. It saves nothing.",
+        "2. A failure says why: fix the code, save it again with analytics-collector-save, and test again.",
+        "3. A pass shows the first rows. Compare them with what the source shows through your own tools; a wrong "
+        "number is a failure too, even when the schema passed.",
+        f"4. When every collector you could write passes, run `{CLI} analytics-collect {campaign_id}` to save "
+        "the first observations.",
+        f"`{CLI} analytics-collectors {campaign_id}` lists each collector's state. Reply with what passed, what "
+        "you fixed, and which measures still have no working collector and why.",
+    ])
+
+
+def _analyst_board(home: Path, campaign_id: str) -> tuple[str, str]:
     _, config = _campaign(home, campaign_id)
     with bind_profile_scope(home, hydrate_secrets=False):
         status = _status(home, campaign_id, config)
     analyst = campaign_role_id(campaign_id, "analyst")
     if status["state"] != "installed" or analyst not in status["present_profiles"]:
-        raise MonitoringError("Install the campaign's analyst before queuing its monitoring plan.")
-    with bind_profile_scope(home, hydrate_secrets=False), connect_closing(board=status["kanban_board"]) as conn:
+        raise MonitoringError("Install the campaign's analyst before queuing its monitoring work.")
+    return analyst, status["kanban_board"]
+
+
+def queue_task(home: Path, campaign_id: str, plan: dict) -> str:
+    """Hand the plan to the campaign's analyst as two cards: write the collectors, then test them."""
+    analyst, board = _analyst_board(home, campaign_id)
+    key = f"oma-monitoring:{campaign_id}:{plan['context']}:{plan['created_at']}"
+    with bind_profile_scope(home, hydrate_secrets=False), connect_closing(board=board) as conn:
+        write = kanban_db.create_task(
+            conn, board=board, assignee=analyst, created_by="oma-monitoring",
+            title="Write the campaign's data collectors", body=_task_body(plan, campaign_id), idempotency_key=key)
+        kanban_db.create_task(
+            conn, board=board, assignee=analyst, created_by="oma-monitoring",
+            title="Test the campaign's data collectors", body=_test_body(plan, campaign_id), parents=(write,),
+            idempotency_key=f"{key}:test")
+        return write
+
+
+def queue_repair(home: Path, campaign_id: str, failures: list[dict]) -> str:
+    """A refresh found broken collectors: one repair card per day and set of failures."""
+    analyst, board = _analyst_board(home, campaign_id)
+    names = sorted(failure["measure"] for failure in failures)
+    body = "\n".join([
+        "These collectors failed on the scheduled refresh, so their measures stopped updating:",
+        *[f"- `{failure['measure']}`: {failure['error']}" for failure in failures],
+        "",
+        f"For each one, find the cause (a changed tool, argument or response shape), fix the code, save it with "
+        f"`{CLI} analytics-collector-save {campaign_id} <measure-id> < collector.py`, and test it with "
+        f"`{CLI} analytics-collector-test {campaign_id} <measure-id>`. Only a passing collector runs again.",
+        "Reply with what broke and what you changed.",
+    ])
+    day = datetime.now(UTC).date().isoformat()
+    with bind_profile_scope(home, hydrate_secrets=False), connect_closing(board=board) as conn:
         return kanban_db.create_task(
-            conn, board=status["kanban_board"], assignee=analyst, created_by="oma-monitoring",
-            title="Collect the campaign's monitoring measures", body=_task_body(plan, campaign_id),
-            idempotency_key=f"oma-monitoring:{campaign_id}:{plan['context']}:{plan['created_at']}",
-        )
+            conn, board=board, assignee=analyst, created_by="oma-monitoring",
+            title="Repair the campaign's data collectors", body=body,
+            idempotency_key=f"oma-collector-repair:{campaign_id}:{day}:{','.join(names)}")

@@ -179,3 +179,25 @@ def refresh_publications(profile: Path, job: dict, cancel_event=None) -> int:
                                      unit="count", dimensions={}, period_start=day,
                                      period_end=(date.fromisoformat(day) + timedelta(days=1)).isoformat()))
         return save_observations(home, campaign_id, rows, refresh_complete=True)
+
+
+def refresh_collectors(profile: Path, job: dict) -> str | None:
+    """Run the campaign's tested collectors instead of a model turn; None until it has some."""
+    from hermes_cli.oma_campaigns.collectors import run_collectors
+    from hermes_cli.oma_campaigns.monitoring import MonitoringError, queue_repair
+
+    if not is_managed_job(profile, job):
+        return None
+    campaign_id, home = profile.name.partition("__")[0], profile.parent.parent
+    result = run_collectors(home, profile, campaign_id)
+    if result is None:
+        return None
+    failures = [item for item in result["results"] if item.get("error")]
+    lines = [f"- {item['measure']}: " + (f"failed: {item['error']}" if item.get("error") else f"{item['saved']} rows")
+             for item in result["results"]]
+    if failures:
+        try:
+            lines.append(f"Repair card {queue_repair(home, campaign_id, failures)} queued for the analyst.")
+        except MonitoringError as error:
+            lines.append(str(error))
+    return "Collectors ran without a model turn:\n" + "\n".join(lines)
