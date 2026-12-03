@@ -1,9 +1,8 @@
 """Discord rendering for OMA alerts (``gateway.oma_alert_actions``).
 
-The buttons are ``DynamicItem``s matched on ``oma:<action>:<code>``, so an alert keeps working after a
-gateway restart. A comment button opens a modal whose text the alert's kind decides: a Kanban comment,
-requested plan changes, or the answer to a Console question. Anyone in a configured
-alert channel may act; the gateway checks the channel, not the clicker.
+Persistent buttons survive gateway restarts. Configured destinations use ``oma:<action>:<code>``.
+Automatic publication approvals append ``:dm`` to bind the action to the recipient and message.
+Comment buttons open a modal for task comments, plan changes, or Console answers.
 """
 from __future__ import annotations
 
@@ -31,37 +30,55 @@ def oma_alert_button_class(discord) -> Any:
     global _button_class
     if _button_class is not None:
         return _button_class
-    from gateway.oma_alert_actions import ACTION_PATTERN, act, comment_label, comment_title
+    from gateway.oma_alert_actions import ACTION_PATTERN, act, approve_discord_dm, comment_label, comment_title
 
     styles = {"primary": discord.ButtonStyle.green, "danger": discord.ButtonStyle.red}
 
     class OmaAlertButton(discord.ui.DynamicItem[discord.ui.Button],
-                         template=rf"oma:(?P<action>{ACTION_PATTERN}):(?P<code>[0-9a-f]{{8}})"):
-        def __init__(self, action: str, code: str, label: str = "", style: str = ""):
+                         template=rf"oma:(?P<action>{ACTION_PATTERN}):(?P<code>[0-9a-f]{{8}})(?P<direct>:dm)?"):
+        def __init__(self, action: str, code: str, label: str = "", style: str = "", *, direct: bool = False):
+            suffix = ":dm" if direct else ""
             super().__init__(discord.ui.Button(
                 label=(label or action.title())[:80], style=styles.get(style, discord.ButtonStyle.secondary),
-                custom_id=f"oma:{action}:{code}"))
-            self.action, self.code = action, code
+                custom_id=f"oma:{action}:{code}{suffix}"))
+            self.action, self.code, self.direct = action, code, direct
 
         @classmethod
         async def from_custom_id(cls, interaction, item, match):
-            return cls(match["action"], match["code"], label=getattr(item, "label", "") or "")
+            return cls(match["action"], match["code"], label=getattr(item, "label", "") or "",
+                       direct=bool(match["direct"]))
 
         async def callback(self, interaction) -> None:
             chat_id, thread_id = _channel_ids(interaction)
             name = getattr(interaction.user, "display_name", None) or str(getattr(interaction.user, "id", ""))
-            if self.action == "comment":
+            if self.direct:
+                user_id = getattr(interaction.user, "id", None)
+                message_id = getattr(interaction.message, "id", None)
+                if (self.action != "approve" or interaction.guild_id is not None or thread_id or not chat_id
+                        or not isinstance(interaction.channel, discord.DMChannel)
+                        or getattr(interaction.user, "bot", True)
+                        or type(user_id) is not int or user_id <= 0
+                        or type(message_id) is not int or message_id <= 0):
+                    await interaction.response.send_message("Open this approval in your private OMA bot chat.", ephemeral=True)
+                    return
+                # A database write can outlast Discord's component acknowledgement window.
+                await interaction.response.defer()
+                result = await approve_discord_dm(chat_id, str(user_id), str(message_id), name, self.code)
+                reply, edit = interaction.followup.send, interaction.edit_original_response
+            elif self.action == "comment":
                 await interaction.response.send_modal(
                     _comment_modal(self.code, await comment_label(self.code), await comment_title(self.code)))
                 return
-            result = await act("discord", chat_id, name, self.action, self.code, thread_id=thread_id)
+            else:
+                result = await act("discord", chat_id, name, self.action, self.code, thread_id=thread_id)
+                reply, edit = interaction.response.send_message, interaction.response.edit_message
             if not (result.ok or result.final):
-                await interaction.response.send_message(result.message, ephemeral=True)
+                await reply(result.message, ephemeral=True)
                 return
             content = getattr(interaction.message, "content", "") or ""
             addition = f"\n\n— {result.message}"
             content = content[: _CONTENT_LIMIT - len(addition)] + addition
-            await interaction.response.edit_message(content=content, view=None)
+            await edit(content=content, view=None)
 
     def _comment_modal(code: str, label: str, title: str):
         class OmaCommentModal(discord.ui.Modal, title=title[:45]):
@@ -102,11 +119,17 @@ class DiscordOmaAlertMixin:
         button = oma_alert_button_class(discord)
         content = discord.utils.escape_markdown(alert.button_text)
         content = content if len(content) <= _CONTENT_LIMIT else content[: _CONTENT_LIMIT - 1] + "…"
+        direct = (metadata or {}).get("oma_discord_dm_approval") is True
+        recipient_id = (metadata or {}).get("user_id")
 
-        def _build(_channel):
+        def _build(channel):
+            if direct and (alert.kind != "approval" or not isinstance(channel, discord.DMChannel)
+                           or str(channel.id) != chat_id or not recipient_id
+                           or str(getattr(channel.recipient, "id", "")) != recipient_id):
+                raise ValueError("OMA approval requires the verified Discord DM")
             view = discord.ui.View(timeout=None)
             for item in alert.buttons:
-                view.add_item(button(item.action, item.code, label=item.label, style=item.style))
+                view.add_item(button(item.action, item.code, label=item.label, style=item.style, direct=direct))
             return {"content": content, "view": view}, None
 
         return await self._send_prompt(chat_id, metadata, _build, fail_log="send_oma_alert")

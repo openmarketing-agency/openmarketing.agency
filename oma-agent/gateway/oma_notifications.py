@@ -19,13 +19,14 @@ from yaml import YAMLError
 from agent.runtime_scope import bind_profile_scope
 from agent.secret_scope import load_env_file
 from gateway.config import Platform
+from gateway.config_loader import load_legacy_gateway_json
 from gateway.delivery import looks_like_telegram_private_chat_id, resolve_delivery_transport
 from gateway.oma_alert_actions import bind_runner, build_alert, remember_alert
 from gateway.session_identity import identity_of
 from hermes_cli.config import FailedConfigRead, cfg_get, read_raw_config_readonly
 from hermes_cli.managed_scope import load_managed_config, load_managed_env
 from hermes_cli.oma_workspace.channel_actions import ChannelActions
-from hermes_cli.oma_workspace.channels import CONNECTION_FIELDS, USER_IDS
+from hermes_cli.oma_workspace.channels import CONNECTION_FIELDS, USER_IDS, _enabled_override
 from hermes_cli.oma_workspace.paths import managed_path
 from utils import atomic_json_write
 
@@ -104,7 +105,13 @@ class Destination:
         payload = (self.platform, self.chat_id, self.thread_id, self.scope_id, kind, item.key)
         if kind in _ACTION_KINDS and self.has_private_details():
             payload += ("private-details",)
+        if self.discord_dm_approval(kind):
+            # Give pending approvals that previously went out as text a button once.
+            payload += ("discord-dm-approval",)
         return hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+
+    def discord_dm_approval(self, kind: AlertKind) -> bool:
+        return kind == "approval" and self.automatic and self.platform == "discord" and bool(self.user_id)
 
     def has_private_details(self) -> bool:
         # A Telegram DM is addressed by the recipient's own user ID.
@@ -206,6 +213,13 @@ class OmaNotifications:
                 target for row in rows if (target := Destination.parse(row)) is not None
             ))
             recipients = _personal_recipients(self.home, raw, policy, rows)
+            if recipients:
+                legacy = load_legacy_gateway_json(self.home)
+                recipients = tuple(
+                    (platform, user_id) for platform, user_id in recipients
+                    if _enabled_override(config, legacy, platform) is not False
+                    and _enabled_override(managed, {}, platform) is not False
+                )
             # Telegram uses the user ID as the private chat ID, so its existing alert actions
             # can continue to check the current recipient without calling the bot API.
             destinations += tuple(
@@ -335,9 +349,12 @@ class OmaNotifications:
                 sent_id = await self._send_alert(runner, target, kind, item, settings.console_url)
                 if sent_id is None:
                     break
-                if target.actionable:
-                    # Every alert kind can be answered from the chat that received it.
-                    await asyncio.to_thread(remember_alert, self.home, kind, item, target.platform, target.chat_id, sent_id)
+                discord_dm = target.discord_dm_approval(kind)
+                if target.actionable or discord_dm:
+                    await asyncio.to_thread(
+                        remember_alert, self.home, kind, item, target.platform, target.chat_id, sent_id,
+                        discord_dm_user=target.user_id if discord_dm else "",
+                    )
                 if item.image_url:
                     await self._send_image(runner, target, item.image_url)
                 receipts.add(receipt)
@@ -379,6 +396,11 @@ class OmaNotifications:
                 return None
             platform, transport, metadata = route
             native = getattr(transport.adapter, "send_oma_alert", None)
+            discord_dm = target.discord_dm_approval(kind)
+            if discord_dm:
+                if not callable(native):
+                    return None
+                metadata["oma_discord_dm_approval"] = True
             details = ""
             if kind in _ACTION_KINDS and target.has_private_details() and not transport.is_relay:
                 details = await asyncio.to_thread(self._private_details, kind, item)
@@ -392,7 +414,7 @@ class OmaNotifications:
                     if getattr(detail_send, "success", False) is not True:
                         return None
             alert = build_alert(kind, item, url, details_above=bool(details))
-            if not alert.buttons or not target.actionable:
+            if not alert.buttons or not (target.actionable or discord_dm):
                 # Informational alerts don't grant permission to act on a new source or route.
                 send = transport.send(platform, target.chat_id, alert.text, metadata)
             elif not transport.is_relay and callable(native):
@@ -402,7 +424,8 @@ class OmaNotifications:
             result = await asyncio.wait_for(send, timeout=_SEND_TIMEOUT)
             if getattr(result, "success", False) is not True:
                 return None
-            return str(getattr(result, "message_id", None) or "")
+            sent_id = str(getattr(result, "message_id", None) or "")
+            return None if discord_dm and not sent_id else sent_id
         except Exception:
             logger.debug("OMA alert send failed on %s.", target.platform)
             return None
