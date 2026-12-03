@@ -1,7 +1,8 @@
-"""Discord rendering for OMA approval and blocker alerts (``gateway.oma_alert_actions``).
+"""Discord rendering for OMA alerts (``gateway.oma_alert_actions``).
 
 The buttons are ``DynamicItem``s matched on ``oma:<action>:<code>``, so an alert keeps working after a
-gateway restart. Comment opens a modal whose text becomes a Kanban comment. Anyone in a configured
+gateway restart. A comment button opens a modal whose text the alert's kind decides: a Kanban comment,
+requested plan changes, or the answer to a Console question. Anyone in a configured
 alert channel may act; the gateway checks the channel, not the clicker.
 """
 from __future__ import annotations
@@ -30,12 +31,12 @@ def oma_alert_button_class(discord) -> Any:
     global _button_class
     if _button_class is not None:
         return _button_class
-    from gateway.oma_alert_actions import act, comment_label
+    from gateway.oma_alert_actions import ACTION_PATTERN, act, comment_label, comment_title
 
     styles = {"primary": discord.ButtonStyle.green, "danger": discord.ButtonStyle.red}
 
     class OmaAlertButton(discord.ui.DynamicItem[discord.ui.Button],
-                         template=r"oma:(?P<action>approve|unblock|comment):(?P<code>[0-9a-f]{8})"):
+                         template=rf"oma:(?P<action>{ACTION_PATTERN}):(?P<code>[0-9a-f]{{8}})"):
         def __init__(self, action: str, code: str, label: str = "", style: str = ""):
             super().__init__(discord.ui.Button(
                 label=(label or action.title())[:80], style=styles.get(style, discord.ButtonStyle.secondary),
@@ -50,7 +51,8 @@ def oma_alert_button_class(discord) -> Any:
             chat_id, thread_id = _channel_ids(interaction)
             name = getattr(interaction.user, "display_name", None) or str(getattr(interaction.user, "id", ""))
             if self.action == "comment":
-                await interaction.response.send_modal(_comment_modal(self.code, await comment_label(self.code)))
+                await interaction.response.send_modal(
+                    _comment_modal(self.code, await comment_label(self.code), await comment_title(self.code)))
                 return
             result = await act("discord", chat_id, name, self.action, self.code, thread_id=thread_id)
             if not (result.ok or result.final):
@@ -61,9 +63,9 @@ def oma_alert_button_class(discord) -> Any:
             content = content[: _CONTENT_LIMIT - len(addition)] + addition
             await interaction.response.edit_message(content=content, view=None)
 
-    def _comment_modal(code: str, label: str):
-        class OmaCommentModal(discord.ui.Modal, title="Comment on blocker"):
-            comment = discord.ui.TextInput(label=label[:45] or "Comment", style=discord.TextStyle.paragraph,
+    def _comment_modal(code: str, label: str, title: str):
+        class OmaCommentModal(discord.ui.Modal, title=title[:45]):
+            comment = discord.ui.TextInput(label=label[:45] or "Your reply", style=discord.TextStyle.paragraph,
                                            max_length=3000, custom_id="oma_alert_comment")
 
             async def on_submit(self, interaction) -> None:

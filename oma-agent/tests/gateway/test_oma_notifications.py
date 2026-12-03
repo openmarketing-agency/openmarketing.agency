@@ -139,7 +139,12 @@ async def test_alerts_default_on_for_configured_destinations_and_retry_unsent(wo
 
 
 INCIDENT_ID = "11111111-1111-4111-8111-111111111111"
-CONSOLE_PROMPTS = [("run-1", "prompt-1", 1, "clarify"), ("run-2", "prompt-2", 1, "approval")]
+CONSOLE_PROMPTS = [
+    ("run-1", "prompt-1", 1, "clarify", {"question": "Which audience should the post target?",
+                                         "choices": ["Commuters", "Nurses"]}),
+    ("run-2", "prompt-2", 1, "approval", {"description": "Restart the WordPress app",
+                                          "command": "oma apps restart wordpress"}),
+]
 
 
 def _incident(state="open", last_seen=200):
@@ -161,17 +166,18 @@ def _attention_sources(home, monkeypatch, prompts):
     profile.mkdir(parents=True)
     (profile / "config.yaml").write_text("{}\n")
     oma_maintenance.ensure()
-    oma_maintenance.publish(_incident())
+    task_id = oma_maintenance.publish(_incident())["task_id"]
     kanban_db.create_board(BOARD)
     with connect_closing(board=BOARD) as conn:
         for index, card in enumerate(RESEARCH):
             task = kanban_db.create_task(conn, title=card, created_by=BOARD, idempotency_key=f"onboarding:{card}")
             conn.execute("UPDATE tasks SET status = 'done', completed_at = ? WHERE id = ?", (index + 1, task))
-    monkeypatch.setattr(api_server_authority_runs, "console_attention_prompts", lambda _runner: tuple(prompts))
+    monkeypatch.setattr(api_server_authority_runs, "console_attention_details", lambda _runner: tuple(prompts))
+    return task_id
 
 
 @pytest.mark.asyncio
-async def test_incident_onboarding_and_console_notices_are_delivered_once(workspace, monkeypatch):
+async def test_incident_onboarding_and_console_alerts_carry_their_actions(workspace, monkeypatch):
     from hermes_cli import oma_maintenance
 
     home, source, _ = workspace
@@ -187,17 +193,26 @@ async def test_incident_onboarding_and_console_notices_are_delivered_once(worksp
                              _thread_metadata_for_target=lambda *_args, **_kwargs: None)
     service = OmaNotifications(home)
     await service.tick(runner)
-    assert [call.args[1].kind for call in buttons.await_args_list] == ["approval", "blocker"]
-    notices = [call.args[1] for call in send.await_args_list]
-    assert len(notices) == 4
-    assert f"{CONSOLE}/incidents?incident={INCIDENT_ID}#incident-detail" in notices[0]
-    assert "docker" in notices[0] and "Docker unavailable" in notices[0]
-    assert f"{CONSOLE}/onboarding/progress" in notices[1]
-    assert "Console chat needs your input" in notices[2]
-    assert "Console action needs approval" in notices[3]
-    assert all("send: " not in notice and "prompt-1" not in notice for notice in notices)
+    alerts = {call.args[1].kind: call.args[1] for call in buttons.await_args_list}
+    assert list(alerts) == ["approval", "blocker", "incident", "input", "console_input", "tool_approval"]
+    actions = {kind: [button.action for button in alert.buttons] for kind, alert in alerts.items()}
+    assert actions["incident"] == ["fix"] and actions["input"] == ["confirm", "comment"]
+    assert actions["tool_approval"] == ["allow", "deny"] and actions["console_input"] == ["comment"]
+
+    incident = alerts["incident"].button_text
+    assert f"{CONSOLE}/incidents?incident={INCIDENT_ID}#incident-detail" in incident
+    assert "docker" in incident and "Docker unavailable" in incident and "smallest fix" in incident
+    assert f"{CONSOLE}/onboarding/progress" in alerts["input"].button_text
+    assert "Reply to this message with the changes you want." in alerts["input"].button_text
+    question = alerts["console_input"].button_text
+    assert "Which audience should the post target?" in question and "1. Commuters\n2. Nurses" in question
+    tool = alerts["tool_approval"].button_text
+    assert "Restart the WordPress app" in tool and "Command:\noma apps restart wordpress" in tool
+    assert "session or always stays in OMA" in tool
+    assert "send: allow " in alerts["tool_approval"].plain_text and "send: fix " in alerts["incident"].plain_text
+    send.assert_not_awaited()
     await OmaNotifications(home).tick(runner)
-    assert send.await_count == 4
+    assert buttons.await_count == 6
 
     oma_maintenance.publish(_incident("recovered", 300))
     (source / "brand").mkdir()
@@ -205,7 +220,82 @@ async def test_incident_onboarding_and_console_notices_are_delivered_once(worksp
     prompts.clear()
     assert read_attention(home, "incident") == read_attention(home, "input") == ([], False)
     await service.tick(runner)
-    assert send.await_count == 4
+    assert buttons.await_count == 6
+
+
+@pytest.mark.asyncio
+async def test_alert_chat_answers_console_prompts_fixes_incidents_and_confirms_onboarding(workspace, monkeypatch):
+    from gateway import oma_alert_actions
+    from gateway.platforms import api_server_authority_runs
+    from hermes_cli.oma_workspace import onboarding
+    from persistence import AuthorityRefusal
+
+    home, _, _ = workspace
+    incident_task = _attention_sources(home, monkeypatch, CONSOLE_PROMPTS)
+    configure(home)
+    ids = iter(range(1, 100))
+    send = AsyncMock(side_effect=lambda *a, **kw: SendResult(success=True, message_id=f"m{next(ids)}"))
+    api = SimpleNamespace()
+    runner = SimpleNamespace(
+        config=GatewayConfig(platforms={Platform.TELEGRAM: PlatformConfig(enabled=True)}),
+        adapters={Platform.TELEGRAM: SimpleNamespace(send=send), Platform.API_SERVER: api},
+        _thread_metadata_for_target=lambda platform, chat, thread, **kw: {"thread_id": thread} if thread else None,
+    )
+    await OmaNotifications(home).tick(runner)
+    oma_alert_actions.bind_runner(runner)
+    sent = {call.args[0] + call.args[1].split("\n")[0]: f"m{index}" for index, call in enumerate(send.await_args_list, 1)}
+    group = "-100123456789"
+    codes = {kind: item_code(kind, item) for kind in ("incident", "input")
+             for item in read_attention(home, kind)[0]}
+    tool_code = next(code for code in oma_alert_actions._load(home) if oma_alert_actions._load(home)[code]["kind"] == "tool_approval")
+    question_code = next(code for code in oma_alert_actions._load(home) if oma_alert_actions._load(home)[code]["kind"] == "console_input")
+
+    # Console prompts are answered with the same call the Console makes.
+    respond = AsyncMock(return_value={"status": "resolved"})
+    monkeypatch.setattr(api_server_authority_runs, "respond_run", respond)
+    assert "does not apply" in (await act("telegram", group, "Ana", "deny", question_code, thread_id="22")).message
+    allowed = await act("telegram", group, "Ana", "allow", tool_code, thread_id="22")
+    assert allowed.ok and allowed.final and allowed.message == "✅ Approved once by Ana (telegram)."
+    assert respond.await_args.args == (api, "run-2", {"request_id": "prompt-2", "execution_generation": 1,
+                                                      "choice": "once"})
+    assert respond.await_args.kwargs == {"kind": "approval"}
+    answer = await intercept(chat_event("2", reply_to=sent[group + "💬 An OMA Console chat needs your input"]))
+    assert answer == "💬 Answer sent by Ana (telegram)."
+    assert respond.await_args.args[2] == {"request_id": "prompt-1", "execution_generation": 1, "answer": "Nurses"}
+    assert respond.await_args.kwargs == {"kind": "clarify"}
+    respond.side_effect = AuthorityRefusal("approval_not_pending")
+    late = await act("telegram", group, "Ana", "deny", tool_code)
+    assert not late.ok and late.final and "already answered" in late.message
+    assert "approve" in await intercept(chat_event("maybe", reply_to=sent[group + "🔔 An OMA Console action needs approval"]))
+
+    # An incident reply asks Maintenance to fix it and puts the authorization on its card.
+    fixed = await intercept(chat_event("fix", reply_to=sent[group + "⚠️ An OMA incident opened"]))
+    assert fixed.startswith("🛠️ Ana (telegram) asked Maintenance to fix this incident.")
+    with connect_closing(board="maintenance") as conn:
+        [note] = kanban_db.list_comments(conn, incident_task)
+    assert note.author == "Ana (telegram)" and "smallest fix" in note.body
+    assert "does not apply" in (await act("telegram", group, "Ana", "approve", codes["incident"])).message
+
+    # The onboarding plan: changes start a revision; confirming runs the same confirmation as OMA.
+    calls = []
+
+    def fake_run(_home, action, *args):
+        if action == "revise":
+            calls.append((action, json.loads(open(args[1]).read())))
+        else:
+            calls.append((action, list(args)))
+        return onboarding.onboarding_progress(_home)
+
+    monkeypatch.setattr(onboarding, "_run", fake_run)
+    plan_message = sent[group + "📋 Your onboarding plan is ready for review"]
+    changed = await intercept(chat_event("Lead with Reddit instead of TikTok.", reply_to=plan_message))
+    assert changed.startswith("📝 Ana (telegram) asked for changes.")
+    assert calls == [("revise", {"author": "Ana (telegram)", "text": "Lead with Reddit instead of TikTok."})]
+    confirmed = await act("telegram", group, "Ana", "confirm", codes["input"])
+    assert confirmed.ok and confirmed.final and confirmed.message.startswith("✅ Plan confirmed by Ana (telegram).")
+    assert calls[-1] == ("confirm", ["--keep-paused"])
+    refused = await act("telegram", "-100999", "Ana", "confirm", codes["input"])
+    assert not refused.ok and "not set up" in refused.message
 
 
 @pytest.mark.asyncio

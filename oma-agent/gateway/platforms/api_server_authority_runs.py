@@ -13,13 +13,20 @@ def _authority(adapter):
     return active_authority(adapter.gateway_runner)
 
 
-def console_attention_prompts(runner) -> tuple[tuple[str, str, int, str], ...]:
-    """Snapshot active Console run, prompt, generation, and kind on the gateway loop."""
+def console_attention_details(runner) -> tuple[tuple[str, str, int, str, dict], ...]:
+    """Snapshot active Console run, prompt, generation, kind and the prompt payload on the gateway loop.
+
+    The payload is the redacted approval command and description, or the clarify question and choices."""
     adapter = (getattr(runner, "adapters", None) or {}).get(Platform.API_SERVER)
     prompts = getattr(adapter, "_oma_console_prompts", {})
-    return tuple((run_id, prompt_id, generation, kind)
+    return tuple((run_id, prompt_id, generation, kind, dict(payload))
                  for run_id, pending in prompts.items()
-                 for (prompt_id, generation), kind in pending.items())
+                 for (prompt_id, generation), (kind, payload) in pending.items())
+
+
+def console_attention_prompts(runner) -> tuple[tuple[str, str, int, str], ...]:
+    """Snapshot active Console run, prompt, generation, and kind on the gateway loop."""
+    return tuple(row[:4] for row in console_attention_details(runner))
 
 
 # Malformed input is 400 and a retryable refusal 503; every other reason (ownership, generation,

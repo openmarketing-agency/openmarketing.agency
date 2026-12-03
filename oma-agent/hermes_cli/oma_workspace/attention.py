@@ -41,6 +41,7 @@ class AttentionItem:
     list_label: str = ""
     list_reason: str = ""
     needs_input: bool = False
+    choices: tuple[str, ...] = ()
 
 
 def _chat_text(value: object, limit: int) -> str:
@@ -233,15 +234,17 @@ def show_blocker(home: Path, args: list[str]) -> str:
 
 
 def _onboarding_attention(home: Path) -> list[AttentionItem]:
-    from hermes_cli.oma_workspace.onboarding import RESEARCH, onboarding_progress
+    from hermes_cli.oma_workspace.onboarding import RESEARCH, onboarding_progress, revision_keys
 
     progress = onboarding_progress(home)
     if progress["confirmed"]:
         return []
     done = {card["key"]: card["completedAt"] for card in progress["cards"] if card["status"] == "done"}
-    if not all(key in done for key in RESEARCH):
+    revisions = revision_keys(progress["cards"])
+    # A plan revision in progress replaces the plan under review; alert again once it is done.
+    if not all(key in done for key in (*RESEARCH, *revisions)):
         return []
-    revision = max(int(done[key] or 0) for key in RESEARCH)
+    revision = max(int(done[key] or 0) for key in (*RESEARCH, *revisions))
     return [AttentionItem(
         ("onboarding", "confirm-plan", revision),
         "Your onboarding plan is ready for review.",

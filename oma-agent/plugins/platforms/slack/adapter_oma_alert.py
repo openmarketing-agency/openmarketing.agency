@@ -1,6 +1,7 @@
-"""Slack rendering for OMA approval and blocker alerts (``gateway.oma_alert_actions``).
+"""Slack rendering for OMA alerts (``gateway.oma_alert_actions``).
 
-Buttons carry the alert code; Comment opens a modal whose text becomes a Kanban comment. Anyone in a
+Buttons carry the alert code; a comment button opens a modal whose text the alert's kind decides: a Kanban
+comment, requested plan changes, or the answer to a Console question. Anyone in a
 configured alert channel may act; the gateway checks the channel, not the clicker.
 """
 from __future__ import annotations
@@ -10,11 +11,12 @@ import logging
 import re
 from typing import Any, Optional
 
+from gateway.oma_alert_actions import ACTION_PATTERN
 from gateway.platforms.base import SendResult
 
 logger = logging.getLogger("plugins.platforms.slack.adapter")
 
-_ACTION = re.compile(r"^oma_(approve|unblock|comment)$")
+_ACTION = re.compile(rf"^oma_({ACTION_PATTERN})$")
 _VIEW_CALLBACK = "oma_alert_comment"
 _BLOCK_ID = "oma_alert_comment_block"
 _INPUT_ACTION = "oma_alert_comment_value"
@@ -47,7 +49,7 @@ class SlackOmaAlertMixin:
         return await self._send_interactive_prompt(chat_id, metadata, _build, "send_oma_alert")
 
     async def _handle_oma_alert_action(self, ack, body, action) -> None:
-        from gateway.oma_alert_actions import act, comment_label, parse_callback
+        from gateway.oma_alert_actions import act, comment_label, comment_title, parse_callback
 
         await ack()
         action_id, code, message, msg_ts, channel_id, user_name, user_id = self._interaction_fields(body, action)
@@ -59,16 +61,16 @@ class SlackOmaAlertMixin:
         thread_ts = (message or {}).get("thread_ts") or ""
         kind, code = parsed
         if kind == "comment":
-            label = await comment_label(code)
+            label, title = await comment_label(code), await comment_title(code)
             view = {
                 "type": "modal", "callback_id": _VIEW_CALLBACK,
                 "private_metadata": json.dumps({"code": code, "channel": channel_id, "ts": msg_ts,
                                                 "thread": thread_ts, "team": team_id or ""}),
-                "title": {"type": "plain_text", "text": "Comment on blocker"},
-                "submit": {"type": "plain_text", "text": "Add comment"},
+                "title": {"type": "plain_text", "text": title[:24]},
+                "submit": {"type": "plain_text", "text": "Send"},
                 "blocks": [
                     {"type": "context", "elements": [{"type": "plain_text", "text": label[:2000]}]},
-                    {"type": "input", "block_id": _BLOCK_ID, "label": {"type": "plain_text", "text": "Comment"},
+                    {"type": "input", "block_id": _BLOCK_ID, "label": {"type": "plain_text", "text": "Your reply"},
                      "element": {"type": "plain_text_input", "action_id": _INPUT_ACTION, "multiline": True,
                                  "max_length": 3000}},
                 ],
@@ -102,7 +104,7 @@ class SlackOmaAlertMixin:
         user = (body or {}).get("user") or {}
         channel_id, code = str(meta.get("channel") or ""), str(meta.get("code") or "")
         if not (channel_id and code and text):
-            await ack(response_action="errors", errors={_BLOCK_ID: "Enter a comment."})
+            await ack(response_action="errors", errors={_BLOCK_ID: "Enter your reply."})
             return
         result = await act("slack", channel_id, str(user.get("name") or user.get("id") or ""), "comment", code, text,
                            thread_id=str(meta.get("thread") or ""))

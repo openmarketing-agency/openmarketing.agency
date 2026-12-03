@@ -224,6 +224,53 @@ def read_open_incident_alerts() -> tuple[IncidentAlert, ...]:
         return tuple(alerts)
 
 
+def _fix_note(actor):
+    return (f"{actor} asked Maintenance to fix this incident from an OMA alert. This authorizes the smallest fix "
+            "for this incident, including restarting the affected services. It does not authorize destructive "
+            "changes, credential changes, removal, or restore: block this card with your findings and ask for "
+            "those. Verify the result and report it on this card.")
+
+
+def request_fix(incident_id, actor):
+    """Authorize Maintenance to fix an open incident and queue its work.
+
+    Returns ``queued`` (the card will run), ``working`` (it is already queued or running; the
+    authorization is on the card), ``paused`` (the board holds the card), or ``recovered``."""
+    if not _token(incident_id, _UUID):
+        raise MaintenanceError("Unknown incident.")
+    actor = " ".join(str(actor or "").split())[:128] or "someone"
+    profile_ready()
+    board_ready()
+    with connect_closing(board=BOARD) as conn:
+        row = None
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'oma_incidents'").fetchone():
+            row = conn.execute("""
+                SELECT i.task_id, i.state, i.last_seen, i.body, t.title
+                FROM oma_incidents AS i JOIN tasks AS t ON t.id = i.task_id
+                WHERE i.incident_id = ? AND t.created_by = ? AND t.idempotency_key = i.incident_id
+            """, (incident_id, OWNER)).fetchone()
+        if row is None:
+            raise MaintenanceError("This incident is no longer on the Maintenance board.")
+        if row["state"] != "open":
+            return "recovered"
+        task = kb.get_task(conn, row["task_id"])
+        if task is None or task.status == "archived":
+            raise MaintenanceError("This incident's card is no longer on the Maintenance board.")
+        note = _fix_note(actor)
+        if task.status in ("done", "archived"):
+            # The first assessment finished without a fix: a fix card carries the authorization.
+            kb.create_task(conn, board=BOARD, assignee=PROFILE, created_by=OWNER, title=f"Fix {row['title']}",
+                           body=f"{row['body']}\n\n{note}", workspace_kind="scratch", skills=["oma-operations"],
+                           idempotency_key=f"{incident_id}:fix:{row['last_seen']}")
+            return "queued"
+        kb.add_comment(conn, task.id, actor, note)
+        if task.status in ("blocked", "scheduled"):
+            return "queued" if kb.unblock_task(conn, task.id) else "paused"
+        if task.status == "review":
+            return "queued" if kb.reopen_review_task(conn, task.id) else "working"
+        return "working"
+
+
 def _read_incident():
     data = sys.stdin.buffer.read(_LIMIT + 1)
     if len(data) > _LIMIT:

@@ -535,7 +535,7 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         return result
 
     async def send_oma_alert(self, chat_id: str, alert: Any, metadata: Optional[dict[str, Any]] = None) -> SendResult:
-        """OMA approval/blocker alert with quick-reply buttons (``oma:<action>:<code>``)."""
+        """OMA alert with quick-reply buttons (``oma:<action>:<code>``)."""
         buttons = [(button.data, self._truncate_button_label(button.label)) for button in alert.buttons[:3]]
         interactive = self._button_interactive(self._truncate_body(alert.button_text), *buttons)
         return await self._post_message_result(
@@ -552,7 +552,7 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         action, code = parsed
         if action == "comment":
             prompt = await comment_prompt("whatsapp_cloud", to, code)
-            text = "Reply to the alert message with your comment." if prompt.ok else prompt.message
+            text = "Reply to the alert message with your text." if prompt.ok else prompt.message
         else:
             text = (await act("whatsapp_cloud", to, to, action, code)).message
         await self._reply_best_effort(to, text, "[whatsapp_cloud] OMA alert reply failed")

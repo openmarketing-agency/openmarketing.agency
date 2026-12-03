@@ -278,7 +278,7 @@ def _initialize_run_state(self, *, store_factory) -> None:
     # Streaming run id -> its canonical admission id, held while that request observes the turn.
     self._run_admission_aliases: dict[str, str] = {}
     # Opted-in Console runs retain prompt identity only. The SSE stream keeps the content.
-    self._oma_console_prompts: dict[str, dict[tuple[str, int], str]] = {}
+    self._oma_console_prompts: dict[str, dict[tuple[str, int], tuple[str, dict]]] = {}
     (
         self._run_owners, self._run_streams, self._run_streams_created, self._active_run_agents,
         self._active_run_tasks, self._run_statuses, self._run_approval_sessions,
@@ -614,7 +614,7 @@ class _RunLaunch:
             identity = (prompt["prompt_id"], prompt["execution_generation"])
             kind, _, phase = event_type.partition(".")
             if phase == "request":
-                prompts[identity] = kind
+                prompts[identity] = (kind, dict(prompt))
             elif phase == "settled":
                 prompts.pop(identity, None)
 

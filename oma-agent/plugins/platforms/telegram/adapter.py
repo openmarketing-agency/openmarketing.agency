@@ -3793,7 +3793,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         return [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
 
     async def send_oma_alert(self, chat_id: str, alert: Any, metadata: Optional[dict[str, Any]] = None) -> SendResult:
-        """OMA approval/blocker alert with inline buttons (``oma:<action>:<code>``, see ``gateway.oma_alert_actions``)."""
+        """OMA alert with inline buttons (``oma:<action>:<code>``, see ``gateway.oma_alert_actions``)."""
         def build():
             buttons = [InlineKeyboardButton(button.label, callback_data=button.data) for button in alert.buttons]
             return _html.escape(alert.button_text), InlineKeyboardMarkup(self._rows_of_two(buttons)), None
@@ -3817,7 +3817,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
             try:
                 msg = await self._send_control_message(
                     chat_id, _html.escape(prompt.message), parse_mode=ParseMode.HTML, thread_id=thread_id or None,
-                    metadata=None, reply_markup=ForceReply(input_field_placeholder="Your comment"))
+                    metadata=None, reply_markup=ForceReply(input_field_placeholder="Your reply"))
                 await remember_message("telegram", chat_id, code, str(msg.message_id))
             except Exception as exc:
                 logger.warning("[%s] OMA comment prompt failed: %s", self.name, _redact_telegram_error_text(exc))

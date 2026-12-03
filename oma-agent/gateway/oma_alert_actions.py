@@ -1,9 +1,17 @@
-"""Act on OMA approval and blocker alerts from the chat that received them.
+"""Act on OMA alerts from the chat that received them.
 
 Every alert gets a short code. Platforms with buttons send ``oma:<action>:<code>`` taps here; every
-platform also accepts a reply to the alert or a typed ``approve <code>`` / ``unblock <code>`` /
-``comment <code> <text>``. Anyone in a configured destination chat may act; the chat itself is the
-authorization boundary, so an action from any other chat is ignored.
+platform also accepts a reply to the alert or a typed ``<action> <code> [text]``:
+
+* publication approval: ``approve``
+* blocked task: ``comment`` and ``unblock``
+* incident: ``fix`` (asks Maintenance to fix it)
+* onboarding plan ready: ``confirm``, or ``comment`` with the changes wanted
+* Console tool approval: ``allow`` (approve once) and ``deny``
+* Console question: ``comment`` with the answer
+
+Anyone in a configured destination chat may act; the chat itself is the authorization boundary, so an
+action from any other chat is ignored.
 """
 
 from __future__ import annotations
@@ -28,21 +36,34 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 PREFIX = "oma:"
-ACTIONS = ("approve", "unblock", "comment")
+ACTIONS = ("approve", "unblock", "comment", "allow", "deny", "fix", "confirm")
+ACTION_PATTERN = "|".join(ACTIONS)  # adapters match button ids with this
 _CODE = r"[0-9a-f]{8}"
-_CALLBACK = re.compile(rf"oma:(approve|unblock|comment):({_CODE})")
-_TYPED = re.compile(rf"[!/]?(approve|unblock|comment)\s+({_CODE})(?:\s+(.+))?", re.IGNORECASE | re.DOTALL)
+_CALLBACK = re.compile(rf"oma:({ACTION_PATTERN}):({_CODE})")
+_TYPED = re.compile(rf"[!/]?({ACTION_PATTERN})\s+({_CODE})(?:\s+(.+))?", re.IGNORECASE | re.DOTALL)
 _APPROVE_WORDS = frozenset(("approve", "approved", "yes", "ok", "okay", "lgtm", "ship it"))
 _UNBLOCK_WORDS = frozenset(("unblock", "resume"))
-_NOTICE_TITLES = {
-    "incident": "⚠️ An OMA incident opened",
-    "input": "📋 Your onboarding plan is ready for review",
-    "console_input": "💬 An OMA Console chat needs your input",
-    "tool_approval": "🔔 An OMA Console action needs approval",
+_DENY_WORDS = frozenset(("deny", "denied", "no", "reject", "decline", "cancel"))
+_FIX_WORDS = frozenset(("fix", "fix it", "retry", "yes", "ok", "okay"))
+_CONFIRM_WORDS = _APPROVE_WORDS | {"confirm", "confirmed"}
+# Which alert kinds each action applies to; ``comment`` carries text whose meaning depends on the kind.
+_ACTION_KINDS = {
+    "approve": ("approval",), "unblock": ("blocker",), "comment": ("blocker", "input", "console_input"),
+    "allow": ("tool_approval",), "deny": ("tool_approval",), "fix": ("incident",), "confirm": ("input",),
 }
+_RECORD_KINDS = frozenset(kind for kinds in _ACTION_KINDS.values() for kind in kinds)
+_CONSOLE_KINDS = frozenset(("tool_approval", "console_input"))
+_COMMENT_TITLES = {"blocker": "Comment on blocker", "input": "Request plan changes", "console_input": "Answer OMA"}
 _STORE_LIMIT = 500
 _COMMENT_LIMIT = 4000
 _LOCK = threading.Lock()
+_RUNNER = None  # the gateway runner, bound by the notifier, to answer Console prompts
+
+
+def bind_runner(runner) -> None:
+    """Remember the gateway runner so a chat can answer the Console prompts it was alerted to."""
+    global _RUNNER
+    _RUNNER = runner
 
 
 @dataclass(frozen=True)
@@ -75,7 +96,7 @@ class OmaAlert:
     @property
     def plain_text(self) -> str:
         """Body for platforms without buttons: the typed commands stand in for them."""
-        return self.text + (f"\n\n{self.typed_hint}" if self.typed_hint else "")
+        return self.text + f"\n\n{self.typed_hint}"
 
 
 @dataclass(frozen=True)
@@ -97,11 +118,37 @@ def parse_callback(data: str) -> Optional[tuple[str, str]]:
 def build_alert(kind: AlertKind, item: AttentionItem, url: str, *, details_above: bool = False) -> OmaAlert:
     code = item_code(kind, item)
     link = url + item.path if url else ""
-    if kind in _NOTICE_TITLES:
-        lines = [_NOTICE_TITLES[kind], item.label, item.reason]
-        if link:
-            lines.append("Open in OMA: " + link)
-        return OmaAlert(kind, code, "\n\n".join(filter(None, lines)), (), "", "")
+    if kind == "incident":
+        lines = ["⚠️ An OMA incident opened", item.label, item.reason, "Open in OMA: " + link if link else "",
+                 "Ask Maintenance to fix it: this authorizes the smallest fix for this incident, including "
+                 "restarting the affected services. Destructive or credential changes still need your approval."]
+        return OmaAlert(kind, code, "\n\n".join(filter(None, lines)),
+                        (AlertButton("Ask Maintenance to fix", "fix", code, "primary"),), "",
+                        f'Reply "fix" to this message, or send: fix {code}')
+    if kind == "input":
+        lines = ["📋 Your onboarding plan is ready for review", item.label, item.reason,
+                 "Review in OMA: " + link if link else ""]
+        return OmaAlert(kind, code, "\n\n".join(filter(None, lines)),
+                        (AlertButton("Confirm plan", "confirm", code, "primary"),
+                         AlertButton("Request changes", "comment", code)),
+                        "Reply to this message with the changes you want.",
+                        f'Reply "confirm" to this message, or send: confirm {code}\n'
+                        f"To change the plan, reply with the changes, or send: comment {code} <changes>")
+    if kind == "tool_approval":
+        lines = ["🔔 An OMA Console action needs approval", item.label,
+                 "Command:\n" + item.reason if item.reason else "", "Open in OMA: " + link if link else "",
+                 "Approve once runs it this one time. Approval for the session or always stays in OMA."]
+        return OmaAlert(kind, code, "\n\n".join(filter(None, lines)),
+                        (AlertButton("Approve once", "allow", code, "primary"), AlertButton("Deny", "deny", code, "danger")),
+                        "", f'Reply "approve" or "deny" to this message, or send: allow {code} or deny {code}')
+    if kind == "console_input":
+        choices = "\n".join(f"{number}. {choice}" for number, choice in enumerate(item.choices, 1))
+        lines = ["💬 An OMA Console chat needs your input", item.label, choices, "Open in OMA: " + link if link else ""]
+        answer = "your answer or a choice number" if item.choices else "your answer"
+        return OmaAlert(kind, code, "\n\n".join(filter(None, lines)),
+                        (AlertButton("Answer", "comment", code, "primary"),),
+                        f"Reply to this message with {answer}.",
+                        f"Reply to this message with {answer}, or send: comment {code} <answer>")
     if kind == "approval":
         lines = ["📝 A publication needs approval", "", item.label]
         if details_above:
@@ -176,6 +223,7 @@ def remember_alert(home: Path, kind: str, item: AttentionItem, platform: str, ch
         data[code] = {
             "kind": kind, "key": list(item.key), "label": item.label, "at": time.time(),
             "schedule_version": item.schedule_version, "messages": messages[-20:],
+            **({"choices": list(item.choices)} if item.choices else {}),
         }
         _save(home, data)
 
@@ -197,7 +245,7 @@ async def remember_message(platform: str, chat_id: str, code: str, message_id: O
 
 def _record(home: Path, code: str) -> Optional[dict]:
     record = _load(home).get(code)
-    return record if isinstance(record, dict) and record.get("kind") in ("approval", "blocker") else None
+    return record if isinstance(record, dict) and record.get("kind") in _RECORD_KINDS else None
 
 
 def _code_for_message(home: Path, platform: str, chat_id: str, message_id: str) -> Optional[str]:
@@ -265,42 +313,146 @@ def _task(home: Path, record: dict, actor: str, action: str, body: str) -> Actio
     return ActionResult(True, f"▶️ Unblocked by {actor}.", final=True)
 
 
-def _act_sync(home: Path, platform: str, chat_ids: tuple[str, ...], actor: str, action: str, code: str,
-              body: str) -> ActionResult:
+def _fix(home: Path, record: dict, actor: str) -> ActionResult:
+    from agent.runtime_scope import bind_profile_scope
+    from hermes_cli.oma_maintenance import MaintenanceError, request_fix
+
+    try:
+        with bind_profile_scope(home, hydrate_secrets=False):
+            outcome = request_fix(record["key"][1], actor)
+    except MaintenanceError as exc:
+        return ActionResult(False, str(exc), final=True)
+    if outcome == "recovered":
+        return ActionResult(False, "This incident has already recovered.", final=True)
+    if outcome == "paused":
+        return ActionResult(False, "Your request is on the incident card, but the Maintenance board is paused. "
+                                   "Resume it in OMA.")
+    detail = ("It is queued." if outcome == "queued"
+              else "Maintenance is already on it; your authorization is on its card.")
+    return ActionResult(True, f"🛠️ {actor} asked Maintenance to fix this incident. {detail}", final=True)
+
+
+def _onboarding(home: Path, record: dict, actor: str, action: str, body: str) -> ActionResult:
+    from agent.runtime_scope import bind_profile_scope
+    from hermes_cli.oma_workspace.attention import read_attention
+    from hermes_cli.oma_workspace.errors import WorkspaceError
+    from hermes_cli.oma_workspace.onboarding import confirm_onboarding, onboarding_progress, request_plan_changes
+
+    try:
+        with bind_profile_scope(home, hydrate_secrets=False):
+            if onboarding_progress(home)["confirmed"]:
+                return ActionResult(False, "This plan is already confirmed.", final=True)
+            current = [item.key for item in read_attention(home, "input")[0]]
+            if list(record["key"]) not in [list(key) for key in current]:
+                return ActionResult(False, "The plan changed after this alert. Use the latest plan alert.", final=True)
+            if action == "confirm":
+                confirm_onboarding(home)
+                return ActionResult(True, f"✅ Plan confirmed by {actor}. OMA is setting up the campaigns; they "
+                                          "stay paused until you resume them.", final=True)
+            request_plan_changes(home, actor, body)
+    except WorkspaceError as exc:
+        return ActionResult(False, str(exc))
+    return ActionResult(True, f"📝 {actor} asked for changes. OMA is revising the plan and will send it again "
+                              "when it's ready.", final=True)
+
+
+def _check(home: Path, platform: str, chat_ids: tuple[str, ...], action: str, code: str,
+           body: str) -> ActionResult | dict:
+    """The alert record ``action`` may act on, or the refusal."""
     if not _admitted(home, platform, chat_ids):
         return ActionResult(False, "This chat is not set up to act on OMA alerts.")
     record = _record(home, code)
     if record is None:
         return ActionResult(False, "This alert has expired. Open OMA to continue.", final=True)
-    expected = "approval" if action == "approve" else "blocker"
-    if record["kind"] != expected:
+    if record["kind"] not in _ACTION_KINDS.get(action, ()):
         return ActionResult(False, f"That action does not apply to this alert ({code}).")
+    if action == "comment" and not body.strip():
+        return ActionResult(False, "The message is empty.")
+    return record
+
+
+def _apply(home: Path, record: dict, actor: str, action: str, body: str) -> ActionResult:
     try:
-        if action == "approve":
+        if record["kind"] == "approval":
             return _approve(home, record, actor)
-        if action == "comment" and not body.strip():
-            return ActionResult(False, "The comment is empty.")
+        if record["kind"] == "incident":
+            return _fix(home, record, actor)
+        if record["kind"] == "input":
+            return _onboarding(home, record, actor, action, body.strip())
         return _task(home, record, actor, action, body.strip())
     except Exception:
         logger.warning("OMA alert %s action failed.", action, exc_info=True)
         return ActionResult(False, "OMA could not complete this action. Please try again in OMA.")
 
 
+async def _answer_console(record: dict, actor: str, action: str, body: str) -> ActionResult:
+    """Answer a Console run's approval or question with the same call the Console makes."""
+    from contextlib import nullcontext
+
+    from gateway.config import Platform
+    from gateway.platforms.api_server_authority_runs import respond_run
+    from persistence import AuthorityRefusal
+
+    runner = _RUNNER
+    adapter = (getattr(runner, "adapters", None) or {}).get(Platform.API_SERVER)
+    if adapter is None:
+        return ActionResult(False, "OMA can't reach this Console chat right now. Open OMA to continue.")
+    run_id, prompt_id, generation = record["key"]
+    if record["kind"] == "tool_approval":
+        kind, field, value = "approval", "choice", "once" if action == "allow" else "deny"
+        done = f"✅ Approved once by {actor}." if action == "allow" else f"🚫 Denied by {actor}."
+    else:
+        value, choices = body.strip()[:_COMMENT_LIMIT], record.get("choices") or []
+        if value.isdecimal() and 1 <= int(value) <= len(choices):
+            value = str(choices[int(value) - 1])
+        kind, field, done = "clarify", "answer", f"💬 Answer sent by {actor}."
+    scope = getattr(runner, "_standalone_launch_scope", None)
+    try:
+        with scope() if callable(scope) else nullcontext():
+            result = await respond_run(adapter, run_id, {"request_id": prompt_id, "execution_generation": generation,
+                                                         field: value}, kind=kind)
+    except AuthorityRefusal as exc:
+        if exc.reason in ("not_found", "stale_generation", "approval_not_pending"):
+            return ActionResult(False, "This request was already answered or its chat has ended.", final=True)
+        return ActionResult(False, "OMA could not send this answer. Please try again in OMA.")
+    except Exception:
+        logger.warning("OMA Console %s answer failed.", kind, exc_info=True)
+        return ActionResult(False, "OMA could not send this answer. Please try again in OMA.")
+    if isinstance(result, dict) and result.get("status") == "already_resolved":
+        return ActionResult(False, "This request was already answered.", final=True)
+    return ActionResult(True, done, final=True)
+
+
+async def _run(platform: str, chat_ids: tuple[str, ...], actor: str, action: str, code: str,
+               body: str) -> ActionResult:
+    home = _home()
+    checked = await asyncio.to_thread(_check, home, platform, chat_ids, action, code, body)
+    if isinstance(checked, ActionResult):
+        return checked
+    if checked["kind"] in _CONSOLE_KINDS:
+        return await _answer_console(checked, actor, action, body)
+    return await asyncio.to_thread(_apply, home, checked, actor, action, body)
+
+
 async def act(platform: str, chat_id: str, user_name: str, action: str, code: str, body: str = "", *,
               thread_id: str = "") -> ActionResult:
     """Run ``action`` for the alert ``code`` from a chat; ``chat_id``/``thread_id`` must be a destination."""
-    actor = _actor(user_name, platform)
-    return await asyncio.to_thread(
-        _act_sync, _home(), platform, (str(chat_id or ""), str(thread_id or "")), actor, action, code, body)
+    return await _run(platform, (str(chat_id or ""), str(thread_id or "")), _actor(user_name, platform),
+                      action, code, body)
 
 
 def _comment_prompt_sync(home: Path, platform: str, chat_ids: tuple[str, ...], code: str) -> ActionResult:
     if not _admitted(home, platform, chat_ids):
         return ActionResult(False, "This chat is not set up to act on OMA alerts.")
     record = _record(home, code)
-    if record is None or record["kind"] != "blocker":
+    if record is None or record["kind"] not in _ACTION_KINDS["comment"]:
         return ActionResult(False, "This alert has expired. Open OMA to continue.")
-    return ActionResult(True, f"💬 Reply to this message with your comment on: {record.get('label') or code}")
+    label = record.get("label") or code
+    if record["kind"] == "input":
+        return ActionResult(True, "📝 Reply to this message with the changes you want to the plan.")
+    if record["kind"] == "console_input":
+        return ActionResult(True, f"💬 Reply to this message with your answer to: {label}")
+    return ActionResult(True, f"💬 Reply to this message with your comment on: {label}")
 
 
 async def comment_prompt(platform: str, chat_id: str, code: str, *, thread_id: str = "") -> ActionResult:
@@ -318,6 +470,39 @@ async def comment_label(code: str) -> str:
     return await asyncio.to_thread(_comment_label_sync, _home(), code)
 
 
+def _comment_title_sync(home: Path, code: str) -> str:
+    record = _record(home, code)
+    return _COMMENT_TITLES.get(record["kind"], "Reply to OMA") if record else "Reply to OMA"
+
+
+async def comment_title(code: str) -> str:
+    """Title for a comment box: it names what the typed text does for this alert."""
+    return await asyncio.to_thread(_comment_title_sync, _home(), code)
+
+
+def _reply_action(kind: str, text: str) -> str:
+    """The action a plain reply to an alert of ``kind`` stands for, or ``hint``."""
+    word = text.lower().rstrip(".! ")
+    if kind == "approval":
+        return "approve" if word in _APPROVE_WORDS else "hint"
+    if kind == "tool_approval":
+        return "allow" if word in _APPROVE_WORDS else "deny" if word in _DENY_WORDS else "hint"
+    if kind == "incident":
+        return "fix" if word in _FIX_WORDS else "hint"
+    if kind == "input":
+        return "confirm" if word in _CONFIRM_WORDS else "comment"
+    if kind == "blocker":
+        return "unblock" if word in _UNBLOCK_WORDS else "comment"
+    return "comment"
+
+
+_HINTS = {
+    "approval": 'Reply "approve" to approve this publication (code {code}).',
+    "tool_approval": 'Reply "approve" to run it once, or "deny" (code {code}).',
+    "incident": 'Reply "fix" to ask Maintenance to fix this incident (code {code}).',
+}
+
+
 def _reply_target(home: Path, event: MessageEvent) -> Optional[tuple[str, str, str]]:
     """``(action, code, body)`` when the message answers an OMA alert, else None."""
     text = (event.text or "").strip()
@@ -333,33 +518,30 @@ def _reply_target(home: Path, event: MessageEvent) -> Optional[tuple[str, str, s
     code = _code_for_message(home, source.platform.value, str(source.chat_id), str(reply_to))
     if code is None or (record := _record(home, code)) is None:
         return None
-    word = text.lower().rstrip(".! ")
-    if record["kind"] == "approval":
-        return ("approve", code, "") if word in _APPROVE_WORDS else ("hint", code, "")
-    return ("unblock", code, "") if word in _UNBLOCK_WORDS else ("comment", code, text)
-
-
-def _intercept_sync(home: Path, event: MessageEvent) -> Optional[ActionResult]:
-    target = _reply_target(home, event)
-    if target is None:
-        return None
-    source = event.source
-    platform, chat_ids = source.platform.value, (str(source.chat_id or ""), str(source.thread_id or ""))
-    if not _admitted(home, platform, chat_ids):
-        return None  # not an alert chat: the message belongs to the agent
-    action, code, body = target
+    action = _reply_action(record["kind"], text)
     if action == "hint":
-        return ActionResult(False, f'Reply "approve" to approve this publication (code {code}).')
-    return _act_sync(home, platform, chat_ids, _actor(source.user_name or source.user_id, platform), action, code, body)
+        return ("hint", code, _HINTS[record["kind"]].format(code=code))
+    return (action, code, text if action == "comment" else "")
 
 
 async def intercept(event: MessageEvent) -> Optional[str]:
     """Handle a reply to an alert or a typed alert command; None leaves the message to the agent."""
     if getattr(event.source, "is_bot", False):
         return None
+    source = event.source
     try:
-        result = await asyncio.to_thread(_intercept_sync, _home(), event)
+        home = _home()
+        target = await asyncio.to_thread(_reply_target, home, event)
+        if target is None:
+            return None
+        platform, chat_ids = source.platform.value, (str(source.chat_id or ""), str(source.thread_id or ""))
+        if not await asyncio.to_thread(_admitted, home, platform, chat_ids):
+            return None  # not an alert chat: the message belongs to the agent
+        action, code, body = target
+        if action == "hint":
+            return body
+        result = await _run(platform, chat_ids, _actor(source.user_name or source.user_id, platform), action, code, body)
     except Exception:
         logger.debug("OMA alert reply check failed.", exc_info=True)
         return None
-    return result.message if result is not None else None
+    return result.message

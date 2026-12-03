@@ -6,6 +6,7 @@ Usage (with the Hermes environment's Python):
   board.py confirm <home>                  add the deferred stage; campaigns will stay paused
   board.py competitors <home>            the user asked for competitor research: add that stage
   board.py ads <home>                    the user asked for ads: the brand's, and the researched competitors'
+  board.py revise <home> --request-file F  before confirming, the user asked for changes: add a plan revision card
   board.py status <home>
 Run by the cards:
   board.py brief <home> <card-key>       a slot card prints its instructions once its target is known
@@ -59,7 +60,9 @@ from tools.skill_usage import skill_file_lock
 BOARD = "oma-onboarding"
 SKILLS = Path(__file__).resolve().parents[2]
 CARDS = Path(__file__).resolve().parents[1] / "references" / "cards"
-JUDGMENT = {"design-system", "landscape", "landscape-ads", "playbook", "playbook-refresh", "campaign"}
+JUDGMENT = {"design-system", "landscape", "landscape-ads", "playbook", "plan-revision", "playbook-refresh", "campaign"}
+FEEDBACK = "onboarding-feedback.md"
+REQUEST_LIMIT = 4000
 CREATOR = "oma-onboarding"
 CAMPAIGN_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SEO_CORE = ("content", "technical", "authority")
@@ -155,6 +158,15 @@ def first_stage(url: str) -> list[Spec]:
     ]
 
 
+def revisions(count: int) -> list[Spec]:
+    """Plan revisions the user asked for before confirming, each after the one before it."""
+    return [Spec(f"plan-revision-{n}", f"Strategy: revise the plan ({n})", "plan-revision",
+                 ("playbook",) if n == 1 else ("playbook", f"plan-revision-{n - 1}"), ("oma-playbook", "oma-campaigns"),
+                 values={"revision": n, "feedback": FEEDBACK},
+                 user_summary="Apply the changes you asked for to the playbook and the draft campaigns.")
+            for n in range(1, count + 1)]
+
+
 def confirmed_stage() -> list[Spec]:
     """The stage ``confirm`` adds; its parents include cards of the first stage."""
     return [
@@ -216,6 +228,7 @@ def competitor_ads() -> list[Spec]:
 def requested(state: dict) -> list[Spec]:
     """Every card the requested stages call for, parents first."""
     specs = first_stage(state.get("url", ""))
+    specs += revisions(int(state.get("revisions") or 0))
     specs += confirmed_stage() if state.get("confirmed_at") else []
     specs += competitor_research() if state.get("competitors_at") else []
     specs += own_ads() if state.get("ads_at") else []
@@ -330,6 +343,10 @@ def _first_done(cards: dict[str, dict]) -> bool:
     return all(cards.get(spec.key, {}).get("status") == "done" for spec in first_stage(""))
 
 
+def _revisions_done(cards: dict[str, dict], state: dict) -> bool:
+    return all(cards.get(spec.key, {}).get("status") == "done" for spec in revisions(int(state.get("revisions") or 0)))
+
+
 def _recover_review(graph: Graph) -> dict:
     """Recover saved plans created before board.py when the first stage was already recorded as done."""
     website = _load(graph.brand / "config.yaml").get("website") or {}
@@ -355,11 +372,45 @@ def confirm(graph: Graph) -> dict:
     state = _load(graph.state_path)
     if not state.get("url"):
         state = _recover_review(graph)
+    if not _revisions_done(existing, state):
+        raise SystemExit("ERROR: wait for the plan revision to finish before confirming")
     if not state.get("campaigns"):
         raise SystemExit("ERROR: the playbook card has not saved the campaign plan")
     cards = _extend(graph, state, existing, "confirmed_at")
     return {"board": BOARD, "cards": cards, "provisioning_job": _schedule_provisioning(graph),
             "next": "Campaigns are installed paused. Connect any needed tools before manually resuming them."}
+
+
+def revise(graph: Graph, request_file: Path) -> dict:
+    """Before confirmation: save the user's requested changes and add a card that applies them to the plan."""
+    existing = _ours(graph)
+    if not _first_done(existing):
+        raise SystemExit("ERROR: wait for all first stage cards to finish before changing the plan")
+    state = _load(graph.state_path)
+    if not state.get("url"):
+        raise SystemExit("ERROR: onboarding has not started; run board.py start first")
+    if state.get("confirmed_at"):
+        raise SystemExit("ERROR: the plan is already confirmed; change the campaigns in OMA")
+    if not _revisions_done(existing, state):
+        raise SystemExit("ERROR: a plan revision is already running; send more changes once it finishes")
+    try:
+        request = json.loads(request_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"ERROR: cannot read the change request: {exc}") from None
+    author, text = (request.get(key) if isinstance(request, dict) else None for key in ("author", "text"))
+    if not (isinstance(text, str) and text.strip() and len(text) <= REQUEST_LIMIT and isinstance(author, str)):
+        raise SystemExit(f"ERROR: the change request needs an author and up to {REQUEST_LIMIT} characters of text")
+    count = int(state.get("revisions") or 0) + 1
+    now = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+    author = " ".join(author.split())[:128] or "someone"
+    with (graph.brand / FEEDBACK).open("a", encoding="utf-8") as handle:
+        handle.write(f"## Revision {count}\n\nRequested by {author} on {now}.\n\n{text.strip()}\n\n")
+    state = {**state, "revisions": count}
+    _dump(graph.state_path, state)
+    graph.model = graph.model or state.get("synthesis_model")
+    _create_all(graph, requested(state), existing)
+    return {"board": BOARD, "cards": [card for card in graph.created if card["key"] not in existing],
+            "next": "the plan is revised; review it again before confirming (board.py confirm)"}
 
 
 def competitors(graph: Graph) -> dict:
@@ -795,7 +846,9 @@ def status(graph: Graph) -> dict:
             "first_stage_created": all(spec.key in existing for spec in first_stage("")),
             "stage": "confirmed" if state.get("confirmed_at") else "first",
             "requested": [name for name, flag in (("competitors", "competitors_at"), ("ads", "ads_at")) if state.get(flag)],
-            "awaiting_confirmation": _first_done(existing) and not state.get("confirmed_at"),
+            "awaiting_confirmation": (_first_done(existing) and _revisions_done(existing, state)
+                                      and not state.get("confirmed_at")),
+            "revisions": int(state.get("revisions") or 0),
             "campaigns": state.get("campaigns", []), "provisioned": state.get("provisioned", {})}
 
 
@@ -806,6 +859,8 @@ COMMANDS = {
                 lambda graph, args: confirm(graph)),
     "competitors": ((), lambda graph, args: competitors(graph)),
     "ads": ((), lambda graph, args: ads(graph)),
+    "revise": ((("--request-file", {"type": Path, "required": True}),),
+               lambda graph, args: revise(graph, args.request_file)),
     "brief": ((("key", {}),), lambda graph, args: brief(graph, args.key)),
     "slots": ((), lambda graph, args: slots(graph)),
     "campaigns": ((("plan", {"type": Path}), ("--require-seo-coverage", {"action": "store_true"}),

@@ -712,3 +712,44 @@ def test_provision_retries_job_sync_and_leaves_jobs_disabled_until_manual_resume
     assert json.loads(resumed.stdout)["state"] == "resumed"
     job = json.loads(jobs_file.read_text())["jobs"][0]
     assert job["enabled"] and queued(job)
+
+
+@pytest.mark.platforms("posix")
+def test_change_requests_revise_the_plan_before_confirmation(board):
+    run, tasks, home = board.run, board.tasks, board.home
+    _start(run, home)
+    request = home / "request.json"
+    _write(request, {"author": "Ana (telegram)", "text": "Drop TikTok and lead with Reddit."})
+    early = board.cli("revise", str(home), "--request-file", str(request), worker=False)
+    assert early.returncode != 0 and "first stage" in early.stderr
+
+    plan = home / "plan.yaml"
+    _write(plan, {"campaigns": [{"id": "social", "name": "Social", "description": "Grow the community.",
+                                 "agents": ["orchestrator", "publisher"]}]})
+    run("campaigns", str(home), str(plan))
+    board.finish(*tasks())
+    added = json.loads(run("revise", str(home), "--request-file", str(request), worker=False))
+    assert [card["key"] for card in added["cards"]] == ["plan-revision-1"]
+    cards = tasks()
+    revision = cards["Strategy: revise the plan (1)"]
+    assert _parents(cards)("Strategy: revise the plan (1)") == {"Strategy: playbook and campaigns"}
+    assert "## Revision 1" in revision["body"] and "onboarding-feedback.md" in revision["body"]
+    feedback = (home / "oma" / "brand" / "onboarding-feedback.md").read_text()
+    assert "Requested by Ana (telegram)" in feedback and "Drop TikTok and lead with Reddit." in feedback
+
+    # One revision at a time, and confirmation waits for it.
+    busy = board.cli("revise", str(home), "--request-file", str(request), worker=False)
+    assert busy.returncode != 0 and "already running" in busy.stderr
+    waiting = board.cli("confirm", str(home), worker=False)
+    assert waiting.returncode != 0 and "revision to finish" in waiting.stderr
+    assert json.loads(run("status", str(home), worker=False))["awaiting_confirmation"] is False
+
+    board.finish("Strategy: revise the plan (1)")
+    _write(request, {"author": "Ana (telegram)", "text": "Add an email campaign."})
+    run("revise", str(home), "--request-file", str(request), worker=False)
+    assert _parents(tasks())("Strategy: revise the plan (2)") == {
+        "Strategy: playbook and campaigns", "Strategy: revise the plan (1)"}
+    board.finish("Strategy: revise the plan (2)")
+    run("confirm", str(home), worker=False)
+    late = board.cli("revise", str(home), "--request-file", str(request), worker=False)
+    assert late.returncode != 0 and "already confirmed" in late.stderr

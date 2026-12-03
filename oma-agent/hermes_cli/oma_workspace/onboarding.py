@@ -27,6 +27,13 @@ BOARD = "oma-onboarding"
 KEY = re.compile(r"onboarding:([a-z0-9][a-z0-9-]{0,63})")
 CAMPAIGN_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 RESEARCH = ("brand-core", "market", "creatives-own", "playbook")
+REVISION = re.compile(r"plan-revision-[1-9][0-9]{0,2}")
+REQUEST_LIMIT = 4000
+
+
+def revision_keys(cards: list[dict]) -> tuple[str, ...]:
+    """Keys of the plan revision cards a user's change requests added before confirmation."""
+    return tuple(card["key"] for card in cards if REVISION.fullmatch(card["key"]))
 
 
 def _state(home: Path) -> dict:
@@ -112,10 +119,36 @@ def start_onboarding(home: Path, url: str) -> dict:
     return _run(home, "start", "--url", url)
 
 
-def confirm_onboarding(home: Path) -> dict:
-    cards = {card["key"]: card["status"] for card in onboarding_progress(home)["cards"]}
+def _plan_cards(home: Path) -> dict:
+    progress = onboarding_progress(home)
+    cards = {card["key"]: card["status"] for card in progress["cards"]}
     if any(cards.get(key) != "done" for key in RESEARCH):
         raise WorkspaceError(409, "The plan isn’t ready yet. Confirm once the research finishes.")
+    if any(cards[key] != "done" for key in revision_keys(progress["cards"])):
+        raise WorkspaceError(409, "The plan is being revised. Confirm once the revision finishes.")
+    return progress
+
+
+def request_plan_changes(home: Path, author: str, text: str) -> dict:
+    """Save the user's requested changes and add a card that revises the plan before confirmation."""
+    text = text.strip() if isinstance(text, str) else ""
+    if not text:
+        raise WorkspaceError(400, "Describe the changes you want to the plan.")
+    if len(text) > REQUEST_LIMIT:
+        raise WorkspaceError(400, f"Keep plan changes under {REQUEST_LIMIT} characters.")
+    if _plan_cards(home)["confirmed"]:
+        raise WorkspaceError(409, "The plan is already confirmed. Change the campaigns in OMA.")
+    request = managed_path(home, "oma", "brand", ".onboarding-request.json")
+    request.parent.mkdir(parents=True, exist_ok=True)
+    request.write_text(json.dumps({"author": _text(author, 128) or "someone", "text": text}), encoding="utf-8")
+    try:
+        return _run(home, "revise", "--request-file", str(request))
+    finally:
+        request.unlink(missing_ok=True)
+
+
+def confirm_onboarding(home: Path) -> dict:
+    _plan_cards(home)
     # An older copy of board.py must not interpret confirmation as permission to start.
     return {**_run(home, "confirm", "--keep-paused"), "startCampaigns": False}
 

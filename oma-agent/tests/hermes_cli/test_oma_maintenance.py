@@ -166,3 +166,38 @@ def test_native_operator_can_broker_legacy_default_board_maintenance_request(ins
         assert [t.title for t in kb.list_tasks(conn)] == ["Manual review"]
     with connect_closing(board="default") as conn:
         assert not kb.list_tasks(conn)
+
+
+def test_fix_request_authorizes_and_requeues_the_incident_card(installation):
+    from hermes_cli.oma_maintenance import MaintenanceError, ensure, publish, request_fix
+
+    ensure()
+    record = incident()
+    task_id = publish(record)["task_id"]
+    with pytest.raises(MaintenanceError, match="no longer on the Maintenance board"):
+        request_fix(str(uuid4()), "Ana (telegram)")
+
+    # Still queued or running: the authorization goes on the card for the current run.
+    assert request_fix(record["id"], "Ana (telegram)") == "working"
+    with connect_closing(board="maintenance") as conn:
+        [comment] = kb.list_comments(conn, task_id)
+        assert comment.author == "Ana (telegram)" and "smallest fix" in comment.body
+        assert "does not authorize destructive" in comment.body
+        assert kb.block_task(conn, task_id, reason="Needs approval to restart wordpress-demo.")
+
+    # Blocked for approval: the request unblocks it.
+    assert request_fix(record["id"], "Ana (telegram)") == "queued"
+    with connect_closing(board="maintenance") as conn:
+        assert kb.get_task(conn, task_id).status != "blocked"
+        conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", (task_id,))
+        conn.commit()
+
+    # Assessed and closed while still open: one fix card carries the authorization, once per episode.
+    assert request_fix(record["id"], "Ana (telegram)") == "queued"
+    assert request_fix(record["id"], "Ana (telegram)") == "queued"
+    with connect_closing(board="maintenance") as conn:
+        fixes = [task for task in kb.list_tasks(conn) if task.idempotency_key == f"{record['id']}:fix:{record['last_seen']}"]
+        assert len(fixes) == 1 and fixes[0].assignee == "maintenance" and "smallest fix" in fixes[0].body
+
+    publish({**record, "state": "recovered", "last_seen": record["last_seen"] + 1})
+    assert request_fix(record["id"], "Ana (telegram)") == "recovered"

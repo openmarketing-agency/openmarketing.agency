@@ -20,7 +20,7 @@ from agent.runtime_scope import bind_profile_scope
 from agent.secret_scope import load_env_file
 from gateway.config import Platform
 from gateway.delivery import looks_like_telegram_private_chat_id, resolve_delivery_transport
-from gateway.oma_alert_actions import build_alert, remember_alert
+from gateway.oma_alert_actions import bind_runner, build_alert, remember_alert
 from gateway.session_identity import identity_of
 from hermes_cli.config import FailedConfigRead, cfg_get, read_raw_config_readonly
 from hermes_cli.managed_scope import load_managed_config, load_managed_env
@@ -126,17 +126,22 @@ class Settings:
 
 
 def _console_alerts(runner) -> dict[str, list[AttentionItem]]:
-    from gateway.platforms.api_server_authority_runs import console_attention_prompts
-    from hermes_cli.oma_workspace.attention import AttentionItem
+    """Console prompts as alerts: what the agent wants to run, or what it asked, so a chat can answer."""
+    from gateway.platforms.api_server_authority_runs import console_attention_details
+    from hermes_cli.oma_workspace.attention import AttentionItem, _chat_block, _chat_text
 
     items = {kind: [] for kind in _CONSOLE_KINDS}
-    for run_id, prompt_id, generation, kind in console_attention_prompts(runner):
-        topic = "tool_approval" if kind == "approval" else "console_input"
-        items[topic].append(AttentionItem(
-            (run_id, prompt_id, generation),
-            "Return to the Console conversation to respond.",
-            "/dashboard",
-        ))
+    for run_id, prompt_id, generation, kind, prompt in console_attention_details(runner):
+        key = (run_id, prompt_id, generation)
+        if kind == "approval":
+            items["tool_approval"].append(AttentionItem(
+                key, _chat_text(prompt.get("description"), 300) or "An agent wants to run a command.",
+                "/dashboard", _chat_block(prompt.get("command"), 600)))
+        else:
+            choices = prompt.get("choices") if isinstance(prompt.get("choices"), list) else []
+            items["console_input"].append(AttentionItem(
+                key, _chat_block(prompt.get("question"), 600) or "An agent asked a question.", "/dashboard",
+                choices=tuple(filter(None, (_chat_text(choice, 100) for choice in choices[:10])))))
     return items
 
 
@@ -330,7 +335,8 @@ class OmaNotifications:
                 sent_id = await self._send_alert(runner, target, kind, item, settings.console_url)
                 if sent_id is None:
                     break
-                if target.actionable and kind in _ACTION_KINDS:
+                if target.actionable:
+                    # Every alert kind can be answered from the chat that received it.
                     await asyncio.to_thread(remember_alert, self.home, kind, item, target.platform, target.chat_id, sent_id)
                 if item.image_url:
                     await self._send_image(runner, target, item.image_url)
@@ -448,6 +454,7 @@ class OmaNotifications:
             logger.debug("OMA alert image send failed on %s.", target.platform)
 
     async def run(self, runner) -> None:
+        bind_runner(runner)
         while runner._running:
             try:
                 with runner._standalone_launch_scope():
