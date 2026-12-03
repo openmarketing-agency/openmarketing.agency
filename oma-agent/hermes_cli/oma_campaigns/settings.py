@@ -10,6 +10,7 @@ from hermes_cli.config_home import OMA_BASE_TOOLSETS, OMA_CAMPAIGN_SKILL, OMA_EA
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.source import _member, campaign_role_id, read_mapping
 from hermes_constants import VALID_REASONING_EFFORTS
+from tools.mcp_approved_http import POLICY_KEY
 from toolsets import resolve_toolset
 
 
@@ -46,6 +47,11 @@ def credential_keys(effective: dict) -> set[str]:
             continue
         keys.add(name)
     return keys
+
+
+def inline_mcp_credential_keys(servers: dict) -> set[str]:
+    return credential_keys({"mcp_servers": {name: server for name, server in servers.items()
+                                            if POLICY_KEY in server and "url" in server}})
 
 
 def read_agent_record(home: Path, campaign_id: str, agent_id: str) -> tuple[Path, dict]:

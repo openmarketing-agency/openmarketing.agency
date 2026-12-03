@@ -6,6 +6,7 @@ import json
 import re
 
 from hermes_cli.oma_campaigns.integrations import canonical_integration_id, integration_catalog
+from tools.mcp_approved_http import POLICY_KEY, approved_https_url, checked_auth_refs, load_endpoints
 
 CONNECTIONS = "integration_connections"
 APPLIED = "integration_connections_applied"
@@ -25,6 +26,17 @@ _FIELDS = {
 }
 
 
+def default_composio_router(record: Mapping) -> tuple[bool, Mapping | None]:
+    """Distinguish a managed or explicitly cleared router from unmanaged native settings."""
+    connections = record.get(CONNECTIONS)
+    if isinstance(connections, Mapping) and COMPOSIO in connections:
+        binding = connections[COMPOSIO]
+        if not isinstance(binding, Mapping):
+            return True, None
+        return True, {key: binding[key] for key in ("url", "headers") if key in binding}
+    return "composio_router" in record, record.get("composio_router")
+
+
 def matches(pattern: re.Pattern, value: object) -> bool:
     return isinstance(value, str) and len(value) <= 64 and bool(pattern.fullmatch(value))
 
@@ -35,12 +47,31 @@ def parse_binding(value: object) -> dict | None:
     if not isinstance(value, Mapping):
         raise ValueError("Choose a valid integration binding by ID.")
     source = value.get("source")
+    if source == "external-mcp" and set(value) in ({"source", "url"}, {"source", "url", "headers"}):
+        url = value["url"]
+        if not approved_https_url(url, (url,)):
+            raise ValueError("Inline External MCP requires an exact operator-approved HTTPS URL.")
+        return {**value, **({"headers": checked_auth_refs(value["headers"])} if "headers" in value else {})}
     fields = _FIELDS.get(source) if isinstance(source, str) else None
     if fields is None or set(value) != {"source", *fields} or any(
         not matches(pattern, value[key]) for key, pattern in fields.items()
     ):
-        raise ValueError("Choose a valid integration binding by ID. URLs and credentials do not belong in the binding.")
+        raise ValueError("Choose a valid integration binding. Use an endpoint ID or an inline External MCP URL, not both.")
     return dict(value)
+
+
+def inline_endpoint_id(url: str, endpoints: Mapping) -> str | None:
+    matching = [name for name, endpoint in endpoints.items() if endpoint.url == url]
+    return matching[0] if len(matching) == 1 else None
+
+
+def inline_mcp_server(binding: Mapping) -> dict:
+    url = binding["url"]
+    ident = inline_endpoint_id(url, load_endpoints())
+    if not ident:
+        raise ValueError("Inline External MCP requires exactly one matching operator-approved HTTPS URL.")
+    headers = checked_auth_refs(binding.get("headers", {}), ident)
+    return {POLICY_KEY: ident, "url": url, **({"headers": headers} if headers else {})}
 
 
 def selected_ids(campaign: Mapping) -> list[str]:
@@ -143,16 +174,25 @@ def routed_servers(campaign: Mapping, servers: Mapping, *, managed: bool = True)
     if managed:
         for key, source in sources.items():
             if source == "external-mcp":
-                if WORKSPACE_ENDPOINT.fullmatch(bindings[key]["endpoint_id"]):
+                binding = bindings[key]
+                if WORKSPACE_ENDPOINT.fullmatch(binding.get("endpoint_id", "")):
                     # Only Workspace can grant this binding during a full campaign sync.
                     continue
                 if EXTERNAL_PREFIX + key in effective:
                     raise ValueError("An operator MCP server conflicts with a managed integration name.")
-                effective[EXTERNAL_PREFIX + key] = {"oma_approved_endpoint": bindings[key]["endpoint_id"]}
+                effective[EXTERNAL_PREFIX + key] = inline_mcp_server(binding) if "url" in binding else {
+                    POLICY_KEY: binding["endpoint_id"],
+                }
     return effective
 
 
 def _role_connections(campaign: Mapping | None, agent: Mapping) -> dict:
+    if campaign is None and agent.get("id") == "default":
+        connections = agent.get(CONNECTIONS)
+        if isinstance(connections, Mapping) and COMPOSIO in connections:
+            # The default agent's connection defines the router, not an app selection.
+            others = {key: value for key, value in connections.items() if key != COMPOSIO}
+            agent = {CONNECTIONS: others} if others else {}
     overrides = saved_bindings(agent)
     if campaign is None:
         return {"integrations": list(overrides), **({CONNECTIONS: overrides} if CONNECTIONS in agent else {})}
@@ -163,6 +203,8 @@ def _role_connections(campaign: Mapping | None, agent: Mapping) -> dict:
         # A stale role override must not re-enable a router the campaign did not select.
         if binding and binding["source"] == COMPOSIO and binding != original:
             continue
+        if binding and binding != original and any(item and "url" in item for item in (original, binding)):
+            raise ValueError("Set the inline External MCP destination in the campaign YAML, not in an agent override.")
         # Private credentials and publishing approvals are tied to the campaign's
         # exact managed destination, never to an agent-authored replacement.
         if binding != original and any(item and (
@@ -180,11 +222,12 @@ def role_routing(campaign: Mapping | None, defaults: Mapping, record: Mapping, n
     previous = set(native.get(MANAGED_MCP, []))
     unmanaged = {name: server for name, server in native.get("mcp_servers", {}).items()
                  if name not in previous and not name.startswith((EXTERNAL_PREFIX, "oma-custom-"))}
-    if campaign is None and record.get("id") == "default" and "composio_router" in record:
-        unmanaged.pop("composio", None)
-        # Setup owns the workspace router; campaign profiles opt in separately.
-        if record["composio_router"] is not None:
-            managed["composio"] = record["composio_router"]
+    if campaign is None and record.get("id") == "default":
+        configured, router = default_composio_router(record)
+        if configured:
+            unmanaged.pop(COMPOSIO, None)
+            if router is not None:
+                managed[COMPOSIO] = router
     unmanaged = routed_servers(routes, unmanaged, managed=False)
     servers = {**unmanaged, **managed}
     return {

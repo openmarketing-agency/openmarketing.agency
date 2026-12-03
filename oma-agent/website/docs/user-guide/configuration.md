@@ -169,7 +169,9 @@ Both apply these settings from the saved OMA records:
   the campaign by integration ID. An omitted entry inherits; `null` disconnects
   an MCP integration for that agent. OMA-managed app destinations are set on the
   campaign, not per role. External MCP entries reference operator-approved
-  endpoint IDs; Composio selections use the shared router. Install and sync
+  endpoint IDs; Composio selections use the shared router. For the default
+  standalone agent, `integration_connections.composio` instead stores the
+  router URL and a header reference to `${COMPOSIO_API_KEY}`. Install and sync
   generate `mcp_servers` and admit their toolsets only in the native Hermes
   profile. Authored `mcp_servers` and `effective` in OMA records are not supported.
 - **Tool and skill settings:** Sync enforces the same baseline, including
@@ -267,7 +269,7 @@ existing `wordpress-com` IDs still resolve. In the integration catalog,
 catalog metadata, not a check for an installed app or a configured connector.
 
 Set `integration_categories: ["social media accounts", analytics]` in the campaign
-record to suggest types of tools, including before choosing a connector. Use exact
+record to describe relevant catalog categories before choosing a connector. Use exact
 labels from `hermes_cli/oma_campaigns/schemas/composio-categories.json`. The list is
 optional, and does not connect accounts or replace the IDs in `integrations`.
 

@@ -35,7 +35,7 @@ plans:
 
 This campaign uses `seo-blog-engine` as a drafting reference. Prepare the roster's agent records first, then use `campaign.py create <definition.yaml>`. It writes `oma/campaigns/seo/config.yaml` with lifecycle and routing metadata, provisions the team and an empty Kanban board, and leaves the campaign paused. The reference, prerequisite and publication rules do not become separate campaign keys.
 
-`integrations` names the campaign’s selected connections. `integration_categories` suggests where to look while the provider is unknown. During onboarding, tie each [optional Composio suggestion](campaign-tools.md) to a step in `plans`. A campaign with a native way to start can keep `integrations: []`.
+`integrations` names the providers the campaign plans to use. An ID declares a dependency, not account access or permission to act. `integration_categories` records catalog categories when a provider is not yet chosen. A plan that needs only native tools can use `integrations: []`.
 
 ## Agent record
 

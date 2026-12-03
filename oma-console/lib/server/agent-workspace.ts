@@ -97,7 +97,6 @@ const campaign = record.extend({
   goals: strings, plans: strings, board: z.string(),
   integrationConfigInvalid: z.boolean().optional(),
   requiredIntegrations: z.array(campaignIntegration).optional(),
-  suggestedIntegrations: z.array(campaignIntegration).optional(),
   integrationCategories: strings.optional(),
 
   installationState: z.string().optional(), model: z.string().optional(),
@@ -548,12 +547,19 @@ const toolIntegration = z.object({
   binding: integrationBinding.nullable(), deployments: z.array(deployment), local_status: z.string().nullish(),
   external_endpoints: z.array(z.object({ id: connectionId, name: z.string() })), applied: z.boolean(),
   explicit: z.boolean().optional(), effective_source: z.enum(["oma-managed", "composio", "external-mcp"]).nullish(),
-  composio_status: z.string().optional(), suggested: z.boolean().optional(),
+  composio_status: z.string().optional(),
 }).transform((row) => row.id === "wordpress" && row.name.toLowerCase() === "wordpress" ? { ...row, name: "WordPress" } : row);
 export type ToolIntegration = z.infer<typeof toolIntegration>;
 const toolConnections = z.object({
   configured: z.boolean(), connections: z.record(toolkitSlug, z.boolean().nullable()),
-  revision: revision.optional(), integrations: z.array(toolIntegration).optional(),
+  revision: revision.optional(),
+  // Old Agents included undeclared recommendations; do not render them or treat them as required for start.
+  integrations: z.preprocess(
+    (rows) => Array.isArray(rows)
+      ? rows.filter((row: unknown) => !(row && typeof row === "object" && "suggested" in row && row.suggested === true))
+      : rows,
+    z.array(toolIntegration).optional(),
+  ),
 });
 export type CampaignToolConnections = z.infer<typeof toolConnections>;
 
@@ -583,19 +589,6 @@ function parseCampaignToolConnections(value: unknown): CampaignToolConnections {
   return result.data;
 }
 
-const toolSuggestionRequest = z.strictObject({ revision });
-const toolSuggestionReceipt = z.object({ revision, taskCount: z.number().int().nonnegative(), suggestionCount: z.number().int().nonnegative() });
-
-/** Ask the Workspace to suggest and save tools using the current campaign plan revision. */
-export async function suggestToolsFromCampaignPlan(id: string, input: unknown) {
-  if (!workspaceId.safeParse(id).success) throw new WorkspaceRequestError(404, "Campaign not found.");
-  const parsed = toolSuggestionRequest.safeParse(input);
-  if (!parsed.success) throw new WorkspaceRequestError(422, "Reload the campaign before suggesting tools from its plan.");
-  const result = toolSuggestionReceipt.safeParse(await workspaceRequest(`/workspace/campaigns/${id}/tool-plan`, parsed.data, "POST"));
-  if (!result.success) throw new WorkspaceRequestError(502, "Couldn’t confirm the saved tool suggestions. Reload the campaign and check its plan.");
-  return result.data;
-}
-
 /** Ask the Workspace to check saved campaigns and save an AI search proposal when needed. */
 export async function requestCampaignSuggestion(input: unknown) {
   const parsed = campaignSuggestionRequest.safeParse(input);
@@ -614,7 +607,7 @@ async function campaignToolReadiness(campaign: SavedCampaign, start: boolean) {
     // Older agents may not implement this read or may fail it when Composio is unavailable.
     if (!(error instanceof WorkspaceRequestError)) throw error;
   }
-  const selected = tools?.integrations?.filter((row) => !row.suggested);
+  const selected = tools?.integrations;
   if (!selected || !tools) return "Couldn’t verify the campaign’s tool connections. Open Tools and try again.";
   const missing = selected.filter((row) => !row.effective_source && !row.explicit && !row.binding);
   if (missing.length) return `Choose a connection in Tools for: ${missing.map(({ name }) => name).join(", ")}.`;
@@ -635,7 +628,7 @@ async function campaignToolReadiness(campaign: SavedCampaign, start: boolean) {
 }
 
 const integrationConnectionUpdate = z.strictObject({
-  revision, integration_id: workspaceId, binding: integrationBinding,
+  revision, integration_id: workspaceId, binding: integrationBinding.nullable(),
 });
 
 /** Stage the desired connection only. The agent verifies the target and the expected revision. */

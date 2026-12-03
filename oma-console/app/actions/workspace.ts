@@ -77,7 +77,7 @@ export async function saveCampaignPlanAction(id: string, _previous: CampaignConf
 }
 
 export async function saveCampaignIntegrationConnectionAction(
-  id: string, integrationId: string, binding: IntegrationBinding, revision: string,
+  id: string, integrationId: string, binding: IntegrationBinding | null, revision: string,
 ) {
   return runCampaignAction(id, () => saveCampaignIntegrationConnection(id, {
     revision, integration_id: integrationId, binding,

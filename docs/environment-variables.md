@@ -81,6 +81,20 @@ In **Campaign → Tools**, pick an integration such as **Google Analytics 4** an
 
 The separate operator-approved `./.oma/external-mcp-endpoints.json` file still works. Its endpoint IDs map to `name`, `url` (exact HTTPS Streamable HTTP endpoint), and `ip` (approved public IPv4). Use a regular file readable by the Agent account and writable only by the administrator, for example mode `0644` in the administered `.oma` directory. This file does **not** support credentials. Keep IDs stable; don’t reuse an ID for a different service. Native OMA passes its path to Workspace, Gateway, and Kanban. In standalone launches configure `OMA_EXTERNAL_MCP_ENDPOINTS_FILE` in all processes that validate or open the connection. This older transport uses the operator’s pinned IP without a runtime hostname lookup.
 
+You can also author the exact URL in the campaign YAML instead of an `endpoint_id`. The URL must match exactly one entry in the operator-owned file. With an approved entry named `hacker-news-reader`:
+
+```yaml
+integrations: [hacker-news]
+integration_connections:
+  hacker-news:
+    source: external-mcp
+    url: https://reader.example.com/mcp
+    headers:
+      Authorization: 'Bearer ${OMA_DIRECT_MCP_HACKER_NEWS_READER__API_KEY}'
+```
+
+Omit `headers` when no authentication is needed. Header values must use `OMA_DIRECT_MCP_<ENDPOINT_ID>__<NAME>` references (uppercase the ID and replace hyphens with underscores), optionally prefixed with `Bearer ` or `Basic `. Never put literal tokens in YAML. A normal **Sync tools** request sends no credentials. Store the key in the applicable profiles’ credentials, or supply it explicitly in the authenticated campaign sync request’s `env` field; sync writes it only to profiles that reference it. Unlike the Console-registered route, profiles using the inline form hold their own upstream credentials. The transport still pins the approved IP and never follows redirects. Revoking the registry entry or changing its URL stops the old connection from sending headers.
+
 Every platform publishes through the same campaign publication flow. A writer saves the content with its `platform` and `account` (for WordPress the site, for Listmonk the mailing list). The campaign's mode decides whether a person approves it: `approve` and `control` wait for a person, and `yolo` approves automatically. OMA then assigns the approved revision to the publisher. The publisher claims it, publishes it with its own tools, reads the item back, and runs `publications finish` with the item's ID and URL. OMA shows the publication as published only after that receipt. Workspace does not publish anything itself.
 
 For WordPress and Listmonk, the publisher's tool is the app's own REST API, served on the campaign's managed MCP route as `wordpress_api` or `listmonk_api`. Select the app as **OMA-managed** in **Campaign → Tools** and click **Connect**, then **Sync tools** or **Start campaign**. Workspace attaches the stored credential to each call and forwards it to the pinned deployment; agents never see the credential. Every campaign agent can call these tools, and the calls are not checked against publication approvals.

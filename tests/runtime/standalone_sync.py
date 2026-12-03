@@ -258,7 +258,10 @@ with TemporaryDirectory(prefix="oma-agent-sync-") as temporary:
             status, staged = request(address, "POST", endpoint, {**composio, "setComposioKey": "x-consumer-api-key"})
             assert status == 200, staged
             server_config = {"url": composio_url, "headers": {"x-consumer-api-key": "${COMPOSIO_API_KEY}"}}
-            assert safe_load(record.read_bytes())["composio_router"] == server_config
+            connections = {"composio": {"source": "composio", **server_config}}
+            saved = safe_load(record.read_bytes())
+            assert saved["integration_connections"] == connections
+            assert "composio_router" not in saved
             assert "mcp_servers" not in safe_load(saved_maintenance.read_bytes())
             composio_env = {"env": {"COMPOSIO_API_KEY": consumer_key}}
             assert post(address, "maintenance", {"revision": staged["revisions"]["maintenance"], **composio_env})[0] == 422
@@ -278,14 +281,30 @@ with TemporaryDirectory(prefix="oma-agent-sync-") as temporary:
                                                        "composioUrl": "https://other.example.com/mcp"})[0] == 422
             status, staged = request(address, "POST", endpoint, {**composio, "revision": settings["revision"]})
             assert status == 200, staged
-            assert safe_load(record.read_bytes())["composio_router"] == server_config
+            assert safe_load(record.read_bytes())["integration_connections"] == connections
+            # Older saves migrate even on a model-only update, with no key rotation.
+            for legacy in ({"composio_router": server_config}, {"mcp_servers": {"composio": server_config}}):
+                saved = safe_load(record.read_bytes())
+                del saved["integration_connections"]
+                atomic_config_replace(record, {**saved, **legacy})
+                settings = request(address, "GET", "/workspace")[1]["standaloneModels"]
+                assert (settings["composioUrl"], settings["hasComposioKey"]) == (composio_url, True)
+                status, staged = request(address, "POST", endpoint, {**openai, "revision": settings["revision"]})
+                assert status == 200, staged
+                saved = safe_load(record.read_bytes())
+                assert saved["integration_connections"] == connections
+                assert not saved.keys() & legacy.keys()
+                assert post(address, "default", {"revision": staged["revisions"]["default"]})[0] == 200
+                assert load_env_file(home / ".env")["COMPOSIO_API_KEY"] == consumer_key
             # A project key replaces the consumer header with x-api-key.
             settings = request(address, "GET", "/workspace")[1]["standaloneModels"]
             status, staged = request(address, "POST", endpoint, {**composio, "revision": settings["revision"],
                                                                  "setComposioKey": "x-api-key"})
             assert status == 200, staged
             project_config = {"url": composio_url, "headers": {"x-api-key": "${COMPOSIO_API_KEY}"}}
-            assert safe_load(record.read_bytes())["composio_router"] == project_config
+            assert safe_load(record.read_bytes())["integration_connections"] == {
+                "composio": {"source": "composio", **project_config},
+            }
             project_key = "ak_fixture-project-key"
             assert post(address, "default", {"revision": staged["revisions"]["default"],
                                              "env": {"COMPOSIO_API_KEY": project_key}})[0] == 200
@@ -297,7 +316,7 @@ with TemporaryDirectory(prefix="oma-agent-sync-") as temporary:
             status, staged = request(address, "POST", endpoint, {**composio, "revision": settings["revision"],
                                                                  "composioUrl": ""})
             assert status == 200, staged
-            assert safe_load(record.read_bytes())["composio_router"] is None
+            assert safe_load(record.read_bytes())["integration_connections"] == {"composio": None}
             assert post(address, "default", {"revision": staged["revisions"]["default"]})[0] == 200
             assert not safe_load(native.read_bytes()).get("mcp_servers")
             assert request(address, "GET", "/workspace")[1]["standaloneModels"]["composioUrl"] == ""

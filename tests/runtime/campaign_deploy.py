@@ -81,10 +81,10 @@ def verify(home):
     record = root / "campaigns" / campaign_id / "config.yaml"
     record.parent.mkdir(parents=True)
     plan = {"name": "Fixture campaign", "description": "Fixture plan.", "goals": ["Reach developers"], "plans": ["Review current docs"]}
-    tool_suggestions = ["google_analytics", "github"]
     data = {
         "id": campaign_id, **plan, "orchestrator": agent_id, "agents": [agent_id, reviewer_id, publisher_id],
-        "tool_suggestions": tool_suggestions,
+        "integrations": ["github"], "integration_connections": {"github": None},
+        "tool_suggestions": ["google_analytics", "invalid/path"],  # An older saved record, not an authored field.
     }
     validate_record("campaign", data, record)
     validate_record("campaign", {**data, "integrations": ["discord", "facebook"]}, record)
@@ -96,13 +96,7 @@ def verify(home):
             assert "integrations" in str(error)
         else:
             raise AssertionError("Campaign integration IDs must be unique and syntactically valid")
-    for invalid in ("github", ["GitHub"], ["github\n"], ["github", "github"]):
-        try:
-            validate_record("campaign", {**data, "tool_suggestions": invalid}, record)
-        except ValueError as error:
-            assert "tool_suggestions" in str(error)
-        else:
-            raise AssertionError("The native schema must reject invalid tool suggestions")
+
     record.write_text(json.dumps(data))
     agent = root / "agents" / agent_id / "config.yaml"
     agent.parent.mkdir(parents=True)
@@ -181,14 +175,17 @@ def verify(home):
     assert prepared["revision"] == mode["revision"] and not kanban_db.board_exists(board)
     result = sync_campaign_configuration(root, campaign_id, {"revision": prepared["revision"], "env": {}}, deploy=True)
     deployed = safe_load(record.read_bytes())
-    assert _status(home, campaign_id, deployed)["state"] == "installed"
+    status = _status(home, campaign_id, deployed)
+    assert status["state"] == "installed", status
     assert deployed["lifecycle_state"] == "paused"
     assert deployed["plans"] == suggestion["plans"]
-    assert deployed["tool_suggestions"] == tool_suggestions
-    assert deployed["integrations"] == []
+    assert deployed["integrations"] == ["github"]
+    assert deployed["integration_connections"] == {"github": None}
     assert kanban_db.board_exists(board)
     profile = home / "profiles" / agent_id
-    assert safe_load((profile / "config.yaml").read_bytes())["kanban"]["profile_board"] == board
+    native = safe_load((profile / "config.yaml").read_bytes())
+    assert native["kanban"]["profile_board"] == board
+    assert "tool_suggestions" not in native and "composio" not in native.get("mcp_servers", {})
     jobs = profile / "cron" / "jobs.json"
     if jobs.exists():
         assert not json.loads(jobs.read_bytes())["jobs"]
@@ -247,13 +244,14 @@ def verify(home):
     else:
         raise AssertionError("A running campaign must stop before syncing.")
     assert change_campaign_lifecycle(root, campaign_id, {"state": "paused"})["state"] == "paused"
-    declarations = ["discord", "workspace-managed-tool"]
+    declarations = ["discord", "workspace-managed-tool", "github"]
     record.write_text(json.dumps({**safe_load(record.read_bytes()), "integrations": declarations}))
     revision = campaign_configuration(record.read_bytes())["revision"]
     sync_campaign_configuration(root, campaign_id, {"revision": revision, "env": {}})
     resumed = change_campaign_lifecycle(root, campaign_id, {"state": "resumed"})
     assert resumed["state"] == "resumed"
     assert safe_load(record.read_bytes())["integrations"] == declarations
+    assert safe_load(record.read_bytes())["integration_connections"] == {"github": None}
 
     draft = {
         "platform": "x", "kind": "reply", "account": {"id": "fixture-account", "name": "Fixture"},
@@ -277,7 +275,8 @@ def verify(home):
 
 
 with TemporaryDirectory(prefix="oma-campaign-deploy-") as directory:
-    os.environ.update(HERMES_HOME=directory, HOME=directory)
-    verify(Path(directory))
+    home = Path(directory).resolve()
+    os.environ.update(HERMES_HOME=str(home), HOME=str(home))
+    verify(home)
 
 print("Proposal, plan save, native deployment, and repeat deployment passed")
