@@ -1958,21 +1958,6 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, SlackOmaAlert
         """``_ensure_dm_conversation`` scoped by outbound ``metadata``."""
         return await self._ensure_dm_conversation(chat_id, team_id=self._metadata_team_id(metadata))
 
-    async def oma_notification_dm(self, user_id: str) -> Optional[str]:
-        """Open the selected member's Slack DM when one workspace owns the connection."""
-        app = self._app
-        if (not self.is_connected or app is None or len(self._team_clients) != 1
-                or not re.fullmatch(r"[UW][A-Z0-9]{1,63}", user_id)):
-            return None
-        (team_id,) = self._team_clients
-        if not team_id:
-            return None
-        chat_id = await self._dm_target(user_id, {"scope_id": team_id})
-        # conversations.open can fall back to the unresolved user ID; use only a real DM.
-        if self._app is app and self.is_connected and re.fullmatch(r"D[A-Z0-9]{1,63}", chat_id):
-            return chat_id
-        return None
-
     async def _ensure_dm_conversation(self, chat_id: str, team_id: Optional[str] = None) -> str:
         """Resolve a bare user ID (U/W...) to a DM conversation ID via ``conversations.open``
         (``chat.postMessage``/``files_upload_v2`` reject user IDs); cached per (team, user). Returns

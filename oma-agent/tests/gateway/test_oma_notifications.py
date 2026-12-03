@@ -10,9 +10,9 @@ import pytest
 
 from agent.runtime_scope import bind_profile_scope
 from gateway.config import GatewayConfig, Platform, PlatformConfig
-from gateway.oma_alert_actions import act, approve_discord_dm, intercept, item_code
+from gateway.oma_alert_actions import act, act_on_personal_alert, approve_discord_dm, intercept, item_code
 from gateway.oma_notifications import Destination, OmaNotifications
-from gateway.platforms.base import SendResult
+from gateway.platforms.base import SendResult, coerce_plaintext_gateway_command
 from gateway.platforms.event import MessageEvent
 from gateway.session import SessionSource
 from gateway.session_identity import canonical_identity
@@ -415,13 +415,19 @@ async def test_connected_personal_channels_receive_both_alerts_and_retry(workspa
         Platform.SIGNAL: ("+15555550101", "+15555550101"),
         Platform.WHATSAPP: ("", "15555550102@s.whatsapp.net"),
     }
-    adapters = {
-        platform: SimpleNamespace(
-            is_connected=True, send=AsyncMock(return_value=SendResult(success=True)),
-            send_oma_alert=AsyncMock(), oma_notification_dm=AsyncMock(return_value=chat_id),
+    adapters = {}
+    for platform, (_, chat_id) in targets.items():
+        sent = SendResult(success=True, message_id="123456789012345679")
+        if platform == Platform.SIGNAL:
+            sent = SendResult(success=True, raw_response={"timestamp": 1234567890000})
+        adapter = adapters[platform] = SimpleNamespace(
+            is_connected=True, send=AsyncMock(return_value=sent),
+            oma_notification_dm=AsyncMock(return_value=chat_id),
         )
-        for platform, (_, chat_id) in targets.items()
-    }
+        if platform in {Platform.SLACK, Platform.DISCORD}:
+            adapter.send_oma_alert = AsyncMock(return_value=sent)
+        if platform == Platform.SLACK:
+            adapter.oma_notification_scope = lambda _chat: "T123456"
     runner = SimpleNamespace(
         config=GatewayConfig(platforms={platform: PlatformConfig(enabled=True) for platform in adapters}),
         adapters=adapters,
@@ -449,12 +455,17 @@ async def test_connected_personal_channels_receive_both_alerts_and_retry(workspa
             assert sent.args[0] == chat_id
             assert [button.label for button in sent.args[1].buttons] == ["Approve and queue"]
             assert sent.kwargs["metadata"]["oma_discord_dm_approval"] is True
-        else:
-            assert "A publication needs approval" in alerts[0][1]
-            assert "Charms, your mix." in alerts[0][1]
+        elif platform == Platform.SLACK:
+            assert len(alerts) == 2
+            assert DRAFT["content"]["text"] in alerts[0][1]
             assert "Choose the correct account." in alerts[1][1]
-            assert all("send: " not in alert for _, alert in alerts)
-            adapter.send_oma_alert.assert_not_awaited()
+            assert [call.args[1].kind for call in adapter.send_oma_alert.await_args_list] == ["approval", "blocker"]
+            assert adapter.send_oma_alert.await_args.kwargs["metadata"]["scope_id"] == "T123456"
+        else:
+            assert DRAFT["content"]["text"] in alerts[0][1]
+            assert "A publication needs approval" in alerts[1][1]
+            assert "Choose the correct account." in alerts[2][1]
+            assert "send: approve " in alerts[1][1] and "send: comment " in alerts[3][1]
         if platform == Platform.WHATSAPP:
             assert all(call.kwargs["metadata"]["oma_whatsapp_self_chat"] is True
                        for call in adapter.send.await_args_list)
@@ -462,8 +473,132 @@ async def test_connected_personal_channels_receive_both_alerts_and_retry(workspa
     await service.tick(runner)
     for adapter in adapters.values():
         adapter.send.assert_not_awaited()
-
     assert discord.send_oma_alert.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("platform", [Platform.SLACK, Platform.SIGNAL, Platform.WHATSAPP])
+async def test_automatic_personal_alerts_accept_approval_comments_and_console_answers(workspace, bundle, monkeypatch, platform):
+    from gateway import oma_alert_actions
+    from gateway.authz_mixin import _principal_matches_allowlist
+    from gateway.platforms import api_server_authority_runs
+
+    home, source, task = workspace
+    config = source / "campaigns" / "demo" / "config.yaml"
+    atomic_config_write(config, {**read_mapping(config), "model": "provider/test-model"})
+    assert bundle[2](["install", "demo"]) == 0
+    (home / ".env").write_text(
+        "SLACK_BOT_TOKEN=fixture\nSLACK_APP_TOKEN=fixture\nSLACK_ALLOWED_USERS=U123456\n"
+        "SIGNAL_HTTP_URL=http://127.0.0.1:8080\nSIGNAL_ACCOUNT=+15555550100\n"
+        "SIGNAL_ALLOWED_USERS=AAAAAAAA-0000-0000-0000-000000000001\n"
+    )
+    slack = platform == Platform.SLACK
+    signal = platform == Platform.SIGNAL
+    signal_id = "aaaaaaaa-0000-0000-0000-000000000001"
+    wa_id = "15555550100@s.whatsapp.net"
+    chat = "D123456" if slack else signal_id if signal else wa_id
+    user = "U123456" if slack else chat
+    scope = "T123456" if slack else ""
+    ids = iter(range(1234567890001, 1234567890020))
+
+    async def send(_chat_id, _content, *, metadata):
+        assert metadata["oma_personal_alert"] is True
+        msg_id = next(ids)
+        if signal:
+            return SendResult(success=True, raw_response={"timestamp": msg_id})
+        return SendResult(success=True, message_id=str(msg_id))
+
+    class NativeAdapter(SimpleNamespace):
+        pass
+
+    adapter = NativeAdapter(
+        platform=platform, is_connected=True, send=send, oma_notification_dm=AsyncMock(return_value=chat),
+    )
+    if slack:
+        adapter.oma_notification_scope = lambda _chat: scope
+        adapter.send_oma_alert = send
+    runner = SimpleNamespace(
+        config=GatewayConfig(multiplex_profiles=False), adapters={platform: adapter, Platform.API_SERVER: object()},
+        _owning_profile=lambda *_args: (True, "default"),
+        _thread_metadata_for_target=lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(oma_alert_actions, "_RUNNER", runner)
+    pending = list(CONSOLE_PROMPTS)
+    monkeypatch.setattr(api_server_authority_runs, "console_attention_details", lambda _runner: tuple(pending))
+    respond = AsyncMock(return_value={"status": "resolved"})
+    monkeypatch.setattr(api_server_authority_runs, "respond_run", respond)
+    await OmaNotifications(home).tick(runner)
+    records = {record["kind"]: (code, record["personal_deliveries"][platform.value][3])
+               for code, record in oma_alert_actions._load(home).items()}
+    assert set(records) == {"approval", "blocker", "console_input", "tool_approval"}
+
+    def incoming(text, kind, *, wrong_chat=False):
+        # Signal may surface a phone sender even when the Console saved their UUID.
+        # WhatsApp may expose the LID while the bridge proves the same account's phone JID.
+        sender = "+15555550100" if signal else user if slack else "12345678"
+        origin = SessionSource(
+            platform, "+15555550100" if signal else chat if slack else "12345678@lid",
+            chat_type="group" if wrong_chat else "dm", user_id=sender, user_name="Ana",
+            user_id_alt=signal_id if signal else None if slack else wa_id, scope_id=scope or None,
+        )
+        assert canonical_identity(origin, runner=runner, adapter=adapter, primary_home=home)
+        if signal and not wrong_chat:
+            assert _principal_matches_allowlist(origin, sender, {signal_id.upper()})
+        elif not (signal or slack or wrong_chat):
+            assert _principal_matches_allowlist(origin, sender, {"15555550100"})
+        return MessageEvent(text=text, source=origin, reply_to_message_id=records[kind][1],
+                            metadata={"whatsapp_self_chat": wa_id} if not (signal or slack) else {})
+
+    code, message_id = records["approval"]
+    denied = await act_on_personal_alert(platform.value, chat, "another-user", message_id, "Other", "approve", code, scope_id=scope)
+    assert not denied.ok
+    atomic_config_replace(home / "config.yaml", {"platforms": {platform.value: {"enabled": False}}})
+    denied = await act_on_personal_alert(platform.value, chat, user, message_id, "Ana", "approve", code, scope_id=scope)
+    assert not denied.ok
+    atomic_config_replace(home / "config.yaml", {})
+    refused = await intercept(incoming("approve", "approval", wrong_chat=True))
+    assert refused is None or "could not verify" in refused
+    if slack:
+        denied = await act_on_personal_alert(platform.value, chat, user, message_id, "Ana", "approve", code, scope_id="T654321")
+        assert not denied.ok
+        result = await act_on_personal_alert(platform.value, chat, user, message_id, "Ana", "approve", code, scope_id=scope)
+        assert result.ok
+    else:
+        assert "Approved by Ana" in await intercept(incoming("approve", "approval"))
+    assert read_attention(home, "approval") == ([], False)
+
+    comment = incoming("restart gateway", "blocker")
+    coerce_plaintext_gateway_command(comment)
+    assert comment.text == "/restart"
+    assert "Comment added" in await intercept(comment)
+    with connect_closing(board="default") as conn:
+        assert [comment.body for comment in kanban_db.list_comments(conn, task)] == ["restart gateway"]
+    assert await intercept(incoming("/stop", "console_input")) is None
+    assert "Answer sent" in await intercept(incoming("/campaign/assets", "console_input"))
+    assert respond.await_args.args[2] == {
+        "request_id": "prompt-1", "execution_generation": 1, "answer": "/campaign/assets",
+    }
+    pending.pop(0)
+    assert "already been answered" in await intercept(incoming("Commuters", "console_input"))
+    assert respond.await_count == 1
+    assert "Approved once" in await intercept(incoming("approve", "tool_approval"))
+    assert respond.await_args.args[2] == {"request_id": "prompt-2", "execution_generation": 1, "choice": "once"}
+    assert "Denied" in await intercept(incoming("deny", "tool_approval"))
+    assert respond.await_args.args[2] == {"request_id": "prompt-2", "execution_generation": 1, "choice": "deny"}
+
+    if slack:
+        # A manual destination in the same DM still accepts replies to its own alert.
+        atomic_config_replace(home / "config.yaml", {"gateway": {"oma_notifications": {"destinations": [
+            {"platform": "slack", "chat_id": chat, "user_id": user, "allow_actions": True},
+        ]}}})
+        old_reply = incoming("Use the existing account.", "blocker")
+        assert "no longer set up" in await intercept(old_reply)
+        (item,) = read_attention(home, "blocker")[0]
+        new_message_id = "1234567890099"
+        oma_alert_actions.remember_alert(home, "blocker", item, platform.value, chat, new_message_id)
+        new_reply = incoming("Use the existing account.", "blocker")
+        new_reply.reply_to_message_id = new_message_id
+        assert "Comment added" in await intercept(new_reply)
 
 
 @pytest.mark.asyncio

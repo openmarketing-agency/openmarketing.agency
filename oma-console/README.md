@@ -138,9 +138,11 @@ For Telegram, Discord, Slack, and Signal, enter just your own ID as the allowed 
 - **Signal** sends alerts to the single allowed account. If you allowed your linked number, look in **Note to Self**.
 - **Personal WhatsApp** sends alerts to **Message yourself**.
 
-You can act on automatic publication and blocker alerts in Telegram. For other notices, open the matching item in OMA. Review incidents on **Incidents** and confirm onboarding plans on the onboarding progress page.
+- **Slack** shows buttons on automatic alerts. Select **Approve and queue** for a publication, **Comment** for a blocker, or **Answer** for a Console question.
+- **Signal and personal WhatsApp** use replies. Reply `approve` to the publication alert, send your comment as a reply to the blocker alert, or reply to a Console question with your answer. You can also use the command printed in the alert.
+- **Discord** shows **Approve and queue** on publication alerts in your private bot chat. **Telegram** supports publication and blocker actions in automatic alerts.
 
-Answer Console chat prompts in the original Console chat. The alert uses a generic summary and the prompt stays in the chat. When an agent prompts you directly in a messaging app, respond in that chat.
+When the Console asks for tool approval, Slack offers **Approve once** and **Deny**. In Signal and WhatsApp, reply `approve` or `deny` to that alert. Review incidents on **Incidents** and onboarding plans on the onboarding progress page.
 
 #### Custom alert destinations
 

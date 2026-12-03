@@ -57,13 +57,26 @@ test('bridge.js serves /auth-proof openly and puts every other route behind the 
         const record = (kind) => appendFileSync(${JSON.stringify(sentFile)}, kind + '\\n');
         const socket = {
           ev: new EventEmitter(), ws: new EventEmitter(), authState: auth,
-          user: { id: '15551234567:1@s.whatsapp.net' },
+          user: { id: '15551234567:1@s.whatsapp.net', lid: '67890123456789:1@lid' },
           async sendMessage(jid) { record('send'); return { key: { id: 'SENT-' + jid } }; },
           async sendPresenceUpdate() { record('presence'); },
           async readMessages() { record('read'); },
           async groupMetadata() { record('group'); return { subject: 'g', participants: [] }; },
         };
-        setImmediate(() => socket.ev.emit('connection.update', { connection: 'open' }));
+        const message = (id, remoteJid, fromMe) => ({
+          key: { id, remoteJid, fromMe },
+          message: { extendedTextMessage: { text: 'approve', contextInfo: { stanzaId: 'OMA-ALERT' } } },
+        });
+        setImmediate(() => {
+          socket.ev.emit('connection.update', { connection: 'open' });
+          socket.ev.emit('messages.upsert', { type: 'append', messages: [
+            message('PHONE', '15551234567@s.whatsapp.net', true),
+            message('LID', '67890123456789@lid', true),
+            message('BROADCAST', '15551234567@broadcast', true),
+            message('STRANGER', '15550001111@s.whatsapp.net', false),
+            message('CONTACT', '15550001111@s.whatsapp.net', true),
+          ] });
+        });
         return socket;
       }
     `);
@@ -114,11 +127,21 @@ test('bridge.js serves /auth-proof openly and puts every other route behind the 
     assert.throws(() => readFileSync(sentFile), { code: 'ENOENT' });
 
     const bearer = { authorization: `Bearer ${token}` };
-    assert.equal((await request('GET', '/messages', undefined, bearer)).status, 200);
     const health = await request('GET', '/health', undefined, bearer);
     assert.equal(health.status, 200);
     const { selfChatJid } = await health.json();
     assert.equal(selfChatJid, '15551234567@s.whatsapp.net');
+    const inbox = [];
+    for (let attempt = 0; attempt < 100 && !inbox.some(event => event.messageId === 'BROADCAST'); attempt++) {
+      const response = await request('GET', '/messages', undefined, bearer);
+      assert.equal(response.status, 200);
+      inbox.push(...await response.json());
+    }
+    assert.deepEqual(inbox.map(({ messageId, selfChatJid, quotedMessageId }) => [messageId, selfChatJid, quotedMessageId]), [
+      ['PHONE', selfChatJid, 'OMA-ALERT'],
+      ['LID', selfChatJid, 'OMA-ALERT'],
+      ['BROADCAST', undefined, 'OMA-ALERT'],
+    ]);
 
     // If account linking changes between target resolution and delivery, the old
     // ID must never reach the WhatsApp socket as an ordinary contact.

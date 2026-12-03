@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 # Owner-typed inbound text is prefixed at MessageEvent construction so transcripts stay disambiguated before silent_ingest.
 _OWNER_REPLY_PREFIX = "[owner reply] "
+_SELF_CHAT_JID = re.compile(r"[1-9][0-9]{0,29}@(s\.whatsapp\.net|lid)")
 
 _RUN_TEXT = dict(capture_output=True, text=True, encoding='utf-8', errors='replace', stdin=subprocess.DEVNULL)
 
@@ -715,7 +716,7 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
                 or health.get("session") != str(self._session_path)):
             return None
         chat_id = health.get("selfChatJid")
-        if isinstance(chat_id, str) and re.fullmatch(r"[1-9][0-9]{0,29}@(s\.whatsapp\.net|lid)", chat_id):
+        if isinstance(chat_id, str) and _SELF_CHAT_JID.fullmatch(chat_id):
             return chat_id
         return None
 
@@ -1379,10 +1380,19 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             tasks = self.__dict__.setdefault("_background_tasks", set())  # object.__new__ fixtures lack it
             tasks.add(receipt)
             receipt.add_done_callback(tasks.discard)
-            if event.message_type == MessageType.TEXT:
+            if event.message_type == MessageType.TEXT and not self._is_personal_quoted_reply(event):
                 self._enqueue_text_event(event)
             else:
                 await self.handle_message(event)
+
+    @staticmethod
+    def _is_personal_quoted_reply(event: MessageEvent) -> bool:
+        # A self-chat quote can answer an exact OMA alert. Preserve each
+        # reply's target and text even when the user sends several together.
+        return bool(event.metadata.get("whatsapp_self_chat") and event.reply_to_message_id)
+
+    def _is_queue_text_debounce_candidate(self, event: MessageEvent) -> bool:
+        return not self._is_personal_quoted_reply(event) and super()._is_queue_text_debounce_candidate(event)
 
     def _may_transcribe_at_gate(self, data: dict[str, Any]) -> bool:
         """A group ``ptt`` the spoken-wake-word gate may transcribe (opt-in ``voice_mention_patterns``)."""
@@ -1510,12 +1520,24 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
     async def _build_message_event(self, data: dict[str, Any]) -> Optional[MessageEvent]:
         """Build a MessageEvent from bridge message data, downloading images to cache."""
         try:
+            sender = data.get("senderId")
+            self_chat = data.get("selfChatJid")
+            verified_self_chat = (
+                not data.get("isGroup") and not data.get("fromOwner")
+                and _SELF_CHAT_JID.fullmatch(self._normalize_whatsapp_id(data.get("chatId"))) is not None
+                and isinstance(self_chat, str) and _SELF_CHAT_JID.fullmatch(self_chat) is not None
+            )
+            # QR setup authorizes the linked number. The authenticated bridge supplies
+            # that alias for LID events even when the inbox lacks a mapping file.
+            owner_alias = self_chat if verified_self_chat and self._normalize_whatsapp_id(sender) != self_chat else None
             clips: list[str] = []
-            if not self._should_process_message(data) and not (clips := await self._spoken_mention_clips(data)):
+            if not (self._should_process_message(data)
+                    or (owner_alias and self._is_dm_intake_allowed(owner_alias))
+                    or (clips := await self._spoken_mention_clips(data))):
                 return None
             msg_type = self._classify_bridge_message(data)
             source = self.build_source(chat_id=data.get("chatId", ""), chat_name=data.get("chatName"), chat_type="group" if data.get("isGroup", False) else "dm",
-                                       user_id=data.get("senderId"), user_name=data.get("senderName"),
+                                       user_id=sender, user_name=data.get("senderName"), user_id_alt=owner_alias,
                                        message_id=data.get("messageId"))
             cached_urls, media_types = (clips, [data.get("mime") or "audio/ogg"] * len(clips)) if clips else (
                 await self._collect_bridge_media(data, msg_type))
@@ -1524,9 +1546,10 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
                 body = self._clean_bot_mention_text(body, data)
             if msg_type == MessageType.VOICE and cached_urls and str(body).strip().lower() == "[ptt received]":
                 body = ""  # Bridge placeholder for captionless voice notes; the audio is the payload.
-            # Quoted message stays in structured fields only — GatewayRunner renders the "[Replying to: ...]" pointer.
+            # The authenticated bridge supplies the stanza ID separately from the
+            # optional quoted body. A self-chat reply can target an alert by ID alone.
             quoted = bool(data.get("hasQuotedMessage"))
-            raw_reply_id = data.get("quotedMessageId") if quoted else None
+            raw_reply_id = data.get("quotedMessageId") if quoted or verified_self_chat else None
             if quoted:
                 for path, mime in self._quoted_media(data, raw_reply_id):
                     cached_urls.append(path)
@@ -1539,6 +1562,8 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
                 ("whatsapp_native_type", str(data.get("nativeType") or "").strip()),
                 ("whatsapp_native", native_metadata if isinstance(native_metadata, dict) else None),
             ) if v}
+            if verified_self_chat:
+                metadata["whatsapp_self_chat"] = self_chat
             # ``fromOwner`` = owner-typed inbound fromMe (gated by WHATSAPP_FORWARD_OWNER_MESSAGES at the bridge); surfaced as
             # metadata AND a text prefix so the marker survives downstream failures before silent_ingest.
             if data.get("fromOwner"):
