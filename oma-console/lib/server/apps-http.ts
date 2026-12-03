@@ -14,13 +14,14 @@ const CAMOFOX_PATH = "/apps/camofox";
 const CONSOLE_DOMAIN_PATH = "/console/domain";
 const HOSTING_PATH = "/console/hosting";
 const hostingInputMode = z.enum(["local", "direct", "external", "tunnel", "managed-tunnel"]);
+const hostingMode = z.enum([...hostingInputMode.options, "public-http"]);
 const hostingFields = {
   acmeEmail: z.string().max(254).optional(),
   bindAddress: z.string().max(45).optional(),
   httpPort: z.number().int().min(1).max(65535).optional(),
   trustedProxyIps: z.array(z.string().max(64)).max(32).optional(),
 };
-const hostingInput = z.strictObject({
+const hostingChangeInput = z.strictObject({
   ...hostingFields, mode: hostingInputMode, action: z.enum(["plan", "apply", "resume", "connect"]), consoleUrl: z.string().max(512).optional(),
   provisioningUrl: z.string().max(2048).optional(), installationId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(),
   connectorToken: z.string().min(1).max(16384).regex(/^[A-Za-z0-9_+/=-]+$/).optional(),
@@ -33,9 +34,12 @@ const hostingInput = z.strictObject({
     (input.enrollmentToken === undefined || input.mode === "managed-tunnel" && input.action === "apply") &&
     (input.mode === "managed-tunnel" || input.provisioningUrl === undefined && input.installationId === undefined);
 });
+const hostingConfirmationInput = z.strictObject({
+  action: z.literal("confirm-public-access"), mode: hostingMode.exclude(["local"]), consoleUrl: z.string().min(1).max(512),
+});
 const hostingStatus = z.object({
   ...hostingFields,
-  mode: z.enum([...hostingInputMode.options, "public-http"]),
+  mode: hostingMode,
   consoleUrl: z.string().max(512).refine(value => {
     const url = URL.parse(value);
     return !!url && ["http:", "https:"].includes(url.protocol) && url.origin === value;
@@ -45,6 +49,7 @@ const hostingStatus = z.object({
   origin: z.string().regex(/^http:\/\/oma-tunnel-origin:(?:80|8093)$/).optional(),
   connectorState: z.enum(["connected", "ready", "disabled", "missing", "starting", "degraded", "unavailable"]).optional(),
   canResume: z.boolean().optional(),
+  publicAccess: z.enum(["unconfirmed", "confirmed"]).optional(),
   transition: z.object({ state: z.enum(["applying", "pending", "live", "failed"]), message: z.string().max(512).optional() }).optional(),
 });
 const hostingChange = hostingStatus.extend({ mode: hostingInputMode, appDomains: z.array(z.string().max(253)), dnsRequired: z.boolean() });
@@ -104,6 +109,10 @@ const DOMAIN_ERRORS: Record<number, string> = {
   409: "The hostname may already be in use, or another app operation is in progress. Refresh the domain list and try again.",
   422: "The host rejected this domain change. Check the hostname and choose a public route.",
   500: "The host could not complete this domain change. Refresh the domain list and ask your operator to check the host app manager history.",
+};
+const DOMAIN_CONFIRMATION_ERRORS = {
+  ...DOMAIN_ERRORS,
+  409: "The alias or its active hosting may have changed, or the app manager is busy. Refresh Domains and check the current public address before confirming again.",
 };
 const bridgePlan = z.object({ plan_id: appResourceId, steps: z.array(z.string()) });
 const bridgeOperation = appOperation.extend({ error_code: z.literal("ORPHANED_DATA").optional().catch(undefined) });
@@ -249,7 +258,12 @@ export async function hostingResponse(request: Request, session: () => Promise<{
       if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
         return json({ error: "Send an application/json request." }, 415);
       }
-      const input = hostingInput.safeParse(await readJson(request, 20 * 1024));
+      const body = await readJson(request, 20 * 1024);
+      const confirmation = hostingConfirmationInput.safeParse(body);
+      if (confirmation.success) return json(await managerRequest(await appManager(), HOSTING_PATH, hostingStatus, confirmation.data, {
+        errors: { ...hostingErrors, 409: "The active Console address or hosting readiness changed. Check status and try again." }, timeoutMs: 30_000,
+      }));
+      const input = hostingChangeInput.safeParse(body);
       if (!input.success) return json({ error: hostingErrors[422] }, 422);
       if (input.data.connectorToken || input.data.enrollmentToken) {
         const origin = URL.parse(request.headers.get("origin") ?? "");
@@ -330,8 +344,10 @@ export async function appsResponse(request: Request, path: string[], session: ()
       }
       const change = appDomainChange.safeParse(await readJson(request, 1024));
       if (!change.success) return json({ error: "Choose a public route and enter a DNS hostname without a scheme, port, path, or wildcard." }, 422);
-      // Domain writes are synchronous; the bridge allows 120 seconds for applying or restoring routes.
-      return json(await managerRequest(await appManager(), domainPath, appDomains, change.data, { errors: DOMAIN_ERRORS, timeoutMs: 125_000 }));
+      // Only alias edits can apply or restore routes; a receipt is a metadata write.
+      const confirmation = change.data.action === "confirm-public-access";
+      return json(await managerRequest(await appManager(), domainPath, appDomains, change.data, confirmation
+        ? { errors: DOMAIN_CONFIRMATION_ERRORS } : { errors: DOMAIN_ERRORS, timeoutMs: 125_000 }));
     }
     if (request.method === "GET" || request.method === "HEAD") {
       if (!path.length) return json(await managerRequest(await appManager(), "/apps", appInventory));

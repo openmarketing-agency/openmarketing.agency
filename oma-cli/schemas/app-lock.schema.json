@@ -683,6 +683,28 @@
         }
       }
     },
+    "domain_access": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "route": { "type": "string" },
+          "host": { "type": "string" },
+          "generation": { "type": "string", "format": "uuid" },
+          "confirmation": {
+            "type": "object",
+            "properties": {
+              "revision": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+              "at": { "type": "string", "format": "date-time" }
+            },
+            "required": ["revision", "at"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["route", "host"],
+        "additionalProperties": false
+      }
+    },
     "tunnel": {
       "type": "object",
       "properties": {

@@ -39,10 +39,11 @@ export type HostingStatus = {
   origin?: string;
   connectorState?: 'ready' | 'connected' | 'disabled' | 'missing' | 'starting' | 'degraded' | 'unavailable';
   canResume?: boolean;
+  publicAccess?: 'unconfirmed' | 'confirmed';
 };
 
 const changeSchema = z.strictObject({
-  action: z.enum(['plan', 'apply', 'resume', 'connect']), mode: operatorHostingMode.or(z.literal('managed-tunnel')),
+  action: z.enum(['plan', 'apply', 'resume', 'connect', 'confirm-public-access']), mode: operatorHostingMode.or(z.literal('managed-tunnel')),
   consoleUrl: z.string().min(1).max(512).optional(), acmeEmail: z.string().max(254).trim().pipe(z.email()).optional(),
   bindAddress: z.string().max(15).refine(value => isIP(value) === 4).optional(),
   httpPort: z.number().int().min(1).max(65535).optional(), trustedProxyIps: z.array(z.string().min(1).max(64)).max(32).optional(),
@@ -84,6 +85,13 @@ export function parseHostingChange(input: unknown): HostingChange {
   const parsed = changeSchema.safeParse(input);
   if (!parsed.success) throw invalid('Invalid hosting settings request.');
   const { action, mode, acmeEmail, trustedProxyIps, consoleUrl, connectorToken, enrollmentToken, provisioningUrl, installationId, bindAddress, httpPort } = parsed.data;
+  if (action === 'confirm-public-access') {
+    if (mode === 'local' || !consoleUrl || Object.keys(parsed.data).length !== 3 ||
+        hostingOrigin(consoleUrl).origin !== consoleUrl || !consoleUrl.startsWith(mode === 'public-http' ? 'http://' : 'https://')) {
+      throw invalid('Confirm public access for the active public Console address.');
+    }
+    return parsed.data;
+  }
   if (action === 'connect') {
     if (mode !== 'tunnel' || !connectorToken || Object.keys(parsed.data).length !== 3) throw invalid('Connecting requires only a Cloudflare connector token.');
     return parsed.data;
@@ -251,11 +259,26 @@ export function createHostingSettingsControl(directory: string, {
   };
   const expectedController = (config: OperatorConfig) => URL.parse(config.hosting?.trustedProvisioningUrl ?? '')?.origin;
   const applyingTunnel = { state: 'applying' } as const;
+  const publicAccessTarget = (status: HostingStatus, source: string, connectorOwner?: string) =>
+    ({ source, mode: status.mode, consoleUrl: status.consoleUrl, connectorOwner });
+  async function withPublicAccess(status: HostingStatus, source: string, connectorOwner?: string): Promise<HostingStatus> {
+    const { mode, consoleUrl, transition, connectorState } = status;
+    if (!status.applied || mode === 'local' || transition?.state === 'applying' || (mode !== 'managed-tunnel' && transition?.state === 'failed') ||
+        !consoleUrl.startsWith(mode === 'public-http' ? 'http://' : 'https://')) return status;
+    const { hasConsolePublicAccessReceipt } = await import('./hosting-settings-apply');
+    const tunnel = mode === 'tunnel' || mode === 'managed-tunnel';
+    const confirmed = hasConsolePublicAccessReceipt(oma, publicAccessTarget(status, source, tunnel ? connectorOwner : undefined));
+    if (!confirmed && tunnel && connectorState !== 'ready') return status;
+    return { ...status, publicAccess: confirmed ? 'confirmed' : 'unconfirmed',
+      // The controller's publication and app work is independent of this operator check.
+      ...(confirmed && mode !== 'managed-tunnel' && transition?.state === 'pending' ? { transition: { state: 'live' } } : {}) };
+  }
   let connecting = false;
-  return {
+  const control: HostingSettingsControl = {
     async status() {
       assertInstalled();
-      const config = parseOperatorConfig(readOperatorConfigSource(oma));
+      const source = readOperatorConfigSource(oma);
+      const config = parseOperatorConfig(source);
       const mode = config.ingress?.mode ?? 'local';
       const ownership = hostingOwnership(oma, config, running);
       const expected = resolveNativeSettings(config, browser?.(), mode === 'tunnel' ? ownership.connector?.peer : undefined);
@@ -263,24 +286,50 @@ export function createHostingSettingsControl(directory: string, {
       const base = statusOf(ownership.platform ? 'managed-tunnel' : mode, expected,
         ownership.platform || ownership.tunnel && ownership.connector?.mode !== 'own', transition?.state !== 'applying' && applied(expected));
       if (ownership.platform) {
-        const status = await (await import('./hosting-managed-setup')).readManagedSetupState(directory);
-        return { ...base, ...(status.consoleUrl ? { consoleUrl: status.consoleUrl, applied: base.applied && !!expected.platformManaged } : {}), connectorState: status.connector,
+        const status = await (await import('./hosting-managed-setup')).readManagedSetupState(directory, docker && (async () => {
+          const { state } = await managedConnectorStatus(oma, docker);
+          return state === 'connected' ? 'unavailable' : state;
+        }));
+        return withPublicAccess({ ...base, ...(status.consoleUrl ? { consoleUrl: status.consoleUrl,
+          applied: base.applied && !!expected.platformManaged && status.consoleUrl === expected.console.OMA_APP_URL } : {}), connectorState: status.connector,
           ...(status.operation === 'queued' || status.operation === 'running' ? { transition: applyingTunnel } :
             status.operation === 'failed' || status.operation === 'interrupted' ? { transition: { state: 'failed', message: status.message } } :
             status.publication === 'live' && status.connector === 'ready' ? { transition: { state: 'live', ...(status.message ? { message: status.message } : {}) } } :
-            { transition: { state: 'pending', message: status.message } }), canResume: status.canResume };
+            { transition: { state: 'pending', message: status.message } }), canResume: status.canResume }, source, ownership.connector?.owner);
       }
       const provisioningUrl = expectedController(config);
       const status = { ...base, ...(transition ? { transition } : {}), ...(provisioningUrl ? { provisioningUrl } : {}) };
       if (mode === 'local' && connecting) return { ...status, connectorState: 'starting' };
-      if (ownership.connector?.mode !== 'own' || !(mode === 'tunnel' || mode === 'local' && ownership.connector.connectFirst)) return status;
-      if (!docker) return { ...status, connectorState: 'unavailable' };
+      if (mode !== 'tunnel' && !(mode === 'local' && ownership.connector?.mode === 'own' && ownership.connector.connectFirst)) {
+        return withPublicAccess(status, source);
+      }
+      if (!docker) return withPublicAccess(ownership.connector?.mode === 'own' ? { ...status, connectorState: 'unavailable' } : status,
+        source, ownership.connector?.owner);
       const tunnel = await managedConnectorStatus(oma, docker);
       if (mode === 'local') return { ...status, connectorState: tunnel.state === 'ready' ? 'degraded' : tunnel.state };
-      return { ...status, ...(tunnel.origin ? { origin: tunnel.origin } : {}), connectorState: tunnel.state === 'connected' ? 'starting' : tunnel.state };
+      return withPublicAccess({ ...status, ...(ownership.connector?.mode === 'own' && tunnel.origin ? { origin: tunnel.origin } : {}),
+        connectorState: tunnel.state === 'connected' ? 'starting' : tunnel.state }, source, ownership.connector?.owner);
     },
     async change(value) {
       const input = parseHostingChange(value);
+      if (input.action === 'confirm-public-access') {
+        assertInstalled();
+        return withHostingOperation(oma, async () => {
+          checkCurrent();
+          const source = readOperatorConfigSource(oma);
+          const tunnel = input.mode === 'tunnel' || input.mode === 'managed-tunnel';
+          const owner = tunnel ? readManagedConnectorState(oma)?.owner : undefined;
+          const status = await control.status();
+          if (!status.publicAccess || status.mode !== input.mode || status.consoleUrl !== input.consoleUrl ||
+              (tunnel && (status.connectorState !== 'ready' || readManagedConnectorState(oma)?.owner !== owner)) ||
+              source !== readOperatorConfigSource(oma)) throw busy();
+          checkCurrent();
+          const { recordConsolePublicAccess } = await import('./hosting-settings-apply');
+          if (status.publicAccess !== 'confirmed') recordConsolePublicAccess(oma, publicAccessTarget(status, source, owner));
+          return { ...status, publicAccess: 'confirmed', appDomains: [], dnsRequired: false,
+            ...(status.mode !== 'managed-tunnel' && status.transition?.state === 'pending' ? { transition: { state: 'live' } } : {}) };
+        });
+      }
       if (input.mode === 'public-http' && !allowPublicHttp) throw invalid('Public HTTP can only be configured from the host CLI.');
       assertInstalled();
       const applying = input.action !== 'plan';
@@ -392,4 +441,5 @@ export function createHostingSettingsControl(directory: string, {
       return applying ? withHostingOperation(oma, run) : run();
     },
   };
+  return control;
 }

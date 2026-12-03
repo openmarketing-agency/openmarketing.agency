@@ -32,6 +32,7 @@ const statusSchema = z.object({
   connectorState: z.enum(["connected", "ready", "disabled", "missing", "starting", "degraded", "unavailable"]).optional(),
   provisioningUrl: z.string().optional(),
   canResume: z.boolean().optional(),
+  publicAccess: z.enum(["unconfirmed", "confirmed"]).optional(),
   transition: z.object({ state: z.enum(["applying", "pending", "live", "failed"]), message: z.string().optional() }).optional(),
 });
 export type HostingStatus = z.infer<typeof statusSchema>;
@@ -49,6 +50,7 @@ type HostingInputMode = HostingInputs["mode"];
 type HostingPlan = { inputs: HostingInputs; result: HostingChange };
 type ResumeRequest = { mode: "managed-tunnel"; action: "resume" };
 type ConnectRequest = { mode: "tunnel"; action: "connect"; connectorToken: string };
+type ConfirmPublicAccessRequest = { mode: Exclude<HostingStatus["mode"], "local">; action: "confirm-public-access"; consoleUrl: string };
 type HostingUpdate = (HostingInputs & { action: "plan" }) | ((StandardInputs | TunnelInputs) & { action: "apply" }) |
   (ManagedInputs & { action: "apply"; enrollmentToken: string }) | ResumeRequest | ConnectRequest;
 type PasswordField = Pick<HTMLInputElement, "value">;
@@ -60,6 +62,7 @@ const tunnelCredential = {
 const loadFailure = "Could not load hosting settings. Make sure the OMA host is available and try again.";
 const planFailure = "Could not preview the hosting change. Check the settings and try again.";
 const applyFailure = "Could not confirm the hosting change. Check status before trying again. Use private access if this address stops responding.";
+const confirmFailure = "Could not record public access. Check status before trying again.";
 const connectFailure = "Could not connect the Cloudflare connector on the OMA host. This step does not publish the Console. Check status or try again from the private loopback Console. If it keeps failing, ask your host operator to check local Docker.";
 const errorSchema = z.object({ error: z.string().min(1) });
 const connectorOwnershipConflict = z.object({ code: z.literal("CONNECTOR_OWNERSHIP_CONFLICT") });
@@ -67,9 +70,9 @@ class HostingConnectorConflict extends Error {
   constructor() { super("An existing Docker tunnel resource belongs to a different connector. The Console is still private. Ask your host operator to review the old tunnel resources before retrying."); }
 }
 
-export function requestHosting(update?: undefined, signal?: AbortSignal): Promise<HostingStatus>;
+export function requestHosting(update?: ConfirmPublicAccessRequest, signal?: AbortSignal): Promise<HostingStatus>;
 export function requestHosting(update: HostingUpdate): Promise<HostingChange>;
-export async function requestHosting(update?: HostingUpdate, signal?: AbortSignal) {
+export async function requestHosting(update?: HostingUpdate | ConfirmPublicAccessRequest, signal?: AbortSignal) {
   const connecting = update?.action === "connect";
   const sendsCredential = connecting || (update?.action === "apply" && update.mode === "managed-tunnel");
   const response = await fetch("/api/settings/hosting", {
@@ -78,7 +81,7 @@ export async function requestHosting(update?: HostingUpdate, signal?: AbortSigna
   }).catch(() => null);
   const body: unknown = await response?.json().catch(() => null);
   if (response?.ok) {
-    const result = (connecting ? connectorChangeSchema : update ? changeSchema : statusSchema).safeParse(body);
+    const result = (connecting ? connectorChangeSchema : !update || update.action === "confirm-public-access" ? statusSchema : changeSchema).safeParse(body);
     if (result.success) return result.data;
   } else if (connecting && response?.status === 409 && connectorOwnershipConflict.safeParse(body).success) {
     throw new HostingConnectorConflict();
@@ -86,7 +89,8 @@ export async function requestHosting(update?: HostingUpdate, signal?: AbortSigna
     const failure = errorSchema.safeParse(body);
     if (failure.success) throw new Error(failure.data.error);
   }
-  throw new Error(!update ? loadFailure : connecting ? connectFailure : update.action === "plan" ? planFailure : applyFailure);
+  throw new Error(!update ? loadFailure : connecting ? connectFailure : update.action === "plan" ? planFailure :
+    update.action === "confirm-public-access" ? confirmFailure : applyFailure);
 }
 
 export async function planHosting(values: HostingInputs): Promise<HostingPlan> {
@@ -172,7 +176,7 @@ function CloudflareRoute({ consoleUrl, origin, phase, focus }: { consoleUrl: str
     <div className="grid gap-1">
       <h3 id="hosting-publish-title" className="font-semibold" tabIndex={-1} ref={focus ? focusHeading : undefined}>Publish the Console hostname</h3>
       {phase === "waiting" && <p className="text-muted-foreground">Wait for the connector and hostname to be ready. Use <strong>Check status</strong> to continue.</p>}
-      {phase === "ready" && <p className="text-muted-foreground">The connector is ready. Public access still needs a Cloudflare route and a verification check.</p>}
+      {phase === "ready" && <p className="text-muted-foreground">The connector is ready. If you haven’t published this hostname yet, add the Cloudflare route below.</p>}
     </div>
     {phase !== "waiting" && <>
       <ol className="grid list-decimal gap-3 pl-5 marker:font-semibold">
@@ -234,15 +238,17 @@ function privateConnectorStage(status: HostingStatus) {
 }
 
 function HostingStatusView({ status }: { status: HostingStatus }) {
-  const { applied, consoleUrl, mode, transition } = status;
+  const { applied, consoleUrl, mode, transition, publicAccess } = status;
   const privateManaged = mode === "managed-tunnel" && URL.parse(consoleUrl)?.protocol !== "https:";
   const connector = privateConnectorStage(status);
   const label = connector === "connected" ? "Cloudflare connector connected" :
     connector === "starting" ? "Connecting the Cloudflare connector" : connector === "retry" ? "Cloudflare connector not connected" :
+    publicAccess === "confirmed" ? "Public access confirmed" :
     privateManaged && transition?.state !== "applying" && transition?.state !== "failed" ? "Pending publication" : transition ? {
     applying: "Applying hosting changes",
     pending: "Pending verification",
-    live: !applied ? "Pending apply" : mode === "local" ? "Private access verified" : mode === "tunnel" ? "Applied; public reachability not verified" : "Live",
+    live: !applied ? "Pending apply" : mode === "local" ? "Private access verified" : mode === "tunnel" ? "Applied; public reachability not verified" :
+      publicAccess === "unconfirmed" ? "Published; public access not confirmed" : "Live",
     failed: "Hosting change failed",
   }[transition.state] : applied ? mode === "local" ? "Applied" : "Applied; public reachability not verified" : "Pending apply";
   const waiting = transition?.state === "applying" || (transition?.state === "pending" && !applied);
@@ -263,7 +269,10 @@ function HostingStatusView({ status }: { status: HostingStatus }) {
     {mode === "public-http" && <p className="text-muted-foreground">Public HTTP is unencrypted and can only be enabled from the OMA CLI. The Console and exact app aliases use the same port.</p>}
     {privateManaged && <p className="text-muted-foreground">The assigned Console URL is not published yet. Continue using private recovery.</p>}
     {!connector && status.connectorState && <p className="text-muted-foreground">Connector status: <strong>{status.connectorState}</strong></p>}
-    {!connector && transition?.message && <p className="break-words text-muted-foreground">{transition.message}</p>}
+    {publicAccess === "confirmed" && <p className="text-muted-foreground">An operator confirmed this address from another network. OMA does not monitor its public availability.</p>}
+    {!connector && transition?.message && <p className="break-words text-muted-foreground">
+      {mode === "managed-tunnel" && publicAccess === "confirmed" && transition.state === "failed" && "Hosting controller: "}{transition.message}
+    </p>}
     {waiting && <p className="text-muted-foreground">Check status again after the host is ready.</p>}
   </div>;
 }
@@ -426,7 +435,7 @@ function HostingNextSteps({ status, expanded }: { status: HostingStatus; expande
   if (mode === "local") return expanded ? <p className={`${setupCard} text-sm`}>
     {applied ? "Private access is configured. No DNS or public route is needed." : "Check status again once the host applies private access."}
   </p> : null;
-  if (mode === "tunnel") return connectorState !== "disabled" && status.origin ?
+  if (mode === "tunnel") return status.publicAccess !== "confirmed" && connectorState !== "disabled" && status.origin ?
     <CloudflareRoute consoleUrl={consoleUrl} origin={status.origin} phase={applied && connectorState === "ready" ? "ready" : "waiting"} focus={expanded} /> : null;
   if (mode === "managed-tunnel") return <details className="rounded-lg border px-3 py-2 text-sm">
     <summary className="cursor-pointer font-medium">How the controller publishes domains</summary>
@@ -436,7 +445,7 @@ function HostingNextSteps({ status, expanded }: { status: HostingStatus; expande
     <summary className="cursor-pointer font-medium">DNS for app aliases</summary>
     <p className="mt-2 text-muted-foreground">The Console’s IPv4 address does not need DNS. For an app alias, point DNS at that IPv4 address and use the Console’s public port.</p>
   </details>;
-  if (!applied) return null;
+  if (!applied || status.publicAccess === "confirmed") return null;
   const steps = <div className="grid justify-items-start gap-3">
     <PublicDnsGuide mode={mode} consoleUrl={consoleUrl} />
     <CloudflareDashboardLink page="dns" />
@@ -455,7 +464,7 @@ export function HostingEditor({ initial }: { initial: HostingStatus }) {
   const [step, setStep] = useState<Exclude<SetupStep, "review">>(() => privateConnectorStage(initial) ? "configure" : "choose");
   const [formVersion, setFormVersion] = useState(0);
   const [plan, setPlan] = useState<HostingPlan>();
-  const [busy, setBusy] = useState<"connect" | "plan" | "apply" | "check">();
+  const [busy, setBusy] = useState<"connect" | "plan" | "apply" | "check" | "confirm">();
   const [error, setError] = useState<string>();
   const [uncertain, setUncertain] = useState(false);
   const readOnly = status.managed || status.mode === "managed-tunnel" || status.mode === "tunnel" && status.connectorState !== "disabled";
@@ -552,6 +561,21 @@ export function HostingEditor({ initial }: { initial: HostingStatus }) {
     }
   }
 
+  async function confirmPublicAccess() {
+    if (busy || plan || applying || uncertain || status.mode === "local" || status.publicAccess !== "unconfirmed") return;
+    setError(undefined);
+    setBusy("confirm");
+    try {
+      const next = await requestHosting({ mode: status.mode, action: "confirm-public-access", consoleUrl: status.consoleUrl });
+      if (next.publicAccess !== "confirmed" || next.mode !== status.mode || next.consoleUrl !== status.consoleUrl) throw new Error(confirmFailure);
+      showStatus(next);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : confirmFailure);
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
   return <div className="grid min-w-0 gap-4">
     <section aria-label="Current hosting" className={`${setupCard} sm:grid-cols-[1fr_auto] sm:items-start`}>
       <HostingStatusView status={status} />
@@ -606,6 +630,15 @@ export function HostingEditor({ initial }: { initial: HostingStatus }) {
     {plan && busy !== "apply" && <HostingPlanReview result={plan.result} managedSetup={plan.inputs.mode === "managed-tunnel" ? plan.inputs : undefined}
       onApply={confirm} onEdit={() => setPlan(undefined)} />}
     {(readOnly || !plan && step !== "configure") && <HostingNextSteps status={status} expanded={step === "finish"} />}
+    {status.publicAccess === "unconfirmed" && !plan && !applying && <section className={`${setupCard} text-sm`} aria-labelledby="hosting-confirm-public">
+      <h3 className="font-semibold" id="hosting-confirm-public">Verify the Console address</h3>
+      <p className="text-muted-foreground">{status.mode === "public-http"
+        ? "From an allowed client outside this host, open the address and check that it reaches the expected Console. The connection is unencrypted."
+        : "From another network, open the address and check that it reaches the expected Console with a valid HTTPS certificate before signing in."}</p>
+      <Button type="button" variant="outline" className="justify-self-start" disabled={!!busy || uncertain} onClick={confirmPublicAccess}>
+        {busy === "confirm" ? "Recording…" : "Confirm public access"}
+      </Button>
+    </section>}
     {showWizard && step === "finish" && <Button type="button" variant="outline" className="justify-self-start" onClick={() => setStep("choose")}>Change hosting again</Button>}
     {status.mode === "tunnel" && readOnly ? <details className="rounded-lg border px-3 py-2 text-sm">
       <summary className="cursor-pointer font-medium">Switch away from this tunnel</summary>

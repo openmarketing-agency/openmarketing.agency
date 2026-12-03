@@ -37,6 +37,31 @@ test('hosting status distinguishes configured listeners from the running install
   expect(await readFile(file, 'utf8')).toContain('ops@example.test');
 }));
 
+test.each([
+  ['direct', directUrl, 'acmeEmail: ops@example.test'],
+  ['external', directUrl, 'trustedProxyIps: [127.0.0.1]'],
+  ['public-http', publicHttpUrl, ''],
+] as const)('%s records external confirmation for only the active Console origin', async (mode, consoleUrl, extra) => fixture(async ({ dir, file }) => {
+  const config = `console: {url: ${consoleUrl}, registrationEnabled: false}\ningress:\n  mode: ${mode}\n${extra ? `  ${extra}\n` : ''}`;
+  await writeFile(file, config, { mode: 0o600 });
+  const running = nativeDeploymentSettings(dir);
+  const control = () => createHostingSettingsControl(dir, { running });
+  const confirm = { mode, action: 'confirm-public-access', consoleUrl };
+  expect(await control().status()).toMatchObject({ applied: true, publicAccess: 'unconfirmed' });
+  await expect(control().change({ ...confirm, consoleUrl: 'https://different.example.test' })).rejects.toThrow();
+  await expect(control().change({ ...confirm, mode: 'local' })).rejects.toThrow();
+  expect(await control().status()).toMatchObject({ publicAccess: 'unconfirmed' });
+  expect(await control().change(confirm)).toMatchObject({ publicAccess: 'confirmed' });
+  expect(await control().status()).toMatchObject({ publicAccess: 'confirmed' });
+  expect(await readFile(file, 'utf8')).toBe(config);
+  const newHost = mode === 'public-http' ? 'http://203.0.113.11:3000' : 'https://next.example.test';
+  await writeFile(file, config.replace(consoleUrl, newHost));
+  expect((await control().status()).publicAccess).toBeUndefined();
+  await expect(control().change({ ...confirm, consoleUrl: newHost })).rejects.toThrow();
+  const reloaded = createHostingSettingsControl(dir, { running: nativeDeploymentSettings(dir) });
+  expect(await reloaded.status()).toMatchObject({ publicAccess: 'unconfirmed' });
+}));
+
 test('hosting settings stay bound to the canonical supervisor project', async () => fixture(async ({ dir }) => {
   const alias = join(dir, 'alias');
   const other = join(dir, 'other');

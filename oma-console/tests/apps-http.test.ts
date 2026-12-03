@@ -106,6 +106,27 @@ test("hosting exposes CLI-only public HTTP as read-only status", async (t) => {
   assert.deepEqual(host.calls, [{ path: "/console/hosting", auth: `Bearer ${key}`, body: undefined }]);
 });
 
+test("hosting confirmation is same-origin, signed-in, credential-free and round-trips its recorded status", async (t) => {
+  const host = await fixture(t);
+  const status = { mode: "public-http", consoleUrl: "http://192.0.2.42:3000", managed: false, applied: true, publicAccess: "confirmed" };
+  host.setHostingStatus(status);
+  const body = { action: "confirm-public-access", mode: status.mode, consoleUrl: status.consoleUrl };
+  const url = `${origin}/api/settings/hosting`;
+  const post = (input = body, sender = origin) => new Request(url, {
+    method: "POST", headers: { origin: sender, "content-type": "application/json" }, body: JSON.stringify(input),
+  });
+  assert.equal((await hostingResponse(post(), async () => null)).status, 401);
+  assert.equal((await hostingResponse(post(body, "https://other.test"), user)).status, 403);
+  const extra = { ...body, connectorToken: "fixture" };
+  assert.equal((await hostingResponse(post(extra), user)).status, 422);
+  assert.equal((await hostingResponse(post({ ...body, mode: "local" }), user)).status, 422);
+  const confirming = await hostingResponse(post(), user);
+  assert.equal(confirming.status, 200);
+  assert.deepEqual(await confirming.json(), status);
+  assert.deepEqual(await (await hostingResponse(new Request(url), user)).json(), status);
+  assert.deepEqual(host.calls.map(call => call.body), [body, undefined]);
+});
+
 test("Cloudflare Connect only identifies the known local Docker ownership conflict", async (t) => {
   const host = await fixture(t);
   const loopback = "http://localhost:3000";
@@ -175,6 +196,12 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
         if (failure) {
           res.statusCode = failure;
           res.end(JSON.stringify({ error: key }));
+          return;
+        }
+        if (body.action === "confirm-public-access") {
+          res.end(JSON.stringify({ routes: [{ ...publicRoutes.routes[0], domains: aliases, public_access: [{
+            host: body.host, url: `https://${body.host}`, revision: body.revision, confirmed_at: "2026-11-30T08:00:00.000Z", private: key,
+          }] }] }));
           return;
         }
         aliases = body.action === "add" ? [...aliases, body.host] : aliases.filter((host) => host !== body.host);
@@ -314,6 +341,22 @@ test("domain requests cannot bypass Apps session, origin, or input validation", 
     assert.equal((await call(domainsPath, body)).status, 422);
   }
   assert.deepEqual(calls, []);
+});
+
+test("app access confirmation requires a same-origin authenticated POST and returns only the alias receipt", async (t) => {
+  const { calls } = await fixture(t);
+  const host = "blog.example.test", revision = "a".repeat(64);
+  const request = { action: "confirm-public-access", route: "web", host, revision };
+  assert.equal((await call(domainsPath, request, { who: async () => null })).status, 401);
+  assert.equal((await call(domainsPath, request, { origin: "https://other.test" })).status, 403);
+  assert.equal((await call(domainsPath, { ...request, revision: undefined })).status, 422);
+  assert.equal((await call(domainsPath, { ...request, url: "https://foreign.test" })).status, 422);
+  const response = await call(domainsPath, request);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { routes: [{ ...publicRoutes.routes[0], public_access: [
+    { host, url: `https://${host}`, revision, confirmed_at: "2026-11-30T08:00:00.000Z" },
+  ] }] });
+  assert.deepEqual(calls, [{ path: `/apps${domainsPath}`, auth: `Bearer ${key}`, body: request }]);
 });
 
 test("reports safe domain-specific conflict guidance without upstream diagnostics", async (t) => {

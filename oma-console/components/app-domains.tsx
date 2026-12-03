@@ -71,6 +71,11 @@ export function PublicDomainRoutes({ routes, hosting, disabled, onChange }: {
 }) {
   const formId = useId();
   if (!routes.length) return <p>This app has no public routes.</p>;
+  const aliases = routes.flatMap(route => route.domains.map(host => ({ route: route.name, host,
+    access: route.public_access?.find(alias => alias.host === host),
+  })));
+  const pending = aliases.filter(({ access }) => access && !access.confirmed_at);
+  const showPublication = !aliases.length || aliases.some(({ access }) => !access?.confirmed_at);
 
   async function add(event: FormEvent<HTMLFormElement>, route: string) {
     event.preventDefault();
@@ -82,7 +87,7 @@ export function PublicDomainRoutes({ routes, hosting, disabled, onChange }: {
   return <div className="grid gap-5 text-sm">
     <section className="grid gap-3">
       <DomainStepTitle number={1} title="Save an alias" />
-      {routes.map(({ name, host, domains }, index) => {
+      {routes.map(({ name, host, domains, public_access }, index) => {
         const inputId = `${formId}-${index}`;
         return <section className="grid gap-2 rounded-lg border border-border bg-card p-3" key={name} aria-label={`Public route ${name}`}>
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -90,12 +95,20 @@ export function PublicDomainRoutes({ routes, hosting, disabled, onChange }: {
             <p className="text-xs text-muted-foreground">Default hostname: <code>{host}</code></p>
           </div>
           {domains.length > 0 ? <ul role="list" className="list-none! pl-0!" aria-label={`Configured aliases for ${name}`}>
-            {domains.map((alias) => <li className="flex items-center justify-between gap-2" key={alias}>
-              <code className="min-w-0">{alias}</code>
-              <Button type="button" size="sm" variant="ghost" disabled={disabled}
-                aria-label={`Remove alias ${alias} from ${name}`}
-                onClick={() => void onChange({ action: "remove", route: name, host: alias })}>Remove</Button>
-            </li>)}
+            {domains.map((alias) => {
+              const access = public_access?.find(({ host }) => host === alias);
+              return <li className="flex flex-wrap items-center justify-between gap-2" key={alias}>
+                <div className="min-w-0 break-words">
+                  <code>{alias}</code>
+                  {access && <p className="text-xs text-muted-foreground" title={access.confirmed_at}>
+                    {access.confirmed_at ? "Public access confirmed" : "Pending verification"}
+                  </p>}
+                </div>
+                <Button type="button" size="sm" variant="ghost" disabled={disabled}
+                  aria-label={`Remove alias ${alias} from ${name}`}
+                  onClick={() => void onChange({ action: "remove", route: name, host: alias })}>Remove</Button>
+              </li>;
+            })}
           </ul> : <p className="text-muted-foreground">No aliases configured.</p>}
           <form onSubmit={(event) => void add(event, name)}>
             <div className="flex flex-wrap gap-2">
@@ -108,13 +121,34 @@ export function PublicDomainRoutes({ routes, hosting, disabled, onChange }: {
         </section>;
       })}
     </section>
-    <section className="grid gap-2 border-t border-border pt-4">
+    {showPublication && <section className="grid gap-2 border-t border-border pt-4">
       <DomainStepTitle number={2} title="Publish it" />
       <div className="grid gap-2 rounded-lg border border-border bg-muted/35 p-3">
         <DomainPublication hosting={hosting} />
       </div>
       {hosting?.mode !== "local" && <p className="text-xs text-muted-foreground">Saving an alias does not publish it or verify DNS or HTTPS.</p>}
-    </section>
+    </section>}
+    {pending.length > 0 && <section className="grid gap-2 border-t border-border pt-4">
+      <DomainStepTitle number={3} title="Confirm public access" />
+      <p>From another network, open the exact address and check that it shows the expected app. For HTTPS, check that the certificate is valid.</p>
+      {pending.map(({ route, host, access }) => access && <form key={access.revision} className="grid gap-2 rounded-lg border border-border p-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (new FormData(event.currentTarget).has("visited")) void onChange({ action: "confirm-public-access", route, host, revision: access.revision });
+        }}>
+        <a href={access.url} target="_blank" rel="noopener noreferrer" className="break-words underline">{access.url}</a>
+        <label className="flex items-start gap-2 text-sm">
+          <input name="visited" type="checkbox" required disabled={disabled} className="mt-1" />
+          I visited this address from another network and saw the expected app.
+        </label>
+        <Button type="submit" size="sm" variant="outline" disabled={disabled} aria-label={`Confirm public access for ${host}`} className="w-fit">
+          Confirm public access
+        </Button>
+      </form>)}
+    </section>}
+    {aliases.some(({ access }) => access?.confirmed_at) && <p className="text-xs text-muted-foreground">
+      Public access was manually confirmed and is not continuously monitored.
+    </p>}
   </div>;
 }
 
@@ -165,7 +199,8 @@ export function AppDomainsDialog({ app, onClose, restoreFocus }: {
     setNotice(undefined);
     try {
       setDomains(await appsClient.changeDomain(app, change));
-      setNotice(change.action === "add" ? "Domain alias saved." : "Domain alias removed.");
+      setNotice(change.action === "confirm-public-access" ? "Public access confirmed."
+        : change.action === "add" ? "Domain alias saved." : "Domain alias removed.");
       return true;
     } catch (err) {
       setError(appsError(err, "Couldn’t confirm the domain change. Refresh the list before retrying."));

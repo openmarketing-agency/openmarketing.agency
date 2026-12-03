@@ -292,7 +292,7 @@ test("Cloudflare hostname review needs no credential and defers edge setup until
 test("Cloudflare status separates connector readiness from public reachability", () => {
   const html = renderToStaticMarkup(createElement(HostingEditor, { initial: { ...byoTunnel, transition: { state: "live" } } }));
   assert.match(html, /Connector status:.*ready/);
-  assert.match(html, /The connector is ready\. Public access still needs a Cloudflare route and a verification check/);
+  assert.match(html, /The connector is ready\. If you haven’t published this hostname yet, add the Cloudflare route below/);
   assert.match(html, /Publish the Console hostname.*Published application.*Full hostname.*console\.example\.test.*Service URL.*http:\/\/oma-tunnel-origin:8093.*Path.*HTTP Host Header.*Leave both blank/);
   assert.match(html, /Verify public access.*From another network/);
   assert.match(html, /peer-isolated HTTP origin.*original Host/);
@@ -512,4 +512,19 @@ test("pending HTTPS shows an external check only after local settings are applie
   assert.match(render(true), /From another network, verify DNS.*HTTPS certificate.*expected Console/);
   assert.match(render(false), /Check status again after the host is ready/);
   assert.doesNotMatch(render(false), /From another network/);
+});
+
+test("every applied public hosting mode can record a check and replaces setup guidance after confirmation", () => {
+  for (const status of [direct, { ...direct, mode: "external" as const }, byoTunnel, publicHttp,
+    { ...managedPending, consoleUrl: publicUrl, connectorState: "ready" as const }]) {
+    const pending = renderToStaticMarkup(createElement(HostingEditor, { initial: { ...status, publicAccess: "unconfirmed" } }));
+    assert.match(pending, /Confirm public access/);
+    if (status.mode === "public-http") assert.match(pending, /allowed client.*unencrypted/i);
+    const confirmed = renderToStaticMarkup(createElement(HostingEditor, { initial: { ...status, transition: { state: "pending" }, publicAccess: "confirmed" } }));
+    assert.match(confirmed, /Public access confirmed/);
+    assert.doesNotMatch(confirmed, /Pending verification|Confirm public access|Publish the Console hostname|Set up public DNS/);
+  }
+  for (const initial of [local, managedPending, { ...byoTunnel, connectorState: "starting" as const }, { ...direct, applied: false }]) {
+    assert.doesNotMatch(renderToStaticMarkup(createElement(HostingEditor, { initial })), /Confirm public access/);
+  }
 });

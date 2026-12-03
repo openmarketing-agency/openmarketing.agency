@@ -96,3 +96,25 @@ test("a catalog app with no public routes offers no domain edits", () => {
   assert.match(html, /This app has no public routes/);
   assert.doesNotMatch(html, /<form|<input|<button|Publish it|Open Cloudflare/);
 });
+
+test("mixed Public HTTP alias status offers manual confirmation only for the exact pending alias", () => {
+  const html = render([{ ...routes[0], domains: ["news.example.test", "new.example.test", "local.localhost"], public_access: [
+    { host: "news.example.test", url: "http://news.example.test:3080", revision: "a".repeat(64), confirmed_at: "2026-11-30T08:00:00.000Z" },
+    { host: "new.example.test", url: "http://new.example.test:3080", revision: "b".repeat(64) },
+  ] }], { mode: "public-http" });
+  assert.match(html, /news\.example\.test.*Public access confirmed/);
+  assert.match(html, /new\.example\.test.*Pending verification/);
+  assert.match(html, /Open Cloudflare DNS Records.*another network.*href="http:\/\/new\.example\.test:3080"/);
+  assert.match(html, /type="checkbox"[^>]*required/);
+  assert.match(html, /Confirm public access for new\.example\.test/);
+  assert.doesNotMatch(html, /Confirm public access for (news\.example\.test|local\.localhost)/);
+  assert.match(html, /not continuously monitored/i);
+});
+
+test("confirmed aliases retain their receipt without instructing operators to republish", () => {
+  const html = render([{ ...routes[0], public_access: [
+    { host: "news.example.test", url: "https://news.example.test", revision: "a".repeat(64), confirmed_at: "2026-11-30T08:00:00.000Z" },
+  ] }], { mode: "managed-tunnel" });
+  assert.match(html, /Public access confirmed/);
+  assert.doesNotMatch(html, /Pending verification|Confirm public access|oma console provision/);
+});

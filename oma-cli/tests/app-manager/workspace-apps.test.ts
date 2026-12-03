@@ -120,9 +120,12 @@ test('render preserves the current deployment; recreation of a slot gets a fresh
   const original = await renderApp(ctx, manifest);
   expect(original.deployment_id).toMatch(/^[a-f0-9-]{36}$/);
   expect(original).not.toHaveProperty('deployment_name');
-  await writeJson(ctx.p('apps', manifest.id, 'app.lock.json'), { ...original, deployment_name: 'Company Blog' });
+  const host = 'app.example.test', route = manifest.routes[0].name;
+  const confirmation = { revision: 'a'.repeat(64), at: '2026-11-30T08:00:00.000Z' };
+  const domain_access = [{ host, route, generation: randomUUID(), confirmation }];
+  await writeJson(ctx.p('apps', manifest.id, 'app.lock.json'), { ...original, deployment_name: 'Company Blog', domains: { [route]: [host] }, domain_access });
   expect(await renderApp(ctx, { ...manifest, version: 'new' })).toMatchObject({
-    deployment_id: original.deployment_id, version: 'new',
+    deployment_id: original.deployment_id, version: 'new', domain_access,
   });
   expect(JSON.parse(await fs.readFile(ctx.p('apps', manifest.id, 'app.lock.json'), 'utf8'))).not.toHaveProperty('deployment_name');
   await fs.rm(ctx.appDir(manifest.id), { recursive: true });
@@ -303,7 +306,10 @@ test('restore with config publishes only the target identity even when the snaps
     esac`);
   try {
     for (const old of [{ deployment_id: randomUUID(), deployment_name: 'Snapshot Name' }, { deployment_id: undefined, deployment_name: { obsolete: true } }]) {
-      const snapshot = JSON.stringify({ ...target, version: 'old', ...old });
+      const route = target.manifest.routes[0].name, host = 'restored.example.test', generation = randomUUID();
+      const snapshot = JSON.stringify({ ...target, version: 'old', ...old, domains: { [route]: [host] },
+        domain_access: [{ route, host, generation, confirmation: { revision: 'a'.repeat(64), at: '2026-11-30T08:00:00.000Z' } }],
+      });
       await fs.writeFile(ctx.p('snapshot.json'), snapshot);
       await fs.writeFile(ctx.p('snapshot.tar'), tar({
         'app.lock.json': snapshot, '.env': 'DEMO=fixture\n',
@@ -315,6 +321,12 @@ test('restore with config publishes only the target identity even when the snaps
       const restored = JSON.parse(await fs.readFile(ctx.p('apps', target.id, 'app.lock.json'), 'utf8'));
       expect(restored).toMatchObject({ version: 'old', deployment_id: target.deployment_id });
       expect(restored).not.toHaveProperty('deployment_name');
+      expect(restored.domain_access).toHaveLength(1);
+      expect(restored.domain_access[0]).toMatchObject({ route, host });
+      expect(restored.domain_access[0].generation).not.toBe(generation);
+      expect(restored.domain_access[0]).not.toHaveProperty('confirmation');
+      const ajv = new Ajv({ strict: false, validateFormats: false });
+      expect(ajv.compile(await Bun.file('schemas/app-lock.schema.json').json())(restored)).toBe(true);
     }
   } finally { fake.restore(); }
 });

@@ -14,6 +14,7 @@ import { createHostingSettingsControl } from '../src/hosting-settings';
 import { queueHostingApply, runQueuedHostingApply, verifyHostingConnector } from '../src/hosting-settings-apply';
 import { serveHostAppManager } from '../src/host-app-manager';
 import { nativeDeploymentSettings, planConsoleIngress, resolveNativeSettings } from '../src/native-compose';
+import { serializeOperatorConfig } from '../src/operator-config';
 
 const fixtureToken = 'fake-connector-token';
 const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
@@ -192,7 +193,10 @@ test('a reloaded Hosting control applies without the token and restores edge-onl
   expect(existsSync(edge.routeFile)).toBe(false);
   expect(await control().change(apply)).toMatchObject({ transition: { state: 'applying' } });
   await runWorker(false);
-  expect(await control().status()).toMatchObject({ mode: 'tunnel', applied: true, connectorState: 'ready', transition: { state: 'pending' } });
+  expect(await control().status()).toMatchObject({ mode: 'tunnel', applied: true, connectorState: 'ready', transition: { state: 'pending' }, publicAccess: 'unconfirmed' });
+  const confirm = { mode: 'tunnel', action: 'confirm-public-access', consoleUrl };
+  expect(await control().change(confirm)).toMatchObject({ publicAccess: 'confirmed' });
+  expect(await control().status()).toMatchObject({ publicAccess: 'confirmed' });
   expect(edge.probedHosts).toEqual(['oma-tunnel-origin', 'localhost', '127.0.0.1', 'console.example.test',
     'oma-tunnel-origin', 'localhost', '127.0.0.1', 'console.example.test']);
 }));
@@ -464,6 +468,15 @@ test('only matching applied platform-locked HTTPS can publish on the enrolled li
     expect(parse(await readFile(edge.routeFile, 'utf8')).http.routers['oma-enrolled-console']).toMatchObject({
       rule: `Host(\`console.example.test\`) && ClientIP(\`${peer}\`)`, entryPoints: ['oma-tunnel'], service: 'oma-core-console',
     });
+    const consoleUrl = 'https://console.example.test';
+    await writeFile(join(oma, 'config.yaml'), serializeOperatorConfig({ console: { platformManaged: true, url: consoleUrl, registrationEnabled: false },
+      ingress: { mode: 'tunnel', httpPort: 18080 } }), { mode: 0o600 });
+    const control = () => createHostingSettingsControl(dirname(oma), { running: candidate, docker });
+    const pending = { mode: 'managed-tunnel', applied: true, connectorState: 'ready', transition: { state: 'pending' }, canResume: true };
+    expect(await control().status()).toMatchObject({ ...pending, publicAccess: 'unconfirmed' });
+    const confirm = { action: 'confirm-public-access', mode: 'managed-tunnel', consoleUrl };
+    expect(await control().change(confirm)).toMatchObject({ ...pending, publicAccess: 'confirmed' });
+    expect(await control().status()).toMatchObject({ ...pending, publicAccess: 'confirmed' });
     for (const changed of [{ ...candidate, platformManaged: undefined },
       { ...candidate, console: { ...candidate.console, OMA_REGISTRATION_ENABLED: 'true' } },
       { ...candidate, ingress: { ...candidate.ingress!, trustedPeers: [peer, '192.0.2.1'] } },

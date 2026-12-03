@@ -141,6 +141,12 @@ export async function renderApp(
     if (!route) throw new OmaError('ROUTE_NOT_FOUND', `${m.id} has no routes`, 9);
     app.domains[route.name] = [...new Set([...(app.domains[route.name] ?? []), domain])];
   }
+  // An in-place render can keep a receipt only for the same existing route and alias.
+  const access = target?.domain_access?.filter(({ route, host }) =>
+    (target.domains[route] ?? []).some(alias => alias.replace(/\.$/, '').toLowerCase() === host)
+    && m.routes.some(next => next.name === route && !next.private && target.manifest.routes.some(prior =>
+      prior.name === route && !prior.private && prior.service === next.service && prior.port === next.port)));
+  if (access?.length) app.domain_access = access;
   const env = await readEnv(path.join(dir, '.env'));
   const link = await linkedEnv(ctx, m, app.links);
   Object.assign(env, link.values);
