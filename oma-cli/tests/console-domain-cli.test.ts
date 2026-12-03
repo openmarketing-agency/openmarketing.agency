@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-const cli = new URL('../src/cli.ts', import.meta.url).pathname;
+const cli = new URL('./project-cli-fixture.ts', import.meta.url).pathname;
 function fixture(run: (cwd: string, file: string) => void) {
   const cwd = mkdtempSync(join(tmpdir(), 'oma-console-domain-'));
   try {

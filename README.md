@@ -14,7 +14,7 @@ For custom domains, see [Console and catalog domains](docs/ingress.md).
 
 ### Released stack
 
-Install the standalone [OMA CLI](oma-cli/README.md) with local Docker and Compose. The installer uses `https://release.openmarketing.agency` for online installs, update checks, and upgrades. Prepare a root-owned installation directory, then run the install from your existing non-root account. No separate Agent account is needed. On macOS, use a release that includes a native macOS artifact and meet the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
+Install the standalone [OMA CLI](oma-cli/README.md) with local Docker and Compose. The installer uses `https://release.openmarketing.agency` for online installs, update checks, and upgrades. Run the install from your existing non-root account, which must be able to reach the local Docker daemon without `sudo`. OMA creates `/opt/oma` by default. No separate Agent account is needed. On macOS, use a release that includes a native macOS artifact and meet the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
 
 ```sh
 sudo oma install
@@ -25,7 +25,7 @@ sudo oma upgrade
 
 Pass an explicit `X.Y.Z` for a specific release. For offline use, keep the archive for your OS and CPU architecture and its `.sha256` sidecar together and pass `--bundle /path/to/archive.tar.gz` to `oma install` or `oma upgrade`. The bundle includes the native agent payload and console image, not the CLI, Camofox, or catalog apps. See the [bundle instructions](oma-cli/README.md#offline-bundles).
 
-Run `oma` from the directory you want to own the installation. The Console defaults to `http://localhost:3000`; create the owner privately before using `sudo oma ingress setup` to connect a public domain. Optional operator settings go in `.oma/config.yaml` ([example](config.example.yaml)). For manual changes, stop OMA, run `sudo oma setup`, and start it again. Gateway (`18642`), Workspace (`18643`), and Kanban (`19119`) listen on loopback. Run `sudo oma doctor` or `sudo oma logs console --follow` from the same directory.
+Run stack commands from any directory for the default installation. For an existing installation elsewhere, run stack commands from its original directory. The Console defaults to `http://localhost:3000`; create the owner privately before using `sudo oma ingress setup` to connect a public domain. Optional operator settings go in `/opt/oma/.oma/config.yaml` by default ([example](config.example.yaml)). For manual changes, stop OMA, run `sudo oma setup`, and start it again. Gateway (`18642`), Workspace (`18643`), and Kanban (`19119`) listen on loopback. Use `sudo oma doctor` or `sudo oma logs console --follow` for troubleshooting.
 
 ### Build from source
 

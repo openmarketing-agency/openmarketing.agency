@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import { run } from './docker';
 
@@ -35,20 +35,29 @@ export function installedDocker(pin?: NativeDockerPin) {
   const dockerPin = { binary, host };
   const env = { ...installedBaseEnv, DOCKER_HOST: host };
   const command = (args: string[], extra: NodeJS.ProcessEnv = {}) => run(binary, args, true, { ...env, ...extra });
+  const probe = (args: string[]) => run(binary, args, true, env, 15_000);
   function verify(imagePlatform: string) {
     if (!mac && ((process.env.DOCKER_HOST && !['unix:///var/run/docker.sock', 'unix:///run/docker.sock'].includes(process.env.DOCKER_HOST)) ||
       (process.env.DOCKER_CONTEXT && process.env.DOCKER_CONTEXT !== 'default'))) {
       throw new Error('Native OMA requires the local rootful Docker socket, not a remote or rootless context.');
     }
-    if (!lstatSync(realpathSync(host.slice('unix://'.length))).isSocket()) throw new Error('Installed OMA needs a local Docker socket.');
-    if (command(['version', '--format', '{{.Server.Os}}/{{.Server.Arch}}']).trim() !== imagePlatform ||
-      /rootless/.test(command(['info', '--format', '{{json .SecurityOptions}}']))) {
+    const socketPath = host.slice('unix://'.length);
+    const socket = statSync(socketPath, { throwIfNoEntry: false });
+    if (!socket?.isSocket()) {
+      const issue = socket ? 'Not a Docker socket' : 'Docker socket not found';
+      const help = mac
+        ? 'Install Docker if needed, start your local Docker VM, and make sure its Unix socket is available at this path.'
+        : 'Install Docker if needed. On systemd hosts, run `sudo systemctl start docker`. Verify with `sudo docker info` and `sudo docker compose version`.';
+      throw new Error(`${issue} at ${socketPath}. OMA requires a running local Docker Engine with Compose v2 and does not install Docker. ${help}`);
+    }
+    if (probe(['version', '--format', '{{.Server.Os}}/{{.Server.Arch}}']).trim() !== imagePlatform ||
+      /rootless/.test(probe(['info', '--format', '{{json .SecurityOptions}}']))) {
       throw new Error(`Installed OMA requires a local rootful Docker engine on ${imagePlatform}.`);
     }
-    if (mac && !(Number(command(['version', '--format', '{{.Server.Version}}']).split('.')[0]) >= 28)) {
+    if (mac && !(Number(probe(['version', '--format', '{{.Server.Version}}']).split('.')[0]) >= 28)) {
       throw new Error('Installed macOS OMA needs Docker Engine 28 or later for loopback port publishing.');
     }
-    command(['compose', 'version']);
+    probe(['compose', 'version']);
   }
   return { pin: dockerPin, binary, env, command, verify };
 }

@@ -86,7 +86,7 @@ test('the Console domain and maintenance incident routes have separate audiences
 test('the dev supervisor stages under its lifetime lock but the standalone CLI cannot', async () => fixture(async ({ dir, oma, file, request }) => {
   const lock = join(oma, '.operation');
   const before = await lstat(lock);
-  const cli = new URL('../src/cli.ts', import.meta.url).pathname;
+  const cli = new URL('./project-cli-fixture.ts', import.meta.url).pathname;
   const set = Bun.spawnSync([process.execPath, cli, 'console', 'domain', 'set', newUrl], { cwd: dir, env: { PATH: dir } });
   expect(set.exitCode).toBe(1);
   expect(set.stderr.toString()).toContain('retry');

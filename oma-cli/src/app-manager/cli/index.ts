@@ -66,7 +66,7 @@ const positive = (value: string) => {
     throw new InvalidArgumentError('Must be a positive number');
   return value;
 };
-export async function runApps(args: string[], defaultHome?: string, installedDocker?: () => DockerOptions | undefined) {
+export async function runApps(args: string[], defaultHome?: string | (() => string), installedDocker?: () => DockerOptions | undefined) {
 const program = new Command()
   .name('oma apps')
   .description('Manage OMA catalog apps, backups, and routing')
@@ -88,7 +88,7 @@ let active: Context | undefined;
 const makeContext = (cmd: Command) => {
   const opts = cmd.optsWithGlobals();
   return new Context({ ...(opts.home ? undefined : installedDocker?.()), ...opts,
-    home: opts.home ?? defaultHome, json: opts.output ? opts.output === 'json' : opts.json });
+    home: opts.home ?? (typeof defaultHome === 'function' ? defaultHome() : defaultHome), json: opts.output ? opts.output === 'json' : opts.json });
 };
 function command(
   parent: Command,
