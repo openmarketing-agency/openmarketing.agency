@@ -38,7 +38,7 @@ _dev-image:
 dev-native: _dev-cli _dev-image
 	"$(dev_cli)" dev "$$(pwd -P)/oma-console"
 
-# Start the same supervised dev stack in the background without source Watch.
+# Start the same supervised dev stack in the background, including Console Watch.
 dev-background: _dev-cli _dev-image
 	"$(dev_cli)" dev-start
 

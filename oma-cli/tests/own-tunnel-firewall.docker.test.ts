@@ -34,6 +34,11 @@ test.skipIf(process.env.OMA_TEST_DOCKER !== '1')('the kernel permits only the is
     const forbidden = [80, 8090, 8091].map(port => `http://${ip}:${port}`);
     forbidden.push(`http://${backendIp}:13000`, 'http://127.0.0.1:49312');
     for (const url of forbidden) expect(probe(url)).toBe(0);
+    expect(probe(`http://${ip}:8093`)).toBe(0);
+    run(ownTunnelFirewallArgs(namespace));
+    expect(probe(`http://${ip}:8093`, '65534:65534')).not.toBe(0);
+    expect(probe(`http://${backendIp}:13000`, '65534:65534')).not.toBe(0);
+    expect(probe('http://127.0.0.1:49312', '65534:65534')).toBe(0);
     run(ownTunnelFirewallArgs(namespace, ip));
     // Name resolution goes through Docker's NAT-translated DNS after policy is active.
     expect(probe('http://oma-tunnel-origin:8093')).toBe(0);

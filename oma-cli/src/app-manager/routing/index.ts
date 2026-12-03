@@ -8,10 +8,12 @@ import { write, fs, path, hash } from '../core/fs';
 import { OmaError } from '../core/errors';
 import { docker, parseDockerJson } from '../docker';
 import { writeVolume, syncRouteVolume } from '../docker/volumes';
+import { enrolledTunnelEntry, enrolledTunnelPort, peerPattern } from '../../managed-tunnel-peer';
 // Container port Traefik listens on for private routes; published only as 127.0.0.1:<private_port>.
 export const PRIVATE_ENTRYPOINT_PORT = 8090;
 export const RECOVERY_ENTRYPOINT_PORT = 8091;
 export const PUBLIC_CONSOLE_ENTRYPOINT_PORT = 8092;
+export const publicHttpEntry = 'public-console';
 export const consoleRouteFile = '_oma-core-console.yml';
 export const consoleNetwork = (ctx: Context) => `${ctx.volumePrefix}core_console`;
 export const ingressProbeHost = (ingress: InstanceConfig['ingress']) =>
@@ -44,14 +46,32 @@ export function privateRouteUrl(config: { ingress: { private_port: number } }, a
   return `http://127.0.0.1:${config.ingress.private_port}/${appId}`;
 }
 
-async function appHttpsPeers(ctx: Context, ingress: InstanceConfig['ingress']) {
-  if (ingress.tls !== 'off') return [];
+async function readConsoleReservation(ctx: Context) {
   const saved = await fs.readFile(ctx.p('system', 'traefik', 'console-host.json'), 'utf8').catch(error => {
     if (error.code === 'ENOENT') return '{}';
     throw error;
   });
-  const { external_https, trusted_peers } = JSON.parse(saved);
-  if (external_https !== true) return [];
+  return JSON.parse(saved);
+}
+
+function hasIsolatedTunnel(reservation: { external_https?: boolean; trusted_peers?: unknown; app_alias_entrypoint?: string }) {
+  if (reservation.app_alias_entrypoint !== enrolledTunnelEntry) return false;
+  const { trusted_peers: peers } = reservation;
+  if (reservation.external_https !== true || !Array.isArray(peers) || peers.length !== 1 ||
+    typeof peers[0] !== 'string' || !peerPattern.test(peers[0])) {
+    throw new OmaError('CONSOLE_RESERVATION_INVALID', 'Tunnel ingress needs the exact reserved connector peer', 3);
+  }
+  return true;
+}
+
+const publicAlias = (host: string) => host.includes('.') && !host.endsWith('.localhost') && !isIP(host);
+
+async function appHttpsPolicy(ctx: Context, ingress: InstanceConfig['ingress']): Promise<{ peers: string[]; isolated: boolean }> {
+  if (ingress.tls !== 'off') return { peers: [], isolated: false };
+  const reservation = await readConsoleReservation(ctx);
+  const isolated = hasIsolatedTunnel(reservation);
+  const { external_https, trusted_peers } = reservation;
+  if (external_https !== true) return { peers: [], isolated: false };
   const valid = (peer: unknown): peer is string => {
     if (typeof peer !== 'string') return false;
     const [ip, prefix, ...extra] = peer.split('/');
@@ -61,7 +81,7 @@ async function appHttpsPeers(ctx: Context, ingress: InstanceConfig['ingress']) {
   };
   if (!Array.isArray(trusted_peers) || !trusted_peers.length || !trusted_peers.every(valid))
     throw new OmaError('CONSOLE_RESERVATION_INVALID', 'External HTTPS needs saved trusted ingress peers; reapply the Console ingress configuration', 3);
-  return trusted_peers as string[];
+  return { peers: trusted_peers as string[], isolated };
 }
 
 export async function templateContext(
@@ -97,12 +117,16 @@ export async function templateContext(
   if (publicUrls) {
     const installed = app ?? await ctx.appOrNull(m.id);
     const hasAliases = m.routes.some(route => !route.private && installed?.domains[route.name]?.length);
-    const externalHttps = hasAliases && (await appHttpsPeers(ctx, config.ingress)).length > 0;
+    const policy = hasAliases ? await appHttpsPolicy(ctx, config.ingress) : undefined;
     for (const route of m.routes) {
       const host = installed?.domains[route.name]?.[0];
       if (!host || route.private) continue;
       const { protocol, port } = new URL(base.routes![route.name].url);
-      base.routes![route.name] = { host, url: externalHttps ? `https://${host}` : `${protocol}//${host}${port ? `:${port}` : ''}` };
+      const publicPort = config.ingress.public_console_port;
+      const url = policy?.peers.length && (!policy.isolated || publicAlias(host)) ? `https://${host}` :
+        publicPort !== undefined && publicAlias(host) ? `http://${host}${publicPort === 80 ? '' : `:${publicPort}`}` :
+        `${protocol}//${host}${port ? `:${port}` : ''}`;
+      base.routes![route.name] = { host, url };
     }
     // Quick Tunnel still supersedes the first route's configured public URL.
     const tunnel = installed?.tunnel;
@@ -116,8 +140,9 @@ export async function renderRoutes(ctx: Context, app: InstalledApp) {
   const config = await ctx.config();
   const templates = await templateContext(ctx, app.manifest, {}, {}, false);
   const hasAliases = app.manifest.routes.some(route => !route.private && app.domains[route.name]?.length);
-  const peers = hasAliases ? await appHttpsPeers(ctx, config.ingress) : [];
+  const { peers, isolated } = hasAliases ? await appHttpsPolicy(ctx, config.ingress) : { peers: [], isolated: false };
   const peerRule = peers.map(peer => `ClientIP(\`${peer}\`)`).join(' || ');
+  const publicHttp = config.ingress.public_console_port !== undefined;
   const routers: any = {},
     services: any = {};
   const routeMiddlewares: Record<string, any> = {};
@@ -147,15 +172,17 @@ export async function renderRoutes(ctx: Context, app: InstalledApp) {
     services[key] = {
       loadBalancer: { servers: [{ url: `http://${route.service}:${route.port}` }] },
     };
-    if (peerRule) for (const [index, alias] of aliases.entries()) {
+    if (peerRule || publicHttp) for (const [index, alias] of aliases.entries()) {
+      if ((isolated || publicHttp) && !publicAlias(alias)) continue;
       // A reserved separator prevents collisions with catalog-defined router names.
       const aliasKey = `${app.id}_alias_${route.name}_${index}`;
       // ClientIP uses the socket address, never a browser-supplied forwarding header.
       routers[aliasKey] = {
-        rule: `Host(\`${alias}\`) && (${peerRule})`, entryPoints: ['web'], service: key,
-        middlewares: [`${app.id}-identity`, aliasKey],
+        rule: `Host(\`${alias}\`)${peerRule ? ` && (${peerRule})` : ''}`,
+        entryPoints: [isolated ? enrolledTunnelEntry : publicHttp ? publicHttpEntry : 'web'], service: key,
+        middlewares: [`${app.id}-identity`, ...(peerRule ? [aliasKey] : [])],
       };
-      routeMiddlewares[aliasKey] = { headers: { customRequestHeaders: {
+      if (peerRule) routeMiddlewares[aliasKey] = { headers: { customRequestHeaders: {
         Forwarded: '', 'X-Forwarded-Proto': 'https', 'X-Forwarded-Port': '443', 'X-Forwarded-Host': alias,
       } } };
     }
@@ -284,7 +311,7 @@ export async function configureTraefik(ctx: Context, verifyRoutes = true) {
     staticConfig.entryPoints.recovery = { address: `:${RECOVERY_ENTRYPOINT_PORT}` };
   }
   if (config.ingress.public_console_port !== undefined) {
-    staticConfig.entryPoints['public-console'] = { address: `:${PUBLIC_CONSOLE_ENTRYPOINT_PORT}` };
+    staticConfig.entryPoints[publicHttpEntry] = { address: `:${PUBLIC_CONSOLE_ENTRYPOINT_PORT}` };
   }
   if (config.ingress.tls === 'acme') {
     staticConfig.entryPoints.websecure = { address: ':443' };
@@ -297,6 +324,13 @@ export async function configureTraefik(ctx: Context, verifyRoutes = true) {
         },
       },
     };
+  }
+  if (hasIsolatedTunnel(await readConsoleReservation(ctx))) {
+    for (const point of Object.values(staticConfig.entryPoints) as { asDefault?: boolean }[]) point.asDefault = true;
+    staticConfig.entryPoints[enrolledTunnelEntry] = { address: `:${enrolledTunnelPort}` };
+  } else if (config.ingress.public_console_port !== undefined) {
+    // A router without explicit entrypoints must never inherit a public transport.
+    staticConfig.entryPoints.web.asDefault = true;
   }
   const text = stringify(staticConfig);
   await write(ctx.p('system', 'traefik', 'traefik.yml'), text);

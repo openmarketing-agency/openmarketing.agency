@@ -135,6 +135,22 @@ test('different app claims are serialized by the manager lock', async () => {
   } finally { await server.close(); }
 });
 
+test('adding and removing an app hostname updates the shared tunnel listener without restarting ingress', async () => {
+  const ctx = await fixture();
+  await writeJson(ctx.p('system', 'traefik', 'console-host.json'), {
+    host: 'console.example.test', external_https: true, trusted_peers: ['10.11.12.10'], app_alias_entrypoint: 'oma-tunnel',
+  });
+  const routers = async () => parse(await Bun.file(ctx.p('system', 'traefik', 'dynamic', 'testapp.yml')).text()).http.routers;
+  const host = 'new.example.test';
+  await domain(ctx, 'add', 'testapp', host);
+  expect(Object.values(await routers())).toContainEqual(expect.objectContaining({
+    rule: 'Host(`new.example.test`) && (ClientIP(`10.11.12.10`))', entryPoints: ['oma-tunnel'], service: 'testapp-web',
+  }));
+  await expect(domain(ctx, 'add', 'testapp', 'console.example.test')).rejects.toMatchObject({ code: 'DOMAIN_IN_USE' });
+  await domain(ctx, 'remove', 'testapp', host);
+  expect(Object.values(await routers()).some((router: any) => router.rule.includes(host))).toBe(false);
+});
+
 test('a dedicated recovery listener does not reserve the Console hostname on the public listener', async () => {
   const ctx = await fixture();
   const config = await ctx.config();

@@ -3,15 +3,25 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { localDevHostingDocker, localDevHostingLifecycle, localDevHostingReady, localDevHostingSettings, requireLocalDevHosting } from '../src/local-dev';
-import { runDevSession, withDevOperation } from '../src/dev-session';
-import { queryDevSupervisor } from '../src/dev-control';
+import { devDockerOptions, devOperationIdentity, readDevReadySettings as localDevHostingSettings, runDevSession, withDevOperation } from './fixtures/legacy-dev/dev-session';
+import { queryDevSupervisor, requestDevDocker, requestDevHostingLifecycle, type DevLifecycleVerb } from './fixtures/legacy-dev/dev-control';
 import { createHostingSettingsControl } from '../src/hosting-settings';
 import { queueHostingApply, runQueuedHostingApply } from '../src/hosting-settings-apply';
 import { startNativeAppManager } from '../src/native-app-manager';
 import { nativeDeploymentSettings } from '../src/native-compose';
 
 const skipped = !['darwin', 'linux'].includes(process.platform) || process.geteuid?.() === 0;
+
+// Retain the previous checkout transport regression fixtures. The native CLI
+// refuses an active legacy owner; new installs use tests/dev-runtime-parity.
+async function localDevHostingReady(directory: string) {
+  try { localDevHostingSettings(directory); } catch { return false; }
+  return await queryDevSupervisor('status', directory) === 'ready';
+}
+const localDevHostingDocker = async (directory: string) => devDockerOptions(await requestDevDocker(directory));
+async function localDevHostingLifecycle(directory: string, verb: DevLifecycleVerb) {
+  await requestDevHostingLifecycle(directory, verb, devOperationIdentity(directory));
+}
 
 async function fixture(use: (cwd: string, oma: string) => Promise<void>) {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'od-'))), oma = join(cwd, '.oma');
@@ -51,7 +61,6 @@ test.skipIf(skipped)('Hosting restarts the same dev owner under a short-lived op
       },
     });
     try {
-      requireLocalDevHosting(cwd);
       await until(() => calls.length === 1 && !existsSync(join(oma, '.operation')));
       const previous = localDevHostingSettings(cwd);
       expect(previous.console.OMA_APP_URL).toBe('http://localhost:3000');
@@ -175,7 +184,7 @@ test.skipIf(skipped)('Ctrl+C during dev Hosting apply cancels startup and leaves
     writeFileSync(config, previous, { mode: 0o600 });
     writeFileSync(entry, `
       import { writeFileSync } from 'node:fs';
-      import { runDevSession } from ${JSON.stringify(new URL('../src/dev-session.ts', import.meta.url).pathname)};
+      import { runDevSession } from ${JSON.stringify(new URL('./fixtures/legacy-dev/dev-session.ts', import.meta.url).pathname)};
       import { nativeDeploymentSettings } from ${JSON.stringify(new URL('../src/native-compose.ts', import.meta.url).pathname)};
       const cwd = process.cwd();
       await runDevSession(cwd, {

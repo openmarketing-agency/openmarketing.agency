@@ -277,8 +277,10 @@ export async function enrollHosting(oma: string, provisioningUrl: string, instal
   return enrollment;
 }
 
-export async function hostingRequest(oma: string, action: 'prepare-console' | 'activate-console', body: unknown, transport: typeof fetch = fetch): Promise<unknown> {
-  const path = action === 'prepare-console' ? 'prepare' : action === 'activate-console' ? 'activate' : undefined;
+export type HostingProvisionAction = 'prepare-console' | 'activate-console' | 'activate-apps';
+export async function hostingRequest(oma: string, action: HostingProvisionAction, body: unknown, transport: typeof fetch = fetch): Promise<unknown> {
+  const path = action === 'prepare-console' ? 'console/prepare' : action === 'activate-console' ? 'console/activate'
+    : action === 'activate-apps' ? 'apps/activate' : undefined;
   if (!path) throw new Error('Invalid hosting provisioning action.');
   const enrollment = readHostingEnrollment(oma);
   if (!enrollment) throw new Error('OMA hosting enrollment is required.');
@@ -288,5 +290,5 @@ export async function hostingRequest(oma: string, action: 'prepare-console' | 'a
     return saved;
   });
   const { provisioningUrl, installationId } = enrollment;
-  return post(`${provisioningUrl}/v1/installations/${installationId}/console/${path}`, token, body, transport);
+  return post(`${provisioningUrl}/v1/installations/${installationId}/${path}`, token, body, transport);
 }

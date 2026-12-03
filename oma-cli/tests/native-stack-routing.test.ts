@@ -60,6 +60,7 @@ test.skipIf(process.getuid?.() === 0)('dev setup runs the bundler with the locke
   writeFileSync(join(source, 'scripts', 'bundles', 'native.py'), '');
   mkdirSync(tools);
   writeFileSync(join(tools, 'pyproject.toml'), '');
+  writeFileSync(join(tools, 'versions.yaml'), `components:\n  camofox:\n    image: ghcr.io/jo-inc/camofox-browser@sha256:${'a'.repeat(64)}\n`);
   mkdirSync(bin);
   writeFileSync(join(bin, 'python3'), '#!/bin/sh\nprintf "unexpected system Python\\n" >&2\nexit 46\n', { mode: 0o755 });
   writeFileSync(join(bin, 'uv'), '#!/bin/sh\nprintf "store=%s\\n" "$HERMES_RUNTIME_DIR" >&2\nprintf "%s\\n" "$(pwd -P)" "$UV_PROJECT_ENVIRONMENT" "$@" >&2\nexit 47\n', { mode: 0o755 });

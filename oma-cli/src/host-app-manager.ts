@@ -357,7 +357,8 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
             const { parseHostingChange } = await import('./hosting-settings');
             const input = parseHostingChange(body);
             if (closing) throw new AppBridgeError('unavailable');
-            server.timeout(request, 28);
+            // First connect may pull pinned images before the bounded edge probe.
+            server.timeout(request, input.action === 'connect' ? 165 : 28);
             return reply(await hosting.change(input));
           })();
           try { return await consoleDomainWrite; } finally { consoleDomainWrite = undefined; }

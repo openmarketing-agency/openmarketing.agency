@@ -7,7 +7,7 @@ import { CatalogDockerUnavailable, probeConsoleIngress, syncCatalogRuntime, vali
 import { loadManifest } from '../src/app-manager/catalog';
 import { Context } from '../src/app-manager/core/context';
 import { write, writeJson } from '../src/app-manager/core/fs';
-import { consoleNetwork, consoleRouteFile, consoleRoutes } from '../src/app-manager/routing';
+import { consoleNetwork, consoleRouteFile, consoleRoutes, renderRoutes } from '../src/app-manager/routing';
 import { resolveNativeSettings, planConsoleIngress } from '../src/native-compose';
 import { queueHostingApply, runQueuedHostingApply } from '../src/hosting-settings-apply';
 import { randomUUID } from 'node:crypto';
@@ -61,11 +61,12 @@ async function installFixture(ctx: Context) {
   }
 }
 
-test('catalog activation publishes only the dedicated public HTTP Console entrypoint', () => fixture(async (ctx, oma) => {
+test('Public HTTP routes exact app aliases and the Console on one port without promoting local defaults', () => fixture(async (ctx, oma) => {
   await installFixture(ctx);
   const app = (await ctx.apps()).find(row => row.id === 'wordpress')!;
   const route = app.manifest.routes.find(row => !row.private)!;
   await ctx.saveApp({ ...app, domains: { [route.name]: ['saved.example.test'] } });
+  await renderRoutes(ctx, await ctx.app(app.id));
   const settings = resolveNativeSettings({ ingress: { mode: 'public-http' },
     console: { url: 'http://203.0.113.10:3000', registrationEnabled: false } });
   await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
@@ -76,8 +77,36 @@ test('catalog activation publishes only the dedicated public HTTP Console entryp
   const { http } = parse(await readFile(ctx.p('system', 'traefik', 'dynamic', consoleRouteFile), 'utf8'));
   expect(http.routers['oma-core-console'].entryPoints).toEqual(['public-console']);
   expect(http.routers['oma-core-console-recovery'].entryPoints).toEqual(['web']);
+  const appRouters = async () => parse(await readFile(ctx.p('system', 'traefik', 'dynamic', 'wordpress.yml'), 'utf8')).http.routers;
+  const publicRouters = Object.values(await appRouters()).filter((router: any) => router.entryPoints.includes('public-console'));
+  expect(publicRouters).toEqual([expect.objectContaining({ rule: 'Host(`saved.example.test`)', service: `wordpress-${route.name}` })]);
   await syncCatalogRuntime(oma, 'start', undefined, undefined, resolveNativeSettings({}));
   expect((await compose()).services.traefik.ports).toEqual(['127.0.0.1:3000:80', '127.0.0.1:8090:8090']);
+  expect(Object.values(await appRouters()).some((router: any) => router.entryPoints.includes('public-console'))).toBe(false);
+}));
+
+test('own and enrolled tunnel aliases use the restricted connector entrypoint, not the local app listener', () => fixture(async (ctx, oma) => {
+  await installFixture(ctx);
+  const app = (await ctx.apps()).find(row => row.id === 'wordpress')!;
+  const route = app.manifest.routes.find(row => !row.private)!;
+  await ctx.saveApp({ ...app, domains: { [route.name]: ['saved.example.test'] } });
+  const peer = '10.11.12.10', consoleUrl = 'https://console.example.test';
+  const mock = spyOn(connector, 'startManagedConnector').mockResolvedValue(undefined);
+  try {
+    for (const mode of ['own', 'cloud'] as const) {
+      await writeJson(managedConnectorStatePath(oma), { version: 1, owner: randomUUID(), mode, consoleUrl, peer, enabled: true,
+        ...(mode === 'own' ? { activation: 'active' } : { installationId: 'fixture', provisioningUrl: 'https://control.example.test' }) }, 0o600);
+      const settings = resolveNativeSettings({ ingress: { mode: 'tunnel', httpPort: 18080 },
+        console: { url: consoleUrl, registrationEnabled: false, ...(mode === 'cloud' ? { platformManaged: true } : {}) } }, false, peer);
+      await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+      const { routers } = parse(await readFile(ctx.p('system', 'traefik', 'dynamic', 'wordpress.yml'), 'utf8')).http;
+      const aliases = Object.values(routers).filter((router: any) => router.rule.includes('saved.example.test'));
+      expect(aliases).toEqual([expect.objectContaining({ rule: 'Host(`saved.example.test`) && (ClientIP(`10.11.12.10`))', entryPoints: ['oma-tunnel'], service: `wordpress-${route.name}` })]);
+      expect(Object.values(routers).filter((router: any) => router.entryPoints.includes('oma-tunnel'))).toEqual(aliases);
+      const staticConfig = parse(await readFile(ctx.p('system', 'traefik', 'traefik.yml'), 'utf8'));
+      expect(staticConfig.entryPoints['oma-tunnel']).toEqual({ address: ':8093' });
+    }
+  } finally { mock.mockRestore(); }
 }));
 
 test('public HTTP readiness verifies both recovery and the exact public host locally', () => catalogFixture(async ({ ctx, oma, configure }) => {

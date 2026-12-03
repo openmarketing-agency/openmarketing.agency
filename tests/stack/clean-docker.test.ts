@@ -144,6 +144,60 @@ function daemon(root: string) {
   return { docker, mutations, catalog, console, network, volume, sharedVolume, home, image };
 }
 
+test('resets the checkout tunnel despite a stale journal, but keeps foreign and unlabelled Docker resources', () => fixture(async root => {
+  const home = join(root, '.oma/catalog-apps');
+  const prefix = `oma-${createHash('sha256').update(home).digest('hex').slice(0, 16)}`;
+  const ownerLabel = 'oma.managed-tunnel.owner';
+  const oldOwner = '21111111-1111-4111-8111-111111111111';
+  const journalOwner = '32222222-2222-4222-8222-222222222222';
+  const labels = { 'oma.managed': 'true', [ownerLabel]: oldOwner };
+  const [connector, holder, foreign, unlabelled, origin, egress, foreignNet, unsafe] = '01234567'.split('').map(c => c.repeat(64));
+  const containers = new Map([
+    [holder, [holder, `/${prefix}-cloudflared-net`, labels, 'running', 'busybox', []]],
+    [connector, [connector, `/${prefix}-cloudflared`, labels, 'running', 'cloudflared', []]],
+    [foreign, [foreign, '/oma-other-cloudflared', labels, 'running', 'cloudflared', []]],
+    [unlabelled, [unlabelled, `/${prefix}-cloudflared-unlabelled`, {}, 'running', 'busybox', []]],
+  ]);
+  const networks = new Map([
+    [origin, [origin, `${prefix}-tunnel-origin`, labels, [holder]] as const],
+    [egress, [egress, `${prefix}-tunnel-egress`, labels, [holder]] as const],
+    [foreignNet, [foreignNet, 'oma-other-tunnel-origin', labels, [foreign]] as const],
+    [unsafe, [unsafe, `oma_${prefix.slice(4)}_edge`, { 'oma.managed': 'true' }, [foreign]] as const],
+  ]);
+  const calls: string[][] = [];
+  const docker = (...args: string[]) => {
+    if (args[0] === 'ps') return [...containers.keys()].join('\n');
+    if (args[0] === 'inspect') return args.slice(4).map(id => JSON.stringify(containers.get(id))).join('\n');
+    if (args[0] === 'network' && args[1] === 'ls') return [...networks.keys()].join('\n');
+    if (args[0] === 'network' && args[1] === 'inspect') return args.slice(4).map(id => {
+      const [key, name, labels, attached] = networks.get(id)!;
+      return JSON.stringify([key, name, labels, Object.fromEntries(attached.filter(id => containers.has(id)).map(id => [id, {}]))]);
+    }).join('\n');
+    if (args[1] === 'ls') return '';
+    calls.push(args);
+    if (args[0] === 'rm') containers.delete(args[1]!);
+    if (args[0] === 'network' && args[1] === 'rm') networks.delete(args[2]!);
+    return '';
+  };
+  const journal = join(root, '.oma/managed-tunnel/connector.json');
+  mkdirSync(join(root, '.oma/managed-tunnel'), { recursive: true });
+  writeFileSync(journal, JSON.stringify({ owner: journalOwner }));
+  const messages: string[] = [];
+  await cleanDocker(root, docker, false, line => messages.push(line));
+  for (const suffix of ['cloudflared', 'cloudflared-net', 'tunnel-origin', 'tunnel-egress']) expect(messages.join('\n')).toContain(`${prefix}-${suffix}`);
+  expect(messages.join('\n')).not.toMatch(/oma-other|unlabelled|_edge/);
+  expect(calls).toEqual([]);
+
+  // The regular shutdown can already remove the connector; the stale holder remains.
+  const lock = join(root, '.oma/.operation');
+  mkdirSync(lock);
+  await cleanDocker(root, docker, true, () => {}, async () => { containers.delete(connector); rmSync(lock, { recursive: true }); });
+  expect(calls).toEqual([['stop', holder], ['rm', holder], ['network', 'rm', origin], ['network', 'rm', egress]]);
+  expect([...containers.keys()]).toEqual([foreign, unlabelled]);
+  expect([...networks.keys()]).toEqual([foreignNet, unsafe]);
+  expect(readFileSync(journal, 'utf8')).toBe(JSON.stringify({ owner: journalOwner }));
+}));
+
 test('resets this checkout while preserving host files and resources used by unrelated projects', () => fixture(async root => {
   const d = daemon(root);
   mkdirSync(join(d.home, 'apps/wordpress'), { recursive: true });
@@ -159,6 +213,38 @@ test('resets this checkout while preserving host files and resources used by unr
   expect(d.mutations).toEqual([['stop', d.catalog], ['rm', d.catalog], ['rm', d.console], ['network', 'rm', d.network],
     ['volume', 'rm', d.volume], ['image', 'rm', '--no-prune', d.image]]);
   expect(readFileSync(record, 'utf8')).toBe('{}');
+}));
+
+test('resets stopped OMA Compose projects from old checkout paths but not other active installations', () => fixture(async root => {
+  const old = join(root, 'removed-checkout'), active = join(root, 'other-running');
+  const project = (path: string) => `oma-dev-${createHash('sha256').update(path).digest('hex').slice(0, 16)}`;
+  const [oldId, activeId, spoofId, netId] = ['a', 'b', 'c', 'd'].map(c => c.repeat(64));
+  const image = `sha256:${'e'.repeat(64)}`;
+  const labels = (path: string, name = project(path)) => ({ [projectLabel]: name, [workdirLabel]: path,
+    [configLabel]: join(path, '.oma/compose.local-dev.yaml') });
+  const containers = new Map([
+    [oldId, [oldId, `/${project(old)}-console-1`, labels(old), 'exited', image, []]],
+    [activeId, [activeId, `/${project(active)}-console-1`, labels(active), 'running', '', []]],
+    [spoofId, [spoofId, '/oma-lookalike', labels(old, 'oma-lookalike'), 'exited', '', []]],
+  ]);
+  let networkExists = true;
+  let imageExists = true;
+  const docker = (...args: string[]) => {
+    if (args[0] === 'ps') return [...containers.keys()].join('\n');
+    if (args[0] === 'inspect') return args.slice(4).map(id => JSON.stringify(containers.get(id))).join('\n');
+    if (args[0] === 'rm') { expect(args[1]).toBe(oldId); containers.delete(oldId); return ''; }
+    if (args[0] === 'network' && args[1] === 'ls') return networkExists ? netId : '';
+    if (args[0] === 'network' && args[1] === 'inspect') return JSON.stringify([netId, `${project(old)}_default`,
+      { [projectLabel]: project(old), 'com.docker.compose.network': 'default' }, {}]);
+    if (args[0] === 'network' && args[1] === 'rm') { expect(args[2]).toBe(netId); networkExists = false; return ''; }
+    if (args[0] === 'image' && args[1] === 'ls') return imageExists ? `<none>:<none> ${image}` : '';
+    if (args[0] === 'image' && args[1] === 'rm') { expect(args).toEqual(['image', 'rm', '--no-prune', image]); imageExists = false; return ''; }
+    return '';
+  };
+  await cleanDocker(root, docker, true, () => {});
+  expect([...containers.keys()]).toEqual([activeId, spoofId]);
+  expect(networkExists).toBeFalse();
+  expect(imageExists).toBeFalse();
 }));
 
 test('refuses a symlinked state directory before performing any mutations', () => fixture(async root => {
