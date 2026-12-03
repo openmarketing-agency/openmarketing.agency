@@ -2,10 +2,11 @@ import { expect, test } from 'bun:test';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { HELPER_IMAGE, TRAEFIK_IMAGE } from '../../oma-cli/src/app-manager/docker/images';
 
 const root = join(import.meta.dir, '../..');
 
-test('native CI prepares the rootful Docker socket and rejects an old client or daemon', () => {
+test('native CI preloads the offline smoke dependencies on the verified rootful Docker socket', () => {
   const bin = mkdtempSync(join(tmpdir(), 'oma-ci-docker-'));
   try {
     writeFileSync(join(bin, 'sudo'), `#!/bin/sh
@@ -16,6 +17,7 @@ case "$*" in
     if [ "$attempts" -le "$FAILED_UPDATES" ]; then exit 100; fi ;;
   'apt-get install '*|'systemctl restart docker') ;;
   '/usr/bin/docker --host unix:///var/run/docker.sock version '*) printf '%s\n' "$CLIENT_API $SERVER_API" ;;
+  '/usr/bin/docker --host unix:///var/run/docker.sock pull '*) ;;
   *) exit 125 ;;
 esac
 `, { mode: 0o755 });
@@ -41,6 +43,7 @@ case "$*" in 'buildx version'|'compose version') printf '%s\n' "$*" >> "$TRACE" 
         expect(result.exitCode).not.toBe(0);
         expect(result.stderr.toString()).toContain('Docker API 1.49 or later');
         expect(calls).not.toMatch(/buildx version|compose version/);
+        expect(calls).not.toContain(' pull ');
       } else {
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const packages = calls.match(/moby-engine=([^ ]+) moby-cli=([^\s]+)/);
@@ -49,6 +52,8 @@ case "$*" in 'buildx version'|'compose version') printf '%s\n' "$*" >> "$TRACE" 
         expect(calls).toMatch(/moby-buildx=\S+ moby-compose=\S+/);
         expect(calls).toContain('systemctl restart docker\n/usr/bin/docker --host unix:///var/run/docker.sock version');
         expect(calls).toContain('buildx version\ncompose version');
+        expect(calls.trimEnd().split('\n').slice(-2)).toEqual([HELPER_IMAGE, TRAEFIK_IMAGE].map(
+          image => `/usr/bin/docker --host unix:///var/run/docker.sock pull ${image}`));
       }
     }
   } finally { rmSync(bin, { recursive: true, force: true }); }
