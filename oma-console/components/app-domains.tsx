@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AppDomainChange, AppDomains, LocalApp } from "@/lib/apps";
 import { appsClient, appsError } from "@/lib/apps-client";
+import { CloudflareDashboardLink } from "./cloudflare-dashboard-link";
 
 export function PublicDomainRoutes({ routes, disabled, onChange }: {
   routes: AppDomains["routes"];
@@ -23,7 +24,17 @@ export function PublicDomainRoutes({ routes, disabled, onChange }: {
   }
 
   return <div className="local-apps-domains">
-    <p>Point each alias’s DNS record at your shared ingress target: the public Traefik host or a public edge that forwards the original hostname. Ask your operator for the target.</p>
+    <p>If Cloudflare manages your DNS, open DNS Records, select the domain’s zone, and use the exact hostname shown for your route. Confirm the shared ingress target with your operator before adding a DNS record.</p>
+    <details className="text-sm">
+      <summary className="cursor-pointer font-medium">Where should DNS point?</summary>
+      <dl className="mt-2 grid gap-2">
+        <div><dt className="font-medium">Direct HTTPS</dt><dd>Point DNS to the public Traefik host.</dd></div>
+        <div><dt className="font-medium">External reverse proxy</dt><dd>Point DNS to the public proxy or load balancer and configure it to forward the original hostname.</dd></div>
+        <div><dt className="font-medium">Private only</dt><dd>Public DNS alone won’t make the app reachable.</dd></div>
+        <div><dt className="font-medium">Tunnel or Managed tunnel</dt><dd>A Console-only tunnel does not publish this app. Ask your operator whether an app-capable public route is configured before adding DNS.</dd></div>
+      </dl>
+    </details>
+    <div><CloudflareDashboardLink page="dns" /></div>
     <p>Saving an alias does not verify public DNS or HTTPS.</p>
     {routes.map(({ name, host, domains }) => <section className="local-apps-plan" key={name} aria-label={`Public route ${name}`}>
       <h3>{name}</h3>

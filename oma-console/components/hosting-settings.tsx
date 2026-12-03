@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CloudflareDashboardLink } from "./cloudflare-dashboard-link";
 
 const modeNames = {
   local: "Private only",
@@ -103,11 +104,26 @@ export function resumeProvisioning(): Promise<HostingChange> {
 
 const modeSelectClass = "h-11 w-full rounded-md border border-input bg-card px-3 text-base md:text-sm";
 
-function CloudflareRoute({ origin }: { origin?: string }) {
-  return <p>In Cloudflare, add the Console’s public hostname to your tunnel.
-    {origin ? <> Set the service to the private origin <code className="break-all">{origin}</code>.</> : " Set the service to the private origin shown here after applying."}
-    {" Leave the HTTP Host Header override unset to preserve the original Host. Do not expose the origin directly."}
-  </p>;
+const cloudflareDnsHelp: Record<HostingStatus["mode"], string> = {
+  local: "Private only does not need public DNS. Use Cloudflare DNS Records only for domains you manage separately.",
+  direct: "If Cloudflare hosts your domain, select its zone and add a record for the Console hostname pointing to this server’s public ingress.",
+  external: "If Cloudflare hosts your domain, select its zone and point the Console hostname to your public reverse proxy, not the private OMA listener.",
+  tunnel: "A published application route creates its DNS record in Cloudflare. Use DNS Records to check that record, not to set up the route itself.",
+  "managed-tunnel": "The hosting controller manages DNS for the assigned Console hostname. Use Cloudflare DNS Records only for domains you manage separately.",
+};
+
+function CloudflareRoute({ consoleUrl, origin }: { consoleUrl: string; origin?: string }) {
+  const hostname = URL.parse(consoleUrl)?.hostname;
+  return <div className="grid justify-items-start gap-2">
+    <p>In Cloudflare, select your tunnel, then choose <strong>Routes → Add route → Published application</strong>.</p>
+    <dl className="grid gap-1">
+      {hostname && <div><dt className="inline font-medium">Hostname: </dt><dd className="inline break-all"><code>{hostname}</code></dd></div>}
+      <div><dt className="inline font-medium">Service URL: </dt><dd className="inline break-all">{origin ? <code>{origin}</code> : "Use the private origin shown after applying."}</dd></div>
+    </dl>
+    <p>Leave the HTTP Host Header override unset to preserve the original Host. Do not expose the origin directly.</p>
+    <p>Cloudflare creates the DNS record when you save the route.</p>
+    <CloudflareDashboardLink page="tunnels" />
+  </div>;
 }
 
 function HostingStatusView({ status }: { status: HostingStatus }) {
@@ -127,7 +143,6 @@ function HostingStatusView({ status }: { status: HostingStatus }) {
     <p>{privateManaged ? "Private recovery address" : "Console address"}: <strong className="break-all">{consoleUrl}</strong></p>
     {privateManaged && <p className="text-muted-foreground">The assigned Console URL is not published yet. Continue using private recovery.</p>}
     {status.connectorState && <p>Connector status: <strong>{status.connectorState}</strong></p>}
-    {mode === "tunnel" && status.origin && <CloudflareRoute origin={status.origin} />}
     {transition?.message && <p className="break-words text-muted-foreground">{transition.message}</p>}
     {waiting && <p className="text-muted-foreground">Check status again after the host is ready. If this page stops responding, use private recovery.</p>}
     {checkPublic && <p className="text-muted-foreground">From a different network, verify DNS, a valid HTTPS certificate, and that the address serves the expected Console before signing in.</p>}
@@ -170,6 +185,7 @@ export function HostingModeFields({ mode, status }: { mode: HostingStatus["mode"
   if (mode === "tunnel") return <>
     {consoleUrl}
     <p className="text-sm text-muted-foreground">Create a remotely managed tunnel in your Cloudflare account. Have its connector token ready; you’ll enter it only when applying.</p>
+    <div><CloudflareDashboardLink page="tunnels" /></div>
   </>;
   return <>
     {consoleUrl}
@@ -244,7 +260,7 @@ export function HostingPlanReview({ result, managedSetup, onApply, onEdit }: {
       : managed
         ? <p>The hosting controller assigns the Console URL and handles publication. Enrollment locks the hosting mode and Console address. Public hosting turns off public sign-up.</p>
         : <p>Public hosting turns off public sign-up. The Console can become reachable at this URL once the public route is ready.</p>}
-    {result.mode === "tunnel" && <CloudflareRoute origin={result.origin} />}
+    {result.mode === "tunnel" && <CloudflareRoute consoleUrl={result.consoleUrl} origin={result.origin} />}
     {result.dnsRequired && (result.mode === "direct" || result.mode === "external") && <p>{result.mode === "direct"
       ? "Point public DNS at this server (A record, and AAAA only if IPv6 is reachable). Allow public TCP 80 for ACME and 443 for HTTPS."
       : "Point public DNS at your reverse proxy and configure HTTPS there. Verify that it forwards the original Host and HTTPS scheme to the configured OMA listener."}</p>}
@@ -344,6 +360,8 @@ export function HostingEditor({ initial }: { initial: HostingStatus }) {
 
   return <div className="grid gap-4">
     <HostingStatusView status={status} />
+    {status.mode === "tunnel" && status.origin && status.connectorState !== "disabled" &&
+      <div className="text-sm"><CloudflareRoute consoleUrl={status.consoleUrl} origin={status.origin} /></div>}
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" disabled={!!busy || !!plan} onClick={checkStatus}>
         {busy === "check" ? "Checking…" : "Check status"}
@@ -370,6 +388,10 @@ export function HostingEditor({ initial }: { initial: HostingStatus }) {
     </form>}
     {plan && <HostingPlanReview result={plan.result} managedSetup={plan.inputs.mode === "managed-tunnel" ? plan.inputs : undefined}
       onApply={confirm} onEdit={() => setPlan(undefined)} />}
+    <div className="grid justify-items-start gap-2 text-sm">
+      <p className="text-muted-foreground">{cloudflareDnsHelp[mode]}</p>
+      <CloudflareDashboardLink page="dns" />
+    </div>
     {status.mode === "tunnel" && readOnly ? <p className="text-sm text-muted-foreground">Disable the existing tunnel on the host (<code>sudo oma tunnel disable --apply</code>), then check status from the private Console before changing hosting.</p> :
       readOnly ? <p className="text-sm text-muted-foreground">The hosting provider manages this installation’s mode and Console address.</p> :
       status.mode !== "local" ? <p className="text-sm text-muted-foreground">Switch to Private only and reopen the private Console before setting up a tunnel.</p> :

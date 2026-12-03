@@ -30,8 +30,19 @@ test("the editor distinguishes saved aliases from public DNS and HTTPS verificat
   assert.match(html, /Saving an alias does not verify public DNS or HTTPS/);
 });
 
+test("app domains link to Cloudflare DNS before and after aliases are saved", () => {
+  for (const input of [routes, [{ ...routes[0], domains: [] }]]) {
+    const html = render(input);
+    assert.match(html, /href="https:\/\/dash\.cloudflare\.com\/\?to=\/:account\/:zone\/dns\/records" target="_blank" rel="noopener noreferrer"[^>]*>Open Cloudflare DNS Records/);
+    assert.match(html, /Direct HTTPS.*public Traefik host/);
+    assert.match(html, /External reverse proxy.*original hostname/);
+    assert.match(html, /Private only.*Public DNS alone won’t make the app reachable/);
+    assert.match(html, /Tunnel.*Console-only.*does not publish this app/);
+  }
+});
+
 test("a catalog app with no public routes offers no domain edits", () => {
   const html = render([]);
   assert.match(html, /This app has no public routes/);
-  assert.doesNotMatch(html, /<form|<input|<button/);
+  assert.doesNotMatch(html, /<form|<input|<button|Open Cloudflare DNS Records/);
 });
