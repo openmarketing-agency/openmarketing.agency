@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test';
 import { lstat, mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Context } from '../src/app-manager/core/context';
+import { Manifest } from '../src/app-manager/schemas';
 import { provisionHostedConsole, type HostedConsoleDependencies } from '../src/hosting-console';
 import { enrollHosting, hostingRequest, readHostingEnrollment } from '../src/hosting-enrollment';
 import { enrolledTunnelPort } from '../src/managed-tunnel-peer';
@@ -138,4 +140,37 @@ test('enrollment, reservation and activation exchange distinct credentials again
   deps.request = (action, body) => hostingRequest(oma, action, body, transport);
   expect(await provisionHostedConsole(oma, deps)).toEqual({ consoleUrl, status: 'pending' });
   expect(steps).toEqual(['/v1/installations/inst_test/enroll', '/v1/installations/inst_test/console/prepare', '/v1/installations/inst_test/console/activate']);
+}));
+
+test('managed provisioning sends configured app hostnames to the same origin after Console activation', () => fixture(async ({ oma, deps }) => {
+  const ctx = new Context({ home: join(oma, 'catalog-apps') });
+  for (const [id, enabled] of [['blog', true], ['disabled', false], ['privateapp', true]] as const) {
+    const hook = { service: id, script: 'hooks/check.sh' };
+    const manifest = Manifest.parse({ id, name: id, version: '1', description: '', main_service: id,
+      resources: { memory_mb: 0, disk_mb: 0 }, hooks: { setup: hook, verify: hook },
+      routes: [{ name: 'web', service: id, host: '{appId}.{base_domain}', port: 8080, private: id === 'privateapp' }] });
+    const state = enabled ? 'running' : 'stopped';
+    await ctx.saveApp({ id, manifest, version: '1', catalog: 'fixture', fingerprint: '', desired_state: state, state,
+      links: {}, domains: { web: [`${id}.example.test`, `${id}.localhost`] }, outputs: [], installed_at: '', updated_at: '',
+      last_verify: null, last_backup: null });
+  }
+  const controller = 'https://hosting.example.test', calls: string[] = [];
+  const transport = (async (input: string | Request | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    expect(url.origin).toBe(controller);
+    calls.push(url.pathname);
+    if (url.pathname.endsWith('/enroll')) return Response.json({ installationId: 'inst_test', installationToken: 'fixture-installation', connectorToken: 'Zml4dHVyZQ==' });
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-installation');
+    if (url.pathname.endsWith('/prepare')) return Response.json({ consoleUrl });
+    expect(deps.applied().platformManaged).toBe(true);
+    if (url.pathname.endsWith('/console/activate')) return Response.json({ consoleUrl, status: 'live' });
+    expect(url.pathname).toBe('/v1/installations/inst_test/apps/activate');
+    expect(JSON.parse(String(init?.body))).toEqual({ consoleUrl, origin, hostnames: ['blog.example.test'] });
+    return Response.json({ hostnames: ['blog.example.test'], status: 'pending' });
+  }) as typeof fetch;
+  await enrollHosting(oma, controller, 'inst_test', 'fixture-bootstrap', transport);
+  deps.request = (action, body) => hostingRequest(oma, action, body, transport);
+  expect(await provisionHostedConsole(oma, deps)).toEqual({ consoleUrl, status: 'live',
+    appPublication: { hostnames: ['blog.example.test'], status: 'pending' } });
+  expect(calls.slice(-3)).toEqual(['/v1/installations/inst_test/console/prepare', '/v1/installations/inst_test/console/activate', '/v1/installations/inst_test/apps/activate']);
 }));

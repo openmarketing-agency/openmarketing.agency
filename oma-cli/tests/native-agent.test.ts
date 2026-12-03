@@ -310,7 +310,7 @@ function lifecycleFixture(initial: NativeAgentService[] = [], healthy = true, br
   if (localDev) chmodSync(f.options.omaDir, 0o700);
   const options = { ...f.options, identity, consoleIdentity: localDev ? identity : f.options.consoleIdentity,
     ports: { ...f.options.ports, ...(bridge ? { appManager: 8644 } : {}) } };
-  const agent = nativeAgent(options, { adminUid: f.administrator, localDev, run: f.run, foreground, request, portAvailable: async () => true,
+  const agent = nativeAgent(options, { adminUid: f.administrator, callerOwned: localDev, run: f.run, foreground, request, portAvailable: async () => true,
     now: () => time, sleep: async ms => { time += ms * (healthy ? 1 : 100); } });
   return { ...f, options, agent, operations, probes, active, launches };
 }

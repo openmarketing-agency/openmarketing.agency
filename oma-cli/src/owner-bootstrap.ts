@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { hostingTarget, requireHostingInstallation } from './hosting-command';
+import { composeFileName, composeProject } from './checkout-runtime';
 
 type Docker = { binary: string; env: NodeJS.ProcessEnv };
 const script = '/app/.owner-bootstrap/scripts/owner-bootstrap.js';
@@ -25,8 +26,8 @@ function dockerCommand(docker: Docker, args: string[], input?: string): Promise<
 
 export function consoleOwnerBootstrap(dir: string, docker: Docker, kind: 'installed' | 'dev' = 'installed') {
   const id = createHash('sha256').update(dir).digest('hex').slice(0, 16);
-  const project = `oma-${kind === 'dev' ? 'dev' : 'native'}-${id}`;
-  const compose = kind === 'dev' ? 'compose.local-dev.yaml' : 'compose.native.yaml';
+  const project = composeProject(`oma-${id}`, kind === 'dev');
+  const compose = composeFileName(kind === 'dev');
   async function execute(action: 'status' | 'register', input?: string) {
     // Filter on Compose ownership, not a mutable container name or an HTTP port.
     // Use the full immutable container ID for exec, so replacement fails closed.
@@ -76,7 +77,7 @@ function requirePrivateMacDockerPin(oma: string) {
 
 async function installation(directory: string) {
   const { dir, oma, kind } = requireHostingInstallation(realpathSync(directory));
-  if (kind === 'installed' && process.platform === 'darwin') requirePrivateMacDockerPin(oma);
+  if (process.platform === 'darwin') requirePrivateMacDockerPin(oma);
   const { docker } = await hostingTarget(dir);
   if (!docker.dockerBinary || !docker.dockerEnv) throw new Error('Owner bootstrap requires a pinned local Docker engine.');
   return consoleOwnerBootstrap(dir, { binary: docker.dockerBinary, env: docker.dockerEnv }, kind);

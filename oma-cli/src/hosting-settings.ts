@@ -15,6 +15,7 @@ import { AppBridgeError } from './host-app-manager';
 import { readHostingEnrollment } from './hosting-enrollment';
 import type { HostingApplyState } from './hosting-settings-apply';
 import { validateStackProjectDirectory } from './installation-directory';
+import { connectOwnConnector, ConnectorOwnershipConflict, managedConnectorStatus, stageConnectedOwnConnector } from './managed-tunnel-connector';
 import { tunnelHost } from './managed-tunnel-command';
 import { readManagedConnectorState } from './managed-tunnel-peer';
 import { checkManagerHome } from './native-app-operations';
@@ -36,12 +37,12 @@ export type HostingStatus = {
   transition?: HostingApplyState;
   provisioningUrl?: string;
   origin?: string;
-  connectorState?: 'ready' | 'disabled' | 'missing' | 'starting' | 'degraded' | 'unavailable';
+  connectorState?: 'ready' | 'connected' | 'disabled' | 'missing' | 'starting' | 'degraded' | 'unavailable';
   canResume?: boolean;
 };
 
 const changeSchema = z.strictObject({
-  action: z.enum(['plan', 'apply', 'resume']), mode: operatorHostingMode.or(z.literal('managed-tunnel')),
+  action: z.enum(['plan', 'apply', 'resume', 'connect']), mode: operatorHostingMode.or(z.literal('managed-tunnel')),
   consoleUrl: z.string().min(1).max(512).optional(), acmeEmail: z.string().max(254).trim().pipe(z.email()).optional(),
   bindAddress: z.string().max(15).refine(value => isIP(value) === 4).optional(),
   httpPort: z.number().int().min(1).max(65535).optional(), trustedProxyIps: z.array(z.string().min(1).max(64)).max(32).optional(),
@@ -50,6 +51,7 @@ const changeSchema = z.strictObject({
   enrollmentToken: z.string().min(1).max(4096).regex(/^[A-Za-z0-9._~+/-]+=*$/).optional(),
 });
 export type HostingChange = z.infer<typeof changeSchema>;
+// dnsRequired means a separate operator DNS step, not an edge-created record.
 export type HostingChangeResult = HostingStatus & { appDomains: string[]; dnsRequired: boolean };
 export type HostingSettingsControl = { status(): Promise<HostingStatus>; change(input: unknown): Promise<HostingChangeResult> };
 export type HostingTransition = { previous: string; next: string; mode: HostingMode; consoleUrl: string; previousExisted?: boolean };
@@ -68,6 +70,10 @@ export type HostingSettingsOptions = {
 
 const invalid = (message?: string) => new AppBridgeError('consoleDomainInvalid', message);
 const busy = () => new AppBridgeError('consoleDomainBusy');
+function tunnelConflict(error: unknown): never {
+  if (error instanceof ConnectorOwnershipConflict) throw new AppBridgeError('consoleDomainOverride', error.message);
+  throw error;
+}
 function hostingOrigin(value: string) {
   try { return consoleOrigin(value); }
   catch { throw invalid('Enter a Console origin with no path, credentials, query, or fragment.'); }
@@ -78,6 +84,10 @@ export function parseHostingChange(input: unknown): HostingChange {
   const parsed = changeSchema.safeParse(input);
   if (!parsed.success) throw invalid('Invalid hosting settings request.');
   const { action, mode, acmeEmail, trustedProxyIps, consoleUrl, connectorToken, enrollmentToken, provisioningUrl, installationId, bindAddress, httpPort } = parsed.data;
+  if (action === 'connect') {
+    if (mode !== 'tunnel' || !connectorToken || Object.keys(parsed.data).length !== 3) throw invalid('Connecting requires only a Cloudflare connector token.');
+    return parsed.data;
+  }
   if (action === 'resume') {
     if (mode !== 'managed-tunnel' || Object.keys(parsed.data).length !== 2) throw invalid('Resume requires the existing managed enrollment.');
     return parsed.data;
@@ -207,6 +217,7 @@ function savedAliases(apps: InstalledApp[]) {
 type AliasIngress = { config: ReturnType<typeof planConsoleIngress>['config']; trustedPeers: unknown };
 function exposure({ config, trustedPeers }: AliasIngress) {
   const peers = Array.isArray(trustedPeers) ? [...new Set(trustedPeers)].sort() : [];
+  if (config.public_console_port !== undefined) return { tls: 'off', bind: '0.0.0.0', port: config.public_console_port, peers: [] };
   const direct = config.tls === 'acme';
   if (!direct && !peers.length && config.bind_address === '127.0.0.1') return undefined;
   return { tls: config.tls, bind: config.bind_address, port: direct ? config.https_port : config.http_port, peers };
@@ -240,6 +251,7 @@ export function createHostingSettingsControl(directory: string, {
   };
   const expectedController = (config: OperatorConfig) => URL.parse(config.hosting?.trustedProvisioningUrl ?? '')?.origin;
   const applyingTunnel = { state: 'applying' } as const;
+  let connecting = false;
   return {
     async status() {
       assertInstalled();
@@ -255,14 +267,17 @@ export function createHostingSettingsControl(directory: string, {
         return { ...base, ...(status.consoleUrl ? { consoleUrl: status.consoleUrl, applied: base.applied && !!expected.platformManaged } : {}), connectorState: status.connector,
           ...(status.operation === 'queued' || status.operation === 'running' ? { transition: applyingTunnel } :
             status.operation === 'failed' || status.operation === 'interrupted' ? { transition: { state: 'failed', message: status.message } } :
-            status.publication === 'live' && status.connector === 'ready' ? { transition: { state: 'live' } } :
+            status.publication === 'live' && status.connector === 'ready' ? { transition: { state: 'live', ...(status.message ? { message: status.message } : {}) } } :
             { transition: { state: 'pending', message: status.message } }), canResume: status.canResume };
       }
       const provisioningUrl = expectedController(config);
-      const tunnel = ownership.connector?.mode === 'own' && mode === 'tunnel'
-        ? await (await import('./managed-tunnel-connector')).managedConnectorStatus(oma, docker) : undefined;
-      return { ...base, ...(transition ? { transition } : {}), ...(provisioningUrl ? { provisioningUrl } : {}),
-        ...(tunnel ? { origin: tunnel.origin, connectorState: tunnel.state } : {}) };
+      const status = { ...base, ...(transition ? { transition } : {}), ...(provisioningUrl ? { provisioningUrl } : {}) };
+      if (mode === 'local' && connecting) return { ...status, connectorState: 'starting' };
+      if (ownership.connector?.mode !== 'own' || !(mode === 'tunnel' || mode === 'local' && ownership.connector.connectFirst)) return status;
+      if (!docker) return { ...status, connectorState: 'unavailable' };
+      const tunnel = await managedConnectorStatus(oma, docker);
+      if (mode === 'local') return { ...status, connectorState: tunnel.state === 'ready' ? 'degraded' : tunnel.state };
+      return { ...status, ...(tunnel.origin ? { origin: tunnel.origin } : {}), connectorState: tunnel.state === 'connected' ? 'starting' : tunnel.state };
     },
     async change(value) {
       const input = parseHostingChange(value);
@@ -291,6 +306,19 @@ export function createHostingSettingsControl(directory: string, {
           if ((current.ingress?.mode ?? 'local') !== 'local' || running.ingress?.listeners.bind_address !== '127.0.0.1'
             || !isLocalOrigin(hostingOrigin(running.console.OMA_APP_URL))) throw invalid('Apply Private only hosting before setting up a tunnel.');
         }
+        if (input.action === 'connect') {
+          if (!input.connectorToken || !docker || !applied(resolveNativeSettings(current, browser?.()))) {
+            throw invalid('Connecting requires the installed local Docker host and applied Private only hosting.');
+          }
+          if (!await hasOwner()) throw invalid('Create the first Console owner privately before connecting a tunnel.');
+          connecting = true;
+          try { await connectOwnConnector(oma, docker, input.connectorToken); }
+          catch (error) {
+            if (error instanceof ConnectorOwnershipConflict) throw new AppBridgeError('consoleDomainOverride', error.message);
+            throw invalid('Could not verify the Cloudflare edge connection. Check the connector token and outbound connectivity, then retry.');
+          } finally { connecting = false; }
+          return { ...statusOf('local', running, false, true), connectorState: 'connected', appDomains: [], dnsRequired: false };
+        }
         if (input.mode === 'managed-tunnel') {
           const { provisioningUrl, installationId, enrollmentToken } = input;
           const origin = provisioningUrl && /^https:\/\/[a-z0-9.:[\]-]+\/?$/i.test(provisioningUrl) && URL.parse(provisioningUrl)?.origin;
@@ -312,15 +340,21 @@ export function createHostingSettingsControl(directory: string, {
           try { plan = planOwnTunnel(input.consoleUrl); } catch { throw invalid('Enter a public HTTPS Console origin using the standard port.'); }
           // The isolated connector listener must not implicitly publish saved aliases.
           if (savedAliases(await installedApps()).length) throw new AppBridgeError('consoleDomainOverride', 'Review saved app aliases in Apps → Domains before enabling the tunnel.');
-          if (!applying) return { ...statusOf('tunnel', running, false, false), ...plan, appDomains: [], dnsRequired: true };
-          if (!input.connectorToken || !docker || !activate) throw invalid('Tunnel setup requires a Cloudflare connector token and the installed local Docker host.');
+          if (!applying) return { ...statusOf('tunnel', running, false, false), ...plan, appDomains: [], dnsRequired: false };
+          if (!docker || !activate) throw invalid('Tunnel setup requires the installed local Docker host.');
           if (!await hasOwner()) throw invalid('Create the first Console owner privately before enabling a tunnel.');
-          tunnel = await stageOwnTunnel(directory, { consoleUrl: plan.consoleUrl, connectorToken: input.connectorToken }, { docker });
+          const alreadyConnecting = ownership.connector?.mode === 'own' && ownership.connector.connectFirst;
+          if (alreadyConnecting && input.connectorToken) throw invalid('Connect with the new token separately, then apply only the Console URL.');
+          const peer = await stageConnectedOwnConnector(oma, docker, plan.consoleUrl).catch(tunnelConflict);
+          if (peer) tunnel = { peer, origin: plan.origin };
+          else if (input.connectorToken) {
+            tunnel = await stageOwnTunnel(directory, { consoleUrl: plan.consoleUrl, connectorToken: input.connectorToken }, { docker }).catch(tunnelConflict);
+          } else throw invalid('Connect the Cloudflare connector first, then retry activation.');
         }
         const { mode } = input;
         const { text, settings, unchanged } = makeCandidate(current, { ...input, mode }, browser?.() ?? false, tunnel?.peer);
         const result: HostingChangeResult = { ...statusOf(mode, settings, false, applied(settings)), ...(tunnel ? { origin: tunnel.origin } : {}),
-          appDomains: [], dnsRequired: mode !== 'local' && mode !== 'public-http' };
+          appDomains: [], dnsRequired: mode === 'direct' || mode === 'external' };
         if (!applying) {
           await validateCatalogIngress(oma, settings).catch(error => {
             if (error instanceof Error && /^Console hostname .*already used by/.test(error.message)) throw new AppBridgeError('consoleDomainClaimed');

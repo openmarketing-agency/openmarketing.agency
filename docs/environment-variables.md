@@ -22,7 +22,7 @@ oma-cli:
   DOCKER_CONTEXT:     # Checkout dev can select a local context. Installed stacks use their local socket, not a remote or rootless context.
 ```
 
-Native service ports must be distinct and in the range 1024–65535. Traefik can use standard HTTP/HTTPS ports; its local Console port may share the HTTP entrypoint only on loopback. For DNS and TLS options, see [Console and catalog domains](ingress.md). To apply operator file changes to an existing stack, run `sudo oma stop`, `sudo oma setup`, then `sudo oma start` from the installation directory. The released CLI uses its embedded release base. Without an embedded base or `OMA_R2_PUBLIC_URL`, the CLI uses `https://release.openmarketing.agency`. Offline bundles do not need this setting.
+Native service ports must be distinct and in the range 1024–65535. Traefik can use standard HTTP/HTTPS ports; its local Console port may share the HTTP entrypoint only on loopback. For DNS and TLS options, see [Console and catalog domains](ingress.md). To apply operator file changes to an existing stack, run `oma stop`, `oma reconfigure`, then `oma start` from the installation directory. Use `sudo` for an administrator-managed installation. The released CLI uses its embedded release base. Without an embedded base or `OMA_R2_PUBLIC_URL`, the CLI uses `https://release.openmarketing.agency`. Offline bundles do not need this setting.
 
 ## OMA Agent — native services
 

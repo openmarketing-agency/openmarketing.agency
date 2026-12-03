@@ -87,6 +87,7 @@ async function withFixture(enabled: boolean, use: (fixture: {
     }) as typeof lstat),
     spyOn(agent, 'resolveNativeAgentUser').mockResolvedValue(identity), spyOn(agent, 'validateNativeAgentProject').mockResolvedValue(undefined),
     spyOn(agent, 'freeLoopbackPort').mockResolvedValue(true),
+    spyOn(agent, 'loopbackRequest').mockImplementation(async () => Response.json({ ok: true, browserConnected: true, browserRunning: true })),
     spyOn(agent, 'nativeAgent').mockImplementation(() => ({
       async start() {
         if (failResume) { failResume = false; throw new Error('fixture worker resume failed'); }
@@ -123,6 +124,7 @@ async function withFixture(enabled: boolean, use: (fixture: {
     spyOn(docker, 'installedDocker').mockReturnValue({ binary: '/fixture/docker', env: { ...docker.installedBaseEnv, DOCKER_HOST: '' }, pin: { binary: '/fixture/docker', host: '' },
       verify() {}, command(args) {
         composeCalls.push(args);
+        if (args[0] === 'version') return '28.5.0';
         if (args.includes('stop')) { if (args.includes('camofox')) camofoxRunning = false; return ''; }
         if (args.includes('down')) {
           if (failDown) { failDown = false; throw new Error('fixture compose down failed'); }

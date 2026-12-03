@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 
-import { freeLoopbackPort, nativeAgent, nativeAgentServices, nativeCallerIdentity, resolveNativeAgentUser, resolveNativeInstallUser, validateNativeAgentProject, verifyInstallDockerAccess, type NativeAgentIdentity, type NativeAgentService } from './native-agent';
+import { freeLoopbackPort, loopbackRequest, nativeAgent, nativeAgentServices, nativeCallerIdentity, resolveNativeAgentUser, resolveNativeInstallUser, validateNativeAgentProject, verifyInstallDockerAccess, type NativeAgentIdentity, type NativeAgentService } from './native-agent';
 import { createForegroundSupervisor } from './foreground-supervisor';
 import { agentSocket, queryAgentSupervisor, serveAgentSupervisor, startAgentSupervisor, stopAgentSupervisor, type AgentSupervisorStatus } from './native-supervisor';
 import { restoreNativeState, snapshotNativeState } from './native-backup';
@@ -25,6 +25,10 @@ import { inInstallationDirectory, validateStackProjectDirectory } from './instal
 import { AppBridgeError } from './host-app-manager';
 import type { AppStage, ReportAppProgress } from './app-manager/core/progress';
 import { nativeTransition } from './native-transition';
+import { assertStackOperation, stackOperationIdentity, withStackOperation } from './stack-operation';
+import { consoleWatch, watchLocalCompose } from './console-watch';
+import { checkoutArtifacts, checkoutConsoleImage, checkoutConsoleSource, checkoutVersion, composeFileName, composeProject,
+  isCheckout, validateCheckout } from './checkout-runtime';
 import { compare, nativeRegistryManifest, nativeReleases, stageNativeAgent, withNativeAgentDownload, withNativeBundle,
   withNativeBundleDownload, type NativeManifest, parseNativeManifest } from './release';
 
@@ -33,9 +37,10 @@ export type StackRow = { name: string; state: string; health: string };
 export type StackStatus = { version: string | null; ready: boolean; services: StackRow[]; credentials?: Record<string, string>;
   incidents?: { open: number; pending: number; enabled: boolean } | { unavailable: true } };
 type Container = { Service: string; State: string; Health?: string };
+type RuntimeArtifacts = Pick<NativeManifest, 'version' | 'images'> & { generation?: string };
 
 type NativePin = { schema: 1; agentUser: string; identity: NativeAgentIdentity; consoleIdentity: NativeAgentIdentity; settings: NativeSettings;
-  docker?: NativeDockerPin; dev?: boolean };
+  docker?: NativeDockerPin; dev?: boolean; generation?: string };
 const progress = (text: string) => console.error(`==> ${text}`);
 async function releaseStep<T>(description: string, work: () => Promise<T>): Promise<T> {
   progress(description);
@@ -106,7 +111,7 @@ const numeric = (input: string, label: string) => {
 };
 const account = (name: string) => process.env[name] || undefined;
 const configPath = (oma: string) => join(oma, 'native-install.json');
-const composePath = (oma: string) => join(oma, 'compose.native.yaml');
+
 // Relative for the Unix socket path limit, like agentSocket. Keep the listener
 // inside the root-only logs directory as well as setting its socket mode.
 const browserSocket = './.oma/logs/camofox.sock';
@@ -133,8 +138,8 @@ function readPin(oma: string): NativePin {
   pin.settings.ports.appManager ??= defaultAppManagerPort;
   return pin;
 }
-const composeInvocation = (dir: string, oma: string, project: string, args: string[], browser: boolean) => {
-  read(composePath(oma));
+const composeInvocation = (dir: string, oma: string, project: string, file: string, args: string[], browser: boolean) => {
+  read(file);
   let key = '';
   if (browser) {
     const file = join(oma, 'camofox.key');
@@ -142,14 +147,20 @@ const composeInvocation = (dir: string, oma: string, project: string, args: stri
     key = read(file).trim();
     if (!/^[0-9a-f]{64}$/.test(key)) throw new Error('Invalid managed Camofox key.');
   }
-  const command = ['compose', '--project-name', project, '--project-directory', dir, '--env-file', '/dev/null', '-f', composePath(oma),
+  const command = ['compose', '--project-name', project, '--project-directory', dir, '--env-file', '/dev/null', '-f', file,
     ...(browser ? ['--profile', 'browser'] : []), ...args];
   return { command, env: { OMA_CAMOFOX_API_KEY: key } };
 };
 export function installedCatalogDocker(dir: string) {
   const oma = join(dir, '.oma');
-  if (!lstatSync(join(oma, nativeManifestName), { throwIfNoEntry: false })) return;
-  if (!installedNative(oma)) return;
+  if (isCheckout(dir)) {
+    validateCheckout(dir);
+    checkoutArtifacts(oma);
+    if (!lstatSync(configPath(oma), { throwIfNoEntry: false })) throw new Error('Start the checkout once to pin its local Docker engine.');
+  } else {
+    if (!lstatSync(join(oma, nativeManifestName), { throwIfNoEntry: false })) return;
+    if (!installedNative(oma)) return;
+  }
   validateStackProjectDirectory(dir);
   const docker = installedDocker(readPin(oma).docker);
   return { dockerEnv: docker.env, dockerBinary: docker.binary };
@@ -184,15 +195,27 @@ Promise.all([
 ]).catch(() => {process.exitCode = 1;});
 `;
 
-export function nativeStack(dir: string, project: string) {
+export function nativeStack(dir: string, project: string, checkout = false) {
   const uid = process.geteuid!();
   const callerOwned = uid !== 0;
   const oma = join(dir, '.oma');
+  const projectName = composeProject(project, checkout), composeFile = join(oma, composeFileName(checkout));
+  const currentArtifacts = (): RuntimeArtifacts | null => {
+    if (!checkout) return installedNative(oma);
+    const { account } = validateCheckout(dir);
+    const { generation, camofox } = checkoutArtifacts(oma);
+    return { version: checkoutVersion, generation, images: { console: { ref: checkoutConsoleImage(account) }, camofox } };
+  };
+  const isCurrentRelease = (artifacts: RuntimeArtifacts) => {
+    const current = currentArtifacts();
+    return current?.version === artifacts.version && current.generation === artifacts.generation;
+  };
   const runtimeDir = join(oma, 'agent-runtime');
   const browserFile = join(oma, 'camofox.key');
   const browser = () => Boolean(lstatSync(browserFile, { throwIfNoEntry: false }));
   let dockerConfig: ReturnType<typeof installedDocker> | undefined;
-  const hostDocker = () => dockerConfig ??= installedDocker(lstatSync(configPath(oma), { throwIfNoEntry: false }) ? readPin(oma).docker : undefined);
+  const hasPin = () => Boolean(lstatSync(configPath(oma), { throwIfNoEntry: false }));
+  const hostDocker = () => dockerConfig ??= installedDocker(hasPin() ? readPin(oma).docker : undefined);
   const docker = (args: string[], extra?: NodeJS.ProcessEnv) => hostDocker().command(args, extra);
   const dockerProgress = (args: string[]) => {
     const { binary, env } = hostDocker();
@@ -213,11 +236,11 @@ export function nativeStack(dir: string, project: string) {
     finally { clearTimeout(timer); }
   }
   const compose = (args: string[], enable = browser()) => {
-    const { command, env } = composeInvocation(dir, oma, project.replace('oma-', 'oma-native-'), args, enable);
+    const { command, env } = composeInvocation(dir, oma, projectName, composeFile, args, enable);
     try { return docker(command, env); }
     catch (error) { if (enable) throw new Error(`Docker Compose ${args[0]} failed; inspect the project logs.`); throw error; }
   };
-  const containers = () => containerList(compose(['ps', '--all', '--format', 'json']));
+  const containers = () => lstatSync(composeFile, { throwIfNoEntry: false }) ? containerList(compose(['ps', '--all', '--format', 'json'])) : [];
   async function supervisorStatus(version: string) {
     const state = await queryAgentSupervisor(agentSocket, 'status');
     if (state && state.version !== version) throw new Error(`OMA agent supervisor owns release ${state.version}, not ${version}.`);
@@ -246,12 +269,12 @@ export function nativeStack(dir: string, project: string) {
     protectedDir(oma, { uid, gid: pin.identity.gid }, callerOwned ? 0o700 : 0o710);
   }
   const writePin = (pin: NativePin) => atomic(configPath(oma), JSON.stringify(pin) + '\n');
-  async function writeCompose(manifest: NativeManifest, pin: NativePin, devSource?: string, devImage?: string) {
+  async function writeCompose(manifest: RuntimeArtifacts, pin: NativePin, devSource?: string, devImage?: string) {
     const ingressBackend = pin.settings.ingress ? await prepareConsoleBackend(oma, pin.settings, catalogDocker()) : undefined;
     if (ingressBackend && process.platform === 'linux') prepareRelayDirectory(oma, pin.consoleIdentity.gid);
-    atomic(composePath(oma), nativeComposeSpec({
+    atomic(composeFile, nativeComposeSpec({
       consoleImage: devImage ?? manifest.images.console.id ?? manifest.images.console.ref, camofox: manifest.images.camofox,
-      uid: pin.consoleIdentity.uid, gid: pin.consoleIdentity.gid, settings: pin.settings, devSource,
+      uid: pin.consoleIdentity.uid, gid: pin.consoleIdentity.gid, settings: pin.settings, devSource: checkout ? checkoutConsoleSource(dir) : devSource,
       bridgeDev: process.platform === 'darwin', ingressBackend,
     }));
   }
@@ -262,16 +285,19 @@ export function nativeStack(dir: string, project: string) {
       throw new Error('An unmanaged process owns an OMA agent port. Stop any older OMA install with its original CLI before changing this installation.');
     }
   }
-  async function running(manifest: NativeManifest): Promise<StackTarget[]> {
+  async function running(manifest: RuntimeArtifacts): Promise<StackTarget[]> {
     const state = await supervisorStatus(manifest.version);
     const live = containers().filter(row => active(row.State)).map(row => row.Service);
     return [...(live.includes('camofox') ? ['camofox' as const] : []), ...(state ? ['agent' as const] : []),
       ...(live.includes('console') ? ['console' as const] : [])];
   }
-  async function stop(manifest: NativeManifest, pin: NativePin, targets: readonly StackTarget[]) {
+  async function stop(manifest: RuntimeArtifacts, pin: NativePin, targets: readonly StackTarget[]) {
     if (targets.includes('agent')) await assertNoUnmanagedAgent(manifest.version, pin);
     try {
-      if (targets.includes('console')) compose(['stop', 'console', ...(pin.settings.ingress && process.platform === 'linux' ? ['console-relay'] : [])]);
+      if (targets.includes('console') && lstatSync(composeFile, { throwIfNoEntry: false })) {
+        try { if (checkout && await supervisorStatus(manifest.version)) await queryAgentSupervisor(agentSocket, 'watch-off'); }
+        finally { compose(['stop', 'console', ...(pin.settings.ingress && process.platform === 'linux' ? ['console-relay'] : [])]); }
+      }
     } finally {
       try {
         if (targets.includes('agent')) {
@@ -281,13 +307,32 @@ export function nativeStack(dir: string, project: string) {
           await syncCatalogRuntime(oma, 'stop', catalogDocker());
         }
       } finally {
-        if (targets.includes('camofox') && browser()) compose(['stop', 'camofox']);
+        if (targets.includes('camofox') && browser() && lstatSync(composeFile, { throwIfNoEntry: false })) compose(['stop', 'camofox']);
       }
     }
   }
   const upContainer = (target: 'console' | 'camofox', recreate = false) => compose(['up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '150',
     ...(recreate ? ['--force-recreate'] : []), target]);
-  async function start(manifest: NativeManifest, pin: NativePin, targets: readonly StackTarget[]) {
+  const verifyBrowserEngine = () => {
+    if (!(Number(docker(['version', '--format', '{{.Server.Version}}']).trim().split('.')[0]) >= 28)) {
+      throw new Error('Camofox requires Docker Engine 28 or later for safe loopback publishing.');
+    }
+  };
+  async function verifyBrowserPort(pin: NativePin, signal?: AbortSignal) {
+    const { camofox } = pin.settings.ports, deadline = performance.now() + 10_000;
+    do {
+      signal?.throwIfAborted();
+      try {
+        const timeout = AbortSignal.timeout(1_000);
+        const response = await loopbackRequest(`http://127.0.0.1:${camofox}/health`, { signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
+        const health = await response.json();
+        if (response.ok && health.ok === true && health.browserConnected === true && health.browserRunning === true) return;
+      } catch { /* A local VM's port forward may take a moment to appear. */ }
+      await Bun.sleep(200);
+    } while (performance.now() < deadline);
+    throw new Error(`Camofox is not reachable at 127.0.0.1:${camofox}; check local Docker loopback port forwarding.`);
+  }
+  async function start(manifest: RuntimeArtifacts, pin: NativePin, targets: readonly StackTarget[]) {
     if (pin.settings.ingress) await validateCatalogIngress(oma, pin.settings);
     const agent = withAgent(manifest.version, pin);
     const dockerTargets = targets.filter(name => name === 'console' || (name === 'camofox' && browser()));
@@ -303,7 +348,12 @@ export function nativeStack(dir: string, project: string) {
       }
     }
     let changed = false;
-    if (targets.includes('camofox') && browser()) { progress('Starting Camofox'); upContainer('camofox'); }
+    if (targets.includes('camofox') && browser()) {
+      verifyBrowserEngine();
+      progress('Starting Camofox');
+      upContainer('camofox');
+      await verifyBrowserPort(pin);
+    }
     if (targets.includes('agent')) {
       progress('Starting native Gateway, Kanban, Workspace API, and host app manager');
       const current = await supervisorStatus(manifest.version);
@@ -315,7 +365,7 @@ export function nativeStack(dir: string, project: string) {
         await assertNoUnmanagedAgent(manifest.version, pin);
         const logDir = join(oma, 'logs');
         protectedDir(logDir, { uid, gid: lstatSync(logDir, { throwIfNoEntry: false })?.gid ?? process.getegid!() }, 0o700, true);
-        changed = await startAgentSupervisor(manifest.version, dir, join(logDir, 'oma-supervisor.log'));
+        changed = await startAgentSupervisor(manifest.version, dir, join(logDir, 'oma-supervisor.log'), stackOperationIdentity(oma));
       }
     }
     if (targets.includes('console') || (changed && containers().some(s => s.Service === 'console' && active(s.State)))) {
@@ -327,9 +377,15 @@ export function nativeStack(dir: string, project: string) {
       if (pin.settings.ingress) await probeConsoleIngress(oma);
       progress(`Console ready at ${pin.settings.console.OMA_APP_URL}`);
     }
+    if (checkout && (targets.includes('console') || targets.includes('agent') && containers().some(row => row.Service === 'console' && row.Health === 'healthy'))) {
+      if (!(await queryAgentSupervisor(agentSocket, 'watch-on'))) throw new Error('The OMA supervisor stopped before Console Watch could start.');
+    }
   }
-  async function supervise(version: string) {
+  async function supervise(version: string, operation?: string) {
     nativeHostPlatform();
+    if (operation) assertStackOperation(oma, operation);
+    const artifacts = checkout ? currentArtifacts() : undefined;
+    if (checkout && artifacts?.version !== version) throw new Error('Invalid OMA checkout supervisor release.');
     const pin = readPin(oma);
     await verifyPin(pin);
     const monitoring = pin.settings.incidentMonitoring !== false;
@@ -341,10 +397,27 @@ export function nativeStack(dir: string, project: string) {
     const agent = withAgent(version, pin, { foreground: supervisor, signal: abort.signal });
     let phase: AgentSupervisorStatus['phase'] = 'starting';
     let credentialsChanged = false;
+    const watch = checkout ? consoleWatch(signal => {
+      const { binary, env } = hostDocker();
+      const { command } = composeInvocation(dir, oma, projectName, composeFile, ['watch', '--no-up', 'console'], false);
+      return watchLocalCompose([binary, ...command], { cwd: dir, env, signal });
+    }, progress) : undefined;
+    let watchControl = Promise.resolve();
+    const setWatch = (enabled: boolean) => {
+      const work = watchControl.then(async () => {
+        if (enabled) {
+          abort.signal.throwIfAborted();
+          if (phase !== 'ready') throw new Error('The supervisor is not ready.');
+          watch?.start();
+        } else await watch?.stop();
+      });
+      watchControl = work.catch(error => { progress(error instanceof Error ? error.message : 'Console Watch operation failed.'); });
+      return work;
+    };
     const ended = new Promise<void>(done => abort.signal.addEventListener('abort', () => done(), { once: true }));
     const close = await serveAgentSupervisor(agentSocket, () => ({ version, phase, credentialsChanged,
       services: { gateway: supervisor.state('gateway'), kanban: supervisor.state('kanban'), workspace: supervisor.state('workspace') },
-    }), stop);
+    }), stop, watch ? setWatch : undefined);
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
     let journal: ReturnType<typeof incidentJournal> | undefined;
@@ -378,7 +451,7 @@ export function nativeStack(dir: string, project: string) {
       }
       verifyNativeHost();
       const work = withLock(async () => {
-        const manifest = installedNative(oma);
+        const manifest = currentArtifacts();
         if (!manifest || manifest.version !== version) throw new AppBridgeError('stale');
         const current = readPin(oma);
         await verifyPin(current);
@@ -419,7 +492,7 @@ export function nativeStack(dir: string, project: string) {
       }
       abort.signal.throwIfAborted();
       const { createHostingSettingsControl } = await import('./hosting-settings');
-      const isCurrent = () => installedNative(oma)?.version === version && isDeepStrictEqual(readPin(oma), pin);
+      const isCurrent = () => (artifacts ? isCurrentRelease(artifacts) : installedNative(oma)?.version === version) && isDeepStrictEqual(readPin(oma), pin);
       bridge = startNativeAppManager({ oma, ports: pin.settings.ports, credentials: await agent.appManagerCredentials(), docker: catalogDocker(),
         incidents: journal ?? { list() { throw new AppBridgeError('unavailable'); }, get() { throw new AppBridgeError('unavailable'); } },
         consoleDomain: createConsoleDomainControl(dir, {
@@ -428,6 +501,7 @@ export function nativeStack(dir: string, project: string) {
         }),
         hosting: createHostingSettingsControl(dir, {
           running: pin.settings, docker: catalogDocker(), browser, ready: () => phase === 'ready', isCurrent,
+          hasOwner: async () => (await import('./owner-bootstrap')).consoleOwnerBootstrap(dir, hostDocker(), checkout ? 'dev' : 'installed').hasInstallationOwner(),
           activate: async transition => (await import('./hosting-settings-apply')).queueHostingApply(dir, transition),
         }),
         camofox: { status: () => browserStatus(), set: (enabled, expected, report) => setSupervisedBrowser(enabled, { expected, report }) },
@@ -454,6 +528,7 @@ export function nativeStack(dir: string, project: string) {
         });
       } finally { process.umask(mask); }
       abort.signal.throwIfAborted();
+      if (operation) assertStackOperation(oma, operation);
       phase = 'ready';
       if (journal && monitoring) monitorWork = incidentMonitor(journal, warn).run({ signal: abort.signal,
         blocked: () => Boolean(browserWork) || existsSync(join(oma, '.operation')),
@@ -466,7 +541,8 @@ export function nativeStack(dir: string, project: string) {
       phase = 'stopping';
       abort.abort();
       try {
-        const closed = await Promise.allSettled([bridge?.close(), browserControl?.stop(), browserWork?.catch(() => {}), closeRelay?.(), monitorWork]);
+        const closed = await Promise.allSettled([bridge?.close(), browserControl?.stop(), browserWork?.catch(() => {}), closeRelay?.(), monitorWork,
+          watchControl.then(() => watch?.stop())]);
         journal?.close();
         for (const result of closed) if (result.status === 'rejected') throw result.reason;
       } finally {
@@ -488,15 +564,7 @@ export function nativeStack(dir: string, project: string) {
     initializeOperatorConfig(oma);
   }
   async function withLock<T>(work: () => T | Promise<T>, bridge = false) {
-    const lock = join(oma, '.operation');
-    try { mkdirSync(lock, { mode: 0o700 }); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      if (bridge) throw new AppBridgeError('busy');
-      throw new Error('Another OMA stack operation is in progress.');
-    }
-    try { return await work(); }
-    finally { rmSync(lock, { recursive: true, force: true }); }
+    return withStackOperation(oma, work, bridge);
   }
   async function apply(command: 'install' | 'upgrade', args: { requested?: string; bundle?: string; dev?: boolean; createProject?: boolean }) {
     if (callerOwned) validateStackProjectDirectory(dir);
@@ -659,31 +727,40 @@ export function nativeStack(dir: string, project: string) {
 
   type LifecycleVerb = 'setup' | 'start' | 'stop' | 'restart' | 'dev-clean';
   const hostingWorkerLock = Symbol('hosting worker holds .operation');
-  async function lifecycle(manifest: NativeManifest, command: LifecycleVerb, target?: StackTarget, lock?: typeof hostingWorkerLock) {
+  function checkoutInitialPin(pinDocker = true): NativePin {
+    const { account } = validateCheckout(dir);
+    return { schema: 1, agentUser: String(account.uid), identity: account, consoleIdentity: account, dev: true,
+      settings: nativeDeploymentSettings(dir, browser()), ...(pinDocker && process.platform === 'darwin' ? { docker: hostDocker().pin } : {}) };
+  }
+  async function lifecycle(manifest: RuntimeArtifacts, command: LifecycleVerb, target?: StackTarget, lock?: typeof hostingWorkerLock) {
     verifyNativeHost();
     const run = async () => {
-      const pin = readPin(oma);
+      const initial = checkout && !hasPin();
+      let pin = initial ? checkoutInitialPin() : readPin(oma);
       if (command === 'dev-clean' && pin.dev !== true) throw new Error('Dev cleanup requires an installation prepared with oma install --dev.');
       await verifyPin(pin);
-      if (installedNative(oma)?.version !== manifest.version) throw new Error('The native release changed; retry the command.');
+      if (!isCurrentRelease(manifest)) throw new Error('The native release changed; retry the command.');
       if (target === 'camofox' && !browser()) throw new Error('Camofox is disabled. Run oma camofox enable.');
-      if (command === 'setup') {
+      const replacingArtifacts = checkout && manifest.generation !== pin.generation;
+      if (command === 'setup' || replacingArtifacts && (command === 'start' || command === 'restart')) {
         await assertNoUnmanagedAgent(manifest.version, pin);
-        if ((await running(manifest)).length) throw new Error('Stop OMA services before running oma setup.');
-        const next: NativePin = { ...pin, settings: nativeDeploymentSettings(dir, browser()) };
+        if ((await running(manifest)).length) throw new Error('Stop OMA services before running oma reconfigure.');
+        const next: NativePin = { ...pin, generation: manifest.generation,
+          settings: command === 'setup' || initial ? nativeDeploymentSettings(dir, browser()) : pin.settings };
         await validateCatalogIngress(oma, next.settings);
         const prepared = withAgent(manifest.version, next);
         const { credentialsChanged } = await prepared.setup();
         await prepared.configureCamofox(browser());
         await writeCompose(manifest, next);
-        compose(['create', '--pull', 'never', ...(credentialsChanged ? ['--force-recreate'] : [])]);
+        if (command === 'setup') compose(['create', '--pull', 'never', ...(credentialsChanged ? ['--force-recreate'] : [])]);
         writePin(next);
-        return;
+        pin = next;
+        if (command === 'setup') return;
       }
       if (command === 'dev-clean') {
         progress('Stopping the development stack and removing its containers');
         await stop(manifest, pin, ['console', 'agent', 'camofox']);
-        compose(['down']);
+        if (lstatSync(composeFile, { throwIfNoEntry: false })) compose(['down']);
         return;
       }
       const targets: StackTarget[] = target ? [target] : ['camofox', 'agent', 'console'];
@@ -696,15 +773,15 @@ export function nativeStack(dir: string, project: string) {
     };
     await (lock === hostingWorkerLock ? run() : withLock(run));
   }
-  async function applyQueuedHosting(manifest: NativeManifest) {
+  async function applyQueuedHosting(manifest: RuntimeArtifacts) {
     const { runQueuedHostingApply, verifyHostingConnector } = await import('./hosting-settings-apply');
     await runQueuedHostingApply(dir, {
       lifecycle: verb => lifecycle(manifest, verb, undefined, hostingWorkerLock),
       verify: mode => verifyHostingConnector(oma, catalogDocker(), mode),
     });
   }
-  async function status(manifest: NativeManifest, doctor = false): Promise<StackStatus> {
-    const pin = readPin(oma);
+  async function status(manifest: RuntimeArtifacts, doctor = false): Promise<StackStatus> {
+    const pin = checkout && !hasPin() ? checkoutInitialPin(false) : readPin(oma);
     await verifyPin(pin);
     const agent = withAgent(manifest.version, pin);
     const [workers, probes, credentials] = await Promise.all([agent.status(), agent.readiness(), doctor ? agent.credentialDiagnostics() : undefined]);
@@ -734,12 +811,12 @@ export function nativeStack(dir: string, project: string) {
     return { version: manifest.version, ready: localReady && (!credentials || Object.values(credentials).every(s => s === 'ok')),
       services, ...(credentials ? { credentials } : {}), ...(incidents ? { incidents } : {}) };
   }
-  async function logs(manifest: NativeManifest, target: string, follow: boolean) {
+  async function logs(manifest: RuntimeArtifacts, target: string, follow: boolean) {
     const pin = readPin(oma);
     await verifyPin(pin);
     if (target === 'console' || target === 'camofox') {
-      const args = ['compose', '--project-name', project.replace('oma-', 'oma-native-'), '--project-directory', dir,
-        '--env-file', '/dev/null', '-f', composePath(oma), ...(target === 'camofox' ? ['--profile', 'browser'] : []), 'logs', '--tail', '100', ...(follow ? ['-f'] : []), target];
+      const args = ['compose', '--project-name', projectName, '--project-directory', dir,
+        '--env-file', '/dev/null', '-f', composeFile, ...(target === 'camofox' ? ['--profile', 'browser'] : []), 'logs', '--tail', '100', ...(follow ? ['-f'] : []), target];
       return waitFor(hostDocker().binary, args, hostDocker().env);
     }
     const agent = withAgent(manifest.version, pin);
@@ -749,15 +826,15 @@ export function nativeStack(dir: string, project: string) {
     if (!paths.length) throw new Error('No native agent logs yet. Run oma start agent.');
     return waitFor('/usr/bin/tail', ['-n', '100', ...(follow ? ['-F'] : []), '--', ...paths], installedBaseEnv);
   }
-  async function setBrowser(manifest: NativeManifest, enable: boolean) {
+  async function setBrowser(manifest: RuntimeArtifacts, enable: boolean) {
     verifyNativeHost();
     const supervised = await withLock(async () => {
       const pin = readPin(oma);
       await verifyPin(pin);
-      if (installedNative(oma)?.version !== manifest.version) throw new Error('The native release changed; retry the command.');
+      if (!isCurrentRelease(manifest)) throw new Error('The native release changed; retry the command.');
       // Preserve CLI validation of operator settings, including YAML port overrides.
       const next = { ...pin, settings: nativeDeploymentSettings(dir, enable) };
-      if (JSON.stringify(next.settings.ports) !== JSON.stringify(pin.settings.ports)) throw new Error('Apply port settings with oma setup before changing Camofox.');
+      if (JSON.stringify(next.settings.ports) !== JSON.stringify(pin.settings.ports)) throw new Error('Apply port settings with oma reconfigure before changing Camofox.');
       const state = await supervisorStatus(manifest.version);
       if (state) {
         if (state.phase !== 'ready') throw new Error('OMA agent supervisor is not ready; retry once it is steady.');
@@ -781,7 +858,7 @@ export function nativeStack(dir: string, project: string) {
   }
   // Called with the operation lock, either by the supervisor (both entry points)
   // or by the CLI when there are no supervised workers to pause.
-  async function changeBrowser(manifest: NativeManifest, pin: NativePin, enable: boolean, live?: SupervisedBrowser) {
+  async function changeBrowser(manifest: RuntimeArtifacts, pin: NativePin, enable: boolean, live?: SupervisedBrowser) {
     live?.cancelled.throwIfAborted();
     const wasEnabled = browser();
     if (live?.expected !== undefined && wasEnabled !== live.expected) throw new AppBridgeError('stale');
@@ -789,7 +866,7 @@ export function nativeStack(dir: string, project: string) {
     const before = await running(manifest);
     if (before.includes('agent') !== Boolean(live)) throw new Error('The OMA supervisor changed; retry the command.');
     if (enable && new Set(Object.values(pin.settings.ports)).size !== Object.keys(pin.settings.ports).length) {
-      throw new Error('Set a distinct Camofox port with oma setup before enabling it.');
+      throw new Error('Set a distinct Camofox port with oma reconfigure before enabling it.');
     }
     const step = async (stage: AppStage, work: () => void | Promise<void>) => {
       live?.report?.({ ...stage, status: 'running' });
@@ -798,16 +875,24 @@ export function nativeStack(dir: string, project: string) {
       live?.report?.({ ...stage, status: 'succeeded' });
     };
     const browserCompose = async (args: string[]) => {
-      const { command, env } = composeInvocation(dir, oma, project.replace('oma-', 'oma-native-'), args, true);
+      const { command, env } = composeInvocation(dir, oma, projectName, composeFile, args, true);
       await dockerBackground(command, env);
     };
-    const startBrowser = () => browserCompose(['up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '150', 'camofox']);
+    const startBrowser = async (signal?: AbortSignal) => {
+      verifyBrowserEngine();
+      if (!containers().some(row => row.Service === 'camofox' && active(row.State)) && !(await freeLoopbackPort(pin.settings.ports.camofox))) {
+        throw new Error(`Native OMA camofox port ${pin.settings.ports.camofox} is already in use.`);
+      }
+      await browserCompose(['up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '150', 'camofox']);
+      await verifyBrowserPort(pin, signal);
+    };
     const stopBrowser = () => browserCompose(['stop', 'camofox']);
     const configure = (enabled: boolean) => withAgent(manifest.version, pin).configureCamofox(enabled);
     const browserStage = (stage: 'pulling_images' | 'starting_app' | 'stopping_app'): AppStage => ({ stage, app_id: 'camofox' });
     let paused = false, resuming = false, configuring = false, keyCreated = false, sidecarChange = false;
     try {
       if (enable && !wasEnabled) {
+        verifyBrowserEngine();
         progress('Preparing Camofox');
         await step(browserStage('pulling_images'), async () => {
           await dockerBackground(['pull', manifest.images.camofox]);
@@ -817,7 +902,7 @@ export function nativeStack(dir: string, project: string) {
         });
       }
       // Keep the existing workers running while Docker downloads and starts the sidecar.
-      if (enable && before.length) await step(browserStage('starting_app'), () => { sidecarChange = true; return startBrowser(); });
+      if (enable && before.length) await step(browserStage('starting_app'), () => { sidecarChange = true; return startBrowser(live?.cancelled); });
       if (live) await step({ stage: 'pausing_agents' }, async () => { paused = true; await live.pause(); });
       if (!enable && wasEnabled) await step(browserStage('stopping_app'), () => { sidecarChange = true; return stopBrowser(); });
       await step({ stage: 'syncing_agent_profiles' }, async () => {
@@ -850,7 +935,7 @@ export function nativeStack(dir: string, project: string) {
     }
   }
   async function browserStatus() {
-    await verifyPin(readPin(oma));
+    await verifyPin(checkout && !hasPin() ? checkoutInitialPin(false) : readPin(oma));
     const enabled = browser();
     const row = enabled ? containers().find(item => item.Service === 'camofox') : undefined;
     return { enabled, running: row?.State === 'running', healthy: row?.Health === 'healthy' };
@@ -869,15 +954,23 @@ export function nativeStack(dir: string, project: string) {
       await writeCompose(manifest, pin, dirSource, image);
       try {
         await start(manifest, pin, ['camofox', 'agent', 'console']);
-        await waitFor(hostDocker().binary, ['compose', '--project-name', project.replace('oma-', 'oma-native-'), '--project-directory', dir,
-          '--env-file', '/dev/null', '-f', composePath(oma), 'watch', '--no-up', 'console'], hostDocker().env);
+        await waitFor(hostDocker().binary, ['compose', '--project-name', projectName, '--project-directory', dir,
+          '--env-file', '/dev/null', '-f', composeFile, 'watch', '--no-up', 'console'], hostDocker().env);
       } finally {
         await stop(manifest, pin, ['console', 'agent', 'camofox']);
         await writeCompose(manifest, pin);
       }
     });
   }
-  return { apply, uninstall, lifecycle: (manifest: NativeManifest, command: LifecycleVerb, target?: StackTarget) => lifecycle(manifest, command, target),
+  async function assertCheckoutStopped() {
+    if (!checkout) throw new Error('Checkout artifact setup requires a local development install.');
+    if (await supervisorStatus(checkoutVersion) || hasPin() && containers().some(row => active(row.State))) {
+      throw new Error('Stop OMA before rebuilding checkout artifacts.');
+    }
+  }
+  return { apply, uninstall, currentArtifacts, assertCheckoutStopped, lifecycle: (manifest: RuntimeArtifacts, command: LifecycleVerb, target?: StackTarget) => lifecycle(manifest, command, target),
+    withHostingLifecycle: <T>(artifacts: RuntimeArtifacts, work: (run: (verb: 'stop' | 'setup' | 'start') => Promise<void>) => Promise<T>) =>
+      withLock(() => work(verb => lifecycle(artifacts, verb, undefined, hostingWorkerLock))),
     applyQueuedHosting, status, logs, setBrowser, browserStatus, dev, supervise };
 }
 

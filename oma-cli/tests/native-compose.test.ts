@@ -70,7 +70,7 @@ test('dev Compose watches only console source and retains the same private conne
   expect(services.console.command).toEqual([
     'node', '--require', './scripts/compose-startup.cjs', 'node_modules/next/dist/bin/next', 'dev', '--hostname', '127.0.0.1',
   ]);
-  expect(services.console.environment).toMatchObject({ OMA_ENVIRONMENT: 'development', PORT: '13000', OMA_AGENT_URL: 'http://127.0.0.1:18642' });
+  expect(services.console.environment).toMatchObject({ OMA_ENVIRONMENT: 'production', PORT: '13000', OMA_AGENT_URL: 'http://127.0.0.1:18642' });
   const sourcePaths = ['app', 'components', 'lib', 'public', 'scripts', 'next.config.ts', 'proxy.ts', 'tsconfig.json'];
   expect(services.console.develop.watch).toEqual(sourcePaths.map(path => ({
     action: 'sync', path: `/checkout/oma-console/${path}`, target: `/app/${path}`,
@@ -86,7 +86,7 @@ test('dev Compose watches only console source and retains the same private conne
 test('Mac development publishes only the console on loopback and mounts the External MCP admin key read-only', () => fixture(() => {
   const settings = resolveNativeSettings({ ports: { console: 13000 } });
   const { services } = JSON.parse(nativeComposeSpec({ consoleImage, uid: 501, gid: 20, settings,
-    devSource: '/checkout/oma-console', bridgeDev: true, localDev: true }));
+    devSource: '/checkout/oma-console', bridgeDev: true }));
   expect(Object.keys(services)).toEqual(['console']);
   expect(services.console.network_mode).toBeUndefined();
   expect(services.console.ports).toEqual(['127.0.0.1:13000:13000']);
@@ -99,12 +99,12 @@ test('Mac development publishes only the console on loopback and mounts the Exte
   ]);
 }));
 
-test('local checkout browser is opt-in, loopback-published and isolated from Console', () => fixture(() => {
+test('both native runtimes keep the opt-in browser loopback-published and isolated from Console', () => fixture(() => {
   const settings = resolveNativeSettings({ ports: { camofox: 19377 } });
-  for (const bridgeDev of [false, true]) {
+  for (const [bridgeDev, devSource] of [[false, undefined], [false, '/checkout/oma-console'], [true, undefined], [true, '/checkout/oma-console']] as const) {
     const { services, networks } = JSON.parse(nativeComposeSpec({ consoleImage, camofox, uid: 1000, gid: 1000, settings,
-      devSource: '/checkout/oma-console', localDev: true, bridgeDev }));
-    expect(services.camofox).toMatchObject({ image: camofox, profiles: ['browser'], restart: 'no',
+      devSource, bridgeDev }));
+    expect(services.camofox).toMatchObject({ image: camofox, profiles: ['browser'], restart: 'unless-stopped',
       ports: ['127.0.0.1:19377:9377'], networks: ['browser'],
       environment: { CAMOFOX_API_KEY: '${OMA_CAMOFOX_API_KEY:-}', CAMOFOX_ACCESS_KEY: '${OMA_CAMOFOX_API_KEY:-}' } });
     expect(networks).toEqual({ browser: {} });

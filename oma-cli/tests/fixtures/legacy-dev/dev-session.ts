@@ -4,8 +4,8 @@ import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSy
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { devSocketEntry, listenForDevControl, type DevLifecycleVerb, type DevState } from './dev-control';
-import { installedBaseEnv } from './native-docker';
-import type { NativeSettings } from './native-compose';
+import { installedBaseEnv } from '../../../src/native-docker';
+import type { NativeSettings } from '../../../src/native-compose';
 
 export const devSessionDirectory = '.dev-session';
 const sessionFile = (directory: string) => join(directory, '.oma', devSessionDirectory, 'ready.json');

@@ -4,17 +4,25 @@ import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { Context } from './app-manager/core/context';
 import { write } from './app-manager/core/fs';
+import { readCatalogApps } from './catalog-runtime';
+import type { HostingProvisionAction } from './hosting-enrollment';
+import { tunnelHost } from './managed-tunnel-command';
+import { isolatedTunnelOrigin } from './managed-tunnel-peer';
+import { checkManagerHome } from './native-app-operations';
 import { planConsoleIngress, resolveNativeSettings, type NativeSettings } from './native-compose';
 import { consoleOrigin } from './native-console-origin';
 import { operatorConfigName, parseOperatorConfig, readOperatorConfigSource, serializeOperatorConfig, type OperatorConfig } from './operator-config';
 
 const reservation = z.object({ consoleUrl: z.string().max(512) });
 const publication = reservation.extend({ status: z.enum(['pending', 'live']) });
-type Action = 'prepare-console' | 'activate-console';
+const appLimit = 128;
+const appPublication = z.object({ hostnames: z.array(z.string().min(1).max(253)).min(1).max(appLimit), status: z.enum(['pending', 'live']) });
+type HostedPublication = z.infer<typeof publication> & { appPublication?: z.infer<typeof appPublication> };
 export type HostedConsoleDependencies = {
   hasOwner(): Promise<boolean>;
-  request(action: Action, body: object): Promise<unknown>;
+  request(action: HostingProvisionAction, body: object): Promise<unknown>;
   connector(): Promise<{ state: string; origin?: string; peer?: string }>;
   applied(): NativeSettings;
   validate(settings: NativeSettings, persist: () => Promise<void>): Promise<void>;
@@ -75,8 +83,29 @@ async function updateConfig(oma: string, expected: string, text: string, existed
   } finally { if (!lockHeld) await rmdir(lock); }
 }
 
+async function appHostnames(oma: string, consoleUrl: string) {
+  const ctx = new Context({ home: join(oma, 'catalog-apps') });
+  checkManagerHome(ctx);
+  const consoleHost = new URL(consoleUrl).hostname;
+  const hosts = new Set<string>();
+  for (const app of await readCatalogApps(ctx)) {
+    if (app.id === 'traefik' || app.desired_state !== 'running' || app.tunnel) continue;
+    for (const route of app.manifest.routes) {
+      if (route.private) continue;
+      for (const saved of app.domains[route.name] ?? []) {
+        let host: string;
+        try { host = tunnelHost(saved); } catch { continue; } // Local aliases are not public DNS requests.
+        if (host === consoleHost) throw new Error('A catalog app alias conflicts with the managed Console hostname.');
+        hosts.add(host);
+      }
+    }
+  }
+  if (hosts.size > appLimit) throw new Error('Managed app publication supports up to 128 hostnames per installation.');
+  return [...hosts].sort();
+}
+
 /** The caller serializes hosting operations. The controller only activates after applied local proof. */
-export async function provisionHostedConsole(oma: string, deps: HostedConsoleDependencies) {
+export async function provisionHostedConsole(oma: string, deps: HostedConsoleDependencies): Promise<HostedPublication> {
   if (!await deps.hasOwner()) throw new Error('Create the first Console owner privately before provisioning.');
   const before = await deps.connector();
   if (before.state !== 'ready' || !before.peer || !before.origin) throw new Error('Run oma tunnel start and verify the enrolled connector first.');
@@ -84,6 +113,13 @@ export async function provisionHostedConsole(oma: string, deps: HostedConsoleDep
   const source = readOperatorConfigSource(oma), config = parseOperatorConfig(source);
   const configExisted = !!lstatSync(join(oma, operatorConfigName), { throwIfNoEntry: false });
   const consoleUrl = reservedUrl(await deps.request('prepare-console', {}));
+  const verify = async (settings: NativeSettings, expected: string) => {
+    const live = await deps.connector();
+    if (live.state !== 'ready' || live.peer !== peer || live.origin !== origin || !isApplied(deps.applied(), settings, peer)
+      || readOperatorConfigSource(oma) !== expected) {
+      throw new Error('Could not verify the applied Console origin and connector, or settings changed.');
+    }
+  };
   const applyLocal = async (lockHeld: boolean) => {
     const previous = deps.applied(), candidate = hostedSettings(config, consoleUrl, previous);
     const next = isDeepStrictEqual(candidate, config) ? source : serializeOperatorConfig(candidate);
@@ -102,11 +138,8 @@ export async function provisionHostedConsole(oma: string, deps: HostedConsoleDep
         stopped = true;
         await restart();
       }
-      const live = await deps.connector();
-      if (live.state !== 'ready' || live.peer !== peer || live.origin !== origin || !isApplied(deps.applied(), settings, peer)
-        || readOperatorConfigSource(oma) !== next) {
-        throw new Error('Could not verify the applied Console origin and connector, or settings changed. Nothing was published.');
-      }
+      await verify(settings, next);
+      return { settings, next };
     } catch (cause) {
       try {
         if (staged) await updateConfig(oma, next, source, configExisted, undefined, lockHeld);
@@ -115,14 +148,23 @@ export async function provisionHostedConsole(oma: string, deps: HostedConsoleDep
       throw cause;
     }
   };
-  // Installed lifecycle commands acquire their own locks. Dev instead keeps
-  // the session owner alive and holds one operation lock across the transaction.
-  if (deps.withOperation) await deps.withOperation(() => applyLocal(true));
-  else await applyLocal(false);
+  // Keep one stack lock across config changes, restart, verification and rollback.
+  const { settings, next } = deps.withOperation ? await deps.withOperation(() => applyLocal(true)) : await applyLocal(false);
 
   // A timeout at this point may be a successful remote write; keep local intent
   // intact on failure so the same installation can reconcile on retry.
   const result = publication.safeParse(await deps.request('activate-console', { consoleUrl, origin }));
   if (!result.success || result.data.consoleUrl !== consoleUrl) throw new Error('Invalid Console publication confirmation from the hosting controller.');
-  return result.data;
+  const hostnames = await appHostnames(oma, consoleUrl);
+  if (!hostnames.length) return result.data;
+  if (origin !== isolatedTunnelOrigin) throw new Error('The managed apps must use the same verified Traefik tunnel origin as the Console.');
+  await verify(settings, next);
+  let response: unknown;
+  try { response = await deps.request('activate-apps', { consoleUrl, origin, hostnames }); }
+  catch { throw new Error('Managed app hostname publication was not confirmed. Check controller support and retry provisioning.'); }
+  const apps = appPublication.safeParse(response);
+  if (!apps.success || !isDeepStrictEqual([...apps.data.hostnames].sort(), hostnames)) {
+    throw new Error('Invalid app publication confirmation from the hosting controller.');
+  }
+  return { ...result.data, appPublication: { ...apps.data, hostnames } };
 }

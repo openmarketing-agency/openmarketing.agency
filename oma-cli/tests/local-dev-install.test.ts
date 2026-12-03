@@ -21,6 +21,7 @@ function fixture(use: (fixture: { oma: string; target: string; data: string; set
     writeFileSync(join(root, 'oma-agent/scripts/bundles/native.py'), '');
     mkdirSync(join(root, 'oma'));
     writeFileSync(join(root, 'oma/pyproject.toml'), '');
+    writeFileSync(join(root, 'oma/versions.yaml'), `components:\n  camofox:\n    image: ghcr.io/jo-inc/camofox-browser@sha256:${'a'.repeat(64)}\n`);
     const bin = join(root, 'bin');
     mkdirSync(bin);
     writeFileSync(join(bin, 'uv'), `#!/bin/sh
@@ -78,7 +79,7 @@ test.skipIf(process.getuid?.() === 0)('dev setup refuses to replace a runtime ow
     try {
       const attempt = setup();
       expect(attempt.exitCode).not.toBe(0);
-      expect(attempt.stderr.toString()).toContain('already owns this checkout');
+      expect(attempt.stderr.toString()).toMatch(/already owns this checkout|stack operation is in progress/);
       expect(existsSync(join(target, 'old-only'))).toBe(true);
     } finally { rmSync(path, { recursive: true }); }
   }

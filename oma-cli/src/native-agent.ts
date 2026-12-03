@@ -270,7 +270,6 @@ function decodeOriginals(result: CommandResult): Record<CredentialName, string> 
 interface NativeAgentDependencies {
   run?: NativeAgentRunner;
   adminUid?: number;
-  localDev?: boolean;
   callerOwned?: boolean;
   foreground?: Pick<ReturnType<typeof createForegroundSupervisor<NativeAgentService>>, 'state' | 'start' | 'stop'>;
   serviceStates?: () => Promise<Record<NativeAgentService, AgentWorkerState>>;
@@ -365,8 +364,7 @@ export async function validateNativeAgentProject(projectDir: string, identity: N
 /** The stack layer serializes mutations and publishes only a verified, immutable release. */
 export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAgentDependencies = {}) {
   const runner = dependencies.run ?? run;
-  const { localDev, callerOwned, foreground } = dependencies;
-  const sameUser = localDev || callerOwned;
+  const { callerOwned: sameUser, foreground } = dependencies;
   const adminUid = sameUser ? process.geteuid?.() ?? 0 : dependencies.adminUid ?? 0;
   const now = dependencies.now ?? (() => performance.now());
   const sleep = dependencies.sleep ?? ((ms: number) => Bun.sleep(ms));
@@ -376,10 +374,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   if (!projectPattern.test(project) || !validPath(omaDir) || basename(omaDir) !== '.oma' || !validPath(releaseDir)) {
     throw new Error('Invalid native OMA project or managed paths.');
   }
-  if (localDev && (!foreground || adminUid === 0 || identity.uid !== adminUid || identity.gid !== process.getegid?.())) {
-    throw new Error('Run local OMA development as the non-root checkout owner.');
-  }
-  if (callerOwned) {
+  if (sameUser) {
     const caller = nativeCallerIdentity();
     if (identity.uid !== caller.uid || identity.gid !== caller.gid || consoleIdentity.uid !== caller.uid || consoleIdentity.gid !== caller.gid) {
       throw new Error('Run OMA as the account that owns this installation.');
@@ -406,8 +401,8 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   const fileOwner = (stat: { uid: number | bigint; gid: number | bigint }, owner: NativeAgentIdentity) => stat.uid === owner.uid && stat.gid === owner.gid;
 
   function checkInstallation() {
-    if (runner === run && !localDev) {
-      if (!callerOwned) requireNativeAdmin();
+    if (runner === run) {
+      if (!sameUser) requireNativeAdmin();
       validateStackProjectDirectory(dirname(omaDir));
     }
     const stat = metadata(omaDir);
@@ -420,7 +415,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   function runtime() {
     checkInstallation();
     const state = metadata(home);
-    if (!state?.isDirectory() || mode(state) !== 0o700 || (callerOwned && !fileOwner(state, identity))) throw new Error('Unsafe OMA agent home; expected a real directory (0700).');
+    if (!state?.isDirectory() || mode(state) !== 0o700 || (sameUser && !fileOwner(state, identity))) throw new Error('Unsafe OMA agent home; expected a real directory (0700).');
     return resolveRelease(omaDir, releaseDir, adminUid);
   }
 

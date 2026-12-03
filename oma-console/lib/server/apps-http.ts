@@ -21,13 +21,15 @@ const hostingFields = {
   trustedProxyIps: z.array(z.string().max(64)).max(32).optional(),
 };
 const hostingInput = z.strictObject({
-  ...hostingFields, mode: hostingInputMode, action: z.enum(["plan", "apply", "resume"]), consoleUrl: z.string().max(512).optional(),
+  ...hostingFields, mode: hostingInputMode, action: z.enum(["plan", "apply", "resume", "connect"]), consoleUrl: z.string().max(512).optional(),
   provisioningUrl: z.string().max(2048).optional(), installationId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(),
   connectorToken: z.string().min(1).max(16384).regex(/^[A-Za-z0-9_+/=-]+$/).optional(),
   enrollmentToken: z.string().min(1).max(4096).regex(/^[A-Za-z0-9._~+/-]+=*$/).optional(),
 }).refine(input => {
   if (input.action === "resume") return input.mode === "managed-tunnel" && Object.keys(input).length === 2;
-  return (input.connectorToken === undefined || input.mode === "tunnel" && input.action === "apply") &&
+  if (input.action === "connect") return input.mode === "tunnel" && input.connectorToken !== undefined && Object.keys(input).length === 3;
+  if (input.mode === "tunnel") return !!input.consoleUrl && Object.keys(input).length === 3;
+  return input.connectorToken === undefined &&
     (input.enrollmentToken === undefined || input.mode === "managed-tunnel" && input.action === "apply") &&
     (input.mode === "managed-tunnel" || input.provisioningUrl === undefined && input.installationId === undefined);
 });
@@ -41,17 +43,33 @@ const hostingStatus = z.object({
   managed: z.boolean(), applied: z.boolean(),
   provisioningUrl: z.string().max(2048).optional(),
   origin: z.string().regex(/^http:\/\/oma-tunnel-origin:(?:80|8093)$/).optional(),
-  connectorState: z.enum(["ready", "disabled", "missing", "starting", "degraded", "unavailable"]).optional(),
+  connectorState: z.enum(["connected", "ready", "disabled", "missing", "starting", "degraded", "unavailable"]).optional(),
   canResume: z.boolean().optional(),
   transition: z.object({ state: z.enum(["applying", "pending", "live", "failed"]), message: z.string().max(512).optional() }).optional(),
 });
 const hostingChange = hostingStatus.extend({ mode: hostingInputMode, appDomains: z.array(z.string().max(253)), dnsRequired: z.boolean() });
+const connectorChange = hostingChange.extend({ mode: z.literal("local"), managed: z.literal(false) });
+
+function withoutHostingDiagnostic<T extends z.infer<typeof hostingStatus>>(status: T): T {
+  return status.transition ? { ...status, transition: { state: status.transition.state } } : status;
+}
+
 const hostingErrors: Record<number, string> = {
   403: "This installation’s hosting is managed and cannot be changed here.",
   404: "This host does not support Hosting settings. Update the OMA host runtime.",
   409: "The host could not change hosting. Check the preview, existing domains, and any operation in progress.",
   422: "Check the Console URL, mode, and required hosting settings.",
 };
+const connectorErrors = {
+  ...hostingErrors,
+  409: "The host could not connect the Cloudflare connector. Check status before retrying.",
+  422: "Check the connector token and that Private only hosting is applied on the OMA host.",
+};
+// The host emits this fixed sentence only for its typed ownership preflight failure.
+const connectorOwnershipConflict = z.object({ error: z.literal("An existing Docker tunnel resource does not match this installation’s connector ownership. Nothing unowned was changed. Use private host recovery to review the old tunnel resources before retrying.") });
+class ConnectorOwnershipError extends ApiError {
+  constructor() { super(409, "An existing Docker tunnel resource belongs to a different connector. Ask your host operator to review it before retrying."); }
+}
 const CONSOLE_DOMAIN_ERRORS: Record<number, string> = {
   400: "Enter a Console URL without credentials, a path, a query, or a fragment.",
   403: "This Console URL is managed by the hosting provider and cannot be changed here.",
@@ -109,6 +127,7 @@ async function managerRequest<T>(bridge: Bridge, path: string, schema: z.ZodType
   errors: Record<number, string>;
   reason?: RegExp;
   timeoutMs?: number;
+  connectorSetup?: boolean;
 }): Promise<T> {
   const response = await fetch(bridge.origin + path, {
     method: body ? "POST" : "GET",
@@ -122,6 +141,8 @@ async function managerRequest<T>(bridge: Bridge, path: string, schema: z.ZodType
     if (path === CAMOFOX_PATH && response.status === 404) {
       // Older app managers use the same reply for a missing route or absent Camofox controller.
       await readManagerResponse(response, bridgeMissing, 1024);
+    } else if (options?.connectorSetup && response.status === 409) {
+      if (await readManagerResponse(response, connectorOwnershipConflict, 1024).catch(() => null)) throw new ConnectorOwnershipError();
     } else if (options?.reason && response.status === 422) {
       // The host's app configurator explains a refused setting; show only that checked sentence.
       const reply = await readManagerResponse(response, z.object({ error: z.string().max(400) }), 2048).catch(() => null);
@@ -236,11 +257,20 @@ export async function hostingResponse(request: Request, session: () => Promise<{
           return json({ error: "Use the private loopback Console or the host CLI to enter a tunnel credential." }, 403);
         }
       }
-      return json(await managerRequest(await appManager(), HOSTING_PATH, hostingChange, input.data, { errors: hostingErrors, timeoutMs: 30_000 }));
+      const host = await appManager();
+      if (input.data.action === "connect") {
+        // The first connection can pull local Docker images before checking the Cloudflare edge.
+        const result = await managerRequest(host, HOSTING_PATH, connectorChange, input.data,
+          { errors: connectorErrors, timeoutMs: 180_000, connectorSetup: true });
+        return json(withoutHostingDiagnostic(result));
+      }
+      return json(await managerRequest(host, HOSTING_PATH, hostingChange, input.data, { errors: hostingErrors, timeoutMs: 30_000 }));
     }
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "Method not allowed." }, 405);
-    return json(await managerRequest(await appManager(), HOSTING_PATH, hostingStatus, undefined, { errors: hostingErrors }));
+    const status = await managerRequest(await appManager(), HOSTING_PATH, hostingStatus, undefined, { errors: hostingErrors });
+    return json(status.mode === "local" && status.connectorState ? withoutHostingDiagnostic(status) : status);
   } catch (error) {
+    if (error instanceof ConnectorOwnershipError) return json({ code: "CONNECTOR_OWNERSHIP_CONFLICT", error: error.detail }, 409);
     if (error instanceof ApiError && error.status !== 503) return json({ error: error.detail }, error.status);
     return json({ error: "Hosting settings are unavailable. Check that the OMA host app manager is running." }, 503);
   }

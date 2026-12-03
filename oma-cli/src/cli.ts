@@ -3,9 +3,10 @@ import { join } from 'node:path';
 import { runApps } from './app-manager/cli';
 import { cliVersions, compare, nativeVersions, versionArg, type Channel } from './release';
 import { cliHostPlatform, installCli, managedCliForUpgrade, uninstallCli, upgradeCli } from './self-update';
-import { applyQueuedHosting, applyStack, browserStatus, cleanDevStack, devStack, installed, lifecycle, logs, setBrowser, stackStatus, superviseInstalledAgent, uninstallStack } from './stack';
-import { consoleProbe, installedCatalogDocker, nativeHostPlatform } from './native-stack';
-import { cleanLocalDev, isLocalDev, localDevStatus, runLocalDev, setupLocalDev, startLocalBackground, stopLocalDev } from './local-dev';
+import { applyQueuedHosting, applyStack, browserStatus, cleanDevStack, devStack, hasRuntime, installed, lifecycle, logs, setBrowser, stackStatus, superviseInstalledAgent, uninstallStack } from './stack';
+import { installedCatalogDocker, nativeHostPlatform } from './native-stack';
+import { isCheckout, checkoutVersion, validateCheckout } from './checkout-runtime';
+import { runLocalDev, setupLocalDev } from './local-dev';
 import { saveConsoleOrigin } from './console-domain';
 import { nativeDeploymentSettings } from './native-compose';
 import { incidentHistory } from './incidents';
@@ -20,7 +21,7 @@ const help = `OMA CLI
   oma versions                          List stable stack releases
   oma updates                          Check for a newer stack release
   oma upgrade [X.Y.Z | --bundle FILE]   Upgrade the stack
-  oma setup                            Prepare stopped services
+  oma reconfigure                       Apply saved settings to an installed stack without starting it
   oma start|stop|restart [target]       Control agent, console, or camofox
   oma register --help                   Create the first Console owner privately
   oma status|doctor                    Inspect the installed stack
@@ -56,7 +57,7 @@ const hostingSetupHelp = `Usage: oma hosting setup --mode local|direct|external|
 
   direct           --console HTTPS_URL --acme-email EMAIL [--bind-address IP] [--http-port PORT]
   external         --console HTTPS_URL --trusted-proxy IP_OR_CIDR ... [--bind-address IP] [--http-port PORT]
-  tunnel           --console HTTPS_URL [--connector-token-stdin (required with --apply)]
+  tunnel           --console HTTPS_URL [--connector-token-stdin (omit the token after connecting from Settings)]
   managed-tunnel   --provisioning-url HTTPS_URL --installation-id ID [--enrollment-token-stdin (required with --apply)]
   public-http      --console HTTP_IP_URL (required on first setup; unencrypted, CLI only)
 
@@ -92,8 +93,9 @@ const hostingSettingsOptions = (args: string[]) => {
     else if (key) input[key] = flag === '--http-port' && /^[1-9][0-9]{0,4}$/.test(value) ? Number(value) : value;
   }
   if (peers.length) input.trustedProxyIps = peers;
-  const required = input.action === 'apply' && (input.mode === 'tunnel' ? 'connectorToken' : input.mode === 'managed-tunnel' ? 'enrollmentToken' : undefined);
-  if ((required || undefined) !== secret) throw new Error(hostingSetupHelp);
+  const enrollment = input.action === 'apply' && input.mode === 'managed-tunnel';
+  const connector = input.action === 'apply' && input.mode === 'tunnel';
+  if (enrollment ? secret !== 'enrollmentToken' : secret && !(connector && secret === 'connectorToken')) throw new Error(hostingSetupHelp);
   return { input, secret };
 };
 async function readHostingSecret(limit: number) {
@@ -123,8 +125,8 @@ function outputOptions(args: string[]) {
 }
 const emit = (json: boolean, data: unknown, text: string) => console.log(json ? JSON.stringify(data, null, 2) : text);
 const startDev = async () => {
-  const self = import.meta.path.startsWith('/$bunfs/') ? [process.execPath] : [process.execPath, import.meta.path];
-  await startLocalBackground(self);
+  const { dir } = validateCheckout(process.cwd());
+  await lifecycle('start', undefined, dir);
   console.log('Development stack ready.');
 };
 
@@ -171,7 +173,7 @@ async function cliCommand([command, ...args]: string[]) {
 export async function main([command, ...args]: string[], { hasNativeStack, projectDirectory = stackProjectDirectory }: {
   hasNativeStack?: (oma: string) => boolean; projectDirectory?: () => string;
 } = {}) {
-  const appProject = () => process.geteuid?.() !== 0 && isLocalDev() ? process.cwd() : projectDirectory();
+  const appProject = () => projectDirectory();
   if (!command || ['--help', '-h'].includes(command)) { console.log(help); return; }
   if (command === '--version' && !args.length) { console.log(version); return; }
   if (command === 'apps') {
@@ -228,7 +230,7 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     const dir = projectDirectory();
     const ingress = await readIngressSetup(options, dir);
     if (ingress.mode === 'tunnel') await (await import('./managed-tunnel')).runManagedTunnel(ingress.command, dir);
-    else await runDirectIngress(dir, ingress, hasNativeStack);
+    else await runDirectIngress(dir, ingress, hasNativeStack ?? (() => hasRuntime(dir)));
     if (!options.length && process.stdin.isTTY && process.stderr.isTTY) {
       console.error(`To continue in guided mode, run ${process.geteuid?.() === 0 ? 'sudo ' : ''}oma ingress setup --apply.`);
     }
@@ -254,7 +256,10 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
         if (positional.length === 2 && ['--help', '-h'].includes(verb)) return console.log('Usage: oma console provision [--output text|json]');
         if (positional.length !== 1) return invalid();
         const result = await runHostedConsoleProvision();
-        return emit(output, result, result.status === 'live' ? `Console published at ${result.consoleUrl}.` : `Console publication pending for ${result.consoleUrl}.`);
+        const consoleStatus = result.status === 'live' ? `Console published at ${result.consoleUrl}.` : `Console publication pending for ${result.consoleUrl}.`;
+        const apps = result.appPublication;
+        const appStatus = apps ? `\nApp publication ${apps.status}: ${apps.hostnames.join(', ')}.` : '';
+        return emit(output, result, consoleStatus + appStatus);
       }
       if (noun !== 'domain') return invalid();
       if (verb === 'show' && positional.length === 2) {
@@ -263,7 +268,7 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
       }
       if (verb === 'set' && positional.length === 3) {
         const url = await saveConsoleOrigin(appProject(), value);
-        return emit(output, { url, applied: false }, `Saved ${url}. Restart dev, or stop, run oma setup, and start the installed stack to apply.`);
+        return emit(output, { url, applied: false }, `Saved ${url}. Stop OMA, run oma reconfigure, and start it to apply.`);
       }
       return invalid();
     }
@@ -273,12 +278,9 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     case 'dev-start':
       if (output || positional.length) return invalid();
       return startDev();
-    case '_dev-supervisor':
-      if (output || positional.length) return invalid();
-      return runLocalDev('oma-console', false, consoleProbe);
     case '_agent-supervisor':
-      if (output || positional.length !== 1) return invalid();
-      return superviseInstalledAgent(versionArg(positional[0]));
+      if (output || positional.length !== 2 || !/^[0-9]+:[0-9]+$/.test(positional[1])) return invalid();
+      return superviseInstalledAgent(positional[0] === checkoutVersion ? checkoutVersion : versionArg(positional[0]), positional[1]);
     case '_hosting-apply':
       if (output || positional.length) return invalid();
       return applyQueuedHosting();
@@ -301,7 +303,7 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     }
     case 'uninstall': {
       if (positional.length) return invalid();
-      if (isLocalDev()) throw new Error('This is a local development checkout. Use make dev-clean instead.');
+      if (isCheckout(process.cwd())) throw new Error('This is a local development checkout. Use make dev-clean instead.');
       const data = await uninstallStack();
       return emit(output, data, data.changed ? `OMA stack uninstalled. Data and configuration retained at ${data.retained}.` : 'No OMA stack is installed.');
     }
@@ -310,40 +312,29 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
       return catalog('stack', command, output);
     case 'dev':
       if (output || positional.length < 1 || positional.length > 2 || positional.some(arg => arg.startsWith('--'))) return invalid();
-      if (isLocalDev()) {
+      if (isCheckout(process.cwd())) {
         if (positional.length !== 1) return invalid();
-        return runLocalDev(positional[0], true, consoleProbe);
+        return runLocalDev(positional[0]);
       }
       return devStack(positional[0], positional[1] ?? 'oma-console:dev');
     case 'dev-clean':
       if (output || positional.length) return invalid();
-      if (isLocalDev()) {
-        await cleanLocalDev();
-        console.log('Development containers removed; installation data and images kept.');
-        return;
-      }
       console.log(await cleanDevStack() ? 'Development stack stopped; installation data and images kept.' : 'No native OMA development installation to clean.');
       return;
-    case 'setup': case 'start': case 'stop': case 'restart': {
-      if (command !== 'setup' && isLocalDev()) {
-        if (output || positional.length) return invalid();
-        if (command !== 'start') await stopLocalDev();
-        if (command !== 'stop') return startDev();
-        console.log('Development stack stopped.');
-        return;
+    case 'reconfigure': case 'setup': {
+      if (!output && positional.length === 1 && ['--help', '-h'].includes(positional[0])) {
+        return console.log('Usage: oma reconfigure\n\nApply saved settings to a stopped, installed stack. oma setup remains an alias.');
       }
+      if (output || positional.length) return invalid();
+      return lifecycle('setup', undefined, projectDirectory());
+    }
+    case 'start': case 'stop': case 'restart': {
       const target = targets.find(name => name === positional[0]);
-      if (output || positional.length > (command === 'setup' ? 0 : 1) || (positional[0] && positional[0] !== 'all' && !target)) return invalid();
+      if (output || positional.length > 1 || (positional[0] && positional[0] !== 'all' && !target)) return invalid();
       return lifecycle(command, target);
     }
     case 'status': case 'doctor': {
       if (positional.length) return invalid();
-      if (isLocalDev()) {
-        const state = await localDevStatus();
-        emit(output, { mode: 'local-dev', state, ready: state === 'ready' }, `OMA development stack: ${state}`);
-        if (command === 'doctor' && state !== 'ready') process.exitCode = 1;
-        return;
-      }
       const s = await stackStatus(command === 'doctor');
       emit(output, s, !s.version ? 'OMA is not installed. Run oma install.' : [
         `OMA ${s.version}: ${s.ready ? 'ready' : 'not ready'}`, ...s.services.map(x => `${x.name}: ${x.state}${x.health ? ` (${x.health})` : ''}`),
@@ -357,7 +348,7 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     case 'incidents': {
       if (positional[0] !== 'list' || positional.length > 2) return invalid();
       const dir = projectDirectory();
-      if (!installed(dir)) throw new Error('OMA is not installed. Run oma install.');
+      if (!hasRuntime(dir)) throw new Error('OMA is not installed. Run oma install.');
       const page = incidentHistory(join(dir, '.oma'), { cursor: positional[1] });
       return emit(output, page, [
         ...page.incidents.map(i => `${i.id}  ${i.state}  ${i.target}  ${i.evidence.reason}  ${i.task_id ?? i.delivery}`),

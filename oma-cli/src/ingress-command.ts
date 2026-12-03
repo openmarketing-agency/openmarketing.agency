@@ -117,7 +117,7 @@ export async function readIngressSetup(args: string[], dir = process.cwd()) {
 }
 
 const operatorCli = process.geteuid?.() === 0 ? 'sudo oma' : 'oma';
-const activation = `${operatorCli} stop && ${operatorCli} setup && ${operatorCli} start`;
+const activation = `${operatorCli} stop && ${operatorCli} reconfigure && ${operatorCli} start`;
 const registrationGuidance = 'Create the first Console account privately, then use --apply --close-registration to set console.registrationEnabled: false.';
 
 function protectedDirectory(path: string) {

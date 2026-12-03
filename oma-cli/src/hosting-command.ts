@@ -8,13 +8,12 @@ import type { DockerOptions } from './app-manager/core/context';
 import { now } from './app-manager/core/fs';
 import { acquireLock } from './app-manager/core/lock';
 import { stageConsoleIngress } from './catalog-runtime';
-import { withDevOperation } from './dev-session';
+import { checkoutArtifacts, isCheckout, validateCheckout } from './checkout-runtime';
 import { provisionHostedConsole, type HostedConsoleDependencies } from './hosting-console';
 import { inInstallationDirectory, stackProjectDirectory, validateStackProjectDirectory } from './installation-directory';
-import * as devRuntime from './local-dev';
 import { nativeDeploymentSettings } from './native-compose';
 import { installedCatalogDocker, installedNative, installedTunnelSettings } from './native-stack';
-import { lifecycle, stackStatus } from './stack';
+import { lifecycle, stackStatus, withHostingLifecycle, type HostingLifecycle } from './stack';
 
 export const hostingHelp = 'Usage: oma hosting enroll --provisioning-url HTTPS_URL --installation-id ID --enrollment-token-stdin';
 export const ownerHelp = 'Usage: oma register --email EMAIL [--password-stdin]';
@@ -69,8 +68,9 @@ async function hiddenPassword() {
 export function requireHostingInstallation(dir = stackProjectDirectory()) {
   validateStackProjectDirectory(dir);
   const oma = join(dir, '.oma');
-  if (lstatSync(join(oma, devRuntime.localDevMarker), { throwIfNoEntry: false })) {
-    devRuntime.requireLocalDevHosting(dir);
+  if (isCheckout(dir)) {
+    validateCheckout(dir);
+    checkoutArtifacts(oma);
     return { dir, oma, kind: 'dev' as const };
   }
   if (!installedNative(oma)) throw new Error('OMA is not installed. Run oma install first.');
@@ -78,34 +78,33 @@ export function requireHostingInstallation(dir = stackProjectDirectory()) {
 }
 
 export function hostingSettingsFor(directory: string) {
-  return requireHostingInstallation(directory).kind === 'dev' ? devRuntime.localDevHostingSettings(directory) : installedTunnelSettings(directory);
+  requireHostingInstallation(directory);
+  return installedTunnelSettings(directory);
 }
 
 export async function hostingTarget(directory = stackProjectDirectory()) {
   const local = requireHostingInstallation(directory);
-  const { dir, kind } = local;
-  const docker: DockerOptions | undefined = kind === 'dev' ? await devRuntime.localDevHostingDocker(dir) : installedCatalogDocker(dir);
+  const { dir } = local;
+  const docker: DockerOptions | undefined = installedCatalogDocker(dir);
   if (!docker) throw new Error('A local OMA Docker host is required.');
   return { ...local, docker, settings: () => hostingSettingsFor(dir),
-    lifecycle: async (verb: 'stop' | 'setup' | 'start') => {
-      if (kind === 'dev') await devRuntime.localDevHostingLifecycle(dir, verb);
-      else await lifecycle(verb, undefined, dir);
-    },
-    ready: () => kind === 'dev' ? devRuntime.localDevHostingReady(dir) : inInstallationDirectory(dir, async () => (await stackStatus()).ready),
+    lifecycle: (verb: 'stop' | 'setup' | 'start') => lifecycle(verb, undefined, dir),
+    withLifecycle: <T>(work: (run: HostingLifecycle) => Promise<T>) => withHostingLifecycle(dir, work),
+    ready: () => inInstallationDirectory(dir, async () => (await stackStatus()).ready),
   };
 }
 
 export async function cliHostingSettings(directory: string) {
   const local = requireHostingInstallation(directory);
   const { createHostingSettingsControl } = await import('./hosting-settings');
-  const dev = local.kind === 'dev';
-  const ready = !dev || await devRuntime.localDevHostingReady(directory);
-  // A stopped checkout can preview config, but it must never report that the
-  // prospective config is applied or use it to authorize a mutation.
-  const running = ready ? hostingSettingsFor(directory) : nativeDeploymentSettings(directory);
-  const docker = dev ? ready ? await devRuntime.localDevHostingDocker(directory) : undefined : installedCatalogDocker(directory);
+  const pinned = local.kind !== 'dev' || Boolean(lstatSync(join(local.oma, 'native-install.json'), { throwIfNoEntry: false }));
+  // A prepared checkout without a first start may preview, never activate.
+  const ready = pinned && await inInstallationDirectory(directory, async () => (await stackStatus()).ready).catch(() => false);
+  const running = pinned ? hostingSettingsFor(directory) : nativeDeploymentSettings(directory);
+  const docker = pinned ? installedCatalogDocker(directory) : undefined;
   return createHostingSettingsControl(directory, {
-    running, docker, ...(dev ? { ready: () => ready, hasOwner: async () => (await import('./owner-bootstrap')).hasInstallationOwner(directory) } : {}),
+    running, docker, ready: () => ready,
+    hasOwner: async () => (await import('./owner-bootstrap')).hasInstallationOwner(directory),
     allowUnconfiguredController: true, allowPublicHttp: true,
     activate: async transition => (await import('./hosting-settings-apply')).queueHostingApply(directory, transition),
   });
@@ -178,10 +177,11 @@ export function runHostedConsoleProvision() {
 
 /** Fixed local operations shared by the CLI and the detached managed hosting worker. */
 export async function installedHostingOperations(directory: string): Promise<HostedConsoleDependencies & { startConnector(): Promise<void> }> {
-  const { dir, oma, kind, docker, settings, lifecycle: run } = await hostingTarget(directory);
+  const { dir, oma, docker, settings, lifecycle: run, withLifecycle } = await hostingTarget(directory);
   const { hostingRequest } = await import('./hosting-enrollment');
   const { hasInstallationOwner } = await import('./owner-bootstrap');
   const { managedConnectorStatus, startEnrolledConnector } = await import('./managed-tunnel-connector');
+  let locked: HostingLifecycle | undefined;
   return {
     startConnector: () => startEnrolledConnector(oma, docker, settings()),
     hasOwner: () => hasInstallationOwner(dir),
@@ -196,7 +196,10 @@ export async function installedHostingOperations(directory: string): Promise<Hos
     },
     applied: settings,
     validate: (settings, persist) => stageConsoleIngress(oma, settings, persist),
-    ...(kind === 'dev' ? { withOperation: <T>(work: () => Promise<T>) => withDevOperation(dir, work) } : {}),
-    stop: () => run('stop'), setup: () => run('setup'), start: () => run('start'),
+    withOperation: <T>(work: () => Promise<T>) => withLifecycle(async execute => {
+      locked = execute;
+      try { return await work(); } finally { locked = undefined; }
+    }),
+    stop: () => (locked ?? run)('stop'), setup: () => (locked ?? run)('setup'), start: () => (locked ?? run)('start'),
   };
 }

@@ -12,7 +12,7 @@ import { AppBridgeError } from './host-app-manager';
 import { compose, composeArgs, containers, docker as dockerCommand, parseDockerJson, spawnDocker, up } from './app-manager/docker';
 import { writeVolume } from './app-manager/docker/volumes';
 import { refreshTraefikCompose } from './app-manager/apps/render';
-import { configureTraefik, consoleNetwork, consoleRouteFile, consoleRoutes, renderRoutes, syncRoutes, templateContext } from './app-manager/routing';
+import { configureTraefik, consoleNetwork, consoleRouteFile, consoleRoutes, publicHttpEntry, renderRoutes, syncRoutes, templateContext } from './app-manager/routing';
 import { AppId, type InstalledApp } from './app-manager/schemas';
 import { stopQuickTunnel } from './app-manager/tunnel';
 import { startManagedConnector, stopManagedConnector } from './managed-tunnel-connector';
@@ -23,6 +23,7 @@ import { publicHttpConsoleOrigin } from './native-console-origin';
 
 const consoleContext = (oma: string, docker?: DockerOptions) => new Context({ ...docker, home: join(oma, 'catalog-apps'), quiet: true, timeout: '25' });
 const coreFiles = (ctx: Context) => [ctx.p('system', 'traefik', 'dynamic', consoleRouteFile), ctx.p('system', 'traefik', 'console-host.json')] as const;
+const enrolledRoute = (ctx: Context) => ctx.p('system', 'traefik', 'dynamic', '_oma-enrolled-tunnel.yml');
 const readOptional = (file: string) => fs.readFile(file, 'utf8').catch(error => { if (error.code === 'ENOENT') return undefined; throw error; });
 const restoreFile = (file: string, value?: string) => value === undefined ? fs.rm(file, { force: true }) : write(file, value);
 function routePeers(reservation?: string): unknown {
@@ -30,6 +31,10 @@ function routePeers(reservation?: string): unknown {
     const value = JSON.parse(reservation ?? '{}');
     return value.external_https === true ? value.trusted_peers ?? null : [];
   } catch { return null; }
+}
+function aliasEntrypoint(reservation?: string): string | undefined {
+  try { return JSON.parse(reservation ?? '{}')?.app_alias_entrypoint; }
+  catch { return undefined; }
 }
 async function runtimeLock(ctx: Context, command: string, timeout = 5_000) {
   await checkCatalogLock(ctx);
@@ -45,12 +50,22 @@ export async function withCatalogConnectorLock<T>(oma: string, docker: DockerOpt
   try { return await run(); } finally { await release(); }
 }
 
+/** Caller holds the catalog lock and has stopped the connector before removing its public route. */
+export async function clearEnrolledTunnelOrigin(oma: string, docker: DockerOptions | undefined) {
+  const ctx = consoleContext(oma, docker), file = enrolledRoute(ctx);
+  const oldRoute = await readOptional(file);
+  if (oldRoute === undefined) return;
+  await restoreFile(file);
+  try { await syncRoutes(ctx, false); }
+  catch (error) { await restoreFile(file, oldRoute); throw error; }
+}
+
 /** Caller owns the catalog lock. The enrolled entrypoint has no recovery/default router and no host port. */
 export async function configureEnrolledTunnelOrigin(oma: string, docker: DockerOptions | undefined, peer: string,
   origin: URL | undefined, beforeChanges: () => Promise<void>, reload: () => Promise<void>) {
   const ctx = consoleContext(oma, docker);
   const staticFile = ctx.p('system', 'traefik', 'traefik.yml');
-  const routeFile = ctx.p('system', 'traefik', 'dynamic', '_oma-enrolled-tunnel.yml');
+  const routeFile = enrolledRoute(ctx);
   const oldRoute = await readOptional(routeFile);
   const config = parse(await fs.readFile(staticFile, 'utf8'));
   if (config?.entryPoints?.web?.address !== ':80') throw new Error('Could not verify the installed Traefik ingress configuration.');
@@ -113,15 +128,16 @@ export async function snapshotCatalogIngress(oma: string, docker?: DockerOptions
         await Promise.all([...paths, ctx.p('apps', 'traefik', 'app.lock.json'), ctx.p('omactl.yml')].map(file => restoreFile(file)));
         return;
       }
-      const changed = !isDeepStrictEqual(current.ingress, before.config.ingress);
       const currentFiles = await Promise.all(paths.map(readOptional));
-      if (!changed && currentFiles.every((file, index) => file === before.files[index])) return;
+      const ingressChanged = !isDeepStrictEqual(current.ingress, before.config.ingress);
+      const entrypointChanged = aliasEntrypoint(currentFiles[1]) !== aliasEntrypoint(before.files[1]);
+      if (!ingressChanged && currentFiles.every((file, index) => file === before.files[index])) return;
       await Promise.all(paths.map((file, index) => restoreFile(file, before.files[index])));
-      const replaceAppRoutes = current.ingress.tls !== before.config.ingress.tls ||
+      const replaceAppRoutes = entrypointChanged || current.ingress.tls !== before.config.ingress.tls ||
         !isDeepStrictEqual(routePeers(currentFiles[1]), routePeers(before.files[1]));
-      if (changed) await ctx.saveConfig({ ...current, ingress: before.config.ingress });
+      if (ingressChanged) await ctx.saveConfig({ ...current, ingress: before.config.ingress });
       if (replaceAppRoutes) for (const app of await readCatalogApps(ctx)) await renderRoutes(ctx, app);
-      if (!changed) { await syncRoutes(ctx, false); return; }
+      if (!ingressChanged && !entrypointChanged) { await syncRoutes(ctx, false); return; }
       await refreshTraefikCompose(ctx);
       await configureTraefik(ctx, false);
     } finally { await release(); }
@@ -202,19 +218,25 @@ export async function prepareConsoleBackend(oma: string, settings: NativeSetting
 }
 
 async function applyConsoleIngress(ctx: Context, plan: ReturnType<typeof planConsoleIngress>, settings: NativeSettings,
-  startTraefik: () => Promise<void>) {
+  connector: ReturnType<typeof readManagedConnectorState>, startTraefik: () => Promise<void>) {
   await checkConsoleClaims(ctx, plan);
   const previous = await ctx.config();
   const [file, reservation] = coreFiles(ctx);
   const spec = stringify(consoleRoutes(plan, `http://${consoleBackendName}:${settings.ingress!.backendPort}`));
-  const staticChanged = !isDeepStrictEqual(previous.ingress, plan.config);
   const [oldRoute, oldReservation] = await Promise.all([readOptional(file), readOptional(reservation)]);
+  const isolated = plan.origin.protocol === 'https:' && plan.trustedPeers.length === 1 && plan.trustedPeers[0] === connector?.peer &&
+    (connector?.mode === 'own' && connector.activation !== 'disabled' && settings.ingress?.tunnel && connector.consoleUrl === plan.origin.origin ||
+      connector?.mode === 'cloud' && settings.platformManaged && (!connector.consoleUrl || connector.consoleUrl === plan.origin.origin));
+  const entrypoint = isolated ? enrolledTunnelEntry : plan.config.public_console_port !== undefined ? publicHttpEntry : undefined;
   const nextReservation = { host: plan.origin.hostname,
     ...(plan.config.console_port === plan.config.http_port ? { recovery_host: 'localhost' } : {}),
     external_https: plan.trustedPeers.length > 0,
+    ...(entrypoint ? { app_alias_entrypoint: entrypoint } : {}),
     ...(plan.trustedPeers.length ? { trusted_peers: plan.trustedPeers } : {}) };
+  const entrypointChanged = entrypoint !== aliasEntrypoint(oldReservation);
+  const staticChanged = entrypointChanged || !isDeepStrictEqual(previous.ingress, plan.config);
   const tlsChanged = previous.ingress.tls !== plan.config.tls;
-  const policyChanged = !isDeepStrictEqual(routePeers(oldReservation), plan.trustedPeers);
+  const policyChanged = entrypointChanged || !isDeepStrictEqual(routePeers(oldReservation), plan.trustedPeers);
   const appRoutes = tlsChanged || policyChanged ? (await readCatalogApps(ctx)).filter(app =>
     app.manifest.routes.some(route => !route.private && (tlsChanged || app.domains[route.name]?.length))) : [];
   if (!staticChanged && spec === oldRoute && !appRoutes.length) {
@@ -474,13 +496,14 @@ export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', 
         const plan = planConsoleIngress(core, current);
         const { isActivatingHostingRoutes } = await import('./hosting-settings-apply');
         const activatingHosting = isActivatingHostingRoutes(oma);
-        const requireOwnConnector = activatingHosting && core.ingress?.tunnel && readManagedConnectorState(oma)?.mode === 'own';
+        const connector = readManagedConnectorState(oma);
+        const requireOwnConnector = activatingHosting && core.ingress?.tunnel && connector?.mode === 'own';
         if (activatingHosting) {
           const { assertNoHostingAliasExposure } = await import('./hosting-settings');
           const previous = { config: current.ingress, trustedPeers: routePeers(await readOptional(coreFiles(ctx)[1])) };
           assertNoHostingAliasExposure(apps, previous, plan);
         }
-        if (!await applyConsoleIngress(ctx, plan, core, startTraefik)) await startTraefik();
+        if (!await applyConsoleIngress(ctx, plan, core, connector, startTraefik)) await startTraefik();
         // Ordinary boot keeps private recovery even if the public edge fails.
         // A queued first activation, however, must roll back if proof fails.
         try {
