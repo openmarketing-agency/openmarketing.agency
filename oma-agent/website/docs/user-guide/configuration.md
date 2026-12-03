@@ -1659,6 +1659,8 @@ The running messaging gateway sends alerts for open publication approvals, block
 
 When Telegram, Discord, Slack, or Signal is connected and has one saved allowed user, OMA sends alerts to that user’s private chat. Telegram users must tap **Start** in their bot chat first. In Signal, alerts to the linked number appear in **Note to Self**. A linked personal WhatsApp account receives alerts in **Message yourself**.
 
+You can set up Slack in your browser and save the app tokens and your member ID in **Settings → Channels → Slack**. [Connect Slack in OMA](messaging/slack.md#connect-slack-in-oma)
+
 An explicit `gateway.oma_notifications.destinations` entry takes precedence over automatic delivery on its platform. Each entry requires `platform` and `chat_id` and may include `thread_id` and `scope_id` for routing. Use quoted strings for IDs. Set `gateway.oma_notifications.auto_direct_messages` to `false` to turn off automatic delivery while keeping explicit destinations. The existing `auto_telegram_dm: false` setting still opts Telegram out. Set `gateway.oma_notifications.enabled` to `false` to disable alerts and the OMA attention commands.
 
 `gateway.oma_notifications.console_url` is the OMA Console origin used to build review links. An approval alert shows the campaign, the post title, the platform and account, the release time, and a review link when configured. Private actionable alerts in Telegram, Slack, Signal, and personal WhatsApp include a separate message with the draft text or blocker details. Where the platform supports it, the first image follows as a separate message.

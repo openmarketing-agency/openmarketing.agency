@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import Module, { createRequire } from "node:module";
 import { test } from "node:test";
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { ChannelSetupGuide } from "../components/channel-setup-guide";
@@ -61,32 +61,83 @@ test("missing required connections and invalid Slack data still fail validation"
   }
 });
 
+function renderGuide(platform: ComponentProps<typeof ChannelSetupGuide>["platform"]): string {
+  return renderToStaticMarkup(createElement(ChannelSetupGuide, { platform }));
+}
+
+function guideText(html: string): string {
+  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+test("every personal channel uses the shared two-stage guide and explains its connection", () => {
+  const connectionSteps = {
+    telegram: ["BotFather", "/newbot", "Allowed Telegram user IDs", "Connect Telegram", "Start"],
+    whatsapp: ["Link WhatsApp", "Linked devices", "scan", "Save connection", "Message yourself"],
+    discord: ["Privileged Gateway Intents", "Guild Install", "applications.commands", "Copy User ID", "Connect Discord"],
+    slack: ["Create and Install", "Allowed Slack member IDs", "Connect Slack"],
+    signal: ["signal-cli link -n OMA", "Linked Devices", "127.0.0.1:8080", "Connect Signal", "Note to Self"],
+  } satisfies Record<ComponentProps<typeof ChannelSetupGuide>["platform"], string[]>;
+
+  for (const [platform, steps] of Object.entries(connectionSteps)) {
+    const html = renderGuide(platform as keyof typeof connectionSteps);
+    assert.match(html, /class="[^"]*\bchannel-guide-panel\b/, platform);
+    assert.match(html, /class="[^"]*\bchannel-guide-stages\b/, platform);
+    const stageLabels = [...html.matchAll(/<section\b[^>]*\baria-labelledby="([^"]+)"[^>]*>/g)]
+      .map((match) => match[1]);
+    assert.equal(stageLabels.length, 2, platform);
+    assert.notEqual(stageLabels[0], stageLabels[1], platform);
+    for (const label of stageLabels) assert.ok(html.includes(`id="${label}"`), `Missing ${platform} guide heading`);
+
+    const text = guideText(html).toLowerCase();
+    for (const step of steps) assert.ok(text.includes(step.toLowerCase()), `Missing ${platform} setup step: ${step}`);
+  }
+});
+
 test("Telegram setup gives users the commands and automatic alert steps in the UI", () => {
-  const html = renderToStaticMarkup(createElement(ChannelSetupGuide, { platform: "telegram" }));
-  assert.match(html, /<code>\/approval<\/code>/);
-  assert.match(html, /<code>\/blockers<\/code>/);
-  assert.match(html, /tap <strong>Start<\/strong> in the bot chat, OMA automatically sends approval and blocker alerts there/);
+  const html = renderGuide("telegram");
+  const text = guideText(html);
+  assert.match(text, /\/approval\b/);
+  assert.match(text, /\/blockers\b/);
+  assert.match(text, /\bget alerts\b.*\bAllowed Telegram user IDs\b.*\bStart\b/i);
   assert.doesNotMatch(html, /Save credentials|config\.yaml|chat_id|user_id|oma_notifications/);
 });
 
 test("personal channel guides explain how to respond to automatic alerts", () => {
-  const telegram = renderToStaticMarkup(createElement(ChannelSetupGuide, { platform: "telegram" }));
-  assert.match(telegram, /<strong>Comment<\/strong> and reply to the bot’s prompt/);
-  assert.match(telegram, /<strong>Unblock<\/strong> to resume the task/);
+  const telegram = guideText(renderGuide("telegram"));
+  assert.match(telegram, /\bComment\b.*\breply\b/i);
+  assert.match(telegram, /\bUnblock\b.*\bresume\b/i);
 
   for (const platform of ["discord", "slack"] as const) {
-    const html = renderToStaticMarkup(createElement(ChannelSetupGuide, { platform }));
-    assert.match(html, /<strong>Comment<\/strong> to open a form/);
-    assert.match(html, /<strong>Unblock<\/strong> to resume the task/);
+    const text = guideText(renderGuide(platform));
+    assert.match(text, /\bComment\b.*\bform\b/i);
+    assert.match(text, /\bUnblock\b.*\bresume\b/i);
   }
 
   for (const platform of ["signal", "whatsapp"] as const) {
-    const html = renderToStaticMarkup(createElement(ChannelSetupGuide, { platform }));
-    assert.match(html, /Reply to the alert with <em>approve<\/em>, your comment, or your answer/);
-    assert.match(html, /<em>deny<\/em> to stop it/);
-    assert.match(html, /<code>unblock<\/code>/);
-    assert.match(html, /use the command shown in the alert/);
+    const text = guideText(renderGuide(platform));
+    for (const action of [/\breply\b/i, /\bapprove\b/i, /\bdeny\b/i, /\bcomment\b/i, /\banswer\b/i, /\bunblock\b/i]) {
+      assert.match(text, action, `${platform} guide is missing an alert action`);
+    }
   }
+});
+
+test("Slack setup shows the app wizard and the three OMA fields before optional help", () => {
+  const html = renderGuide("slack");
+  const [steps, help] = html.split(/<details\b[^>]*class="[^"]*\bchannel-guide-help\b[^"]*"[^>]*>/);
+  assert.ok(help, "Missing optional alerts and troubleshooting");
+  assert.doesNotMatch(steps, /Socket Mode|Messages Tab|Interactivity/);
+
+  const text = guideText(steps);
+  for (const step of [
+    "Pick features", "Add Bot Scopes", "User scopes", "Bot events", "Workspace events",
+    "chat:write", "im:history", "im:read", "im:write", "users:read", "message.im", "Review your app", "Create and Install",
+    "Copy member ID", "App-Level Token", "xapp-", "Bot User OAuth Token", "xoxb-", "Allowed Slack member IDs",
+    "Connect Slack", "Refresh status", "Hello", "!approval", "!blockers",
+  ]) {
+    assert.ok(text.includes(step), `Missing Slack guide step: ${step}`);
+  }
+  assert.match(guideText(help), /Missing a token\?.*connections:write/);
+  assert.doesNotMatch(html, /manifest|\.oma\/agent-runtime|hermes slack/);
 });
 
 test("Channels shows Slack credentials, status, and controls with the other connections", (t) => {
@@ -126,7 +177,7 @@ test("Channels shows Slack credentials, status, and controls with the other conn
   assert.match(html, /Reconnect Signal/);
   assert.doesNotMatch(html, /Disconnect WhatsApp/);
   assert.match(html, /Setup guide/);
-  assert.match(html, /Get alerts in this chat/);
+  assert.match(html, /class="[^"]*\bchannel-guide-panel\b/);
   assert.doesNotMatch(html, /Asked for a passkey\?|Hermes passkey setup/);
   assert.match(html, /<h3>Slack<\/h3>/);
   assert.match(html, /App-Level Token \(xapp-\)/);

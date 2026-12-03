@@ -111,16 +111,13 @@ Use a Discord server you own or can manage. If you need one, click **+** in Disc
 
 ### Connect Slack
 
-Slack requires a workspace where you can install an app. You’ll talk to the agent in a private DM with that app.
+To get your Slack tokens, follow **Create a Slack app** in the OMA Slack setup guide. Once you have the `xapp-` and `xoxb-` tokens, follow the connection steps below. [Slack app creation steps](../oma-agent/website/docs/user-guide/messaging/slack.md#create-a-slack-app-and-get-tokens)
 
-1. Run `hermes slack manifest --agent-view > slack-manifest.json`. On an OMA CLI installation, use the bundled `bin/hermes` under the active release in `.oma/agent-runtime/releases/` if `hermes` is unavailable on your path. In Slack App Management, choose **Create New App → From an app manifest**, pick your workspace, and paste the JSON. The manifest configures Socket Mode, bot scopes, and events including `message.im`. [Slack App Management](https://api.slack.com/apps) · [Hermes Slack manifest setup](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/slack#option-a-from-a-hermes-generated-manifest-recommended)
-2. Open **Basic Information → App-Level Tokens**, select **Generate Token and Scopes**, and add `connections:write`. Copy the app-level token starting with `xapp-`.
-3. Under **App Home → Show Tabs**, enable the **Messages Tab** and allow users to send messages and slash commands from it. In **Install App**, choose **Install to Workspace**, approve the installation, and copy the **Bot User OAuth Token** starting with `xoxb-`.
-4. In Slack, open your full profile, choose the **More** menu, and select **Copy member ID**. IDs look like `U01ABC2DEF3`.
-5. In **OMA → Settings → Channels → Slack**, paste both tokens into their matching fields and enter your ID in **Allowed Slack member IDs**. Select **Connect Slack**. Give the gateway up to 30 seconds and select **Refresh status**.
-6. Once OMA shows **Connected**, select your app under **Apps** in Slack, open **Messages**, and send `Hello`.
+1. In your Slack workspace, click your profile picture, then **Profile → More (⋯) → Copy member ID**.
+2. In **OMA → Settings → Channels → Slack**, enter the tokens from the same app in **App-Level Token (xapp-)** and **Bot User OAuth Token (xoxb-)**. Paste your ID into **Allowed Slack member IDs**. Select **Connect Slack**, wait up to 30 seconds, then select **Refresh status** and look for **Connected**.
+3. In Slack, open your app under **Apps → Messages** and send `Hello`. Send `!approval` to see pending publications or `!blockers` to see blocked tasks in the same chat.
 
-If Slack says sending messages is turned off, check the **Messages Tab** settings in **App Home**. If a DM sends without a reply, verify the `message.im` event, both tokens, and your member ID. Reinstall the app after changing permissions or events. [Hermes Slack troubleshooting](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/slack#troubleshooting)
+Keep only your own ID in **Allowed Slack member IDs** to get approvals, blockers, and questions in this DM. If the app stays silent, check that `message.im` is listed under **Event Subscriptions → Subscribe to bot events** and that you saved your own member ID. [Slack troubleshooting](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/slack#troubleshooting)
 
 ### Use approval and blocker commands
 

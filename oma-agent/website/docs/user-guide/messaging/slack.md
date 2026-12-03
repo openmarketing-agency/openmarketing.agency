@@ -10,6 +10,29 @@ Connect Hermes Agent to Slack as a bot using Socket Mode. Socket Mode uses WebSo
 public HTTP endpoints, so your Hermes instance doesn't need to be publicly accessible — it works
 behind firewalls, on your laptop, or on a private server.
 
+## Connect Slack in OMA
+
+Already have your `xapp-` and `xoxb-` tokens? Start at [Connect your app to OMA](#connect-your-app-to-oma).
+
+### Create a Slack app and get tokens
+
+1. **Name your app.** In Slack App Management, select **Create New App → Pick features → Continue**. On the **Create from scratch** screen, enter an app name, choose your workspace, and select **Continue**. [Slack App Management](https://api.slack.com/apps)
+2. **Choose what the app can do.** Select **Add Bot Scopes**. Under **Bot scopes**, search for and add `chat:write`, `im:history`, `im:read`, `im:write`, and `users:read`. Leave **User scopes** empty and select **Continue**.
+3. **Choose which messages it gets.** Under **Bot events**, add `message.im`. Leave **Workspace events** empty and select **Continue**. [Slack direct-message event](https://docs.slack.dev/reference/events/message.im/)
+4. **Review your app.** Select **Create and Install**. Copy the `xapp-` and `xoxb-` tokens Slack shows after installation, then [connect your app](#connect-your-app-to-oma).
+
+**Missing a token?** Find the `xoxb-` token in **OAuth & Permissions**. For the `xapp-` token, go to **Basic Information → App-Level Tokens**. If the list is empty, select **Generate Token and Scopes**, name the token, add `connections:write`, and select **Generate**. [Slack app-level tokens](https://docs.slack.dev/apis/events-api/using-socket-mode/#generate-an-app-level-token)
+
+Add `files:read` to read attachments or `files:write` to send image previews. Reinstall the app if you change its scopes after installation.
+
+### Connect your app to OMA
+
+1. In your Slack workspace, click your profile picture, then **Profile → More (⋯) → Copy member ID**.
+2. In **OMA → Settings → Channels → Slack**, enter the tokens from the same app in **App-Level Token (xapp-)** and **Bot User OAuth Token (xoxb-)**. Paste your ID into **Allowed Slack member IDs**. Select **Connect Slack**, wait up to 30 seconds, then select **Refresh status** and look for **Connected**.
+3. In Slack, open your app under **Apps → Messages** and send `Hello`. Send `!approval` to see pending publications or `!blockers` to see blocked tasks in the same chat.
+
+Keep only your own ID in **Allowed Slack member IDs** to get approvals, blockers, and questions in this DM. If the app stays silent, check that `message.im` is listed under **Event Subscriptions → Subscribe to bot events** and that you saved your own member ID. [Slack troubleshooting](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/slack#troubleshooting)
+
 :::warning Classic Slack Apps Deprecated
 Classic Slack apps (using RTM API) were **fully deprecated in March 2025**. Hermes uses the modern
 Bolt SDK with Socket Mode. If you have an old classic app, you must create a new one following
@@ -29,7 +52,7 @@ the steps below.
 
 ## Step 1: Create a Slack App
 
-The fastest path is to paste a manifest Hermes generates for you. It
+For standalone Hermes, you can use a manifest Hermes generates for you. It
 declares every built-in slash command (`/btw`, `/stop`, `/model`, …),
 every required OAuth scope, every event subscription, and enables Socket
 Mode — all at once.
