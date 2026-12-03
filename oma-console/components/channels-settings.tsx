@@ -2,7 +2,7 @@
 
 "use client";
 
-import { ChevronDown, Gamepad2, MessageCircle, RefreshCw, Send, ShieldCheck } from "lucide-react";
+import { ChevronDown, Gamepad2, Hash, MessageCircle, RefreshCw, Send, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { WhatsAppLink } from "@/components/whatsapp-link";
@@ -14,8 +14,8 @@ import type { ChannelSettings, ChannelUpdate, PersonalChannel } from "@/lib/chan
 
 import "./channels-settings.css";
 
-type CredentialChannel = Exclude<PersonalChannel, "whatsapp">;
 type ManagedChannel = PersonalChannel | "slack";
+type CredentialChannel = Exclude<ManagedChannel, "whatsapp">;
 
 const channelNames = {
   telegram: "Telegram",
@@ -29,6 +29,7 @@ const connectionDetails = {
   telegram: { icon: Send, allowedLabel: "Allowed Telegram user IDs", placeholder: "123456789, 987654321", button: "Connect Telegram" },
   discord: { icon: Gamepad2, allowedLabel: "Allowed Discord user IDs", placeholder: "284102345871466496", button: "Connect Discord" },
   signal: { icon: ShieldCheck, allowedLabel: "Allowed Signal phone numbers or UUIDs", placeholder: "+15551234567", button: "Connect Signal" },
+  slack: { icon: Hash, allowedLabel: "Allowed Slack member IDs", placeholder: "U01ABC2DEF3", button: "Connect Slack" },
 } satisfies Record<CredentialChannel, { icon: typeof Send; allowedLabel: string; placeholder: string; button: string }>;
 
 const connectableChannels = Object.keys(connectionDetails) as CredentialChannel[];
@@ -40,7 +41,11 @@ function channelStatus(settings: ChannelSettings, platform: ManagedChannel) {
   if (disabled) return state === "connected" || state === "connecting" || state === "retrying"
     ? "Disconnecting" : "Disconnected";
   if (state === "connected") return "Connected";
-  if (state === "fatal") return "Connection error";
+  if (state === "fatal") {
+    if (connection.issue === "discord_intents_required") return "Enable bot intents";
+    if (connection.issue === "discord_auth_error") return "Token rejected";
+    return "Connection error";
+  }
   if (state === "connecting" || state === "retrying") return "Connecting";
   if (configured) return settings.gatewayRunning ? (platform === "whatsapp" ? "Link saved" : "Credentials saved") : "Gateway offline";
   return "Not connected";
@@ -103,9 +108,14 @@ function ConnectionRow({ platform, settings, busy, save }: {
     const data = new FormData(form);
     const read = (key: string) => String(data.get(key) ?? "").trim();
     const allowedUsers = read("allowedUsers");
-    const update: ChannelUpdate = platform === "signal"
-      ? { kind: "connection", platform, values: { allowedUsers, httpUrl: read("httpUrl"), account: read("account") } }
-      : { kind: "connection", platform, values: { allowedUsers, botToken: read("botToken") } };
+    let update: ChannelUpdate;
+    if (platform === "signal") {
+      update = { kind: "connection", platform, values: { allowedUsers, httpUrl: read("httpUrl"), account: read("account") } };
+    } else if (platform === "slack") {
+      update = { kind: "connection", platform, values: { allowedUsers, botToken: read("botToken"), appToken: read("appToken") } };
+    } else {
+      update = { kind: "connection", platform, values: { allowedUsers, botToken: read("botToken") } };
+    }
     if (await save(update)) {
       for (const input of form.querySelectorAll<HTMLInputElement>('input[type="password"]')) input.value = "";
     }
@@ -125,6 +135,13 @@ function ConnectionRow({ platform, settings, busy, save }: {
         {platform === "discord" && connection?.state === "connected" && !connection.disabled && (
           <p>In Discord, open the server where you installed the bot. Find it in the member list, open its profile, and select <strong>Message</strong> to start a direct chat.</p>
         )}
+        {!connection?.disabled && connection?.state === "fatal" && <p role="status">
+          {connection.issue === "discord_intents_required"
+            ? <>Discord blocked the connection. In the Developer Portal, open <strong>Bot → Privileged Gateway Intents</strong>. Turn on <strong>Server Members Intent</strong> and <strong>Message Content Intent</strong>, and select <strong>Save Changes</strong>. Then disconnect and reconnect Discord here.</>
+            : connection.issue === "discord_auth_error"
+              ? <>Discord rejected the bot token. In the Developer Portal, open <strong>Bot → Reset Token</strong>, then paste and save the new token here.</>
+              : "The gateway could not start this channel. Check the credentials and agent logs."}
+        </p>}
         <ChannelSetupGuide platform={platform} />
         {!connection && <p>Update OMA Agent to connect {channelNames[platform]}.</p>}
         {connection && !connection.disabled && <fieldset disabled={busy} className="channel-fields">
@@ -133,6 +150,12 @@ function ConnectionRow({ platform, settings, busy, save }: {
           )}
           {platform === "discord" && (
             <SecretField platform={platform} field="botToken" label="Discord bot token" saved={saved("botToken")} maxLength={512} />
+          )}
+          {platform === "slack" && (
+            <>
+              <SecretField platform={platform} field="appToken" label="App-Level Token (xapp-)" saved={saved("appToken")} maxLength={4096} />
+              <SecretField platform={platform} field="botToken" label="Bot User OAuth Token (xoxb-)" saved={saved("botToken")} maxLength={4096} />
+            </>
           )}
           {platform === "signal" && (
             <>
@@ -158,7 +181,6 @@ function ConnectionRow({ platform, settings, busy, save }: {
           <div><Button type="submit">{connection.configured ? "Save credentials" : button}</Button></div>
         </fieldset>}
         {connection?.disabled && <p role="status">Reconnect this channel to resume messages and alerts.</p>}
-        {!connection?.disabled && connection?.state === "fatal" && <p role="status">The gateway could not start this channel. Check the credentials and agent logs.</p>}
         <ConnectionToggle platform={platform} settings={settings} busy={busy} save={save} />
       </form>
     </details>
@@ -232,10 +254,6 @@ export function ChannelsSettings({ initial, initialError }: { initial?: ChannelS
               {connectableChannels.map((platform) => (
                 <ConnectionRow key={platform} platform={platform} settings={settings} busy={busy} save={load} />
               ))}
-            </div>
-            <div className="channel-host-guide">
-              <ChannelSetupGuide platform="slack" />
-              <ConnectionToggle platform="slack" settings={settings} busy={busy} save={load} />
             </div>
           </>
         )}

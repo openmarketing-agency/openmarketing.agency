@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { ChannelSetupGuide } from "../components/channel-setup-guide";
 import { channelSettings, channelUpdate, whatsappLinkRequest, whatsappLinkStatus } from "../lib/channel-settings";
 
 const unconfigured = {
@@ -60,7 +61,15 @@ test("missing required connections and invalid Slack data still fail validation"
   }
 });
 
-test("Channels offers personal connections and hides workplace forms when the agent has saved routes", (t) => {
+test("Telegram setup gives users the commands and automatic alert steps in the UI", () => {
+  const html = renderToStaticMarkup(createElement(ChannelSetupGuide, { platform: "telegram" }));
+  assert.match(html, /<code>\/approval<\/code>/);
+  assert.match(html, /<code>\/blockers<\/code>/);
+  assert.match(html, /Save credentials/);
+  assert.doesNotMatch(html, /config\.yaml|chat_id|user_id|oma_notifications/);
+});
+
+test("Channels shows Slack credentials, status, and controls with the other connections", (t) => {
   const require = createRequire(import.meta.url);
   const style = require.resolve("../components/channels-settings.css");
   const previous = require.cache[style];
@@ -97,12 +106,31 @@ test("Channels offers personal connections and hides workplace forms when the ag
   assert.match(html, /Reconnect Signal/);
   assert.doesNotMatch(html, /Disconnect WhatsApp/);
   assert.match(html, /Setup guide/);
-  assert.match(html, /Approval or blocker command denied/);
-  assert.match(html, /Hermes passkey setup/);
-  assert.match(html, /Slack setup guide/);
-  assert.match(html, /SLACK_APP_TOKEN/);
-  assert.match(html, /SLACK_BOT_TOKEN/);
-  assert.doesNotMatch(html, /Chat routing|Chat ID|Add route|Connect Slack|Google Chat|WhatsApp Business|Access token/);
+  assert.match(html, /Get alerts in this chat/);
+  assert.doesNotMatch(html, /Asked for a passkey\?|Hermes passkey setup/);
+  assert.match(html, /<h3>Slack<\/h3>/);
+  assert.match(html, /App-Level Token \(xapp-\)/);
+  assert.match(html, /Bot User OAuth Token \(xoxb-\)/);
+  assert.match(html, /Allowed Slack member IDs/);
+  assert.doesNotMatch(html, /Chat routing|Chat ID|Add route|Google Chat|WhatsApp Business|Access token/);
+
+  const newSlack = { ...settings, connections: { ...settings.connections, slack: unconfigured } };
+  const newSlackHtml = renderToStaticMarkup(createElement(ChannelsSettings, { initial: newSlack }));
+  assert.match(newSlackHtml, /<button[^>]+type="submit"[^>]*>Connect Slack<\/button>/);
+  assert.doesNotMatch(newSlackHtml, /Disconnect Slack/);
+
+  const oldAgentHtml = renderToStaticMarkup(createElement(ChannelsSettings, { initial: channelSettings.parse(beforeSlack) }));
+  assert.match(oldAgentHtml, /Update OMA Agent to connect Slack/);
+  assert.doesNotMatch(oldAgentHtml, /<button[^>]+type="submit"[^>]*>Connect Slack<\/button>/);
+
+  const failedDiscord = channelSettings.parse({
+    ...settings,
+    connections: { ...settings.connections, discord: { ...unconfigured, state: "fatal", issue: "discord_intents_required" } },
+  });
+  const errorHtml = renderToStaticMarkup(createElement(ChannelsSettings, { initial: failedDiscord }));
+  assert.match(errorHtml, /Enable bot intents/);
+  assert.match(errorHtml, /Discord blocked the connection/);
+  assert.match(errorHtml, /Then disconnect and reconnect Discord here/);
 });
 
 test("connection toggle accepts an explicit boolean and a supported channel", () => {

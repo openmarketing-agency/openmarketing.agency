@@ -263,6 +263,10 @@ def read_channel_settings(home: Path):
             "allowedUsers": stored.get(f"{upper}_ALLOWED_USERS") or "",
             "savedFields": [field for field, (key, _) in fields.items() if stored.get(key)],
         }
+        if platform == "discord" and state == "fatal":
+            issue = states[platform].get("error_code")
+            if issue in ("discord_intents_required", "discord_auth_error"):
+                connections[platform]["issue"] = issue
         if platform in PUBLIC_FIELDS:
             # A manually configured endpoint can contain userinfo. Only echo values the form can save.
             public_fields = {}
@@ -368,6 +372,22 @@ def _save_connection(home, config, request):
         if len(updated) > 256 * 1024 or any(parsed.get(key) != value for key, value in updates.items()):
             raise ChannelSettingsError(422, "Could not safely update the agent credential file.")
         _write_env_lines(path, lines, preserve_mode=False, newline="")
+    if platform == "telegram":
+        _enable_telegram_notification_dm(home, config)
+
+
+def _enable_telegram_notification_dm(home, config):
+    key = "gateway.oma_notifications.auto_telegram_dm"
+    settings = cfg_get(config, "gateway", "oma_notifications", default={})
+    if (not isinstance(settings, dict) or settings.get("auto_telegram_dm") is not None or is_managed()
+            or any(managed_scope.is_key_managed(path) for path in (key, "gateway.oma_notifications.destinations"))):
+        return
+    # The gateway derives the recipient from the saved allowlist, so rotating the ID
+    # cannot leave an outdated automatic destination behind.
+    try:
+        write_config_key(managed_path(home, "config.yaml"), key, True)
+    except (OSError, RuntimeError):
+        raise ChannelSettingsError(409, "Telegram credentials were saved. Save again to retry setting up notifications.") from None
 
 
 def _save_route(home, config, request):

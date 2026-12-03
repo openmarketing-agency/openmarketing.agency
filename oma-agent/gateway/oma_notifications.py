@@ -1,4 +1,4 @@
-"""Deliver OMA attention alerts to configured destinations and handle commands in authorized DMs."""
+"""Deliver OMA alerts and serve attention lists through the gateway command handlers."""
 
 from __future__ import annotations
 
@@ -9,16 +9,21 @@ from itertools import groupby
 import json
 import logging
 from pathlib import Path
+import re
 import sqlite3
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from yaml import YAMLError
+
 from agent.runtime_scope import bind_profile_scope
+from agent.secret_scope import load_env_file
 from gateway.config import Platform
 from gateway.delivery import looks_like_telegram_private_chat_id, resolve_delivery_transport
 from gateway.oma_alert_actions import build_alert, remember_alert
 from gateway.session_identity import identity_of
-from hermes_cli.config import cfg_get, read_raw_config_readonly
+from hermes_cli.config import FailedConfigRead, cfg_get, read_raw_config_readonly
+from hermes_cli.managed_scope import load_managed_config
 from hermes_cli.oma_workspace.channel_actions import ChannelActions
 from hermes_cli.oma_workspace.paths import managed_path
 from utils import atomic_json_write
@@ -29,7 +34,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 _PLATFORMS = frozenset(("telegram", "slack", "whatsapp_cloud", "whatsapp", "discord", "signal", "google_chat"))
 _KINDS: tuple[AttentionKind, ...] = ("approval", "blocker")
-_DENIED = "OMA attention lists are available in an authorized direct chat."
+_ACTION_DM_REQUIRED = "Use an OMA-authorized direct chat for this action."
 _INTERVAL = 15
 _SEND_TIMEOUT = 12
 _ALERT_LIMIT = 10
@@ -64,6 +69,7 @@ class Destination:
     scope_id: str = ""
     user_id: str = ""
     allow_actions: bool = False
+    automatic: bool = False
 
     @classmethod
     def parse(cls, row: object) -> Destination | None:
@@ -106,6 +112,7 @@ class Destination:
 class Settings:
     console_url: str
     destinations: tuple[Destination, ...]
+    enabled: bool = True
 
 
 class OmaNotifications:
@@ -115,28 +122,54 @@ class OmaNotifications:
 
     def settings(self) -> Settings:
         with bind_profile_scope(self.home, hydrate_secrets=False):
-            raw = cfg_get(read_raw_config_readonly(), "gateway", "oma_notifications")
-        if not isinstance(raw, dict) or raw.get("enabled", True) is not True:
-            return Settings("", ())
-        rows = raw.get("destinations")
-        destinations = tuple(dict.fromkeys(
-            target for row in rows if (target := Destination.parse(row)) is not None
-        )) if isinstance(rows, list) else ()
-        return Settings(_console_url(raw.get("console_url")), destinations)
+            config = read_raw_config_readonly()
+            if isinstance(config, FailedConfigRead):
+                return Settings("", (), enabled=False)
+            try:
+                managed = load_managed_config(strict=True)
+            except (OSError, ValueError, YAMLError):
+                return Settings("", (), enabled=False)
+            enabled = cfg_get(managed, "gateway", "oma_notifications", "enabled", default=True)
+            if enabled is not True:
+                return Settings("", (), enabled=False)
+            gateway = config.get("gateway", {})
+            raw = gateway.get("oma_notifications", {}) if isinstance(gateway, dict) else None
+            if not isinstance(raw, dict) or raw.get("enabled", True) is not True:
+                return Settings("", (), enabled=False)
+            rows = raw.get("destinations", [])
+            if not isinstance(rows, list):
+                return Settings("", (), enabled=False)
+            destinations = tuple(dict.fromkeys(
+                target for row in rows if (target := Destination.parse(row)) is not None
+            ))
+            # A hand-configured Telegram destination takes precedence over the Console-managed DM.
+            if raw.get("auto_telegram_dm") is True and not any(
+                isinstance(row, dict) and row.get("platform") == "telegram" for row in rows
+            ):
+                env = load_env_file(managed_path(self.home, ".env"))
+                users = {user.strip() for user in env.get("TELEGRAM_ALLOWED_USERS", "").split(",")}
+                if env.get("TELEGRAM_BOT_TOKEN") and len(users) == 1:
+                    (user_id,) = users
+                    if re.fullmatch(r"[1-9][0-9]{0,19}", user_id):
+                        destinations += (Destination("telegram", user_id, user_id=user_id, automatic=True),)
+            return Settings(_console_url(raw.get("console_url")), destinations)
 
     def command(self, event, kind: AttentionKind) -> str:
+        """Handle a command after normal gateway user admission and slash access checks."""
         identity = identity_of(event.source)
-        if (identity is None or event.source.is_bot or identity.authorization_home != self.home
+        if (identity is None or event.internal or event.source.is_bot or identity.authorization_home != self.home
                 or identity.runtime_home != self.home):
-            return _DENIED
+            return "OMA attention commands require a user connected to the default OMA Agent."
         try:
             settings = self.settings()
+            if not settings.enabled:
+                return "OMA attention commands are disabled for this Agent."
             admitted = [target for target in settings.destinations if target.admits(event.source)]
-            if not admitted:
-                return _DENIED
             can_act = any(target.allow_actions for target in admitted)
             args = event.get_command_args().strip()
             if args and not args.isdecimal():
+                if not admitted:
+                    return _ACTION_DM_REQUIRED
                 if not can_act and not (kind == "blocker" and args.split(maxsplit=1)[0] == "show"):
                     return "This chat has read-only access to OMA. Use the console to take action."
                 return self._run_action(event, kind, settings.console_url)
@@ -148,7 +181,7 @@ class OmaNotifications:
             items, partial = read_attention(self.home, kind)
         except (OSError, sqlite3.Error, ValueError):
             return "OMA could not load this list. Please try again."
-        return _format_list(kind, items, partial, page, settings.console_url, can_act)
+        return _format_list(kind, items, partial, page, settings.console_url, can_act, bool(admitted))
 
     def _run_action(self, event, kind: AttentionKind, console_url: str) -> str:
         from hermes_cli.oma_campaigns.publications import PublicationError
@@ -226,7 +259,7 @@ class OmaNotifications:
         if transport is None:
             return None
         # Relay must carry explicit recipient provenance across a restart.
-        if transport.is_relay and not (target.user_id or target.scope_id):
+        if transport.is_relay and (target.automatic or not (target.user_id or target.scope_id)):
             return None
         metadata = runner._thread_metadata_for_target(
             platform, target.chat_id, target.thread_id or None, adapter=transport.adapter,
@@ -328,9 +361,9 @@ class OmaNotifications:
             await runner._sleep_between_ticks(_INTERVAL)
 
 
-def _format_list(kind, items, partial, page, url, can_act=False) -> str:
+def _format_list(kind, items, partial, page, url, can_act, can_view_details) -> str:
     if kind == "blocker":
-        return _format_blockers(items, partial, page, url)
+        return _format_blockers(items, partial, page, url, can_view_details)
     start = (page - 1) * _PAGE_SIZE
     visible = items[start:start + _PAGE_SIZE]
     lines = ["Pending approvals"]
@@ -353,7 +386,7 @@ def _format_list(kind, items, partial, page, url, can_act=False) -> str:
     return "\n".join(lines)
 
 
-def _format_blockers(items: list[AttentionItem], partial: bool, page: int, url: str) -> str:
+def _format_blockers(items: list[AttentionItem], partial: bool, page: int, url: str, can_view_details: bool) -> str:
     total = len(items)
     pages = (total + _PAGE_SIZE - 1) // _PAGE_SIZE
     sections = [f"**Blocked tasks ({total})**"]
@@ -368,8 +401,10 @@ def _format_blockers(items: list[AttentionItem], partial: bool, page: int, url: 
         tasks = list(board_items)
         sections.append(f"**{tasks[0].board_name}**")
         for task in tasks:
-            ref = "/".join(task.key[:2])
-            row = [f"**{task.list_label}**", task.list_reason, f"`/blockers show {ref}`"]
+            row = [f"**{task.list_label}**", task.list_reason]
+            if can_view_details:
+                ref = "/".join(task.key[:2])
+                row.append(f"`/blockers show {ref}`")
             if url:
                 row.append(f"[Open in OMA]({url + task.path})")
             sections.append("\n".join(row))

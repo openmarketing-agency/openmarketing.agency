@@ -62,9 +62,9 @@ After changing the document component library, run `node --import tsx scripts/ge
 
 ## Messaging channels
 
-Open **Settings → Channels** on the full OMA stack. Expand WhatsApp, Telegram, Discord, or Signal and select **Setup guide**. OMA stores linked-device credentials and bot tokens in the gateway’s default profile. Leave a saved credential field blank when you want to keep its current value.
+Open **Settings → Channels** on the full OMA stack. Expand WhatsApp, Telegram, Discord, Signal, or Slack and select **Setup guide**. OMA stores linked-device credentials and bot tokens in the gateway’s default profile. Leave a saved credential field blank when you want to keep its current value.
 
-Select **Disconnect** on a configured channel to stop its connection in OMA, or **Reconnect** to resume with the saved setup. Slack’s control appears below the Slack setup guide when configured. The gateway checks for changes every 30 seconds. Disconnecting can take longer while a reply is in progress. To remove the linked device from your WhatsApp account, use **Linked devices** in WhatsApp on your phone.
+Select **Disconnect** on a configured channel to stop its connection in OMA, or **Reconnect** to resume with the saved setup. The gateway checks for changes every 30 seconds. Disconnecting can take longer while a reply is in progress. To remove the linked device from your WhatsApp account, use **Linked devices** in WhatsApp on your phone.
 
 ### Connect Telegram
 
@@ -82,23 +82,26 @@ Use your existing WhatsApp account. OMA links it as a device and replies in your
 4. In WhatsApp, tap **New chat**, pick your own contact labeled **Message yourself**, and send `Hello`. The reply appears in that chat.
 
 - **The QR expired.** Select **Link WhatsApp** again and scan the new code. If WhatsApp unlinked the device and OMA shows a connection error, select **Relink WhatsApp**.
-- **WhatsApp asks for a passkey.** Use the Hermes terminal wizard for the same OMA Agent profile from a machine with graphical Chrome or Edge. Run `hermes whatsapp --passkey-browser "/path/to/browser"` and choose personal self-chat. On an OMA CLI installation, use the bundled `bin/hermes` under the active release in `.oma/agent-runtime/releases/` and set `HERMES_HOME` to the absolute path of `.oma/agent` in that installation. [Hermes passkey instructions](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/whatsapp#accounts-requiring-a-passkey)
 - **The agent stays silent.** Check that OMA shows **Connected** and that you’re sending the message to your own contact on the account you linked.
 
 ### Connect Discord
 
-Use a private server you own or can manage so you and the bot share a server. You’ll start a direct chat from the bot’s profile.
+Use a Discord server you own or can manage. If you need one, click **+** in Discord’s left sidebar. Select **Create My Own → For me and my friends**, name your server, and click **Create**. [Discord server setup](https://support.discord.com/hc/en-us/articles/33023827550359-Discord-Server-Setup-Guide)
 
-1. Open the Discord Developer Portal, select **New Application**, give it a name, and select **Create**. Name the bot so you can recognize it in Discord. [Discord Developer Portal](https://discord.com/developers/applications)
-2. Open **Bot → Privileged Gateway Intents**, enable **Server Members Intent** and **Message Content Intent**, and save. In **Bot → Token**, select **Reset Token** to generate and copy the bot token. If you’ve already saved a working token, use it here.
-3. For the Discord-provided invite, turn on **Public Bot** in **Bot**. Open **Installation**, enable **Guild Install**, and choose **Discord Provided Link**. In **Default Install Settings → Guild Install**, add the `bot` and `applications.commands` scopes and grant **View Channels**, **Send Messages**, **Embed Links**, **Attach Files**, and **Read Message History**. Save and copy the install link. For a private bot, follow Hermes’s manual invite steps. [Discord invite options](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/discord#step-5-generate-the-invite-url)
-4. Open the install link, choose **Add to Server**, select your private server, and authorize the app. Open that server in Discord and check that the bot appears in its member list.
-5. In Discord, open **User Settings → Advanced** and enable **Developer Mode**. Right-click your own profile and select **Copy User ID**. In **OMA → Settings → Channels → Discord**, enter your ID under **Allowed Discord user IDs** and the token under **Discord bot token**. Select **Connect Discord** and refresh until the status shows **Connected**.
-6. In Discord, open the server and select **Show Member List**. Open the bot’s profile, choose **Message**, and send `Hello` in the DM. The chat appears under **Direct Messages** after you start it.
+1. Open the Discord Developer Portal. Click **New Application**, give it a name, then click **Create**. If you already made the app, open it. [Discord Developer Portal](https://discord.com/developers/applications)
+2. Open **Bot** and scroll to **Privileged Gateway Intents**. Turn on **Server Members Intent** and **Message Content Intent**, then click **Save Changes**.
+3. Under **Bot → Token**, click **Reset Token** and copy the token. Skip this step if you already have a working token saved in OMA.
+4. In **Bot**, turn on **Public Bot** and leave **Require OAuth2 Code Grant** off. In **Installation**, turn on **Guild Install** and set **Install Link** to **Discord Provided Link**.
+5. In **Default Install Settings → Guild Install**, add `bot` and `applications.commands`. Select **View Channels**, **Send Messages**, **Read Message History**, **Embed Links**, and **Attach Files**. Save your changes and copy the install link. To use a private bot, follow Hermes’s manual invite steps. [Hermes Discord invite options](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/discord#step-5-generate-the-invite-url)
+6. Open the link in your browser, select **Add to Server**, and choose the server you created. Click **Continue → Authorize** and complete the CAPTCHA if Discord asks.
+7. In the Discord app, open **User Settings → Advanced**, then turn on **Developer Mode**. Right-click your own profile and choose **Copy User ID**. Open **OMA → Settings → Channels → Discord**. Paste the number into **Allowed Discord user IDs**, paste the bot token, and click **Connect Discord**. With a saved token, leave the token field blank and click **Save credentials**.
+8. In OMA, click **Refresh status** and look for **Connected**. In Discord, open your server, select **Show Member List**, click the bot, and choose **Message**. Send `Hello` in the DM.
 
-- **OMA says Connected but the bot is missing.** Reopen the Discord install link and check the selected server. The OMA status confirms the agent signed in to Discord. Server installation is done in Discord.
-- **The bot is offline.** Check both privileged intents, confirm the token is current, and refresh OMA’s status.
-- **You can’t open a DM.** Check your direct-message settings for the server you share with the bot. [Discord direct-message settings](https://support.discord.com/hc/en-us/articles/217916488-Blocking-Privacy-Settings)
+- **Chat in a server channel.** Type `@YourBot hello` and select the bot from Discord’s suggestions. The bot usually replies in a thread. In the channel where you want to chat, give it **Create Public Threads** and **Send Messages in Threads**. [Hermes Discord behavior](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/discord#how-hermes-behaves)
+- **View OMA approvals or blockers.** Type `/approval` or `/blockers` in a server channel or DM where Hermes allows commands. These lists use the bot’s usual access rules. Use `/approve` when the agent asks you to approve a tool command.
+- **Connection error.** Confirm that both switches in step 2 are on and saved. In OMA, click **Disconnect Discord**. When it shows **Disconnected**, click **Reconnect Discord**, then **Refresh status**. If OMA says the token was rejected, reset it in the Developer Portal and save the new token in OMA.
+- **Bot missing from the member list.** Open the invite link again and make sure you select the same server you’re looking at in Discord.
+- **You can’t open a DM.** Check that direct messages are allowed for your shared server. [Discord direct-message settings](https://support.discord.com/hc/en-us/articles/217916488-Blocking-Privacy-Settings)
 
 ### Connect Signal
 
@@ -106,31 +109,30 @@ Use a private server you own or can manage so you and the bot share a server. Yo
 2. Start the daemon with `signal-cli --account +15551234567 daemon --http 127.0.0.1:8080`, replacing the example with your linked phone number. Keep signal-cli running.
 3. Enter the daemon’s loopback URL, the linked account’s phone number, and the allowed senders’ international phone numbers or UUIDs. Select **Connect Signal**. To test with your personal account, allow your own number and send a **Note to Self**.
 
-### Connect Slack from the OMA host
+### Connect Slack
 
-Slack requires a workspace where you can install an app. This setup uses a private DM with the app and saves its credentials on the OMA host.
+Slack requires a workspace where you can install an app. You’ll talk to the agent in a private DM with that app.
 
 1. Run `hermes slack manifest --agent-view > slack-manifest.json`. On an OMA CLI installation, use the bundled `bin/hermes` under the active release in `.oma/agent-runtime/releases/` if `hermes` is unavailable on your path. In Slack App Management, choose **Create New App → From an app manifest**, pick your workspace, and paste the JSON. The manifest configures Socket Mode, bot scopes, and events including `message.im`. [Slack App Management](https://api.slack.com/apps) · [Hermes Slack manifest setup](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/slack#option-a-from-a-hermes-generated-manifest-recommended)
 2. Open **Basic Information → App-Level Tokens**, select **Generate Token and Scopes**, and add `connections:write`. Copy the app-level token starting with `xapp-`.
 3. Under **App Home → Show Tabs**, enable the **Messages Tab** and allow users to send messages and slash commands from it. In **Install App**, choose **Install to Workspace**, approve the installation, and copy the **Bot User OAuth Token** starting with `xoxb-`.
 4. In Slack, open your full profile, choose the **More** menu, and select **Copy member ID**. IDs look like `U01ABC2DEF3`.
-5. In the OMA installation directory on the host, add or update these three entries in `.oma/agent/.env`. Replace the examples with your tokens and ID.
-
-   ```dotenv
-   SLACK_APP_TOKEN=xapp-your-app-token
-   SLACK_BOT_TOKEN=xoxb-your-bot-token
-   SLACK_ALLOWED_USERS=U01ABC2DEF3
-   ```
-
-6. Give the gateway up to 30 seconds. In Slack, select your app under **Apps**, open **Messages**, and send `Hello`.
+5. In **OMA → Settings → Channels → Slack**, paste both tokens into their matching fields and enter your ID in **Allowed Slack member IDs**. Select **Connect Slack**. Give the gateway up to 30 seconds and select **Refresh status**.
+6. Once OMA shows **Connected**, select your app under **Apps** in Slack, open **Messages**, and send `Hello`.
 
 If Slack says sending messages is turned off, check the **Messages Tab** settings in **App Home**. If a DM sends without a reply, verify the `message.im` event, both tokens, and your member ID. Reinstall the app after changing permissions or events. [Hermes Slack troubleshooting](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/slack#troubleshooting)
 
+### Use approval and blocker commands
+
+Send `/approval` to see posts waiting for approval or `/blockers` to see blocked tasks. Use either command in a chat where the default OMA Agent lets you run Hermes commands. Send `/approval 2` or `/blockers 2` for the next page. In Slack, you can also send `!approval` or `!blockers` as a regular message.
+
 ### Get approval and blocker alerts
 
-Connect a messaging account in **Settings → Channels** and send a message from the direct chat you want to use. In that chat, use `/whoami` to find your user ID. Hermes records the chat and thread IDs in the home channel entry when you run `/sethome`. If you already have a home channel, you can also use the destination’s IDs from your messaging app.
+In **Settings → Channels → Telegram**, save the bot with just your Telegram user ID. OMA sends alerts to your private bot chat automatically. For an existing connection, expand **Telegram** and select **Save credentials** once. You can leave the token field blank.
 
-OMA notifications are enabled by default. Add the destinations to the default OMA Agent profile’s `config.yaml` at `.oma/agent/config.yaml` in your OMA installation directory. Quote IDs and replace the example origin with the address where you open OMA. To turn notifications off, set `gateway.oma_notifications.enabled` to `false`.
+#### Custom alert destinations
+
+To send alerts to another chat, edit `.oma/agent/config.yaml` in your OMA installation directory. Use `/whoami` in the chat to find your user ID and use your messaging app to look up the chat ID. If you run `/sethome` in that chat, Hermes records those IDs in the home channel settings. A custom Telegram destination takes precedence over automatic alerts. Set `gateway.oma_notifications.auto_telegram_dm` to `false` to turn off automatic Telegram destinations, or set `gateway.oma_notifications.enabled` to `false` to turn off OMA alerts and attention commands.
 
 ```yaml
 gateway:
@@ -144,13 +146,12 @@ gateway:
 ```
 
 - Add one entry for each chat that should get alerts. Use `telegram`, `slack`, `whatsapp_cloud`, `whatsapp`, `discord`, `signal`, or `google_chat`. Copy `thread_id` and `scope_id` from `platforms.<platform>.home_channel` if they are needed for routing. Relay destinations require a `user_id` or `scope_id`.
-- In a configured direct chat, type `/approval` for pending campaign publications or `/blockers` for blocked tasks. Set `user_id` to the ID shown by `/whoami` and allow both commands if the bot uses a restricted slash command policy. Use `/approval 2` or `/blockers 2` for the next page. In Slack, you can also type `!approval` or `!blockers` as a regular message. If you see **OMA attention lists are available in an authorized direct chat**, check that notifications are enabled and the destination matches your direct chat and user ID in the default profile. In Telegram DMs, use the same numeric ID for both fields.
 - An approval alert shows the campaign, the post title, the platform and account, a caption preview and the release time, with a review link. The first image follows as its own message. A blocker alert shows the task, why it is blocked and a link to it. Everyone in a destination chat sees this content.
 - A Telegram DM addressed to the configured user's own ID with `allow_actions: true` gets the full draft text or blocker details and recent comments before the action buttons.
 - Anyone in a destination chat can act on an alert. On Telegram, Slack, Discord and WhatsApp Business, use the alert's buttons: **Approve and queue** for publications, and **Comment** or **Unblock** for blockers. On every platform, you can reply to the alert instead. Reply `approve` to approve a publication. Reply with any text to comment on a blocker, or reply `unblock` to resume it. You can also send the command printed in the alert, such as `approve 1a2b3c4d`, `comment 1a2b3c4d Use the brand account` or `unblock 1a2b3c4d`. Messages in other chats are ignored. Hermes tool approvals still use the existing `/approve` flow.
-- The `/approval` and `/blockers` slash commands below act only in a direct chat whose destination sets `allow_actions: true`. Set it only for a user you trust to approve publications and add task comments. A direct chat with only `user_id` can still read both lists. The alert buttons, replies and alert codes described above are separate and work in every destination chat.
+- For draft previews and approvals or blocker replies, add the operator’s private chat as a destination with `allow_actions: true`. Use their ID from `/whoami` as `user_id`. In Telegram, use the same numeric ID as `chat_id`. In Discord, use the DM’s **Copy Channel ID** as `chat_id`. A private destination with `user_id` can open blocker details. Alert buttons, replies, and codes work in the configured chats that receive them.
 - Select a pending publication with `/approval review <campaign/publication>`, using the reference shown by `/approval`. Review the destination and content, and open the full OMA preview for attachments or longer drafts. Send the `/approval confirm <code>` command from the same chat within 10 minutes. A change to the revision or release time requires a new review.
-- `/blockers` groups tasks by board and shows a short reason for each. Use `/blockers show <board/task> [page]` for the full reason and comments. Use `/blockers reply <board/task> <message>` to add your input to a blocked task.
+- `/blockers` groups tasks by board and shows a short reason for each. In an authorized private chat, use `/blockers show <board/task> [page]` for the full reason and comments. Use `/blockers reply <board/task> <message>` to add your input to a blocked task.
 - Alerts are checked about every 15 seconds. Existing open items can alert a newly configured destination. WhatsApp Business requires an open customer service window for these free-form messages. [WhatsApp Business delivery limits](../oma-agent/website/docs/user-guide/messaging/whatsapp-cloud.md#24-hour-conversation-window)
 
 ## Campaign publishing and approvals

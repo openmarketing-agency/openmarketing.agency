@@ -9,6 +9,7 @@ const connection = z.object({
   configured: z.boolean(),
   disabled: z.boolean(),
   state: z.enum(["connecting", "connected", "retrying", "fatal"]).nullable(),
+  issue: z.enum(["discord_intents_required", "discord_auth_error"]).optional(),
   allowedUsers: z.string(),
   savedFields: z.array(z.string()),
   publicFields: z.object({
