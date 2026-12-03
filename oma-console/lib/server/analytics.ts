@@ -147,8 +147,9 @@ export async function generateAnalytics(key: AnalyticsKey, regenerate = false): 
 
   try {
     const observationContext = await scopedToPlan(key.id, await campaignObservationContext(key.id, now));
-    // Without sample records the agent cannot see the value structure and only repeats the example layout.
-    if (!observationContext.observations.length) {
+    // Without sample records the agent cannot see the value structure and only repeats the example layout. A
+    // monitoring plan names each measure's field, so its dashboard is designed before the first rows arrive.
+    if (!observationContext.observations.length && !observationContext.measurement_fields.length) {
       throw new WorkspaceRequestError(409,
         "No observations have been collected for this campaign in the last 28 days. Refresh the data once a source has records, then generate the dashboard.");
     }
