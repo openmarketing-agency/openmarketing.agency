@@ -8,7 +8,8 @@ import { Context } from '../src/app-manager/core/context';
 import { CLOUDFLARED_IMAGE } from '../src/app-manager/tunnel';
 import { HELPER_IMAGE } from '../src/app-manager/docker/images';
 import { prepareManagedConnector, managedConnectorStatus, disableManagedConnector, connectorPeerMatches, startEnrolledConnector, startManagedConnector, stopManagedConnector } from '../src/managed-tunnel-connector';
-import { readManagedTunnelPeer } from '../src/managed-tunnel-peer';
+import { readManagedConnectorState, readManagedTunnelPeer } from '../src/managed-tunnel-peer';
+import { planOwnTunnel, stageOwnTunnel } from '../src/hosting-own-tunnel';
 import { nativeDeploymentSettings, planConsoleIngress, resolveNativeSettings } from '../src/native-compose';
 
 const fixtureToken = 'fake-connector-token';
@@ -49,6 +50,124 @@ async function fixture(run: (f: ConnectorFixture) => Promise<void>) {
   finally { mock.mockRestore(); await rm(root, { recursive: true, force: true }); }
 }
 type Reply = { stdout?: string; stderr?: string; code?: number };
+
+test('own-tunnel preview requires no credential and stages an inert, retryable connector without publishing', () => fixture(async ({ oma, docker, calls, networks }) => {
+  expect(planOwnTunnel('https://console.example.test/')).toEqual({ consoleUrl: 'https://console.example.test', origin: 'http://oma-tunnel-origin:8093' });
+  expect(existsSync(join(oma, 'managed-tunnel'))).toBe(false);
+  expect(calls).toEqual([]);
+  const input = { consoleUrl: 'https://console.example.test', connectorToken: fixtureToken };
+  const staged = await stageOwnTunnel(dirname(oma), input, { docker });
+  expect(staged).toEqual({ ...planOwnTunnel(input.consoleUrl), peer: readManagedTunnelPeer(oma)! });
+  expect(readManagedConnectorState(oma)).toMatchObject({ mode: 'own', enabled: false, activation: 'staged' });
+  expect(staged.peer).toMatch(/^10\.\d+\.\d+\.10$/);
+  const token = join(oma, 'managed-tunnel', 'connector-token');
+  expect((await stat(token)).mode & 0o777).toBe(0o600);
+  expect(await readFile(token, 'utf8')).toBe(fixtureToken);
+  expect(await readFile(join(oma, 'managed-tunnel', 'connector.json'), 'utf8')).not.toContain(fixtureToken);
+  expect(calls.flat().join(' ')).not.toContain(fixtureToken);
+  expect(calls.some(call => ['run', 'create', 'ps'].includes(call[0]))).toBe(false);
+  expect(calls.some(call => ['pull', 'image'].includes(call[0]))).toBe(false);
+  expect(await stageOwnTunnel(dirname(oma), input, { docker })).toEqual(staged);
+  expect(networks.size).toBe(1);
+}));
+
+test('own tunnel needs the exact applied HTTPS origin and installs a firewall before starting cloudflared', () => fixture(async f => {
+  const { oma, docker, calls } = f;
+  const edge = await enrolledFixture(f);
+  const consoleUrl = 'https://console.example.test';
+  const input = { consoleUrl, connectorToken: fixtureToken };
+  const { peer } = await stageOwnTunnel(dirname(oma), input, { docker });
+  const local = resolveNativeSettings({});
+  const start = (url: string, port: number) => startManagedConnector(oma, docker, resolveNativeSettings({
+    console: { url, registrationEnabled: false }, ingress: { mode: 'tunnel', httpPort: port },
+  }, false, peer));
+  await startManagedConnector(oma, docker, local);
+  expect(edge.running()).toBe(false);
+  await expect(start(consoleUrl, 3000)).rejects.toThrow(/settings changed/);
+  await expect(start('https://different.example.test', 18080)).rejects.toThrow(/settings changed/);
+  await edge.reserve('console.example.test', peer);
+  await expect(startManagedConnector(oma, docker, resolveNativeSettings({ console: { url: consoleUrl, registrationEnabled: false },
+    ingress: { mode: 'external', httpPort: 18080, trustedProxyIps: [peer] } }))).rejects.toThrow(/settings changed/);
+  await start(consoleUrl, 18080);
+  expect(readManagedConnectorState(oma)).toMatchObject({ mode: 'own', enabled: true, activation: 'active' });
+  expect(await managedConnectorStatus(oma, docker)).toEqual({ state: 'ready', origin: 'http://oma-tunnel-origin:8093', peer });
+  const firewall = calls.findIndex(call => call.includes('NET_ADMIN'));
+  const workload = calls.findIndex(call => call[0] === 'run' && call.includes('--token-file'));
+  expect(firewall).toBeGreaterThan(-1);
+  expect(workload).toBeGreaterThan(firewall);
+  const routeProof = calls.findIndex(call => call[0] === 'logs');
+  expect(routeProof).toBeGreaterThan(firewall);
+  expect(routeProof).toBeLessThan(workload);
+  expect(calls[workload]).toContain(`container:${'d'.repeat(64)}`);
+  expect(calls[workload]).not.toContain('NET_ADMIN');
+  expect(calls[workload]).not.toContain('--env');
+  expect(calls[workload]).toContain(`type=bind,source=${join(oma, 'managed-tunnel', 'connector-token')},target=/run/oma-cloudflared-token,readonly`);
+  expect(calls.flat().join(' ')).not.toContain(fixtureToken);
+  expect(edge.probedHosts).toEqual(['oma-tunnel-origin', 'localhost', '127.0.0.1', 'console.example.test']);
+  await startManagedConnector(oma, docker, local);
+  expect(edge.running()).toBe(false);
+  expect(edge.namespaceRunning()).toBe(false);
+  expect(readManagedTunnelPeer(oma)).toBe(peer);
+  await disableManagedConnector(oma, docker);
+  await start(consoleUrl, 18080);
+  expect(edge.running()).toBe(false);
+  expect(readManagedConnectorState(oma)).toMatchObject({ mode: 'own', enabled: false, activation: 'disabled' });
+}));
+
+test('own tunnel never starts a credential-bearing workload if its firewall fails', () => fixture(async f => {
+  const edge = await enrolledFixture(f);
+  const input = { consoleUrl: 'https://console.example.test', connectorToken: fixtureToken };
+  const { peer } = await stageOwnTunnel(dirname(f.oma), input, { docker: f.docker });
+  await edge.reserve('console.example.test', peer);
+  edge.denyFirewall();
+  const settings = resolveNativeSettings({ console: { url: input.consoleUrl, registrationEnabled: false },
+    ingress: { mode: 'tunnel', httpPort: 18080 } }, false, peer);
+  await expect(startManagedConnector(f.oma, f.docker, settings)).rejects.toThrow(/Could not restrict the connector/);
+  expect(edge.running()).toBe(false);
+  expect(edge.namespaceRunning()).toBe(false);
+  expect(f.calls.some(call => call.includes('--token-file'))).toBe(false);
+}));
+
+test('own tunnel rejects whitespace credentials without creating connector state', () => fixture(async ({ oma, docker, calls }) => {
+  const input = { consoleUrl: 'https://console.example.test', connectorToken: `${fixtureToken}\n` };
+  await expect(stageOwnTunnel(dirname(oma), input, { docker })).rejects.toThrow('valid Cloudflare tunnel connector token');
+  expect(existsSync(join(oma, 'managed-tunnel'))).toBe(false);
+  expect(calls).toEqual([]);
+}));
+
+test('own tunnel refuses legacy and pending enrollment ownership without contacting Docker', () => fixture(async ({ oma, docker, calls }) => {
+  const input = { consoleUrl: 'https://console.example.test', connectorToken: fixtureToken };
+  await mkdir(join(oma, 'cloud'), { mode: 0o700 });
+  await expect(stageOwnTunnel(dirname(oma), input, { docker })).rejects.toThrow(/enrollment/);
+  expect(calls).toEqual([]);
+  await rm(join(oma, 'cloud'), { recursive: true });
+  await prepareManagedConnector(oma, docker, fixtureToken);
+  const length = calls.length;
+  await expect(stageOwnTunnel(dirname(oma), { ...input, connectorToken: 'replacement-token' }, { docker })).rejects.toThrow(/existing connector/);
+  expect(calls).toHaveLength(length);
+  expect(await readFile(join(oma, 'managed-tunnel', 'connector-token'), 'utf8')).toBe(fixtureToken);
+}));
+
+test('only a private rollback can replace an inactive own-tunnel credential and Console origin', () => fixture(async f => {
+  const { oma, docker } = f;
+  const edge = await enrolledFixture(f);
+  const config = join(oma, 'config.yaml'), input = { consoleUrl: 'https://console.example.test', connectorToken: fixtureToken };
+  const { peer } = await stageOwnTunnel(dirname(oma), input, { docker });
+  const revised = { consoleUrl: 'https://other.example.test', connectorToken: 'synthetic-corrected-token' };
+  await writeFile(config, `ingress: {mode: tunnel, httpPort: 18080}\nconsole: {url: ${input.consoleUrl}}\n`, { mode: 0o600 });
+  await expect(stageOwnTunnel(dirname(oma), revised, { docker })).rejects.toThrow(/ownership|private/);
+  await edge.reserve('console.example.test', peer);
+  await startManagedConnector(oma, docker, resolveNativeSettings({ console: { url: input.consoleUrl, registrationEnabled: false },
+    ingress: { mode: 'tunnel', httpPort: 18080 } }, false, peer));
+  await writeFile(config, 'ingress: {mode: local}\n');
+  await expect(stageOwnTunnel(dirname(oma), revised, { docker })).rejects.toThrow(/ownership|private/);
+  await startManagedConnector(oma, docker, resolveNativeSettings({}));
+  expect(edge.running()).toBe(false);
+  expect(edge.namespaceRunning()).toBe(false);
+  expect(await stageOwnTunnel(dirname(oma), revised, { docker })).toEqual({ ...planOwnTunnel(revised.consoleUrl), peer });
+  expect(await readFile(join(oma, 'managed-tunnel', 'connector-token'), 'utf8')).toBe(revised.connectorToken);
+  expect(readManagedConnectorState(oma)).toMatchObject({ mode: 'own', enabled: false, activation: 'staged', consoleUrl: revised.consoleUrl });
+}));
 
 test('prepare reserves a stable peer outside Docker dynamic IPAM and writes only a private token file, without Traefik', () => fixture(async ({ oma, docker, calls, networks }) => {
   expect(await managedConnectorStatus(oma, docker)).toEqual({ state: 'missing' });
@@ -233,32 +352,45 @@ async function enrolledFixture({ oma, respond, networks }: ConnectorFixture) {
   const traefik = { Id: 'b'.repeat(64), State: { Running: true, StartedAt: start },
     Config: { Labels: { 'com.docker.compose.project': ctx.appProject('traefik'), 'com.docker.compose.service': 'traefik' } },
     NetworkSettings: { Networks: attachments } };
-  let connector: { Id: string; Name: string } | undefined, peer: string;
+  let connector: { Id: string; Name: string } | undefined, namespace: { Id: string; Name: string } | undefined, peer: string;
   const logs: string[] = [], probedHosts: string[] = [];
+  let firewallDenied = false;
   respond(args => {
     const [command, verb, name] = args;
     if (command === 'ps') return { stdout: traefik.Id };
     if (command === 'container' && verb === 'inspect') {
       if (name === traefik.Id) return { stdout: JSON.stringify([traefik]) };
       if (name === connector?.Name.slice(1)) return { stdout: JSON.stringify([connector]) };
+      if (name === namespace?.Name.slice(1)) return { stdout: JSON.stringify([namespace]) };
     }
     if (command === 'container' && verb === 'restart') return {};
     if (command === 'volume') return verb === 'inspect' ? { stdout: JSON.stringify([{
       Options: { device: ctx.volumeDirectory(name), type: 'none', o: 'bind' } }]) } : {};
     if (command === 'network' && verb === 'connect') {
       const net = [...networks.values()].find(item => item.Id === args.at(-2));
-      attachments[net.Name] = { NetworkID: net.Id, Aliases: [flag(args, '--alias')] };
+      attachments[net.Name] = { NetworkID: net.Id, Aliases: [flag(args, '--alias')], IPAddress: net.IPAM.Config[0].Subnet.replace(/\.0\/28$/, '.2') };
       net.Containers[traefik.Id] = {};
       return {};
     }
     if (command === 'run' && args.includes('--name')) {
       const net = [...networks.values()].find(item => item.Internal);
-      peer = /,ip=(.+)$/.exec(args.find(arg => arg.includes(',ip='))!)![1];
+      const shared = flag(args, '--network').startsWith('container:');
+      if (!shared) peer = /,ip=(.+)$/.exec(args.find(arg => arg.includes(',ip='))!)![1];
+      if (!args.includes('--token-file')) {
+        namespace = { Id: 'd'.repeat(64), Name: `/${flag(args, '--name')}`, ...{
+          State: { Running: true, StartedAt: start }, Config: { Labels: net.Labels },
+          NetworkSettings: { Networks: { [net.Name]: { NetworkID: net.Id, IPAddress: peer } } },
+        } };
+        net.Containers[namespace.Id] = {};
+        logs.length = 0;
+        return {};
+      }
       connector = { Id: 'c'.repeat(64), Name: `/${flag(args, '--name')}`, ...{
         State: { Running: true, StartedAt: start }, Config: { Labels: net.Labels },
-        NetworkSettings: { Networks: { [net.Name]: { NetworkID: net.Id, IPAddress: peer } } },
+        HostConfig: { NetworkMode: flag(args, '--network') },
+        NetworkSettings: { Networks: shared ? {} : { [net.Name]: { NetworkID: net.Id, IPAddress: peer } } },
       } };
-      net.Containers[connector.Id] = {};
+      if (!shared) net.Containers[connector.Id] = {};
       logs.length = 0;
       return {};
     }
@@ -275,10 +407,16 @@ async function enrolledFixture({ oma, respond, networks }: ConnectorFixture) {
       return { code: 1 };
     }
     if (command === 'run' && (args.includes('tar') || args.includes('sh'))) return {};
+    if (command === 'run' && args.includes('NET_ADMIN')) return firewallDenied ? { code: 1, stderr: 'test firewall denied' } : {};
     if (command === 'logs') return { stdout: logs.join('\n') };
     if (command === 'rm' && connector?.Id === name) {
       for (const net of networks.values()) delete net.Containers[name];
       connector = undefined;
+      return {};
+    }
+    if (command === 'rm' && namespace?.Id === name) {
+      for (const net of networks.values()) delete net.Containers[name];
+      namespace = undefined;
       return {};
     }
     return undefined;
@@ -286,7 +424,8 @@ async function enrolledFixture({ oma, respond, networks }: ConnectorFixture) {
   const reserve = (host: string, peer: string) => writeFile(ctx.p('system', 'traefik', 'console-host.json'), JSON.stringify({
     host, external_https: true, trusted_peers: [peer],
   }));
-  return { staticFile, routeFile, reserve, probedHosts, running: () => !!connector, async enroll() {
+  return { staticFile, routeFile, reserve, probedHosts, running: () => !!connector, namespaceRunning: () => !!namespace,
+    denyFirewall: () => { firewallDenied = true; }, async enroll() {
     const module = await import('../src/hosting-enrollment');
     const read = spyOn(module, 'readHostingEnrollment').mockReturnValue({ installationId: 'fixture-installation', provisioningUrl: 'https://hosting.example.test' });
     const token = spyOn(module, 'readHostingConnectorToken').mockReturnValue(fixtureToken);

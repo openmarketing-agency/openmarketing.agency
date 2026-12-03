@@ -3,7 +3,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startNativeAppManager } from '../src/native-app-manager';
-import { createConsoleDomainControl, withLocalDevConsoleDomain } from '../src/console-domain';
+import { createConsoleDomainControl, saveConsoleOrigin, withLocalDevConsoleDomain } from '../src/console-domain';
 import { nativeDeploymentSettings } from '../src/native-compose';
 import { acquireLock } from '../src/app-manager/core/lock';
 import { Context } from '../src/app-manager/core/context';
@@ -86,7 +86,7 @@ test('the Console domain and maintenance incident routes have separate audiences
 test('the dev supervisor stages under its lifetime lock but the standalone CLI cannot', async () => fixture(async ({ dir, oma, file, request }) => {
   const lock = join(oma, '.operation');
   const before = await lstat(lock);
-  const cli = new URL('../src/cli.ts', import.meta.url).pathname;
+  const cli = new URL('./project-cli-fixture.ts', import.meta.url).pathname;
   const set = Bun.spawnSync([process.execPath, cli, 'console', 'domain', 'set', newUrl], { cwd: dir, env: { PATH: dir } });
   expect(set.exitCode).toBe(1);
   expect(set.stderr.toString()).toContain('retry');
@@ -117,6 +117,17 @@ test('a provisioned Console URL is locked at the host bridge even while not appl
     expect((await response.json()).error).toContain('managed by the hosting provider');
   }
   expect(await readFile(file, 'utf8')).toBe(staged);
+}));
+
+test('enrollment locks the old Console domain editor and CLI before the assigned URL exists', async () => fixture(async ({ dir, oma, file, request }) => {
+  const cloud = join(oma, 'cloud');
+  await mkdir(cloud, { mode: 0o700 });
+  await writeFile(join(cloud, 'enrollment.json'), JSON.stringify({ installationId: 'fixture', provisioningUrl: 'https://control.example.test' }), { mode: 0o600 });
+  const before = await readFile(file, 'utf8');
+  expect(await (await request()).json()).toMatchObject({ managed: true });
+  expect((await request({ url: newUrl })).status).toBe(403);
+  await expect(saveConsoleOrigin(dir, newUrl)).rejects.toThrow(/managed by the hosting provider/);
+  expect(await readFile(file, 'utf8')).toBe(before);
 }));
 
 test('staging refuses invalid settings, unsafe storage and installed stack operations', async () => fixture(async ({ dir, oma, file, request }) => {

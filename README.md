@@ -14,7 +14,7 @@ For custom domains, see [Console and catalog domains](docs/ingress.md).
 
 ### Released stack
 
-Install the standalone [OMA CLI](oma-cli/README.md) with local Docker and Compose. The installer uses `https://release.openmarketing.agency` for online installs, update checks, and upgrades. Prepare a root-owned installation directory, then run the install from your existing non-root account. No separate Agent account is needed. On macOS, use a release that includes a native macOS artifact and meet the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
+Install the standalone [OMA CLI](oma-cli/README.md) with local Docker and Compose. The installer uses `https://release.openmarketing.agency` for online installs, update checks, and upgrades. Run the install from your existing non-root account, which must be able to reach the local Docker daemon without `sudo`. OMA creates `/opt/oma` by default. No separate Agent account is needed. On macOS, use a release that includes a native macOS artifact and meet the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
 
 ```sh
 sudo oma install
@@ -25,7 +25,7 @@ sudo oma upgrade
 
 Pass an explicit `X.Y.Z` for a specific release. For offline use, keep the archive for your OS and CPU architecture and its `.sha256` sidecar together and pass `--bundle /path/to/archive.tar.gz` to `oma install` or `oma upgrade`. The bundle includes the native agent payload and console image, not the CLI, Camofox, or catalog apps. See the [bundle instructions](oma-cli/README.md#offline-bundles).
 
-Run `oma` from the directory you want to own the installation. The Console defaults to `http://localhost:3000`; create the owner privately before using `sudo oma ingress setup` to connect a public domain. Optional operator settings go in `.oma/config.yaml` ([example](config.example.yaml)). For manual changes, stop OMA, run `sudo oma setup`, and start it again. Gateway (`18642`), Workspace (`18643`), and Kanban (`19119`) listen on loopback. Run `sudo oma doctor` or `sudo oma logs console --follow` from the same directory.
+Run stack commands from any directory for the default installation. For an existing installation elsewhere, run stack commands from its original directory. The Console defaults to `http://localhost:3000`; create the owner privately before using `sudo oma ingress setup` to connect a public domain. Optional operator settings go in `/opt/oma/.oma/config.yaml` by default ([example](config.example.yaml)). For manual changes, stop OMA, run `sudo oma setup`, and start it again. Gateway (`18642`), Workspace (`18643`), and Kanban (`19119`) listen on loopback. Use `sudo oma doctor` or `sudo oma logs console --follow` for troubleshooting.
 
 ### Build from source
 
@@ -87,9 +87,9 @@ Activity comes from the runtime’s retained history. Shared Hermes logs appear 
 
 The console uses the board identified by `kanban_board` in `campaigns/<id>/config.yaml`. Older configs with only `kanban_board_name` can use a unique board name. The agent runtime reads the authenticated Kanban dashboard API on loopback; the console reads progress from the agent.
 
-To use Composio, enter its MCP URL and API key in agent setup or **Settings**, and connect your accounts in the Composio dashboard. The default agent record stores the shared router setup as `composio_router` with a `${COMPOSIO_API_KEY}` reference. The key stays in profile credentials and is inherited by campaign profiles that use the shared router. In **Settings**, leave the key blank to keep the saved one.
+To use Composio, enter its MCP URL and API key in agent setup or **Settings**, and connect your accounts in the Composio dashboard. The default agent record stores the shared router under `integration_connections.composio` with a `${COMPOSIO_API_KEY}` reference. The key stays in profile credentials and is inherited by campaign profiles that use the shared router. In **Settings**, leave the key blank to keep the saved one.
 
-A campaign’s **Plan** tab shows its goals and ordered steps. **Tools** lists the campaign’s integrations and Composio recommendations together. Use **Open Composio Connect** when a toolkit needs account authorization. Selected integrations can use a managed deployment, Composio, or an [operator-approved External MCP endpoint](docs/environment-variables.md). **Sync tools** or **Start campaign** applies the saved connections to the Hermes profiles. The legacy Custom MCP URL form and authored `mcp_servers` are no longer supported; remove old `mcp_servers` and generated `effective` entries from OMA records and reconnect through Tools.
+A campaign’s **Plan** tab shows its goals and ordered steps. **Tools** lists the campaign’s declared integrations. Use **Open Composio Connect** when a toolkit needs account authorization. An integration can use a managed deployment, Composio, or an [operator-approved External MCP endpoint](docs/environment-variables.md#external-mcps-for-campaigns). Choose **No connection** to keep the campaign integration disconnected without revoking the account’s authorization in Composio. **Sync tools** or **Start campaign** applies the saved connections to the Hermes profiles. Use `integration_connections`, not `mcp_servers`, to author campaign connections.
 
 The Tools view checks exact Composio toolkits for accounts connected in Composio. A Tools connection refresh can save Composio as the default for a declared integration with an active account and no saved source. Explicit sources and disconnects take precedence. One shared Composio entry lists the apps that use it and can coexist with other sources. Switching the last Composio app to another source removes that entry. Syncing removes the inherited router and its unused key from the campaign profiles. The shared router can still expose apps beyond those selected, and direct writes through it do not go through OMA publication approval.
 

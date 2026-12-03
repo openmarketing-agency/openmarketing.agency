@@ -610,17 +610,25 @@ class MCPServerTransportMixin:
                     yield streams
         return _owned_client_streams()
 
-    async def _run_approved_http(self, endpoint_id):
-        from tools.mcp_approved_http import MAX_BODY, approved_http_client, load_endpoints
+    async def _run_approved_http(self, config: dict):
+        from tools.mcp_approved_http import MAX_BODY, POLICY_KEY, approved_http_client, checked_auth_headers, load_endpoints
 
+        endpoint_id = config[POLICY_KEY]
         endpoint = load_endpoints().get(endpoint_id) if isinstance(endpoint_id, str) else None
         if not endpoint or not _core._MCP_NEW_HTTP:
             raise ValueError("External MCP endpoint is not approved or Streamable HTTP is unavailable.")
+        headers = {}
+        if "url" in config:
+            if config["url"] != endpoint.url:
+                raise ValueError("Inline External MCP URL no longer matches the approved endpoint.")
+            headers = checked_auth_headers(config.get("headers", {}))
+            if any("${" in value or value != value.strip() for value in headers.values()):
+                raise ValueError("Inline External MCP credentials are missing or invalid in this profile.")
         self._resolved_identity = _registration._identity_digest([endpoint_id, endpoint.url, endpoint.ip])
 
         @asynccontextmanager
         async def streams():
-            async with approved_http_client(_core.sdk_httpx(), endpoint_id, endpoint) as client:
+            async with approved_http_client(_core.sdk_httpx(), endpoint_id, endpoint, secret_headers=headers) as client:
                 async with _core.streamable_http_client(endpoint.url, http_client=client, max_sse_event_size=MAX_BODY) as active:
                     yield active
 
@@ -639,7 +647,7 @@ class MCPServerTransportMixin:
         from tools.mcp_approved_http import POLICY_KEY
 
         if POLICY_KEY in config:
-            return await self._run_approved_http(config[POLICY_KEY])
+            return await self._run_approved_http(config)
         # Agent Plugins v1 strict_redirect_headers: configured headers MUST NOT follow a cross-origin
         # redirect — their names are captured BEFORE client-generated headers are merged in.
         inputs, configured_header_names = _connect_inputs(self.name, config)

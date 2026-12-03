@@ -16,7 +16,7 @@ import { configureTraefik, consoleNetwork, consoleRouteFile, consoleRoutes, rend
 import { AppId, type InstalledApp } from './app-manager/schemas';
 import { stopQuickTunnel } from './app-manager/tunnel';
 import { startManagedConnector, stopManagedConnector } from './managed-tunnel-connector';
-import { enrolledTunnelEntry, enrolledTunnelPort, enrolledTunnelRouter } from './managed-tunnel-peer';
+import { enrolledTunnelEntry, enrolledTunnelPort, enrolledTunnelRouter, readManagedConnectorState } from './managed-tunnel-peer';
 import { checkManagerHome } from './native-app-operations';
 import { consoleBackendName, planConsoleIngress, type ConsoleBackend, type NativeSettings } from './native-compose';
 
@@ -459,12 +459,27 @@ export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', 
         const startTraefik = async () => {
           if (!await startCheckedApp(ctx, traefik, args, signal)) throw new Error('Could not start catalog app traefik.');
         };
-        if (!await applyConsoleIngress(ctx, planConsoleIngress(core, await ctx.config()), core, startTraefik)) await startTraefik();
-        // Public edge failures must not take down the local Console or Agent.
-        await startManagedConnector(oma, docker, core, signal).catch(() => {
+        const current = await ctx.config();
+        const plan = planConsoleIngress(core, current);
+        const { isActivatingHostingRoutes } = await import('./hosting-settings-apply');
+        const activatingHosting = isActivatingHostingRoutes(oma);
+        const requireOwnConnector = activatingHosting && core.ingress?.tunnel && readManagedConnectorState(oma)?.mode === 'own';
+        if (activatingHosting) {
+          const { assertNoHostingAliasExposure } = await import('./hosting-settings');
+          const previous = { config: current.ingress, trustedPeers: routePeers(await readOptional(coreFiles(ctx)[1])) };
+          assertNoHostingAliasExposure(apps, previous, plan);
+        }
+        if (!await applyConsoleIngress(ctx, plan, core, startTraefik)) await startTraefik();
+        // Ordinary boot keeps private recovery even if the public edge fails.
+        // A queued first activation, however, must roll back if proof fails.
+        try {
+          await startManagedConnector(oma, docker, core, signal);
+          if (requireOwnConnector && !readManagedConnectorState(oma)?.enabled) throw new Error('Own tunnel did not prove its isolated Console origin.');
+        } catch (error) {
           signal?.throwIfAborted();
+          if (requireOwnConnector) throw error;
           console.error('Managed Cloudflare connector is degraded. The private Console remains available; run oma doctor.');
-        });
+        }
         order.delete(traefik.id);
       }
       if (onFailure) {

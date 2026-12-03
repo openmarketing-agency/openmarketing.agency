@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 
-import { freeLoopbackPort, nativeAgent, nativeAgentServices, resolveNativeAgentUser, resolveNativeInstallUser, validateNativeAgentProject, type NativeAgentIdentity, type NativeAgentService } from './native-agent';
+import { freeLoopbackPort, nativeAgent, nativeAgentServices, resolveNativeAgentUser, resolveNativeInstallUser, validateNativeAgentProject, verifyInstallDockerAccess, type NativeAgentIdentity, type NativeAgentService } from './native-agent';
 import { createForegroundSupervisor } from './foreground-supervisor';
 import { agentSocket, queryAgentSupervisor, serveAgentSupervisor, startAgentSupervisor, stopAgentSupervisor, type AgentSupervisorStatus } from './native-supervisor';
 import { restoreNativeState, snapshotNativeState } from './native-backup';
@@ -20,6 +20,8 @@ import { readCatalogHealth } from './catalog-health';
 import { incidentJournal, incidentSummary, type IncidentInput } from './incidents';
 import { catalogSubject, coreSubject, dockerFailure, incidentMonitor } from './incident-monitor';
 import { dockerImagePlatform, installedBaseEnv, installedDocker, type NativeDockerPin } from './native-docker';
+import { run as runDocker } from './docker';
+import { inInstallationDirectory } from './installation-directory';
 import { AppBridgeError } from './host-app-manager';
 import type { AppStage, ReportAppProgress } from './app-manager/core/progress';
 import { nativeTransition } from './native-transition';
@@ -34,6 +36,16 @@ type Container = { Service: string; State: string; Health?: string };
 type NativePin = { schema: 1; agentUser: string; identity: NativeAgentIdentity; consoleIdentity: NativeAgentIdentity; settings: NativeSettings;
   docker?: NativeDockerPin; dev?: boolean };
 const progress = (text: string) => console.error(`==> ${text}`);
+async function releaseStep<T>(description: string, work: () => Promise<T>): Promise<T> {
+  progress(description);
+  try { return await work(); }
+  catch (error) {
+    if (error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name)) {
+      throw new Error(`Timed out: ${description}. Check this host's connection to the OMA release server, or use a verified offline bundle.`, { cause: error });
+    }
+    throw error;
+  }
+}
 const active = (state: string) => ['running', 'restarting', 'paused', 'active', 'activating', 'deactivating', 'refreshing', 'reloading', 'maintenance'].includes(state);
 const read = (path: string) => {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -169,6 +181,10 @@ export function nativeStack(dir: string, project: string) {
   let dockerConfig: ReturnType<typeof installedDocker> | undefined;
   const hostDocker = () => dockerConfig ??= installedDocker(lstatSync(configPath(oma), { throwIfNoEntry: false }) ? readPin(oma).docker : undefined);
   const docker = (args: string[], extra?: NodeJS.ProcessEnv) => hostDocker().command(args, extra);
+  const dockerProgress = (args: string[]) => {
+    const { binary, env } = hostDocker();
+    runDocker(binary, args, 'progress', env);
+  };
   const catalogDocker = () => ({ dockerBinary: hostDocker().binary, dockerEnv: hostDocker().env });
   function verifyNativeHost() {
     const platform = nativeHostPlatform();
@@ -377,11 +393,17 @@ export function nativeStack(dir: string, project: string) {
         });
       }
       abort.signal.throwIfAborted();
+      const { createHostingSettingsControl } = await import('./hosting-settings');
+      const isCurrent = () => installedNative(oma)?.version === version && isDeepStrictEqual(readPin(oma), pin);
       bridge = startNativeAppManager({ oma, ports: pin.settings.ports, credentials: await agent.appManagerCredentials(), docker: catalogDocker(),
         incidents: journal ?? { list() { throw new AppBridgeError('unavailable'); }, get() { throw new AppBridgeError('unavailable'); } },
         consoleDomain: createConsoleDomainControl(dir, {
           running: pin.settings, browser, ready: () => phase === 'ready',
-          isCurrent: () => installedNative(oma)?.version === version && isDeepStrictEqual(readPin(oma), pin),
+          isCurrent,
+        }),
+        hosting: createHostingSettingsControl(dir, {
+          running: pin.settings, docker: catalogDocker(), browser, ready: () => phase === 'ready', isCurrent,
+          activate: async transition => (await import('./hosting-settings-apply')).queueHostingApply(dir, transition),
         }),
         camofox: { status: () => browserStatus(), set: (enabled, expected, report) => setSupervisedBrowser(enabled, { expected, report }) },
       });
@@ -451,7 +473,7 @@ export function nativeStack(dir: string, project: string) {
     try { return await work(); }
     finally { rmSync(lock, { recursive: true, force: true }); }
   }
-  async function apply(command: 'install' | 'upgrade', args: { requested?: string; bundle?: string; dev?: boolean }) {
+  async function apply(command: 'install' | 'upgrade', args: { requested?: string; bundle?: string; dev?: boolean; createProject?: boolean }) {
     const current = installedNative(oma);
     if (args.dev && current) throw new Error('Use a new, separate directory for a development installation.');
     if (command === 'install' && current) {
@@ -460,6 +482,7 @@ export function nativeStack(dir: string, project: string) {
       } else return { version: current.version, changed: false };
     }
     if (command === 'upgrade' && !current) throw new Error('OMA is not installed. Run oma install first.');
+    progress('Checking the local Docker Engine and Compose');
     const platform = verifyNativeHost();
     const beforePin = current ? readPin(oma) : undefined;
     const configuredConsoleUid = beforePin ? undefined : account('OMA_CONSOLE_UID');
@@ -468,12 +491,17 @@ export function nativeStack(dir: string, project: string) {
           identity: await resolveNativeAgentUser(beforePin.agentUser, beforePin.consoleIdentity.uid, beforePin.identity) }
       : await resolveNativeInstallUser(account('SUDO_UID'), configuredConsoleUid === undefined ? undefined : numeric(configuredConsoleUid, 'OMA_CONSOLE_UID'));
     const consoleIdentity = beforePin?.consoleIdentity ?? { uid: consoleUid, gid: numeric(account('OMA_CONSOLE_GID') ?? '1000', 'OMA_CONSOLE_GID') };
-    await validateNativeAgentProject(dir, identity);
+    if (!current) {
+      progress(`Checking Docker access for the installing account (UID ${identity.uid})`);
+      await verifyInstallDockerAccess(identity, hostDocker().pin);
+    }
+    progress(`Preparing the installation at ${dir}`);
+    await validateNativeAgentProject(dir, identity, args.createProject && !current);
     const existing = lstatSync(oma, { throwIfNoEntry: false });
     if (existing && (!existing.isDirectory() || existing.uid !== 0 || (existing.mode & 0o022))) throw new Error('Expected a root-owned and non-writable-by-others .oma directory.');
     if (current) protectedDir(oma, { uid: 0, gid: identity.gid }, 0o710);
     else if (!existing) protectedDir(oma, { uid: 0, gid: identity.gid }, 0o710, true);
-    return await withLock(async () => {
+    return inInstallationDirectory(dir, () => withLock(async () => {
       if (JSON.stringify(installedNative(oma)) !== JSON.stringify(current)) throw new Error('The native release changed; retry the command.');
       if (!current) { chownSync(oma, 0, identity.gid); chmodSync(oma, 0o710); }
       protectedDir(runtimeDir, { uid: 0, gid: 0 }, 0o755, true);
@@ -494,17 +522,19 @@ export function nativeStack(dir: string, project: string) {
         progress('Verifying and staging the native agent release');
         await stageNativeAgent(manifest, platform, archive, runtimeDir, identity.uid, identity.gid);
         const image = manifest.images.console;
+        progress(images ? 'Loading the bundled Console image into Docker' : 'Pulling the Console image into Docker');
         if (browser()) {
           try { docker(['image', 'inspect', manifest.images.camofox]); }
-          catch { if (images) throw new Error('Camofox is enabled but its image is not local; load it separately before offline installation.'); docker(['pull', manifest.images.camofox]); }
+          catch { if (images) throw new Error('Camofox is enabled but its image is not local; load it separately before offline installation.'); dockerProgress(['pull', manifest.images.camofox]); }
         }
-        if (images) docker(['load', '-i', images]); else docker(['pull', image.ref]);
+        if (images) dockerProgress(['load', '-i', images]); else dockerProgress(['pull', image.ref]);
         // Existing catalog installations keep their active Traefik pin.
         for (const dependency of [HELPER_IMAGE, ...(!(await catalogConfigured(oma)) ? [TRAEFIK_IMAGE] : [])]) {
           try { docker(['image', 'inspect', dependency]); }
           catch {
             if (images) throw new Error(`Offline OMA requires the pinned ingress image ${dependency}; load it before installing this bundle.`);
-            docker(['pull', dependency]);
+            progress(`Pulling required image ${dependency}`);
+            dockerProgress(['pull', dependency]);
           }
         }
         const inspect = docker(['image', 'inspect', '--format', '{{.Id}} {{.Os}}/{{.Architecture}}', image.ref]).trim().split(' ');
@@ -527,6 +557,7 @@ export function nativeStack(dir: string, project: string) {
             return snapshot = snapshotNativeState(oma, prior ?? 'fresh');
           },
           configure: async () => {
+            progress('Configuring the Agent and preparing Console containers');
 
             prepareState(pin);
             const agent = withAgent(manifest.version, pin);
@@ -551,20 +582,27 @@ export function nativeStack(dir: string, project: string) {
         return { version: manifest.version, changed: true };
       };
       // Release the multi-gigabyte private archives before stopping writers or taking a snapshot.
-      if (args.bundle) return activate(await withNativeBundle(resolve(args.bundle), platform, runtimeDir, (m, files) => stage(m, files.agent, files.images)));
-      const versions = await nativeVersions(platform);
+      if (args.bundle) {
+        progress('Verifying and unpacking the offline bundle');
+        return activate(await withNativeBundle(args.bundle, platform, runtimeDir, (m, files) => stage(m, files.agent, files.images)));
+      }
+      const versions = await releaseStep('Checking the OMA release index', () => nativeVersions(platform));
       if (args.requested && !versions.includes(args.requested)) throw new Error(`No native OMA release ${args.requested} in the R2 index.`);
       const version = args.requested ?? versions[0];
       if (!version) throw new Error('No matching native OMA release in R2. Use a verified local bundle.');
       if (current && !args.requested && compare(version, current.version) <= 0) return { version: current.version, changed: false };
       if (prior && compare(version, prior) <= 0) throw new Error(`Native upgrade must be newer than installed OMA ${prior}.`);
-      const manifest = await nativeRegistryManifest(version);
-      return activate(await withNativeAgentDownload(manifest, platform, runtimeDir, archive => stage(manifest, archive)));
-    });
+      const manifest = await releaseStep(`Fetching the OMA ${version} manifest`, () => nativeRegistryManifest(version));
+      const staged = await releaseStep(`Downloading the OMA ${version} Agent for ${platform}`, () =>
+        withNativeAgentDownload(manifest, platform, runtimeDir, archive => stage(manifest, archive)));
+      return activate(staged);
+    }));
   }
-  async function lifecycle(manifest: NativeManifest, command: 'setup' | 'start' | 'stop' | 'restart' | 'dev-clean', target?: StackTarget) {
+  type LifecycleVerb = 'setup' | 'start' | 'stop' | 'restart' | 'dev-clean';
+  const hostingWorkerLock = Symbol('hosting worker holds .operation');
+  async function lifecycle(manifest: NativeManifest, command: LifecycleVerb, target?: StackTarget, lock?: typeof hostingWorkerLock) {
     verifyNativeHost();
-    await withLock(async () => {
+    const run = async () => {
       const pin = readPin(oma);
       if (command === 'dev-clean' && pin.dev !== true) throw new Error('Dev cleanup requires an installation prepared with oma install --dev.');
       await verifyPin(pin);
@@ -596,6 +634,25 @@ export function nativeStack(dir: string, project: string) {
         try { await start(manifest, pin, targets); }
         catch (error) { await stop(manifest, pin, targets.filter(name => !existing.includes(name))); throw error; }
       }
+    };
+    await (lock === hostingWorkerLock ? run() : withLock(run));
+  }
+  async function applyQueuedHosting(manifest: NativeManifest) {
+    const { runQueuedHostingApply } = await import('./hosting-settings-apply');
+    await runQueuedHostingApply(dir, {
+      lifecycle: verb => lifecycle(manifest, verb, undefined, hostingWorkerLock),
+      async verify(mode) {
+        if (mode !== 'tunnel') return;
+        const { managedConnectorStatus } = await import('./managed-tunnel-connector');
+        const deadline = performance.now() + 25_000;
+        do {
+          const { state } = await managedConnectorStatus(oma, catalogDocker());
+          if (state === 'ready') return;
+          if (state !== 'starting') break;
+          await Bun.sleep(500);
+        } while (performance.now() < deadline);
+        throw new Error('Cloudflare did not confirm the tunnel connector is ready.');
+      },
     });
   }
   async function status(manifest: NativeManifest, doctor = false): Promise<StackStatus> {
@@ -772,7 +829,8 @@ export function nativeStack(dir: string, project: string) {
       }
     });
   }
-  return { apply, lifecycle, status, logs, setBrowser, browserStatus, dev, supervise };
+  return { apply, lifecycle: (manifest: NativeManifest, command: LifecycleVerb, target?: StackTarget) => lifecycle(manifest, command, target),
+    applyQueuedHosting, status, logs, setBrowser, browserStatus, dev, supervise };
 }
 
 function waitFor(command: string, args: string[], env: Record<string, string>) {

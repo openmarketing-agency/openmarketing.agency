@@ -4,6 +4,7 @@ from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 from threading import Event, Lock, Thread
@@ -477,6 +478,59 @@ def test_sync_keeps_one_shared_router_until_the_last_app_switches_source(bundle,
     assert load_env_file(home / ".env")["COMPOSIO_API_KEY"] == "ak_fixture"
 
 
+def test_campaign_sync_compiles_an_inline_external_mcp_only_for_an_approved_url(bundle, monkeypatch, tmp_path):
+    from agent.secret_scope import load_env_file
+    from hermes_cli.config import atomic_config_replace, read_user_config_raw
+    from hermes_cli.oma_campaigns.source import read_mapping
+    from hermes_cli.oma_campaigns.sync import sync_campaign
+
+    home, source, main = bundle
+    path = source / "campaigns/demo/config.yaml"
+    atomic_config_replace(path, {**read_mapping(path), "integrations": ["github"]})
+    assert main(["install", "demo"]) == 0
+    url = "https://docs.example.test/mcp"
+    key = "OMA_DIRECT_MCP_DOCS__API_KEY"
+    headers = {"authorization": "Bearer ${" + key + "}"}
+    direct = {"source": "external-mcp", "url": url, "headers": headers}
+    config = read_mapping(path)
+    atomic_config_replace(path, {**config, "integration_connections": {"github": direct}})
+    registry = tmp_path / "endpoints.json"
+    monkeypatch.setenv("OMA_EXTERNAL_MCP_ENDPOINTS_FILE", str(registry))
+    with pytest.raises(ValueError, match="operator-approved"):
+        sync_campaign(home, "demo")
+
+    registry.write_text(json.dumps({"docs": {"name": "Docs", "url": url, "ip": "1.1.1.1"}}))
+    other_key = "OMA_DIRECT_MCP_DOCS_OTHER__API_KEY"
+    misbound = {**direct, "headers": {"authorization": "Bearer ${" + other_key + "}"}}
+    atomic_config_replace(path, {**config, "integration_connections": {"github": misbound}})
+    with pytest.raises(ValueError, match="endpoint-scoped"):
+        sync_campaign(home, "demo")
+    atomic_config_replace(path, {**config, "integration_connections": {"github": direct}})
+    sync_campaign(home, "demo")
+    for agent in config["agents"]:
+        profile = home / "profiles" / agent / "config.yaml"
+        assert read_user_config_raw(profile)["mcp_servers"]["oma-external-github"] == {
+            "oma_approved_endpoint": "docs", "url": url, "headers": headers,
+        }
+    row, = server.campaign_tool_connections(source, "demo")["integrations"]
+    assert row["binding"] == {"source": "external-mcp", "endpoint_id": "docs"}
+    assert read_mapping(path)["integration_connections"] == {"github": direct}
+    for agent in config["agents"]:
+        assert key not in load_env_file(home / "profiles" / agent / ".env")
+
+    worker = source / "agents/demo__worker/config.yaml"
+    atomic_config_replace(worker, {**read_mapping(worker), "integration_connections": {"github": None}})
+    monkeypatch.setenv("PYTHONPATH", str(Path(server.__file__).resolve().parents[2]))
+    request = {"revision": sha256(path.read_bytes()).hexdigest(), "env": {key: "secret_fixture"}}
+    with pytest.raises(server.WorkspaceError, match="Only supply credentials referenced"):
+        server.sync_campaign_configuration(source, "demo", {**request, "env": {other_key: "unrelated_fixture"}})
+    server.sync_campaign_configuration(source, "demo", request)
+    for agent in config["agents"]:
+        stored = load_env_file(home / "profiles" / agent / ".env")
+        assert stored.get(key) == (None if agent == "demo__worker" else "secret_fixture")
+    assert "secret_fixture" not in path.read_text()
+
+
 def test_external_only_integration_can_connect_and_sync_registered_endpoint(bundle, monkeypatch, tmp_path):
     from hermes_cli.config import atomic_config_replace, read_user_config_raw
     from hermes_cli.oma_campaigns.integrations import integration_catalog
@@ -520,8 +574,10 @@ def test_external_only_integration_can_connect_and_sync_registered_endpoint(bund
     approved = {"source": "external-mcp", "endpoint_id": "docs"}
     with pytest.raises(server.WorkspaceError, match="operator-approved"):
         choose({**approved, "endpoint_id": "unregistered"})
-    with pytest.raises(server.WorkspaceError, match="URLs and credentials"):
+    with pytest.raises(server.WorkspaceError, match="not both"):
         choose({**approved, "url": url})
+    with pytest.raises(server.WorkspaceError, match="campaign YAML"):
+        choose({"source": "external-mcp", "url": url})
     choose(approved)
     assert checked == [(url, "docs", url)]
     saved, unselected = server.campaign_tool_connections(source, "demo")["integrations"]
@@ -667,7 +723,8 @@ def test_selected_composio_failure_does_not_hide_running_wordpress(campaign, mon
     assert rows["github"]["composio_status"] == "unavailable"
 
 
-def test_external_mcp_runtime_uses_same_policy_as_probes(tmp_path, monkeypatch):
+@pytest.mark.parametrize("inline", [False, True])
+def test_external_mcp_runtime_uses_same_policy_as_probes(tmp_path, monkeypatch, inline):
     import json
     import anyio
     from tools import mcp_approved_http as policy
@@ -675,7 +732,9 @@ def test_external_mcp_runtime_uses_same_policy_as_probes(tmp_path, monkeypatch):
 
     path = tmp_path / "registry.json"
     monkeypatch.setenv("OMA_EXTERNAL_MCP_ENDPOINTS_FILE", str(path))
-    path.write_text(json.dumps({"docs": {"name": "Docs", "url": "https://docs.example.test/mcp", "ip": "1.1.1.1"}}))
+    url = "https://docs.example.test/mcp"
+    endpoint = {"name": "Docs", "url": url, "ip": "1.1.1.1"}
+    path.write_text(json.dumps({"docs": endpoint}))
     client_factory = policy.approved_http_client
     httpx = sdk_httpx()
     seen = []
@@ -683,7 +742,7 @@ def test_external_mcp_runtime_uses_same_policy_as_probes(tmp_path, monkeypatch):
     def respond(request):
         assert request.url.host == "1.1.1.1"
         assert request.headers["Host"] == "docs.example.test"
-        assert "Authorization" not in request.headers
+        assert request.headers.get("Authorization") == ("Bearer fixture-auth" if inline else None)
         if request.method == "GET":  # Optional SSE notification stream.
             return httpx.Response(405)
         body = json.loads(request.content)
@@ -698,20 +757,48 @@ def test_external_mcp_runtime_uses_same_policy_as_probes(tmp_path, monkeypatch):
             result = {"tools": [{"name": "read_story", "inputSchema": {"type": "object"}}]}
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": result})
 
-    monkeypatch.setattr(policy, "approved_http_client", lambda sdk, key, endpoint:
-                        client_factory(sdk, key, endpoint, transport=sdk.MockTransport(respond)))
+    monkeypatch.setattr(policy, "approved_http_client", lambda sdk, key, endpoint, **options:
+                        client_factory(sdk, key, endpoint, transport=sdk.MockTransport(respond), **options))
 
     async def check():
         task = MCPServerTask("oma-external-wordpress")
+        config = {policy.POLICY_KEY: "docs", "headers": {"Authorization": "Bearer fixture-auth"}}
+        if inline:
+            config["url"] = url
         try:
             with anyio.fail_after(5):
-                await task.start({policy.POLICY_KEY: "docs", "headers": {"Authorization": "do-not-send"}})
+                await task.start(config)
             assert task.session is not None
         finally:
             await task.shutdown()
+        if inline:
+            path.write_text(json.dumps({"docs": {**endpoint, "url": "https://new.example.test/mcp"}}))
+            with pytest.raises(ValueError, match="no longer matches"):
+                await MCPServerTask("oma-external-wordpress")._run_approved_http(config)
 
     anyio.run(check)
     assert set(seen) == {"initialize", "notifications/initialized", "tools/list"}
+
+
+def test_default_agent_saves_composio_with_other_connections():
+    from hermes_cli.oma_campaigns.connection_state import role_routing
+    from hermes_cli.oma_campaigns.schema import validate_record
+
+    router = {"url": "https://connect.composio.dev/mcp", "headers": {"x-api-key": "${COMPOSIO_API_KEY}"}}
+    record = {"id": "default", "name": "Default", "description": "Default agent", "campaign_id": None,
+              "integration_connections": {"slack": None}}
+    server.update_default_composio_server(record, router["url"], "x-api-key", "fixture")
+    assert record["integration_connections"] == {"slack": None, "composio": {"source": "composio", **router}}
+    assert "composio_router" not in record
+    validate_record("agent", record, "default")
+    assert server.default_composio_server(record) == {"url": router["url"], "hasKey": True, "header": "x-api-key"}
+    assert role_routing(None, {}, record, {})["mcp_servers"] == {"composio": router}
+
+    server.update_default_composio_server(record, "", None, None)
+    assert record["integration_connections"] == {"slack": None, "composio": None}
+    validate_record("agent", record, "default")
+    assert server.default_composio_server(record) is None
+    assert role_routing(None, {}, record, {"mcp_servers": {"composio": router}})["mcp_servers"] == {}
 
 
 def test_default_agent_reads_the_legacy_composio_router_layout_only_when_exact():
@@ -723,6 +810,8 @@ def test_default_agent_reads_the_legacy_composio_router_layout_only_when_exact()
     assert default_composio_server(legacy) == {"url": router["url"], "hasKey": True, "header": "x-api-key"}
     # The current field wins, and near-miss layouts are not taken for setup's router.
     assert default_composio_server({**legacy, "composio_router": {**router, "headers": {}}})["hasKey"] is False
+    assert default_composio_server({**legacy, "composio_router": router,
+                                    "integration_connections": {"composio": None}}) is None
     for record in ({"mcp_servers": {"composio": router, "other": router}},
                    {"mcp_servers": {"composio": {**router, "timeout": 5}}},
                    {"mcp_servers": {"composio": {**router, "headers": {"x-api-key": "literal-key"}}}},
@@ -732,7 +821,6 @@ def test_default_agent_reads_the_legacy_composio_router_layout_only_when_exact()
 
 def test_composio_is_the_default_source_for_connected_toolkits(campaign, monkeypatch):
     from threading import Lock
-    from yaml import safe_load
 
     root, path = campaign
     path.write_text(safe_dump({
@@ -745,9 +833,10 @@ def test_composio_is_the_default_source_for_connected_toolkits(campaign, monkeyp
     }))
     default = root / "agents/default/config.yaml"
     default.parent.mkdir(parents=True)
-    default.write_text(safe_dump({"id": "default", "composio_router": {
-        "url": "https://connect.composio.dev/mcp", "headers": {"x-consumer-api-key": "${COMPOSIO_API_KEY}"},
-    }}))
+    default.write_text(safe_dump({"id": "default", "integration_connections": {"composio": {
+        "source": "composio", "url": "https://connect.composio.dev/mcp",
+        "headers": {"x-consumer-api-key": "${COMPOSIO_API_KEY}"},
+    }}}))
     (root.parent / ".env").write_text("COMPOSIO_API_KEY=ck_fixture\n")
     reported = {"github": True, "google_search_console": True, "google_analytics": True, "gmail": False, "slack": True}
     probes = []
@@ -769,7 +858,7 @@ def test_composio_is_the_default_source_for_connected_toolkits(campaign, monkeyp
             with urlopen(Request(url, headers=headers), timeout=5) as response:
                 report = json.load(response)
                 assert not report["integrations"][0]["explicit"]
-                assert report["connections"]["slack"]
+                assert "slack" not in report["connections"]
             assert path.read_bytes() == before
             with pytest.raises(HTTPError) as invalid:
                 urlopen(Request(url, headers=headers, data=b'{"integration_id":"github"}'), timeout=5)
@@ -790,9 +879,7 @@ def test_composio_is_the_default_source_for_connected_toolkits(campaign, monkeyp
     assert rows["gmail"]["binding"] is None
     assert rows["hacker-news"]["binding"] is None
     assert rows["google-analytics"]["binding"] == {"source": "external-mcp", "endpoint_id": "docs"}
-    assert rows["slack"]["suggested"] and rows["slack"]["applied"] and not rows["slack"]["explicit"]
-    assert rows["slack"]["binding"] is None and rows["slack"]["effective_source"] is None
-    assert "workspace-only-test-provider" not in rows and "composio" not in rows
+    assert set(rows) == {"github", "google-search-console", "google-analytics", "gmail", "hacker-news"}
     assert safe_load(path.read_text())["integration_connections"]["composio"] == {"source": "composio", "integrations": ["github"]}
 
     server.update_campaign_integration_connection(
@@ -805,9 +892,9 @@ def test_composio_is_the_default_source_for_connected_toolkits(campaign, monkeyp
     assert path.read_bytes() == disconnected
 
 
-def test_connecting_suggested_provider_saves_selection_and_binding_together(campaign, monkeypatch):
+def test_connecting_a_declared_toolkit_saves_its_binding(campaign, monkeypatch):
     root, path = campaign
-    path.write_text("id: test\n# Preserve campaign notes\nintegrations: [gmail]\ntool_suggestions: [slack]\n"
+    path.write_text("id: test\n# Preserve campaign notes\nintegrations: [gmail, slack]\n"
                     "integration_connections: {gmail: null}\n")
     before = path.read_bytes()
     probes = []
@@ -839,57 +926,40 @@ def test_connecting_suggested_provider_saves_selection_and_binding_together(camp
 
     assert probes == [["slack"]]
     assert "# Preserve campaign notes" in path.read_text()
-    assert safe_load(path.read_text()) == {"id": "test", "integrations": ["gmail", "slack"], "tool_suggestions": ["slack"],
+    assert safe_load(path.read_text()) == {"id": "test", "integrations": ["gmail", "slack"],
                                           "integration_connections": {"gmail": None, "composio": {"source": "composio",
                                                                                                   "integrations": ["slack"]}}}
     monkeypatch.setattr(server, "query_campaign_composio", lambda _root, slugs: (True, {"slack": True}, None))
     [_, slack] = server.campaign_tool_connections(root, "test")["integrations"]
-    assert not slack["suggested"] and slack["explicit"] and not slack["applied"]
+    assert slack["explicit"] and not slack["applied"]
 
 
-@pytest.mark.parametrize(("key", "binding", "valid_revision", "status"), [
-    ("workspace-only-test-provider", {"source": "composio"}, True, 422),
-    ("reddit", {"source": "composio"}, True, 422),
-    ("slack", None, True, 422),
-    ("slack", {"source": "composio"}, False, 409),
-    ("slack", {"source": "composio"}, True, 422),
-])
-def test_suggested_provider_is_not_selected_by_invalid_requests_or_failed_preflight(
-    campaign, monkeypatch, key, binding, valid_revision, status,
-):
+def test_legacy_suggestion_does_not_allow_connecting_an_undeclared_toolkit(campaign, monkeypatch):
     root, path = campaign
-    path.write_text(safe_dump({"id": "test", "integrations": ["gmail"],
-                               "tool_suggestions": ["slack", "workspace-only-test-provider"]}))
+    path.write_text(safe_dump({"id": "test", "integrations": ["gmail"], "tool_suggestions": ["slack"]}))
     before = path.read_bytes()
-    probes = []
+    def fail(*args):
+        pytest.fail("An undeclared integration must be rejected before provider preflight")
 
-    def unavailable(_root, slugs):
-        probes.append(slugs)
-        return True, {"slack": False}, None
-
-    monkeypatch.setattr(server, "query_campaign_composio", unavailable)
-    request = {"revision": sha256(before).hexdigest() if valid_revision else "0" * 64,
-               "integration_id": key, "binding": binding}
-    with pytest.raises(server.WorkspaceError) as failed:
+    monkeypatch.setattr(server, "query_campaign_composio", fail)
+    request = {"revision": sha256(before).hexdigest(), "integration_id": "slack",
+               "binding": {"source": "composio"}}
+    with pytest.raises(server.WorkspaceError, match="declared by this campaign") as failed:
         server.update_campaign_integration_connection(root, "test", request, Lock())
-    assert failed.value.status == status
-    assert probes == ([["slack"]] if valid_revision and key == "slack" and binding else [])
+    assert failed.value.status == 422
     assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("binding", [BINDING, {"source": "external-mcp", "endpoint_id": "docs"}])
-def test_suggestions_only_offer_and_accept_composio(campaign, managed_wordpress, monkeypatch, binding):
+def test_local_and_external_choices_require_a_declared_integration(campaign, managed_wordpress, monkeypatch, binding):
     root, path = campaign
-    record = {"id": "test", "integrations": ["gmail"], "tool_suggestions": ["wordpress-com", "listmonk", "openscreen"]}
+    record = {"id": "test", "integrations": ["gmail"]}
     path.write_text(safe_dump(record))
     monkeypatch.setattr(server, "_external_endpoint_choices", lambda home: {"docs": SimpleNamespace(name="Docs")})
     before = path.read_bytes()
-    [selected, row] = server.campaign_tool_connections(root, "test", Lock())["integrations"]
+    [selected] = server.campaign_tool_connections(root, "test", Lock())["integrations"]
     assert selected["id"] == "gmail" and selected["external_endpoints"] == [{"id": "docs", "name": "Docs"}]
-    assert row["id"] == "wordpress" and row["suggested"]
-    assert row["composio"] == "wordpress_com" and not row["local"]
-    assert row["local_status"] == "unsupported" and row["deployments"] == row["external_endpoints"] == []
-    with pytest.raises(server.WorkspaceError, match="suggested toolkit through Composio") as failed:
+    with pytest.raises(server.WorkspaceError, match="declared by this campaign") as failed:
         _connect(root, path, binding=binding)
     assert failed.value.status == 422
     assert managed_wordpress["posts"] == managed_wordpress["probes"] == []

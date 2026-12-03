@@ -1,8 +1,8 @@
-/** Reads campaign tool sources, refreshes their connections, and requests suggestions from the saved plan. */
+/** Reads campaign tool sources and refreshes their connections. */
 
 import { getSessionUser } from "@/lib/dal";
 import {
-  readCampaignToolConnections, refreshCampaignToolConnections, suggestToolsFromCampaignPlan, workspaceId, WorkspaceRequestError,
+  readCampaignToolConnections, refreshCampaignToolConnections, workspaceId, WorkspaceRequestError,
 } from "@/lib/server/agent-workspace";
 import { ApiError } from "@/lib/server/common/api-error";
 import { json, readText, sameOriginPost } from "@/lib/server/http";
@@ -42,10 +42,10 @@ export async function POST(request: Request, { params }: RouteContext<"/api/camp
     } catch {
       return json({ error: "Malformed JSON." }, 400);
     }
-    if (input !== null && typeof input === "object" && !Array.isArray(input) && Object.keys(input).length === 0) {
-      return json(await refreshCampaignToolConnections(id));
+    if (input === null || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 0) {
+      return json({ error: "Refresh campaign tools without supplying connection settings." }, 422);
     }
-    return json(await suggestToolsFromCampaignPlan(id, input));
+    return json(await refreshCampaignToolConnections(id));
   } catch (error) {
     if (error instanceof ApiError) return json({ error: error.message }, error.status);
     if (error instanceof WorkspaceRequestError && [400, 404, 409, 422, 429, 502].includes(error.status) &&

@@ -33,12 +33,13 @@ from hermes_cli.oma_campaigns.role_skills import apply_role_skills, plan_role_sk
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.settings import (
     apply_profile_settings, credential_keys, enforce_toolset_baseline,
-    mcp_toolset_names, settings_from,
+    inline_mcp_credential_keys, mcp_toolset_names, settings_from,
 )
 from hermes_cli.oma_campaigns.source import _member, campaign_role_id, read_mapping
 from hermes_cli.oma_workspace import managed_mcp
 from hermes_constants import PROFILE_ID_RE, named_profile_is_live
 from hermes_yaml import YAMLError, safe_load
+from tools.mcp_approved_http import DIRECT_MCP_ENV_PREFIX
 from utils import atomic_write_text
 
 STANDALONE_IDS = ("default", "maintenance")
@@ -194,7 +195,9 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
     required = credential_keys(settings_from(next_native, agent_id))
     if campaign and COMPOSIO_KEY not in env and _retired_composio_key(native, required, stored):
         retired.add(COMPOSIO_KEY)
-    credentials = plan_credential_updates(profile, set(env), stored, env)
+    inline_keys = inline_mcp_credential_keys(next_native.get("mcp_servers", {}))
+    accepted = {name for name in env if not name.startswith(DIRECT_MCP_ENV_PREFIX) or name in inline_keys}
+    credentials = plan_credential_updates(profile, accepted, stored, env)
     names, available = key_status(required, {key: value for key, value in {**stored, **credentials}.items()
                                               if key not in retired})
     next_record = dict(record)

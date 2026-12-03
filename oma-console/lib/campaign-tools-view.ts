@@ -1,17 +1,20 @@
 import type { AppInventory } from "./apps";
 import type { CampaignToolConnections, IntegrationBinding, ToolIntegration } from "./server/agent-workspace";
 
-type Source = IntegrationBinding["source"];
+type Source = IntegrationBinding["source"] | "none";
 export type ToolSourceSelection = { source: "" | Exclude<Source, "external-mcp"> }
   | { source: "external-mcp"; endpointId?: string };
 
-export const toolSourceLabels = { "oma-managed": "OMA-managed (Local)", composio: "Composio", "external-mcp": "External MCP" } as const;
+export const toolSourceLabels = {
+  "oma-managed": "OMA-managed (Local)", composio: "Composio", "external-mcp": "External MCP", none: "No connection",
+} as const;
 
 export function toolSourceOptions(row: ToolIntegration): { source: Source; enabled: boolean }[] {
   return [
     { source: "oma-managed", enabled: row.local && row.local_status !== "unsupported" },
     { source: "composio", enabled: Boolean(row.composio) },
     { source: "external-mcp", enabled: true },
+    { source: "none", enabled: !row.explicit || row.binding !== null },
   ];
 }
 
@@ -93,11 +96,12 @@ export function campaignInstallCandidate(row: ToolIntegration, inventory: AppInv
   if (matches.length === 1 && app.installable === true && app.deployment === null) return app;
 }
 
-/** Resolve a complete, available choice, skipping the saved target unless it needs repair. */
+/** Resolve a new choice: null clears the source, while undefined means there is nothing to save. */
 export function connectionForSource(
   row: ToolIntegration, status: CampaignToolConnections, local: LocalPreview, selection: ToolSourceSelection,
-): IntegrationBinding | undefined {
+): IntegrationBinding | null | undefined {
   switch (selection.source) {
+    case "none": return row.explicit && row.binding === null ? undefined : null;
     case "oma-managed": return local.binding;
     case "external-mcp": {
       const endpoint = row.external_endpoints.find(({ id }) => id === selection.endpointId);

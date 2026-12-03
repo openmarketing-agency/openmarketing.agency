@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { write } from './app-manager/core/fs';
 import { stageConsoleIngress } from './catalog-runtime';
 import { AppBridgeError, type ConsoleDomainControl } from './host-app-manager';
+import { readHostingEnrollment } from './hosting-enrollment';
 import { resolveNativeSettings, type NativeSettings } from './native-compose';
 import { consoleOrigin } from './native-console-origin';
 import { operatorConfigName, parseOperatorConfig, readOperatorConfig, readOperatorConfigSource, serializeOperatorConfig, type OperatorConfig } from './operator-config';
@@ -41,7 +42,7 @@ async function withConsoleOriginOperation<T>(directory: string, work: (stage: St
       if (!held) throw new StackOperationBusy(busyMessage);
       const file = join(oma, operatorConfigName), source = readOperatorConfigSource(oma);
       const current = parseOperatorConfig(source);
-      if (current.console?.platformManaged) throw new AppBridgeError('consoleDomainManaged');
+      if (current.console?.platformManaged || readHostingEnrollment(oma)) throw new AppBridgeError('consoleDomainManaged');
       if (current.ingress?.mode === 'tunnel' && current.console?.url && consoleOrigin(current.console.url).origin !== url) throw new ManagedConsoleDomain();
       const candidate = { ...current, console: { ...current.console, url } };
       const text = current.console?.url === url ? source : serializeOperatorConfig(candidate);
@@ -93,7 +94,8 @@ function consoleDomainControl(directory: string, { running, browser, ready, isCu
     async status() {
       const oma = protectedState(directory);
       const configured = readOperatorConfig(oma).console;
-      return result(configured?.url ? canonical(configured.url) : runningUrl, configured?.platformManaged || running.platformManaged);
+      return result(configured?.url ? canonical(configured.url) : runningUrl,
+        configured?.platformManaged || running.platformManaged || !!readHostingEnrollment(oma));
     },
     async stage(value) {
       const url = canonical(value);

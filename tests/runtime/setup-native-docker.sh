@@ -30,3 +30,11 @@ done
 printf 'Native OMA Docker API: client %s, daemon %s\n' "$client" "$server"
 docker buildx version
 docker compose version
+
+# The offline bundle carries only the Console image. Preload the other
+# images the installer checks without allowing pulls inside the smoke test.
+root=$(cd "$(dirname "$0")/../.." && pwd -P)
+ingress_images=$(cd "$root" && bun -e 'import { HELPER_IMAGE, TRAEFIK_IMAGE } from "./oma-cli/src/app-manager/docker/images"; console.log(HELPER_IMAGE); console.log(TRAEFIK_IMAGE);')
+while IFS= read -r image; do
+  sudo /usr/bin/docker --host unix:///var/run/docker.sock pull "$image"
+done <<< "$ingress_images"

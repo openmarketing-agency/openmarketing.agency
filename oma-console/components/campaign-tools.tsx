@@ -72,9 +72,7 @@ export function CampaignIntegrations({ campaign, status, disabled, refresh }: {
   refresh: () => void;
 }) {
   const { data, error, loading } = status;
-  const rows = data?.integrations?.filter((row) => !row.suggested || row.composio) ?? [];
-  const availableIds = new Set(rows.map(({ id }) => id));
-  const pendingStatus = campaign.suggestedIntegrations?.filter(({ id, slug }) => slug && !availableIds.has(id)) ?? [];
+  const rows = data?.integrations ?? [];
   const revision = data?.revision ?? campaign.configuration?.revision;
 
   return (
@@ -88,17 +86,12 @@ export function CampaignIntegrations({ campaign, status, disabled, refresh }: {
       {rows.some(({ binding }) => binding?.source === "composio") && <p>
         Composio uses a shared router. It can expose apps beyond those listed here.
       </p>}
-      {data && !loading && !error && pendingStatus.length > 0 && <p role="status">
-        Update OMA Agent to check and connect the remaining integrations. For a source checkout, stop the dev stack,
-        run <code>make dev-install</code> from the repository root, then start <code>make dev</code> again.
-      </p>}
-      {rows.length > 0 || pendingStatus.length > 0 ? (
+      {rows.length > 0 ? (
         <ul className="campaign-tools-list">
           {data && rows.map((row) => <CampaignIntegrationRow key={row.id} row={row} campaignId={campaign.id}
             revision={revision} status={data} disabled={disabled || loading || Boolean(error)} refresh={refresh} />)}
-          {pendingStatus.map(({ id, name }) => <li key={id}><strong className="campaign-tools-name">{name}</strong></li>)}
         </ul>
-      ) : data && !error && !campaign.integrationConfigInvalid && <p>No integrations saved for this campaign.</p>}
+      ) : data?.integrations && !error && !campaign.integrationConfigInvalid && <p>No integrations saved for this campaign.</p>}
     </section>
   );
 }

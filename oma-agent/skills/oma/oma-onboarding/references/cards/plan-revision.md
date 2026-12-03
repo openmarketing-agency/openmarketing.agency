@@ -4,6 +4,6 @@ The user reviewed the playbook and the draft campaigns and asked for changes bef
 
 Load `oma-playbook` and update `oma/playbook/config.yaml`: apply each requested change and keep what the evidence still supports. Where a change conflicts with the evidence or a platform rule, apply as much as you can and say why in the affected rationale. Don't drop earlier requested changes unless this revision reverses them.
 
-Then update the drafts the way the playbook card does. Load `oma-campaigns` and `references/campaign-tools.md`, write the full revised campaign list, with its `execution` and `seo` blocks, to a YAML file in this card's workspace, and run `{python} {board} campaigns {home} <file> --require-seo-coverage --require-tool-plan`. Keep each campaign ID that still fits so its draft is updated in place. If validation fails, fix the proposal using the reported errors.
+Then update the drafts the way the playbook card does. Load `oma-campaigns` and `references/campaign-tools.md`, write the full revised campaign list, with its `execution` and `seo` blocks, to a YAML file in this card's workspace, and run `{python} {board} campaigns {home} <file> --require-seo-coverage`. Keep each campaign ID that still fits so its draft is updated in place. If validation fails, fix the proposal using the reported errors.
 
 **Check:** the playbook validates with the campaign helper as `oma-playbook` describes, the campaigns command printed the drafts, and every change in revision {revision} is applied or its conflict explained.

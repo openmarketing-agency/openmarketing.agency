@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { appsClient } from "../lib/apps-client";
-import { appsResponse, consoleDomainResponse } from "../lib/server/apps-http";
+import { appsResponse, consoleDomainResponse, hostingResponse } from "../lib/server/apps-http";
 
 const user = async () => ({ id: "operator" });
 const origin = "http://console.test";
@@ -24,6 +24,27 @@ function call(path = "", body?: unknown, options?: { origin?: string; who?: () =
 
 const publicRoutes = { routes: [{ name: "web", host: "wordpress.localhost", domains: ["blog.example.test"] }] };
 const domainsPath = "/wordpress/domains";
+
+test("hosting settings rejects unauthenticated, cross-origin, and unknown fields before contacting the host", async () => {
+  const change = { action: "plan", mode: "direct", consoleUrl: "https://console.example.test", acmeEmail: "ops@example.test" };
+  const request = (body: object, sender = origin) => new Request(`${origin}/api/settings/hosting`, {
+    method: "POST", headers: { origin: sender, "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  assert.equal((await hostingResponse(request(change), async () => null)).status, 401);
+  assert.equal((await hostingResponse(request(change, "https://elsewhere.test"), user)).status, 403);
+  assert.equal((await hostingResponse(request({ ...change, appDomains: ["unapproved.test"] }), user)).status, 422);
+  assert.equal((await hostingResponse(request({ ...change, enrollmentToken: "fixture" }), user)).status, 422);
+  assert.equal((await hostingResponse(request({ action: "plan", mode: "tunnel", consoleUrl: change.consoleUrl, connectorToken: "fixture" }), user)).status, 422);
+});
+
+test("hosting exposes a distinct read-only managed tunnel status without leaking private fields", async (t) => {
+  const host = await fixture(t);
+  const response = await hostingResponse(new Request(`${origin}/api/settings/hosting`), user);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { mode: "managed-tunnel", managed: true, applied: false, consoleUrl: origin,
+    connectorState: "missing", canResume: true });
+  assert.deepEqual(host.calls.map(call => call.path), ["/console/hosting"]);
+});
 
 function consoleDomain(body?: unknown, options?: { origin?: string; fetchSite?: string; who?: () => Promise<{ id: string } | null> }) {
   return consoleDomainResponse(new Request(`${origin}/api/settings/console-domain`, {
@@ -46,6 +67,11 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
     calls.push({ path, auth: req.headers.authorization, body });
     res.setHeader("Content-Type", "application/json");
+    if (path === "/console/hosting") {
+      res.end(JSON.stringify({ mode: "managed-tunnel", managed: true, applied: false, consoleUrl: origin,
+        connectorState: "missing", canResume: true, installationToken: key }));
+      return;
+    }
     if (path === "/apps/camofox" && camofox) {
       res.statusCode = camofox.status;
       res.end(JSON.stringify(camofox.body));

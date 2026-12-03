@@ -1,5 +1,5 @@
 # Optional: copy to .oma/config.yaml in the installation directory as its owner.
-# Omit settings to use defaults. For public domains use `sudo oma ingress setup`.
+# Omit settings to use defaults. For public hosting use `sudo oma hosting setup --help`.
 # Never put credentials or cloud/provider IDs managed by OMA in this file.
 console:
   # url: http://localhost:3000  # Defaults to http://localhost:<ports.console>.
@@ -15,6 +15,10 @@ ingress:
   privatePort: 8090           # Private catalog listener, always loopback.
   # acmeEmail: ops@example.com            # Direct mode only; requires a public HTTPS console.url.
   # trustedProxyIps: [192.0.2.10/32]     # External HTTPS only: actual socket peers, never /0.
+# Required only when enrolling through the private Console. Pin the HTTPS origin
+# of a controller you trust. Do not put connector or enrollment tokens here.
+# hosting:
+#   trustedProvisioningUrl: https://hosting.example.com
 maintenance:
   incidentMonitoring: true   # False pauses detection/delivery without deleting history.
 ports:

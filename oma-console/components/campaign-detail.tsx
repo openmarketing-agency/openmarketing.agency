@@ -155,7 +155,7 @@ export function CampaignDetail({
       {view === "progress" && <CampaignProgress campaign={campaign.id} agents={agentNames} kanban={kanban} />}
       {view === "overview" && <>
         {configuration
-          ? <CampaignPlanEditor campaign={campaign} revision={configuration.revision} refreshDisabled={runPending}>
+          ? <CampaignPlanEditor campaign={campaign} revision={configuration.revision}>
             {overview}
           </CampaignPlanEditor>
           : overview}

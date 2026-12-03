@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import Module, { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -20,7 +21,7 @@ const integration = {
   deployments: [deployment],
   local_status: "ready", external_endpoints: [{ id: "approved-1", name: "Approved endpoint" }], applied: false,
 };
-const suggested = {
+const legacySuggestion = {
   id: "reddit", name: "Reddit", composio: "reddit", local: false, binding: null, explicit: false,
   effective_source: null, composio_status: "not-selected", deployments: [], local_status: "unsupported",
   external_endpoints: [], applied: true, suggested: true,
@@ -85,7 +86,7 @@ test("reads tool sources without leaking unknown properties and stages only a ty
     effective_source: null, composio_status: "not-selected", deployments: [],
   }, {
     ...integration, id: "legacy", name: "Legacy", deployments: [{ ...deployment, deployment_name: "Company Blog" }],
-  }, suggested] };
+  }, legacySuggestion] };
   const modern = await readCampaignToolConnections("demo");
   assert.deepEqual(modern.integrations?.[0]?.deployments, [deployment]);
   assert.deepEqual(modern.integrations?.[2]?.deployments, [deployment]);
@@ -93,7 +94,7 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   assert.equal(modern.integrations?.[1]?.name, "GitHub");
   assert.deepEqual(modern.integrations?.[0]?.binding, binding);
   assert.equal(modern.integrations?.[1]?.composio_status, "not-selected");
-  assert.deepEqual(modern.integrations?.[3], suggested);
+  assert.deepEqual(modern.integrations?.map(({ id }) => id), ["wordpress", "github", "legacy"]);
   assert.equal(modern.revision, revision);
   assert.doesNotMatch(JSON.stringify(modern), /synthetic app password/);
   assert.deepEqual(connectionCalls.splice(0), [{ method: "GET" }, { method: "GET" }]);
@@ -110,6 +111,32 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   await assert.rejects(refreshCampaignToolConnections("demo"), refreshError);
   assert.deepEqual(connectionCalls.splice(0), [{ method: "POST", body: {} }]);
   refreshError = undefined;
+
+  const require = createRequire(import.meta.url);
+  const dalPath = require.resolve("../lib/dal.ts");
+  const routePath = require.resolve("../app/api/campaigns/[id]/tools/route.ts");
+  const previousDal = require.cache[dalPath];
+  const dal = new Module(dalPath);
+  dal.exports = { getSessionUser: async () => ({ id: "operator" }) };
+  dal.loaded = true;
+  require.cache[dalPath] = dal;
+  t.after(() => {
+    if (previousDal) require.cache[dalPath] = previousDal;
+    else delete require.cache[dalPath];
+    delete require.cache[routePath];
+  });
+  const { POST } = require(routePath) as typeof import("../app/api/campaigns/[id]/tools/route");
+  const submit = (data: unknown) => POST(new Request("https://console.test/api/campaigns/demo/tools", {
+    method: "POST", headers: { origin: "https://console.test", "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  }), { params: Promise.resolve({ id: "demo" }) });
+  assert.equal((await submit({ revision })).status, 422, "the former planner input cannot trigger a request");
+  assert.deepEqual(connectionCalls, []);
+  assert.deepEqual(writes, []);
+  const refreshed = await submit({});
+  assert.equal(refreshed.status, 200);
+  assert.deepEqual(await refreshed.json(), modern);
+  assert.deepEqual(connectionCalls.splice(0), [{ method: "POST", body: {} }]);
 
   const input = { revision, integration_id: "wordpress", binding };
   assert.deepEqual(await saveCampaignIntegrationConnection("demo", input), { staged: true });
@@ -129,16 +156,18 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   assert.match((await saveCampaignConfiguration("demo", model, true)).error ?? "", /Choose a connection in Tools for: GitHub/);
   assert.deepEqual(writes, []);
   assert.deepEqual(connectionCalls.splice(0), [{ method: "GET" }]);
-  returned = { ...legacy, integrations: [integration, suggested] };
-  assert.equal((await saveCampaignConfiguration("demo", model, true)).deployed, true, "an unconnected suggestion does not block start");
+  returned = { ...legacy, integrations: [integration, legacySuggestion] };
+  assert.equal((await saveCampaignConfiguration("demo", model, true)).deployed, true, "legacy recommendations do not block start");
   assert.deepEqual(writes.splice(0).map(({ url }) => url), ["config", "sync", "deploy", "lifecycle"].map((part) => `${path}/${part}`));
   returned = { ...legacy, integrations: [{ ...integration, name: "WordPress", deployments: [] }] };
   assert.match((await saveCampaignConfiguration("demo", model, true)).error ?? "", /WordPress/);
   assert.deepEqual(writes, []);
 
+  await assert.rejects(saveCampaignIntegrationConnection("demo", { revision, integration_id: "wordpress" }), { status: 422 });
+  assert.deepEqual(writes, [], "an omitted binding is not an opt-out");
   const disconnect = { revision, integration_id: "wordpress", binding: null };
-  await assert.rejects(saveCampaignIntegrationConnection("demo", disconnect), { status: 422 });
-  assert.deepEqual(writes, []);
+  assert.deepEqual(await saveCampaignIntegrationConnection("demo", disconnect), { staged: true });
+  assert.deepEqual(writes.splice(0), [{ method: "POST", url: `${path}/integration-connection`, body: disconnect }]);
   returned = { ...legacy, integrations: [{ ...integration, binding: null, effective_source: null, applied: true }] };
   assert.equal((await saveCampaignConfiguration("demo", model, true)).deployed, true, "explicit disconnect is not a legacy MCP requirement");
 });
