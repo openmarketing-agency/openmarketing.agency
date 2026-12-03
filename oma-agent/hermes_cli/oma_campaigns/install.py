@@ -299,6 +299,17 @@ def _agent_data_dir(home: Path, agent_id: str, name: str) -> Path:
     return path
 
 
+CONSOLE_LINK_GUIDANCE = (
+    "## Console links\n\n"
+    "When you ask someone to do something in OMA or point them at a result, give the link to that exact screen, "
+    "never just its name. Print it with `hermes --run-module hermes_cli.oma_workspace.links <kind> <IDs>`, which "
+    "returns `{\"url\": ...}`: `approval <campaign> <publication ID>` for one approval, `approvals <campaign>` for "
+    "the campaign's queue, `task <board> <task ID>` for a Kanban card, `campaign <campaign> [view]` for a campaign tab "
+    "(`progress`, `overview` for its plan, `analytics`, `agents`, `tools` or `settings`), and `chat <chat ID>`. "
+    "Saving a publication already returns its `approval_url`. Paste the URL as it is; don't build or shorten one.\n\n"
+)
+
+
 def _campaign_context_soul(config_path: Path) -> str:
     oma = config_path.parents[2]
     playbook = oma / "playbook" / "config.yaml"
@@ -427,7 +438,7 @@ def campaign_soul(soul: str, agent_id: str, orchestrator: str, agents: tuple[str
     return (
         f"{soul.rstrip()}\n\n{campaign_context}\n## Campaign Kanban board\n\n"
         f"Use only `{board}` for this campaign's Kanban work. {board_role}\n\n"
-        f"{blocker_guidance}{blocker_review}"
+        f"{blocker_guidance}{blocker_review}{CONSOLE_LINK_GUIDANCE}"
         f"{analyst_guidance}{humanizer_guidance}{authoring_guidance}{publisher_guidance}"
         "## Campaign scratch directory\n\n"
         f"Use `{scratch}` for this profile's temporary campaign files.\n\n"

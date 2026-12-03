@@ -204,3 +204,41 @@ def test_writer_rejects_invalid_schedule(bundle, invalid):
     home = setup_campaign(bundle, "approve")
     with pytest.raises(publications.PublicationError, match="scheduled_at"):
         publications.save_publication(home, "demo", AUTHOR, {**POST, "scheduled_at": invalid})
+
+
+def test_one_publication_can_be_read_by_its_id_for_its_own_link(bundle, clock):
+    home = setup_campaign(bundle, "approve")
+    first = publications.save_publication(home, "demo", AUTHOR, POST)
+    second = publications.save_publication(home, "demo", AUTHOR, POST)
+    [only] = publications.list_publications(home, "demo", id=first["id"])["publications"]
+    assert only["id"] == first["id"] != second["id"] and only["status"] == "pending_approval"
+    assert publications.list_publications(home, "demo", id="0" * 32)["publications"] == []
+    for bad in ({"id": "not-an-id"}, {"id": first["id"], "before": 5}):
+        with pytest.raises(publications.PublicationError, match="Invalid"):
+            publications.list_publications(home, "demo", **bad)
+
+
+def test_the_workspace_reads_one_publication_by_id_and_rejects_other_ids(bundle, clock):
+    from hermes_cli.oma_workspace.server import WorkspaceError, campaign_publications
+
+    home = setup_campaign(bundle, "approve")
+    saved = publications.save_publication(home, "demo", AUTHOR, POST)
+    [only] = campaign_publications(home / "oma", "demo", "id=" + saved["id"])["publications"]
+    assert only["id"] == saved["id"]
+    for query in ("id=../x", "id=" + saved["id"] + "&id=" + saved["id"], "id=ABC" + "0" * 29):
+        with pytest.raises(WorkspaceError):
+            campaign_publications(home / "oma", "demo", query)
+
+
+def test_saving_from_an_agent_profile_returns_the_approval_link(bundle, clock, monkeypatch, capsys):
+    import io
+    import json
+
+    home = setup_campaign(bundle, "approve")
+    monkeypatch.setenv("OMA_CONSOLE_URL", "https://oma.example.test")
+    monkeypatch.setattr(publications, "get_hermes_home", lambda: home / "profiles" / AUTHOR)
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(POST).encode())))
+    capsys.readouterr()
+    assert publications.main(["save"]) == 0
+    saved = json.loads(capsys.readouterr().out)
+    assert saved["approval_url"] == f"https://oma.example.test/approvals/demo/{saved['id']}"

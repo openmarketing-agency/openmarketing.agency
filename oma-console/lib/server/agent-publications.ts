@@ -51,6 +51,12 @@ export type CampaignPublicationGroup = {
   error?: string;
 };
 
+/** A reviewer may post a pending publication at once only where its campaign waits for human approval. */
+function withPostNow(item: CampaignPublication, mode: z.infer<typeof campaignMode> | undefined) {
+  if (item.status === "pending_approval") item.canPostNow = item.scheduleEditable && (mode === "approve" || mode === "control");
+  return item;
+}
+
 export async function listCampaignPublications(campaignId: string, before?: number, limit?: number) {
   if (!workspaceId.safeParse(campaignId).success) throw new WorkspaceRequestError(404, "Campaign not found.");
   const query = cursor.safeParse(before);
@@ -66,16 +72,24 @@ export async function listCampaignPublications(campaignId: string, before?: numb
   let skipped = 0;
   for (const item of result.data.publications) {
     const parsed = publication.safeParse(item);
-    if (parsed.success) {
-      const item = parsed.data;
-      if (item.status === "pending_approval") {
-        item.canPostNow = item.scheduleEditable && (result.data.mode === "approve" || result.data.mode === "control");
-      }
-      publications.push(item);
-    }
+    if (parsed.success) publications.push(withPostNow(parsed.data, result.data.mode));
     else skipped++;
   }
   return { publications, skipped, nextCursor: result.data.next_cursor ?? undefined };
+}
+
+/** One publication with the same review details as the list, or null when the campaign has no such publication. */
+export async function readCampaignPublication(campaignId: string, id: string) {
+  if (!workspaceId.safeParse(campaignId).success || !publicationId.safeParse(id).success) return null;
+  const path = "/workspace/campaigns/" + campaignId + "/publications?" + new URLSearchParams({ id });
+  const result = publicationList.safeParse(await workspaceRequest(path));
+  if (!result.success || result.data.campaign_id !== campaignId) {
+    throw new WorkspaceRequestError(502, "Couldn’t read the campaign’s publication previews.");
+  }
+  const parsed = result.data.publications.map((item) => publication.safeParse(item));
+  const found = parsed.find((item) => item.success && item.data.id === id);
+  if (!found?.success) return null;
+  return withPostNow(found.data, result.data.mode);
 }
 
 export async function approveCampaignPublication(campaignId: string, id: string, input: unknown) {

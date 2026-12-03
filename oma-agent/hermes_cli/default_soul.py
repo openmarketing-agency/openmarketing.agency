@@ -42,9 +42,12 @@ _SCAFFOLD_TAIL = (
     "Delete the contents (or this file) to use the default personality.\n-->"
 )
 
-# Fingerprint of the normalized root starter before it gained paused campaign creation.
+# Fingerprints of earlier normalized root starters: before paused campaign creation, and before Console links.
 # Match exactly so a user-edited persona is never replaced.
-_PRE_PAUSED_CREATE_OMA_SOUL_SHA256 = "3c1ad6dfa54bd14191da512a3741103be4b0c92699d17a1a8b2a850a6b7ea14d"
+_PREVIOUS_OMA_SOUL_SHA256 = frozenset({
+    "3c1ad6dfa54bd14191da512a3741103be4b0c92699d17a1a8b2a850a6b7ea14d",
+    "2413ec788d736adeb53543b572b4916d6f65b61771e2e644866b7aa5bc3856c8",
+})
 
 # Auto-seeded SOUL.md content that carries zero user intent, so a matching file is safe to upgrade
 # to the current starter: comment-only scaffolds older installers wrote, plus earlier generations
@@ -100,7 +103,7 @@ def is_legacy_template_soul(text: str, *, home: Path | None = None) -> bool:
     normalized = _normalize_soul(text)
     if (
         home is not None
-        and sha256(normalized.encode("utf-8")).hexdigest() == _PRE_PAUSED_CREATE_OMA_SOUL_SHA256
+        and sha256(normalized.encode("utf-8")).hexdigest() in _PREVIOUS_OMA_SOUL_SHA256
         and _is_default_home(home)
     ):
         return True
