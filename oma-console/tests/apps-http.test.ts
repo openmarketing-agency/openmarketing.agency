@@ -46,6 +46,46 @@ test("hosting exposes a distinct read-only managed tunnel status without leaking
   assert.deepEqual(host.calls.map(call => call.path), ["/console/hosting"]);
 });
 
+test("hosting connects Cloudflare privately without a hostname before planning and applying without credentials", async (t) => {
+  const host = await fixture(t);
+  const loopback = "http://localhost:3000";
+  const token = "synthetic-connector-credential";
+  const connect = { mode: "tunnel", action: "connect", connectorToken: token };
+  const connected = { mode: "local", consoleUrl: loopback, managed: false, applied: true, connectorState: "connected" };
+  const request = (body?: object, sender = loopback) => new Request(`${sender}/api/settings/hosting`, {
+    method: body ? "POST" : "GET", headers: body ? { origin: sender, "content-type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  assert.equal((await hostingResponse(request(connect), async () => null)).status, 401);
+  assert.equal((await hostingResponse(request(connect, origin), user)).status, 403);
+  for (const invalid of [
+    { mode: "tunnel", action: "connect" }, { ...connect, mode: "direct" }, { ...connect, consoleUrl: "https://console.example.test" },
+    { ...connect, bindAddress: "127.0.0.1" }, { ...connect, enrollmentToken: "synthetic" }, { ...connect, connectorToken: "bad token" },
+    { mode: "tunnel", action: "plan" }, { mode: "tunnel", action: "apply", consoleUrl: "https://console.example.test", connectorToken: token },
+  ]) assert.equal((await hostingResponse(request(invalid), user)).status, 422);
+  assert.equal(host.calls.length, 0);
+
+  const privateChange = { ...connected, appDomains: [], dnsRequired: false };
+  host.setHostingStatus({ ...privateChange, connectorToken: token, transition: { state: "pending", message: `Connector detail: ${token}` } });
+  const response = await hostingResponse(request(connect), user);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual(await response.json(), { ...privateChange, transition: { state: "pending" } });
+  const status = await hostingResponse(request(), user);
+  assert.deepEqual(await status.json(), { ...connected, transition: { state: "pending" } });
+
+  const tunnel = { mode: "tunnel", consoleUrl: "https://console.example.test" };
+  const change = { ...connected, ...tunnel, connectorState: "ready", origin: "http://oma-tunnel-origin:8093", appDomains: ["app.example.test"], dnsRequired: true };
+  host.setHostingStatus(change);
+  const preview = { ...tunnel, action: "plan" };
+  const apply = { ...tunnel, action: "apply" };
+  assert.deepEqual(await (await hostingResponse(request(preview), user)).json(), change);
+  assert.deepEqual(await (await hostingResponse(request(apply), user)).json(), change);
+  assert.deepEqual(host.calls.map(call => call.body), [connect, undefined, preview, apply]);
+  assert.ok(host.calls.every(call => call.path === "/console/hosting" && call.auth === `Bearer ${key}`));
+});
+
 test("hosting exposes CLI-only public HTTP as read-only status", async (t) => {
   const status = { mode: "public-http", consoleUrl: "http://192.0.2.42:3000", bindAddress: "0.0.0.0", httpPort: 3000,
     managed: false, applied: true };
@@ -66,6 +106,26 @@ test("hosting exposes CLI-only public HTTP as read-only status", async (t) => {
   assert.deepEqual(host.calls, [{ path: "/console/hosting", auth: `Bearer ${key}`, body: undefined }]);
 });
 
+test("Cloudflare Connect only identifies the known local Docker ownership conflict", async (t) => {
+  const host = await fixture(t);
+  const loopback = "http://localhost:3000";
+  const token = "synthetic-connector-credential";
+  const connect = () => hostingResponse(new Request(`${loopback}/api/settings/hosting`, {
+    method: "POST", headers: { origin: loopback, "content-type": "application/json" },
+    body: JSON.stringify({ mode: "tunnel", action: "connect", connectorToken: token }),
+  }), user);
+  const conflict = "An existing Docker tunnel resource does not match this installation’s connector ownership. Nothing unowned was changed. Use private host recovery to review the old tunnel resources before retrying.";
+  host.setHostingStatus({ error: conflict }, 409);
+  const recognized = await connect();
+  assert.equal(recognized.status, 409);
+  assert.equal((await recognized.json()).code, "CONNECTOR_OWNERSHIP_CONFLICT");
+  host.setHostingStatus({ error: `${conflict} ${token}` }, 409);
+  const unrecognized = await connect();
+  assert.equal(unrecognized.status, 409);
+  const body = await unrecognized.text();
+  assert.doesNotMatch(body, /CONNECTOR_OWNERSHIP_CONFLICT|synthetic-connector-credential/);
+});
+
 function consoleDomain(body?: unknown, options?: { origin?: string; fetchSite?: string; who?: () => Promise<{ id: string } | null> }) {
   return consoleDomainResponse(new Request(`${origin}/api/settings/console-domain`, {
     method: body === undefined ? "GET" : "POST",
@@ -80,6 +140,7 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
   const calls: Array<{ path: string; auth?: string; body?: unknown }> = [];
   let hostingStatus: object = { mode: "managed-tunnel", managed: true, applied: false, consoleUrl: origin,
     connectorState: "missing", canResume: true, installationToken: key };
+  let hostingStatusCode = 200;
   let campaigns: unknown = [];
   let aliases = publicRoutes.routes[0].domains;
   const server = createServer(async (req, res) => {
@@ -90,6 +151,7 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
     calls.push({ path, auth: req.headers.authorization, body });
     res.setHeader("Content-Type", "application/json");
     if (path === "/console/hosting") {
+      res.statusCode = hostingStatusCode;
       res.end(JSON.stringify(hostingStatus));
       return;
     }
@@ -161,7 +223,7 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
     process.env[name] = value;
     t.after(() => { if (old === undefined) delete process.env[name]; else process.env[name] = old; });
   }
-  return { calls, setCampaigns: (value: unknown) => { campaigns = value; }, setHostingStatus: (value: object) => { hostingStatus = value; } };
+  return { calls, setCampaigns: (value: unknown) => { campaigns = value; }, setHostingStatus: (value: object, status = 200) => { hostingStatus = value; hostingStatusCode = status; } };
 }
 
 test("reads and stages the Console URL using only the private operator bridge", async (t) => {
