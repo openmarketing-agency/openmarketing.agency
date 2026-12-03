@@ -334,9 +334,11 @@ def model_name(value):
 
 
 def _catalog_tool(key, item):
-    tool = {"id": key, "name": item["name"], "slug": item.get("composio")}
+    tool = {"id": key, "name": item["name"].strip(), "slug": item.get("composio")}
     if item.get("local") is True:
         tool["local"] = True
+    if item.get("instant") is True:
+        tool["instant"] = True
     return tool
 
 
@@ -384,10 +386,45 @@ def campaign_integrations(data):
     }
 
 
-def campaign_integration_catalog():
-    from hermes_cli.oma_campaigns.integrations import integration_catalog
+COMPOSIO_LOGO = "https://logos.composio.dev/api/"
 
-    return [_catalog_tool(key, item) for key, item in integration_catalog().items() if item.get("composio")]
+
+def campaign_integration_catalog(query=None):
+    """List the OMA integration catalog. With a query string, search it: ``q``, ``instant=1`` and ``limit``.
+
+    Each Composio toolkit carries ``instant`` when Composio can run it on the organization's prepaid
+    balance without a connected account (Composio Instant).
+    """
+    catalog = integration_catalog()
+    if query is None:
+        return [_catalog_tool(key, item) for key, item in catalog.items() if item.get("composio")]
+    try:
+        params = parse_qs(query, max_num_fields=8)
+    except ValueError:
+        raise WorkspaceError(422, "Check the tool search.") from None
+    text = params.get("q", [""])[0]
+    if len(text) > 100 or re.search(r"[\x00-\x1f\x7f]", text):
+        raise WorkspaceError(422, "Enter a shorter tool search.")
+    instant_only = params.get("instant", [""])[0] in ("1", "true")
+    limit = params.get("limit", ["30"])[0]
+    limit = min(int(limit), 100) if limit.isdigit() and int(limit) > 0 else 30
+    needle = text.strip().casefold()
+    ranked = []
+    for key, item in catalog.items():
+        slug = item.get("composio")
+        if not slug or key == "composio" or (instant_only and item.get("instant") is not True):
+            continue
+        name = item["name"].strip()
+        fields = (name.casefold(), key, slug.lower(), *item.get("aliases", ()))
+        if needle and not any(needle in value for value in fields):
+            continue
+        # Exact, then prefix, then substring matches; Instant tools first within each group.
+        rank = 0 if needle in fields else 1 if any(value.startswith(needle) for value in fields) else 2
+        ranked.append(((rank if needle else 0), item.get("instant") is not True, name.casefold(), key))
+    ranked.sort()
+    results = [{**_catalog_tool(key, catalog[key]), "instant": catalog[key].get("instant") is True,
+                "logo": COMPOSIO_LOGO + catalog[key]["composio"].lstrip("_")} for *_, key in ranked[:limit]]
+    return {"results": results, "total": len(ranked)}
 
 
 def campaign_change_snapshot(root, campaign_id):
@@ -1894,7 +1931,7 @@ def campaign_tool_connections(root, campaign_id, edit_lock=None):
         return result
     defaults = [row["id"] for row in result["integrations"]
                 if not row["explicit"] and row["composio"]
-                and result["connections"].get(row["composio"]) is True]
+                and (result["connections"].get(row["composio"]) is True or result["instant"].get(row["composio"]) is True)]
     if defaults and default_composio_bindings(root, campaign_id, defaults, edit_lock):
         result = _campaign_tool_connections(root, campaign_id, probe=(True, result["connections"], None))
     return result
@@ -1950,12 +1987,13 @@ def _campaign_tool_connections(root, campaign_id, *, probe=None):
     # console can show which tools are connected in Composio before a source is chosen.
     slugs = sorted({catalog[key]["composio"] for key in effective if catalog.get(key, {}).get("composio")})
     configured, connections, error = query_campaign_composio(root, slugs) if probe is None else probe
+    instant = composio_instant(slugs) if configured else {}
     rows = []
     for key, selected in effective.items():
         item = catalog.get(key, {})
         binding, slug = saved.get(key), item.get("composio")
         local_status, deployments = bindings.local_status(root.parent, key, item, binding, inventory)
-        status = _composio_status(slug, selected, configured, connections, error)
+        status = _composio_status(slug, selected, configured, connections, error, instant)
         if binding and selected == "external-mcp" and "url" in binding:
             try:
                 approved = connection_state.inline_mcp_server(binding)[POLICY_KEY]
@@ -1964,9 +2002,11 @@ def _campaign_tool_connections(root, campaign_id, *, probe=None):
             binding = {"source": selected, "endpoint_id": approved}
         rows.append({"id": key, "name": item.get("name", key), "composio": slug, "local": bool(item.get("local")),
                      "binding": binding, "explicit": key in saved, "effective_source": selected,
-                     "composio_status": status, "deployments": deployments, "local_status": local_status,
+                     "composio_status": status, "composio_instant": bool(slug and instant.get(slug)),
+                     "deployments": deployments, "local_status": local_status,
                      "applied": applied, "external_endpoints": external_endpoints})
-    return {"revision": sha256(source).hexdigest(), "configured": configured, "connections": connections, "integrations": rows}
+    return {"revision": sha256(source).hexdigest(), "configured": configured, "connections": connections,
+            "instant": instant, "integrations": rows}
 
 
 def _external_endpoint_choices(home):
@@ -1980,19 +2020,23 @@ def _external_endpoint_choices(home):
         return legacy
 
 
-def _composio_status(slug, selected, configured, connections, error):
+def _composio_status(slug, selected, configured, connections, error, instant=None):
     if not slug:
         return "unsupported"
     if not configured:
         return "needs-setup"
     if selected != "composio":
         return "not-selected"
-    if error:
-        return "unavailable"
-    return "connected" if connections.get(slug) else "needs-setup"
+    if connections.get(slug):
+        return "connected"
+    # An Instant toolkit runs on the Composio balance; it doesn't need a connected account.
+    if (instant or {}).get(slug):
+        return "instant"
+    return "unavailable" if error else "needs-setup"
 
 
-def query_campaign_composio(root, slugs):
+def composio_credentials(root):
+    """Return the default agent's Composio router and its API key, or (None, "")."""
     from agent.secret_scope import load_env_file
 
     try:
@@ -2001,7 +2045,61 @@ def query_campaign_composio(root, slugs):
         path = root.parent / ".env"
         key = load_env_file(path).get(COMPOSIO_KEY, "").strip() if composio and composio["hasKey"] else ""
     except (OSError, WorkspaceError):
-        return False, {}, None
+        return None, ""
+    return (composio, key) if key else (None, "")
+
+
+def composio_instant(slugs):
+    """Return {slug: True} for each toolkit Composio can run on Instant (no connected account)."""
+    instant = {item["composio"].lower() for item in integration_catalog().values()
+               if item.get("instant") is True and item.get("composio")}
+    return {slug: True for slug in slugs if slug.lower() in instant}
+
+
+def update_campaign_integrations(root, campaign_id, request, edit_lock):
+    """Add a Composio toolkit to the campaign's integrations, or remove an integration and its source."""
+    if (not isinstance(request, dict) or request.keys() != {"revision", "integration_id", "action"}
+            or request["action"] not in ("add", "remove") or not valid_migration_id(request["revision"])
+            or not connection_state.matches(INTEGRATION_ID, request["integration_id"])):
+        raise WorkspaceError(422, "Reload the campaign and choose a tool to add or remove.")
+    key = canonical_integration_id(request["integration_id"])
+    add = request["action"] == "add"
+    if add and (key == "composio" or not integration_catalog().get(key, {}).get("composio")):
+        raise WorkspaceError(422, "Choose a tool from the Composio catalog.")
+
+    def revised(source):
+        if sha256(source).hexdigest() != request["revision"]:
+            raise WorkspaceError(409, "This campaign changed. Reload its tools and try again.")
+        current = parse_record(source, campaign_id)
+        selected = connection_state.selected_ids(current)
+        try:
+            saved = connection_state.saved_bindings(current)
+        except ValueError as error:
+            raise WorkspaceError(422, str(error)) from None
+        if add:
+            if key in selected:
+                raise WorkspaceError(409, "This tool is already part of the campaign.")
+            if len(selected) >= 64:
+                raise WorkspaceError(422, "This campaign already has the maximum number of tools.")
+            selected = [*selected, key]
+        else:
+            if key not in selected:
+                raise WorkspaceError(409, "This tool was already removed. Reload its tools.")
+            selected = [item for item in selected if item != key]
+            saved.pop(key, None)
+        proposed = {**current, "integrations": selected,
+                    connection_state.CONNECTIONS: connection_state.pack_bindings(saved)}
+        try:
+            connection_state.validate_routing(proposed)
+        except ValueError as error:
+            raise WorkspaceError(422, str(error)) from None
+        return proposed
+
+    return persist_integration_connection(root, campaign_id, edit_lock, revised, key, None, None, None)
+
+
+def query_campaign_composio(root, slugs):
+    composio, key = composio_credentials(root)
     if not key:
         return False, {}, None
     if not slugs:
@@ -2047,6 +2145,9 @@ def preflight_integration_binding(root, campaign, key, binding, check_current):
             if not slug:
                 raise ValueError("This integration does not have a Composio toolkit.")
             configured, statuses, error = query_campaign_composio(root, [slug])
+            if configured and statuses.get(slug) is not True and composio_instant([slug]).get(slug):
+                # Instant toolkits run on the Composio balance without a connected account.
+                return None, None
             if not configured or error or statuses.get(slug) is not True:
                 raise ValueError(error or "Connect the selected toolkit in Composio before choosing it here.")
         if source == "external-mcp":
@@ -2515,6 +2616,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         profile = re.fullmatch(r"/workspace/agents/([^/]+)/profile", self.path)
         kanban = re.fullmatch(r"/workspace/campaigns/([^/]+)/kanban", self.path)
         tool_connections = re.fullmatch(r"/workspace/campaigns/([^/]+)/tool-connections", self.path)
+        catalog_search = re.fullmatch(r"/workspace/campaign-integrations(?:\?(.*))?", self.path)
         deployment_usage = re.fullmatch(r"/workspace/app-deployments/([^/]+)/usage", self.path)
         lifecycle = re.fullmatch(r"/workspace/campaigns/([^/]+)/lifecycle", self.path)
         changes = re.fullmatch(r"/workspace/campaigns/([^/]+)/changes", self.path)
@@ -2529,8 +2631,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     models = load_standalone_models(self.server.root)
                 if models is not None:
                     result["standaloneModels"] = models
-            elif self.path == "/workspace/campaign-integrations":
-                result = campaign_integration_catalog()
+            elif catalog_search:
+                result = campaign_integration_catalog(catalog_search[1])
             elif self.path == "/workspace/channels":
                 with self.server.edit_lock:
                     try:
@@ -2681,26 +2783,31 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         approval = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/(approve|schedule|post-now)", self.path)
         connection = re.fullmatch(r"/workspace/campaigns/([^/]+)/integration-connection", self.path)
+        integrations = re.fullmatch(r"/workspace/campaigns/([^/]+)/integrations", self.path)
         activity = re.fullmatch(r"/workspace/campaigns/([^/]+)/activity", self.path)
         path = re.fullmatch(r"/workspace/(campaigns|agents)/([^/]+)/(sync|deploy|plan-chat|tool-connections)", self.path)
         shared_model = self.path == "/workspace/agents/model"
         campaign_suggestion = self.path == "/workspace/campaign-suggestions"
         selection_import = self.path == "/workspace/tool-selections/import"
         task = self.task_path.fullmatch(self.path)
-        if not (shared_model or campaign_suggestion or selection_import or approval or connection or task or activity) and (
+        if not (shared_model or campaign_suggestion or selection_import or approval or connection or integrations
+                or task or activity) and (
             not path or (path[1] == "agents" and path[3] != "sync")
         ):
             self.reply(404, {"message": "Unknown workspace request."})
             return
         try:
             connection_refresh = path and path[3] == "tool-connections"
-            if (approval or connection or connection_refresh or campaign_suggestion) and self.headers.get_content_type() != "application/json":
+            if (approval or connection or integrations or connection_refresh or campaign_suggestion) \
+                    and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "This update requires a JSON request.")
             if task and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "Task updates require a JSON request.")
             request = self.read_update(1024 if approval or connection_refresh or campaign_suggestion
-                                       else 4096 if connection else 32 * 1024 if task else MAX_FILE_SIZE)
-            if connection:
+                                       else 4096 if connection or integrations else 32 * 1024 if task else MAX_FILE_SIZE)
+            if integrations:
+                result = update_campaign_integrations(self.server.root, integrations[1], request, self.server.edit_lock)
+            elif connection:
                 binding = request.get("binding") if isinstance(request, dict) else None
                 private = isinstance(binding, dict) and connection_state.matches(connection_state.WORKSPACE_ENDPOINT, binding.get("endpoint_id"))
                 accepted = private and external_mcp.admin_allowed(self.server.root.parent, self.headers.get_all(external_mcp.ADMIN_HEADER, []))

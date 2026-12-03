@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { saveCampaignIntegrationConnectionAction } from "@/app/actions/workspace";
+import { saveCampaignIntegrationConnectionAction, updateCampaignToolAction } from "@/app/actions/workspace";
 import { OperationProgress } from "@/components/apps-runtime";
+import { InstantSetupGuide } from "@/components/campaign-tool-picker";
 import { InstallConfirm } from "@/components/install-confirm";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -22,12 +23,16 @@ function startLink(campaign: string, app: string) {
 
 type InstallCheck = { row: ToolIntegration; revision: string; attempt: number };
 
-function composioStatus(status: CampaignToolConnections, toolkit: string | null, check?: string) {
+export const instantStatus = "Composio Instant · no account needed";
+
+function composioStatus(status: CampaignToolConnections, toolkit: string | null, check?: string, instant?: boolean) {
   if (!toolkit) return "No Composio toolkit is mapped";
-  if (check === "unavailable") return "Couldn’t check Composio";
   if (!status.configured) return "Composio setup required";
   const connected = status.connections[toolkit];
   if (connected === true) return "Composio account authorized";
+  // Instant toolkits run on the Composio balance without a connected account.
+  if (instant || check === "instant") return instantStatus;
+  if (check === "unavailable") return "Couldn’t check Composio";
   if (check === "needs-setup" || connected === false) return "Not connected";
   return check === "not-selected" ? "The agent will check this toolkit before saving" : "Couldn’t check Composio";
 }
@@ -53,13 +58,15 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
   const currentExternal = current?.source === "external-mcp" ? row.external_endpoints.find(({ id }) => id === current.endpoint_id) : undefined;
   const hasSavedSource = Boolean(current || row.explicit);
   const currentSource = currentExternal ? `${currentExternal.name} · External MCP` : labels[current?.source ?? "none"];
-  const composioState = composioStatus(status, row.composio, row.composio_status);
+  const composioState = composioStatus(status, row.composio, row.composio_status, row.composio_instant);
   const externalState = !currentExternal ? "Saved External MCP is no longer approved" : row.applied ? "Connected" : null;
   const activeState = current?.source === "oma-managed" ? localReadiness[local.replaced ? "replaced" : local.state]
     : current?.source === "external-mcp" ? externalState
       : current?.source === "composio" ? composioState : null;
   const composioConnected = row.composio && status.configured ? status.connections[row.composio] : undefined;
-  const needsComposioAuth = composioConnected === false && (!hasSavedSource || current?.source === "composio");
+  const needsComposioAuth = composioConnected === false && !row.composio_instant
+    && (!hasSavedSource || current?.source === "composio");
+  const [removing, setRemoving] = useState(false);
   const canEdit = Boolean(revision) && !disabled && !pending;
   const externalChoices = externalMcpChoices(row);
   const sources = toolSourceOptions(row).filter(({ source: option }) => option !== "external-mcp" || !externalChoices.length);
@@ -104,6 +111,24 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
     }
   }
 
+  async function removeTool() {
+    if (!canEdit || !revision || saving.current) return;
+    if (!window.confirm(`Remove ${row.name} from this campaign’s tools? Its saved source is removed too.`)) return;
+    saving.current = true;
+    setRemoving(true);
+    setError(undefined);
+    try {
+      const result = await updateCampaignToolAction(campaignId, row.id, "remove", revision);
+      if (result.staged) return refresh();
+      setError(result.error ?? "Couldn’t remove the tool. Refresh connections and try again.");
+    } catch {
+      setError("Couldn’t remove the tool. Refresh connections and try again.");
+    } finally {
+      saving.current = false;
+      setRemoving(false);
+    }
+  }
+
   const canCheckInstall = canEdit && editing && source === "oma-managed" && campaignAppMissing(row) && !operation;
   // Scope the result to the selected source and the exact fresh campaign snapshot.
   const check = useMemo(() => canCheckInstall && revision ? { row, revision, attempt: checkAttempt } : undefined,
@@ -131,11 +156,15 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
           <p className="campaign-tools-status">{hasSavedSource
             ? `${row.applied ? "Current source" : "Saved source"}: ${currentSource}` : "No source chosen"}</p>
           {activeState && <p className="campaign-tools-status"
-            data-connected={["Connected", "Composio account authorized"].includes(activeState) || undefined}>{activeState}</p>}
+            data-connected={["Connected", "Composio account authorized", instantStatus].includes(activeState) || undefined}>{activeState}</p>}
           {current?.source !== "composio" && composioConnected === true && <p className="campaign-tools-status">
             Composio account authorized · not selected for this campaign
           </p>}
           {!current && needsComposioAuth && <p className="campaign-tools-status">Not connected</p>}
+          {current?.source !== "composio" && composioConnected !== true && row.composio_instant && status.configured
+            && <p className="campaign-tools-status">{instantStatus} · choose Composio to use it</p>}
+          {row.composio_instant && composioConnected !== true && status.configured && !editing
+            && <InstantSetupGuide summary="Turn on Composio Instant to use this tool" />}
           {current?.source === "oma-managed" && !local.replaced && local.url && <p className="campaign-tools-status">{local.url}</p>}
           {!row.applied && <p className="campaign-integration-saved" role="status">
             {hasSavedSource ? "Saved · sync required" : "Sync required"}
@@ -150,8 +179,11 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
             onClick={() => { setSelection({ source: "" }); setError(undefined); setEditing(!editing); }}>
             {editing ? "Cancel" : "Change source"}
           </Button>
+          <Button type="button" variant="ghost" size="sm" disabled={!canEdit || removing}
+            onClick={() => void removeTool()}>{removing ? "Removing…" : "Remove"}</Button>
         </span>
       </div>
+      {!editing && error && <p className="form-error" role="alert">{error}</p>}
       {editing && <div className="campaign-integration-panel">
         <label>Connection source
           <NativeSelect ref={sourcePicker} value={sourceValue} disabled={!canEdit}
@@ -167,6 +199,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
               {labels[option]}{!enabled && option === "oma-managed" && " — no connector yet"}
               {!enabled && option === "composio" && " — no toolkit mapping"}
               {option === "composio" && composioConnected === true && " — authorized"}
+              {option === "composio" && composioConnected !== true && row.composio_instant && " — Instant, no account needed"}
             </option>)}
             {externalChoices.length > 0 && <optgroup label="External MCPs">
               {externalChoices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
@@ -195,7 +228,9 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
           {local.state === "stopped" && <Link href={startLink(campaignId, row.id)} prefetch={false}>Start in Apps</Link>}
           {["uninitialized", "unhealthy", "no-url", "replaced", "unavailable"].includes(local.state) && <Link href="/apps" prefetch={false}>Open Apps</Link>}
         </div>}
-        {source === "composio" && <p>{composioState}. {status.configured
+        {source === "composio" && row.composio_instant && composioConnected !== true
+          && <InstantSetupGuide open summary="Use this tool with Composio Instant" />}
+        {source === "composio" && !row.composio_instant && <p>{composioState}. {status.configured
           ? <a href={dashboard} target="_blank" rel="noreferrer">Open Composio Connect</a>
           : <Link href="/settings#composio-url">Open Composio settings</Link>}</p>}
         {source === "external-mcp" && !externalChoices.length && <p className="campaign-integration-preview">

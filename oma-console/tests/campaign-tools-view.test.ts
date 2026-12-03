@@ -216,3 +216,15 @@ test("only a different approved External MCP endpoint is a complete new choice",
   assert.deepEqual(choice({ source: "external-mcp", endpointId: "endpoint-2" }, saved), { source: "external-mcp", endpoint_id: "endpoint-2" });
   assert.equal(choice({ source: "external-mcp", endpointId: "revoked" }, saved), undefined);
 });
+
+test("an Instant Composio toolkit can be chosen without a connected account", () => {
+  const instant: ToolIntegration = {
+    ...row, id: "composio-search", name: "Composio Search", local: false, composio: "composio_search",
+    deployments: [], local_status: "unsupported", composio_status: "needs-setup", composio_instant: true,
+  };
+  const unconnected: CampaignToolConnections = { configured: true, connections: { composio_search: false } };
+  const local = localAppPreview(instant);
+  assert.deepEqual(connectionForSource(instant, unconnected, local, { source: "composio" }), { source: "composio" });
+  assert.equal(connectionForSource({ ...instant, composio_instant: false }, unconnected, local, { source: "composio" }), undefined);
+  assert.equal(connectionForSource(instant, { ...unconnected, configured: false }, local, { source: "composio" }), undefined);
+});
