@@ -1,0 +1,51 @@
+id: shlink
+name: Shlink
+version: 5.1.9
+description: URL shortener with click tracking and a REST API, backed by PostgreSQL with logical backups
+resources:
+  memory_mb: 512
+  disk_mb: 1024
+requires:
+  - traefik
+main_service: shlink
+routes:
+  # Short links and the REST API share this host, so it should be short and public.
+  - name: web
+    service: shlink
+    port: 8080
+    host: "{appId}.{base_domain}"
+volumes:
+  - key: pgdata
+    backup: skip
+  - key: dump
+    backup: files
+stop_during_backup: true
+env:
+  - name: POSTGRES_PASSWORD
+    generate: password:32
+    secret: true
+  # Shlink creates this admin API key on first start and keeps it; later values are ignored.
+  - name: SHLINK_API_KEY
+    generate: token:64
+    secret: true
+  # Short links are built from this, and the app is recreated with the new value when a domain or tunnel changes.
+  - name: PUBLIC_URL
+    value: "{url:web}"
+hooks:
+  setup:
+    service: shlink
+    script: hooks/app.sh
+    timeout: 120
+  verify:
+    service: shlink
+    script: hooks/app.sh
+    timeout: 60
+  pre_backup:
+    service: db
+    script: hooks/dump.sh
+    timeout: 300
+  post_restore:
+    service: db
+    script: hooks/load.sh
+    timeout: 300
+ready_timeout: 180
