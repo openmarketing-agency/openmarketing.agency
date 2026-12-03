@@ -138,11 +138,13 @@ For Telegram, Discord, Slack, and Signal, enter just your own ID as the allowed 
 - **Signal** sends alerts to the single allowed account. If you allowed your linked number, look in **Note to Self**.
 - **Personal WhatsApp** sends alerts to **Message yourself**.
 
-- **Slack** shows buttons on automatic alerts. Select **Approve and queue** for a publication, **Comment** for a blocker, or **Answer** for a Console question.
-- **Signal and personal WhatsApp** use replies. Reply `approve` to the publication alert, send your comment as a reply to the blocker alert, or reply to a Console question with your answer. You can also use the command printed in the alert.
-- **Discord** shows **Approve and queue** on publication alerts in your private bot chat. **Telegram** supports publication and blocker actions in automatic alerts.
+In **Telegram**, **Discord**, and **Slack**, select **Comment** on a blocker alert to leave a note or **Unblock** to resume the task. Discord and Slack open a form. In Telegram, answer the bot’s reply prompt.
 
-When the Console asks for tool approval, Slack offers **Approve once** and **Deny**. In Signal and WhatsApp, reply `approve` or `deny` to that alert. Review incidents on **Incidents** and onboarding plans on the onboarding progress page.
+In **Signal** and **personal WhatsApp**, reply to the blocker alert with your comment or reply `unblock` to resume. You can also use the command shown in the alert, such as `comment 1a2b3c4d Use the brand account` or `unblock 1a2b3c4d`.
+
+Discord and Slack show **Approve and queue** for publications, **Answer** for Console questions, and **Approve once** or **Deny** for Console tool approvals. In Signal and WhatsApp, reply `approve` to a publication, reply with your answer to a Console question, or reply `approve` or `deny` to a tool approval. Review incidents on **Incidents** and onboarding plans on the onboarding progress page.
+
+After updating OMA Agent, look for a new Discord alert with buttons for a task that is still blocked.
 
 #### Custom alert destinations
 

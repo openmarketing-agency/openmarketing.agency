@@ -3583,19 +3583,40 @@ def _landing_status_after_parents(conn: sqlite3.Connection, task_id: str) -> str
     return "ready" if _parents_satisfied(conn, task_id) else "todo"
 
 
-def unblock_task(conn: sqlite3.Connection, task_id: str) -> bool:
+def latest_block_event(conn: sqlite3.Connection, task_id: str) -> sqlite3.Row | None:
+    """Read the newest transition that starts or ends a blocker alert."""
+    return conn.execute(
+        """SELECT id, kind, payload FROM task_events
+           WHERE task_id = ? AND kind IN ('blocked', 'gave_up', 'unblocked')
+           ORDER BY id DESC LIMIT 1""",
+        (task_id,),
+    ).fetchone()
+
+
+def unblock_task(
+    conn: sqlite3.Connection, task_id: str, *, expected_block_event_id: int | None = None,
+) -> bool:
     """``blocked``/``scheduled`` -> its resumable phase (parent re-gated; ``review``
-    when that is where it left off), closing any leaked run first."""
+    when that is where it left off), closing any leaked run first.
+
+    An alert may require its original block event to still identify the current blocker.
+    Event ID 0 represents a blocked task without a recorded transition.
+    """
     from hermes_cli.oma_campaigns.admission import board_work_paused
 
     now = int(time.time())
     with write_txn(conn):
+        status = _task_status(conn, task_id)
+        if expected_block_event_id is not None:
+            event = latest_block_event(conn, task_id)
+            if status != "blocked" or (event["id"] if event else 0) != expected_block_event_id:
+                return False
         held = conn.execute("SELECT publication_hold FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if held and held[0] and board_work_paused(conn, task_id=task_id, publication_release=True):
             return False
         resume_status = (
             _resume_status_from_events(conn, task_id)
-            if _task_status(conn, task_id) == "blocked"
+            if status == "blocked"
             else "ready"
         )
         _reclaim_dangling_run(

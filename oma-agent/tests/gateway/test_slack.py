@@ -4423,7 +4423,8 @@ async def test_personal_oma_slack_buttons_use_verified_message_and_actor(adapter
 
 
 @pytest.mark.asyncio
-async def test_personal_oma_slack_modal_uses_the_submitting_workspace_and_member(adapter, monkeypatch):
+@pytest.mark.parametrize("accepted", [True, False])
+async def test_personal_oma_slack_modal_acknowledges_before_applying_reply(adapter, monkeypatch, accepted):
     from gateway import oma_alert_actions as actions
 
     team_id, user_id, chat_id, ts = "T012345", "U123USER", "D123DM", "1700000000.000123"
@@ -4431,7 +4432,14 @@ async def test_personal_oma_slack_modal_uses_the_submitting_workspace_and_member
     adapter._team_clients = {team_id: client}
     client.views_open = AsyncMock()
     client.chat_postMessage = AsyncMock()
-    personal = AsyncMock(return_value=actions.ActionResult(True, "Answer sent.", final=True))
+    client.chat_postEphemeral = AsyncMock()
+    ack = AsyncMock()
+
+    async def apply_reply(*args, **kwargs):
+        ack.assert_awaited_once_with()
+        return actions.ActionResult(accepted, "Answer sent to <@U123USER>." if accepted else "Alert expired.", final=True)
+
+    personal = AsyncMock(side_effect=apply_reply)
     legacy = AsyncMock()
     label = AsyncMock(return_value="Private question")
     monkeypatch.setattr(actions, "act_on_personal_alert", personal, raising=False)
@@ -4450,10 +4458,20 @@ async def test_personal_oma_slack_modal_uses_the_submitting_workspace_and_member
     invalid_ack.assert_awaited_once_with(response_action="errors", errors={"oma_alert_comment_block": "Open this alert in your Slack DM."})
     personal.assert_not_awaited()
 
-    await adapter._handle_oma_alert_comment(AsyncMock(), body, view)
+    await adapter._handle_oma_alert_comment(ack, body, view)
+    ack.assert_awaited_once_with()
     personal.assert_awaited_once_with("slack", chat_id, user_id, ts, "Reviewer", "comment", code, "6:00 PM", scope_id=team_id)
     legacy.assert_not_awaited()
-    client.chat_postMessage.assert_awaited_once_with(channel=chat_id, thread_ts=ts, text="Answer sent.")
+    if accepted:
+        client.chat_postMessage.assert_awaited_once_with(
+            channel=chat_id, thread_ts=ts, text="Answer sent to &lt;@U123USER&gt;.", mrkdwn=False,
+        )
+        client.chat_postEphemeral.assert_not_awaited()
+    else:
+        client.chat_postEphemeral.assert_awaited_once_with(
+            user=user_id, channel=chat_id, thread_ts=ts, text="Alert expired.", mrkdwn=False,
+        )
+        client.chat_postMessage.assert_not_awaited()
 
 
 class TestEnsureDmConversation:

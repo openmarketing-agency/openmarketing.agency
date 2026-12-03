@@ -664,14 +664,14 @@ class TestNamedConnectFailures:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("passkey", [True, False])
+@pytest.mark.parametrize(("returncode", "error_code", "retryable", "guidance"), [
+    (78, "whatsapp_passkey_required", False, "hermes whatsapp --passkey-browser"),
+    (79, "whatsapp_logged_out", False, "Relink WhatsApp in Channels"),
+    (1, "whatsapp_bridge_exited", True, "code 1"),
+])
 @pytest.mark.parametrize("startup", [True, False])
-async def test_passkey_required_stops_retries_at_startup_and_during_polling(passkey, startup):
-    from plugins.platforms.whatsapp.adapter import PASSKEY_REQUIRED_EXIT
-
-    # bridge.passkey.test.mjs asserts the bridge really exits 78 on a gateway-mode passkey challenge.
-    assert PASSKEY_REQUIRED_EXIT == 78
-    returncode, retryable = (PASSKEY_REQUIRED_EXIT, False) if passkey else (1, True)
+async def test_bridge_exit_classification_at_startup_and_during_polling(returncode, error_code, retryable, guidance, startup):
+    # bridge.passkey.test.mjs exercises these exit codes in the actual Node bridge.
     adapter = _make_adapter()
     adapter._bridge_process = MagicMock(returncode=returncode, **{"poll.return_value": returncode})
     adapter._notify_fatal_error = AsyncMock()
@@ -682,6 +682,5 @@ async def test_passkey_required_stops_retries_at_startup_and_during_polling(pass
         assert await adapter._check_managed_bridge_exit()
         adapter._notify_fatal_error.assert_awaited_once()
     assert adapter.fatal_error_retryable is retryable
-    assert adapter.fatal_error_code == ("whatsapp_bridge_exited" if retryable else "whatsapp_passkey_required")
-    if not retryable:
-        assert "hermes whatsapp --passkey-browser" in adapter.fatal_error_message
+    assert adapter.fatal_error_code == error_code
+    assert guidance in adapter.fatal_error_message

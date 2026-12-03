@@ -128,8 +128,9 @@ try {
   SCRIPT_HASH = digest.digest('hex').slice(0, 16);
 } catch {}
 const PAIR_ONLY = args.includes('--pair-only');
-// Exit status the gateway adapter reads as a non-retryable "pair with a passkey first" (PASSKEY_REQUIRED_EXIT in adapter.py).
+// The gateway adapter treats exits requiring a new pairing as non-retryable.
 const PASSKEY_REQUIRED_EXIT = 78;
+const LOGGED_OUT_EXIT = 79;
 const PAIR_JSON = args.includes('--pair-json');
 const PASSKEY_BROWSER = getArg('passkey-browser', '');
 let passkeySigner;
@@ -503,9 +504,9 @@ async function startSocket() {
       if (reason === DisconnectReason.loggedOut) {
         emitPairEvent({ event: 'error', error: 'logged_out', reason });
         if (!PAIR_JSON) {
-          console.log('❌ Logged out. Delete session and restart to re-authenticate.');
+          console.log('❌ WhatsApp logged out. Relink the device to reconnect.');
         }
-        process.exit(1);
+        process.exit(PAIR_ONLY ? 1 : LOGGED_OUT_EXIT);
       } else {
         // 515 = restart requested (common after pairing). Always reconnect.
         emitPairEvent({ event: 'disconnected', reason });

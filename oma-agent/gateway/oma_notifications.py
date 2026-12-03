@@ -116,7 +116,9 @@ class Destination:
         return kind == "approval" and self.automatic and self.platform == "discord" and bool(self.user_id)
 
     def personal_actions(self, kind: AlertKind) -> bool:
+        # Previously sent Discord publication buttons keep their own receipt and action binding.
         return (self.automatic and self.platform in PERSONAL_ALERT_PLATFORMS and kind in PERSONAL_ALERT_KINDS
+                and not self.discord_dm_approval(kind)
                 and (self.platform != "slack" or bool(self.scope_id)))
 
     def has_private_details(self) -> bool:

@@ -1663,9 +1663,9 @@ An explicit `gateway.oma_notifications.destinations` entry takes precedence over
 
 `gateway.oma_notifications.console_url` is the OMA Console origin used to build review links. An approval alert shows the campaign, the post title, the platform and account, the release time, and a review link when configured. Private actionable alerts in Telegram, Slack, Signal, and personal WhatsApp include a separate message with the draft text or blocker details. Where the platform supports it, the first image follows as a separate message.
 
-Automatic Slack, Signal, and personal WhatsApp alerts support publication approvals, blocker comments, and answers to open Console questions. Slack provides buttons and a reply form. In Signal or WhatsApp, reply to the alert or use the printed command. For a Console tool approval, use **Approve once** or **Deny** in Slack, or reply `approve` or `deny` in Signal or WhatsApp. The action applies to the exact alert and its current private recipient.
+In an automatic Telegram, Discord, or Slack DM, choose **Comment** to leave a note on a blocker or **Unblock** to resume the task. Discord and Slack open a form. Telegram asks for a reply. Discord sends the blocker details before the alert. In Signal and personal WhatsApp, reply to the blocker alert with the comment or with `unblock`, or use the command printed in the alert.
 
-Automatic Discord publication alerts show **Approve and queue** in the recipient’s DM. Automatic Telegram and explicitly configured destination chats support publication and blocker actions. To act from a text alert, reply `approve` to a publication, reply with your comment to a blocker, or reply `unblock` to resume the task.
+Discord and Slack provide buttons for publication approvals, open Console questions, and Console tool approvals. In Signal or personal WhatsApp, reply `approve` to a publication, reply with your answer to a Console question, or reply `approve` or `deny` to a Console tool approval. The action applies to the exact alert and its current private recipient. A configured destination that displays a text alert can use the commands shown in that alert.
 
 Review open incidents on **Incidents** and confirm plans on the onboarding progress page. Enter credentials or answer informal questions where the agent requests them.
 
