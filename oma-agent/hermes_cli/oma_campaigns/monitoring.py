@@ -33,6 +33,8 @@ _METRIC = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
 SOURCE_READS = {
     "listmonk": "Listmonk API: subscriber totals and per-list counts, new and unsubscribed subscribers, and for each "
                 "sent campaign its sent count, views (opens), link clicks and bounces.",
+    "shlink": "Shlink API: the campaign's short links (filter by tag or search term) and, for each link or tag, its "
+              "visits over a date range with referrer and bot flag, so clicks per link, per tag and per day.",
     "google-analytics": "GA4 reports: sessions, users, engagement, events and conversions, landing pages, and traffic "
                         "filtered by source, medium or campaign (for example utm_source=newsletter).",
     "google-search-console": "Search Console: clicks, impressions, CTR and position by query and page.",

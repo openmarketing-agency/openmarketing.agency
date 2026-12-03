@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from . import integration_bindings
-from .integration_bindings import resolve_listmonk, resolve_wordpress, site_url
+from .integration_bindings import resolve_listmonk, resolve_shlink, resolve_wordpress, site_url
 from .openscreen_files import _NAME, _saves_dir
 
 _METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
@@ -46,6 +46,21 @@ APPS = {
             "status and the response body."
         ),
         "resolve": resolve_listmonk,
+        "prefix": "/api/",
+    },
+    "shlink": {
+        "tool": "shlink_api",
+        "description": (
+            "Call this campaign's Shlink REST API, its own URL shortener. `path` starts with /rest/v3/. Create a "
+            "tracked short link with POST /rest/v3/short-urls and body {\"longUrl\": \"https://...\", \"tags\": [...]}; "
+            "add `customSlug` for a readable code and `title` to label it. The response's `shortUrl` is the link to "
+            "share. Read clicks with GET /rest/v3/short-urls/{shortCode}/visits or /rest/v3/tags/{tag}/visits, list "
+            "links with GET /rest/v3/short-urls (query `searchTerm`, `tags[]`), and edit with PATCH "
+            "/rest/v3/short-urls/{shortCode}. Returns the HTTP status and the response body."
+        ),
+        "resolve": resolve_shlink,
+        "prefix": "/rest/",
+        "uploads": False,
     },
 }
 
@@ -80,18 +95,20 @@ def _configurable(binding: dict) -> bool:
 def tools(app: str, binding: dict | None = None) -> list[dict]:
     spec = APPS[app]
     settings = [_settings_tool(app)] if binding and _configurable(binding) else []
+    properties = {
+        "method": {"type": "string", "enum": list(_METHODS)},
+        "path": {"type": "string", "description": "API path, beginning with /."},
+        "query": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}},
+        "body": {"description": "JSON request body."},
+    }
+    if spec.get("uploads", True):
+        properties["file"] = {"type": "string", "description": "Upload this file from your saves/ folder as the request body."}
     return [*settings, {
         "name": spec["tool"],
         "description": spec["description"],
         "inputSchema": {
             "type": "object",
-            "properties": {
-                "method": {"type": "string", "enum": list(_METHODS)},
-                "path": {"type": "string", "description": "API path, beginning with /."},
-                "query": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}},
-                "body": {"description": "JSON request body."},
-                "file": {"type": "string", "description": "Upload this file from your saves/ folder as the request body."},
-            },
+            "properties": properties,
             "required": ["method", "path"],
             "additionalProperties": False,
         },
@@ -171,11 +188,13 @@ def call(home: Path, app: str, binding: dict, agent: str, name: str, arguments: 
     if name == f"{app}_settings":
         return settings(app, binding, agent, arguments)
     method, path, query = arguments.get("method"), arguments.get("path"), arguments.get("query", {})
+    prefix = APPS[app].get("prefix", "/")
     if (method not in _METHODS or not isinstance(path, str) or len(path) > 2048 or not _PATH.fullmatch(path)
             or "//" in path or any(part in (".", "..") for part in path.split("/"))
-            or (app == "listmonk" and not path.startswith("/api/"))):
-        return _message("Use method GET, POST, PUT, PATCH or DELETE and an API path beginning with /"
-                        + (" (Listmonk paths begin with /api/)." if app == "listmonk" else "."))
+            or not path.startswith(prefix)):
+        return _message(f"Use method GET, POST, PUT, PATCH or DELETE and an API path beginning with {prefix}.")
+    if "file" in arguments and not APPS[app].get("uploads", True):
+        return _message(f"The {app} API takes no file uploads.")
     if not isinstance(query, dict) or any(not isinstance(key, str) or type(value) not in (str, int, float, bool)
                                           for key, value in query.items()):
         return _message("query must map names to strings, numbers or booleans.")
@@ -196,7 +215,10 @@ def call(home: Path, app: str, binding: dict, agent: str, name: str, arguments: 
             request["headers"] = {"Content-Type": content_type, "Content-Disposition": f'attachment; filename="{filename}"'}
     elif "body" in arguments:
         request["json"] = arguments["body"]
-    auth = (target["username"], target.get("application_password") or target["api_token"])
+    # Shlink authenticates with its own header; the others use HTTP basic auth.
+    auth = None if app == "shlink" else (target["username"], target.get("application_password") or target["api_token"])
+    if app == "shlink":
+        request["headers"] = {**request.get("headers", {}), "X-Api-Key": target["api_key"], "Accept": "application/json"}
     try:
         url, params, headers = _target(app, target["url"], path, {k: str(v).lower() if type(v) is bool else v
                                                                   for k, v in query.items()})
