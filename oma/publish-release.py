@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish all supported hosts to R2 before advertising a stable OMA release."""
+"""Publish selected release assets to R2 before advertising a stable OMA release."""
 
 import argparse
 import hashlib
@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 PREFIX = {"stack": "versions", "cli": "oma-cli/versions"}
+PLATFORMS = tuple(f"{system}/{arch}" for system in ("linux", "darwin") for arch in ("amd64", "arm64"))
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 CONFLICT = re.compile(r"\((?:PreconditionFailed|ConditionalRequestConflict|OperationAborted|409|412)\)")
 # https://developers.cloudflare.com/r2/platform/limits/#user-content-fn-4
@@ -29,7 +30,11 @@ def aws(endpoint, operation, *args):
     )
 
 
-def update_index(bucket, endpoint, key, version, *, darwin=False, bundles=False):
+def version_list(values):
+    return isinstance(values, list) and all(isinstance(v, str) and VERSION.fullmatch(v) for v in values)
+
+
+def update_index(bucket, endpoint, key, version, *, darwin=False, bundles=False, platform=None):
     common = ("--bucket", bucket, "--key", key)
     with tempfile.TemporaryDirectory() as work:
         body = Path(work) / "releases.json"
@@ -38,11 +43,11 @@ def update_index(bucket, endpoint, key, version, *, darwin=False, bundles=False)
             if current.returncode == 0:
                 etag = json.loads(current.stdout).get("ETag")
                 old = json.loads(body.read_text(encoding="utf-8"))
-                versions = old.get("versions") if isinstance(old, dict) else None
-                mac = old.get("darwin", []) if isinstance(old, dict) else []
-                if not etag or not isinstance(versions, list) or not all(
-                    isinstance(v, str) and VERSION.fullmatch(v) for v in versions
-                ) or not isinstance(mac, list) or not all(isinstance(v, str) and v in versions for v in mac):
+                if not isinstance(old, dict):
+                    raise ValueError(f"Invalid R2 index {key}; refusing to overwrite it.")
+                versions = old.get("versions")
+                mac = old.get("darwin", [])
+                if not etag or not version_list(versions) or not version_list(mac) or not all(v in versions for v in mac):
                     raise ValueError(f"Invalid R2 index {key}; refusing to overwrite it.")
                 condition = ("--if-match", etag)
             elif "(NoSuchKey)" in current.stderr or "(404)" in current.stderr:
@@ -53,15 +58,25 @@ def update_index(bucket, endpoint, key, version, *, darwin=False, bundles=False)
             def ordered(values):
                 return sorted(set(values), key=lambda v: tuple(map(int, v.split("."))), reverse=True)
 
-            if bundles:
-                bundled = old.get("bundles", [])
-                if not isinstance(bundled, list) or not all(
-                    isinstance(v, str) and VERSION.fullmatch(v) for v in bundled
-                ):
-                    raise ValueError(f"Invalid R2 bundle index {key}; refusing to overwrite it.")
+            platform_key = "bundlesByPlatform" if bundles else "versionsByPlatform"
+            by_platform = old.get(platform_key, {})
+            if not isinstance(by_platform, dict) or not all(
+                host in PLATFORMS and version_list(releases) for host, releases in by_platform.items()
+            ):
+                raise ValueError(f"Invalid R2 {platform_key} index {key}; refusing to overwrite it.")
+            bundled = old.get("bundles", []) if bundles else []
+            if not version_list(bundled):
+                raise ValueError(f"Invalid R2 bundle index {key}; refusing to overwrite it.")
+            if platform:
+                legacy = mac if platform.startswith("darwin/") else versions
+                selected = by_platform.get(platform, [])
+                if version in selected or version in (bundled if bundles else legacy):
+                    return
+                updated = {**old, platform_key: {**by_platform, platform: ordered([*selected, version])}}
+            elif bundles:
                 if version in bundled:
                     return
-                # Deployed CLIs only know about the separate legacy Agent assets.
+                # Keep all-platform bundles visible to clients that predate platform-specific discovery.
                 updated = {**old, "bundles": ordered([*bundled, version])}
             else:
                 if version in versions and (not darwin or version in mac):
@@ -85,7 +100,7 @@ def sha256(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def bundle_digests(archives, sidecars):
+def archive_digests(archives, sidecars):
     digests = {}
     for archive, sidecar in zip(archives, sidecars):
         name = archive.name.encode("ascii")
@@ -131,14 +146,16 @@ def require_public(base, key, size):
             raise ValueError(f"R2 public endpoint did not serve the expected object: {key}")
 
 
-def publish(channel, version, folder, bucket, endpoint, public_base):
+def publish(channel, version, folder, bucket, endpoint, public_base, *, platform=None):
     prefix = PREFIX[channel]
     if not VERSION.fullmatch(version):
         raise ValueError("Use a bare X.Y.Z version.")
     stack = channel == "stack"
+    if platform is not None and platform not in PLATFORMS:
+        raise ValueError("Select a supported platform for release publication.")
     project = "oma" if stack else "oma-cli"
-    archives = [folder / f"{project}-v{version}-{system}-{arch}.tar.gz"
-                for system in ("linux", "darwin") for arch in ("amd64", "arm64")]
+    archives = [folder / f"{project}-v{version}-{host.replace('/', '-')}.tar.gz"
+                for host in ((platform,) if platform else PLATFORMS)]
     sidecars = [path.with_name(f"{path.name}.sha256") for path in archives] if stack else [folder / "SHA256SUMS"]
     paths = archives + sidecars
     for path in paths:
@@ -149,14 +166,15 @@ def publish(channel, version, folder, bucket, endpoint, public_base):
             raise ValueError(f"Missing release asset: {path.name}")
         if stack and size > R2_SINGLE_UPLOAD_MAX:
             raise ValueError(f"{path.name} exceeds the R2 single-upload limit ({R2_SINGLE_UPLOAD_MAX} bytes).")
-    digests = bundle_digests(archives, sidecars) if stack else {}
+    # Restricted CLI releases have one archive, so SHA256SUMS uses the same single-line format.
+    digests = archive_digests(archives, sidecars) if stack or platform else {}
     for path in paths:
         key = f"{prefix}/{version}/{path.name}"
         upload_asset(bucket, endpoint, key, path, digest=digests.get(path))
         require_public(public_base, key, path.stat().st_size)
         print(f"Verified public R2 object: {key}", flush=True)
     index = f"{prefix}/releases.json"
-    update_index(bucket, endpoint, index, version, darwin=not stack, bundles=stack)
+    update_index(bucket, endpoint, index, version, darwin=not stack, bundles=stack, platform=platform)
     print(f"Published {version} in {index}", flush=True)
 
 
@@ -165,6 +183,7 @@ def main():
     parser.add_argument("channel", choices=PREFIX)
     parser.add_argument("version")
     parser.add_argument("assets", type=Path)
+    parser.add_argument("--platform", choices=PLATFORMS, help="Publish only this platform's archive and checksum.")
     args = parser.parse_args()
     for name in ("R2_BUCKET", "R2_ACCOUNT_ID", "R2_PUBLIC_URL", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
         if not os.environ.get(name):
@@ -178,7 +197,7 @@ def main():
         parser.error("R2_ACCOUNT_ID is not a Cloudflare account ID.")
     endpoint = f"https://{account}.r2.cloudflarestorage.com"
     try:
-        publish(args.channel, args.version, args.assets, os.environ["R2_BUCKET"], endpoint, base)
+        publish(args.channel, args.version, args.assets, os.environ["R2_BUCKET"], endpoint, base, platform=args.platform)
     except (OSError, ValueError) as exc:
         raise SystemExit(f"OMA R2 release: {exc}") from exc
 
