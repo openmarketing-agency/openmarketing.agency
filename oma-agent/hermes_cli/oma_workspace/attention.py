@@ -133,15 +133,6 @@ def _blocked_tasks(board: dict) -> list[AttentionItem]:
         return [_task_item(conn, board, task) for task in kanban_db.list_tasks(conn, status="blocked")]
 
 
-def _latest_block_event(conn: sqlite3.Connection, task_id: str) -> sqlite3.Row | None:
-    return conn.execute(
-        """SELECT id, kind, payload FROM task_events
-           WHERE task_id = ? AND kind IN ('blocked', 'gave_up', 'unblocked')
-           ORDER BY id DESC LIMIT 1""",
-        (task_id,),
-    ).fetchone()
-
-
 def _block_reason(event: sqlite3.Row | None, task: kanban_db.Task) -> str:
     # A previous blocker must not supply a reason after an unblock.
     payload = json.loads(event["payload"] or "{}") if event and event["kind"] != "unblocked" else {}
@@ -170,7 +161,7 @@ def _blocker_overview(title: str, reason: str) -> tuple[str, str]:
 
 def _task_item(conn: sqlite3.Connection, board: dict, task: kanban_db.Task) -> AttentionItem:
     slug = board["slug"]
-    event = _latest_block_event(conn, task.id)
+    event = kanban_db.latest_block_event(conn, task.id)
     reason = _block_reason(event, task)
     label, summary = _blocker_overview(task.title, reason)
     return AttentionItem(
@@ -199,7 +190,7 @@ def read_blocker(home: Path, board: str, task_id: str, page: int) -> tuple[int, 
             task = kanban_db.get_task(conn, task_id)
             if task is None or task.status != "blocked":
                 raise WorkspaceError(409, "This task is no longer blocked.")
-            event = _latest_block_event(conn, task_id)
+            event = kanban_db.latest_block_event(conn, task_id)
             reason = _block_reason(event, task)
             size = 5
             comments = conn.execute(

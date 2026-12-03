@@ -70,13 +70,22 @@ test("Telegram setup gives users the commands and automatic alert steps in the U
 });
 
 test("personal channel guides explain how to respond to automatic alerts", () => {
-  const slack = renderToStaticMarkup(createElement(ChannelSetupGuide, { platform: "slack" }));
-  assert.match(slack, /Use the buttons on each alert to approve, comment, or answer/);
+  const telegram = renderToStaticMarkup(createElement(ChannelSetupGuide, { platform: "telegram" }));
+  assert.match(telegram, /<strong>Comment<\/strong> and reply to the bot’s prompt/);
+  assert.match(telegram, /<strong>Unblock<\/strong> to resume the task/);
+
+  for (const platform of ["discord", "slack"] as const) {
+    const html = renderToStaticMarkup(createElement(ChannelSetupGuide, { platform }));
+    assert.match(html, /<strong>Comment<\/strong> to open a form/);
+    assert.match(html, /<strong>Unblock<\/strong> to resume the task/);
+  }
 
   for (const platform of ["signal", "whatsapp"] as const) {
     const html = renderToStaticMarkup(createElement(ChannelSetupGuide, { platform }));
     assert.match(html, /Reply to the alert with <em>approve<\/em>, your comment, or your answer/);
     assert.match(html, /<em>deny<\/em> to stop it/);
+    assert.match(html, /<code>unblock<\/code>/);
+    assert.match(html, /use the command shown in the alert/);
   }
 });
 

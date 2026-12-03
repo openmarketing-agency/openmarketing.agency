@@ -53,7 +53,7 @@ _ACTION_KINDS = {
 }
 _RECORD_KINDS = frozenset(kind for kinds in _ACTION_KINDS.values() for kind in kinds)
 _CONSOLE_KINDS = frozenset(("tool_approval", "console_input"))
-PERSONAL_ALERT_PLATFORMS = frozenset(("slack", "signal", "whatsapp"))
+PERSONAL_ALERT_PLATFORMS = frozenset(("discord", "slack", "signal", "whatsapp"))
 PERSONAL_ALERT_KINDS = frozenset(("approval", "blocker", *_CONSOLE_KINDS))
 _COMMENT_TITLES = {"blocker": "Comment on blocker", "input": "Request plan changes", "console_input": "Answer OMA"}
 _STORE_LIMIT = 500
@@ -308,7 +308,7 @@ def _task(home: Path, record: dict, actor: str, action: str, body: str) -> Actio
     from hermes_cli import kanban_db
     from hermes_cli.kanban_db_connect import connect_closing
 
-    board, task_id = record["key"][0], record["key"][1]
+    board, task_id, block_event_id = record["key"]
     with bind_profile_scope(home, hydrate_secrets=False):
         if not kanban_db.board_exists(board) or kanban_db.read_board_metadata(board).get("archived"):
             return ActionResult(False, "This task's board is no longer available.", final=True)
@@ -321,7 +321,13 @@ def _task(home: Path, record: dict, actor: str, action: str, body: str) -> Actio
                 return ActionResult(True, f"💬 Comment added by {actor}.")
             if task.status != "blocked":
                 return ActionResult(False, "This task is no longer blocked.", final=True)
-            if not kanban_db.unblock_task(conn, task_id):
+            if not kanban_db.unblock_task(conn, task_id, expected_block_event_id=block_event_id):
+                current = kanban_db.get_task(conn, task_id)
+                if current is None or current.status != "blocked":
+                    return ActionResult(False, "This task is no longer blocked.", final=True)
+                event = kanban_db.latest_block_event(conn, task_id)
+                if (event["id"] if event else 0) != block_event_id:
+                    return ActionResult(False, "This task has a newer blocker. Use the latest alert.", final=True)
                 return ActionResult(False, "OMA could not unblock this task. Its campaign may be paused.")
     return ActionResult(True, f"▶️ Unblocked by {actor}.", final=True)
 
@@ -521,7 +527,7 @@ async def _connected_personal_chat(runner, platform: str, chat_id: str, user_id:
         chat = await asyncio.wait_for(adapter.oma_notification_dm("" if platform == "whatsapp" else user_id), timeout=3)
         if platform == "slack":
             return chat == chat_id and bool(scope_id) and adapter.oma_notification_scope(chat_id) == scope_id
-        return not scope_id and chat == chat_id == user_id
+        return not scope_id and chat == chat_id and (platform != "whatsapp" or chat_id == user_id)
     except Exception:
         logger.debug("OMA could not verify the private alert chat on %s.", platform)
         return False
@@ -637,7 +643,9 @@ def _personal_origins(home: Path, event: MessageEvent) -> tuple[tuple[str, str, 
             return ()
         senders = dict.fromkeys(value.lower() for value in (source.user_id, source.user_id_alt) if value)
         return tuple((sender, sender, "") for sender in senders)
-    if source.user_id and source.scope_id:
+    if platform == "discord" and source.user_id and not source.scope_id:
+        return ((source.chat_id, source.user_id, ""),)
+    if platform == "slack" and source.user_id and source.scope_id:
         return ((source.chat_id, source.user_id, source.scope_id),)
     return ()
 

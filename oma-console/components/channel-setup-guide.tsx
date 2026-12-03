@@ -15,6 +15,7 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
             <li>Send <code>/approval</code> to see posts waiting for approval or <code>/blockers</code> to see blocked tasks.</li>
           </ol>
           <p><strong>Get alerts in this chat.</strong> Keep only your own ID in <strong>Allowed Telegram user IDs</strong>. Once you tap <strong>Start</strong> in the bot chat, OMA automatically sends approval and blocker alerts there.</p>
+          <p><strong>Handle a blocker.</strong> Tap <strong>Comment</strong> and reply to the bot’s prompt, or tap <strong>Unblock</strong> to resume the task.</p>
         </>
       )}
       {platform === "whatsapp" && (
@@ -26,6 +27,7 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
             <li><strong>Send a test message.</strong> In WhatsApp, tap <strong>New chat</strong>, choose your own contact labeled <strong>Message yourself</strong>, and send <em>Hello</em>. Look for replies and automatic approval and blocker alerts in that chat.</li>
           </ol>
           <p><strong>Act on an alert.</strong> Reply to the alert with <em>approve</em>, your comment, or your answer. For a command approval, reply <em>approve</em> to run it once or <em>deny</em> to stop it.</p>
+          <p><strong>Handle a blocker.</strong> Reply to the blocker alert with your comment or send <code>unblock</code> as a reply to resume it. You can also use the command shown in the alert.</p>
           <p><strong>QR expired?</strong> Select <strong>Link WhatsApp</strong> again. If the device was unlinked and OMA shows a connection error, select <strong>Relink WhatsApp</strong>.</p>
         </>
       )}
@@ -42,7 +44,8 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
             <li><strong>Enter your details in OMA.</strong> In Discord, turn on <strong>User Settings → Advanced → Developer Mode</strong>. Right-click your own profile and select <strong>Copy User ID</strong>. Paste that number into <strong>Allowed Discord user IDs</strong> below. Paste the token and click <strong>Connect Discord</strong>, or leave the saved token blank and click <strong>Save credentials</strong>.</li>
             <li><strong>Start chatting.</strong> In OMA, click <strong>Refresh status</strong> and look for <strong>Connected</strong>. In Discord, open your server and click <strong>Show Member List</strong>. Click the bot, select <strong>Message</strong>, and send <em>Hello</em>.</li>
           </ol>
-          <p><strong>Get alerts in a DM.</strong> Keep only your own ID in <strong>Allowed Discord user IDs</strong>. OMA sends approval and blocker alerts to your private chat with the bot.</p>
+          <p><strong>Get alerts in a DM.</strong> Keep only your own ID in <strong>Allowed Discord user IDs</strong>. OMA sends approvals, blockers, and Console questions to your private chat with the bot.</p>
+          <p><strong>Handle a blocker.</strong> Read the details above the alert. Select <strong>Comment</strong> to open a form or <strong>Unblock</strong> to resume the task.</p>
           <p><strong>Chatting in a server channel?</strong> Type <code>@YourBot hello</code> and select the bot’s name from Discord’s suggestions. The bot may open a thread for its reply. Give it <strong>Create Public Threads</strong> and <strong>Send Messages in Threads</strong> in that channel.</p>
           <p><strong>Checking OMA items?</strong> Use <code>/approval</code> for pending publications and <code>/blockers</code> for blocked tasks in any chat where Hermes allows you to run commands. Use <code>/approve</code> when the agent asks you to approve a tool command.</p>
           <p><strong>Bot still offline?</strong> Check step 2 first. After saving the two switches, select <strong>Disconnect Discord</strong> in OMA, then <strong>Reconnect Discord</strong> once it shows <strong>Disconnected</strong>.</p>
@@ -62,6 +65,7 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
             <li><strong>Send a test message.</strong> Once OMA shows <strong>Connected</strong>, open your app under <strong>Apps</strong> in Slack and send <em>Hello</em> in <strong>Messages</strong>.</li>
           </ol>
           <p><strong>Get alerts in a DM.</strong> Keep only your own ID in <strong>Allowed Slack member IDs</strong>. OMA sends approvals, blockers, and questions to the app’s <strong>Messages</strong> tab. Use the buttons on each alert to approve, comment, or answer.</p>
+          <p><strong>Handle a blocker.</strong> Select <strong>Comment</strong> to open a form or <strong>Unblock</strong> to resume the task.</p>
           <p><strong>Can’t send a DM?</strong> Check the App Home Messages Tab settings. If you can send a message and get no reply, check that <code>message.im</code> is subscribed, reinstall after permission changes, and verify both tokens and your member ID. <a href="https://hermes-agent.nousresearch.com/docs/user-guide/messaging/slack#troubleshooting" target="_blank" rel="noreferrer">Hermes Slack troubleshooting</a></p>
         </>
       )}
@@ -72,6 +76,7 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
           <li>Enter the daemon’s loopback URL, linked phone number, and allowed sender numbers or UUIDs. Select <strong>Connect Signal</strong> and refresh the status.</li>
           <li>Message the linked account from an allowed sender. OMA sends approvals, blockers, and questions there when you save just one sender. If that’s your linked number, look in <strong>Note to Self</strong>.</li>
           <li>Reply to the alert with <em>approve</em>, your comment, or your answer. For a command approval, reply <em>approve</em> to run it once or <em>deny</em> to stop it.</li>
+          <li>Reply to a blocker alert with <code>unblock</code> to resume the task. You can also use the command shown in the alert.</li>
         </ol>
       )}
     </details>

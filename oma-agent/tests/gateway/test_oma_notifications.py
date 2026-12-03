@@ -435,10 +435,12 @@ async def test_connected_personal_channels_receive_both_alerts_and_retry(workspa
     )
     discord = adapters[Platform.DISCORD]
     discord.send_oma_alert.side_effect = [
-        SendResult(success=False), SendResult(success=True, message_id="123456789012345679"),
+        SendResult(success=False),
+        SendResult(success=True, message_id="123456789012345679"),
+        SendResult(success=True, message_id="123456789012345680"),
     ]
     await OmaNotifications(home).tick(runner)
-    assert discord.send_oma_alert.await_count == 1
+    assert [call.args[1].kind for call in discord.send_oma_alert.await_args_list] == ["approval", "blocker"]
 
     service = OmaNotifications(home)
     await service.tick(runner)
@@ -450,11 +452,12 @@ async def test_connected_personal_channels_receive_both_alerts_and_retry(workspa
         assert all(destination == chat_id for destination, _ in alerts)
         if platform == Platform.DISCORD:
             assert len(alerts) == 1 and "Choose the correct account." in alerts[0][1]
-            assert adapter.send_oma_alert.await_count == 2
-            sent = adapter.send_oma_alert.await_args
-            assert sent.args[0] == chat_id
-            assert [button.label for button in sent.args[1].buttons] == ["Approve and queue"]
-            assert sent.kwargs["metadata"]["oma_discord_dm_approval"] is True
+            _, blocker_card, publication_card = adapter.send_oma_alert.await_args_list
+            assert publication_card.args[0] == blocker_card.args[0] == chat_id
+            assert [button.label for button in publication_card.args[1].buttons] == ["Approve and queue"]
+            assert publication_card.kwargs["metadata"]["oma_discord_dm_approval"] is True
+            assert [button.label for button in blocker_card.args[1].buttons] == ["Comment", "Unblock"]
+            assert blocker_card.kwargs["metadata"]["oma_personal_alert"] is True
         elif platform == Platform.SLACK:
             assert len(alerts) == 2
             assert DRAFT["content"]["text"] in alerts[0][1]
@@ -473,7 +476,7 @@ async def test_connected_personal_channels_receive_both_alerts_and_retry(workspa
     await service.tick(runner)
     for adapter in adapters.values():
         adapter.send.assert_not_awaited()
-    assert discord.send_oma_alert.await_count == 2
+    assert discord.send_oma_alert.await_count == 3
 
 
 @pytest.mark.asyncio
@@ -599,13 +602,27 @@ async def test_automatic_personal_alerts_accept_approval_comments_and_console_an
         new_reply = incoming("Use the existing account.", "blocker")
         new_reply.reply_to_message_id = new_message_id
         assert "Comment added" in await intercept(new_reply)
+        atomic_config_replace(home / "config.yaml", {})
+
+    if slack:
+        code, message_id = records["blocker"]
+        result = await act_on_personal_alert(platform.value, chat, user, message_id, "Ana", "unblock", code, scope_id=scope)
+        assert result.ok and result.final
+    elif signal:
+        assert "Unblocked by Ana" in await intercept(incoming("unblock", "blocker"))
+    else:
+        event = incoming(f"unblock {records['blocker'][0]}", "blocker")
+        event.reply_to_message_id = None
+        assert "Unblocked by Ana" in await intercept(event)
+    assert read_attention(home, "blocker") == ([], False)
 
 
 @pytest.mark.asyncio
-async def test_discord_upgrades_pending_alert_and_binds_approval_to_the_dm_message(workspace, bundle, monkeypatch):
+async def test_discord_upgrades_pending_alerts_and_binds_actions_to_the_dm_message(workspace, bundle, monkeypatch):
     from gateway import oma_alert_actions
+    from gateway.platforms import api_server_authority_runs
 
-    home, source, _ = workspace
+    home, source, task = workspace
     config = source / "campaigns" / "demo" / "config.yaml"
     atomic_config_write(config, {**read_mapping(config), "model": "provider/test-model"})
     assert bundle[2](["install", "demo"]) == 0
@@ -613,22 +630,46 @@ async def test_discord_upgrades_pending_alert_and_binds_approval_to_the_dm_messa
     env = home / ".env"
     saved = f"DISCORD_BOT_TOKEN=fixture\nDISCORD_ALLOWED_USERS={user_id}\n"
     env.write_text(saved)
-    adapter = SimpleNamespace(
+    sent_ids = {
+        kind: str(int(message_id) + index)
+        for index, kind in enumerate(("approval", "blocker", "console_input", "tool_approval"))
+    }
+    class NativeDiscord(SimpleNamespace):
+        pass
+
+    adapter = NativeDiscord(
+        platform=Platform.DISCORD,
         is_connected=True,
         oma_notification_dm=AsyncMock(return_value=chat_id),
         send=AsyncMock(return_value=SendResult(success=True)),
-        send_oma_alert=AsyncMock(return_value=SendResult(success=True, message_id=message_id)),
+        send_oma_alert=AsyncMock(side_effect=lambda _chat, alert, **_: SendResult(
+            success=True, message_id=sent_ids[alert.kind],
+        )),
     )
-    runner = SimpleNamespace(config=GatewayConfig(), adapters={Platform.DISCORD: adapter},
-                             _thread_metadata_for_target=lambda *_args, **_kwargs: None)
+    runner = SimpleNamespace(
+        config=GatewayConfig(multiplex_profiles=False), adapters={Platform.DISCORD: adapter, Platform.API_SERVER: object()},
+        _owning_profile=lambda *_args: (True, "default"),
+        _thread_metadata_for_target=lambda *_args, **_kwargs: None,
+    )
     monkeypatch.setattr(oma_alert_actions, "_RUNNER", runner)
+    monkeypatch.setattr(api_server_authority_runs, "console_attention_details", lambda _runner: tuple(CONSOLE_PROMPTS))
+    respond = AsyncMock(return_value={"status": "resolved"})
+    monkeypatch.setattr(api_server_authority_runs, "respond_run", respond)
 
+    old_destination = Destination("discord", chat_id)
     item = read_attention(home, "approval")[0][0]
-    old_receipt = Destination("discord", chat_id).receipt("approval", item)
-    (source / "attention-receipts.json").write_text(json.dumps([old_receipt]))
+    blocker = read_attention(home, "blocker")[0][0]
+    (source / "attention-receipts.json").write_text(json.dumps([
+        old_destination.receipt("approval", item), old_destination.receipt("blocker", blocker),
+    ]))
     await OmaNotifications(home).tick(runner)
     await OmaNotifications(home).tick(runner)
-    adapter.send_oma_alert.assert_awaited_once()
+    cards = {call.args[1].kind: call.args[1] for call in adapter.send_oma_alert.await_args_list}
+    assert set(cards) == set(sent_ids)
+    assert adapter.send_oma_alert.await_count == len(sent_ids)
+    assert [button.label for button in cards["blocker"].buttons] == ["Comment", "Unblock"]
+    assert "preceding message" in cards["blocker"].button_text
+    assert "Choose the correct account." in adapter.send.await_args.args[1]
     code = item_code("approval", item)
 
     for chat, user, message in ((user_id, user_id, message_id), (chat_id, chat_id, message_id), (chat_id, user_id, chat_id)):
@@ -652,6 +693,45 @@ async def test_discord_upgrades_pending_alert_and_binds_approval_to_the_dm_messa
     with connect_campaign_data(source / "campaigns" / "demo") as conn:
         row = conn.execute("SELECT status, approved_by FROM publications WHERE id = ?", (PUBLICATION,)).fetchone()
     assert tuple(row) == ("approved", "Ana (discord)")
+
+    blocker_code = cards["blocker"].code
+    wrong_message = await act_on_personal_alert(
+        "discord", chat_id, user_id, message_id, "Ana", "unblock", blocker_code,
+    )
+    assert not wrong_message.ok and not wrong_message.final
+    invalid_recipient = await act_on_personal_alert(
+        "discord", chat_id, chat_id, sent_ids["blocker"], "Other", "comment", blocker_code, "Wrong user.",
+    )
+    assert not invalid_recipient.ok
+    comment = await act_on_personal_alert(
+        "discord", chat_id, user_id, sent_ids["blocker"], "Ana", "comment", blocker_code, "Use the brand account.",
+    )
+    assert comment.ok and not comment.final
+    origin = SessionSource(Platform.DISCORD, chat_id, chat_type="dm", user_id=user_id, user_name="Ana")
+    assert canonical_identity(origin, runner=runner, adapter=adapter, primary_home=home)
+    reply = MessageEvent(text="Access granted.", source=origin, reply_to_message_id=sent_ids["blocker"])
+    assert "Comment added" in await intercept(reply)
+    with connect_closing(board="default") as conn:
+        assert [comment.body for comment in kanban_db.list_comments(conn, task)] == [
+            "Use the brand account.", "Access granted.",
+        ]
+        assert kanban_db.get_task(conn, task).status == "blocked"
+    resumed = await act_on_personal_alert(
+        "discord", chat_id, user_id, sent_ids["blocker"], "Ana", "unblock", blocker_code,
+    )
+    assert resumed.ok and resumed.final
+    assert read_attention(home, "blocker") == ([], False)
+
+    answer = await act_on_personal_alert(
+        "discord", chat_id, user_id, sent_ids["console_input"], "Ana", "comment", cards["console_input"].code, "Nurses",
+    )
+    assert answer.ok and answer.final
+    assert respond.await_args.args[2] == {"request_id": "prompt-1", "execution_generation": 1, "answer": "Nurses"}
+    command = await act_on_personal_alert(
+        "discord", chat_id, user_id, sent_ids["tool_approval"], "Ana", "deny", cards["tool_approval"].code,
+    )
+    assert command.ok and command.final
+    assert respond.await_args.args[2] == {"request_id": "prompt-2", "execution_generation": 1, "choice": "deny"}
 
 
 @pytest.mark.asyncio
@@ -721,12 +801,44 @@ async def test_alert_chat_can_approve_comment_and_unblock(workspace, bundle):
     again = await act("telegram", "-100123456789", "Ana", "unblock", blocker)
     assert not again.ok and again.final and "no longer blocked" in again.message
 
+    with connect_closing(board="default") as conn:
+        assert kanban_db.block_task(conn, task, kind="capability", reason="Grant access to the account.")
+    stale = await act("telegram", "-100123456789", "Ana", "unblock", blocker)
+    assert not stale.ok and stale.final and "newer blocker" in stale.message
+    assert read_attention(home, "blocker")[0][0].reason == "Grant access to the account."
+
     approved = await act("telegram", "-100123456789", "Ana", "approve", approval, thread_id="22")
     assert approved.ok and approved.final and approved.message.startswith("✅ Approved by Ana (telegram).")
     with connect_campaign_data(source / "campaigns" / "demo") as conn:
         row = conn.execute("SELECT status, approved_by FROM publications WHERE id = ?", (PUBLICATION,)).fetchone()
     assert tuple(row) == ("approved", "Ana (telegram)")
     assert read_attention(home, "approval") == ([], False)
+
+
+@pytest.mark.asyncio
+async def test_configured_google_chat_blocker_uses_the_printed_actions(workspace):
+    home, _, task = workspace
+    platform = Platform("google_chat")
+    chat_id = "spaces/oma-test"
+    atomic_config_replace(home / "config.yaml", {"gateway": {"oma_notifications": {
+        "destinations": [{"platform": "google_chat", "chat_id": chat_id}],
+    }}})
+    send = AsyncMock(return_value=SendResult(success=True))
+    runner = SimpleNamespace(
+        config=GatewayConfig(platforms={platform: PlatformConfig(enabled=True)}),
+        adapters={platform: SimpleNamespace(send=send)},
+        _thread_metadata_for_target=lambda *_args, **_kwargs: None,
+    )
+    await OmaNotifications(home).tick(runner)
+    code = item_code("blocker", read_attention(home, "blocker")[0][0])
+    alert = next(call.args[1] for call in send.await_args_list if f"unblock {code}" in call.args[1])
+    assert f"comment {code} <your note>" in alert
+    source = SessionSource(platform, chat_id, chat_type="dm", user_id="users/oma-test", user_name="Ana")
+    assert "Comment added" in await intercept(MessageEvent(text=f"comment {code} Check the brand account.", source=source))
+    assert "Unblocked" in await intercept(MessageEvent(text=f"unblock {code}", source=source))
+    with connect_closing(board="default") as conn:
+        assert [comment.body for comment in kanban_db.list_comments(conn, task)] == ["Check the brand account."]
+    assert read_attention(home, "blocker") == ([], False)
 
 
 @pytest.mark.asyncio
