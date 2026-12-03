@@ -210,12 +210,22 @@ def try_collector(home: Path, profile: Path, campaign_id: str, measure_id: str) 
             **({"note": "It returned no rows: pass only if the source has no data yet."} if not rows else {})}
 
 
+MISSING = "No tested collector: write one for this measure and test it."
+
+
 def collector_status(home: Path, campaign_id: str) -> dict:
     plan = read_plan(home, campaign_id) or {}
     status = _status(home, campaign_id)
-    return {"campaign_id": campaign_id, "collectors": [
+    return {"campaign_id": campaign_id, "missing": missing(home, campaign_id), "collectors": [
         {"measure": measure["id"], "source": measure["source"], **status.get(measure["id"], {"saved_at": None})}
         for measure in plan.get("measures", []) if measure.get("source") != "oma-publications"]}
+
+
+def missing(home: Path, campaign_id: str) -> list[str]:
+    """Planned measures OMA doesn't collect itself and no passing collector covers."""
+    covered = {measure["id"] for measure, _ in ready(home, campaign_id)}
+    return [measure["id"] for measure in (read_plan(home, campaign_id) or {}).get("measures", [])
+            if measure.get("source") != "oma-publications" and measure.get("id") not in covered]
 
 
 def ready(home: Path, campaign_id: str) -> list[tuple[dict, str]]:
@@ -249,4 +259,7 @@ def run_collectors(home: Path, profile: Path, campaign_id: str) -> dict | None:
         else:
             _record(home, campaign_id, measure["id"], last_run_at=_now(), last_ok=True, error=None, rows=saved)
             results.append({"measure": measure["id"], "saved": saved})
-    return {"campaign_id": campaign_id, "results": results, "failed": [measure["id"] for measure in failed]}
+    # A planned measure with no passing collector stays empty on the dashboard: report it like a failure.
+    absent = missing(home, campaign_id)
+    results += [{"measure": measure_id, "saved": 0, "error": MISSING} for measure_id in absent]
+    return {"campaign_id": campaign_id, "results": results, "failed": [measure["id"] for measure in failed] + absent}

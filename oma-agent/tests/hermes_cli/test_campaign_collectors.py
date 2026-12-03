@@ -70,11 +70,21 @@ def test_only_tested_unchanged_code_runs_on_refresh(home):
     assert list_analytics(home, "news")["observations"] == []  # A test saves no rows.
 
     result = collectors.run_collectors(home, profile, "news")
-    assert result == {"campaign_id": "news", "results": [{"measure": "open-rate", "saved": 1}], "failed": []}
+    assert result["results"][0] == {"measure": "open-rate", "saved": 1} and "open-rate" not in result["failed"]
     assert [row["value"] for row in list_analytics(home, "news")["observations"]] == [0.42]
 
     collectors.save_collector(home, "news", "open-rate", GOOD.replace("0.42", "0.9"))
     assert collectors.run_collectors(home, profile, "news") is None  # Changed code waits for a new test.
+
+
+def test_a_planned_measure_without_a_passing_collector_is_reported(home):
+    profile = home / "profiles/news__analyst"
+    collectors.save_collector(home, "news", "open-rate", GOOD)
+    collectors.try_collector(home, profile, "news", "open-rate")
+    assert collectors.collector_status(home, "news")["missing"] == ["click-rate", "unsubscribes"]
+    result = collectors.run_collectors(home, profile, "news")
+    assert result["failed"] == ["click-rate", "unsubscribes"]
+    assert [item["error"] for item in result["results"][1:]] == [collectors.MISSING] * 2
 
 
 def test_a_failing_collector_reports_why(home):
@@ -99,6 +109,7 @@ def test_analyst_cards_write_then_test(home):
     body, test = monitoring._task_body(PLAN, "news"), monitoring._test_body(PLAN, "news")
     assert "def collect(ctx):" in body and "analytics-collector-save news" in body and "`issues-sent`" not in body
     assert "analytics-collector-test news" in test and "analytics-collect news" in test
+    assert "this campaign's own audience" in body and "`missing` list must be empty" in test
 
 
 def test_sync_can_read_the_app_inventory_but_not_provision(home, monkeypatch, tmp_path_factory):
