@@ -4,6 +4,10 @@ On a private host, a named Cloudflare Tunnel does not require a public IP or inb
 
 ## Enrolled installations
 
+If you are building the Cloud backend, see the [hosting controller integration guide](hosting-controller.md) for the API contract, SSH worker, and publication checks.
+
+For interactive setup use [Hosting Settings or `oma hosting setup`](hosting-modes.md). The managed mode and assigned Console URL become read-only at enrollment, not first publication. Private recovery and retries remain available; the three commands below are for controller automation.
+
 Use the Agent37 API for VM lifecycle and non-interactive SSH for commands inside the VM. No Agent37 exec fallback or bootstrap HTTP endpoint is needed. From the installed VM, the provisioner runs these as the installation administrator:
 
 1. `sudo oma hosting enroll --provisioning-url HTTPS_URL --installation-id ID --enrollment-token-stdin`. Supply the one-time token through an authenticated SSH stdin stream, not the command text. The command enrolls the VM without starting the connector or publishing a hostname.
@@ -17,7 +21,7 @@ The compatible controller must implement `POST /v1/installations/{installationId
 
 ## Existing host-managed prototype
 
-The following single-zone workflow remains available on installations that are **not** enrolled, while its replacements are implemented and verified. It calls Cloudflare from the host CLI; don't use it for enrolled installations.
+The following single-zone workflow remains available for operator-managed DNS and selected app publication on installations that are **not** enrolled. It calls the Cloudflare management API and is distinct from the connector-token-only setup in [Hosting Settings](hosting-modes.md).
 
 ### Before publishing
 

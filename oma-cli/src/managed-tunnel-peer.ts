@@ -6,17 +6,22 @@ export const peerPattern = /^10\.(?:0|[1-9]\d?|1\d{2}|2[0-4]\d|25[0-5])\.(?:0|[1
 export const enrolledTunnelEntry = 'oma-tunnel';
 export const enrolledTunnelPort = 8093;
 export const enrolledTunnelRouter = 'oma-enrolled-console';
+export const tunnelOriginHost = 'oma-tunnel-origin';
+export const isolatedTunnelOrigin = `http://${tunnelOriginHost}:${enrolledTunnelPort}`;
 export const dockerId = z.string().regex(/^[a-f0-9]{64}$/);
 export const instance = z.object({ id: dockerId, started: z.iso.datetime({ precision: null }) });
 const httpsOrigin = z.string().max(2048).refine(value => URL.parse(value)?.origin === value && value.startsWith('https://'));
-const proof = z.object({ connector: instance, traefik: instance, network: dockerId, consoleUrl: httpsOrigin.optional() });
+const proof = z.object({ connector: instance, traefik: instance, network: dockerId, consoleUrl: httpsOrigin.optional(),
+  namespace: instance.optional(), originIp: z.ipv4().optional() });
 const stateFields = { version: z.literal(1), owner: z.uuid(), enabled: z.boolean(),
   peer: z.string().regex(peerPattern).optional(), proof: proof.optional() };
 const stateSchema = z.discriminatedUnion('mode', [
   z.object({ ...stateFields, mode: z.literal('legacy').optional() }),
   z.object({ ...stateFields, mode: z.literal('cloud'), installationId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
     provisioningUrl: httpsOrigin, consoleUrl: httpsOrigin.optional() }),
-]).refine(state => !state.enabled || !!state.peer);
+  z.object({ ...stateFields, mode: z.literal('own'), consoleUrl: httpsOrigin,
+    activation: z.enum(['preparing', 'staged', 'active', 'disabled']) }),
+]).refine(state => (!state.enabled || !!state.peer) && (state.mode !== 'own' || state.enabled === (state.activation === 'active')));
 export type ManagedConnectorState = z.output<typeof stateSchema>;
 
 export const managedConnectorHome = (oma: string) => join(oma, 'managed-tunnel');

@@ -1,6 +1,12 @@
 import { expect, test } from 'bun:test';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { defineCredentialAdapter, serveHostAppManager, wordpressCredentialSchema, type AppManagerBackend } from '../src/host-app-manager';
+import { createHostingSettingsControl } from '../src/hosting-settings';
+import { queueHostingApply, runQueuedHostingApply } from '../src/hosting-settings-apply';
+import { nativeDeploymentSettings } from '../src/native-compose';
 
 const operator = 'a'.repeat(64), reader = 'b'.repeat(64), provisioner = 'c'.repeat(64);
 const uninitialized = { instance_id: null, initialized: false, apps: [] };
@@ -10,8 +16,9 @@ const backend = (patch: Partial<AppManagerBackend> = {}): AppManagerBackend => (
   preview: async () => ({ steps: ['Initialize'], revision: 'baseline' }),
   execute: async () => {}, ...patch,
 });
-async function withBridge(use: (request: (path: string, key?: string, body?: unknown) => Promise<Response>) => Promise<void>, adapter = backend(), now?: () => number, provisionKey?: string) {
-  const server = serveHostAppManager({ port: 0, operatorKey: operator, inventoryKey: reader, adapter, now, provisionKey });
+async function withBridge(use: (request: (path: string, key?: string, body?: unknown) => Promise<Response>) => Promise<void>, adapter = backend(), now?: () => number, provisionKey?: string,
+  hosting?: Parameters<typeof serveHostAppManager>[0]['hosting']) {
+  const server = serveHostAppManager({ port: 0, operatorKey: operator, inventoryKey: reader, adapter, now, provisionKey, hosting });
   try {
     expect(server.hostname).toBe('127.0.0.1');
     await use((path, key, body) => fetch(`http://127.0.0.1:${server.port}${path}`, {
@@ -20,6 +27,67 @@ async function withBridge(use: (request: (path: string, key?: string, body?: unk
     }));
   } finally { await server.close(); }
 }
+
+test('the private hosting bridge accepts only operator credentials and strict change fields', async () => {
+  const baseline = { mode: 'local' as const, consoleUrl: 'http://localhost:3000', managed: false, applied: true };
+  const plan = { action: 'plan', mode: 'direct', consoleUrl: 'https://console.example.test' };
+  let changes = 0;
+  await withBridge(async request => {
+    const path = '/console/hosting';
+    expect((await request(path)).status).toBe(401);
+    expect((await request(path, reader)).status).toBe(403);
+    expect((await request(path, provisioner, plan)).status).toBe(403);
+    expect((await request(path, operator, { ...plan, appDomains: ['blocked.test'] })).status).toBe(422);
+    expect(await (await request(path, operator)).json()).toEqual(baseline);
+    expect((await request(path, operator, plan)).status).toBe(200);
+    expect(changes).toBe(1);
+  }, backend(), undefined, provisioner, {
+    async status() { return baseline; },
+    async change(input) {
+      expect(input).toEqual(plan);
+      changes++;
+      return { ...baseline, mode: 'direct', consoleUrl: 'https://console.example.test', applied: false, appDomains: [], dnsRequired: true };
+    },
+  });
+});
+
+test('hosting bridge plans without writes and reports a durable rollback through a fresh bridge', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'oma-hosting-bridge-'));
+  const state = join(dir, '.oma');
+  const file = join(state, 'config.yaml');
+  const original = '# private recovery remains available\n{}\n';
+  try {
+    await mkdir(state, { mode: 0o700 });
+    await writeFile(file, original, { mode: 0o600 });
+    const control = () => createHostingSettingsControl(dir, {
+      running: nativeDeploymentSettings(dir), hasOwner: () => true,
+      activate: change => queueHostingApply(dir, change, { launch: async () => {} }),
+    });
+    const request = { mode: 'direct', consoleUrl: 'https://console.example.test', acmeEmail: 'admin@example.test' };
+    await withBridge(async call => {
+      const plan = await call('/console/hosting', operator, { ...request, action: 'plan' });
+      expect(plan.status).toBe(200);
+      expect(await plan.json()).toMatchObject({ mode: 'direct', applied: false, httpPort: 80, appDomains: [] });
+      expect(await readFile(file, 'utf8')).toBe(original);
+      const apply = await call('/console/hosting', operator, { ...request, action: 'apply' });
+      expect(apply.status).toBe(200);
+      expect(await apply.json()).toMatchObject({ applied: false, transition: { state: 'applying' } });
+      expect(await readFile(file, 'utf8')).toContain('registrationEnabled: false');
+    }, backend(), undefined, provisioner, control());
+    const steps: string[] = [];
+    await runQueuedHostingApply(dir, { responseGraceMs: 0, async lifecycle(verb) {
+      steps.push(verb);
+      if (steps.length === 3) throw new Error('fixture failed to start public listener');
+    } });
+    expect(steps).toEqual(['stop', 'setup', 'start', 'stop', 'setup', 'start']);
+    expect(await readFile(file, 'utf8')).toBe(original);
+    await withBridge(async call => {
+      const status = await call('/console/hosting', operator);
+      expect(status.status).toBe(200);
+      expect(await status.json()).toMatchObject({ mode: 'local', consoleUrl: 'http://localhost:3000', applied: true, transition: { state: 'failed' } });
+    }, backend(), undefined, provisioner, control());
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
 
 test('auth takes precedence and the inventory key can only read inventory', async () => {
   let reads = 0;

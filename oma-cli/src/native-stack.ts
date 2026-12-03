@@ -377,11 +377,17 @@ export function nativeStack(dir: string, project: string) {
         });
       }
       abort.signal.throwIfAborted();
+      const { createHostingSettingsControl } = await import('./hosting-settings');
+      const isCurrent = () => installedNative(oma)?.version === version && isDeepStrictEqual(readPin(oma), pin);
       bridge = startNativeAppManager({ oma, ports: pin.settings.ports, credentials: await agent.appManagerCredentials(), docker: catalogDocker(),
         incidents: journal ?? { list() { throw new AppBridgeError('unavailable'); }, get() { throw new AppBridgeError('unavailable'); } },
         consoleDomain: createConsoleDomainControl(dir, {
           running: pin.settings, browser, ready: () => phase === 'ready',
-          isCurrent: () => installedNative(oma)?.version === version && isDeepStrictEqual(readPin(oma), pin),
+          isCurrent,
+        }),
+        hosting: createHostingSettingsControl(dir, {
+          running: pin.settings, docker: catalogDocker(), browser, ready: () => phase === 'ready', isCurrent,
+          activate: async transition => (await import('./hosting-settings-apply')).queueHostingApply(dir, transition),
         }),
         camofox: { status: () => browserStatus(), set: (enabled, expected, report) => setSupervisedBrowser(enabled, { expected, report }) },
       });
@@ -562,9 +568,11 @@ export function nativeStack(dir: string, project: string) {
       return activate(await withNativeAgentDownload(manifest, platform, runtimeDir, archive => stage(manifest, archive)));
     });
   }
-  async function lifecycle(manifest: NativeManifest, command: 'setup' | 'start' | 'stop' | 'restart' | 'dev-clean', target?: StackTarget) {
+  type LifecycleVerb = 'setup' | 'start' | 'stop' | 'restart' | 'dev-clean';
+  const hostingWorkerLock = Symbol('hosting worker holds .operation');
+  async function lifecycle(manifest: NativeManifest, command: LifecycleVerb, target?: StackTarget, lock?: typeof hostingWorkerLock) {
     verifyNativeHost();
-    await withLock(async () => {
+    const run = async () => {
       const pin = readPin(oma);
       if (command === 'dev-clean' && pin.dev !== true) throw new Error('Dev cleanup requires an installation prepared with oma install --dev.');
       await verifyPin(pin);
@@ -596,6 +604,25 @@ export function nativeStack(dir: string, project: string) {
         try { await start(manifest, pin, targets); }
         catch (error) { await stop(manifest, pin, targets.filter(name => !existing.includes(name))); throw error; }
       }
+    };
+    await (lock === hostingWorkerLock ? run() : withLock(run));
+  }
+  async function applyQueuedHosting(manifest: NativeManifest) {
+    const { runQueuedHostingApply } = await import('./hosting-settings-apply');
+    await runQueuedHostingApply(dir, {
+      lifecycle: verb => lifecycle(manifest, verb, undefined, hostingWorkerLock),
+      async verify(mode) {
+        if (mode !== 'tunnel') return;
+        const { managedConnectorStatus } = await import('./managed-tunnel-connector');
+        const deadline = performance.now() + 25_000;
+        do {
+          const { state } = await managedConnectorStatus(oma, catalogDocker());
+          if (state === 'ready') return;
+          if (state !== 'starting') break;
+          await Bun.sleep(500);
+        } while (performance.now() < deadline);
+        throw new Error('Cloudflare did not confirm the tunnel connector is ready.');
+      },
     });
   }
   async function status(manifest: NativeManifest, doctor = false): Promise<StackStatus> {
@@ -772,7 +799,8 @@ export function nativeStack(dir: string, project: string) {
       }
     });
   }
-  return { apply, lifecycle, status, logs, setBrowser, browserStatus, dev, supervise };
+  return { apply, lifecycle: (manifest: NativeManifest, command: LifecycleVerb, target?: StackTarget) => lifecycle(manifest, command, target),
+    applyQueuedHosting, status, logs, setBrowser, browserStatus, dev, supervise };
 }
 
 function waitFor(command: string, args: string[], env: Record<string, string>) {

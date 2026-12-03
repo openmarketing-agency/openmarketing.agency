@@ -13,7 +13,7 @@ import { validateCatalogIngress } from './catalog-runtime';
 import { CloudflareTunnel, type CloudflareOwnership } from './managed-tunnel-cloudflare';
 import { disableManagedConnector, managedConnectorStatus, prepareManagedConnector } from './managed-tunnel-connector';
 import { selectedTunnelRoutes, stageTunnelConfig, type TunnelCommand } from './managed-tunnel-command';
-import { readManagedTunnelPeer } from './managed-tunnel-peer';
+import { readManagedConnectorState, readManagedTunnelPeer } from './managed-tunnel-peer';
 import { checkManagerHome } from './native-app-operations';
 import { resolveNativeSettings, type NativeSettings } from './native-compose';
 import { installedCatalogDocker, installedTunnelSettings } from './native-stack';
@@ -214,6 +214,23 @@ export async function runManagedTunnel(command: Action) {
       throw new Error('This installation is enrolled with a hosting controller. Use oma console provision or the Console to publish hostnames.');
     }
     const current = await tunnelState(oma);
+    if (readManagedConnectorState(oma)?.mode === 'own') {
+      if (command.action !== 'disable') throw new Error('Configure this tunnel in your Cloudflare account. It does not use the OMA Cloudflare management workflow.');
+      if (!command.apply) return console.log(command.json ? JSON.stringify({ apply: false, stopConnector: true, keepCloudflare: true }) :
+        'Plan: stop the OMA connector; keep the Cloudflare tunnel and DNS. Use --apply.');
+      const lock = join(oma, '.operation');
+      await fs.mkdir(lock, { mode: 0o700 }).catch(error => {
+        if (error.code === 'EEXIST') throw new Error('An OMA operation is running. Wait for it to finish and retry.');
+        throw error;
+      });
+      try {
+        if ((await (await import('./hosting-settings-apply')).readHostingApplyState(dir))?.state === 'applying') {
+          throw new Error('Hosting apply is queued. Wait for it to finish and retry.');
+        }
+        await disableManagedConnector(oma, docker);
+      } finally { await fs.rmdir(lock); }
+      return emit(command.json, await status(oma, docker, current));
+    }
     if (command.action === 'disable') {
       if (!command.apply) return console.log(command.json ? JSON.stringify({ apply: false, stopConnector: !!current, keepCloudflare: true }) : 'Plan: stop the OMA connector; keep the Cloudflare tunnel and DNS. Use --apply.');
       if (!current) throw new Error('No OMA-managed tunnel is configured.');

@@ -3,8 +3,8 @@ import { resolve } from 'node:path';
 import { runApps } from './app-manager/cli';
 import { cliVersions, compare, nativeVersions, versionArg, type Channel } from './release';
 import { cliHostPlatform, installCli, upgradeCli } from './self-update';
-import { applyStack, browserStatus, cleanDevStack, devStack, installed, lifecycle, logs, setBrowser, stackStatus, superviseInstalledAgent } from './stack';
-import { consoleProbe, installedCatalogDocker, nativeHostPlatform } from './native-stack';
+import { applyQueuedHosting, applyStack, browserStatus, cleanDevStack, devStack, installed, lifecycle, logs, setBrowser, stackStatus, superviseInstalledAgent } from './stack';
+import { consoleProbe, installedCatalogDocker, installedTunnelSettings, nativeHostPlatform } from './native-stack';
 import { cleanLocalDev, isLocalDev, localDevStatus, runLocalDev, setupLocalDev, startLocalBackground, stopLocalDev } from './local-dev';
 import { saveConsoleOrigin } from './console-domain';
 import { nativeDeploymentSettings } from './native-compose';
@@ -33,8 +33,8 @@ const help = `OMA CLI
   oma console domain show|set [URL]    Read or stage the Console origin
   oma console provision                Publish the enrolled installation's fixed Console URL
   oma hosting enroll --help            Enroll with a managed hosting controller (does not publish)
+  oma hosting setup|status --help       Configure or inspect Console hosting
   oma tunnel start                      Start the enrolled connector (does not publish)
-  oma ingress setup --help            Configure direct HTTPS or a managed tunnel
   oma tunnel --help                   Provision and run a named Cloudflare Tunnel
   oma apps --help                      Manage catalog apps from the host
   oma cli --help                       Manage the CLI binary independently
@@ -49,6 +49,61 @@ const cliHelp = `Manage the OMA executable (independent from Docker and the stac
   oma cli updates            Check for a newer CLI release
   oma cli upgrade [X.Y.Z]    Replace only the managed executable`;
 const invalid = (): never => { throw new Error('Unknown command or arguments. Run oma --help.'); };
+const hostingSetupHelp = `Usage: sudo oma hosting setup --mode local|direct|external|tunnel|managed-tunnel [--plan (default) | --apply] [--output text|json]
+
+  direct           --console HTTPS_URL --acme-email EMAIL [--bind-address IP] [--http-port PORT]
+  external         --console HTTPS_URL --trusted-proxy IP_OR_CIDR ... [--bind-address IP] [--http-port PORT]
+  tunnel           --console HTTPS_URL [--connector-token-stdin (required with --apply)]
+  managed-tunnel   --provisioning-url HTTPS_URL --installation-id ID [--enrollment-token-stdin (required with --apply)]
+
+  sudo oma hosting setup --mode managed-tunnel --resume [--output text|json]
+  sudo oma hosting status [--output text|json]
+
+Preview does not read a token or change the installation. Managed mode and the Console URL lock at enrollment.`;
+const hostingSettingsOptions = (args: string[]) => {
+  const fields = new Map([['--mode', 'mode'], ['--console', 'consoleUrl'], ['--acme-email', 'acmeEmail'],
+    ['--bind-address', 'bindAddress'], ['--http-port', 'httpPort'], ['--provisioning-url', 'provisioningUrl'], ['--installation-id', 'installationId']]);
+  const input: Record<string, unknown> = { action: 'plan' };
+  const peers: string[] = [];
+  let secret: 'connectorToken' | 'enrollmentToken' | undefined;
+  let actionSeen = false;
+  for (let index = 0; index < args.length; index++) {
+    const flag = args[index];
+    if (flag === '--plan' || flag === '--apply' || flag === '--resume') {
+      if (actionSeen) throw new Error(hostingSetupHelp);
+      actionSeen = true;
+      input.action = flag.slice(2);
+      continue;
+    }
+    if (flag === '--connector-token-stdin' || flag === '--enrollment-token-stdin') {
+      if (secret) throw new Error(hostingSetupHelp);
+      secret = flag === '--connector-token-stdin' ? 'connectorToken' : 'enrollmentToken';
+      continue;
+    }
+    const key = fields.get(flag), value = args[++index];
+    if (!value || value.startsWith('--') || (!key && flag !== '--trusted-proxy') || (key && Object.hasOwn(input, key))) {
+      throw new Error(hostingSetupHelp);
+    }
+    if (flag === '--trusted-proxy') peers.push(value);
+    else if (key) input[key] = flag === '--http-port' && /^[1-9][0-9]{0,4}$/.test(value) ? Number(value) : value;
+  }
+  if (peers.length) input.trustedProxyIps = peers;
+  const required = input.action === 'apply' && (input.mode === 'tunnel' ? 'connectorToken' : input.mode === 'managed-tunnel' ? 'enrollmentToken' : undefined);
+  if ((required || undefined) !== secret) throw new Error(hostingSetupHelp);
+  return { input, secret };
+};
+async function readHostingSecret(limit: number) {
+  if (process.stdin.isTTY) throw new Error('Supply the tunnel credential on redirected standard input.');
+  const chunks: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of process.stdin) {
+    const bytes = Buffer.from(chunk);
+    length += bytes.length;
+    if (length > limit + 2) throw new Error('Tunnel credential is too long.');
+    chunks.push(bytes);
+  }
+  return Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
+}
 const targets = ['agent', 'console', 'camofox'] as const;
 function outputOptions(args: string[]) {
   const positional: string[] = [];
@@ -110,7 +165,32 @@ export async function main([command, ...args]: string[], { hasNativeStack }: { h
   if (command === 'apps') return runApps(args, resolve('.oma', 'catalog-apps'), () => installedCatalogDocker(process.cwd()));
   if (command === 'hosting') {
     const [verb, ...options] = args;
-    if (!verb || ['--help', '-h'].includes(verb) || verb === 'enroll' && options.length === 1 && ['--help', '-h'].includes(options[0])) return console.log(hostingHelp);
+    if (!verb || ['--help', '-h'].includes(verb)) return console.log(`${hostingSetupHelp}\n\nController automation (enroll only):\n  ${hostingHelp}`);
+    if (verb === 'enroll' && options.length === 1 && ['--help', '-h'].includes(options[0])) return console.log(hostingHelp);
+    if (verb === 'setup' || verb === 'status') {
+      if (options.length === 1 && ['--help', '-h'].includes(options[0])) {
+        return console.log(verb === 'setup' ? hostingSetupHelp : 'Usage: sudo oma hosting status [--output text|json]');
+      }
+      const { positional, output } = outputOptions(options);
+      const { createHostingSettingsControl, parseHostingChange } = await import('./hosting-settings');
+      if (verb === 'status' && positional.length) return invalid();
+      const requested = verb === 'setup' ? hostingSettingsOptions(positional) : undefined;
+      const input = requested && parseHostingChange(requested.input);
+      if (process.geteuid?.() !== 0 || !installed()) throw new Error('Run this command with sudo from an installed OMA directory.');
+      const dir = process.cwd();
+      const control = createHostingSettingsControl(dir, { running: installedTunnelSettings(dir), docker: installedCatalogDocker(dir), allowUnconfiguredController: true,
+        activate: async transition => (await import('./hosting-settings-apply')).queueHostingApply(dir, transition) });
+      if (input && requested?.secret) {
+        await control.change({ ...input, action: 'plan' });
+        input[requested.secret] = await readHostingSecret(requested.secret === 'connectorToken' ? 16384 : 4096);
+      }
+      const result = input ? await control.change(input) : await control.status();
+      return emit(output, result, [`Hosting: ${result.mode} — ${result.consoleUrl}`,
+        result.transition?.message ?? (input?.action === 'plan' ? 'Preview only; no settings changed.' : result.applied ? 'Settings applied.' : 'Settings not yet applied.'),
+        ...(result.connectorState ? [`Connector: ${result.connectorState}`] : []),
+        ...(result.origin ? [`Cloudflare private origin: ${result.origin} (leave the HTTP Host Header override unset).`] : []),
+        ...('appDomains' in result && Array.isArray(result.appDomains) && result.appDomains.length ? [`Existing app hostnames: ${result.appDomains.join(', ')}`] : [])].join('\n'));
+    }
     if (verb !== 'enroll') return invalid();
     const { positional, output } = outputOptions(options);
     const result = await runHostingEnrollment(positional);
@@ -182,6 +262,12 @@ export async function main([command, ...args]: string[], { hasNativeStack }: { h
     case '_agent-supervisor':
       if (output || positional.length !== 1) return invalid();
       return superviseInstalledAgent(versionArg(positional[0]));
+    case '_hosting-apply':
+      if (output || positional.length) return invalid();
+      return applyQueuedHosting();
+    case '_hosting-managed-apply':
+      if (output || positional.length) return invalid();
+      return (await import('./hosting-managed-setup')).runManagedSetupWorker(process.cwd());
     case 'install': case 'upgrade': {
       const dev = command === 'install' && positional[0] === '--dev';
       if (dev) positional.shift();

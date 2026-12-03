@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -9,23 +10,26 @@ import { spawnDocker } from './app-manager/docker';
 import { HELPER_IMAGE } from './app-manager/docker/images';
 import { CLOUDFLARED_IMAGE } from './app-manager/tunnel';
 import { readHostingConnectorToken, readHostingEnrollment } from './hosting-enrollment';
-import { dockerId, enrolledTunnelEntry, enrolledTunnelPort, enrolledTunnelRouter, instance, managedConnectorHome, managedConnectorStatePath, peerPattern, readManagedConnectorState, type ManagedConnectorState as State } from './managed-tunnel-peer';
-import type { NativeSettings } from './native-compose';
+import { dockerId, enrolledTunnelEntry, enrolledTunnelPort, enrolledTunnelRouter, instance, isolatedTunnelOrigin, managedConnectorHome, managedConnectorStatePath, peerPattern, readManagedConnectorState, tunnelOriginHost as originHost, type ManagedConnectorState as State } from './managed-tunnel-peer';
+import { resolveNativeSettings, type NativeSettings } from './native-compose';
 import { consoleOrigin } from './native-console-origin';
+import { readOperatorConfig } from './operator-config';
 
-const originHost = 'oma-tunnel-origin';
 const origin = `http://${originHost}:80`;
-const enrolledOrigin = `http://${originHost}:${enrolledTunnelPort}`;
+const enrolledOrigin = isolatedTunnelOrigin;
 const tokenMount = '/run/oma-cloudflared-token';
 const readiness = 'http://127.0.0.1:49312/ready';
 const ownerLabel = 'oma.managed-tunnel.owner';
+const FIREWALL_IMAGE = 'docker:29.5.2-dind@sha256:6b9cd914eb9c6b342c040a49a27a5eb3804453bae6ecc90f7ff96133595a95e8';
+const tokenPattern = /^[A-Za-z0-9_+/=-]{1,16384}$/;
 type Status = { state: 'ready' | 'disabled' | 'missing' | 'starting' | 'degraded'; peer?: string; origin?: string };
 
 function installation(oma: string, docker?: DockerOptions) {
   const ctx = new Context({ ...docker, home: join(oma, 'catalog-apps') });
   const home = managedConnectorHome(oma);
   return { oma, ctx, home, token: join(home, 'connector-token'), state: managedConnectorStatePath(oma),
-    network: `oma-${ctx.namespace}-tunnel-origin`, egress: `oma-${ctx.namespace}-tunnel-egress`, container: `oma-${ctx.namespace}-cloudflared` };
+    network: `oma-${ctx.namespace}-tunnel-origin`, egress: `oma-${ctx.namespace}-tunnel-egress`,
+    container: `oma-${ctx.namespace}-cloudflared`, namespace: `oma-${ctx.namespace}-cloudflared-net` };
 }
 type Installation = ReturnType<typeof installation>;
 
@@ -42,7 +46,18 @@ async function checkHome(local: Installation) {
   return checkedEntry(local.home, 'directory', 0o077);
 }
 const readState = (local: Installation) => readManagedConnectorState(local.oma);
-const saveState = (local: Installation, state: State) => writeJson(local.state, state, 0o600);
+async function syncEntry(path: string, flags = 0) {
+  const fd = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW | flags);
+  try { await fd.sync(); } finally { await fd.close(); }
+}
+async function syncOwnFile(local: Installation, path: string) {
+  await syncEntry(path);
+  await syncEntry(local.home, constants.O_DIRECTORY);
+}
+async function saveState(local: Installation, state: State) {
+  await writeJson(local.state, state, 0o600);
+  if (state.mode === 'own') await syncOwnFile(local, local.state);
+}
 
 async function locked<T>(local: Installation, command: string, run: () => Promise<T>) {
   for (const suffix of ['state', 'state/lock']) await checkedEntry(join(local.home, suffix), 'directory', 0o077);
@@ -120,9 +135,9 @@ async function ensureOrigin(local: Installation, state: State) {
   throw new Error('Could not reserve the managed connector origin network.');
 }
 
-async function ensureImage(local: Installation, image: string) {
-  if ((await command(local, ['image', 'inspect', image, '--format', '{{.Id}}'])).code !== 0) {
-    await requireCommand(local, ['pull', image], 'Could not obtain a pinned managed connector image.', undefined, 120_000);
+async function ensureImage(local: Installation, image: string, signal?: AbortSignal) {
+  if ((await command(local, ['image', 'inspect', image, '--format', '{{.Id}}'], signal)).code !== 0) {
+    await requireCommand(local, ['pull', image], 'Could not obtain a pinned managed connector image.', signal, 120_000);
   }
 }
 
@@ -144,9 +159,23 @@ async function initializeHome(local: Installation) {
   await fs.mkdir(local.home, { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
   await checkHome(local);
 }
-const privateToken = async (local: Installation) => await checkedEntry(local.token, 'file', 0o077) ? await fs.readFile(local.token, 'utf8') : undefined;
-async function prepareLocked(local: Installation, state: State, token: string) {
-  if (!/^[A-Za-z0-9_+/=-]{1,16384}$/.test(token)) throw new Error('Invalid managed connector token.');
+async function privateToken(local: Installation, own = false) {
+  const fd = await fs.open(local.token, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(error => {
+    if (error.code === 'ENOENT') return;
+    throw new Error('Unsafe managed connector token file.');
+  });
+  if (!fd) return;
+  try {
+    const stat = await fd.stat();
+    if (!stat.isFile() || stat.uid !== process.geteuid?.() || stat.nlink !== 1 || stat.size > 16_384 ||
+      (own ? (stat.mode & 0o7777) !== 0o600 : !!(stat.mode & 0o077))) throw new Error('Unsafe managed connector token file.');
+    const data = Buffer.alloc(stat.size + 1);
+    if ((await fd.read(data, 0, data.length, 0)).bytesRead !== stat.size) throw new Error('Managed connector token changed while reading it.');
+    return data.toString('utf8', 0, stat.size);
+  } finally { await fd.close(); }
+}
+async function prepareLocked(local: Installation, state: Exclude<State, OwnState>, token: string) {
+  if (!tokenPattern.test(token)) throw new Error('Invalid managed connector token.');
   const peer = await ensureOrigin(local, state);
   await Promise.all([ensureImage(local, CLOUDFLARED_IMAGE), ensureImage(local, HELPER_IMAGE)]);
   const before = await privateToken(local);
@@ -161,12 +190,13 @@ async function prepareLocked(local: Installation, state: State, token: string) {
 
 /** Prepare private local state without requiring a running ingress stack. */
 export async function prepareManagedConnector(oma: string, docker: DockerOptions, token: string): Promise<{ peer: string; origin: string }> {
-  if (!/^[A-Za-z0-9_+/=-]{1,16384}$/.test(token)) throw new Error('Invalid managed connector token.');
+  if (!tokenPattern.test(token)) throw new Error('Invalid managed connector token.');
   const local = installation(oma, docker);
   await initializeHome(local);
   return locked(local, 'prepare-managed-connector', async () => {
     let state = readState(local);
     if (state?.mode === 'cloud') throw new Error('This installation already uses an enrolled connector.');
+    if (state?.mode === 'own') throw new Error('This installation already uses its own tunnel connector.');
     if (!state) {
       state = { version: 1, mode: 'legacy', owner: randomUUID(), enabled: false };
       // Journal ownership before any Docker side effect so preparation is replayable.
@@ -177,16 +207,66 @@ export async function prepareManagedConnector(oma: string, docker: DockerOptions
   });
 }
 
-async function inspectConnector(local: Installation, state: State, signal?: AbortSignal) {
-  const container = await inspect(local, 'container', local.container, signal);
+/** Protected local ownership journal; no Cloudflare management calls or container start. */
+export async function prepareOwnConnector(oma: string, docker: DockerOptions, consoleUrl: string, token: string): Promise<string> {
+  if (typeof token !== 'string' || !tokenPattern.test(token)) throw new Error('Enter a valid Cloudflare tunnel connector token.');
+  const local = installation(oma, docker);
+  const assertUnclaimed = async () => {
+    for (const path of [join(oma, 'managed-tunnel.json'), join(oma, 'cloud')]) {
+      const entry = await fs.lstat(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      if (entry) throw new Error('This installation already has tunnel management or hosting enrollment state.');
+    }
+  };
+  await assertUnclaimed();
+  await initializeHome(local);
+  await syncEntry(oma, constants.O_DIRECTORY);
+  return locked(local, 'prepare-own-connector', async () => {
+    await assertUnclaimed();
+    const current = readState(local);
+    if (current && current.mode !== 'own') throw new Error('Refusing to replace an existing connector.');
+    const saved = await privateToken(local, true);
+    if (!current && saved !== undefined) throw new Error('Refusing to replace an unowned connector credential.');
+    const changed = current && (current.consoleUrl !== consoleUrl || saved !== token);
+    if (current?.activation === 'active') throw new Error('Refusing to change active tunnel ownership.');
+    if (changed) {
+      const config = readOperatorConfig(oma);
+      const settings = resolveNativeSettings(config);
+      if ((config.ingress?.mode ?? 'local') !== 'local' || !privateOwnSettings(settings) ||
+        identity(await inspectConnector(local, current)) || identity(await inspectNamespace(local, current))) {
+        throw new Error('Tunnel ownership can change only in Private hosting with the own connector stopped.');
+      }
+    }
+    if (current?.activation === 'staged' && !changed && current.peer && await inspectOrigin(local, current)) return current.peer;
+    const state: OwnState = { version: 1, mode: 'own', owner: current?.owner ?? randomUUID(),
+      enabled: false, activation: 'preparing', peer: current?.peer, consoleUrl };
+    // A process loss mid-replacement must not launch with a mismatched credential.
+    await saveState(local, state);
+    const peer = await ensureOrigin(local, state);
+    if (saved !== token) {
+      await write(local.token, token, 0o600);
+      await syncOwnFile(local, local.token);
+    }
+    await saveState(local, { ...state, activation: 'staged' as const, peer });
+    return peer;
+  });
+}
+
+async function inspectOwnedContainer(local: Installation, state: State, name: string, signal?: AbortSignal) {
+  const container = await inspect(local, 'container', name, signal);
   if (!container) return undefined;
-  if (container.Name !== `/${local.container}` || container.Config?.Labels?.[ownerLabel] !== state.owner ||
+  if (container.Name !== `/${name}` || container.Config?.Labels?.[ownerLabel] !== state.owner ||
     container.Config.Labels['oma.managed'] !== 'true') throw new Error('Refusing an unowned managed connector container.');
   return container;
 }
+const inspectConnector = (local: Installation, state: State, signal?: AbortSignal) => inspectOwnedContainer(local, state, local.container, signal);
+const inspectNamespace = (local: Installation, state: State, signal?: AbortSignal) => inspectOwnedContainer(local, state, local.namespace, signal);
 async function removeOwned(local: Installation, state: State) {
   const container = await inspectConnector(local, state);
   if (container) await requireCommand(local, ['rm', '-f', container.Id], 'Could not stop the owned managed connector.');
+  if (state.mode === 'own') {
+    const namespace = await inspectNamespace(local, state);
+    if (namespace) await requireCommand(local, ['rm', '-f', namespace.Id], 'Could not stop the owned connector network namespace.');
+  }
 }
 
 /** Temporary shutdown preserves the desired state across installed-stack starts. */
@@ -206,7 +286,8 @@ export async function disableManagedConnector(oma: string, docker: DockerOptions
   await locked(local, 'disable-managed-connector', async () => {
     const state = readState(local);
     if (!state) return;
-    await saveState(local, { ...state, enabled: false, proof: undefined });
+    await saveState(local, state.mode === 'own' ? { ...state, enabled: false, activation: 'disabled' as const, proof: undefined }
+      : { ...state, enabled: false, proof: undefined });
     await removeOwned(local, state);
   });
 }
@@ -231,8 +312,9 @@ async function findTraefik(local: Installation, signal?: AbortSignal) {
 
 function attachment(container: any, local: Installation) { return container?.NetworkSettings?.Networks?.[local.network]; }
 
-async function networkProbe(local: Installation, containerId: string, url: string, signal?: AbortSignal, host?: string) {
-  return command(local, ['run', '--rm', '--pull', 'never', '--network', `container:${containerId}`, HELPER_IMAGE,
+async function networkProbe(local: Installation, containerId: string, url: string, signal?: AbortSignal, host?: string, unprivileged = false) {
+  return command(local, ['run', '--rm', '--pull', 'never', '--network', `container:${containerId}`,
+    ...(unprivileged ? ['--user', '65534:65534', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--read-only'] : []), HELPER_IMAGE,
     'wget', '-q', '-T', '2', '-O', '/dev/null', ...(host ? [`--header=Host: ${host}`] : []), url], signal, 4_000);
 }
 
@@ -251,14 +333,18 @@ export function connectorPeerMatches(logs: string, path: string, expected: strin
   return matches === 1;
 }
 
-function proofMatches(local: Installation, state: State, connector: any, traefik: any, networkId: string) {
+function proofMatches(local: Installation, state: State, connector: any, traefik: any, networkId: string, namespace?: any) {
   const a = identity(connector), b = identity(traefik), proof = state.proof;
+  const n = identity(namespace);
   const traefikLink = attachment(traefik, local);
+  const peer = attachment(state.mode === 'own' ? namespace : connector, local);
   return !!proof && !!a && !!b && proof.network === networkId
     && a.id === proof.connector.id && a.started === proof.connector.started
     && b.id === proof.traefik.id && b.started === proof.traefik.started
-    && attachment(connector, local)?.IPAddress === state.peer && attachment(connector, local)?.NetworkID === networkId
-    && traefikLink?.NetworkID === networkId && traefikLink.Aliases?.includes(originHost);
+    && peer?.IPAddress === state.peer && peer?.NetworkID === networkId
+    && traefikLink?.NetworkID === networkId && traefikLink.Aliases?.includes(originHost)
+    && (state.mode !== 'own' || (n && n.id === proof.namespace?.id && n.started === proof.namespace.started
+      && connector.HostConfig?.NetworkMode === `container:${n.id}` && traefikLink.IPAddress === proof.originIp));
 }
 
 async function permitsLegacyConnector(local: Installation, state: State, settings: NativeSettings) {
@@ -274,6 +360,8 @@ async function permitsLegacyConnector(local: Installation, state: State, setting
 }
 
 type CloudState = Extract<State, { mode: 'cloud' }>;
+type OwnState = Extract<State, { mode: 'own' }>;
+const isolated = (state: State) => state.mode === 'cloud' || state.mode === 'own';
 function matchesEnrollment(local: Installation, state: CloudState) {
   const record = readHostingEnrollment(local.oma);
   return record?.installationId === state.installationId && record?.provisioningUrl === state.provisioningUrl;
@@ -297,6 +385,83 @@ function cloudConsoleOrigin(state: CloudState, settings: NativeSettings): URL | 
   throw new Error('Enrolled connector denied: applied Console origin, registration, platform lock, or peer settings changed.');
 }
 
+function privateOwnSettings(settings: NativeSettings) {
+  const url = consoleOrigin(settings.console.OMA_APP_URL);
+  const listeners = settings.ingress?.listeners;
+  return !settings.platformManaged && listeners?.tls === 'off' && listeners.bind_address === '127.0.0.1' &&
+    url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) && !settings.ingress?.trustedPeers.length;
+}
+
+function ownConsoleOrigin(state: OwnState, settings: NativeSettings): URL | undefined {
+  const url = consoleOrigin(settings.console.OMA_APP_URL);
+  const peers = settings.ingress?.trustedPeers ?? [];
+  const listeners = settings.ingress?.listeners;
+  if (!settings.platformManaged && listeners?.tls === 'off' && listeners.bind_address === '127.0.0.1') {
+    if (privateOwnSettings(settings)) return;
+    if (settings.ingress?.tunnel && settings.console.OMA_APP_URL === state.consoleUrl && url.origin === state.consoleUrl && !url.port &&
+      url.hostname.includes('.') && !isIP(url.hostname) && !url.hostname.endsWith('.localhost') &&
+      listeners.http_port && listeners.http_port !== settings.ports.console && peers.length === 1 && peers[0] === state.peer &&
+      settings.console.OMA_REGISTRATION_ENABLED === 'false' && settings.console.OMA_COOKIE_SECURE === 'true') return url;
+  }
+  throw new Error('Own tunnel denied: applied Console origin, recovery listener, registration, or peer settings changed.');
+}
+
+// The holder owns the exact peer IP; cloudflared has no network capabilities or
+// other network. Install default-drop before giving any process the token.
+// Allow only the selected Traefik socket, Docker's translated embedded DNS,
+// loopback readiness, and the IPv4 Cloudflare Tunnel edges (port 7844).
+const installOwnFirewall = `
+ip6tables -P INPUT DROP
+ip6tables -P FORWARD DROP
+ip6tables -P OUTPUT DROP
+ip6tables -F INPUT
+ip6tables -F FORWARD
+ip6tables -F OUTPUT
+iptables -P INPUT DROP
+iptables -P FORWARD DROP
+iptables -P OUTPUT DROP
+iptables -F INPUT
+iptables -F FORWARD
+iptables -F OUTPUT
+iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+iptables -A INPUT -i lo -s 127.0.0.0/8 -d 127.0.0.0/8 -j ACCEPT
+iptables -A OUTPUT -o lo -s 127.0.0.0/8 -d 127.0.0.0/8 -m conntrack --ctstate ESTABLISHED -j ACCEPT
+iptables -A OUTPUT -o lo -d 127.0.0.1 -p tcp --dport 49312 -m owner --uid-owner 65534 -j ACCEPT
+iptables -A OUTPUT -d "$1" -p tcp --dport ${enrolledTunnelPort} -j ACCEPT
+for proto in tcp udp; do
+  iptables -A OUTPUT -o lo -d 127.0.0.11 -p "$proto" -m conntrack --ctorigdstport 53 -j ACCEPT
+  for edge in 198.41.192.0/24 198.41.200.0/24; do
+    iptables -A OUTPUT -d "$edge" -p "$proto" --dport 7844 -j ACCEPT
+  done
+done`;
+
+export function ownTunnelFirewallArgs(namespace: string, originIp: string) {
+  if (!dockerId.safeParse(namespace).success || isIP(originIp) !== 4) throw new Error('Invalid connector namespace or origin address.');
+  return ['run', '--rm', '--pull', 'never', '--network', `container:${namespace}`, '--user', '0:0',
+    '--cap-drop', 'ALL', '--cap-add', 'NET_ADMIN', '--security-opt', 'no-new-privileges', '--read-only',
+    '--entrypoint', '/bin/sh', FIREWALL_IMAGE, '-ec', installOwnFirewall, 'oma-connector-firewall', originIp];
+}
+
+async function ownNamespace(local: Installation, state: OwnState, traefik: any, network: string, signal?: AbortSignal) {
+  const originIp = attachment(traefik, local)?.IPAddress;
+  if (!state.peer || isIP(originIp) !== 4 || !originIp.startsWith(state.peer.slice(0, -2)) || !/\.[2-7]$/.test(originIp)) {
+    throw new Error('Could not verify the Traefik socket address in the connector network.');
+  }
+  await requireCommand(local, ['run', '-d', '--pull', 'never', '--name', local.namespace, '--restart', 'no',
+    '--network', `name=${local.egress},gw-priority=1`, '--network', `name=${local.network},ip=${state.peer}`,
+    '--label', 'oma.managed=true', '--label', `${ownerLabel}=${state.owner}`, '--cap-drop', 'ALL',
+    '--security-opt', 'no-new-privileges', '--read-only', HELPER_IMAGE, 'sleep', '2147483647'],
+  'Could not start the private connector network namespace.', signal, 8_000);
+  const holder = await inspectNamespace(local, state, signal);
+  const namespace = identity(holder), link = attachment(holder, local);
+  if (!namespace || link?.IPAddress !== state.peer || link?.NetworkID !== network) {
+    throw new Error('The connector namespace does not own the reserved Traefik peer address.');
+  }
+  await requireCommand(local, ownTunnelFirewallArgs(namespace.id, originIp),
+  'Could not restrict the connector to the private origin and Cloudflare edge.', signal, 8_000);
+  return { namespace, originIp };
+}
+
 async function waitForLiveness(local: Installation, connector: string) {
   const deadline = Date.now() + 20_000;
   do {
@@ -314,18 +479,18 @@ function assertPrivateEntrypoint(traefik: any) {
   }
 }
 
-async function proveSocket(local: Installation, state: State, connector: Identity, edge: Identity, console: URL | undefined, signal?: AbortSignal) {
-  const enrolled = state.mode === 'cloud';
-  const previousHost = enrolled && state.consoleUrl ? new URL(state.consoleUrl).hostname : undefined;
+async function proveSocket(local: Installation, state: State, peerOwner: Identity, edge: Identity, console: URL | undefined, signal?: AbortSignal) {
+  const enrolled = isolated(state);
+  const previousHost = (state.mode === 'cloud' || state.mode === 'own') && state.consoleUrl ? new URL(state.consoleUrl).hostname : undefined;
   const extraHost = console?.hostname ?? previousHost;
   const wanted = enrolled ? [originHost, 'localhost', '127.0.0.1', ...(extraHost ? [extraHost] : [])] : [originHost];
   const end = Date.now() + 3_000;
   for (;;) {
     const probes = wanted.map(host => ({ host, routed: host === console?.hostname, path: `/.well-known/oma-tunnel-peer-${randomUUID()}` }));
     for (const { host, path } of probes) {
-      await networkProbe(local, connector.id, `${enrolled ? enrolledOrigin : origin}${path}`, signal, enrolled ? host : undefined);
+      await networkProbe(local, peerOwner.id, `${enrolled ? enrolledOrigin : origin}${path}`, signal, enrolled ? host : undefined, state.mode === 'own');
     }
-    const logs = await command(local, ['logs', '--since', connector.started, '--tail', '250', edge.id], signal);
+    const logs = await command(local, ['logs', '--since', peerOwner.started, '--tail', '250', edge.id], signal);
     if (logs.code === 0 && probes.every(probe => connectorPeerMatches(`${logs.stdout}\n${logs.stderr}`, probe.path, state.peer!, enrolled ? probe : undefined))) return;
     if (Date.now() >= end) throw new Error('Traefik did not confirm the managed connector socket peer and origin routing.');
     signal?.throwIfAborted();
@@ -333,28 +498,37 @@ async function proveSocket(local: Installation, state: State, connector: Identit
   }
 }
 
-/** Caller owns the connector lock and, for an enrolled connector, the catalog lock. */
+/** Caller owns the connector lock and, for isolated origins, the catalog lock. */
 async function startLocked(local: Installation, state: State, settings: NativeSettings, signal?: AbortSignal, wait = false) {
-  if (!state.enabled) { await removeOwned(local, state); return; }
+  if (!state.enabled && !(state.mode === 'own' && state.activation === 'staged')) { await removeOwned(local, state); return; }
   try {
-    let console: URL | undefined;
-    const token = await privateToken(local);
-    if (!token) throw new Error('The private managed connector token is missing.');
+    let console = state.mode === 'own' ? ownConsoleOrigin(state, settings) : undefined;
+    if (state.mode === 'own' && !console) {
+      await removeOwned(local, state);
+      if (state.activation === 'active') await saveState(local, { ...state, enabled: false, activation: 'staged' as const, proof: undefined });
+      return;
+    }
+    const token = await privateToken(local, state.mode === 'own');
+    if (!token || !tokenPattern.test(token)) throw new Error('The private managed connector token is missing or invalid.');
     if (state.mode === 'cloud') {
       if (!matchesEnrollment(local, state) || token !== readHostingConnectorToken(local.oma)) throw new Error('Managed connector enrollment does not match.');
       console = cloudConsoleOrigin(state, settings);
-    } else if (!await permitsLegacyConnector(local, state, settings)) {
+    } else if (state.mode !== 'own' && !await permitsLegacyConnector(local, state, settings)) {
       throw new Error('Managed connector denied: effective origin, registration, or peer settings changed.');
     }
     const available = await inspectOrigin(local, state, signal);
     if (!available || !state.peer) throw new Error('Managed connector network is missing; rerun tunnel setup.');
+    if (state.mode === 'own') {
+      await Promise.all([FIREWALL_IMAGE, CLOUDFLARED_IMAGE, HELPER_IMAGE].map(image => ensureImage(local, image, signal)));
+    }
     const { net } = available;
     let traefik = await findTraefik(local, signal);
     let current = await inspectConnector(local, state, signal);
-    if (Object.keys(net.Containers ?? {}).some(id => id !== traefik.Id && id !== current?.Id)) {
+    const attached = state.mode === 'own' ? await inspectNamespace(local, state, signal) : current;
+    if (Object.keys(net.Containers ?? {}).some(id => id !== traefik.Id && id !== attached?.Id)) {
       throw new Error('An unexpected container is connected to the managed tunnel origin network.');
     }
-    if (state.mode === 'cloud') {
+    if (isolated(state)) {
       assertPrivateEntrypoint(traefik);
       const { configureEnrolledTunnelOrigin } = await import('./catalog-runtime');
       await configureEnrolledTunnelOrigin(local.oma, local.ctx.opts, state.peer, console, async () => {
@@ -366,7 +540,7 @@ async function startLocked(local: Installation, state: State, settings: NativeSe
         assertPrivateEntrypoint(traefik);
       });
     }
-    if ((state.mode !== 'cloud' || state.proof?.consoleUrl === console?.origin) && proofMatches(local, state, current, traefik, net.Id)) {
+    if (state.mode !== 'own' && (!isolated(state) || state.proof?.consoleUrl === console?.origin) && proofMatches(local, state, current, traefik, net.Id)) {
       if (wait) await waitForLiveness(local, current.Id);
       return;
     }
@@ -380,22 +554,31 @@ async function startLocked(local: Installation, state: State, settings: NativeSe
     if (traefikLink?.NetworkID !== net.Id || !traefikLink.Aliases?.includes(originHost)) throw new Error('Could not verify the private Traefik network attachment.');
     if (/[,\r\n]/.test(local.token)) throw new Error('The installation path cannot be used as a managed connector bind mount.');
     await ensureEgress(local, state, signal);
+    const own = state.mode === 'own' ? await ownNamespace(local, state, traefik, net.Id, signal) : undefined;
+    const edge = identity(traefik);
+    if (!edge) throw new Error('Could not confirm the running Traefik container.');
+    if (own) await proveSocket(local, state, own.namespace, edge, console, signal);
+    const networks = own ? ['--network', `container:${own.namespace.id}`] :
+      ['--network', `name=${local.egress},gw-priority=1`, '--network', `name=${local.network},ip=${state.peer}`];
     await requireCommand(local, ['run', '-d', '--pull', 'never', '--name', local.container, '--restart', 'no',
-      '--network', `name=${local.egress},gw-priority=1`, '--network', `name=${local.network},ip=${state.peer}`,
+      ...networks,
       '--label', 'oma.managed=true', '--label', `${ownerLabel}=${state.owner}`, '--user', '0:0', '--cap-drop', 'ALL',
-      '--security-opt', 'no-new-privileges', '--read-only', '--log-opt', 'max-size=5m', '--log-opt', 'max-file=2',
+      '--security-opt', 'no-new-privileges', '--read-only',
+      ...(own ? ['--log-driver', 'none'] : ['--log-opt', 'max-size=5m', '--log-opt', 'max-file=2']),
       '--mount', `type=bind,source=${local.token},target=${tokenMount},readonly`,
-      CLOUDFLARED_IMAGE, 'tunnel', '--no-autoupdate', '--metrics', '127.0.0.1:49312', 'run', '--token-file', tokenMount],
+      CLOUDFLARED_IMAGE, 'tunnel', '--no-autoupdate', '--metrics', '127.0.0.1:49312', ...(own ? ['--edge-ip-version', '4'] : []),
+      'run', '--token-file', tokenMount],
     'Could not start the managed Cloudflare connector.', signal, 8_000);
     current = await inspectConnector(local, state, signal);
-    const connector = identity(current), edge = identity(traefik), link = attachment(current, local);
-    if (!connector || !edge || link?.IPAddress !== state.peer || link?.NetworkID !== net.Id) throw new Error('The running connector does not own the reserved Traefik peer address.');
-    await proveSocket(local, state, connector, edge, console, signal);
+    const connector = identity(current), link = attachment(current, local);
+    if (!connector || (own ? current.HostConfig?.NetworkMode !== `container:${own.namespace.id}` :
+      link?.IPAddress !== state.peer || link?.NetworkID !== net.Id)) throw new Error('The running connector does not own the reserved Traefik peer address.');
+    if (!own) await proveSocket(local, state, connector, edge, console, signal);
     if (wait) await waitForLiveness(local, connector.id);
-    const proof = { connector, traefik: edge, network: net.Id };
+    const proof = { connector, traefik: edge, network: net.Id, consoleUrl: console?.origin, ...own };
     await saveState(local, state.mode === 'cloud'
-      ? { ...state, consoleUrl: state.consoleUrl ?? console?.origin, proof: { ...proof, consoleUrl: console?.origin } }
-      : { ...state, proof });
+      ? { ...state, consoleUrl: state.consoleUrl ?? console?.origin, proof }
+      : state.mode === 'own' ? { ...state, enabled: true, activation: 'active' as const, proof } : { ...state, proof });
   } catch (error) {
     try { await removeOwned(local, state); }
     catch { throw new Error('Managed connector validation failed and the owned connector could not be stopped.'); }
@@ -440,20 +623,25 @@ export async function managedConnectorStatus(oma: string, docker?: DockerOptions
   try {
     const state = readState(local);
     if (!state) return { state: 'missing' };
-    const address = state.peer ? { peer: state.peer, origin: state.mode === 'cloud' ? enrolledOrigin : origin } : {};
+    const address = state.peer ? { peer: state.peer, origin: isolated(state) ? enrolledOrigin : origin } : {};
     if (!state.enabled) return { state: 'disabled', ...address };
     if (state.mode === 'cloud' && (!matchesEnrollment(local, state) ||
       await privateToken(local) !== readHostingConnectorToken(oma))) return { state: 'degraded', ...address };
+    if (state.mode === 'own' && (state.proof?.consoleUrl !== state.consoleUrl || !tokenPattern.test(await privateToken(local, true) ?? ''))) {
+      return { state: 'degraded', ...address };
+    }
     const proof = state.proof;
     if (!proof) return { state: 'degraded', ...address };
     const network = await inspectOrigin(local, state);
     const connector = await inspectConnector(local, state);
+    const namespace = state.mode === 'own' ? await inspectNamespace(local, state) : undefined;
     const traefik = await inspect(local, 'container', proof.traefik.id);
-    if (state.mode === 'cloud') assertPrivateEntrypoint(traefik);
-    if (!network || !proofMatches(local, state, connector, traefik, network.net.Id)
-      || Object.keys(network.net.Containers ?? {}).some(id => id !== proof.traefik.id && id !== proof.connector.id)) {
+    if (isolated(state)) assertPrivateEntrypoint(traefik);
+    if (!network || !proofMatches(local, state, connector, traefik, network.net.Id, namespace)
+      || Object.keys(network.net.Containers ?? {}).some(id => id !== proof.traefik.id && id !== (namespace?.Id ?? proof.connector.id))) {
       return { state: 'degraded', ...address };
     }
-    return { state: (await networkProbe(local, proof.connector.id, readiness)).code === 0 ? 'ready' : 'starting', ...address };
+    return { state: (await networkProbe(local, namespace?.Id ?? proof.connector.id, readiness, undefined, undefined, state.mode === 'own')).code === 0
+      ? 'ready' : 'starting', ...address };
   } catch { return { state: 'degraded' }; }
 }

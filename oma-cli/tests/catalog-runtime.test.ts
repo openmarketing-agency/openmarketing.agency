@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, rmdir, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
@@ -9,6 +9,10 @@ import { Context } from '../src/app-manager/core/context';
 import { write, writeJson } from '../src/app-manager/core/fs';
 import { consoleNetwork, consoleRouteFile, consoleRoutes } from '../src/app-manager/routing';
 import { resolveNativeSettings, planConsoleIngress } from '../src/native-compose';
+import { queueHostingApply, runQueuedHostingApply } from '../src/hosting-settings-apply';
+import { randomUUID } from 'node:crypto';
+import { managedConnectorStatePath } from '../src/managed-tunnel-peer';
+import * as connector from '../src/managed-tunnel-connector';
 import { catalogFixture } from './fixtures/catalog-runtime';
 
 async function fixture(run: (ctx: Context, oma: string, calls: string[], fail: Set<string>) => Promise<void>) {
@@ -56,6 +60,55 @@ async function installFixture(ctx: Context) {
       ...(id === 'wordpress' ? { tunnel: { url: 'https://fixture.trycloudflare.com', configured: true } } : {}) });
   }
 }
+
+test('an alias saved after worker preflight cannot become public when Traefik routes load', async () => fixture(async (ctx, oma, calls) => {
+  await installFixture(ctx);
+  const dir = join(oma, '..');
+  const previous = 'ingress: {mode: local}\n';
+  const next = 'ingress: {mode: direct, acmeEmail: ops@example.test}\nconsole: {url: https://console.example.test, registrationEnabled: false}\n';
+  const file = join(oma, 'config.yaml'), lock = join(oma, '.operation');
+  await write(file, next, 0o600);
+  await mkdir(lock, { mode: 0o700 });
+  try { await queueHostingApply(dir, { previous, next, mode: 'direct', consoleUrl: 'https://console.example.test' }, { launch: async () => {} }); }
+  finally { await rmdir(lock); }
+  const app = (await ctx.apps()).find(app => app.id === 'wordpress')!;
+  const route = app.manifest.routes.find(route => !route.private)!;
+  let result: unknown;
+  await runQueuedHostingApply(dir, { responseGraceMs: 0, async lifecycle(verb) {
+    if (verb !== 'start' || await readFile(file, 'utf8') !== next) return;
+    await ctx.saveApp({ ...app, domains: { [route.name]: ['saved.example.test'] } });
+    const direct = resolveNativeSettings({ ingress: { mode: 'direct', acmeEmail: 'ops@example.test' },
+      console: { url: 'https://console.example.test', registrationEnabled: false } });
+    try { await syncCatalogRuntime(oma, 'start', undefined, undefined, direct); }
+    catch (error) { result = error; throw error; }
+  } });
+  expect(String(result)).toContain('expose saved app aliases');
+  expect(calls.some(call => call.startsWith('up '))).toBe(false);
+  expect(await readFile(file, 'utf8')).toBe(previous);
+}));
+
+test('a queued own-tunnel socket proof failure rolls back while ordinary boot keeps private recovery', () => fixture(async (ctx, oma) => {
+  await installFixture(ctx);
+  const dir = join(oma, '..'), lock = join(oma, '.operation'), file = join(oma, 'config.yaml');
+  const previous = 'ingress: {mode: local}\n';
+  const next = 'ingress: {mode: tunnel, httpPort: 18080}\nconsole: {url: https://console.example.test, registrationEnabled: false}\n';
+  const consoleUrl = 'https://console.example.test', peer = '10.11.12.10';
+  await writeJson(managedConnectorStatePath(oma), { version: 1, owner: randomUUID(), mode: 'own', consoleUrl,
+    peer, enabled: false, activation: 'staged' }, 0o600);
+  await write(file, next, 0o600);
+  const mock = spyOn(connector, 'startManagedConnector').mockRejectedValue(new Error('synthetic socket proof failure'));
+  try {
+    const settings = resolveNativeSettings({ console: { url: consoleUrl, registrationEnabled: false }, ingress: { mode: 'tunnel', httpPort: 18080 } }, false, peer);
+    await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+    await mkdir(lock, { mode: 0o700 });
+    try { await queueHostingApply(dir, { previous, next, mode: 'tunnel', consoleUrl }, { launch: async () => {} }); }
+    finally { await rmdir(lock); }
+    await runQueuedHostingApply(dir, { responseGraceMs: 0, async lifecycle(verb) {
+      if (verb === 'start' && await readFile(file, 'utf8') === next) await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+    } });
+    expect(await readFile(file, 'utf8')).toBe(previous);
+  } finally { mock.mockRestore(); }
+}));
 
 test('stack shutdown stops its catalog projects and live tunnel without changing which apps come back', async () => fixture(async (ctx, oma, calls) => {
   await installFixture(ctx);

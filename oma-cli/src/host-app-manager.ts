@@ -170,10 +170,11 @@ const PLAN_TTL = 5 * 60_000, RECEIPT_TTL = 60 * 60_000, MAX_PLANS = 64, MAX_QUEU
 const opaqueId = () => randomBytes(16).toString('hex');
 
 /** Capabilities are process-local and belong to this listener's single configured backend. */
-export function serveHostAppManager({ port, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain, incidentReader, now = () => performance.now() }: {
+export function serveHostAppManager({ port, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain, hosting, incidentReader, now = () => performance.now() }: {
   port: number; operatorKey: string; inventoryKey: string; provisionKey?: string; adapter: AppManagerBackend; now?: () => number;
   camofox?: CamofoxControl;
   consoleDomain?: ConsoleDomainControl;
+  hosting?: import('./hosting-settings').HostingSettingsControl;
   incidentReader?: { key: string; journal: IncidentReader };
 }) {
   const keys = [operatorKey, inventoryKey, ...(provisionKey === undefined ? [] : [provisionKey]), ...(incidentReader ? [incidentReader.key] : [])];
@@ -347,6 +348,22 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
         try { return await work; } finally { provisioning.delete(work); }
       }
       if (isInventory) return reply(await bounded(() => adapter.inventory()));
+      if (pathname === '/console/hosting' && hosting && canWrite) {
+        if (request.method === 'GET') return reply(await bounded(() => hosting.status()));
+        if (request.method === 'POST') {
+          if (consoleDomainWrite) throw new AppBridgeError('consoleDomainBusy');
+          consoleDomainWrite = (async () => {
+            const body = await parseJson(request, 20 * 1024);
+            const { parseHostingChange } = await import('./hosting-settings');
+            const input = parseHostingChange(body);
+            if (closing) throw new AppBridgeError('unavailable');
+            server.timeout(request, 28);
+            return reply(await hosting.change(input));
+          })();
+          try { return await consoleDomainWrite; } finally { consoleDomainWrite = undefined; }
+        }
+        throw new AppBridgeError('missing');
+      }
       if (pathname === '/console/domain' && consoleDomain) {
         if (request.method === 'GET') return reply(await bounded(() => consoleDomain.status()));
         if (request.method === 'POST') {

@@ -70,12 +70,14 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     response = NextResponse.redirect(new URL("/dashboard", request.url));
   } else if (!authenticated && !isPublic(pathname) && pathname !== "/api/agent/activity"
       && pathname !== "/api/apps" && !pathname.startsWith("/api/apps/") && pathname !== "/api/external-mcps"
-      && pathname !== "/api/settings/console-domain"
+      && pathname !== "/api/settings/console-domain" && pathname !== "/api/settings/hosting"
       && pathname !== "/api/incidents" && !pathname.startsWith("/api/incidents/")) {
     // These endpoints return their own JSON 401 after checking the session.
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", pathname);
     response = NextResponse.redirect(loginUrl);
+  } else if (pathname === "/settings/console") {
+    response = NextResponse.redirect(new URL("/settings/hosting", request.url));
   } else {
     response = NextResponse.next();
   }

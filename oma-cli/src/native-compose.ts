@@ -13,7 +13,7 @@ const defaultPorts = {
 export type NativePorts = Record<keyof typeof defaultPorts, number>;
 type IngressConfig = InstanceConfig['ingress'];
 export type NativeSettings = { ports: NativePorts; console: Record<string, string>; platformManaged?: boolean; incidentMonitoring?: boolean; ingress?: {
-  listeners: Partial<IngressConfig>; backendPort: number; trustedPeers: string[];
+  listeners: Partial<IngressConfig>; backendPort: number; trustedPeers: string[]; tunnel?: true;
 } };
 export type ConsoleBackend = { network: string };
 export const consoleBackendName = 'oma-console-backend';
@@ -42,7 +42,7 @@ export function resolveNativeSettings(config: OperatorConfig, browser = false, m
     acme_email: ingress?.acmeEmail ?? null };
   const trustedPeers = ingress?.mode === 'tunnel' ? managedPeer && isIP(managedPeer) ? [managedPeer] : [] : ingress?.trustedProxyIps ?? [];
   return { ports, console, ...(policy?.platformManaged ? { platformManaged: true } : {}), incidentMonitoring: maintenance?.incidentMonitoring ?? true,
-    ingress: { listeners, backendPort: overrides?.consoleBackend ?? 13000, trustedPeers } };
+    ingress: { listeners, backendPort: overrides?.consoleBackend ?? 13000, trustedPeers, ...(ingress?.mode === 'tunnel' ? { tunnel: true } : {}) } };
 }
 
 export function planConsoleIngress(settings: NativeSettings, previous?: Pick<InstanceConfig, 'ingress' | 'base_domain'>) {

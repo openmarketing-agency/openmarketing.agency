@@ -33,6 +33,10 @@ export function superviseInstalledAgent(version: string) {
   return native().supervise(version);
 }
 
+export function applyQueuedHosting() {
+  return native().applyQueuedHosting(requireInstalled());
+}
+
 export function logs(target: string, follow: boolean) {
   return native().logs(requireInstalled(), target, follow);
 }
