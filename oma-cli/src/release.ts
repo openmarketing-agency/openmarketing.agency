@@ -45,7 +45,7 @@ export function releaseUrl(channel: Channel, version: string, asset: string, bas
   return `${r2ReleaseBase(base)}/${releasePrefix[channel]}/${versionArg(version)}/${asset}`;
 }
 
-async function indexedVersions(channel: Channel, platform: NativePlatform, request: typeof fetch, base?: string) {
+async function releaseIndex(channel: Channel, request: typeof fetch, base?: string) {
   const response = await request(`${r2ReleaseBase(base)}/${releasePrefix[channel]}/releases.json`, {
     signal: AbortSignal.timeout(15_000), redirect: 'error', headers: { 'Cache-Control': 'no-cache' },
   });
@@ -54,16 +54,21 @@ async function indexedVersions(channel: Channel, platform: NativePlatform, reque
   const stableList = (value: unknown): value is string[] => Array.isArray(value)
     && value.every(v => typeof v === 'string' && stableVersion.test(v));
   const darwin = index?.darwin;
+  const bundles = channel === 'stack' ? index?.bundles : undefined;
   if (!stableList(index?.versions) || (darwin !== undefined
-      && (!stableList(darwin) || !darwin.every(v => index.versions.includes(v))))) {
+      && (!stableList(darwin) || !darwin.every(v => index.versions.includes(v))))
+      || (bundles !== undefined && !stableList(bundles))) {
     throw new Error(`Invalid OMA ${channel} release index in R2.`);
   }
-  const versions = platform.startsWith('darwin/') ? darwin ?? [] : index.versions;
-  return [...new Set<string>(versions)].sort((a, b) => compare(b, a));
+  return { versions: index.versions, darwin: darwin ?? [], bundles: bundles ?? [] };
 }
 
+const orderedVersions = (versions: string[]) => [...new Set(versions)].sort((a, b) => compare(b, a));
+
 export async function cliVersions(platform: string, request: typeof fetch = fetch, base?: string) {
-  return indexedVersions('cli', cliPlatform(platform), request, base);
+  const selected = cliPlatform(platform);
+  const { versions, darwin } = await releaseIndex('cli', request, base);
+  return orderedVersions(selected.startsWith('darwin/') ? darwin : versions);
 }
 
 export async function sha256(path: string) {
@@ -126,6 +131,12 @@ export function nativeAgentAsset(version: string, platform: string) {
   return `oma-agent-v${versionArg(version)}-${nativePlatform(platform).replace('/', '-')}.tar.gz`;
 }
 
+export function nativeBundleAsset(version: string, platform: string) {
+  return `oma-v${versionArg(version)}-${nativePlatform(platform).replace('/', '-')}.tar.gz`;
+}
+
+export const bundledConsoleRef = (version: string) => `oma-stack-console:v${versionArg(version)}`;
+
 export function nativeAgentArtifact(manifest: NativeManifest, platform: NativePlatform) {
   const artifact = manifest.platform === undefined && (platform === 'darwin/amd64' || platform === 'darwin/arm64')
     ? manifest.darwinAgent?.[platform] : manifest.agent?.[platform];
@@ -158,7 +169,7 @@ export function parseNativeManifest(text: string, source: 'registry' | 'bundle' 
   const consoleImage = value.images?.console;
   const repo = `${imageRepository}/oma-console`;
   if (!exactKeys(value.images, ['console', 'camofox']) || typeof consoleImage?.ref !== 'string' || (platform
-    ? consoleImage.ref !== `${repo}:v${value.version}` || typeof consoleImage.id !== 'string' || !hash.test(consoleImage.id)
+    ? ![bundledConsoleRef(value.version), `${repo}:v${value.version}`].includes(consoleImage.ref) || typeof consoleImage.id !== 'string' || !hash.test(consoleImage.id)
     : !consoleImage.ref.startsWith(`${repo}@`) || !hash.test(consoleImage.ref.slice(repo.length + 1)) || consoleImage.id !== undefined)) {
     throw new Error('Invalid console image in OMA native release manifest.');
   }
@@ -174,8 +185,16 @@ export async function nativeRegistryManifest(version: string, request: typeof fe
   return parseNativeManifest(await response.text(), 'registry', version);
 }
 
+export async function nativeReleases(platform: string, request: typeof fetch = fetch, base?: string) {
+  const selected = nativePlatform(platform);
+  const { versions, darwin, bundles } = await releaseIndex('stack', request, base);
+  const bundled = new Set(bundles);
+  const legacy = selected.startsWith('darwin/') ? darwin : versions;
+  return orderedVersions([...legacy, ...bundles]).map(version => ({ version, format: bundled.has(version) ? 'bundle' as const : 'legacy' as const }));
+}
+
 export async function nativeVersions(platform: string, request: typeof fetch = fetch, base?: string) {
-  return indexedVersions('stack', nativePlatform(platform), request, base);
+  return (await nativeReleases(platform, request, base)).map(entry => entry.version);
 }
 
 function bundleChecksum(archive: string) {
@@ -227,6 +246,20 @@ function runExtractor(...args: string[]) {
 
 export type NativeBundleFiles = { agent: string; images: string };
 
+async function unpackNativeBundle(snapshot: string, scratch: string, checksum: string, selected: NativePlatform, label: string, version?: string) {
+  await verifyHash(snapshot, checksum, label);
+  runExtractor('bundle', snapshot, scratch);
+  rmSync(snapshot); // Agent staging uses the verified inner archive, not the outer copy.
+  const manifest = parseNativeManifest(readFileSync(join(scratch, nativeMetadata), 'utf8'), 'bundle', version);
+  if (manifest.platform !== selected) throw new Error(`Native bundle platform ${manifest.platform} does not match ${selected}.`);
+  if (version !== undefined && manifest.images.console.ref !== bundledConsoleRef(version)) {
+    throw new Error('Published OMA stack bundle must use the local Console image tag.');
+  }
+  const agent = join(scratch, 'agent.tar.gz');
+  await verifyHash(agent, nativeAgentArtifact(manifest, selected).sha256, 'bundled native agent');
+  return { manifest, files: { agent, images: join(scratch, 'images.tar') } };
+}
+
 /** Checks both hashes and the outer structure. Call stageNativeAgent before using images (including Docker load). */
 export async function withNativeBundle<T>(archive: string, platform: string, runtimeDir: string,
   use: (manifest: NativeManifest, files: NativeBundleFiles) => T | Promise<T>): Promise<T> {
@@ -236,14 +269,45 @@ export async function withNativeBundle<T>(archive: string, platform: string, run
   try {
     const snapshot = join(scratch, 'bundle.tar.gz');
     await copyArchive(archive, snapshot);
-    await verifyHash(snapshot, checksum, archive);
-    runExtractor('bundle', snapshot, scratch);
-    rmSync(snapshot); // Agent staging uses the verified inner archive, not the outer copy.
-    const manifest = parseNativeManifest(readFileSync(join(scratch, nativeMetadata), 'utf8'), 'bundle');
-    if (manifest.platform !== selected) throw new Error(`Native bundle platform ${manifest.platform} does not match ${selected}.`);
-    const agent = join(scratch, 'agent.tar.gz');
-    await verifyHash(agent, nativeAgentArtifact(manifest, selected).sha256, 'bundled native agent');
-    return await use(manifest, { agent, images: join(scratch, 'images.tar') });
+    const { manifest, files } = await unpackNativeBundle(snapshot, scratch, checksum, selected, archive);
+    return await use(manifest, files);
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
+}
+
+async function publishedBundleChecksum(url: string, asset: string, request: typeof fetch) {
+  const response = await request(`${url}.sha256`, { signal: AbortSignal.timeout(15_000), redirect: 'error' });
+  if (!response.ok || !response.body) throw new Error(`Could not download ${asset}.sha256 (R2 HTTP ${response.status}).`);
+  const reader = response.body.getReader();
+  let text = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (text.length + value.length > 512) throw new Error(`Invalid checksum sidecar for ${asset}.`);
+      text += Buffer.from(value).toString('latin1');
+    }
+  } finally { await reader.cancel().catch(() => {}); }
+  const checksum = text.slice(0, 64);
+  if (!rawHash.test(checksum) || text !== `${checksum}  ${asset}\n`) throw new Error(`Invalid checksum sidecar for ${asset}.`);
+  return checksum;
+}
+
+export async function withNativeBundleDownload<T>(version: string, platform: string, runtimeDir: string,
+  use: (manifest: NativeManifest, files: NativeBundleFiles) => T | Promise<T>, request: typeof fetch = fetch, base?: string): Promise<T> {
+  const selected = nativePlatform(platform);
+  const asset = nativeBundleAsset(version, selected);
+  const url = releaseUrl('stack', version, asset, base);
+  const checksum = await publishedBundleChecksum(url, asset, request);
+  const scratch = nativeScratch(runtimeDir);
+  try {
+    const snapshot = join(scratch, 'bundle.tar.gz');
+    // Full stack bundles are several GB; unlike the checksum, allow a sizable download window.
+    const signal = AbortSignal.timeout(30 * 60_000);
+    const response = await request(url, { signal, redirect: 'error' });
+    if (!response.ok || !response.body) throw new Error(`Could not download ${asset} (R2 HTTP ${response.status}).`);
+    await pipeline(response.body, createWriteStream(snapshot, { flags: 'wx', mode: 0o600 }), { signal });
+    const { manifest, files } = await unpackNativeBundle(snapshot, scratch, checksum, selected, asset, version);
+    return await use(manifest, files);
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 }
 

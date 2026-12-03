@@ -16,6 +16,9 @@ from urllib.request import Request, urlopen
 PREFIX = {"stack": "versions", "cli": "oma-cli/versions"}
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 CONFLICT = re.compile(r"\((?:PreconditionFailed|ConditionalRequestConflict|OperationAborted|409|412)\)")
+# https://developers.cloudflare.com/r2/platform/limits/#user-content-fn-4
+# Keep single-request PUT so immutable If-None-Match applies to the whole write.
+R2_SINGLE_UPLOAD_MAX = 5 * 1024**3 - 5 * 1024**2  # 5 GiB minus 5 MiB.
 
 
 def aws(endpoint, operation, *args):
@@ -26,7 +29,7 @@ def aws(endpoint, operation, *args):
     )
 
 
-def update_index(bucket, endpoint, key, version, *, darwin=False):
+def update_index(bucket, endpoint, key, version, *, darwin=False, bundles=False):
     common = ("--bucket", bucket, "--key", key)
     with tempfile.TemporaryDirectory() as work:
         body = Path(work) / "releases.json"
@@ -43,18 +46,29 @@ def update_index(bucket, endpoint, key, version, *, darwin=False):
                     raise ValueError(f"Invalid R2 index {key}; refusing to overwrite it.")
                 condition = ("--if-match", etag)
             elif "(NoSuchKey)" in current.stderr or "(404)" in current.stderr:
-                versions, mac, condition = [], [], ("--if-none-match", "*")
+                old, versions, mac, condition = {"versions": []}, [], [], ("--if-none-match", "*")
             else:
                 raise ValueError(current.stderr.strip() or f"Could not read R2 index {key}.")
 
-            if version in versions and (not darwin or version in mac):
-                return
             def ordered(values):
                 return sorted(set(values), key=lambda v: tuple(map(int, v.split("."))), reverse=True)
 
-            updated = {"versions": ordered([*versions, version])}
-            if mac or darwin:
-                updated["darwin"] = ordered([*mac, version] if darwin else mac)
+            if bundles:
+                bundled = old.get("bundles", [])
+                if not isinstance(bundled, list) or not all(
+                    isinstance(v, str) and VERSION.fullmatch(v) for v in bundled
+                ):
+                    raise ValueError(f"Invalid R2 bundle index {key}; refusing to overwrite it.")
+                if version in bundled:
+                    return
+                # Deployed CLIs only know about the separate legacy Agent assets.
+                updated = {**old, "bundles": ordered([*bundled, version])}
+            else:
+                if version in versions and (not darwin or version in mac):
+                    return
+                updated = {**old, "versions": ordered([*versions, version])}
+                if mac or darwin:
+                    updated["darwin"] = ordered([*mac, version] if darwin else mac)
             body.write_text(json.dumps(updated) + "\n", encoding="utf-8")
             written = aws(endpoint, "put-object", *common, "--body", str(body), *condition,
                           "--content-type", "application/json", "--cache-control", "no-cache")
@@ -66,9 +80,32 @@ def update_index(bucket, endpoint, key, version, *, darwin=False):
     raise ValueError(f"Concurrent writes prevented updating R2 index {key}; rerun publication.")
 
 
-def upload_asset(bucket, endpoint, key, path):
+def sha256(path):
     with path.open("rb") as source:
-        digest = hashlib.file_digest(source, "sha256").hexdigest()
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def bundle_digests(archives, sidecars):
+    digests = {}
+    for archive, sidecar in zip(archives, sidecars):
+        name = archive.name.encode("ascii")
+        # Match the packager's exact format and read at most one excess byte.
+        with sidecar.open("rb") as source:
+            data = source.read(64 + 2 + len(name) + 2)
+        match = re.fullmatch(rb"([0-9a-f]{64})  " + re.escape(name) + rb"\n", data)
+        if not match:
+            raise ValueError(f"Invalid SHA-256 sidecar for {archive.name}.")
+        digest = sha256(archive)
+        if digest != match[1].decode("ascii"):
+            raise ValueError(f"SHA-256 mismatch for {archive.name}.")
+        digests[archive] = digest
+        digests[sidecar] = hashlib.sha256(data).hexdigest()
+    return digests
+
+
+def upload_asset(bucket, endpoint, key, path, *, digest=None):
+    if digest is None:
+        digest = sha256(path)
     common = ("--bucket", bucket, "--key", key)
     mime = "application/gzip" if path.name.endswith(".tar.gz") else (
         "application/json" if path.suffix == ".json" else "text/plain")
@@ -98,20 +135,28 @@ def publish(channel, version, folder, bucket, endpoint, public_base):
     prefix = PREFIX[channel]
     if not VERSION.fullmatch(version):
         raise ValueError("Use a bare X.Y.Z version.")
-    project = "oma-agent" if channel == "stack" else "oma-cli"
-    names = [f"{project}-v{version}-{system}-{arch}.tar.gz" for system in ("linux", "darwin") for arch in ("amd64", "arm64")]
-    names += [f"{name}.sha256" for name in names] + ["oma-native-stack.json"] if channel == "stack" else ["SHA256SUMS"]
-    paths = [folder / name for name in names]
+    stack = channel == "stack"
+    project = "oma" if stack else "oma-cli"
+    archives = [folder / f"{project}-v{version}-{system}-{arch}.tar.gz"
+                for system in ("linux", "darwin") for arch in ("amd64", "arm64")]
+    sidecars = [path.with_name(f"{path.name}.sha256") for path in archives] if stack else [folder / "SHA256SUMS"]
+    paths = archives + sidecars
     for path in paths:
-        if not path.is_file() or path.stat().st_size == 0:
+        if not path.is_file():
             raise ValueError(f"Missing release asset: {path.name}")
+        size = path.stat().st_size
+        if size == 0:
+            raise ValueError(f"Missing release asset: {path.name}")
+        if stack and size > R2_SINGLE_UPLOAD_MAX:
+            raise ValueError(f"{path.name} exceeds the R2 single-upload limit ({R2_SINGLE_UPLOAD_MAX} bytes).")
+    digests = bundle_digests(archives, sidecars) if stack else {}
     for path in paths:
         key = f"{prefix}/{version}/{path.name}"
-        upload_asset(bucket, endpoint, key, path)
+        upload_asset(bucket, endpoint, key, path, digest=digests.get(path))
         require_public(public_base, key, path.stat().st_size)
         print(f"Verified public R2 object: {key}", flush=True)
     index = f"{prefix}/releases.json"
-    update_index(bucket, endpoint, index, version, darwin=True)
+    update_index(bucket, endpoint, index, version, darwin=not stack, bundles=stack)
     print(f"Published {version} in {index}", flush=True)
 
 

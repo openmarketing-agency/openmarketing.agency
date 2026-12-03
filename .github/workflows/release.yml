@@ -6,15 +6,22 @@ on:
 
 permissions:
   contents: read
-  packages: write
+
+defaults:
+  run:
+    shell: bash
 
 concurrency:
   group: stack-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  build:
+  darwin-build:
     if: github.repository == 'openmarketing-agency/openmarketing.agency' && !github.event.deleted
+    uses: ./.github/workflows/native-darwin.yml
+
+  build:
+    needs: darwin-build
     strategy:
       fail-fast: false
       matrix:
@@ -32,104 +39,90 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: '1.4.4'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: oma-agent-darwin-${{ matrix.arch }}
+          path: ${{ runner.temp }}/native-agents
       - name: Set up Docker for native packaging
         run: bash tests/runtime/setup-native-docker.sh
-      - name: Build and verify native agent and console
+      - name: Build and verify the Linux and Darwin stack bundles
         env:
           OMA_R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL || secrets.R2_PUBLIC_URL }}
         run: |
           bash oma/build.sh check "$GITHUB_REF_NAME"
           version=${GITHUB_REF_NAME#v}
           agents="$RUNNER_TEMP/native-agents"
+          bundles="$RUNNER_TEMP/native-bundles"
           asset="oma-agent-v$version-linux-$ARCH.tar.gz"
           bash oma/build-native-agent.sh "$version" "$agents"
           (cd "$agents" && sha256sum --check --strict "$asset.sha256")
-          test "$(stat -c %s "$agents/$asset")" -lt 2147483648
           bash tests/runtime/native-artifact.sh "$agents/$asset"
-          console="ghcr.io/openmarketing-agency/oma-console:$GITHUB_REF_NAME"
+          console=$(bun -p 'require("./oma-cli/src/release").bundledConsoleRef(process.env.GITHUB_REF_NAME.slice(1))')
           OMA_CONSOLE_IMAGE="$console" OMA_BUILD_PLATFORM="linux/$ARCH" bash oma/build.sh console
-          test "$(docker image inspect --format '{{.Architecture}}' "$console")" = "$ARCH"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$console")" = "linux/$ARCH"
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$console")" = "$GITHUB_SHA"
-          bun oma/package.ts bundle-local "$version" "$RUNNER_TEMP/native-bundles" --agent-dir "$agents"
+          bun oma/package.ts bundle-pair "$version" "$bundles" --agent-dir "$agents" --platform "linux/$ARCH"
+          rm -- "$agents/oma-agent-v$version-"{linux,darwin}"-$ARCH.tar.gz"{,.sha256}
           bun install --cwd oma-cli --frozen-lockfile
           (cd oma-cli && bun run build --current)
-          sudo bash tests/runtime/smoke-native.sh "$PWD/oma-cli/dist/oma" \
-            "$RUNNER_TEMP/native-bundles/oma-v$version-linux-$ARCH.tar.gz"
-          docker tag "$console" "$console-$ARCH"
+          # Force the smoke install to load the archive's Console, not resolve the built copy.
+          docker image rm "$console"
+          if docker image inspect "$console" >/dev/null 2>&1; then
+            printf 'Console image still present after removal: %s\n' "$console" >&2
+            exit 1
+          fi
+          sudo bash tests/runtime/smoke-native.sh "$PWD/oma-cli/dist/oma" "$bundles/oma-v$version-linux-$ARCH.tar.gz"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: oma-agent-linux-${{ matrix.arch }}
-          path: ${{ runner.temp }}/native-agents/
+          name: oma-stack-bundles-${{ matrix.arch }}
+          path: ${{ runner.temp }}/native-bundles/
           if-no-files-found: error
           compression-level: 0
-      - name: Sign in to GHCR
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - name: Push the verified console image
-        run: docker push "ghcr.io/openmarketing-agency/oma-console:$GITHUB_REF_NAME-$ARCH"
-
-  darwin-build:
-    if: github.repository == 'openmarketing-agency/openmarketing.agency' && !github.event.deleted
-    uses: ./.github/workflows/native-darwin.yml
-    permissions:
-      contents: read
 
   release:
-    needs: [build, darwin-build]
+    needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-      packages: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: '1.4.4'
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          pattern: oma-agent-*
+          pattern: oma-stack-bundles-*
           merge-multiple: true
-          path: ${{ runner.temp }}/native-agents
-      - name: Sign in to GHCR
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - name: Publish the multi-architecture console image and prepare the manifest
-        id: prepare-assets
-        run: |
-          agents="$RUNNER_TEMP/native-agents"
-          (cd "$agents" && sha256sum --check --strict oma-agent-*.sha256)
-          image="ghcr.io/openmarketing-agency/oma-console:$GITHUB_REF_NAME"
-          docker buildx imagetools create -t "$image" "$image-amd64" "$image-arm64"
-          bun oma/package.ts registry "${GITHUB_REF_NAME#v}" "$agents" --agent-dir "$agents"
-      - name: Publish agent archives and update the R2 stack index
+          path: ${{ runner.temp }}/native-bundles
+      - name: Publish stack bundles and update the R2 stack index
         env:
           R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL || secrets.R2_PUBLIC_URL }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: python3 oma/publish-release.py stack "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/native-agents"
-      - name: Publish the stack GitHub Release and attach its assets
-        if: ${{ !cancelled() && steps.prepare-assets.outcome == 'success' }}
-        working-directory: ${{ runner.temp }}/native-agents
+        run: python3 oma/publish-release.py stack "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/native-bundles"
+      - name: Publish the GitHub Release with links to the verified R2 bundles
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL || secrets.R2_PUBLIC_URL }}
         run: |
-          base=$(cd "$GITHUB_WORKSPACE" && bash oma/release-notes-base.sh "$GITHUB_REF")
+          base=$(bash oma/release-notes-base.sh "$GITHUB_REF")
           notes_args=(--generate-notes)
           if [[ -n $base ]]; then notes_args+=(--notes-start-tag "$base"); fi
+          public=$R2_PUBLIC_URL
+          while [[ $public == */ ]]; do public=${public%/}; done
+          downloads="$public/versions/${GITHUB_REF_NAME#v}"
+          notes=$(
+            printf '## Stack bundles\n\nEach bundle includes the native Agent and the Console image.\n\n'
+            for os in linux darwin; do
+              for arch in amd64 arm64; do
+                asset="oma-$GITHUB_REF_NAME-$os-$arch.tar.gz"
+                printf -- '- %s/%s: [Bundle](%s/%s) · [SHA-256](%s/%s.sha256)\n' \
+                  "$os" "$arch" "$downloads" "$asset" "$downloads" "$asset"
+              done
+            done
+          )
           gh release create "$GITHUB_REF_NAME" --verify-tag \
-            --title "OMA $GITHUB_REF_NAME" \
-            --notes 'Native Agent archives for Linux and macOS (AMD64 and ARM64), SHA-256 checksums, and the stack manifest. The Console image is published to GHCR.' \
-            "${notes_args[@]}" \
-            "oma-agent-$GITHUB_REF_NAME"-{linux,darwin}-{amd64,arm64}.tar.gz{,.sha256} oma-native-stack.json
+            --title "OMA $GITHUB_REF_NAME" --notes "$notes" "${notes_args[@]}"

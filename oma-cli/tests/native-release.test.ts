@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { cliAsset, cliVersions, hostNativePlatform, nativeAgentAsset, nativeAgentTarget, nativeRegistryManifest, nativeVersions,
-  parseNativeManifest, releaseUrl, stageNativeAgent, withNativeAgentDownload, withNativeBundle } from '../src/release';
+import { cliAsset, cliVersions, hostNativePlatform, nativeAgentAsset, nativeAgentTarget, nativeBundleAsset, nativeReleases, nativeRegistryManifest, nativeVersions,
+  parseNativeManifest, releaseUrl, stageNativeAgent, withNativeAgentDownload, withNativeBundle, withNativeBundleDownload } from '../src/release';
 import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -129,6 +129,20 @@ test('Darwin catalogs omit Linux-only releases without changing the shared index
 });
 
 const hash = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
+test('stack discovery prefers the bundled format and leaves the CLI channel unchanged', async () => {
+  const payload = { versions: ['90.1.0', '90.0.0'], darwin: ['90.0.0'], bundles: ['90.1.0', '90.2.0'] };
+  const request = (async (_url: string) => Response.json(payload)) as typeof fetch;
+  expect(await nativeReleases('darwin/arm64', request, r2Base)).toEqual([
+    { version: '90.2.0', format: 'bundle' }, { version: '90.1.0', format: 'bundle' }, { version: '90.0.0', format: 'legacy' },
+  ]);
+  expect(await nativeVersions(platform, request, r2Base)).toEqual(['90.2.0', '90.1.0', '90.0.0']);
+  expect(await cliVersions('darwin/arm64', request, r2Base)).toEqual(['90.0.0']);
+  await expect(nativeVersions(platform, (async (_url: string) => Response.json({ ...payload, bundles: ['latest'] })) as typeof fetch, r2Base))
+    .rejects.toThrow(/invalid.*index/i);
+});
+
+const publishedBundle = () => ({ ...offline(), images: { console: { ref: `oma-stack-console:v${version}`, id: `sha256:${digest}` }, camofox },
+  agent: { [platform]: agent(platform, hash('agent bytes')) } });
 function makeFixtureRemovable(path: string) {
   const stat = lstatSync(path);
   if (!stat.isDirectory()) return;
@@ -159,6 +173,53 @@ async function fixture(use: (runtimeDir: string, pack: (names: string[], metadat
 const nativeMembers = ['oma-native-stack.json', 'images.tar', 'agent.tar.gz'];
 // These tests launch the system Python repeatedly; hosted Intel Macs can exceed Bun's 5s default.
 const extractionTestTimeout = 30_000;
+
+test('published stack downloads only the platform bundle and exposes no unverified payloads', async () => fixture(async (runtimeDir, pack) => {
+  const asset = `oma-v${version}-linux-amd64.tar.gz`;
+  expect(nativeBundleAsset(version, platform)).toBe(asset);
+  expect(nativeBundleAsset(version, 'darwin/arm64')).toBe(`oma-v${version}-darwin-arm64.tar.gz`);
+  const url = `${r2Base}/versions/${version}/${asset}`;
+  let archive = readFileSync(pack(nativeMembers, publishedBundle()));
+  let checksum = `${hash(archive)}  ${asset}\n`;
+  let status = 200;
+  const urls: string[] = [];
+  const request = (async (input: string, init?: RequestInit) => {
+    urls.push(input);
+    expect(init?.redirect).toBe('error');
+    if (input === `${url}.sha256`) return new Response(checksum);
+    expect(input).toBe(url);
+    return new Response(archive, { status });
+  }) as typeof fetch;
+  let calls = 0;
+  const download = () => withNativeBundleDownload(version, platform, runtimeDir, (manifest, files) => {
+    calls++;
+    expect(manifest).toEqual(publishedBundle());
+    expect(readFileSync(files.images, 'utf8')).toBe('console bytes');
+    return files.images;
+  }, request, r2Base);
+  expect(existsSync(await download())).toBe(false);
+  expect(urls).toEqual([`${url}.sha256`, url]);
+  status = 404;
+  await expect(download()).rejects.toThrow(/HTTP 404/);
+  status = 200;
+  checksum = `${'0'.repeat(64)}  ${asset}\n`;
+  await expect(download()).rejects.toThrow(/SHA-256 mismatch/);
+  checksum = `${hash(archive)}  agent.tar.gz\n`;
+  urls.length = 0;
+  await expect(download()).rejects.toThrow(/checksum/);
+  expect(urls).toEqual([`${url}.sha256`]);
+  for (const [metadata, error] of [
+    [{ ...publishedBundle(), version: '90.1.1' }, /version/],
+    [{ ...publishedBundle(), platform: other, agent: { [other]: agent(other, hash('agent bytes')) } }, /platform/],
+    [offline(hash('agent bytes')), /local Console/],
+  ] as const) {
+    archive = readFileSync(pack(nativeMembers, metadata));
+    checksum = `${hash(archive)}  ${asset}\n`;
+    await expect(download()).rejects.toThrow(error);
+  }
+  expect(calls).toBe(1);
+  expect(readdirSync(runtimeDir)).toEqual([]);
+}), extractionTestTimeout);
 
 test('offline extraction rejects old and ambiguous bundles and checks the outer checksum', async () => fixture(async (runtimeDir, pack) => {
   const reject = (archive: string) => withNativeBundle(archive, platform, runtimeDir, () => { throw new Error('Unexpected bundle callback'); });

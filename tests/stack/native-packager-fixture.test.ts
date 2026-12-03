@@ -8,6 +8,7 @@ const root = join(import.meta.dir, '../..');
 const version = '90.1.0';
 const repo = 'ghcr.io/openmarketing-agency/oma-console';
 const ref = `${repo}:v${version}`;
+const releaseRef = `oma-stack-console:v${version}`;
 const id = `sha256:${'a'.repeat(64)}`;
 const index = `sha256:${'b'.repeat(64)}`;
 const camofox = `ghcr.io/jo-inc/camofox-browser@sha256:${'c'.repeat(64)}`;
@@ -15,9 +16,9 @@ const assetName = (arch: string, os = 'linux') => `oma-agent-v${version}-${os}-$
 const bundleName = `oma-v${version}-linux-arm64.tar.gz`;
 const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 
-function fixture(use: (f: ReturnType<typeof setup>) => void) {
+function fixture(use: (f: ReturnType<typeof setup>) => void, dockerArch = 'arm64') {
   const dir = mkdtempSync(join(tmpdir(), 'oma-native-packager-'));
-  try { use(setup(dir)); } finally { rmSync(dir, { recursive: true, force: true }); }
+  try { use(setup(dir, dockerArch)); } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
 function command(args: string[], options: { env?: typeof process.env } = {}) {
@@ -29,7 +30,7 @@ function stdout(result: ReturnType<typeof command>) {
   return result.stdout;
 }
 
-function setup(dir: string) {
+function setup(dir: string, dockerArch: string) {
   const bin = join(dir, 'bin'), agents = join(dir, 'agents'), out = join(dir, 'out');
   const payload = join(dir, 'payload'), calls = join(dir, 'calls');
   for (const path of [bin, agents, payload, out]) mkdirSync(path);
@@ -41,11 +42,12 @@ printf 'docker %s\n' "$*" >> "$CALLS"
 case "$*" in
   'version --format {{.Server.Os}}/{{.Server.Arch}}') printf '%s\n' linux/arm64 ;;
   'image inspect --platform linux/arm64 --format {{.Id}} {{.Os}}/{{.Architecture}} '${repo}*|'image inspect --format {{.Id}} {{.Os}}/{{.Architecture}} '${repo}*) printf '%s\n' '${id} linux/arm64' ;;
+  'image inspect --platform linux/${dockerArch} --format {{.Id}} {{.Os}}/{{.Architecture}} ${releaseRef}') printf '%s\n' '${id} linux/${dockerArch}' ;;
   'image inspect --format {{.Id}} {{.Os}}/{{.Architecture}} ghcr.io/openmarketing-agency/oma-agent:v${version}') printf '%s\n' '${id} linux/arm64' ;;
   'buildx imagetools inspect ${ref} --format {{json .Manifest}}'|'buildx imagetools inspect ghcr.io/openmarketing-agency/oma-agent:v${version} --format {{json .Manifest}}')
     printf '%s\n' '{"digest":"${index}","manifests":[{"platform":{"os":"linux","architecture":"amd64"}},{"platform":{"os":"linux","architecture":"arm64"}}]}' ;;
   'pull --platform linux/arm64 ${repo}@${index}'|'tag ${repo}@${index} ${ref}') ;;
-  'save --platform linux/arm64 -o '*) out=$5; shift 5; printf '%s\n' "$@" > "$out" ;;
+  'save --platform linux/${dockerArch} -o '*) out=$5; shift 5; printf '%s\n' "$@" > "$out" ;;
   'save -o '*) out=$3; shift 3; printf '%s\n' "$@" > "$out" ;;
   *) exit 88 ;;
 esac
@@ -89,9 +91,9 @@ test('local native bundle uses exactly a checksummed native archive and the tagg
   const tar = (...args: string[]) => stdout(command(['tar', ...args]));
   expect(tar('-tzf', bundle).toString().trim().split('\n')).toEqual(['oma-native-stack.json', 'images.tar', 'agent.tar.gz']);
   const manifest = JSON.parse(tar('-xOzf', bundle, 'oma-native-stack.json').toString());
-  expect(manifest).toEqual({ schema: 2, version, platform: 'linux/arm64', images: { console: { ref, id }, camofox: expect.any(String) }, agent: { 'linux/arm64': arm } });
+  expect(manifest).toEqual({ schema: 2, version, platform: 'linux/arm64', images: { console: { ref: releaseRef, id }, camofox: expect.any(String) }, agent: { 'linux/arm64': arm } });
   expect(sha256(tar('-xOzf', bundle, 'agent.tar.gz'))).toBe(arm.sha256);
-  expect(tar('-xOzf', bundle, 'images.tar').toString()).toBe(`${ref}\n`);
+  expect(tar('-xOzf', bundle, 'images.tar').toString()).toBe(`${releaseRef}\n`);
   expect(f.calls()).toContain('docker save --platform linux/arm64 -o ');
   expect(f.calls()).not.toMatch(/docker (pull|tag)|curl /);
 }));
@@ -141,12 +143,49 @@ test('Darwin bundle records the native host but saves a matching Linux image', (
   expect(f.calls()).not.toContain('--platform darwin/arm64');
 }));
 
+test.each(['amd64', 'arm64'] as const)('release bundle pair shares one Linux/%s console export across matching native hosts', (arch: 'amd64' | 'arm64') => fixture(f => {
+  const agents = { [`linux/${arch}`]: f.archive(arch), [`darwin/${arch}`]: f.archive(arch, arch === 'amd64' ? 'darwin-x64' : 'darwin-arm64', 'darwin') };
+  stdout(f.packageStack('bundle-pair', version, true, `linux/${arch}`));
+  const tar = (...args: string[]) => stdout(command(['tar', ...args]));
+  const files = [];
+  for (const [platform, agent] of Object.entries(agents)) {
+    const name = `oma-v${version}-${platform.replace('/', '-')}.tar.gz`;
+    const bundle = join(f.out, name);
+    files.push(name, `${name}.sha256`);
+    expect(readFileSync(`${bundle}.sha256`, 'utf8')).toBe(`${sha256(readFileSync(bundle))}  ${name}\n`);
+    expect(tar('-tzf', bundle).toString().trim().split('\n')).toEqual(['oma-native-stack.json', 'images.tar', 'agent.tar.gz']);
+    expect(JSON.parse(tar('-xOzf', bundle, 'oma-native-stack.json').toString())).toEqual({
+      schema: 2, version, platform, images: { console: { ref: releaseRef, id }, camofox: expect.any(String) }, agent: { [platform]: agent },
+    });
+    expect(sha256(tar('-xOzf', bundle, 'agent.tar.gz'))).toBe(agent.sha256);
+    expect(tar('-xOzf', bundle, 'images.tar').toString()).toBe(`${releaseRef}\n`);
+  }
+  expect(readdirSync(f.out).sort()).toEqual(files.sort());
+  const calls = f.calls().trim().split('\n');
+  expect(calls).toHaveLength(2);
+  expect(calls[0]).toBe(`docker image inspect --platform linux/${arch} --format {{.Id}} {{.Os}}/{{.Architecture}} ${releaseRef}`);
+  expect(calls[1]).toStartWith(`docker save --platform linux/${arch} -o `);
+  expect(calls[1]).toEndWith(`/images.tar ${releaseRef}`);
+}, arch));
+
+test('release bundle pair rejects a wrong-platform Darwin archive without publishing a partial pair', () => fixture(f => {
+  f.archive('arm64');
+  f.archive('arm64', 'darwin-x64', 'darwin');
+  const result = f.packageStack('bundle-pair', version, true);
+  expect(result.exitCode).not.toBe(0);
+  expect(result.stderr.toString()).toContain(`Wrong native agent architecture in ${assetName('arm64', 'darwin')}`);
+  expect(f.calls()).toContain('docker save --platform linux/arm64 -o ');
+  expect(f.calls()).not.toMatch(/docker (pull|tag)|curl /);
+  expect(readdirSync(f.out)).toEqual([]);
+}));
+
 test('native bundle downloads only the selected R2 archive and sidecar from native JSON', () => fixture(f => {
   const arm = f.archive('arm64');
   const amd = { asset: assetName('amd64'), sha256: 'd'.repeat(64) };
   const registry = f.registry({ 'linux/amd64': amd, 'linux/arm64': arm });
   stdout(f.packageStack('bundle', registry));
   expect(f.calls()).toContain(`docker pull --platform linux/arm64 ${repo}@${index}`);
+  expect(f.calls()).toContain(`docker tag ${repo}@${index} ${ref}`);
   expect(f.calls()).toContain(`/versions/${version}/${arm.asset}\n`);
   expect(f.calls()).toContain(`/versions/${version}/${arm.asset}.sha256\n`);
   expect(f.calls()).not.toContain(amd.asset);
@@ -169,7 +208,7 @@ test('native registry input rejects a mismatched archive hash or a renamed sidec
 }));
 
 test('local and registry packaging require native assets before touching Docker', () => fixture(f => {
-  for (const mode of ['registry', 'bundle-local']) {
+  for (const mode of ['registry', 'bundle-local', 'bundle-pair']) {
     const result = f.packageStack(mode);
     expect(result.exitCode).not.toBe(0);
     expect(result.stderr.toString()).toContain('--agent-dir');
