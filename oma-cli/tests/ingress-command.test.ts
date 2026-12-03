@@ -11,6 +11,7 @@ import { catalogFixture } from './fixtures/catalog-runtime';
 
 const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const fixtureCli = fileURLToPath(new URL('./ingress-cli-fixture.ts', import.meta.url));
+const projectCli = fileURLToPath(new URL('./project-cli-fixture.ts', import.meta.url));
 
 async function runCli(args: string[], cwd?: string, entry = cli) {
   const child = Bun.spawn([process.execPath, entry, ...args], { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
@@ -100,9 +101,11 @@ test('tunnel alias forwards scripted and guided registration closure to the tunn
 });
 
 test('a script without an indicated mode fails instead of prompting', async () => {
-  const result = await runCli(['ingress', 'setup']);
-  expect(result.code).toBe(1);
-  expect(result.err).toContain('Use --mode direct or --mode tunnel');
+  await installation(configSource, async root => {
+    const result = await runCli(['ingress', 'setup'], root, projectCli);
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('Use --mode direct or --mode tunnel');
+  });
 });
 
 test('invalid input is refused before executing either setup mode', async () => {
@@ -112,11 +115,13 @@ test('invalid input is refused before executing either setup mode', async () => 
   await expect(parseIngressSetup(['--mode', 'direct', '--console', 'https://localhost', '--acme-email', 'ops@example.test'])).rejects.toThrow('public DNS');
   await expect(parseIngressSetup(['--mode', 'direct', '--console', 'https://console.example.test', '--acme-email', 'not-an-address'])).rejects.toThrow('email address');
   await expect(parseIngressSetup(['--mode', 'tunnel', '--api-token', 'do-not-echo'])).rejects.toThrow('Unknown ingress option');
-  const cliResult = await runCli(['ingress', 'setup', '--mode', 'tunnel', '--api-token', 'do-not-echo']);
-  expect(cliResult.code).toBe(1);
-  expect(cliResult.err).toContain('Unknown ingress option');
-  expect(cliResult.err).not.toContain('do-not-echo');
-  expect(cliResult.out).toBe('');
+  await installation(configSource, async root => {
+    const cliResult = await runCli(['ingress', 'setup', '--mode', 'tunnel', '--api-token', 'do-not-echo'], root, projectCli);
+    expect(cliResult.code).toBe(1);
+    expect(cliResult.err).toContain('Unknown ingress option');
+    expect(cliResult.err).not.toContain('do-not-echo');
+    expect(cliResult.out).toBe('');
+  });
 });
 
 const directArgs = ['ingress', 'setup', '--console', 'https://console.example.test', '--acme-email', 'ops@example.test'];
@@ -144,7 +149,7 @@ async function installation(source: string, run: (directory: string, oma: string
 
 test('a protected .oma with YAML but no installed native manifest is not sufficient for direct setup', async () => {
   await installation(configSource, async (root, oma, file) => {
-    const result = await runCli([...directArgs, '--apply'], root);
+    const result = await runCli([...directArgs, '--apply'], root, projectCli);
     expect(result.code).toBe(1);
     expect(result.err).toContain('OMA is not installed');
     expect(await readdir(oma)).toEqual([operatorConfigName]);

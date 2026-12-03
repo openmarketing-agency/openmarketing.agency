@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { stackProjectDirectory, validateInstallationDirectory } from '../src/installation-directory';
 
 function fixture(use: (dir: string) => void) {
@@ -13,7 +13,10 @@ function fixture(use: (dir: string) => void) {
 test('an untrusted working directory cannot redirect the managed installation through its .oma', () => fixture(dir => {
   mkdirSync(join(dir, 'fake'));
   symlinkSync(join(dir, 'fake'), join(dir, '.oma'));
-  expect(stackProjectDirectory(dir, '/usr/share/oma-test-managed')).toBe('/usr/share/oma-test-managed');
+  // An unused direct child of / needs no privileged setup or runner-specific parent.
+  const managed = join('/', basename(dir));
+  expect(existsSync(managed)).toBe(false);
+  expect(stackProjectDirectory(dir, managed)).toBe(managed);
 }));
 
 test('managed directory creation rejects unsafe ancestors without creating state', () => fixture(dir => {
