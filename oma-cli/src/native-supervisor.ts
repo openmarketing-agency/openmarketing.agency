@@ -105,7 +105,18 @@ export async function stopAgentSupervisor(version: string) {
   if (before) {
     if (before.version !== version) throw new Error(`OMA agent supervisor owns release ${before.version}, not ${version}.`);
     await queryAgentSupervisor(agentSocket, 'stop');
-    while (await queryAgentSupervisor(agentSocket, 'status')) {
+    let resets = 0;
+    for (;;) {
+      try {
+        const state = await queryAgentSupervisor(agentSocket, 'status');
+        if (!state) break;
+        if (state.version !== version) throw new Error(`OMA agent supervisor owns release ${state.version}, not ${version}.`);
+        resets = 0;
+      } catch (error) {
+        // Closing a Unix socket with an unread status request can reset that
+        // connection. A reset alone does not prove that shutdown finished.
+        if ((error as NodeJS.ErrnoException)?.code !== 'ECONNRESET' || ++resets >= 5) throw error;
+      }
       await Bun.sleep(100);
     }
   }
