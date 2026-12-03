@@ -4,7 +4,7 @@ import { Context } from '../core/context';
 import { fs, path, readEnv, saveEnv, write, safePath, now, exists } from '../core/fs';
 import { appPath, fingerprint } from '../catalog';
 import { render } from '../catalog/templates';
-import { templateContext, renderRoutes, configureTraefik, PRIVATE_ENTRYPOINT_PORT, RECOVERY_ENTRYPOINT_PORT, consoleNetwork } from '../routing';
+import { templateContext, renderRoutes, configureTraefik, PRIVATE_ENTRYPOINT_PORT, RECOVERY_ENTRYPOINT_PORT, PUBLIC_CONSOLE_ENTRYPOINT_PORT, consoleNetwork } from '../routing';
 import { writeVolume } from '../docker/volumes';
 import { containers, ensureVolume } from '../docker';
 import type { AppManifest, InstalledApp, InstanceConfig } from '../schemas';
@@ -25,6 +25,7 @@ function setIngressCompose(ctx: Context, config: InstanceConfig, spec: { service
     `127.0.0.1:${ingress.private_port}:${PRIVATE_ENTRYPOINT_PORT}`,
     ...(ingress.console_port && ingress.console_port !== ingress.http_port ?
       [`127.0.0.1:${ingress.console_port}:${RECOVERY_ENTRYPOINT_PORT}`] : []),
+    ...(ingress.public_console_port === undefined ? [] : [`0.0.0.0:${ingress.public_console_port}:${PUBLIC_CONSOLE_ENTRYPOINT_PORT}`]),
   ];
   if (ingress.console_port) {
     spec.services.traefik.networks.oma_console = {};

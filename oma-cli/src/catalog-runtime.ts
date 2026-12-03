@@ -19,6 +19,7 @@ import { startManagedConnector, stopManagedConnector } from './managed-tunnel-co
 import { enrolledTunnelEntry, enrolledTunnelPort, enrolledTunnelRouter, readManagedConnectorState } from './managed-tunnel-peer';
 import { checkManagerHome } from './native-app-operations';
 import { consoleBackendName, planConsoleIngress, type ConsoleBackend, type NativeSettings } from './native-compose';
+import { publicHttpConsoleOrigin } from './native-console-origin';
 
 const consoleContext = (oma: string, docker?: DockerOptions) => new Context({ ...docker, home: join(oma, 'catalog-apps'), quiet: true, timeout: '25' });
 const coreFiles = (ctx: Context) => [ctx.p('system', 'traefik', 'dynamic', consoleRouteFile), ctx.p('system', 'traefik', 'console-host.json')] as const;
@@ -256,23 +257,33 @@ async function applyConsoleIngress(ctx: Context, plan: ReturnType<typeof planCon
 }
 
 export async function probeConsoleIngress(oma: string, signal?: AbortSignal, timeout = 15_000) {
-  const { ingress } = await consoleContext(oma).config();
+  const ctx = consoleContext(oma);
+  const { ingress } = await ctx.config();
+  const listeners = [{ port: ingress.console_port, host: `localhost:${ingress.console_port}` }];
+  if (ingress.public_console_port !== undefined) {
+    const { host } = JSON.parse(await fs.readFile(coreFiles(ctx)[1], 'utf8'));
+    const url = publicHttpConsoleOrigin(`http://${host}:${ingress.public_console_port}`);
+    listeners.push({ port: ingress.public_console_port, host: url.host });
+  }
   const deadline = performance.now() + timeout;
-  do {
+  for (const { port, host } of listeners) {
+    let ready = false;
+    do {
+      signal?.throwIfAborted();
+      try {
+        const limit = AbortSignal.timeout(Math.min(2_000, Math.max(1, Math.ceil(deadline - performance.now()))));
+        const response = await fetch(`http://127.0.0.1:${port}/health/ready`, {
+          headers: { Host: host }, redirect: 'error', signal: signal ? AbortSignal.any([signal, limit]) : limit,
+        });
+        ready = response.ok && response.headers.get('X-OMA-Core') === 'console';
+        await response.body?.cancel();
+      } catch { /* Wait for file provider reload and the Console backend. */ }
+      if (ready) break;
+      if (performance.now() < deadline) await Bun.sleep(100);
+    } while (performance.now() < deadline);
     signal?.throwIfAborted();
-    try {
-      const response = await fetch(`http://127.0.0.1:${ingress.console_port}/health/ready`, {
-        headers: { Host: `localhost:${ingress.console_port}` }, redirect: 'error',
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(2_000)]) : AbortSignal.timeout(Math.min(timeout, 2_000)),
-      });
-      const ready = response.ok && response.headers.get('X-OMA-Core') === 'console';
-      await response.body?.cancel();
-      if (ready) return;
-    } catch { /* Wait for file provider reload and the Console backend. */ }
-    if (performance.now() < deadline) await Bun.sleep(100);
-  } while (performance.now() < deadline);
-  signal?.throwIfAborted();
-  throw new Error(`Traefik could not reach the Console on http://localhost:${ingress.console_port}.`);
+    if (!ready) throw new Error(`Traefik could not reach the Console on http://${host}.`);
+  }
 }
 
 async function checkEntry(path: string, kind: 'directory' | 'file') {

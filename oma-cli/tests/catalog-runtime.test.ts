@@ -2,8 +2,8 @@ import { expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, rmdir, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { stringify } from 'yaml';
-import { CatalogDockerUnavailable, syncCatalogRuntime, validateCatalogIngress } from '../src/catalog-runtime';
+import { parse, stringify } from 'yaml';
+import { CatalogDockerUnavailable, probeConsoleIngress, syncCatalogRuntime, validateCatalogIngress } from '../src/catalog-runtime';
 import { loadManifest } from '../src/app-manager/catalog';
 import { Context } from '../src/app-manager/core/context';
 import { write, writeJson } from '../src/app-manager/core/fs';
@@ -60,6 +60,47 @@ async function installFixture(ctx: Context) {
       ...(id === 'wordpress' ? { tunnel: { url: 'https://fixture.trycloudflare.com', configured: true } } : {}) });
   }
 }
+
+test('catalog activation publishes only the dedicated public HTTP Console entrypoint', () => fixture(async (ctx, oma) => {
+  await installFixture(ctx);
+  const app = (await ctx.apps()).find(row => row.id === 'wordpress')!;
+  const route = app.manifest.routes.find(row => !row.private)!;
+  await ctx.saveApp({ ...app, domains: { [route.name]: ['saved.example.test'] } });
+  const settings = resolveNativeSettings({ ingress: { mode: 'public-http' },
+    console: { url: 'http://203.0.113.10:3000', registrationEnabled: false } });
+  await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+  const compose = () => readFile(ctx.p('apps', 'traefik', 'compose.generated.yml'), 'utf8').then(parse);
+  expect((await compose()).services.traefik.ports).toEqual(['127.0.0.1:3001:80', '127.0.0.1:8090:8090', '0.0.0.0:3000:8092']);
+  const staticConfig = parse(await readFile(ctx.p('system', 'traefik', 'traefik.yml'), 'utf8'));
+  expect(staticConfig.entryPoints['public-console']).toEqual({ address: ':8092' });
+  const { http } = parse(await readFile(ctx.p('system', 'traefik', 'dynamic', consoleRouteFile), 'utf8'));
+  expect(http.routers['oma-core-console'].entryPoints).toEqual(['public-console']);
+  expect(http.routers['oma-core-console-recovery'].entryPoints).toEqual(['web']);
+  await syncCatalogRuntime(oma, 'start', undefined, undefined, resolveNativeSettings({}));
+  expect((await compose()).services.traefik.ports).toEqual(['127.0.0.1:3000:80', '127.0.0.1:8090:8090']);
+}));
+
+test('public HTTP readiness verifies both recovery and the exact public host locally', () => catalogFixture(async ({ ctx, oma, configure }) => {
+  const ready = () => new Response('OK', { headers: { 'X-OMA-Core': 'console' } });
+  const recovery = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: ready });
+  let publicReady = false;
+  const hosts: string[] = [];
+  const publicEdge = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
+    hosts.push(request.headers.get('host') ?? '');
+    return publicReady ? ready() : new Response('Missing', { status: 404 });
+  } });
+  try {
+    await configure();
+    const config = await ctx.config();
+    await ctx.saveConfig({ ...config, ingress: { ...config.ingress, console_port: recovery.port, public_console_port: publicEdge.port } });
+    await writeJson(ctx.p('system', 'traefik', 'console-host.json'), { host: '203.0.113.10' });
+    await expect(probeConsoleIngress(oma, undefined, 120)).rejects.toThrow(/203\.0\.113\.10/);
+    publicReady = true;
+    await probeConsoleIngress(oma, undefined, 500);
+    expect(hosts).not.toHaveLength(0);
+    expect(new Set(hosts)).toEqual(new Set([`203.0.113.10:${publicEdge.port}`]));
+  } finally { await Promise.all([recovery.stop(true), publicEdge.stop(true)]); }
+}));
 
 test('an alias saved after worker preflight cannot become public when Traefik routes load', async () => fixture(async (ctx, oma, calls) => {
   await installFixture(ctx);

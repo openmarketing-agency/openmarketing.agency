@@ -13,16 +13,15 @@ const BINDING_ERROR = "Couldn’t verify campaign connections. Removal is blocke
 const CAMOFOX_PATH = "/apps/camofox";
 const CONSOLE_DOMAIN_PATH = "/console/domain";
 const HOSTING_PATH = "/console/hosting";
-const hostingMode = z.enum(["local", "direct", "external", "tunnel", "managed-tunnel"]);
+const hostingInputMode = z.enum(["local", "direct", "external", "tunnel", "managed-tunnel"]);
 const hostingFields = {
-  mode: hostingMode,
   acmeEmail: z.string().max(254).optional(),
   bindAddress: z.string().max(45).optional(),
   httpPort: z.number().int().min(1).max(65535).optional(),
   trustedProxyIps: z.array(z.string().max(64)).max(32).optional(),
 };
 const hostingInput = z.strictObject({
-  ...hostingFields, action: z.enum(["plan", "apply", "resume"]), consoleUrl: z.string().max(512).optional(),
+  ...hostingFields, mode: hostingInputMode, action: z.enum(["plan", "apply", "resume"]), consoleUrl: z.string().max(512).optional(),
   provisioningUrl: z.string().max(2048).optional(), installationId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(),
   connectorToken: z.string().min(1).max(16384).regex(/^[A-Za-z0-9_+/=-]+$/).optional(),
   enrollmentToken: z.string().min(1).max(4096).regex(/^[A-Za-z0-9._~+/-]+=*$/).optional(),
@@ -34,6 +33,7 @@ const hostingInput = z.strictObject({
 });
 const hostingStatus = z.object({
   ...hostingFields,
+  mode: z.enum([...hostingInputMode.options, "public-http"]),
   consoleUrl: z.string().max(512).refine(value => {
     const url = URL.parse(value);
     return !!url && ["http:", "https:"].includes(url.protocol) && url.origin === value;
@@ -45,7 +45,7 @@ const hostingStatus = z.object({
   canResume: z.boolean().optional(),
   transition: z.object({ state: z.enum(["applying", "pending", "live", "failed"]), message: z.string().max(512).optional() }).optional(),
 });
-const hostingChange = hostingStatus.extend({ appDomains: z.array(z.string().max(253)), dnsRequired: z.boolean() });
+const hostingChange = hostingStatus.extend({ mode: hostingInputMode, appDomains: z.array(z.string().max(253)), dnsRequired: z.boolean() });
 const hostingErrors: Record<number, string> = {
   403: "This installation’s hosting is managed and cannot be changed here.",
   404: "This host does not support Hosting settings. Update the OMA host runtime.",

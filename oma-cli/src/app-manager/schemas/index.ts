@@ -144,6 +144,7 @@ export const Config = z.object({
     acme_email: z.string().nullable(),
     bind_address: z.ipv4().optional(),
     console_port: z.number().int().min(1).max(65535).optional(),
+    public_console_port: z.number().int().min(1).max(65535).optional(),
   }),
   channel: z.enum(['stable', 'canary', 'pinned']),
   release_url: z.url(),

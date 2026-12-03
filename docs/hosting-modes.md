@@ -4,7 +4,7 @@
 
 Both screens link to **Cloudflare DNS Records** in every mode. If Cloudflare manages the domain, select its zone and enter the record in Cloudflare; the link does not prefill or save it. Use your own DNS provider if the domain is hosted elsewhere. Private only needs no public DNS, and the hosting controller manages DNS for its assigned Console hostname. A saved app alias does not make the app reachable through a Console-only tunnel.
 
-Use **Settings → Hosting** or `oma hosting setup --mode …` for the five modes below. These instructions require matching CLI and Console builds that include Hosting Settings; the published `v0.1.2` installer does not include them. Managed hosting requires a compatible controller.
+Use **Settings → Hosting** or `oma hosting setup --mode …` for the modes below. Public HTTP can only be enabled from the host CLI. These instructions require matching CLI and Console builds that support the chosen mode. Managed hosting requires a compatible controller.
 
 ## Choose a mode
 
@@ -15,6 +15,7 @@ Use **Settings → Hosting** or `oma hosting setup --mode …` for the five mode
 | **External reverse proxy** (`external`) | Your existing proxy or load balancer | HTTP origin, normally `127.0.0.1:8080`; private recovery is separate | You configure DNS, certificates, and forwarding at your edge | Console and CLI |
 | **Tunnel — your Cloudflare** (`tunnel`) | Cloudflare | Private Traefik origin behind an outbound connector; no public inbound VM ports | You configure the hostname in Cloudflare | Private Console or CLI with a connector token |
 | **Managed tunnel — hosting controller** (`managed-tunnel`) | Cloudflare | Private, peer-restricted Traefik origin behind an outbound connector; no public inbound VM ports | The controller reserves and publishes the hostname | Private Console or CLI with a controller reservation and enrollment token |
+| **Public HTTP** (`public-http`) | Nowhere; unencrypted HTTP | Dedicated IPv4 Console listener on the port in the URL; recovery and the shared app listener stay on loopback | You supply the reachable IPv4 address; no DNS required | Host CLI only |
 
 `managed-tunnel` is a Console and CLI mode. The host identifies it from protected enrollment state, even while the installation is still private. Do not set `ingress.mode: managed-tunnel` in YAML.
 
@@ -120,11 +121,27 @@ oma hosting status
 
 A `pending` provisioning response is not a live URL. Run `oma hosting setup --mode managed-tunnel --resume` to continue with the same reservation and saved credentials. Do not re-enroll because DNS or TLS is pending. The controller automation commands remain separate: `oma hosting enroll` saves enrollment only, `oma tunnel start` starts the enrolled connector only, and `oma console provision` prepares and activates the assigned address. See the [controller integration guide](hosting-controller.md) for the SSH sequence.
 
+## 6. Public HTTP by IP (`public-http`)
+
+Use this for temporary access from a restricted network when you only have an IPv4 address. **HTTP does not protect passwords or session cookies in transit.** Use HTTPS or SSH forwarding for regular access, and do not open the port to the entire internet.
+
+Create the first owner privately. On the OMA host, replace `203.0.113.10` with the IPv4 address that clients use (on EC2, the instance’s public or Elastic IP):
+
+```bash
+oma hosting setup --mode public-http --console http://203.0.113.10:3000 --plan
+oma hosting setup --mode public-http --console http://203.0.113.10:3000 --apply
+oma hosting status
+```
+
+The first setup requires `--console`; subsequent `public-http` runs can reuse the saved URL. OMA closes registration and, if the public port overlaps the private Console port, moves private recovery to a separate loopback port (normally `3001`). Status prints the actual recovery URL. No catalog app routes are published by this listener, and OMA does not change firewall rules. On EC2, allow inbound TCP `3000` only from the client’s IP or trusted CIDR, then verify `http://<EC2_PUBLIC_IP>:3000` from that client.
+
+To remove the listener, run `oma hosting setup --mode local --apply` and remove the inbound rule.
+
 ## Switching safely
 
 - **Preview does not make changes.** It shows the proposed Console address, DNS work, and saved app aliases that could be affected.
-- **Apply can restart the Console.** Public activation requires a private owner first, closes public signup, and uses secure cookies. Sign in again if the hostname changes. Keep a private recovery path in case the cutover fails.
-- **Applied does not mean publicly live.** Check DNS, the certificate, and that the URL reaches the intended Console from another network. Never infer this just from a healthy connector or private listener.
+- **Apply can restart the Console.** Public activation requires a private owner first and closes public signup. HTTPS modes use secure cookies. Sign in again if the hostname changes. Keep a private recovery path in case the cutover fails.
+- **Applied does not mean publicly live.** Check DNS and the certificate where applicable, and that the URL reaches the intended Console from another network. Never infer this just from a healthy connector or local listener.
 - **App domains stay separate.** Hosting doesn’t add or remove app hostnames. OMA can block a switch that would newly expose saved aliases; review those aliases in **Apps → Domains** before retrying.
 
 See the [ingress guide](ingress.md) for routing examples and [the operator config example](../config.example.yaml) for host-only settings.

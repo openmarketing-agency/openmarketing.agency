@@ -8,6 +8,7 @@ import { SettingsNavigation } from "../components/settings-navigation";
 const local = { mode: "local", consoleUrl: "http://localhost:3000", managed: false, applied: true } as const;
 const publicUrl = "https://console.example.test";
 const direct = { mode: "direct", consoleUrl: publicUrl, managed: false, applied: true, acmeEmail: "ops@example.test" } as const;
+const publicHttp = { ...local, mode: "public-http", consoleUrl: "http://192.0.2.42:3000", bindAddress: "0.0.0.0", httpPort: 3000 } as const;
 const managedPending = { ...local, mode: "managed-tunnel", managed: true, transition: { state: "pending" } } as const;
 const byoTunnel = { ...direct, mode: "tunnel", origin: "http://oma-tunnel-origin:8093", connectorState: "ready" } as const;
 const provisioningUrl = "https://hosting.example.test";
@@ -34,6 +35,11 @@ test("hosting status surfaces API errors and rejects non-JSON success", async (t
   await assert.rejects(requestHosting(), /Could not load hosting settings/);
 });
 
+test("the browser accepts public HTTP hosting status", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json(publicHttp));
+  assert.deepEqual(await requestHosting(), publicHttp);
+});
+
 test("Settings navigation marks Hosting as the current section", () => {
   const html = renderToStaticMarkup(createElement(SettingsNavigation, { current: "hosting" }));
   assert.match(html, /<a aria-current="page" href="\/settings\/hosting">Hosting<\/a>/);
@@ -52,12 +58,25 @@ test("private hosting offers distinct Cloudflare and hosting-controller choices"
   for (const mode of ["local", "direct", "external"]) assert.match(html, new RegExp(`<option value="${mode}"`));
   assert.match(html, /<option value="tunnel">Tunnel — your Cloudflare<\/option>/);
   assert.match(html, /<option value="managed-tunnel">Managed tunnel — hosting controller<\/option>/);
+  assert.doesNotMatch(html, /<option[^>]*value="public-http"/);
   assert.doesNotMatch(html, /Apply hosting/);
   assert.match(html, /href="\/apps">Apps<\/a>/);
 });
 
+test("public HTTP is shown as the current mode without offering browser activation", () => {
+  const html = renderToStaticMarkup(createElement(HostingEditor, { initial: publicHttp }));
+  assert.match(html, /Public HTTP · Applied; public reachability not verified/);
+  assert.match(html, /Console address:.*http:\/\/192\.0\.2\.42:3000/);
+  assert.match(html, /unencrypted.*OMA CLI/);
+  assert.doesNotMatch(html, /valid HTTPS certificate/);
+  assert.match(html, /<option\b(?=[^>]*value="public-http")(?=[^>]*disabled="")(?=[^>]*selected="")[^>]*>/);
+  for (const mode of ["local", "direct", "external"]) assert.match(html, new RegExp(`<option value="${mode}"`));
+  assert.match(html, /<button[^>]*disabled=""[^>]*>Plan hosting change<\/button>/);
+  assert.doesNotMatch(html, /<input|<option value="(?:managed-)?tunnel"/);
+});
+
 test("Cloudflare DNS Records are reachable from Console hosting in every mode", () => {
-  for (const status of [local, direct, { ...direct, mode: "external" } as const, byoTunnel, managedPending]) {
+  for (const status of [local, direct, publicHttp, { ...direct, mode: "external" } as const, byoTunnel, managedPending]) {
     const html = renderToStaticMarkup(createElement(HostingEditor, { initial: status }));
     assert.match(html, /href="https:\/\/dash\.cloudflare\.com\/\?to=\/:account\/:zone\/dns\/records" target="_blank" rel="noopener noreferrer"[^>]*>Open Cloudflare DNS Records/);
   }

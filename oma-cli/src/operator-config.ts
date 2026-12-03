@@ -3,9 +3,10 @@ import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { parseDocument, stringify } from 'yaml';
 import { z } from 'zod';
-import { consoleOrigin } from './native-console-origin';
+import { consoleOrigin, publicHttpConsoleOrigin } from './native-console-origin';
 
 export const operatorConfigName = 'config.yaml';
+export const operatorHostingMode = z.enum(['local', 'direct', 'external', 'tunnel', 'public-http']);
 const maxSize = 64 * 1024;
 const port = z.number().int().min(1).max(65535);
 const nativePort = port.min(1024).optional();
@@ -20,7 +21,7 @@ const schema = z.strictObject({
   console: z.strictObject({ url: z.string().refine(isOrigin).optional(), cookieSecure: z.boolean().optional(),
     registrationEnabled: z.boolean().optional(), platformManaged: z.boolean().optional(),
     docsEnabled: z.boolean().optional(), corsOrigins: z.array(z.string().refine(isOrigin)).optional() }).optional(),
-  ingress: z.strictObject({ mode: z.enum(['local', 'direct', 'external', 'tunnel']).optional(),
+  ingress: z.strictObject({ mode: operatorHostingMode.optional(),
     bindAddress: z.string().refine(value => isIP(value) === 4).optional(), httpPort: port.optional(), httpsPort: port.optional(),
     privatePort: port.optional(), acmeEmail: z.string().trim().pipe(z.email()).optional(),
     trustedProxyIps: z.array(z.string().refine(isPeer)).optional() }).optional(),
@@ -42,6 +43,16 @@ const schema = z.strictObject({
   if (ingress?.acmeEmail && mode !== 'direct') issue(['ingress', 'acmeEmail'], 'Only direct HTTPS uses an ACME email.');
   if (ingress?.trustedProxyIps?.length && mode !== 'external') issue(['ingress', 'trustedProxyIps'], 'Only external ingress accepts configured proxy addresses.');
   if (https && mode === 'external' && !ingress?.trustedProxyIps?.length) issue(['ingress', 'trustedProxyIps'], 'List exact proxy IPs or specific CIDRs for external HTTPS.');
+  if (mode === 'public-http') {
+    try { publicHttpConsoleOrigin(console?.url ?? ''); }
+    catch { issue(['console', 'url'], 'Public HTTP requires a non-loopback IPv4 HTTP origin.'); }
+    if (console?.registrationEnabled !== false || console.cookieSecure === true) {
+      issue(['console'], 'Public HTTP requires closed registration and cannot use secure cookies.');
+    }
+    if (ingress?.bindAddress !== undefined || ingress?.httpPort !== undefined) {
+      issue(['ingress'], 'Public HTTP derives its public listener from the Console URL and keeps the shared listener private.');
+    }
+  }
   if ((mode === 'local' || mode === 'tunnel') && ingress?.bindAddress && ingress.bindAddress !== '127.0.0.1') {
     issue(['ingress', 'bindAddress'], 'Local and managed tunnel modes require loopback.');
   }

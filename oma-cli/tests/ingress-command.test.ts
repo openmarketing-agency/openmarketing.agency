@@ -20,10 +20,12 @@ async function runCli(args: string[], cwd?: string, entry = cli) {
 }
 const runFixtureCli = (args: string[], cwd: string) => runCli(args, cwd, fixtureCli);
 
-test('hosting mode help distinguishes interactive setup from enrollment and documents all five modes', async () => {
+test('hosting mode help documents CLI-only public HTTP and distinguishes setup from enrollment', async () => {
   const [setup, enroll] = await Promise.all([runCli(['hosting', 'setup', '--help']), runCli(['hosting', 'enroll', '--help'])]);
   expect(setup.code).toBe(0);
-  expect(setup.out).toContain('--mode local|direct|external|tunnel|managed-tunnel');
+  expect(setup.out).toContain('--mode local|direct|external|tunnel|managed-tunnel|public-http');
+  expect(setup.out).toContain('--console HTTP_IP_URL');
+  expect(setup.out).toContain('unencrypted');
   expect(setup.out).toContain('--plan (default)');
   expect(setup.out).toContain('--connector-token-stdin');
   expect(setup.out).toContain('--resume');

@@ -7,14 +7,13 @@ import { validateCatalogIngress } from './catalog-runtime';
 import { nativeDeploymentSettings, type NativeSettings } from './native-compose';
 import { consoleOrigin } from './native-console-origin';
 import { installedBaseEnv } from './native-docker';
-import { operatorConfigName, parseOperatorConfig } from './operator-config';
+import { operatorConfigName, operatorHostingMode, parseOperatorConfig } from './operator-config';
 
 const checkpoint = 'hosting-apply.json';
 const maxSource = 64 * 1024;
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
-const mode = z.enum(['local', 'direct', 'external', 'tunnel']);
 const jobSchema = z.object({ id: z.uuid(), previous: z.string().max(maxSource), previousExisted: z.boolean(), next: digest,
-  deployment: digest.nullable(), pin: digest.nullable(), mode, consoleUrl: z.string().max(512) });
+  deployment: digest.nullable(), pin: digest.nullable(), mode: operatorHostingMode, consoleUrl: z.string().max(512) });
 const resultSchema = z.object({ state: z.enum(['pending', 'live', 'failed']), message: z.string().max(512).optional() });
 const journalSchema = z.union([
   z.object({ schema: z.literal(1), phase: z.enum(['queued', 'activating']), job: jobSchema }),
@@ -24,7 +23,7 @@ const journalSchema = z.union([
 ]);
 type Journal = z.infer<typeof journalSchema>;
 export type HostingApplyState = z.infer<typeof resultSchema> | { state: 'applying'; message?: string };
-export type HostingApplyInput = { previous: string; next: string; mode: z.infer<typeof mode>; consoleUrl: string; previousExisted?: boolean };
+export type HostingApplyInput = { previous: string; next: string; mode: z.infer<typeof operatorHostingMode>; consoleUrl: string; previousExisted?: boolean };
 export type HostingLifecycleVerb = 'stop' | 'setup' | 'start';
 export type HostingApplyDependencies = {
   /** Run the fixed native lifecycle command body under the worker's .operation lock. Start must prove local readiness. */
@@ -242,9 +241,10 @@ export async function runQueuedHostingApply(directory: string, dependencies?: Ho
       }
       catch { /* The rollback checkpoint must be on disk before modifying the operator file. */ }
       if (activated) {
-        // Native start verifies the private Console route. It proves neither DNS nor public TLS.
+        // Native start verifies local ingress. It cannot prove access from another network.
         finish(job.mode === 'local' && !job.consoleUrl.startsWith('https:') ? { state: 'live' } : { state: 'pending',
-          message: 'Local Console is ready. Verify HTTPS from an external network; public HTTPS has not been checked.' });
+          message: job.mode === 'public-http' ? 'Local Console and HTTP listener are ready. Verify the HTTP URL from an allowed client; external reachability has not been checked.'
+            : 'Local Console is ready. Verify HTTPS from an external network; public HTTPS has not been checked.' });
         return;
       }
     }

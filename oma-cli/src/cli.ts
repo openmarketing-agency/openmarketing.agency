@@ -52,12 +52,13 @@ const cliHelp = `Manage the OMA executable (independent from Docker and the stac
   oma cli upgrade [X.Y.Z]    Replace only the managed executable
   oma cli uninstall          Remove only the managed executable; leave the stack alone`;
 const invalid = (): never => { throw new Error('Unknown command or arguments. Run oma --help.'); };
-const hostingSetupHelp = `Usage: oma hosting setup --mode local|direct|external|tunnel|managed-tunnel [--plan (default) | --apply] [--output text|json]
+const hostingSetupHelp = `Usage: oma hosting setup --mode local|direct|external|tunnel|managed-tunnel|public-http [--plan (default) | --apply] [--output text|json]
 
   direct           --console HTTPS_URL --acme-email EMAIL [--bind-address IP] [--http-port PORT]
   external         --console HTTPS_URL --trusted-proxy IP_OR_CIDR ... [--bind-address IP] [--http-port PORT]
   tunnel           --console HTTPS_URL [--connector-token-stdin (required with --apply)]
   managed-tunnel   --provisioning-url HTTPS_URL --installation-id ID [--enrollment-token-stdin (required with --apply)]
+  public-http      --console HTTP_IP_URL (required on first setup; unencrypted, CLI only)
 
   oma hosting setup --mode managed-tunnel --resume [--output text|json]
   oma hosting status [--output text|json]
@@ -191,7 +192,7 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
       const input = requested && parseHostingChange(requested.input);
       const dir = projectDirectory();
       if (!installed(dir)) throw new Error('OMA is not installed in this directory. Run oma install first.');
-      const control = createHostingSettingsControl(dir, { running: installedTunnelSettings(dir), docker: installedCatalogDocker(dir), allowUnconfiguredController: true,
+      const control = createHostingSettingsControl(dir, { running: installedTunnelSettings(dir), docker: installedCatalogDocker(dir), allowUnconfiguredController: true, allowPublicHttp: true,
         activate: async transition => (await import('./hosting-settings-apply')).queueHostingApply(dir, transition) });
       if (input && requested?.secret) {
         await control.change({ ...input, action: 'plan' });
@@ -199,7 +200,10 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
       }
       const result = input ? await control.change(input) : await control.status();
       return emit(output, result, [`Hosting: ${result.mode} — ${result.consoleUrl}`,
-        result.transition?.message ?? (input?.action === 'plan' ? 'Preview only; no settings changed.' : result.applied ? 'Settings applied.' : 'Settings not yet applied.'),
+        result.transition?.message ?? (input?.action === 'plan' ? 'Preview only; no settings changed.' : result.applied ? 'Settings applied.'
+          : result.mode === 'public-http' && result.transition?.state === 'applying' ? 'Activation in progress. Run oma hosting status to check.' : 'Settings not yet applied.'),
+        ...(result.mode === 'public-http' ? [`Public HTTP is unencrypted. Restrict inbound TCP ${result.httpPort} to trusted clients.`,
+          `Private recovery: http://localhost:${result.recoveryPort}`] : []),
         ...(result.connectorState ? [`Connector: ${result.connectorState}`] : []),
         ...(result.origin ? [`Cloudflare private origin: ${result.origin} (leave the HTTP Host Header override unset).`] : []),
         ...('appDomains' in result && Array.isArray(result.appDomains) && result.appDomains.length ? [`Existing app hostnames: ${result.appDomains.join(', ')}`] : [])].join('\n'));

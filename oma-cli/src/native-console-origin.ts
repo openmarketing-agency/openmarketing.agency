@@ -14,3 +14,12 @@ export function consoleOrigin(value: string): URL {
   }
   return url;
 }
+
+export function publicHttpConsoleOrigin(value: string): URL {
+  const url = consoleOrigin(value);
+  const firstOctet = Number(url.hostname.split('.')[0]);
+  if (url.protocol !== 'http:' || isIP(url.hostname) !== 4 || firstOctet === 0 || firstOctet === 127 || firstOctet >= 224) {
+    throw new Error('Public HTTP requires a non-loopback IPv4 origin, such as http://203.0.113.10:3000.');
+  }
+  return url;
+}
