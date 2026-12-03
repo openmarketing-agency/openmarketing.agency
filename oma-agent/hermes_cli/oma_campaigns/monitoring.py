@@ -227,6 +227,14 @@ def _measure_lines(plan: dict) -> list[str]:
     return lines
 
 
+def mark_queued(home: Path, campaign_id: str, plan: dict, task_id: str) -> dict:
+    """Record the analyst's cards on the plan, so a later start doesn't queue them twice."""
+    directory, _ = _campaign(home, campaign_id)
+    record = {**plan, "task_id": task_id}
+    atomic_write_text(_member(directory, PLAN_FILE), json.dumps(record, ensure_ascii=False, indent=2) + "\n")
+    return record
+
+
 def _task_body(plan: dict, campaign_id: str) -> str:
     """Step 1: write one collector per measure. The code, not the model, fetches on every refresh."""
     lines = [plan["summary"], "", "Write a data collector for each measure:", *_measure_lines(plan)]

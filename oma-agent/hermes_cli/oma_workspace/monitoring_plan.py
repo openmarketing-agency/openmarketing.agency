@@ -35,8 +35,21 @@ def _draft(complete, monitoring, ctx: dict) -> dict:
     raise WorkspaceError(502, "The default agent couldn't write a valid monitoring plan: " + last)
 
 
+def _queue(monitoring, home, campaign_id: str, plan: dict) -> str | None:
+    """Give the plan's cards to the analyst once it is installed; until then the plan waits for the next start."""
+    try:
+        task_id = monitoring.queue_task(home, campaign_id, plan)
+    except monitoring.MonitoringError:
+        return None
+    monitoring.mark_queued(home, campaign_id, plan, task_id)
+    return task_id
+
+
 def _plan(root, campaign_id: str, complete, replace: bool) -> dict:
-    """Return {plan, task_id}; plans again when asked or when the saved plan no longer matches the campaign."""
+    """Return {plan, task_id}; plans again when asked or when the saved plan no longer matches the campaign.
+
+    Deploying writes the plan, so its dashboard is designed with the campaign. The analyst's cards are queued
+    as soon as it is installed; a paused board holds them until the campaign starts."""
     monitoring = _module()
     home = root.parent
     try:
@@ -44,9 +57,11 @@ def _plan(root, campaign_id: str, complete, replace: bool) -> dict:
         digest = monitoring.context_digest(ctx)
         saved = monitoring.read_plan(home, campaign_id)
         if saved and saved.get("context") == digest and not replace:
-            return {"plan": saved, "task_id": None}
+            queued = None if saved.get("task_id") else _queue(monitoring, home, campaign_id, saved)
+            return {"plan": monitoring.read_plan(home, campaign_id), "task_id": queued}
         plan = monitoring.save_plan(home, campaign_id, _draft(complete, monitoring, ctx), digest)
-        return {"plan": plan, "task_id": monitoring.queue_task(home, campaign_id, plan)}
+        task_id = _queue(monitoring, home, campaign_id, plan)
+        return {"plan": monitoring.read_plan(home, campaign_id), "task_id": task_id}
     except monitoring.MonitoringError as error:
         raise WorkspaceError(409, str(error)) from None
 

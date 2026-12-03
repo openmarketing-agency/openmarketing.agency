@@ -1693,7 +1693,17 @@ def sync_campaign_configuration(root, campaign_id, request, *, deploy=False):
                 updated, _ = read_file(record)
         except (OSError, subprocess.SubprocessError):
             raise WorkspaceError(502, "oma-agent could not sync the campaign. Verify that the campaign is installed and try again.") from None
+        if deploy:
+            # Plan what the owner monitors while the campaign is new, so its dashboard is ready with it.
+            start_monitoring(root, campaign_id)
         return campaign_configuration(updated)
+
+
+def start_monitoring(root, campaign_id):
+    try:
+        plan_in_background(root, campaign_id, monitoring_completion(root))
+    except WorkspaceError:
+        pass  # Already planning.
 
 
 def campaign_lifecycle_status(root, campaign_id):
@@ -1726,10 +1736,7 @@ def change_campaign_lifecycle(root, campaign_id, request):
             raise WorkspaceError(502, "oma-agent returned an invalid campaign state.")
         if result["state"] == "resumed" and request["state"] == "resumed":
             # Decide what the owner monitors and hand it to the analyst; a current plan is kept.
-            try:
-                plan_in_background(root, campaign_id, monitoring_completion(root))
-            except WorkspaceError:
-                pass  # Already planning.
+            start_monitoring(root, campaign_id)
         return {
             "id": campaign_id, "state": result["state"], "revision": sha256(read_file(record)[0]).hexdigest(),
             **({"missing_model": True, "message": "Configure a campaign model before resuming."}

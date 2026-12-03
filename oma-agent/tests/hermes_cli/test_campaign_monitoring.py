@@ -102,7 +102,8 @@ def test_start_writes_the_plan_once_and_hands_it_to_the_analyst(home, monkeypatc
     monkeypatch.setattr(monitoring, "queue_task", lambda home, campaign_id, plan: queued.append(plan) or "task-1")
     root = home / "oma"
     first = monitoring_plan._plan(root, "news", complete, replace=False)
-    assert first["task_id"] == "task-1" and queued == [first["plan"]]
+    assert first["task_id"] == "task-1" and first["plan"]["task_id"] == "task-1"
+    assert [plan["measures"] for plan in queued] == [first["plan"]["measures"]]
     assert prompts[0][0] == monitoring.SYSTEM_PROMPT and "Weekly digest" in prompts[0][1]
     assert "previous plan was rejected" in prompts[1][1]
     saved = monitoring.read_plan(home, "news")
@@ -174,4 +175,43 @@ def test_starting_a_campaign_plans_its_monitoring(home, monkeypatch):
     monkeypatch.setattr(server, "run_campaign_command",
                         lambda root, command, env, stdout, returncodes: stdout.write(b'{"id": "news", "state": "paused"}'))
     server.change_campaign_lifecycle(home / "oma", "news", {"state": "paused"})
+    assert started == ["news"]
+
+
+def test_a_plan_written_before_the_analyst_exists_reaches_it_on_start(home, monkeypatch):
+    """Deploy plans at once so the dashboard is ready; the analyst's cards follow once it can take them."""
+    installed, queued = [], []
+
+    def queue(home, campaign_id, plan):
+        if not installed:
+            raise monitoring.MonitoringError("Install the campaign's analyst before queuing its monitoring work.")
+        queued.append(plan)
+        return "task-1"
+
+    monkeypatch.setattr(monitoring, "queue_task", queue)
+    complete = lambda system, message: json.dumps(PLAN)  # noqa: E731
+    root = home / "oma"
+    first = monitoring_plan._plan(root, "news", complete, replace=False)
+    assert first["task_id"] is None and "task_id" not in first["plan"]
+    installed.append(True)
+    started = monitoring_plan._plan(root, "news", complete, replace=False)
+    assert started["task_id"] == "task-1" and started["plan"]["created_at"] == first["plan"]["created_at"]
+    assert monitoring_plan._plan(root, "news", complete, replace=False)["task_id"] is None and len(queued) == 1
+
+
+def test_deploying_a_campaign_plans_its_monitoring(home, monkeypatch):
+    from hashlib import sha256
+
+    from hermes_cli.oma_workspace import server
+
+    record = home / "oma/campaigns/news/config.yaml"
+    record.write_text(safe_dump({**CONFIG, "lifecycle_state": "paused"}), encoding="utf-8")
+    started = []
+    monkeypatch.setattr(server, "ensure_bundled_campaign_routing", lambda *args, **kwargs: True)
+    monkeypatch.setattr(server, "run_campaign_command", lambda *args, **kwargs: None)
+    monkeypatch.setattr(server, "plan_in_background", lambda root, campaign_id, complete: started.append(campaign_id))
+    request = {"revision": sha256(record.read_bytes()).hexdigest(), "env": {}}
+    server.sync_campaign_configuration(home / "oma", "news", request)
+    assert started == []
+    server.sync_campaign_configuration(home / "oma", "news", request, deploy=True)
     assert started == ["news"]

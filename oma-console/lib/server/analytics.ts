@@ -105,6 +105,49 @@ export async function readOrStartAnalytics(key: AnalyticsKey): Promise<Analytics
   return { ...view, generating: true };
 }
 
+const planWaitMs = 5 * 60_000;
+const planPollMs = 3_000;
+const dashboardAttempts = 3;
+const preparing = new Set<string>();
+
+/**
+ * Design a new campaign's dashboard as soon as its monitoring plan is written, without waiting for a reader or
+ * for data: deploy starts the plan, this waits for it, then generates, retrying a failed attempt.
+ */
+export async function prepareCampaignDashboard(key: AnalyticsKey, wait = (ms: number) => new Promise((done) => setTimeout(done, ms))) {
+  const marker = `${key.userId}:${key.id}`;
+  if (preparing.has(marker)) return;
+  preparing.add(marker);
+  try {
+    let plan: MonitoringPlan | null = null;
+    for (const deadline = Date.now() + planWaitMs; !plan && Date.now() < deadline;) {
+      await wait(planPollMs);
+      const view = await readMonitoringPlan(key.id).catch(() => null);
+      if (view && !view.planning) {
+        if (view.error && !view.plan) throw new Error(view.error);
+        plan = view.plan;
+      }
+    }
+    if (!plan) throw new Error("the monitoring plan wasn't written in time");
+    for (let attempt = 1; attempt <= dashboardAttempts; attempt++) {
+      const view = readAnalytics(key);
+      if (view.report && view.report.generatedAt >= Date.parse(plan.created_at)) return;
+      try {
+        await generateAnalytics(key, Boolean(view.report));
+        return;
+      } catch (error) {
+        if (attempt === dashboardAttempts) throw error;
+        await wait(attempt * 10_000);
+      }
+    }
+  } catch (error) {
+    // Opening the tab still starts it (readOrStartAnalytics), and Generate dashboard stays available.
+    console.warn(`Dashboard for new campaign ${key.id} not prepared:`, error instanceof Error ? error.message : error);
+  } finally {
+    preparing.delete(marker);
+  }
+}
+
 export function queryAnalytics(key: AnalyticsKey, range: AnalyticsDateRange) {
   return queryCampaignObservations(key.id, range, readLayout(key).measurementFields);
 }
