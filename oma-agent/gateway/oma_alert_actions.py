@@ -10,8 +10,8 @@ platform also accepts a reply to the alert or a typed ``<action> <code> [text]``
 * Console tool approval: ``allow`` (approve once) and ``deny``
 * Console question: ``comment`` with the answer
 
-Anyone in a configured destination chat may act; the chat itself is the authorization boundary, so an
-action from any other chat is ignored.
+Actions in configured destinations use the destination's chat authorization. Automatic personal
+alerts also verify the delivery, recipient, and current native connection.
 """
 
 from __future__ import annotations
@@ -57,11 +57,11 @@ _COMMENT_TITLES = {"blocker": "Comment on blocker", "input": "Request plan chang
 _STORE_LIMIT = 500
 _COMMENT_LIMIT = 4000
 _LOCK = threading.Lock()
-_RUNNER = None  # the gateway runner, bound by the notifier, to answer Console prompts
+_RUNNER = None  # The notifier binds the active runner for actions that need a live adapter.
 
 
 def bind_runner(runner) -> None:
-    """Remember the gateway runner so a chat can answer the Console prompts it was alerted to."""
+    """Bind the gateway runner for alert actions that need a live adapter."""
     global _RUNNER
     _RUNNER = runner
 
@@ -211,7 +211,7 @@ def _save(home: Path, data: dict) -> None:
 
 
 def remember_alert(home: Path, kind: str, item: AttentionItem, platform: str, chat_id: str,
-                   message_id: Optional[str]) -> None:
+                   message_id: Optional[str], *, discord_dm_user: str = "") -> None:
     """Record what an alert's code refers to, and the sent message a reply would point at."""
     code = item_code(kind, item)
     with _LOCK:
@@ -220,10 +220,14 @@ def remember_alert(home: Path, kind: str, item: AttentionItem, platform: str, ch
         messages = [m for m in record.get("messages", []) if isinstance(m, list) and len(m) == 3]
         if message_id:
             messages.append([platform, chat_id, str(message_id)])
+        discord_approval = ([chat_id, discord_dm_user, str(message_id)]
+                            if kind == "approval" and platform == "discord" and discord_dm_user and message_id
+                            else record.get("discord_dm_approval"))
         data[code] = {
             "kind": kind, "key": list(item.key), "label": item.label, "at": time.time(),
             "schedule_version": item.schedule_version, "messages": messages[-20:],
             **({"choices": list(item.choices)} if item.choices else {}),
+            **({"discord_dm_approval": discord_approval} if discord_approval else {}),
         }
         _save(home, data)
 
@@ -439,6 +443,33 @@ async def act(platform: str, chat_id: str, user_name: str, action: str, code: st
     """Run ``action`` for the alert ``code`` from a chat; ``chat_id``/``thread_id`` must be a destination."""
     return await _run(platform, (str(chat_id or ""), str(thread_id or "")), _actor(user_name, platform),
                       action, code, body)
+
+
+def _approve_discord_dm_sync(home: Path, chat_id: str, user_id: str, message_id: str,
+                             name: str, code: str) -> ActionResult:
+    from gateway.oma_notifications import OmaNotifications
+
+    # Recheck the saved allowlist in case the operator changed or disabled the connection.
+    if ("discord", user_id) not in OmaNotifications(home).settings().direct_recipients:
+        return ActionResult(False, "This Discord account is no longer set up for OMA approval alerts.")
+    record = _record(home, code)
+    if record is None:
+        return ActionResult(False, "OMA hasn't verified this approval button yet. Try again or open OMA.")
+    if record["kind"] != "approval" or record.get("discord_dm_approval") != [chat_id, user_id, message_id]:
+        return ActionResult(False, "This button belongs to a different OMA approval message.")
+    return _apply(home, record, _actor(name, "discord"), "approve", "")
+
+
+async def approve_discord_dm(chat_id: str, user_id: str, message_id: str, name: str, code: str) -> ActionResult:
+    """Approve a publication from the exact Discord DM message sent to the saved recipient."""
+    from gateway.config import Platform
+    from gateway.delivery import resolve_delivery_transport
+
+    runner = _RUNNER
+    transport = resolve_delivery_transport(Platform.DISCORD, runner.config, runner.adapters) if runner else None
+    if transport is None or transport.is_relay or not transport.adapter.is_connected:
+        return ActionResult(False, "Connect Discord in OMA before approving from this chat.")
+    return await asyncio.to_thread(_approve_discord_dm_sync, _home(), chat_id, user_id, message_id, name, code)
 
 
 def _comment_prompt_sync(home: Path, platform: str, chat_ids: tuple[str, ...], code: str) -> ActionResult:

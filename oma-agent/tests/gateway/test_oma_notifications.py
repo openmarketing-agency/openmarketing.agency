@@ -10,8 +10,8 @@ import pytest
 
 from agent.runtime_scope import bind_profile_scope
 from gateway.config import GatewayConfig, Platform, PlatformConfig
-from gateway.oma_alert_actions import act, intercept, item_code
-from gateway.oma_notifications import OmaNotifications
+from gateway.oma_alert_actions import act, approve_discord_dm, intercept, item_code
+from gateway.oma_notifications import Destination, OmaNotifications
 from gateway.platforms.base import SendResult
 from gateway.platforms.event import MessageEvent
 from gateway.session import SessionSource
@@ -428,10 +428,11 @@ async def test_connected_personal_channels_receive_both_alerts_and_retry(workspa
         _thread_metadata_for_target=lambda *_args, **_kwargs: None,
     )
     discord = adapters[Platform.DISCORD]
-    discord.send.side_effect = [SendResult(success=False), SendResult(success=True)]
+    discord.send_oma_alert.side_effect = [
+        SendResult(success=False), SendResult(success=True, message_id="123456789012345679"),
+    ]
     await OmaNotifications(home).tick(runner)
-    assert discord.send.await_count == 2
-    discord.send.reset_mock(side_effect=True)
+    assert discord.send_oma_alert.await_count == 1
 
     service = OmaNotifications(home)
     await service.tick(runner)
@@ -441,12 +442,19 @@ async def test_connected_personal_channels_receive_both_alerts_and_retry(workspa
             assert adapter.oma_notification_dm.await_args_list[0].args == (user_id,)
         alerts = [(call.args[0], call.args[1]) for call in adapter.send.await_args_list]
         assert all(destination == chat_id for destination, _ in alerts)
-        assert "A publication needs approval" in alerts[0][1]
-        assert "Charms, your mix." in alerts[0][1]
-        if platform != Platform.DISCORD:
+        if platform == Platform.DISCORD:
+            assert len(alerts) == 1 and "Choose the correct account." in alerts[0][1]
+            assert adapter.send_oma_alert.await_count == 2
+            sent = adapter.send_oma_alert.await_args
+            assert sent.args[0] == chat_id
+            assert [button.label for button in sent.args[1].buttons] == ["Approve and queue"]
+            assert sent.kwargs["metadata"]["oma_discord_dm_approval"] is True
+        else:
+            assert "A publication needs approval" in alerts[0][1]
+            assert "Charms, your mix." in alerts[0][1]
             assert "Choose the correct account." in alerts[1][1]
-        assert all("send: " not in alert for _, alert in alerts)
-        adapter.send_oma_alert.assert_not_awaited()
+            assert all("send: " not in alert for _, alert in alerts)
+            adapter.send_oma_alert.assert_not_awaited()
         if platform == Platform.WHATSAPP:
             assert all(call.kwargs["metadata"]["oma_whatsapp_self_chat"] is True
                        for call in adapter.send.await_args_list)
@@ -454,6 +462,61 @@ async def test_connected_personal_channels_receive_both_alerts_and_retry(workspa
     await service.tick(runner)
     for adapter in adapters.values():
         adapter.send.assert_not_awaited()
+
+    assert discord.send_oma_alert.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_discord_upgrades_pending_alert_and_binds_approval_to_the_dm_message(workspace, bundle, monkeypatch):
+    from gateway import oma_alert_actions
+
+    home, source, _ = workspace
+    config = source / "campaigns" / "demo" / "config.yaml"
+    atomic_config_write(config, {**read_mapping(config), "model": "provider/test-model"})
+    assert bundle[2](["install", "demo"]) == 0
+    user_id, chat_id, message_id = "123456789012345678", "223456789012345678", "323456789012345678"
+    env = home / ".env"
+    saved = f"DISCORD_BOT_TOKEN=fixture\nDISCORD_ALLOWED_USERS={user_id}\n"
+    env.write_text(saved)
+    adapter = SimpleNamespace(
+        is_connected=True,
+        oma_notification_dm=AsyncMock(return_value=chat_id),
+        send=AsyncMock(return_value=SendResult(success=True)),
+        send_oma_alert=AsyncMock(return_value=SendResult(success=True, message_id=message_id)),
+    )
+    runner = SimpleNamespace(config=GatewayConfig(), adapters={Platform.DISCORD: adapter},
+                             _thread_metadata_for_target=lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(oma_alert_actions, "_RUNNER", runner)
+
+    item = read_attention(home, "approval")[0][0]
+    old_receipt = Destination("discord", chat_id).receipt("approval", item)
+    (source / "attention-receipts.json").write_text(json.dumps([old_receipt]))
+    await OmaNotifications(home).tick(runner)
+    await OmaNotifications(home).tick(runner)
+    adapter.send_oma_alert.assert_awaited_once()
+    code = item_code("approval", item)
+
+    for chat, user, message in ((user_id, user_id, message_id), (chat_id, chat_id, message_id), (chat_id, user_id, chat_id)):
+        denied = await approve_discord_dm(chat, user, message, "Other", code)
+        assert not denied.ok and not denied.final
+
+    env.write_text(saved.replace(user_id, chat_id))
+    assert not (await approve_discord_dm(chat_id, user_id, message_id, "Ana", code)).ok
+    env.write_text(saved)
+    atomic_config_replace(home / "config.yaml", {"platforms": {"discord": {"enabled": False}}})
+    assert not (await approve_discord_dm(chat_id, user_id, message_id, "Ana", code)).ok
+    atomic_config_replace(home / "config.yaml", {})
+    adapter.is_connected = False
+    assert not (await approve_discord_dm(chat_id, user_id, message_id, "Ana", code)).ok
+    adapter.is_connected = True
+    assert read_attention(home, "approval")[0] == [item]
+
+    approved = await approve_discord_dm(chat_id, user_id, message_id, "Ana", code)
+    assert approved.ok and approved.final
+    assert not (await approve_discord_dm(chat_id, user_id, message_id, "Ana", code)).ok
+    with connect_campaign_data(source / "campaigns" / "demo") as conn:
+        row = conn.execute("SELECT status, approved_by FROM publications WHERE id = ?", (PUBLICATION,)).fetchone()
+    assert tuple(row) == ("approved", "Ana (discord)")
 
 
 @pytest.mark.asyncio
