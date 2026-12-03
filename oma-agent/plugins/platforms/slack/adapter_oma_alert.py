@@ -21,6 +21,7 @@ _VIEW_CALLBACK = "oma_alert_comment"
 _PERSONAL_VIEW_CALLBACK = "oma_dm_alert_comment"
 _DM_ID = re.compile(r"D[A-Z0-9]{1,63}")
 _MEMBER_ID = re.compile(r"[UW][A-Z0-9]{1,63}")
+_MESSAGE_TS = re.compile(r"[0-9]+\.[0-9]{6}")
 _BLOCK_ID = "oma_alert_comment_block"
 _INPUT_ACTION = "oma_alert_comment_value"
 
@@ -89,7 +90,7 @@ class SlackOmaAlertMixin:
         # Personal callbacks must name the authenticated workspace explicitly. The fallback used
         # for general Slack events could treat another workspace's event as local.
         team_id = self._event_team_id({}, body)
-        if (team_id and tuple(self._team_clients) == (team_id,) and message_id
+        if (team_id and tuple(self._team_clients) == (team_id,) and _MESSAGE_TS.fullmatch(message_id)
                 and _DM_ID.fullmatch(channel_id) and _MEMBER_ID.fullmatch(user_id)):
             return team_id
         return ""
@@ -153,7 +154,7 @@ class SlackOmaAlertMixin:
             logger.warning("[Slack] Could not post the OMA action result", exc_info=True)
 
     async def _handle_oma_alert_comment(self, ack, body, view) -> None:
-        from gateway.oma_alert_actions import act, act_on_personal_alert
+        from gateway.oma_alert_actions import act, act_on_personal_alert, parse_callback
 
         view = view or {}
         try:
@@ -168,20 +169,33 @@ class SlackOmaAlertMixin:
         if not (channel_id and code and text):
             await ack(response_action="errors", errors={_BLOCK_ID: "Enter your reply."})
             return
-        personal = view.get("callback_id") == _PERSONAL_VIEW_CALLBACK
         user_id, name = str(user.get("id") or ""), str(user.get("name") or user.get("id") or "")
         thread_ts, message_id = str(meta.get("thread") or ""), str(meta.get("ts") or "")
-        if personal:
+        if view.get("callback_id") == _PERSONAL_VIEW_CALLBACK:
             team_id = self._personal_alert_team(body, channel_id, message_id, user_id)
-            if not team_id or team_id != meta.get("team"):
+            if not team_id or team_id != meta.get("team") or parse_callback(f"oma:comment:{code}") is None:
                 await ack(response_action="errors", errors={_BLOCK_ID: "Open this alert in your Slack DM."})
                 return
+            client = self._team_clients[team_id]
+            # Checking the saved delivery can involve Slack API calls. Close the modal before
+            # that work so Slack cannot time out and ask the user to submit the reply again.
+            await ack()
             result = await act_on_personal_alert(
                 "slack", channel_id, user_id, message_id, name, "comment", code, text, scope_id=team_id,
             )
-        else:
-            team_id = meta.get("team") or None
-            result = await act("slack", channel_id, name, "comment", code, text, thread_id=thread_ts)
+            try:
+                reply = {"channel": channel_id, "thread_ts": message_id,
+                         "text": _escape(result.message), "mrkdwn": False}
+                if result.ok:
+                    await client.chat_postMessage(**reply)
+                else:
+                    await client.chat_postEphemeral(user=user_id, **reply)
+            except Exception:
+                logger.warning("[Slack] Could not post the OMA comment result", exc_info=True)
+            return
+
+        team_id = meta.get("team") or None
+        result = await act("slack", channel_id, name, "comment", code, text, thread_id=thread_ts)
         if not result.ok:
             await ack(response_action="errors", errors={_BLOCK_ID: result.message[:150]})
             return
@@ -189,6 +203,6 @@ class SlackOmaAlertMixin:
         try:
             await self._get_client(channel_id, team_id=team_id).chat_postMessage(
                 channel=channel_id, thread_ts=thread_ts or message_id or None,
-                text=result.message if personal else f"{result.message}\n>{_escape(text)[:2900]}")
+                text=f"{result.message}\n>{_escape(text)[:2900]}")
         except Exception:
             logger.warning("[Slack] Could not post the OMA comment confirmation", exc_info=True)
