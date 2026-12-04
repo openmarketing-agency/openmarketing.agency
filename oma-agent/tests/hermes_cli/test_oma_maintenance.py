@@ -54,6 +54,7 @@ def test_racing_replay_updates_an_archived_card_without_reopening_it(installatio
     with connect_closing(board="maintenance") as conn:
         tasks = kb.list_tasks(conn)
         assert [(t.id, t.status, t.assignee) for t in tasks] == [(task_id, "ready", "maintenance")]
+        assert not tasks[0].skills
         assert "wordpress-demo" in (tasks[0].body or "")
         assert "app.frontend" in (tasks[0].body or "")
         assert kb.archive_task(conn, task_id)
@@ -198,6 +199,7 @@ def test_fix_request_authorizes_and_requeues_the_incident_card(installation):
     with connect_closing(board="maintenance") as conn:
         fixes = [task for task in kb.list_tasks(conn) if task.idempotency_key == f"{record['id']}:fix:{record['last_seen']}"]
         assert len(fixes) == 1 and fixes[0].assignee == "maintenance" and "smallest fix" in fixes[0].body
+        assert not fixes[0].skills
 
     publish({**record, "state": "recovered", "last_seen": record["last_seen"] + 1})
     assert request_fix(record["id"], "Ana (telegram)") == "recovered"

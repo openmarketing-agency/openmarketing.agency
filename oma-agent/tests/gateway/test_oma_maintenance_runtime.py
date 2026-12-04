@@ -162,3 +162,25 @@ def test_monitor_worker_tool_policy_allows_card_handoff_not_host_actions():
             assert hosted_tool_refusal(forbidden)
         assert not host_feature_enabled("skill_inline_shell")
     assert not hosted_tool_refusal("terminal")
+
+
+def test_monitor_worker_reaches_triage_with_legacy_skill_attachment():
+    from gateway.session_kanban import _run_task_turns
+    from hermes_cli.oma_maintenance_slot import incident_worker_scope
+    from tools.hosted_tool_policy import hosted_tool_refusal
+
+    class Agent:
+        session_id = "incident-attempt"
+
+        def run_conversation(self, prompt, **kwargs):
+            assert "WordPress exited" in prompt
+            assert hosted_tool_refusal("terminal")
+            assert hosted_tool_refusal("skill_view")
+            assert not hosted_tool_refusal("kanban_block")
+            return {"final_response": "Triaged"}
+
+    context = {"skills": ["oma-operations"], "context": "WordPress exited", "task_id": "t_incident",
+               "goal_mode": False, "oma_monitor_incident": True}
+    with incident_worker_scope(True):
+        result = _run_task_turns(Agent(), {"text": "Assess this incident"}, [], context)
+    assert result["final_response"] == "Triaged"
