@@ -1,4 +1,4 @@
-.PHONY: dev dev-native dev-background dev-console dev-clean clean-docker clean-docker-dry-run dev-install _dev-cli _dev-image build-cli build-agent build-native-agent build-console
+.PHONY: dev dev-native dev-background dev-console dev-clean reconfigure clean-docker clean-docker-dry-run dev-install _dev-cli _dev-image build-cli build-agent build-native-agent build-console
 compose = docker compose --project-directory .
 dev_cli = $${OMA_BIN:-$$(pwd -P)/oma-cli/dist/oma}
 
@@ -45,6 +45,10 @@ dev-background: _dev-cli _dev-image
 # Stop the installed dev stack and remove its containers without deleting images or .oma data.
 dev-clean: _dev-cli
 	"$(dev_cli)" dev-clean
+
+# Reconfigure the dev stack for this checkout.
+reconfigure: _dev-cli
+	"$(dev_cli)" reconfigure --dev
 
 # Require an explicit standalone apply goal; never combine reset with other recipes.
 ifneq ($(filter clean-docker,$(MAKECMDGOALS)),)

@@ -5,11 +5,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acquireLock } from '../src/app-manager/core/lock';
 import { saveConsoleOrigin } from '../src/console-domain';
+import { runCliHostingChange } from '../src/hosting-command';
 import { hostingRequest, readHostingEnrollment } from '../src/hosting-enrollment';
 import { applyManagedSetup, confirmManagedSetupReservation, enrollManagedInstallation, readManagedSetupState, resumeManagedSetup, runManagedSetupWorker, type ManagedSetupWorkerDependencies } from '../src/hosting-managed-setup';
-import { enrolledTunnelPort } from '../src/managed-tunnel-peer';
+import { createHostingSettingsControl, type HostingChangeResult } from '../src/hosting-settings';
+import { enrolledTunnelPort, managedConnectorStatePath } from '../src/managed-tunnel-peer';
 import { resolveNativeSettings } from '../src/native-compose';
 import { readOperatorConfig, serializeOperatorConfig } from '../src/operator-config';
+import { withProgressOutput } from '../src/progress';
 
 const input = { provisioningUrl: 'https://controller.example.test', installationId: 'install_42', enrollmentToken: 'fixture-single-use' };
 const identity = { provisioningUrl: input.provisioningUrl, installationId: input.installationId };
@@ -170,6 +173,33 @@ test('the locked worker starts the connector, restarts separately, and persists 
   });
   await runManagedSetupWorker(dir, deps);
   expect(calls.filter(action => action === 'activate-console')).toHaveLength(1);
+}));
+
+test('CLI managed apply returns the reserved URL when local setup completes with publication pending', () => fixture(async (dir, oma) => {
+  const { deps } = workerFixture(dir, oma);
+  const starting = Promise.withResolvers<void>(), ready = Promise.withResolvers<void>();
+  const start = deps.startConnector;
+  deps.startConnector = async () => {
+    await start();
+    writeFileSync(managedConnectorStatePath(oma), JSON.stringify({ version: 1, owner: crypto.randomUUID(), enabled: true,
+      mode: 'cloud', ...identity, peer }), { mode: 0o600 });
+    starting.resolve();
+    await ready.promise;
+  };
+  let worker: Promise<void> | undefined;
+  const change = async (): Promise<HostingChangeResult> => {
+    const transition = await locked(oma, () => applyManagedSetup(dir, input, { transport: enrolled, applied: deps.applied,
+      launch: async () => { worker = runManagedSetupWorker(dir, deps); } }));
+    return { mode: 'managed-tunnel', consoleUrl: 'http://localhost:3400', applied: false, managed: true, appDomains: [], dnsRequired: false, transition };
+  };
+  const readStatus = () => createHostingSettingsControl(dir, { running: deps.applied() }).status();
+  const applied = withProgressOutput(true, () => runCliHostingChange(dir, { ...input, action: 'apply', mode: 'managed-tunnel' }, { change },
+    { readStatus, pollMs: 5 }));
+  try {
+    expect(await Promise.race([starting.promise.then(() => 'starting'), applied])).toBe('starting');
+    ready.resolve();
+    expect(await applied).toMatchObject({ mode: 'managed-tunnel', consoleUrl, applied: true, transition: { state: 'pending' }, canResume: true });
+  } finally { ready.resolve(); await Promise.allSettled([worker, applied]); }
 }));
 
 test('pins a reserved hostname even when failed local setup restores the private config', () => fixture(async (dir, oma) => {

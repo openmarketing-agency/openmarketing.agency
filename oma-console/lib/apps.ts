@@ -49,6 +49,8 @@ const aliasAccess = z.object({
   url: z.string().max(270),
   revision: domainRevision,
   confirmed_at: z.iso.datetime().optional(),
+  verified_at: z.iso.datetime().optional(),
+  verification_enabled: z.boolean().optional(),
 }).refine(({ host, url }) => {
   const parsed = URL.parse(url);
   return !!parsed && ["http:", "https:"].includes(parsed.protocol) && parsed.hostname === host && parsed.origin === url;
@@ -59,7 +61,7 @@ const domainRoute = z.object({
   domains: z.array(hostname),
   public_access: z.array(aliasAccess).optional(),
 }).refine(({ domains, public_access }) => !public_access || public_access.every(({ host }) => domains.includes(host)));
-export const appDomains = z.object({ routes: z.array(domainRoute) });
+export const appDomains = z.object({ routes: z.array(domainRoute), editable: z.boolean().optional() });
 export type AppDomains = z.infer<typeof appDomains>;
 const domainFields = {
   route: routeName,

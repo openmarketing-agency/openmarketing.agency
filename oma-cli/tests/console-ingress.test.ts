@@ -25,7 +25,9 @@ test('explicit public listeners move localhost to a private recovery entrypoint'
 test('external HTTPS is an explicit peer-restricted mode, independent of ACME', () => {
   expect(() => planConsoleIngress(settings('console: {url: https://oma.example.test}'))).toThrow(/trustedProxyIps/);
   const plan = planConsoleIngress(settings('console: {url: https://oma.example.test}\ningress: {mode: external, trustedProxyIps: [127.0.0.1/32]}'));
-  expect(plan).toMatchObject({ entrypoint: 'web', trustedPeers: ['127.0.0.1/32'], config: { tls: 'off' } });
+  expect(plan).toMatchObject({ entrypoint: 'web', trustedPeers: ['127.0.0.1/32'], config: { tls: 'off', http_port: 8080, console_port: 3000 } });
+  expect(() => planConsoleIngress(settings('console: {url: https://oma.example.test}\ningress: {mode: external, httpPort: 3000, trustedProxyIps: [127.0.0.1/32]}')))
+    .toThrow(/private Console and app port/);
   expect(() => settings('ingress: {mode: external, trustedProxyIps: [0.0.0.0/0]}')).toThrow(/trustedProxyIps/);
 });
 

@@ -1,14 +1,17 @@
 import { expect, spyOn, test } from 'bun:test';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, rmdir, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
-import { CatalogDockerUnavailable, probeConsoleIngress, syncCatalogRuntime, validateCatalogIngress } from '../src/catalog-runtime';
+import { CatalogDockerUnavailable, probeConsoleIngress, stageCatalogUrlMigration, syncCatalogRuntime, validateCatalogIngress } from '../src/catalog-runtime';
 import { loadManifest } from '../src/app-manager/catalog';
 import { Context } from '../src/app-manager/core/context';
 import { confirmDomainAccess, listDomains } from '../src/app-manager/apps/domains';
-import { write, writeJson } from '../src/app-manager/core/fs';
-import { consoleNetwork, consoleRouteFile, consoleRoutes, renderRoutes } from '../src/app-manager/routing';
+import { applyLifecycle } from '../src/app-manager/apps';
+import { parseEnv, readEnv, write, writeJson } from '../src/app-manager/core/fs';
+import { Operation, planFor } from '../src/app-manager/core/operation';
+import { consoleNetwork, consoleRouteFile, consoleRoutes, renderRoutes, templateContext } from '../src/app-manager/routing';
 import { resolveNativeSettings, planConsoleIngress } from '../src/native-compose';
 import { queueHostingApply, runQueuedHostingApply } from '../src/hosting-settings-apply';
 import { randomUUID } from 'node:crypto';
@@ -26,6 +29,14 @@ async function fixture(run: (ctx: Context, oma: string, calls: string[], fail: S
   const spawn = Bun.spawn.bind(Bun);
   const mock = spyOn(Bun, 'spawn').mockImplementation(((argv: string[], options: Parameters<typeof spawn>[1]) => {
     if (argv[0] !== 'docker') return spawn(argv, options);
+    if (argv[1] === 'compose' && argv.includes('wpcli')) {
+      const state = ctx.p('apps', 'wordpress', 'fixture-url');
+      const read = argv.includes('--no-deps');
+      calls.push(`${read ? 'read' : 'write'}-url wordpress`);
+      const url = read ? readFileSync(state, 'utf8') : parseEnv(readFileSync(ctx.p('apps', 'wordpress', '.env'), 'utf8')).PUBLIC_URL;
+      if (!read) writeFileSync(state, url);
+      return spawn(['/bin/sh', '-c', 'printf "%s\\n%s\\n" "$1" "$1"', 'fake-wp', url], options);
+    }
     const id = argv.at(-1)!;
     const action = argv[1] === 'compose' ? ['up', 'config', 'ps', 'stop'].find(verb => argv.includes(verb)) : argv[1];
     const project = argv[argv.indexOf('-p') + 1];
@@ -64,6 +75,127 @@ async function installFixture(ctx: Context) {
   }
 }
 
+test('generated WordPress stays on the private Console port across an external hosting round trip', () => fixture(async (ctx, oma, calls) => {
+  await installFixture(ctx);
+  const app = { ...await ctx.app('wordpress'), tunnel: undefined };
+  await ctx.saveApp(app);
+  const settings = resolveNativeSettings({});
+  const stableUrl = 'http://wordpress.localhost:3000';
+  const localAppUrl = async () => (await templateContext(ctx, app.manifest)).routes!.web.url;
+  const appRouter = async () => parse(await readFile(ctx.p('system', 'traefik', 'dynamic', 'wordpress.yml'), 'utf8')).http.routers['wordpress-web'];
+  await renderRoutes(ctx, app);
+  await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+  expect(await localAppUrl()).toBe(stableUrl);
+  expect(await appRouter()).toMatchObject({ rule: 'Host(`wordpress.localhost`)', entryPoints: ['web'] });
+  await write(ctx.p('apps', app.id, '.env'), `PUBLIC_URL=${stableUrl}\n`);
+  calls.length = 0;
+
+  await syncCatalogRuntime(oma, 'start', undefined, undefined, resolveNativeSettings({
+    console: { url: 'https://console.example.test' }, ingress: { mode: 'external', bindAddress: '0.0.0.0', httpPort: 8080, trustedProxyIps: ['192.0.2.1'] },
+  }));
+  expect(await localAppUrl()).toBe(stableUrl);
+  expect(await appRouter()).toMatchObject({ rule: 'Host(`wordpress.localhost`)', entryPoints: ['recovery'] });
+  expect(parse(await readFile(ctx.p('apps', 'traefik', 'compose.generated.yml'), 'utf8')).services.traefik.ports)
+    .toContain('127.0.0.1:3000:8091');
+  expect(await readFile(ctx.p('apps', app.id, '.env'), 'utf8')).toBe(`PUBLIC_URL=${stableUrl}\n`);
+  expect(calls.every(call => !call.includes('wpcli'))).toBe(true);
+
+  await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+  expect(await localAppUrl()).toBe(stableUrl);
+  expect(await appRouter()).toMatchObject({ rule: 'Host(`wordpress.localhost`)', entryPoints: ['web'] });
+}));
+
+async function installUrlMigrationFixture(ctx: Context) {
+  await installFixture(ctx);
+  const app = { ...await ctx.app('wordpress'), tunnel: undefined };
+  await ctx.saveApp(app);
+  const previous = await ctx.config();
+  await ctx.saveConfig({ ...previous, ingress: { ...previous.ingress, console_port: 3000 } });
+  const file = ctx.p('apps', app.id, '.env');
+  const state = ctx.p('apps', app.id, 'fixture-url');
+  const old = 'http://wordpress.localhost:18080';
+  await write(file, `PUBLIC_URL=${old}\nOTHER_VALUE=keep\n`);
+  await write(ctx.p('apps', app.id, 'compose.yml'), 'services: { wpcli: { profiles: [tools] } }\n');
+  await write(ctx.p('apps', app.id, 'hooks', 'public-url.sh'), 'fixture hook\n');
+  await write(state, old);
+  await write(ctx.p('apps', 'ghost', '.env'), 'PUBLIC_URL=http://ghost.localhost:18080\n');
+  return { file, state, old };
+}
+
+test('reconfigure stages legacy generated URLs without Docker and only starts apps that were enabled', () => fixture(async (ctx, oma, calls) => {
+  const { file, state, old } = await installUrlMigrationFixture(ctx);
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: req => new Response(null, {
+    headers: { 'X-OMA-App': req.headers.get('host')?.startsWith('ghost.') ? 'ghost' : 'wordpress' },
+  }) });
+  try {
+    const next = `http://wordpress.localhost:${server.port}`;
+    const settings = resolveNativeSettings({ ports: { console: server.port } });
+    await expect(syncCatalogRuntime(oma, 'start', undefined, undefined, settings)).rejects.toThrow(/oma reconfigure/);
+    expect((await readEnv(file)).PUBLIC_URL).toBe(old);
+    calls.length = 0;
+    expect(await stageCatalogUrlMigration(oma, settings)).toEqual(['ghost', 'wordpress']);
+    expect(calls).toEqual([]);
+    expect((await readEnv(file)).PUBLIC_URL).toBe(old);
+    expect(await readFile(state, 'utf8')).toBe(old);
+
+    await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+    expect(await readEnv(file)).toEqual({ PUBLIC_URL: next, OTHER_VALUE: 'keep' });
+    expect(await readFile(state, 'utf8')).toBe(next);
+    expect((await readEnv(ctx.p('apps', 'ghost', '.env'))).PUBLIC_URL).toBe('http://ghost.localhost:18080');
+    expect(calls).not.toContain(`up ${ctx.appProject('ghost')}`);
+    expect(calls.filter(call => call === 'write-url wordpress')).toHaveLength(1);
+    await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+    expect(calls.filter(call => call === 'write-url wordpress')).toHaveLength(1);
+    await applyLifecycle(ctx, new Operation(ctx, planFor('start', ['ghost'], []), {}), 'start', 'ghost');
+    expect((await readEnv(ctx.p('apps', 'ghost', '.env'))).PUBLIC_URL).toBe(`http://ghost.localhost:${server.port}`);
+    expect((await ctx.app('ghost')).desired_state).toBe('running');
+    expect(await stageCatalogUrlMigration(oma, settings)).toEqual([]);
+  } finally { server.stop(true); }
+}));
+
+test('a failed URL migration restores WordPress settings and the old ingress without consuming the plan', () => fixture(async (ctx, oma) => {
+  const { file, state, old } = await installUrlMigrationFixture(ctx);
+  const prior = (await ctx.config()).ingress;
+  await write(ctx.p('system', 'traefik', 'dynamic', 'wordpress.yml'), 'prior route\n');
+  let broken = true;
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(null, {
+    status: broken ? 301 : 200, headers: { 'X-OMA-App': 'wordpress', ...(broken ? { Location: old } : {}) },
+  }) });
+  try {
+    const settings = resolveNativeSettings({ ports: { console: server.port } });
+    await stageCatalogUrlMigration(oma, settings);
+    await expect(syncCatalogRuntime(oma, 'start', undefined, undefined, settings)).rejects.toThrow(/wordpress/);
+    expect(await readFile(state, 'utf8')).toBe(old);
+    expect(await readFile(file, 'utf8')).toBe(`PUBLIC_URL=${old}\nOTHER_VALUE=keep\n`);
+    expect((await ctx.config()).ingress).toEqual(prior);
+    expect(await readFile(ctx.p('system', 'traefik', 'dynamic', 'wordpress.yml'), 'utf8')).toBe('prior route\n');
+    broken = false;
+    await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+    expect(await readFile(state, 'utf8')).toBe(`http://wordpress.localhost:${server.port}`);
+  } finally { server.stop(true); }
+}));
+
+test('reconfigure finds stale WordPress database options even when PUBLIC_URL was already updated', () => fixture(async (ctx, oma) => {
+  const { file, state, old } = await installUrlMigrationFixture(ctx);
+  let broken = true;
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(null, {
+    status: broken ? 301 : 200, headers: { 'X-OMA-App': 'wordpress', ...(broken ? { Location: old } : {}) },
+  }) });
+  try {
+    const settings = resolveNativeSettings({ ports: { console: server.port } });
+    const next = `http://wordpress.localhost:${server.port}`, environment = `PUBLIC_URL=${next}\nOTHER_VALUE=keep\n`;
+    await write(file, environment);
+    expect(await stageCatalogUrlMigration(oma, settings)).toContain('wordpress');
+    await expect(syncCatalogRuntime(oma, 'start', undefined, undefined, settings)).rejects.toThrow(/wordpress/);
+    expect(await readFile(file, 'utf8')).toBe(environment);
+    expect(await readFile(state, 'utf8')).toBe(old);
+    broken = false;
+    await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+    expect(await readFile(file, 'utf8')).toBe(environment);
+    expect(await readFile(state, 'utf8')).toBe(next);
+  } finally { server.stop(true); }
+}));
+
 test('Public HTTP routes exact app aliases and the Console on one port without promoting local defaults', () => fixture(async (ctx, oma) => {
   await installFixture(ctx);
   const app = (await ctx.apps()).find(row => row.id === 'wordpress')!;
@@ -71,10 +203,10 @@ test('Public HTTP routes exact app aliases and the Console on one port without p
   await ctx.saveApp({ ...app, domains: { [route.name]: ['saved.example.test'] } });
   await renderRoutes(ctx, await ctx.app(app.id));
   const settings = resolveNativeSettings({ ingress: { mode: 'public-http' },
-    console: { url: 'http://203.0.113.10:3000', registrationEnabled: false } });
+    console: { url: 'http://203.0.113.10:8080', registrationEnabled: false } });
   await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
   const compose = () => readFile(ctx.p('apps', 'traefik', 'compose.generated.yml'), 'utf8').then(parse);
-  expect((await compose()).services.traefik.ports).toEqual(['127.0.0.1:3001:80', '127.0.0.1:8090:8090', '0.0.0.0:3000:8092']);
+  expect((await compose()).services.traefik.ports).toEqual(['127.0.0.1:3000:80', '127.0.0.1:8090:8090', '0.0.0.0:8080:8092']);
   const staticConfig = parse(await readFile(ctx.p('system', 'traefik', 'traefik.yml'), 'utf8'));
   expect(staticConfig.entryPoints['public-console']).toEqual({ address: ':8092' });
   const { http } = parse(await readFile(ctx.p('system', 'traefik', 'dynamic', consoleRouteFile), 'utf8'));
@@ -94,7 +226,7 @@ test('reapplying an unchanged public target preserves a receipt, but switching a
   const route = app.manifest.routes[0].name, host = 'saved.example.test';
   await ctx.saveApp({ ...app, domains: { [route]: [host] } });
   const settings = resolveNativeSettings({ ingress: { mode: 'public-http' },
-    console: { url: 'http://203.0.113.10:3000', registrationEnabled: false } });
+    console: { url: 'http://203.0.113.10:8080', registrationEnabled: false } });
   const apply = () => syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
   const access = async () => (await listDomains(ctx, app.id)).routes[0].public_access?.[0];
   await apply();
@@ -279,7 +411,7 @@ test('the Console reserves hostnames only on the entrypoint where they route', a
   expect(failures).toEqual([]);
 }));
 
-test('an unchanged route refreshes stale Console reservation metadata without restarting Traefik', async () => fixture(async (ctx, oma, calls) => {
+test('an existing public route gains its verification identity without restarting Traefik', async () => fixture(async (ctx, oma, calls) => {
   await installFixture(ctx);
   const settings = resolveNativeSettings({ console: { url: 'https://console.example.test' },
     ingress: { mode: 'external', httpPort: 18080, trustedProxyIps: ['192.0.2.1'] } });
@@ -290,11 +422,14 @@ test('an unchanged route refreshes stale Console reservation metadata without re
   const reservation = ctx.p('system', 'traefik', 'console-host.json');
   await writeJson(reservation, { host: 'stale.example.test' });
   await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
-  expect(JSON.parse(await readFile(reservation, 'utf8'))).toEqual({
+  const saved = JSON.parse(await readFile(reservation, 'utf8'));
+  expect(saved).toMatchObject({
     host: 'console.example.test', external_https: true, trusted_peers: ['192.0.2.1'],
     app_alias_hosting: { mode: 'external', target: expect.stringMatching(/^[a-f0-9]{64}$/), revision: expect.any(String) },
+    public_identity_version: 1, public_identity: expect.stringMatching(/^[a-f0-9]{64}$/),
   });
   expect(calls.filter(call => call.endsWith(ctx.appProject('traefik')))).toEqual([`up ${ctx.appProject('traefik')}`]);
+  expect(await readFile(ctx.p('system', 'traefik', 'dynamic', consoleRouteFile), 'utf8')).toContain('X-OMA-Public-Identity:');
 }));
 
 test('monitored startup restores core ingress with zero enabled catalog apps', () => fixture(async (ctx, oma, calls) => {

@@ -10,9 +10,11 @@ import { acquireLock } from './app-manager/core/lock';
 import { stageConsoleIngress } from './catalog-runtime';
 import { checkoutArtifacts, isCheckout, validateCheckout } from './checkout-runtime';
 import { provisionHostedConsole, type HostedConsoleDependencies } from './hosting-console';
+import type { HostingChange, HostingSettingsControl, HostingStatus } from './hosting-settings';
 import { inInstallationDirectory, stackProjectDirectory, validateStackProjectDirectory } from './installation-directory';
 import { nativeDeploymentSettings } from './native-compose';
 import { installedCatalogDocker, installedNative, installedTunnelSettings } from './native-stack';
+import { progress, trackProgress } from './progress';
 import { lifecycle, stackStatus, withHostingLifecycle, type HostingLifecycle } from './stack';
 
 export const hostingHelp = 'Usage: oma hosting enroll --provisioning-url HTTPS_URL --installation-id ID --enrollment-token-stdin';
@@ -107,6 +109,44 @@ export async function cliHostingSettings(directory: string) {
     hasOwner: async () => (await import('./owner-bootstrap')).hasInstallationOwner(directory),
     allowUnconfiguredController: true, allowPublicHttp: true,
     activate: async transition => (await import('./hosting-settings-apply')).queueHostingApply(directory, transition),
+  });
+}
+
+/** Wait in the host CLI, not the settings handler that holds the worker's operation lock. */
+export async function runCliHostingChange(directory: string, input: HostingChange, control: Pick<HostingSettingsControl, 'change'>,
+  { readStatus = async () => (await cliHostingSettings(directory)).status(), timeoutMs = 300_000, pollMs = 500 }:
+  { readStatus?: () => Promise<HostingStatus>; timeoutMs?: number; pollMs?: number } = {}) {
+  if (input.action !== 'apply' && input.action !== 'resume') return control.change(input);
+  progress(input.action === 'resume' ? 'Resuming managed hosting setup…' : 'Applying hosting settings; waiting for local readiness…');
+  return trackProgress(async () => {
+    const queued = await control.change(input);
+    if (queued.transition?.state !== 'applying') return queued;
+
+    const managed = queued.mode === 'managed-tunnel';
+    const managedSetup = managed ? await import('./hosting-managed-setup') : undefined;
+    const { readHostingApplyState } = await import('./hosting-settings-apply');
+    const deadline = performance.now() + timeoutMs;
+    for (;;) {
+      // Avoid probing Docker and readiness on every poll. The worker owns those checks.
+      const state = managedSetup ? await managedSetup.readManagedSetupState(directory, async () => 'unavailable') : readHostingApplyState(directory);
+      if (!state || 'operation' in state && state.operation === 'idle') {
+        throw new Error('Hosting activation is no longer tracked. Run oma hosting status to check the installation.');
+      }
+      const phase = 'operation' in state ? state.operation : state.state;
+      if (phase === 'failed' || phase === 'interrupted') throw new Error(state.message ?? 'Hosting activation failed. Run oma hosting status for details.');
+      if (phase !== 'queued' && phase !== 'running' && phase !== 'applying') break;
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) throw new Error('Timed out waiting for hosting activation. The worker was not cancelled; run oma hosting status to check.');
+      await Bun.sleep(Math.min(pollMs, remaining));
+    }
+
+    // The original control captured the old running deployment. Read a fresh snapshot after the worker finishes.
+    const status = await readStatus();
+    if (!status.applied || status.mode !== queued.mode || !managed && status.consoleUrl !== queued.consoleUrl ||
+        status.transition?.state === 'applying' || status.transition?.state === 'failed') {
+      throw new Error('Could not confirm the requested hosting settings are active. Run oma hosting status for details.');
+    }
+    return { ...status, appDomains: queued.appDomains, dnsRequired: queued.dnsRequired };
   });
 }
 

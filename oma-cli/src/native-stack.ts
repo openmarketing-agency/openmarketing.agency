@@ -10,12 +10,15 @@ import { agentSocket, queryAgentSupervisor, serveAgentSupervisor, startAgentSupe
 import { restoreNativeState, snapshotNativeState } from './native-backup';
 import { nativeComposeSpec, nativeDeploymentSettings, defaultAppManagerPort, type NativeSettings } from './native-compose';
 import { startNativeAppManager } from './native-app-manager';
-import { CatalogDockerUnavailable, catalogConfigured, prepareConsoleBackend, probeConsoleIngress, syncCatalogRuntime, validateCatalogIngress, withCatalogUpgradeLock } from './catalog-runtime';
+import { CatalogDockerUnavailable, catalogConfigured, prepareConsoleBackend, probeConsoleIngress, stageCatalogUrlMigration, syncCatalogRuntime, validateCatalogIngress, withCatalogUpgradeLock } from './catalog-runtime';
 import { prepareRelayDirectory, startConsoleRelay } from './console-relay';
 import { createConsoleDomainControl } from './console-domain';
 import { initializeOperatorConfig } from './operator-config';
 import { managedConnectorStatePath } from './managed-tunnel-peer';
 import { HELPER_IMAGE, TRAEFIK_IMAGE } from './app-manager/docker/images';
+import { Context } from './app-manager/core/context';
+import { publicAppAccessTargets } from './app-manager/apps/domains';
+import { runPublicAccessVerification } from './public-access-check';
 import { readCatalogHealth } from './catalog-health';
 import { incidentJournal, incidentSummary, type IncidentInput } from './incidents';
 import { catalogSubject, coreSubject, dockerFailure, incidentMonitor } from './incident-monitor';
@@ -441,6 +444,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       abort.abort(error);
     });
     let bridge: ReturnType<typeof startNativeAppManager> | undefined;
+    let publicAccessWork: Promise<void> | undefined;
     let closeRelay: (() => Promise<void>) | undefined;
     let browserControl: ReturnType<typeof Bun.serve> | undefined;
     let browserWork: Promise<void> | undefined;
@@ -495,17 +499,18 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       abort.signal.throwIfAborted();
       const { createHostingSettingsControl } = await import('./hosting-settings');
       const isCurrent = () => (artifacts ? isCurrentRelease(artifacts) : installedNative(oma)?.version === version) && isDeepStrictEqual(readPin(oma), pin);
+      const hosting = createHostingSettingsControl(dir, {
+        running: pin.settings, docker: catalogDocker(), browser, ready: () => phase === 'ready', isCurrent,
+        hasOwner: async () => (await import('./owner-bootstrap')).consoleOwnerBootstrap(dir, hostDocker(), checkout ? 'dev' : 'installed').hasInstallationOwner(),
+        activate: async transition => (await import('./hosting-settings-apply')).queueHostingApply(dir, transition),
+      });
       bridge = startNativeAppManager({ oma, ports: pin.settings.ports, credentials: await agent.appManagerCredentials(), docker: catalogDocker(),
         incidents: journal ?? { list() { throw new AppBridgeError('unavailable'); }, get() { throw new AppBridgeError('unavailable'); } },
         consoleDomain: createConsoleDomainControl(dir, {
           running: pin.settings, browser, ready: () => phase === 'ready',
           isCurrent,
         }),
-        hosting: createHostingSettingsControl(dir, {
-          running: pin.settings, docker: catalogDocker(), browser, ready: () => phase === 'ready', isCurrent,
-          hasOwner: async () => (await import('./owner-bootstrap')).consoleOwnerBootstrap(dir, hostDocker(), checkout ? 'dev' : 'installed').hasInstallationOwner(),
-          activate: async transition => (await import('./hosting-settings-apply')).queueHostingApply(dir, transition),
-        }),
+        hosting,
         camofox: { status: () => browserStatus(), set: (enabled, expected, report) => setSupervisedBrowser(enabled, { expected, report }) },
       });
       // This supervisor already holds the installation's primary socket, so a
@@ -532,6 +537,14 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       abort.signal.throwIfAborted();
       if (operation) assertStackOperation(oma, operation);
       phase = 'ready';
+      publicAccessWork = runPublicAccessVerification({ oma, signal: abort.signal, async targets() {
+        if (!isCurrent() || existsSync(join(oma, '.operation'))) return [];
+        const ctx = new Context({ home: join(oma, 'catalog-apps'), quiet: true, lockTimeout: '0' });
+        const [core, apps] = await Promise.all([
+          hosting.publicAccessTarget().catch(() => undefined), publicAppAccessTargets(ctx).catch(() => []),
+        ]);
+        return core ? [core, ...apps] : apps;
+      } });
       if (journal && monitoring) monitorWork = incidentMonitor(journal, warn).run({ signal: abort.signal,
         blocked: () => Boolean(browserWork) || existsSync(join(oma, '.operation')),
         probeCore: async () => (await agent.readiness()).services,
@@ -544,7 +557,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       phase = 'stopping';
       abort.abort();
       try {
-        const closed = await Promise.allSettled([bridge?.close(), browserControl?.stop(), browserWork?.catch(() => {}), closeRelay?.(), monitorWork,
+        const closed = await Promise.allSettled([bridge?.close(), browserControl?.stop(), browserWork?.catch(() => {}), closeRelay?.(), monitorWork, publicAccessWork,
           watchControl.then(() => watch?.stop())]);
         journal?.close();
         for (const result of closed) if (result.status === 'rejected') throw result.reason;
@@ -725,7 +738,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
     return oma;
   }
 
-  type LifecycleVerb = 'setup' | 'start' | 'stop' | 'restart' | 'dev-clean';
+  type LifecycleVerb = 'setup' | 'reconfigure' | 'start' | 'stop' | 'restart' | 'dev-clean';
   const heldOperation = Symbol('caller holds .operation');
   function checkoutInitialPin(pinDocker = true): NativePin {
     const { account } = validateCheckout(dir);
@@ -742,20 +755,25 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       if (!isCurrentRelease(manifest)) throw new Error('The native release changed; retry the command.');
       if (target === 'camofox' && !browser()) throw new Error('Camofox is disabled. Run oma camofox enable.');
       const replacingArtifacts = checkout && manifest.generation !== pin.generation;
-      if (command === 'setup' || replacingArtifacts && (command === 'start' || command === 'restart')) {
+      const configure = command === 'setup' || command === 'reconfigure';
+      if (configure || replacingArtifacts && (command === 'start' || command === 'restart')) {
         await assertNoUnmanagedAgent(manifest.version, pin);
         if ((await running(manifest)).length) throw new Error('Stop OMA services before running oma reconfigure.');
         const next: NativePin = { ...pin, generation: manifest.generation,
-          settings: command === 'setup' || initial ? nativeDeploymentSettings(dir, browser()) : pin.settings };
+          settings: configure || initial ? nativeDeploymentSettings(dir, browser()) : pin.settings };
         await validateCatalogIngress(oma, next.settings);
         const prepared = withAgent(manifest.version, next);
         const { credentialsChanged } = await prepared.setup();
         await prepared.configureCamofox(browser());
         await writeCompose(manifest, next);
-        if (command === 'setup') compose(['create', '--pull', 'never', ...(credentialsChanged ? ['--force-recreate'] : [])]);
+        if (configure) compose(['create', '--pull', 'never', ...(credentialsChanged ? ['--force-recreate'] : [])]);
+        if (command === 'reconfigure') {
+          const apps = await stageCatalogUrlMigration(oma, next.settings, catalogDocker());
+          if (apps.length) progress(`Staged generated URL migrations for the next app start: ${apps.join(', ')}`);
+        }
         writePin(next);
         pin = next;
-        if (command === 'setup') return;
+        if (configure) return;
       }
       if (command === 'dev-clean') {
         progress('Stopping the development stack and removing its containers');

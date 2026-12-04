@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { lstatSync, realpathSync } from 'node:fs';
-import { mkdir, rm, rmdir } from 'node:fs/promises';
+import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -22,6 +22,7 @@ import { checkManagerHome } from './native-app-operations';
 import { planConsoleIngress, resolveNativeSettings, type NativeSettings } from './native-compose';
 import { consoleOrigin, publicHttpConsoleOrigin } from './native-console-origin';
 import { operatorConfigName, operatorHostingMode, parseOperatorConfig, readOperatorConfigSource, serializeOperatorConfig, type OperatorConfig } from './operator-config';
+import { readPublicAccessVerifier, type PublicAccessTarget } from './public-access-check';
 
 export type HostingMode = NonNullable<NonNullable<OperatorConfig['ingress']>['mode']>;
 export type HostingStatus = {
@@ -39,7 +40,9 @@ export type HostingStatus = {
   origin?: string;
   connectorState?: 'ready' | 'connected' | 'disabled' | 'missing' | 'starting' | 'degraded' | 'unavailable';
   canResume?: boolean;
-  publicAccess?: 'unconfirmed' | 'confirmed';
+  publicAccess?: 'unconfirmed' | 'confirmed' | 'verified';
+  publicVerifiedAt?: string;
+  verificationEnabled?: boolean;
 };
 
 const changeSchema = z.strictObject({
@@ -161,8 +164,9 @@ function makeCandidate(current: OperatorConfig, input: HostingChange & { mode: H
   const saved = (current.ingress?.mode ?? 'local') === mode;
   const publicMode = mode !== 'local';
   const before = resolveNativeSettings(current, browser);
-  const consolePort = current.ingress?.mode === 'public-http'
-    ? resolveNativeSettings({ ports: current.ports }, browser).ports.console : before.ports.console;
+  const consolePort = before.ports.console;
+  const legacyOverlap = current.ingress?.mode === 'public-http' &&
+    before.ingress?.listeners.public_console_port === resolveNativeSettings({ ports: current.ports }, browser).ports.console;
   const bindAddress = input.bindAddress ?? (saved ? current.ingress?.bindAddress : undefined) ?? (mode === 'direct' ? '0.0.0.0' : '127.0.0.1');
   const httpPort = input.httpPort ?? (saved ? current.ingress?.httpPort : undefined) ?? (mode === 'local' ? consolePort : mode === 'direct' ? 80 : 8080);
   const acmeEmail = input.acmeEmail ?? (saved ? current.ingress?.acmeEmail : undefined);
@@ -175,6 +179,7 @@ function makeCandidate(current: OperatorConfig, input: HostingChange & { mode: H
     if (!requestedOrigin) throw invalid('Provide --console with the public HTTP origin on first setup.');
     try { origin = publicHttpConsoleOrigin(requestedOrigin); }
     catch (error) { throw invalid((error as Error).message); }
+    if (Number(origin.port || 80) === consolePort) throw invalid('Choose a public HTTP port different from the private Console and app port.');
   } else origin = hostingOrigin(requestedOrigin);
   if (!publicMode) {
     if (!isLocalOrigin(origin) || bindAddress !== '127.0.0.1') {
@@ -189,7 +194,11 @@ function makeCandidate(current: OperatorConfig, input: HostingChange & { mode: H
       throw invalid('External HTTPS requires trusted proxy addresses and an HTTP origin port separate from private Console recovery.');
     }
   }
+  // Older Public HTTP setups could claim the configured private port. Keep their
+  // actual recovery address on the next transition out of that overlap.
+  const keepLegacyOverlap = legacyOverlap && mode === 'public-http' && Number(origin.port || 80) === before.ingress!.listeners.public_console_port;
   const candidate: OperatorConfig = { ...current,
+    ...(legacyOverlap && !keepLegacyOverlap ? { ports: { ...current.ports, console: consolePort } } : {}),
     console: { ...current.console, url: origin.origin, cookieSecure: origin.protocol === 'https:', ...(publicMode ? { registrationEnabled: false } : {}) },
     ingress: { mode, ...(mode !== 'public-http' ? { bindAddress, httpPort } : {}), httpsPort: current.ingress?.httpsPort, privatePort: current.ingress?.privatePort,
       ...(acmeEmail ? { acmeEmail } : {}), ...(trustedProxyIps ? { trustedProxyIps: [...new Set(trustedProxyIps)].sort() } : {}) },
@@ -246,7 +255,7 @@ export function createHostingSettingsControl(directory: string, {
   running, browser, ready, isCurrent, docker, activate, hasOwner = () => privateOwner(directory, docker),
   readTransition = async directory => (await import('./hosting-settings-apply')).readHostingApplyState(directory),
   allowUnconfiguredController = false, allowPublicHttp = false,
-}: HostingSettingsOptions): HostingSettingsControl {
+}: HostingSettingsOptions): HostingSettingsControl & { publicAccessTarget(): Promise<PublicAccessTarget | undefined> } {
   directory = realpathSync(directory);
   const oma = join(directory, '.oma'), file = join(oma, operatorConfigName);
   const ctx = new Context({ home: join(oma, 'catalog-apps') });
@@ -261,21 +270,53 @@ export function createHostingSettingsControl(directory: string, {
   const applyingTunnel = { state: 'applying' } as const;
   const publicAccessTarget = (status: HostingStatus, source: string, connectorOwner?: string) =>
     ({ source, mode: status.mode, consoleUrl: status.consoleUrl, connectorOwner });
+  async function consoleIdentity(url: string): Promise<string | undefined> {
+    try {
+      checkManagerHome(ctx);
+      const { host, public_identity: marker } = JSON.parse(await readFile(ctx.p('system', 'traefik', 'console-host.json'), 'utf8'));
+      if (host === URL.parse(url)?.hostname && typeof marker === 'string' && /^[a-f0-9]{64}$/.test(marker)) return marker;
+    } catch { /* No installed public route identity. */ }
+  }
   async function withPublicAccess(status: HostingStatus, source: string, connectorOwner?: string): Promise<HostingStatus> {
     const { mode, consoleUrl, transition, connectorState } = status;
     if (!status.applied || mode === 'local' || transition?.state === 'applying' || (mode !== 'managed-tunnel' && transition?.state === 'failed') ||
         !consoleUrl.startsWith(mode === 'public-http' ? 'http://' : 'https://')) return status;
-    const { hasConsolePublicAccessReceipt } = await import('./hosting-settings-apply');
+    const { hasConsolePublicAccessReceipt, readConsolePublicVerification } = await import('./hosting-settings-apply');
     const tunnel = mode === 'tunnel' || mode === 'managed-tunnel';
-    const confirmed = hasConsolePublicAccessReceipt(oma, publicAccessTarget(status, source, tunnel ? connectorOwner : undefined));
-    if (!confirmed && tunnel && connectorState !== 'ready') return status;
-    return { ...status, publicAccess: confirmed ? 'confirmed' : 'unconfirmed',
-      // The controller's publication and app work is independent of this operator check.
-      ...(confirmed && mode !== 'managed-tunnel' && transition?.state === 'pending' ? { transition: { state: 'live' } } : {}) };
+    const target = publicAccessTarget(status, source, tunnel ? connectorOwner : undefined);
+    const confirmed = hasConsolePublicAccessReceipt(oma, target);
+    const identity = await consoleIdentity(consoleUrl);
+    const verifiedAt = identity && readConsolePublicVerification(oma, target, identity);
+    if (!confirmed && !verifiedAt && tunnel && connectorState !== 'ready') return status;
+    return { ...status, publicAccess: verifiedAt ? 'verified' : confirmed ? 'confirmed' : 'unconfirmed',
+      ...(verifiedAt ? { publicVerifiedAt: verifiedAt } : {}),
+      ...(identity && readPublicAccessVerifier(oma) ? { verificationEnabled: true } : {}),
+      // The controller's publication and app work is independent of the public access check.
+      ...((confirmed || verifiedAt) && mode !== 'managed-tunnel' && transition?.state === 'pending' ? { transition: { state: 'live' } } : {}) };
   }
   let connecting = false;
-  const control: HostingSettingsControl = {
-    async status() {
+  const control = {
+    async publicAccessTarget(): Promise<PublicAccessTarget | undefined> {
+      const source = readOperatorConfigSource(oma), owner = readManagedConnectorState(oma)?.owner;
+      const status = await control.status();
+      if (status.publicAccess !== 'unconfirmed' || !status.verificationEnabled) return;
+      const tunnel = status.mode === 'tunnel' || status.mode === 'managed-tunnel';
+      const identity = await consoleIdentity(status.consoleUrl);
+      if (!identity) return;
+      return { kind: 'console', origin: status.consoleUrl, identity, async accept(signal) {
+        await withHostingOperation(oma, async () => {
+          checkCurrent();
+          const latest = await control.status();
+          if (latest.publicAccess !== 'unconfirmed' || !latest.verificationEnabled || latest.mode !== status.mode ||
+              latest.consoleUrl !== status.consoleUrl || await consoleIdentity(latest.consoleUrl) !== identity ||
+              readOperatorConfigSource(oma) !== source || (tunnel && readManagedConnectorState(oma)?.owner !== owner) || signal.aborted) return;
+          checkCurrent();
+          const { recordConsolePublicVerification } = await import('./hosting-settings-apply');
+          if (!signal.aborted) recordConsolePublicVerification(oma, publicAccessTarget(latest, source, tunnel ? owner : undefined), identity);
+        });
+      } };
+    },
+    async status(): Promise<HostingStatus> {
       assertInstalled();
       const source = readOperatorConfigSource(oma);
       const config = parseOperatorConfig(source);
@@ -310,7 +351,7 @@ export function createHostingSettingsControl(directory: string, {
       return withPublicAccess({ ...status, ...(ownership.connector?.mode === 'own' && tunnel.origin ? { origin: tunnel.origin } : {}),
         connectorState: tunnel.state === 'connected' ? 'starting' : tunnel.state }, source, ownership.connector?.owner);
     },
-    async change(value) {
+    async change(value: unknown): Promise<HostingChangeResult> {
       const input = parseHostingChange(value);
       if (input.action === 'confirm-public-access') {
         assertInstalled();
@@ -325,6 +366,7 @@ export function createHostingSettingsControl(directory: string, {
               source !== readOperatorConfigSource(oma)) throw busy();
           checkCurrent();
           const { recordConsolePublicAccess } = await import('./hosting-settings-apply');
+          if (status.publicAccess === 'verified') return { ...status, appDomains: [], dnsRequired: false };
           if (status.publicAccess !== 'confirmed') recordConsolePublicAccess(oma, publicAccessTarget(status, source, owner));
           return { ...status, publicAccess: 'confirmed', appDomains: [], dnsRequired: false,
             ...(status.mode !== 'managed-tunnel' && status.transition?.state === 'pending' ? { transition: { state: 'live' } } : {}) };

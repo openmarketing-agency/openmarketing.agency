@@ -124,7 +124,43 @@ test("hosting confirmation is same-origin, signed-in, credential-free and round-
   assert.equal(confirming.status, 200);
   assert.deepEqual(await confirming.json(), status);
   assert.deepEqual(await (await hostingResponse(new Request(url), user)).json(), status);
-  assert.deepEqual(host.calls.map(call => call.body), [body, undefined]);
+
+  const verified = { ...status, publicAccess: "verified", publicVerifiedAt: "2026-11-30T08:00:00.000Z" };
+  host.setHostingStatus(verified);
+  const alreadyVerified = await hostingResponse(post(), user);
+  assert.equal(alreadyVerified.status, 200);
+  assert.deepEqual(await alreadyVerified.json(), verified);
+  assert.deepEqual(host.calls.map(call => call.body), [body, undefined, body]);
+});
+
+test("hosting GET preserves the host's public verification status", async (t) => {
+  const host = await fixture(t);
+  const status = { mode: "direct", consoleUrl: "https://console.example.test", managed: false, applied: true,
+    verificationEnabled: true };
+  for (const access of [{ publicAccess: "unconfirmed" }, { publicAccess: "verified", publicVerifiedAt: "2026-11-30T08:00:00.000Z" }]) {
+    const payload = { ...status, ...access };
+    host.setHostingStatus({ ...payload, private: key });
+    const response = await hostingResponse(new Request(`${origin}/api/settings/hosting`), user);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), payload);
+  }
+  assert.deepEqual(host.calls.map(call => call.body), [undefined, undefined]);
+});
+
+test("Console API preserves read-only capabilities and safe write refusals from the host", async (t) => {
+  const host = await fixture(t);
+  const status = { mode: "local", consoleUrl: "http://localhost:3000", managed: false, applied: true, editable: false };
+  host.setHostingStatus(status);
+  host.setDomainsReadOnly();
+  assert.deepEqual(await (await hostingResponse(new Request(`${origin}/api/settings/hosting`), user)).json(), status);
+  assert.deepEqual(await (await call(domainsPath)).json(), { ...publicRoutes, editable: false });
+  host.setHostingStatus({ error: key }, 403);
+  const hostingPost = new Request(`${origin}/api/settings/hosting`, { method: "POST", headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ mode: "local", action: "plan" }) });
+  for (const reply of [await hostingResponse(hostingPost, user), await call(domainsPath, { action: "add", route: "web", host: "new.example.test" })]) {
+    assert.equal(reply.status, 403);
+    assert.doesNotMatch(await reply.text(), new RegExp(key));
+  }
 });
 
 test("Cloudflare Connect only identifies the known local Docker ownership conflict", async (t) => {
@@ -162,6 +198,7 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
   let hostingStatus: object = { mode: "managed-tunnel", managed: true, applied: false, consoleUrl: origin,
     connectorState: "missing", canResume: true, installationToken: key };
   let hostingStatusCode = 200;
+  let domainsReadOnly = false;
   let campaigns: unknown = [];
   let aliases = publicRoutes.routes[0].domains;
   const server = createServer(async (req, res) => {
@@ -192,7 +229,7 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
     }
     if (path === `/apps${domainsPath}`) {
       if (req.method === "POST") {
-        const failure = body.host === "claimed.example.test" ? 409 : body.host === "failed.example.test" ? 500 : undefined;
+        const failure = domainsReadOnly ? 403 : body.host === "claimed.example.test" ? 409 : body.host === "failed.example.test" ? 500 : undefined;
         if (failure) {
           res.statusCode = failure;
           res.end(JSON.stringify({ error: key }));
@@ -206,7 +243,8 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
         }
         aliases = body.action === "add" ? [...aliases, body.host] : aliases.filter((host) => host !== body.host);
       }
-      res.end(JSON.stringify({ routes: [{ ...publicRoutes.routes[0], domains: aliases, internal: key }], debug: key }));
+      res.end(JSON.stringify({ routes: [{ ...publicRoutes.routes[0], domains: aliases, internal: key }],
+        editable: domainsReadOnly ? false : undefined, debug: key }));
       return;
     }
     const result: Record<string, unknown> = {
@@ -250,7 +288,8 @@ async function fixture(t: import("node:test").TestContext, camofox?: { status: n
     process.env[name] = value;
     t.after(() => { if (old === undefined) delete process.env[name]; else process.env[name] = old; });
   }
-  return { calls, setCampaigns: (value: unknown) => { campaigns = value; }, setHostingStatus: (value: object, status = 200) => { hostingStatus = value; hostingStatusCode = status; } };
+  return { calls, setCampaigns: (value: unknown) => { campaigns = value; }, setDomainsReadOnly: () => { domainsReadOnly = true; },
+    setHostingStatus: (value: object, status = 200) => { hostingStatus = value; hostingStatusCode = status; } };
 }
 
 test("reads and stages the Console URL using only the private operator bridge", async (t) => {

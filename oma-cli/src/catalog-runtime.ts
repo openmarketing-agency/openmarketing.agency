@@ -12,7 +12,9 @@ import { AppBridgeError } from './host-app-manager';
 import { compose, composeArgs, containers, docker as dockerCommand, parseDockerJson, spawnDocker, up } from './app-manager/docker';
 import { writeVolume } from './app-manager/docker/volumes';
 import { refreshTraefikCompose } from './app-manager/apps/render';
-import { configureTraefik, consoleNetwork, consoleRouteFile, consoleRoutes, publicHttpEntry, renderRoutes, syncRoutes, templateContext } from './app-manager/routing';
+import { completeUrlMigration, planUrlMigration } from './app-manager/apps/url-migration';
+import { configureTraefik, consoleNetwork, consolePublicIdentityMiddleware, consoleRouteFile, consoleRoutes, publicHttpEntry, recoveryEntry, renderRoutes, syncRoutes, templateContext } from './app-manager/routing';
+import { publicIdentity } from './public-access-check';
 import { AppId, type InstalledApp } from './app-manager/schemas';
 import { stopQuickTunnel } from './app-manager/tunnel';
 import { startManagedConnector, stopManagedConnector } from './managed-tunnel-connector';
@@ -89,7 +91,8 @@ export async function configureEnrolledTunnelOrigin(oma: string, docker: DockerO
       !isDeepStrictEqual(reservation.trusted_peers, [peer])) throw new Error('Enrolled connector denied: applied Console ingress does not match.');
     route = stringify({ http: { routers: { [enrolledTunnelRouter]: {
       rule: `Host(\`${origin.hostname}\`) && ClientIP(\`${peer}\`)`, entryPoints: [enrolledTunnelEntry], service: 'oma-core-console',
-      middlewares: ['oma-core-console-peer', 'oma-core-console-origin', 'oma-core-console-identity'],
+      middlewares: ['oma-core-console-peer', 'oma-core-console-origin', 'oma-core-console-identity',
+        ...(reservation.public_identity ? [consolePublicIdentityMiddleware] : [])],
     } } } });
   }
   const entry = { address: `:${enrolledTunnelPort}` };
@@ -126,20 +129,36 @@ export async function validateCatalogIngress(oma: string, settings: NativeSettin
   return plan;
 }
 
+export async function stageCatalogUrlMigration(oma: string, settings: NativeSettings, docker?: DockerOptions) {
+  const ctx = consoleContext(oma, docker);
+  checkManagerHome(ctx);
+  if (!settings.ingress || !await catalogConfigured(oma)) return [];
+  const release = await runtimeLock(ctx, 'stage-url-migration');
+  try {
+    const plan = planConsoleIngress(settings, await ctx.config());
+    const reservation = await readOptional(coreFiles(ctx)[1]);
+    let legacyRoutes = true;
+    try { legacyRoutes = JSON.parse(reservation ?? '{}').private_app_routes_version !== 1; } catch { /* Rebuild a legacy reservation. */ }
+    const journal = await planUrlMigration(ctx, await readCatalogApps(ctx), plan.config, { legacyRoutes });
+    return journal.apps.map(app => app.id);
+  } finally { await release(); }
+}
+
 async function checkConsoleClaims(ctx: Context, plan: ReturnType<typeof planConsoleIngress>) {
   const directEntry = plan.config.tls === 'acme' ? 'websecure' : 'web';
   const webHosts = new Set<string>();
   if (plan.entrypoint === 'web') webHosts.add(plan.origin.hostname);
   if (plan.config.console_port === plan.config.http_port) webHosts.add('localhost');
   const hosts = directEntry === 'web' ? webHosts : new Set(plan.entrypoint === 'websecure' ? [plan.origin.hostname] : []);
+  const privateHosts = new Set(['localhost', ...(plan.origin.hostname === '127.0.0.1' ? ['127.0.0.1'] : [])]);
+  const canonicalHost = (host: string) => host.toLowerCase().replace(/\.$/, '');
   for (const app of await readCatalogApps(ctx)) {
     const templates = await templateContext(ctx, app.manifest, {}, {}, false);
     for (const route of app.manifest.routes.filter(route => !route.private)) {
-      for (const host of [templates.routes![route.name].host, ...(app.domains[route.name] ?? [])]) {
-        if (hosts.has(host.toLowerCase().replace(/\.$/, ''))) {
-          throw new ConsoleHostnameClaimed(`Console hostname ${host} is already used by catalog app ${app.id}/${route.name}.`);
-        }
-      }
+      const generated = templates.routes![route.name].host;
+      const conflict = privateHosts.has(canonicalHost(generated)) ? generated
+        : app.domains[route.name]?.find(host => hosts.has(canonicalHost(host)));
+      if (conflict) throw new ConsoleHostnameClaimed(`Console hostname ${conflict} is already used by catalog app ${app.id}/${route.name}.`);
     }
     if (app.tunnel && webHosts.has(new URL(app.tunnel.url).hostname)) throw new ConsoleHostnameClaimed(`Console hostname is already used by the ${app.id} tunnel.`);
   }
@@ -191,11 +210,10 @@ export async function prepareConsoleBackend(oma: string, settings: NativeSetting
 }
 
 async function applyConsoleIngress(ctx: Context, plan: ReturnType<typeof planConsoleIngress>, settings: NativeSettings,
-  connector: ReturnType<typeof readManagedConnectorState>, startTraefik: () => Promise<void>) {
+  connector: ReturnType<typeof readManagedConnectorState>, startTraefik: () => Promise<void>, afterStart: () => Promise<void>) {
   await checkConsoleClaims(ctx, plan);
   const previous = await ctx.config();
   const [file, reservation] = coreFiles(ctx);
-  const spec = stringify(consoleRoutes(plan, `http://${consoleBackendName}:${settings.ingress!.backendPort}`));
   const [oldRoute, oldReservation] = await Promise.all([readOptional(file), readOptional(reservation)]);
   const isolated = plan.origin.protocol === 'https:' && plan.trustedPeers.length === 1 && plan.trustedPeers[0] === connector?.peer &&
     (connector?.mode === 'own' && connector.activation !== 'disabled' && settings.ingress?.tunnel && connector.consoleUrl === plan.origin.origin ||
@@ -209,28 +227,41 @@ async function applyConsoleIngress(ctx: Context, plan: ReturnType<typeof planCon
   const aliasTarget = hash(JSON.stringify([aliasMode, plan.origin.origin, plan.config.bind_address, plan.config.http_port,
     plan.config.https_port, plan.config.public_console_port, [...plan.trustedPeers].sort(),
     settings.ingress?.tunnel ? connector?.owner : undefined]));
-  let previousAliasHosting;
-  try { previousAliasHosting = JSON.parse(oldReservation ?? '{}')?.app_alias_hosting; }
+  let previousAliasHosting, identityVersion, privateRoutesVersion;
+  try {
+    ({ app_alias_hosting: previousAliasHosting, public_identity_version: identityVersion, private_app_routes_version: privateRoutesVersion }
+      = JSON.parse(oldReservation ?? '{}'));
+  }
   catch { /* A replacement reservation has a new target. */ }
   const aliasRevision = previousAliasHosting?.target === aliasTarget && typeof previousAliasHosting.revision === 'string'
     ? previousAliasHosting.revision : randomUUID();
-  const nextReservation = { host: plan.origin.hostname,
-    ...(plan.config.console_port === plan.config.http_port ? { recovery_host: 'localhost' } : {}),
+  const identity = aliasMode === 'local' ? undefined : publicIdentity(previous.instance_id, aliasRevision, plan.origin.origin);
+  const spec = stringify(consoleRoutes(plan, `http://${consoleBackendName}:${settings.ingress!.backendPort}`, identity));
+  const nextReservation = { host: plan.origin.hostname, recovery_host: 'localhost', private_app_routes_version: 1,
     external_https: plan.trustedPeers.length > 0,
     app_alias_hosting: { mode: aliasMode, target: aliasTarget, revision: aliasRevision },
+    ...(identity ? { public_identity: identity, public_identity_version: 1 } : {}),
     ...(entrypoint ? { app_alias_entrypoint: entrypoint } : {}),
     ...(plan.trustedPeers.length ? { trusted_peers: plan.trustedPeers } : {}) };
   const entrypointChanged = entrypoint !== aliasEntrypoint(oldReservation);
   const staticChanged = entrypointChanged || !isDeepStrictEqual(previous.ingress, plan.config);
   const tlsChanged = previous.ingress.tls !== plan.config.tls;
+  const generatedRoutesChanged = privateRoutesVersion !== 1 || recoveryEntry(previous.ingress) !== recoveryEntry(plan.config);
   const policyChanged = entrypointChanged || !isDeepStrictEqual(routePeers(oldReservation), plan.trustedPeers);
-  const appRoutes = tlsChanged || policyChanged ? (await readCatalogApps(ctx)).filter(app =>
-    app.manifest.routes.some(route => !route.private && (tlsChanged || app.domains[route.name]?.length))) : [];
+  const appRoutes = generatedRoutesChanged || tlsChanged || policyChanged || identity && identityVersion !== 1
+    ? (await readCatalogApps(ctx)).filter(app => app.manifest.routes.some(route =>
+      !route.private && (generatedRoutesChanged || tlsChanged || app.domains[route.name]?.length))) : [];
   if (!staticChanged && spec === oldRoute && !appRoutes.length) {
     if (oldReservation !== JSON.stringify(nextReservation, null, 2) + '\n') await writeJson(reservation, nextReservation);
-    return false;
+    await startTraefik();
+    await afterStart();
+    return;
   }
 
+  const previousAppRoutes = await Promise.all(appRoutes.map(async ({ id }) => {
+    const path = ctx.p('system', 'traefik', 'dynamic', `${id}.yml`);
+    return [path, await readOptional(path)] as const;
+  }));
   let running = false, candidateStarting = false;
   try {
     if (staticChanged) {
@@ -241,19 +272,24 @@ async function applyConsoleIngress(ctx: Context, plan: ReturnType<typeof planCon
     }
     await write(file, spec);
     await writeJson(reservation, nextReservation);
-    for (const app of appRoutes) await renderRoutes(ctx, app);
+    for (const app of appRoutes) {
+      if (identity) app.deployment_id = await ensureDeploymentId(ctx, app);
+      await renderRoutes(ctx, app);
+    }
     if (staticChanged) await configureTraefik(ctx, false);
     else await syncRoutes(ctx, false);
     // Loading static configuration and checking the existing Traefik health
     // check are part of the transaction; the Console container comes later.
-    if (staticChanged) { candidateStarting = true; await startTraefik(); }
+    candidateStarting = staticChanged;
+    await startTraefik();
+    await afterStart();
   } catch (cause) {
     try {
       if (candidateStarting) await compose(ctx, 'traefik', ['stop']);
       await restoreFile(file, oldRoute);
       await restoreFile(reservation, oldReservation);
       if (staticChanged) await ctx.saveConfig(previous);
-      for (const app of appRoutes) await renderRoutes(ctx, app);
+      for (const [path, value] of previousAppRoutes) await restoreFile(path, value);
       if (staticChanged) {
         await refreshTraefikCompose(ctx);
         await configureTraefik(ctx, false);
@@ -262,7 +298,6 @@ async function applyConsoleIngress(ctx: Context, plan: ReturnType<typeof planCon
     } catch (cleanup) { throw new AggregateError([cause, cleanup], 'Could not apply or restore Console ingress.'); }
     throw cause;
   }
-  return staticChanged;
 }
 
 export async function probeConsoleIngress(oma: string, signal?: AbortSignal, timeout = 15_000) {
@@ -481,6 +516,7 @@ export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', 
         };
         const current = await ctx.config();
         const plan = planConsoleIngress(core, current);
+        const migration = await planUrlMigration(ctx, apps, plan.config);
         const { isActivatingHostingRoutes } = await import('./hosting-settings-apply');
         const activatingHosting = isActivatingHostingRoutes(oma);
         const connector = readManagedConnectorState(oma);
@@ -490,7 +526,13 @@ export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', 
           const previous = { config: current.ingress, trustedPeers: routePeers(await readOptional(coreFiles(ctx)[1])) };
           assertNoHostingAliasExposure(apps, previous, plan);
         }
-        if (!await applyConsoleIngress(ctx, plan, core, connector, startTraefik)) await startTraefik();
+        await applyConsoleIngress(ctx, plan, core, connector, startTraefik, async () => {
+          await completeUrlMigration(ctx, migration, apps.filter(app => order.has(app.id)), async (app, restoring) => {
+            if (!await startCheckedApp(ctx, app, await catalogComposeArgs(ctx, app.id), restoring ? undefined : signal))
+              throw new Error(`Could not start ${app.id} for URL migration.`);
+          }, signal);
+          for (const entry of migration.apps) order.delete(entry.id);
+        });
         // Ordinary boot keeps private recovery even if the public edge fails.
         // A queued first activation, however, must roll back if proof fails.
         try {

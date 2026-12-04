@@ -5,6 +5,7 @@ import { DeploymentId } from './app-manager/schemas';
 import type { AppDomains, DomainChange } from './app-manager/apps/domains';
 import type { ConfigChange, ConfigSnapshot } from './app-manager/apps/config';
 import { incidentId, InvalidIncidentQuery, type IncidentReader } from './incidents';
+import type { ConsoleEditPolicy } from './console-edit-policy';
 
 export type AppAction = 'init' | 'install' | 'start' | 'stop' | 'restart' | 'remove';
 export type AppRequest = { action: 'init' }
@@ -88,6 +89,8 @@ const errors = {
   consoleDomainBusy: [409, 'Another OMA operation is in progress. Try again shortly.'],
   consoleDomainOverride: [409, 'The Console URL belongs to the managed tunnel. Use oma tunnel to manage its publication.'],
   consoleDomainManaged: [403, 'This Console URL is managed by the hosting provider and cannot be changed here.'],
+  consoleHostingReadOnly: [403, 'The host operator has disabled Hosting changes in the Console.'],
+  appDomainsReadOnly: [403, 'The host operator has disabled domain changes in the Console.'],
   consoleDomainInvalid: [422, 'Check the Console URL and host ingress settings.'],
   consoleDomainClaimed: [422, 'This hostname is already assigned to a public route on this ingress.'],
   failed: [500, 'The app operation failed. Check the host app-manager history.'],
@@ -174,11 +177,13 @@ const PLAN_TTL = 5 * 60_000, RECEIPT_TTL = 60 * 60_000, MAX_PLANS = 64, MAX_QUEU
 const opaqueId = () => randomBytes(16).toString('hex');
 
 /** Capabilities are process-local and belong to this listener's single configured backend. */
-export function serveHostAppManager({ port, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain, hosting, incidentReader, now = () => performance.now() }: {
+export function serveHostAppManager({ port, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain, hosting,
+  consolePolicy, incidentReader, now = () => performance.now() }: {
   port: number; operatorKey: string; inventoryKey: string; provisionKey?: string; adapter: AppManagerBackend; now?: () => number;
   camofox?: CamofoxControl;
   consoleDomain?: ConsoleDomainControl;
   hosting?: import('./hosting-settings').HostingSettingsControl;
+  consolePolicy?: () => ConsoleEditPolicy;
   incidentReader?: { key: string; journal: IncidentReader };
 }) {
   const keys = [operatorKey, inventoryKey, ...(provisionKey === undefined ? [] : [provisionKey]), ...(incidentReader ? [incidentReader.key] : [])];
@@ -195,6 +200,9 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
   const domainWrites = new Set<Promise<Response>>();
   const configWrites = new Set<Promise<Response>>();
   let consoleDomainWrite: Promise<Response> | undefined;
+  const readOnly = (key: keyof ConsoleEditPolicy) => consolePolicy?.()[key] === false;
+  const withEditPolicy = <T extends object>(status: T, key: keyof ConsoleEditPolicy) =>
+    readOnly(key) ? { ...status, editable: false } : status;
 
   async function preview(request: BridgeRequest): Promise<AppPreview> {
     if (request.action !== 'camofox') return adapter.preview(request);
@@ -353,7 +361,7 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
       }
       if (isInventory) return reply(await bounded(() => adapter.inventory()));
       if (pathname === '/console/hosting' && hosting && canWrite) {
-        if (request.method === 'GET') return reply(await bounded(() => hosting.status()));
+        if (request.method === 'GET') return reply(await bounded(async () => withEditPolicy(await hosting.status(), 'settings.hosting')));
         if (request.method === 'POST') {
           if (consoleDomainWrite) throw new AppBridgeError('consoleDomainBusy');
           consoleDomainWrite = (async () => {
@@ -361,6 +369,7 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
             const { parseHostingChange } = await import('./hosting-settings');
             const input = parseHostingChange(body);
             if (closing) throw new AppBridgeError('unavailable');
+            if (readOnly('settings.hosting')) throw new AppBridgeError('consoleHostingReadOnly');
             // First connect may pull pinned images before the bounded edge probe.
             server.timeout(request, input.action === 'connect' ? 165 : 28);
             return reply(await hosting.change(input));
@@ -379,6 +388,7 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
               throw new AppBridgeError('consoleDomainInvalid');
             }
             if (closing) throw new AppBridgeError('unavailable');
+            if (readOnly('settings.hosting')) throw new AppBridgeError('consoleHostingReadOnly');
             return reply(await consoleDomain.stage(input.url));
           })();
           try { return await consoleDomainWrite; } finally { consoleDomainWrite = undefined; }
@@ -387,13 +397,14 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
       const domainApp = /^\/apps\/([a-z][a-z0-9-]{1,30})\/domains$/.exec(pathname)?.[1];
       const domains = adapter.domains;
       if (domainApp && domains) {
-        if (request.method === 'GET') return reply(await bounded(() => domains.list(domainApp)));
+        if (request.method === 'GET') return reply(await bounded(async () => withEditPolicy(await domains.list(domainApp), 'apps.domains')));
         if (request.method === 'POST') {
           if (domainWrites.size >= 2) throw new AppBridgeError('busy');
           const work = (async () => {
             const parsed = domainChange.safeParse(await parseJson(request, 1024));
             if (!parsed.success) throw new AppBridgeError('invalid');
             if (closing) throw new AppBridgeError('unavailable');
+            if (readOnly('apps.domains')) throw new AppBridgeError('appDomainsReadOnly');
             // Apply and, on failure, restore under the shared CLI mutex even if the client disconnects.
             server.timeout(request, 120);
             return reply(await domains.change(domainApp, parsed.data));
