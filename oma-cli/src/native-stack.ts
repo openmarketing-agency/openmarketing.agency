@@ -41,7 +41,7 @@ type Container = { Service: string; State: string; Health?: string };
 type RuntimeArtifacts = Pick<NativeManifest, 'version' | 'images'> & { generation?: string };
 
 type NativePin = { schema: 1; agentUser: string; identity: NativeAgentIdentity; consoleIdentity: NativeAgentIdentity; settings: NativeSettings;
-  docker?: NativeDockerPin; dev?: boolean; generation?: string };
+  docker?: NativeDockerPin; consoleImageId?: string; dev?: boolean; generation?: string };
 async function releaseStep<T>(description: string, work: () => Promise<T>): Promise<T> {
   progress(description);
   try { return await work(); }
@@ -135,6 +135,9 @@ function readPin(oma: string): NativePin {
   const pin: NativePin = JSON.parse(read(configPath(oma)));
   if (pin?.schema !== 1 || typeof pin.agentUser !== 'string' || !pin.identity || !pin.consoleIdentity || !pin.settings?.ports || !pin.settings.console) throw new Error('Invalid native OMA identity or configuration.');
   if (pin.docker && (typeof pin.docker.binary !== 'string' || typeof pin.docker.host !== 'string')) throw new Error('Invalid pinned OMA Docker settings.');
+  if (pin.consoleImageId !== undefined && (typeof pin.consoleImageId !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(pin.consoleImageId))) {
+    throw new Error('Invalid pinned OMA Console image ID.');
+  }
   pin.settings.ports.appManager ??= defaultAppManagerPort;
   return pin;
 }
@@ -273,7 +276,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
     const ingressBackend = pin.settings.ingress ? await prepareConsoleBackend(oma, pin.settings, catalogDocker()) : undefined;
     if (ingressBackend && process.platform === 'linux') prepareRelayDirectory(oma, pin.consoleIdentity.gid);
     atomic(composeFile, nativeComposeSpec({
-      consoleImage: devImage ?? manifest.images.console.id ?? manifest.images.console.ref, camofox: manifest.images.camofox,
+      consoleImage: devImage ?? pin.consoleImageId ?? manifest.images.console.id ?? manifest.images.console.ref, camofox: manifest.images.camofox,
       uid: pin.consoleIdentity.uid, gid: pin.consoleIdentity.gid, settings: pin.settings, devSource: checkout ? checkoutConsoleSource(dir) : devSource,
       bridgeDev: process.platform === 'darwin', ingressBackend,
     }));
@@ -637,11 +640,15 @@ export function nativeStack(dir: string, project: string, checkout = false) {
           }
         }
         const inspect = docker(['image', 'inspect', '--format', '{{.Id}} {{.Os}}/{{.Architecture}}', image.ref]);
-        await verifyNativeConsoleImage(inspect, dockerImagePlatform(platform), image.id, images);
-        return manifest;
+        const verifiedId = await verifyNativeConsoleImage(inspect, dockerImagePlatform(platform), image.id, images);
+        // The release's config digest can prove identity without being a usable Docker reference.
+        // Keep the daemon's verified ID in the local pin, not in the release manifest.
+        return { manifest, consoleImageId: image.id ? verifiedId : undefined };
       };
-      const activate = async (manifest: NativeManifest | null) => {
-        if (!manifest) return { version: current!.version, changed: false };
+      const activate = async (staged: Awaited<ReturnType<typeof stage>>) => {
+        if (!staged) return { version: current!.version, changed: false };
+        const { manifest, consoleImageId } = staged;
+        pin.consoleImageId = consoleImageId;
         let snapshot: string;
         let restoreIngress: (() => Promise<void>) | undefined;
         await nativeTransition<StackTarget>(Boolean(prior), {

@@ -261,14 +261,16 @@ export async function verifyNativeConsoleImage(inspect: string, expectedPlatform
   if (actualPlatform !== expectedPlatform) {
     throw new Error(`The native release console image architecture did not match (expected ${expectedPlatform}, got ${actualPlatform ?? 'unknown'}).`);
   }
-  if (!expectedId || id === expectedId) return;
+  if (!hash.test(id)) throw new Error('Docker did not report a valid native release Console image ID.');
+  if (!expectedId || id === expectedId) return id;
 
   // Depending on its image store, Docker can return the OCI manifest digest
   // instead of the config digest. Prove the link using the same archive we loaded.
   const message = `The native release console image ID did not match (expected ${expectedId}, got ${id || 'unknown'}).`;
-  if (!images || !hash.test(id)) throw new Error(message);
+  if (!images) throw new Error(message);
   try { await runExtractor('console-manifest', images, id, expectedId); }
   catch (cause) { throw new Error(message, { cause }); }
+  return id;
 }
 
 export type NativeBundleFiles = { agent: string; images: string };
