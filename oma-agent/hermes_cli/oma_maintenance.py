@@ -114,8 +114,9 @@ class Incident:
             f"First seen: {self.first_seen}; last seen: {self.last_seen} (Unix ms); occurrences: {self.occurrences}.\n"
             + (f"Expected long-lived services: running. Observed evidence:\n{services}\n" if services else "")
             + "\nAssess this snapshot. If host diagnostics or approval are needed, block the card with findings "
-            "and an operator handoff. Start with `oma incidents list --output json` or `oma doctor --output json` "
-            "on the intended installation. This incident does not authorize remediation. Do not copy raw logs."
+            "and an operator handoff. Ask the operator to run `oma incidents list --output json` or "
+            "`oma doctor --output json` on the intended installation. "
+            "This snapshot alone does not authorize remediation. Do not copy raw logs."
         )
 
 
@@ -166,7 +167,7 @@ def _write_incident(conn, incident):
             return None
         task_id = kb.create_task(conn, board=BOARD, assignee=PROFILE, created_by=OWNER,
                                  title=f"OMA incident: {incident.target}", body=body, workspace_kind="scratch",
-                                 skills=["oma-operations"], idempotency_key=incident.id)
+                                 idempotency_key=incident.id)
     else:
         task_id = row["id"]
         if prior and ((prior["state"] == "recovered" and incident.state == "open")
@@ -260,7 +261,7 @@ def request_fix(incident_id, actor):
         if task.status in ("done", "archived"):
             # The first assessment finished without a fix: a fix card carries the authorization.
             kb.create_task(conn, board=BOARD, assignee=PROFILE, created_by=OWNER, title=f"Fix {row['title']}",
-                           body=f"{row['body']}\n\n{note}", workspace_kind="scratch", skills=["oma-operations"],
+                           body=f"{row['body']}\n\n{note}", workspace_kind="scratch",
                            idempotency_key=f"{incident_id}:fix:{row['last_seen']}")
             return "queued"
         kb.add_comment(conn, task.id, actor, note)
