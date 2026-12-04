@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { freeLoopbackPort, loopbackRequest, nativeAgent, nativeAgentServices, nativeCallerIdentity, resolveNativeAgentUser, resolveNativeInstallUser, validateNativeAgentProject, verifyInstallDockerAccess, type NativeAgentIdentity, type NativeAgentService } from './native-agent';
 import { createForegroundSupervisor } from './foreground-supervisor';
 import { agentSocket, queryAgentSupervisor, serveAgentSupervisor, startAgentSupervisor, stopAgentSupervisor, type AgentSupervisorStatus, type StartupScope } from './native-supervisor';
-import { restoreNativeState, snapshotNativeState } from './native-backup';
+import { pruneNativeSnapshots, restoreNativeState, snapshotNativeState } from './native-backup';
 import { nativeComposeSpec, nativeDeploymentSettings, defaultAppManagerPort, type NativeSettings } from './native-compose';
 import { startNativeAppManager } from './native-app-manager';
 import { CatalogDockerUnavailable, catalogConfigured, prepareConsoleBackend, probeConsoleIngress, stageCatalogUrlMigration, syncCatalogRuntime, validateCatalogIngress, withCatalogUpgradeLock } from './catalog-runtime';
@@ -691,6 +691,9 @@ export function nativeStack(dir: string, project: string, checkout = false) {
         });
         if (prior) await withCatalogUpgradeLock(oma, transition);
         else await transition();
+        // Each snapshot copies the Agent's data; without pruning, upgrades fill the disk.
+        try { pruneNativeSnapshots(oma); }
+        catch (error) { warning(`Could not prune old upgrade snapshots in .oma/backups: ${error instanceof Error ? error.message : String(error)}`); }
         return { version: manifest.version, changed: true };
       };
       // Release the multi-gigabyte private archives before stopping writers or taking a snapshot.

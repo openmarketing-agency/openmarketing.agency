@@ -1,13 +1,14 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { restoreNativeState, snapshotNativeState } from '../src/native-backup';
+import { run } from '../src/docker';
+import { pruneNativeSnapshots, restoreNativeState, snapshotNativeState } from '../src/native-backup';
 
 function fixture(use: (home: string) => void) {
   const home = mkdtempSync(join(tmpdir(), 'oma-native-backup-'));
   try { use(home); }
-  finally { rmSync(home, { recursive: true, force: true }); }
+  finally { run("/bin/chmod", ["-R", "u+rwx", "--", home], true); rmSync(home, { recursive: true, force: true }); }
 }
 
 test('restores stopped writers, keys and exact manifest without rewriting snapshot or catalog', () => fixture(home => {
@@ -49,4 +50,35 @@ test('reject a symlinked managed copy or backup root', () => fixture(home => {
   rmSync(join(home, 'agent'));
   symlinkSync('.', join(home, 'backups'));
   expect(() => snapshotNativeState(home, 'fresh')).toThrow(/backups/);
+}));
+
+test('snapshots skip the uv package cache but keep other Agent data, and rollback reuses the candidate cache', () => fixture(home => {
+  mkdirSync(join(home, 'agent/cache/uv/archive'), { recursive: true });
+  mkdirSync(join(home, 'agent/cache/oma-brand'), { recursive: true });
+  writeFileSync(join(home, 'agent/cache/uv/archive/wheel'), 'large package cache');
+  writeFileSync(join(home, 'agent/cache/oma-brand/logo.svg'), 'brand asset');
+  writeFileSync(join(home, 'agent/.env'), 'old agent');
+  const snapshot = snapshotNativeState(home, '1.0.0');
+  expect(existsSync(join(snapshot, 'agent/cache/uv'))).toBe(false);
+  expect(readFileSync(join(snapshot, 'agent/cache/oma-brand/logo.svg'), 'utf8')).toBe('brand asset');
+  expect(statSync(join(snapshot, 'agent')).mode & 0o777).toBe(statSync(join(home, 'agent')).mode & 0o777);
+  writeFileSync(join(home, 'agent/.env'), 'candidate agent');
+  restoreNativeState(home, snapshot);
+  expect(readFileSync(join(home, 'agent/.env'), 'utf8')).toBe('old agent');
+  expect(readFileSync(join(home, 'agent/cache/uv/archive/wheel'), 'utf8')).toBe('large package cache');
+}));
+
+test('pruning keeps the newest snapshots and failed candidate and removes interrupted staging', () => fixture(home => {
+  const root = join(home, 'backups');
+  mkdirSync(root, { mode: 0o700 });
+  const names = ['pre-1.0.0-a', 'pre-1.1.0-b', 'pre-1.2.0-c', 'failed-x', 'failed-y', '.staging-1.3.0-z', '.restore-q'];
+  names.forEach(name => mkdirSync(join(root, name)));
+  mkdirSync(join(root, 'pre-1.0.0-a/agent/ro'), { recursive: true });
+  writeFileSync(join(root, 'pre-1.0.0-a/agent/ro/file'), 'x');
+  chmodSync(join(root, 'pre-1.0.0-a/agent/ro'), 0o555);
+  names.forEach((name, i) => utimesSync(join(root, name), 1_000 + i, 1_000 + i));
+  writeFileSync(join(root, 'notes.txt'), 'operator file');
+  expect(pruneNativeSnapshots(home).sort()).toEqual(['.restore-q', '.staging-1.3.0-z', 'failed-x', 'pre-1.0.0-a']);
+  expect(readdirSync(root).sort()).toEqual(['failed-y', 'notes.txt', 'pre-1.1.0-b', 'pre-1.2.0-c']);
+  expect(pruneNativeSnapshots(join(home, 'missing'))).toEqual([]);
 }));
