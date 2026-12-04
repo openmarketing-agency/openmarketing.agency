@@ -39,6 +39,7 @@ export type HostingStatus = {
   provisioningUrl?: string;
   origin?: string;
   connectorState?: 'ready' | 'connected' | 'disabled' | 'missing' | 'starting' | 'degraded' | 'unavailable';
+  canSwitchFromTunnel?: true;
   canResume?: boolean;
   publicAccess?: 'unconfirmed' | 'confirmed' | 'verified';
   publicVerifiedAt?: string;
@@ -56,9 +57,9 @@ const changeSchema = z.strictObject({
 });
 export type HostingChange = z.infer<typeof changeSchema>;
 // dnsRequired means a separate operator DNS step, not an edge-created record.
-export type HostingChangeResult = HostingStatus & { appDomains: string[]; dnsRequired: boolean };
+export type HostingChangeResult = HostingStatus & { appDomains: string[]; dnsRequired: boolean; stopsOwnConnector?: true };
 export type HostingSettingsControl = { status(): Promise<HostingStatus>; change(input: unknown): Promise<HostingChangeResult> };
-export type HostingTransition = { previous: string; next: string; mode: HostingMode; consoleUrl: string; previousExisted?: boolean };
+export type HostingTransition = { previous: string; next: string; mode: HostingMode; consoleUrl: string; previousExisted?: boolean; ownConnectorToDisable?: string };
 export type HostingSettingsOptions = {
   running: NativeSettings;
   docker?: DockerOptions;
@@ -226,6 +227,13 @@ function hostingOwnership(oma: string, current: OperatorConfig, running: NativeS
   return { connector, platform, tunnel: current.ingress?.mode === 'tunnel' || connector?.enabled === true };
 }
 
+function ownConnectorForExit(current: OperatorConfig, ownership: ReturnType<typeof hostingOwnership>) {
+  const { connector } = ownership;
+  return !ownership.platform && current.ingress?.mode === 'tunnel' && connector?.mode === 'own' &&
+    connector.activation !== 'disabled' && current.console?.url && URL.parse(current.console.url)?.origin === connector.consoleUrl
+    ? connector.owner : undefined;
+}
+
 function savedAliases(apps: InstalledApp[]) {
   return [...new Set(apps.flatMap(app => app.manifest.routes.filter(route => !route.private)
     .flatMap(route => app.domains[route.name] ?? []).map(host => host.toLowerCase().replace(/\.$/, ''))))].sort();
@@ -339,7 +347,8 @@ export function createHostingSettingsControl(directory: string, {
             { transition: { state: 'pending', message: status.message } }), canResume: status.canResume }, source, ownership.connector?.owner);
       }
       const provisioningUrl = expectedController(config);
-      const status = { ...base, ...(transition ? { transition } : {}), ...(provisioningUrl ? { provisioningUrl } : {}) };
+      const status = { ...base, ...(transition ? { transition } : {}), ...(provisioningUrl ? { provisioningUrl } : {}),
+        ...(base.applied && docker && activate && ownConnectorForExit(config, ownership) ? { canSwitchFromTunnel: true as const } : {}) };
       if (mode === 'local' && connecting) return { ...status, connectorState: 'starting' };
       if (mode !== 'tunnel' && !(mode === 'local' && ownership.connector?.mode === 'own' && ownership.connector.connectFirst)) {
         return withPublicAccess(status, source);
@@ -389,9 +398,14 @@ export function createHostingSettingsControl(directory: string, {
           return { ...statusOf('managed-tunnel', running, true, false), appDomains: [], dnsRequired: false, transition: applyingTunnel };
         }
         if (ownership.platform) throw new AppBridgeError('consoleDomainManaged');
+        const leavingTunnel = input.mode !== 'managed-tunnel' && input.mode !== 'tunnel';
+        const ownConnectorToDisable = leavingTunnel ? ownConnectorForExit(current, ownership) : undefined;
         if (ownership.tunnel && ownership.connector?.mode !== 'own' || ownership.connector?.mode === 'own' &&
-          (current.ingress?.mode === 'tunnel' && ownership.connector.activation !== 'disabled' || input.mode === 'managed-tunnel')) {
+          (current.ingress?.mode === 'tunnel' && ownership.connector.activation !== 'disabled' && !ownConnectorToDisable || input.mode === 'managed-tunnel')) {
           throw new AppBridgeError('consoleDomainOverride');
+        }
+        if (ownConnectorToDisable && (!docker || !activate || !applied(resolveNativeSettings(current, browser?.(), ownership.connector?.peer)))) {
+          throw invalid('Switching away from this tunnel requires an applied configuration on the local OMA host.');
         }
         if (input.mode === 'managed-tunnel' || input.mode === 'tunnel') {
           if ((current.ingress?.mode ?? 'local') !== 'local' || running.ingress?.listeners.bind_address !== '127.0.0.1'
@@ -445,6 +459,7 @@ export function createHostingSettingsControl(directory: string, {
         const { mode } = input;
         const { text, settings, unchanged } = makeCandidate(current, { ...input, mode }, browser?.() ?? false, tunnel?.peer);
         const result: HostingChangeResult = { ...statusOf(mode, settings, false, applied(settings)), ...(tunnel ? { origin: tunnel.origin } : {}),
+          ...(ownConnectorToDisable ? { stopsOwnConnector: true } : {}),
           appDomains: [], dnsRequired: mode === 'direct' || mode === 'external' };
         if (!applying) {
           await validateCatalogIngress(oma, settings).catch(error => {
@@ -467,9 +482,10 @@ export function createHostingSettingsControl(directory: string, {
           if (next !== source) await write(file, next, 0o600);
         });
         if (!activate) return { ...result, applied: false };
-        if (result.applied) return result;
+        if (result.applied && !ownConnectorToDisable) return result;
         // Queue only; waiting for the lifecycle here would deadlock .operation.
-        try { await activate({ previous: source, previousExisted: existed, next, mode, consoleUrl: result.consoleUrl }); }
+        try { await activate({ previous: source, previousExisted: existed, next, mode, consoleUrl: result.consoleUrl,
+          ...(ownConnectorToDisable ? { ownConnectorToDisable } : {}) }); }
         catch (error) {
           if (next !== source) {
             if (readOperatorConfigSource(oma) !== next) throw new AppBridgeError('failed', 'Hosting activation was not queued, and the staged settings changed before rollback.');

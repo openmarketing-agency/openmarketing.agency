@@ -215,6 +215,9 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
             : 'After checking the public address from another network, use Settings → Hosting → Confirm public access.'] : []),
         ...(result.mode === 'public-http' ? [`Public HTTP is unencrypted. Restrict inbound TCP ${result.httpPort} to trusted clients.`,
           `Private recovery: http://localhost:${result.recoveryPort}`] : []),
+        ...('stopsOwnConnector' in result && result.stopsOwnConnector ? [input?.action === 'plan'
+          ? 'OMA will stop its Cloudflare connector after the replacement is locally ready. The Cloudflare tunnel and DNS are unchanged.'
+          : 'The old OMA Cloudflare connector was stopped. The Cloudflare tunnel and DNS are unchanged.'] : []),
         ...(result.connectorState ? [`Connector: ${result.connectorState}`] : []),
         ...(result.origin ? [`Cloudflare private origin: ${result.origin} (leave the HTTP Host Header override unset).`] : []),
         ...('appDomains' in result && Array.isArray(result.appDomains) && result.appDomains.length ? [`Existing app hostnames: ${result.appDomains.join(', ')}`] : [])].join('\n'));
