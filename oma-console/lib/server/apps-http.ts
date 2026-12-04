@@ -44,12 +44,14 @@ const hostingStatus = z.object({
     const url = URL.parse(value);
     return !!url && ["http:", "https:"].includes(url.protocol) && url.origin === value;
   }),
-  managed: z.boolean(), applied: z.boolean(),
+  managed: z.boolean(), applied: z.boolean(), editable: z.boolean().optional(),
   provisioningUrl: z.string().max(2048).optional(),
   origin: z.string().regex(/^http:\/\/oma-tunnel-origin:(?:80|8093)$/).optional(),
   connectorState: z.enum(["connected", "ready", "disabled", "missing", "starting", "degraded", "unavailable"]).optional(),
   canResume: z.boolean().optional(),
-  publicAccess: z.enum(["unconfirmed", "confirmed"]).optional(),
+  publicAccess: z.enum(["unconfirmed", "confirmed", "verified"]).optional(),
+  publicVerifiedAt: z.iso.datetime().optional(),
+  verificationEnabled: z.boolean().optional(),
   transition: z.object({ state: z.enum(["applying", "pending", "live", "failed"]), message: z.string().max(512).optional() }).optional(),
 });
 const hostingChange = hostingStatus.extend({ mode: hostingInputMode, appDomains: z.array(z.string().max(253)), dnsRequired: z.boolean() });
@@ -60,7 +62,7 @@ function withoutHostingDiagnostic<T extends z.infer<typeof hostingStatus>>(statu
 }
 
 const hostingErrors: Record<number, string> = {
-  403: "This installation’s hosting is managed and cannot be changed here.",
+  403: "The host operator or hosting provider does not allow this Hosting change in the Console.",
   404: "This host does not support Hosting settings. Update the OMA host runtime.",
   409: "The host could not change hosting. Check the preview, existing domains, and any operation in progress.",
   422: "Check the Console URL, mode, and required hosting settings.",
@@ -77,7 +79,7 @@ class ConnectorOwnershipError extends ApiError {
 }
 const CONSOLE_DOMAIN_ERRORS: Record<number, string> = {
   400: "Enter a Console URL without credentials, a path, a query, or a fragment.",
-  403: "This Console URL is managed by the hosting provider and cannot be changed here.",
+  403: "The host operator or hosting provider does not allow this Console URL change here.",
   404: "This installation doesn’t support changing the Console URL here. Use the OMA CLI or update the host runtime.",
   409: "The host couldn’t save this URL. It may be in use, overridden by the command environment, or blocked by a running operation.",
   422: "The URL isn’t valid for this installation. Check the URL, hostname, and host ingress settings.",
@@ -104,7 +106,7 @@ const CONFIG_ERRORS: Record<number, string> = {
 };
 const DOMAIN_ERRORS: Record<number, string> = {
   400: "The host rejected this domain change. Check the hostname or refresh the domain list.",
-  403: "The host did not allow this domain request. Only public routes can have aliases.",
+  403: "The host did not allow this domain change. Check whether domain editing is enabled for this Console.",
   404: "Public routes are not available for this app. Check that it is still installed and the host supports domain management.",
   409: "The hostname may already be in use, or another app operation is in progress. Refresh the domain list and try again.",
   422: "The host rejected this domain change. Check the hostname and choose a public route.",

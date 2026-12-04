@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PublicDomainRoutes } from "../components/app-domains";
 import type { AppDomains } from "../lib/apps";
+import { appsClient } from "../lib/apps-client";
 
 const routes: AppDomains["routes"] = [
   { name: "web", host: "wordpress.localhost", domains: ["news.example.test"] },
@@ -12,6 +13,17 @@ const routes: AppDomains["routes"] = [
 const render = (routes: AppDomains["routes"], hosting?: Parameters<typeof PublicDomainRoutes>[0]["hosting"]) => renderToStaticMarkup(createElement(PublicDomainRoutes, {
   routes, hosting, disabled: false, onChange: async () => true,
 }));
+
+test("host-disabled Domains shows configured aliases without edit or publication prompts", () => {
+  const pending = { ...routes[0], public_access: [{ host: "news.example.test", url: "http://news.example.test:3000", revision: "a".repeat(64) }] };
+  const html = renderToStaticMarkup(createElement(PublicDomainRoutes, {
+    routes: [pending], hosting: { mode: "public-http" }, editable: false, disabled: false, onChange: async () => true,
+  }));
+  assert.match(html, /http:\/\/news\.example\.test:3000/);
+  assert.match(html, /Pending verification/);
+  assert.match(html, /host operator has disabled domain changes/i);
+  assert.doesNotMatch(html, /name="host"|>Add alias<|Remove alias|Open Cloudflare DNS Records|>Confirm public access</);
+});
 
 test("public routes show generated default hostnames and only configured aliases can be removed", () => {
   const html = render(routes);
@@ -117,4 +129,34 @@ test("confirmed aliases retain their receipt without instructing operators to re
   ] }], { mode: "managed-tunnel" });
   assert.match(html, /Public access confirmed/);
   assert.doesNotMatch(html, /Pending verification|Confirm public access|oma console provision/);
+});
+
+test("mixed alias receipts keep publishing, automatic checking and manual fallback scoped to pending aliases", async (t) => {
+  const verified_at = "2026-11-30T08:00:00.000Z";
+  const public_access = [
+    { host: "news.example.test", url: "https://news.example.test", revision: "a".repeat(64), verified_at },
+    { host: "manual.example.test", url: "https://manual.example.test", revision: "b".repeat(64), confirmed_at: verified_at },
+    { host: "pending.example.test", url: "https://pending.example.test", revision: "c".repeat(64), verification_enabled: true },
+  ];
+  const payload = { routes: [{ ...routes[0], domains: [...public_access.map(({ host }) => host), "private.localhost"], public_access }] };
+  t.mock.method(globalThis, "fetch", async () => Response.json(payload));
+  const read = await appsClient.domains({ app_id: "wordpress" });
+  assert.deepEqual(read, payload);
+  const html = render(read.routes, { mode: "direct" });
+  assert.match(html, /news\.example\.test<\/code><p[^>]*title="2026-11-30T08:00:00.000Z">Public access verified automatically/);
+  assert.match(html, /manual\.example\.test<\/code><p[^>]*>Public access confirmed/);
+  assert.match(html, /pending\.example\.test<\/code><p[^>]*>Pending verification.*Checking automatically/);
+  const publication = html.split("Publish it")[1].split("Confirm public access")[0];
+  assert.match(publication, /pending\.example\.test/);
+  assert.doesNotMatch(publication, /news\.example\.test|manual\.example\.test|private\.localhost/);
+  assert.match(html, /Confirm public access for pending\.example\.test/);
+  assert.doesNotMatch(html, /Confirm public access for (news\.example\.test|manual\.example\.test|private\.localhost)/);
+});
+
+test("a verified alias does not get publication guidance even with a private alias on the route", () => {
+  const html = render([{ ...routes[0], domains: ["news.example.test", "private.localhost"], public_access: [
+    { host: "news.example.test", url: "https://news.example.test", revision: "a".repeat(64), verified_at: "2026-11-30T08:00:00.000Z" },
+  ] }], { mode: "managed-tunnel" });
+  assert.match(html, /Public access verified automatically/);
+  assert.doesNotMatch(html, /Publish it|Confirm public access|Checking automatically|oma console provision/);
 });

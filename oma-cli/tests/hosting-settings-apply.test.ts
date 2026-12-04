@@ -1,10 +1,14 @@
-import { expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { expect, spyOn, test } from 'bun:test';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '../src/app-manager/core/context';
 import { Manifest } from '../src/app-manager/schemas';
+import { runCliHostingChange } from '../src/hosting-command';
+import { createHostingSettingsControl, type HostingChangeResult } from '../src/hosting-settings';
 import { queueHostingApply, readHostingApplyState, runQueuedHostingApply, type HostingApplyInput, type HostingLifecycleVerb } from '../src/hosting-settings-apply';
+import { nativeDeploymentSettings } from '../src/native-compose';
+import { withProgressOutput } from '../src/progress';
 
 const previous = '# Before\r\n{}\r\n';
 const next = 'console:\n  url: http://localhost:3001\nports:\n  console: 3001\n';
@@ -121,6 +125,62 @@ test('successful public activation remains pending until HTTPS is verified by an
       message: 'Local Console is ready. Verify HTTPS from an external network; public HTTPS has not been checked.' });
     expect(readFileSync(f.config, 'utf8')).toBe(direct.next);
   } finally { f.close(); }
+});
+
+test('CLI apply shows progress and waits for the Public HTTP worker, not external verification', async () => {
+  const f = fixture(previous);
+  const starting = Promise.withResolvers<void>(), ready = Promise.withResolvers<void>();
+  const stdout = spyOn(console, 'log').mockImplementation(() => {});
+  const ipUrl = 'http://192.0.2.20';
+  let worker: Promise<void> | undefined;
+  let applied: Promise<unknown> | undefined;
+  try {
+    chmodSync(f.oma, 0o700);
+    const control = createHostingSettingsControl(f.dir, { running: nativeDeploymentSettings(f.dir), allowPublicHttp: true,
+      hasOwner: () => true, activate: input => queueHostingApply(f.dir, input, { async launch() {
+        worker = runQueuedHostingApply(f.dir, { responseGraceMs: 0, async lifecycle(verb) {
+          if (verb === 'start') { starting.resolve(); await ready.promise; }
+        } });
+      } }) });
+    const readStatus = () => createHostingSettingsControl(f.dir, { running: nativeDeploymentSettings(f.dir) }).status();
+    let finished = false;
+    applied = runCliHostingChange(f.dir, { action: 'apply', mode: 'public-http', consoleUrl: ipUrl }, control, { readStatus, pollMs: 5 })
+      .finally(() => { finished = true; });
+    await Promise.race([starting.promise, applied]);
+    expect(finished).toBe(false);
+    expect(stdout.mock.calls.flat().join('\n')).toMatch(/Applying hosting/i);
+    expect(readHostingApplyState(f.dir)).toEqual({ state: 'applying' });
+    ready.resolve();
+    expect(await applied).toMatchObject({ mode: 'public-http', consoleUrl: ipUrl, applied: true, publicAccess: 'unconfirmed',
+      httpPort: 80, recoveryPort: 3000, transition: { state: 'pending', message: expect.stringContaining('HTTP listener are ready') },
+      appDomains: [], dnsRequired: false });
+  } finally {
+    ready.resolve();
+    await Promise.allSettled([worker, applied]);
+    stdout.mockRestore();
+    f.close();
+  }
+});
+
+test('CLI apply in JSON mode reports rollback or a bounded wait without emitting text progress', async () => {
+  const f = fixture(direct.next);
+  const stdout = spyOn(console, 'log').mockImplementation(() => {});
+  const control = { change: async (): Promise<HostingChangeResult> => ({ mode: 'direct', consoleUrl: publicUrl, applied: false,
+    managed: false, appDomains: [], dnsRequired: true, transition: { state: 'applying' } }) };
+  const input = { action: 'apply', mode: 'direct' } as const;
+  try {
+    await f.enqueue(direct);
+    await expect(withProgressOutput(true, () => runCliHostingChange(f.dir, input, control, { pollMs: 1, timeoutMs: 10 })))
+      .rejects.toThrow(/timed out.*oma hosting status/i);
+    expect(readHostingApplyState(f.dir)).toEqual({ state: 'applying' });
+    let starts = 0;
+    await runQueuedHostingApply(f.dir, { responseGraceMs: 0, async lifecycle(verb) {
+      if (verb === 'start' && starts++ === 0) throw new Error('test failure');
+    } });
+    await expect(withProgressOutput(true, () => runCliHostingChange(f.dir, input, control)))
+      .rejects.toThrow('The previous settings and local Console were restored.');
+    expect(stdout).not.toHaveBeenCalled();
+  } finally { stdout.mockRestore(); f.close(); }
 });
 
 test('local readiness does not commit hosting when the post-start connector check fails', async () => {

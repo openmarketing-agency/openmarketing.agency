@@ -3,10 +3,12 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { readConsoleEditPolicy, setConsoleEditPolicy } from '../src/console-edit-policy';
 import { defineCredentialAdapter, serveHostAppManager, wordpressCredentialSchema, type AppManagerBackend } from '../src/host-app-manager';
 import { createHostingSettingsControl } from '../src/hosting-settings';
 import { queueHostingApply, runQueuedHostingApply } from '../src/hosting-settings-apply';
 import { nativeDeploymentSettings } from '../src/native-compose';
+import { verifyPublicTargets } from '../src/public-access-check';
 
 const operator = 'a'.repeat(64), reader = 'b'.repeat(64), provisioner = 'c'.repeat(64);
 const uninitialized = { instance_id: null, initialized: false, apps: [] };
@@ -49,6 +51,43 @@ test('the private hosting bridge accepts only operator credentials and strict ch
       return { ...baseline, mode: 'direct', consoleUrl: 'https://console.example.test', applied: false, appDomains: [], dnsRequired: true };
     },
   });
+});
+
+test('host bridge reads Console editing policies on every request and blocks both hosting write paths', async () => {
+  const oma = await mkdtemp(join(tmpdir(), 'oma-console-policy-'));
+  const base = { mode: 'local' as const, consoleUrl: 'http://localhost:3000', managed: false, applied: true };
+  const calls: string[] = [];
+  const response = { routes: [] };
+  const adapter = backend({ domains: { list: async () => response, async change() { calls.push('domains'); return response; } } });
+  const server = serveHostAppManager({ port: 0, operatorKey: operator, inventoryKey: reader, adapter, consolePolicy: () => readConsoleEditPolicy(oma),
+    hosting: { status: async () => base, async change() { calls.push('hosting'); return { ...base, appDomains: [], dnsRequired: false }; } },
+    consoleDomain: { status: async () => ({ url: base.consoleUrl, applied: true }), async stage(url) { calls.push('legacy'); return { url, applied: false }; } },
+  });
+  const request = (path: string, body?: object, key = operator) => fetch(`http://127.0.0.1:${server.port}${path}`, {
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+  });
+  const hosting = '/console/hosting', legacy = '/console/domain', domains = '/apps/wordpress/domains';
+  const plan = { action: 'plan', mode: 'local' }, add = { action: 'add', route: 'web', host: 'news.example.test' };
+  try {
+    expect((await request(hosting, plan)).status).toBe(200);
+    await setConsoleEditPolicy(oma, 'settings.hosting', false);
+    expect(await (await request(hosting)).json()).toEqual({ ...base, editable: false });
+    expect((await request(hosting, { ...plan, action: 'apply' })).status).toBe(403);
+    expect((await request(legacy, { url: base.consoleUrl })).status).toBe(403);
+    expect((await request(domains, add)).status).toBe(200);
+    await setConsoleEditPolicy(oma, 'apps.domains', false);
+    expect(await (await request(domains)).json()).toEqual({ ...response, editable: false });
+    expect((await request(domains, add)).status).toBe(403);
+    expect((await request(domains, { ...add, action: 'remove' })).status).toBe(403);
+    expect((await request(domains, undefined, reader)).status).toBe(403);
+    await setConsoleEditPolicy(oma, 'settings.hosting', true);
+    expect((await request(hosting, plan)).status).toBe(200);
+    expect((await request(domains, add)).status).toBe(403);
+    await setConsoleEditPolicy(oma, 'apps.domains', true);
+    expect((await request(domains, add)).status).toBe(200);
+    expect(calls).toEqual(['hosting', 'domains', 'hosting', 'domains']);
+  } finally { await server.close(); await rm(oma, { recursive: true, force: true }); }
 });
 
 test('hosting bridge plans without writes and reports a durable rollback through a fresh bridge', async () => {
@@ -110,6 +149,44 @@ test('the real hosting bridge records public access for the operator and reports
     await withBridge(async call => {
       expect(await (await call(path, operator)).json()).toMatchObject({ consoleUrl, publicAccess: 'confirmed' });
     }, backend(), undefined, provisioner, control());
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('automatic Console verification persists only for the exact active ingress identity', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'oma-hosting-auto-'));
+  const oma = join(dir, '.oma');
+  const ingress = join(oma, 'catalog-apps', 'system', 'traefik');
+  const consoleUrl = 'https://console.example.test';
+  const verifier = { origin: 'https://verifier.example.test', token: 'c'.repeat(64) };
+  const identity = 'a'.repeat(64), replacement = 'b'.repeat(64);
+  const setIdentity = (public_identity: string) => writeFile(join(ingress, 'console-host.json'), JSON.stringify({
+    host: 'console.example.test', public_identity,
+  }));
+  try {
+    await mkdir(ingress, { recursive: true, mode: 0o700 });
+    await writeFile(join(oma, 'config.yaml'), `console: {url: ${consoleUrl}, registrationEnabled: false}\ningress: {mode: direct, acmeEmail: ops@example.test}\n`);
+    await writeFile(join(oma, 'public-access-verifier.json'), JSON.stringify(verifier), { mode: 0o600 });
+    await setIdentity(identity);
+    const control = () => createHostingSettingsControl(dir, { running: nativeDeploymentSettings(dir), readTransition: () => ({ state: 'pending' }) });
+    expect(await control().status()).toMatchObject({ publicAccess: 'unconfirmed', verificationEnabled: true });
+    const check = async (includeReplacement: boolean) => {
+      const target = await control().publicAccessTarget();
+      expect(target).toMatchObject({ origin: consoleUrl, kind: 'console' });
+      await verifyPublicTargets(verifier, [target!], new AbortController().signal, async (_url, init) => {
+        if (includeReplacement) await setIdentity(replacement);
+        return Response.json({ nonce: JSON.parse(String(init.body)).nonce, identity: includeReplacement ? identity : replacement });
+      });
+    };
+    await check(true);
+    expect(await control().status()).toMatchObject({ publicAccess: 'unconfirmed' });
+    await check(false);
+    await withBridge(async call => {
+      const response = await call('/console/hosting', operator);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ consoleUrl, publicAccess: 'verified', transition: { state: 'live' } });
+    }, backend(), undefined, provisioner, control());
+    await setIdentity(identity);
+    expect(await control().status()).toMatchObject({ publicAccess: 'unconfirmed' });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 

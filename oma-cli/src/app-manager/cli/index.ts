@@ -196,6 +196,7 @@ const domains = program.command('domain');
 for (const cmd of ['add', 'remove'] as const)
   command(domains, `${cmd} <app> <host>`, `domain ${cmd}`, (c) => c.option('--route <name>'));
 command(domains, 'list <app>', 'domain list', (c) => c.option('--route <name>'));
+command(domains, 'refresh <app>', 'domain refresh', (c) => c.description('Refresh saved app URLs from current routing without changing aliases'));
 command(program, 'credentials <app>', 'credentials');
 command(program, 'exec <app> [cmd...]', 'exec', (c) => c.option('--service <name>'));
 command(program, 'overrides [app]', 'overrides');
@@ -402,7 +403,8 @@ async function dispatch(name: CommandName, ctx: Context, args: any[], o: any): P
     case 'domain add':
     case 'domain remove':
     case 'domain list':
-      return domain(ctx, name.split(' ')[1] as any, id, args[1], o.route);
+    case 'domain refresh':
+      return domain(ctx, name.slice('domain '.length) as Parameters<typeof domain>[1], id, args[1], o.route);
     case 'credentials':
       await ctx.app(id);
       return { app: id, values: await readEnv(path.join(ctx.appDir(id), '.env')) };

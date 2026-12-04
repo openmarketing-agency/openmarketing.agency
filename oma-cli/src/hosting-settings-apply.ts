@@ -14,6 +14,7 @@ import { assertStackOperation, stackOperationIdentity } from './stack-operation'
 
 const checkpoint = 'hosting-apply.json';
 const publicAccessReceipt = 'console-public-access';
+const publicVerificationReceipt = 'console-public-verification.json';
 const maxSource = 64 * 1024;
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const jobSchema = z.object({ id: z.uuid(), previous: z.string().max(maxSource), previousExisted: z.boolean(), next: digest,
@@ -134,6 +135,22 @@ function publicAccessFingerprint({ source, mode, consoleUrl, connectorOwner }: P
 
 export function hasConsolePublicAccessReceipt(oma: string, target: PublicAccessTarget) {
   return privateFile(join(oma, publicAccessReceipt), 64, 0o600)?.toString('utf8') === publicAccessFingerprint(target);
+}
+
+const verification = z.object({ target: digest, identity: digest, at: z.iso.datetime() });
+
+export function readConsolePublicVerification(oma: string, target: PublicAccessTarget, identity: string) {
+  try {
+    const data = privateFile(join(oma, publicVerificationReceipt), 512, 0o600);
+    if (!data) return;
+    const record = verification.parse(JSON.parse(data.toString('utf8')));
+    if (record.target === publicAccessFingerprint(target) && record.identity === identity) return record.at;
+  } catch { /* An unusable receipt cannot verify an address. */ }
+}
+
+/** Called only after off-host proof and a fresh target check under the hosting operation locks. */
+export function recordConsolePublicVerification(oma: string, target: PublicAccessTarget, identity: string) {
+  writePrivate(oma, publicVerificationReceipt, JSON.stringify({ target: publicAccessFingerprint(target), identity, at: new Date().toISOString() }));
 }
 
 /** The caller has checked the active origin and holds the hosting operation locks. */

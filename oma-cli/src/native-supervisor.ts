@@ -6,6 +6,7 @@ import { installedBaseEnv } from './native-docker';
 
 const workerStates = ['inactive', 'activating', 'active', 'failed'] as const;
 export type AgentWorkerState = typeof workerStates[number];
+export type StartupScope = 'stack' | 'core';
 export type AgentSupervisorStatus = {
   version: string;
   phase: 'starting' | 'ready' | 'stopping';
@@ -123,9 +124,9 @@ export async function stopAgentSupervisor(version: string) {
   await removeStaleSocket();
 }
 
-export async function startAgentSupervisor(version: string, cwd: string, logPath: string, operation: string) {
+export async function startAgentSupervisor(version: string, cwd: string, logPath: string, operation: string, scope: StartupScope) {
   const entry = process.argv[1];
-  const args = [...(entry.startsWith('/$bunfs/') ? [] : [entry]), '_agent-supervisor', version, operation];
+  const args = [...(entry.startsWith('/$bunfs/') ? [] : [entry]), '_agent-supervisor', version, operation, scope];
   await removeStaleSocket();
   const fd = openSync(logPath, constants.O_CREAT | constants.O_APPEND | constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
   let child;

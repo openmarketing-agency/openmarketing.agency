@@ -37,6 +37,34 @@ async function invoke(cwd: string, args: string[], input = '') {
 }
 
 const root = process.geteuid?.() === 0;
+test.skipIf(root)('reconfigure --dev refuses a released installation without touching it', () => project(async (dir, oma) => {
+  const config = join(oma, 'config.yaml');
+  const original = '# keep existing settings\n{}\n';
+  writeFileSync(config, original, { mode: 0o600 });
+  const result = await invoke(dir, ['reconfigure', '--dev']);
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain('released OMA installation state');
+  expect(readFileSync(config, 'utf8')).toBe(original);
+  expect(existsSync(join(oma, '.operation'))).toBe(false);
+}));
+
+test.skipIf(root)('console set persists independent editing permissions without touching ingress', () => project(async (dir, oma) => {
+  const config = join(oma, 'config.yaml');
+  const before = '# Existing ingress settings\n{}\n';
+  writeFileSync(config, before, { mode: 0o600 });
+  for (const [key, value] of [['settings.hosting', 'false'], ['apps.domains', 'false'], ['settings.hosting', 'true']]) {
+    const reply = await invoke(dir, ['console', 'set', key, value, '--output', 'json']);
+    expect(reply).toMatchObject({ exit: 0, stderr: '' });
+    expect(JSON.parse(reply.stdout)).toEqual({ key, value: value === 'true' });
+  }
+  for (const [key, value] of [['settings.hosting', 'False'], ['other', 'true'], ['apps.hosting', 'false']]) {
+    expect(await invoke(dir, ['console', 'set', key, value])).toMatchObject({ exit: 1 });
+  }
+  expect(JSON.parse(readFileSync(join(oma, 'console-edit-policy.json'), 'utf8'))).toEqual({ 'settings.hosting': true, 'apps.domains': false });
+  expect(readFileSync(config, 'utf8')).toBe(before);
+  expect(existsSync(join(oma, 'hosting-apply.json'))).toBe(false);
+}));
+
 function prepareDevFixture(dir: string, oma: string) {
   rmSync(join(oma, 'oma-native-stack.json'));
   writeFileSync(join(oma, 'local-dev'), '1\n', { mode: 0o600 });
@@ -56,7 +84,7 @@ test.skipIf(root)('a prepared checkout can preview every Hosting mode without ap
   const plans = {
     local: [],
     tunnel: ['--console', 'https://console.example.test'],
-    'public-http': ['--console', 'http://192.0.2.20:3000'],
+    'public-http': ['--console', 'http://192.0.2.20:8080'],
     direct: ['--console', 'https://console.example.test', '--acme-email', 'owner@example.test'],
     external: ['--console', 'https://console.example.test', '--trusted-proxy', '192.0.2.10/32', '--bind-address', '127.0.0.1', '--http-port', '18080'],
     'managed-tunnel': ['--provisioning-url', 'https://hosting.example.test', '--installation-id', 'fixture'],

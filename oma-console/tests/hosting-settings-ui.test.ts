@@ -14,6 +14,17 @@ const byoTunnel = { ...direct, mode: "tunnel", origin: "http://oma-tunnel-origin
 const connected = { ...local, connectorState: "connected" } as const;
 const provisioningUrl = "https://hosting.example.test";
 
+test("host-disabled Hosting shows the address but no configuration or confirmation controls", async (t) => {
+  const status = { ...direct, editable: false, publicAccess: "unconfirmed" } as const;
+  t.mock.method(globalThis, "fetch", async () => Response.json(status));
+  assert.deepEqual(await requestHosting(), status);
+  const html = renderToStaticMarkup(createElement(HostingEditor, { initial: status }));
+  assert.match(html, /https:\/\/console\.example\.test/);
+  assert.match(html, /Check status/);
+  assert.match(html, /host operator has disabled Hosting changes/i);
+  assert.doesNotMatch(html, /id="hosting-mode"|>Confirm public access<|>Resume provisioning</);
+});
+
 test("hosting status loads without caching or following redirects", async (t) => {
   const signal = new AbortController().signal;
   const fetchMock = t.mock.method(globalThis, "fetch", async (path: string, request: RequestInit) => {
@@ -39,6 +50,40 @@ test("hosting status surfaces API errors and rejects non-JSON success", async (t
 test("the browser accepts public HTTP hosting status", async (t) => {
   t.mock.method(globalThis, "fetch", async () => Response.json(publicHttp));
   assert.deepEqual(await requestHosting(), publicHttp);
+});
+
+test("automatically verified Console addresses replace their setup and manual confirmation", async (t) => {
+  const publicVerifiedAt = "2026-11-30T08:00:00.000Z";
+  for (const status of [direct, { ...direct, mode: "external" as const }, byoTunnel]) {
+    const verified = { ...status, publicAccess: "verified", publicVerifiedAt, verificationEnabled: true };
+    const fetchMock = t.mock.method(globalThis, "fetch", async () => Response.json(verified));
+    const current = await requestHosting();
+    fetchMock.mock.restore();
+    assert.deepEqual(current, verified);
+    const html = renderToStaticMarkup(createElement(HostingEditor, { initial: current }));
+    assert.match(html, /Public access verified automatically/);
+    assert.match(html, /title="2026-11-30T08:00:00.000Z"/);
+    assert.doesNotMatch(html, /Confirm public access|Publish the Console hostname|Set up public DNS|Open Cloudflare|An operator confirmed|Checking automatically/);
+  }
+});
+
+test("eligible Console verification keeps manual fallback while checking automatically", () => {
+  const render = (initial: Parameters<typeof HostingEditor>[0]["initial"]) => renderToStaticMarkup(createElement(HostingEditor, { initial }));
+  const pending = { ...byoTunnel, publicAccess: "unconfirmed", verificationEnabled: true } as const;
+  assert.match(render(pending), /Checking automatically.*Publish the Console hostname.*Confirm public access/);
+  for (const unavailable of [{ ...pending, verificationEnabled: false }, { ...pending, applied: false }, { ...local, verificationEnabled: true }]) {
+    assert.doesNotMatch(render(unavailable), /Checking automatically/);
+  }
+});
+
+test("a verified managed Console still shows independent controller state", () => {
+  for (const state of ["pending", "failed"] as const) {
+    const html = renderToStaticMarkup(createElement(HostingEditor, { initial: {
+      ...managedPending, consoleUrl: publicUrl, publicAccess: "verified", transition: { state },
+    } }));
+    assert.match(html, /Public access verified automatically/);
+    assert.match(html, new RegExp(`Hosting controller: ${state}`));
+  }
 });
 
 test("Settings navigation marks Hosting as the current section", () => {
