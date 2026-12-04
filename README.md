@@ -14,7 +14,7 @@ For a public Console address, see [hosting modes](docs/hosting-modes.md). For ca
 
 ### Released stack
 
-Use a standalone [OMA CLI release](oma-cli/README.md#install-and-manage) that supports user-owned stack installs. Install Docker Engine and Compose v2 separately. OMA needs a local rootful Docker engine that your account can access without `sudo`; check with `docker info` and `docker compose version`. **Access to a rootful Docker daemon is effectively root access on the Docker host.** Run only trusted Agent workloads. On macOS, use a release with a native macOS artifact and a local Docker VM with Engine 28 or later, project directory sharing, and `host.docker.internal` access to the host Agent. See the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
+Use a standalone [OMA CLI release](oma-cli/README.md#install-and-manage) that supports user-owned stack installs. Install Docker Engine and Compose v2 separately. OMA needs a local rootful Docker engine that your account can access without `sudo`; check with `docker info` and `docker compose version`. **Access to a rootful Docker daemon is effectively root access on the Docker host.** Run only trusted Agent workloads, and install OMA under a [dedicated non-admin account](oma-cli/README.md#run-oma-under-a-dedicated-account) rather than your everyday login. On macOS, use a release with a native macOS artifact and a local Docker VM with Engine 28 or later, project directory sharing, and `host.docker.internal` access to the host Agent. See the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
 
 ```sh
 ./oma cli install       # From the verified CLI archive; installs ~/.local/bin/oma

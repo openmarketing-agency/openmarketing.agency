@@ -40,6 +40,22 @@ Before installing on the offline host, preload the catalog's [pinned Traefik and
 
 OMA requires local rootful Docker Engine with Compose v2, not rootless Docker or a remote context. OMA does not install Docker, create OS accounts, or grant Docker access. **Access to the rootful Docker daemon is root-equivalent on the machine running Docker Engine.** Run only trusted Agent workloads. In a user-owned install, the native supervisor and Agent run as the installing user, and the Console runs in Docker with the same numeric UID and GID. The Console does not mount the Docker socket; the native Agent retains its user's OS permissions, including any Docker access.
 
+### Run OMA under a dedicated account
+
+The Agent runs shell commands, browses, and installs tools and plugins as the account that installed OMA. Under your everyday login it can read everything that account can: SSH keys, cloud CLI credentials, browser profiles, password-manager exports and other projects. A separate account keeps those out of its reach.
+
+On Linux, create a non-admin account, give it Docker access, and install OMA as that account:
+
+```sh
+sudo useradd --create-home --shell /bin/bash oma
+sudo usermod -aG docker oma
+sudo -iu oma
+```
+
+Then install the CLI as that user (`./oma cli install`), and run `oma install` and `oma start` from a project directory in its home. Don't add the account to `sudo` or `wheel`, and don't copy your own SSH keys or cloud credentials into it. Give it only the credentials OMA needs, through the Console.
+
+This limits what the Agent can read; it doesn't make Docker access safe. Members of the `docker` group can still get root on the host through the daemon. For stronger isolation, run OMA on its own VM or server with nothing else of value on it. On macOS, use a separate Standard (non-administrator) user with its own Docker Desktop or Colima.
+
 - **Linux:** Use `/usr/bin/python3` 3.12 or later and Docker at `/usr/bin/docker` with the local `/var/run/docker.sock` socket.
 - **macOS:** Install Xcode Command Line Tools for `/usr/bin/python3` (3.9 or later). Use Docker Desktop or a local Docker VM such as Colima with Docker Engine 28 or later and Compose v2. Containers must be able to reach `host.docker.internal`. Share the project directory with Docker so the Console's UID/GID can read its private files.
   - **Caller-owned installations and checkout dev:** Select your local Docker context, typically `desktop-linux` for Docker Desktop or `colima` for Colima's default profile. OMA uses a trusted Docker CLI from `PATH` and saves it with the selected context's local Unix socket. You can set `OMA_DOCKER_BIN` (absolute path) or `DOCKER_HOST` (local `unix:///…` endpoint) before that first selection. OMA pins the selected daemon for future starts. For the standard Docker Desktop CLI in `/Applications/Docker.app`, OMA allows `admin` group writes on root-owned `/Applications` and requires protected permissions inside the app bundle. For the standard Homebrew Docker symlink, OMA allows `admin` group writes on the package directories and revalidates the symlink after upgrades.
