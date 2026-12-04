@@ -37,6 +37,31 @@ test('hosting status distinguishes configured listeners from the running install
   expect(await readFile(file, 'utf8')).toContain('ops@example.test');
 }));
 
+test.each([
+  ['direct', directUrl, 'acmeEmail: ops@example.test'],
+  ['external', directUrl, 'trustedProxyIps: [127.0.0.1]'],
+  ['public-http', publicHttpUrl, ''],
+] as const)('%s records external confirmation for only the active Console origin', async (mode, consoleUrl, extra) => fixture(async ({ dir, file }) => {
+  const config = `console: {url: ${consoleUrl}, registrationEnabled: false}\ningress:\n  mode: ${mode}\n${extra ? `  ${extra}\n` : ''}`;
+  await writeFile(file, config, { mode: 0o600 });
+  const running = nativeDeploymentSettings(dir);
+  const control = () => createHostingSettingsControl(dir, { running });
+  const confirm = { mode, action: 'confirm-public-access', consoleUrl };
+  expect(await control().status()).toMatchObject({ applied: true, publicAccess: 'unconfirmed' });
+  await expect(control().change({ ...confirm, consoleUrl: 'https://different.example.test' })).rejects.toThrow();
+  await expect(control().change({ ...confirm, mode: 'local' })).rejects.toThrow();
+  expect(await control().status()).toMatchObject({ publicAccess: 'unconfirmed' });
+  expect(await control().change(confirm)).toMatchObject({ publicAccess: 'confirmed' });
+  expect(await control().status()).toMatchObject({ publicAccess: 'confirmed' });
+  expect(await readFile(file, 'utf8')).toBe(config);
+  const newHost = mode === 'public-http' ? 'http://203.0.113.11:3000' : 'https://next.example.test';
+  await writeFile(file, config.replace(consoleUrl, newHost));
+  expect((await control().status()).publicAccess).toBeUndefined();
+  await expect(control().change({ ...confirm, consoleUrl: newHost })).rejects.toThrow();
+  const reloaded = createHostingSettingsControl(dir, { running: nativeDeploymentSettings(dir) });
+  expect(await reloaded.status()).toMatchObject({ publicAccess: 'unconfirmed' });
+}));
+
 test('hosting settings stay bound to the canonical supervisor project', async () => fixture(async ({ dir }) => {
   const alias = join(dir, 'alias');
   const other = join(dir, 'other');
@@ -63,7 +88,7 @@ test('hosting plans are read-only and use safe mode-specific listener defaults',
   expect(await lstat(join(oma, '.operation')).catch(error => error.code)).toBe('ENOENT');
 }));
 
-test('public HTTP previews and queues a Console-only listener while keeping recovery local', async () => fixture(async ({ dir, file }) => {
+test('public HTTP previews and queues public Traefik ingress while keeping recovery local', async () => fixture(async ({ dir, file }) => {
   const original = '# preserve operator preferences\nconsole: {docsEnabled: false}\n';
   await writeFile(file, original, { mode: 0o600 });
   const control = createHostingSettingsControl(dir, { running: nativeDeploymentSettings(dir), allowPublicHttp: true, hasOwner: () => true,
@@ -128,7 +153,7 @@ test('tunnel previews are read-only and only the pinned controller can be select
   expect(await control.status()).toMatchObject({ provisioningUrl });
   expect(await control.change(request)).toMatchObject({ mode: 'managed-tunnel', provisioningUrl, applied: false });
   expect(await control.change({ action: 'plan', mode: 'tunnel', consoleUrl: directUrl })).toMatchObject({
-    mode: 'tunnel', consoleUrl: directUrl, origin: 'http://oma-tunnel-origin:8093', dnsRequired: true,
+    mode: 'tunnel', consoleUrl: directUrl, origin: 'http://oma-tunnel-origin:8093', dnsRequired: false,
   });
   await expect(control.change({ ...request, provisioningUrl: `${provisioningUrl}.invalid` })).rejects.toThrow(/trusted by the host/);
   await expect(control.change({ ...request, action: 'apply' })).rejects.toThrow(/one-time enrollment token/);
@@ -354,9 +379,13 @@ test('preview lists saved aliases but apply cannot implicitly expose them', asyn
 test('the activation guard rejects exposure added after staging and permits unchanged alias listeners', async () => fixture(async ({ oma }) => {
   const local = planConsoleIngress(resolveNativeSettings({}));
   const direct = planConsoleIngress(resolveNativeSettings({ console: { url: directUrl }, ingress: { mode: 'direct', acmeEmail: 'ops@example.test' } }));
+  const publicHttp = planConsoleIngress(resolveNativeSettings({ console: { url: publicHttpUrl }, ingress: { mode: 'public-http' } }));
   const ctx = await catalogWithAlias(oma);
   const apps = await ctx.apps();
   expect(() => assertNoHostingAliasExposure(apps, local, direct)).toThrow(/saved app aliases/);
+  expect(() => assertNoHostingAliasExposure(apps, local, publicHttp)).toThrow(/saved app aliases/);
+  expect(() => assertNoHostingAliasExposure(apps, publicHttp, publicHttp)).not.toThrow();
+  expect(() => assertNoHostingAliasExposure(apps, publicHttp, local)).not.toThrow();
   expect(() => assertNoHostingAliasExposure(apps, direct, direct)).not.toThrow();
   expect(() => assertNoHostingAliasExposure(apps, direct, local)).not.toThrow();
   const external = planConsoleIngress(resolveNativeSettings({ console: { url: directUrl },

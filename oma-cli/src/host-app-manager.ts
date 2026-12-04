@@ -29,7 +29,7 @@ export type ConsoleDomainControl = {
   stage(url: string): Promise<ConsoleDomainStatus>;
 };
 type BridgeRequest = AppRequest | { action: 'camofox'; enabled: boolean };
-export type AppCredentialApplication = 'wordpress' | 'ghost' | 'listmonk' | 'umami' | 'openscreen';
+export type AppCredentialApplication = 'wordpress' | 'ghost' | 'listmonk' | 'umami' | 'openscreen' | 'shlink';
 export type AppCredentialTarget<App extends string = string> = { instance_id: string; app_id: App; deployment_id: string };
 export type WordPressTarget = AppCredentialTarget<'wordpress'>;
 export const wordpressCredentialSchema = z.strictObject({
@@ -114,7 +114,11 @@ const configChange = z.strictObject({
   values: z.record(z.string().regex(/^[A-Z][A-Z0-9_]{0,47}$/), z.string().max(512).nullable())
     .refine(values => Object.keys(values).length <= 32),
 });
-const domainChange = z.strictObject({ action: z.enum(['add', 'remove']), route: z.string().regex(/^[a-z][a-z0-9-]*$/), host: z.string().min(1).max(254) });
+const domainFields = { route: z.string().regex(/^[a-z][a-z0-9-]*$/), host: z.string().min(1).max(254) };
+const domainChange = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.enum(['add', 'remove']), ...domainFields }),
+  z.strictObject({ action: z.literal('confirm-public-access'), ...domainFields, revision: z.string().regex(/^[a-f0-9]{64}$/) }),
+]);
 
 async function parseJson(request: Request, limit = bodyLimit) {
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json' || !request.body) {
@@ -357,7 +361,8 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
             const { parseHostingChange } = await import('./hosting-settings');
             const input = parseHostingChange(body);
             if (closing) throw new AppBridgeError('unavailable');
-            server.timeout(request, 28);
+            // First connect may pull pinned images before the bounded edge probe.
+            server.timeout(request, input.action === 'connect' ? 165 : 28);
             return reply(await hosting.change(input));
           })();
           try { return await consoleDomainWrite; } finally { consoleDomainWrite = undefined; }

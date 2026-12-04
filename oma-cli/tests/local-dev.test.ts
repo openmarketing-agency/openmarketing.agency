@@ -1,11 +1,11 @@
 /** Exercises restart and cancellation of local development sessions with isolated sockets and child processes. */
 
 import { expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { watchLocalCompose } from '../src/local-dev';
+import { watchLocalCompose } from '../src/console-watch';
 
 const cli = new URL('../src/cli.ts', import.meta.url).pathname;
 const supported = ['darwin', 'linux'].includes(process.platform);
@@ -67,44 +67,27 @@ async function start(cwd: string, command: 'dev' | 'dev-start') {
   return { exitCode, stderr };
 }
 
-test.skipIf(!supported || process.getuid?.() === 0)('a ready development supervisor makes repeated starts succeed without taking its lock', async () => {
+test.skipIf(!supported || process.getuid?.() === 0)('neither checkout entry point starts a second stack alongside a legacy owner', async () => {
   await checkout(async (cwd, lock) => {
     const requests: string[] = [];
     await withControl(cwd, request => { requests.push(request); return 'ready'; }, async () => {
       const foreground = await start(cwd, 'dev');
-      expect(foreground.exitCode, foreground.stderr).toBe(0);
-      expect(foreground.stderr).toContain('already running');
+      expect(foreground.exitCode, foreground.stderr).toBe(1);
+      expect(foreground.stderr).toContain('Stop it with the previous CLI');
       const background = await start(cwd, 'dev-start');
-      expect(background.exitCode, background.stderr).toBe(0);
-      expect(requests).toEqual(['status\n', 'status\n']);
+      expect(background.exitCode, background.stderr).toBe(1);
+      expect(background.stderr).toContain('Stop it with the previous CLI');
+      expect(requests).toEqual([]);
       expect(existsSync(lock)).toBe(true);
     });
   });
 });
 
-test.skipIf(!supported || process.getuid?.() === 0)('a foreground start rechecks supervisor ownership after shutdown releases its lock', async () => {
-  await checkout(async (cwd, lock) => {
-    const requests: string[] = [];
-    await withControl(cwd, request => {
-      requests.push(request);
-      if (requests.length !== 1) return 'ready';
-      setTimeout(() => rmSync(lock, { recursive: true, force: true }), 20);
-      return 'stopping';
-    }, async () => {
-      const result = await start(cwd, 'dev');
-      expect(result.exitCode, result.stderr).toBe(0);
-      expect(result.stderr).toContain('already running');
-      expect(requests).toEqual(['status\n', 'status\n']);
-      expect(existsSync(lock)).toBe(false);
-    });
-  });
-});
-
-test.skipIf(!supported || process.getuid?.() === 0)('an operation lock without a verified supervisor keeps blocking a duplicate start', async () => {
+test.skipIf(!supported || process.getuid?.() === 0)('a legacy checkout needs migration before it can start the native supervisor', async () => {
   await checkout(async (cwd, lock) => {
     const result = await start(cwd, 'dev');
     expect(result.exitCode, result.stderr).not.toBe(0);
-    expect(result.stderr).toContain('already owns this checkout');
+    expect(result.stderr).toContain('Run make dev-install');
     expect(existsSync(lock)).toBe(true);
   });
 });
@@ -125,48 +108,18 @@ function killFixtureChild(pidFile: string) {
   }
 }
 
-test.skipIf(!supported || process.getuid?.() === 0)('Ctrl+C during the Docker context lookup releases the operation lock', async () => {
-  await checkout(async (cwd, lock) => {
-    rmSync(lock, { recursive: true });
-    writeFileSync(join(cwd, 'docker'), '#!/bin/sh\nprintf "%s" "$$" > docker.pid\nexec /bin/sleep 60\n', { mode: 0o700 });
-    const docker = join(cwd, 'docker.pid');
-    const child = spawnStart(cwd, 'dev');
-    const stderr = new Response(child.stderr).text();
-    try {
-      await until(() => existsSync(docker));
-      expect(existsSync(lock)).toBe(true);
-      child.kill('SIGINT');
-      expect(await child.exited, await stderr).toBe(0);
-      expect(existsSync(lock)).toBe(false);
-    } finally {
-      killFixtureChild(docker);
-      if (child.exitCode === null) child.kill('SIGKILL');
-      await child.exited;
-    }
-  });
-}, 12_000);
-
-test.skipIf(!supported || process.getuid?.() === 0)('the dev Docker pin preserves the exact Unix endpoint Docker already uses', async () => {
-  await checkout(async (cwd, lock) => {
-    rmSync(lock, { recursive: true });
-    const socket = join(cwd, 'docker.sock'), endpoint = join(cwd, 'endpoint.sock');
-    const daemon = createServer();
-    await new Promise<void>(resolve => daemon.listen(socket, resolve));
-    symlinkSync(socket, endpoint);
-    writeFileSync(join(cwd, 'docker'), `#!/bin/sh\nif [ "$1" = context ]; then printf '%s\\n' 'unix://${endpoint}'; exit; fi\nprintf '%s' "$DOCKER_HOST" > daemon-pin\nexit 1\n`, { mode: 0o700 });
-    try {
-      await start(cwd, 'dev');
-      expect(readFileSync(join(cwd, 'daemon-pin'), 'utf8')).toBe(`unix://${endpoint}`);
-    } finally { daemon.close(); }
-  });
-});
 
 test.skipIf(!supported)('cancelling Compose Watch stops a descendant that outlives its Docker leader', async () => {
   await fixture(async cwd => {
     const leader = join(cwd, 'leader.pid'), plugin = join(cwd, 'plugin.pid');
     writeFileSync(join(cwd, 'plugin.js'), `
       import { writeFileSync } from 'node:fs';
-      process.on('SIGINT', () => writeFileSync('interrupted', 'yes'));
+      process.on('SIGINT', async () => {
+        writeFileSync('interrupted', 'yes');
+        await Bun.sleep(2200);
+        writeFileSync('watch-drained', 'yes');
+        process.exit(0);
+      });
       setInterval(() => {}, 1000);
       writeFileSync('plugin.pid', String(process.pid));
     `);
@@ -179,8 +132,13 @@ test.skipIf(!supported)('cancelling Compose Watch stops a descendant that outliv
       abort.abort(reason);
       expect(await result).toBe(reason);
       expect(readFileSync(join(cwd, 'interrupted'), 'utf8')).toBe('yes');
+      expect(readFileSync(join(cwd, 'watch-drained'), 'utf8')).toBe('yes');
       const pid = readFileSync(plugin, 'utf8');
       await until(() => {
+        if (process.platform === 'linux') {
+          try { return /^State:\s+Z\b/m.test(readFileSync(`/proc/${pid}/status`, 'utf8')); }
+          catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true; throw error; }
+        }
         const status = Bun.spawnSync(['ps', '-o', 'state=', '-p', pid], { stderr: 'ignore' });
         return status.exitCode !== 0 || status.stdout.toString().trim().startsWith('Z');
       });

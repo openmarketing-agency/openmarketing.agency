@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { applyHosting, HostingEditor, HostingModeFields, HostingPlanReview, HostingSettings, planHosting, readHostingInputs, requestHosting, resumeProvisioning } from "../components/hosting-settings";
+import { applyHosting, connectHosting, HostingEditor, HostingModeFields, HostingPlanReview, HostingSettings, planHosting, readHostingInputs, requestHosting, resumeProvisioning } from "../components/hosting-settings";
 import { SettingsNavigation } from "../components/settings-navigation";
 
 const local = { mode: "local", consoleUrl: "http://localhost:3000", managed: false, applied: true } as const;
@@ -11,6 +11,7 @@ const direct = { mode: "direct", consoleUrl: publicUrl, managed: false, applied:
 const publicHttp = { ...local, mode: "public-http", consoleUrl: "http://192.0.2.42:3000", bindAddress: "0.0.0.0", httpPort: 3000 } as const;
 const managedPending = { ...local, mode: "managed-tunnel", managed: true, transition: { state: "pending" } } as const;
 const byoTunnel = { ...direct, mode: "tunnel", origin: "http://oma-tunnel-origin:8093", connectorState: "ready" } as const;
+const connected = { ...local, connectorState: "connected" } as const;
 const provisioningUrl = "https://hosting.example.test";
 
 test("hosting status loads without caching or following redirects", async (t) => {
@@ -53,6 +54,21 @@ test("Hosting does not offer changes before loading host settings", () => {
   assert.match(html, /SSH port forwarding/);
 });
 
+test("Hosting starts with the current configuration and only the first setup step", () => {
+  const html = renderToStaticMarkup(createElement(HostingEditor, { initial: local }));
+  assert.match(html, /Current hosting.*Private only.*http:\/\/localhost:3000/);
+  assert.match(html, /aria-current="step"[^>]*>.*Choose mode/);
+  assert.match(html, /<button[^>]*>Continue/);
+  assert.doesNotMatch(html, /name="consoleUrl"|Review hosting change|Apply hosting changes/);
+});
+
+test("Cloudflare reconnect and hostname setup resume at configuration rather than mode selection", () => {
+  const html = renderToStaticMarkup(createElement(HostingEditor, { initial: connected }));
+  assert.match(html, /aria-current="step"[^>]*>[^]*?<span>Configure<\/span>/);
+  assert.match(html, /Set the Console URL.*name="consoleUrl"/);
+  assert.doesNotMatch(html, /name="connectorToken"|id="hosting-mode"/);
+});
+
 test("private hosting offers distinct Cloudflare and hosting-controller choices", () => {
   const html = renderToStaticMarkup(createElement(HostingEditor, { initial: local }));
   for (const mode of ["local", "direct", "external"]) assert.match(html, new RegExp(`<option value="${mode}"`));
@@ -65,23 +81,53 @@ test("private hosting offers distinct Cloudflare and hosting-controller choices"
 
 test("public HTTP is shown as the current mode without offering browser activation", () => {
   const html = renderToStaticMarkup(createElement(HostingEditor, { initial: publicHttp }));
-  assert.match(html, /Public HTTP · Applied; public reachability not verified/);
-  assert.match(html, /Console address:.*http:\/\/192\.0\.2\.42:3000/);
+  assert.match(html, /Public HTTP.*Applied; public reachability not verified/);
+  assert.match(html, /Console address.*http:\/\/192\.0\.2\.42:3000/);
   assert.match(html, /unencrypted.*OMA CLI/);
+  assert.match(html, /exact app aliases.*same port/);
   assert.doesNotMatch(html, /valid HTTPS certificate/);
   assert.match(html, /<option\b(?=[^>]*value="public-http")(?=[^>]*disabled="")(?=[^>]*selected="")[^>]*>/);
   for (const mode of ["local", "direct", "external"]) assert.match(html, new RegExp(`<option value="${mode}"`));
-  assert.match(html, /<button[^>]*disabled=""[^>]*>Plan hosting change<\/button>/);
+  assert.match(html, /<button[^>]*disabled=""[^>]*>Continue/);
   assert.doesNotMatch(html, /<input|<option value="(?:managed-)?tunnel"/);
 });
 
-test("Cloudflare DNS Records are reachable from Console hosting in every mode", () => {
-  for (const status of [local, direct, publicHttp, { ...direct, mode: "external" } as const, byoTunnel, managedPending]) {
+test("hosting status describes shared public ingress only in public modes", () => {
+  const render = (initial: Parameters<typeof HostingEditor>[0]["initial"]) =>
+    renderToStaticMarkup(createElement(HostingEditor, { initial }));
+  const privateHtml = render(local);
+  assert.match(privateHtml, /Access from this host or over SSH\. Nothing is published/);
+  assert.doesNotMatch(privateHtml, /shares one Traefik listener/);
+  for (const status of [direct, publicHttp, { ...direct, mode: "external" } as const, byoTunnel, managedPending]) {
+    const html = render(status);
+    assert.match(html, /shares one Traefik listener.*Console hostname.*exact aliases for public app routes/);
+    assert.match(html, /Private APIs and recovery.*not exposed/);
+  }
+});
+
+test("Cloudflare DNS Records are a shortcut for Direct HTTPS and External reverse proxy", () => {
+  for (const status of [direct, { ...direct, mode: "external" } as const]) {
     const html = renderToStaticMarkup(createElement(HostingEditor, { initial: status }));
     assert.match(html, /href="https:\/\/dash\.cloudflare\.com\/\?to=\/:account\/:zone\/dns\/records" target="_blank" rel="noopener noreferrer"[^>]*>Open Cloudflare DNS Records/);
   }
-  assert.match(renderToStaticMarkup(createElement(HostingEditor, { initial: local })), /Private only does not need public DNS/);
-  assert.match(renderToStaticMarkup(createElement(HostingEditor, { initial: managedPending })), /The hosting controller manages DNS for the assigned Console hostname/);
+  for (const [initial, guidance] of [
+    [local, /Nothing is published/],
+    [publicHttp, /IPv4 address does not need DNS/],
+    [managedPending, /How the controller publishes domains/],
+  ] as const) {
+    const html = renderToStaticMarkup(createElement(HostingEditor, { initial }));
+    assert.match(html, guidance);
+    assert.doesNotMatch(html, /Open Cloudflare DNS Records/);
+  }
+});
+
+test("the user-owned tunnel wizard does not redirect operators to a separate DNS setup", () => {
+  for (const initial of [connected, byoTunnel]) {
+    const html = renderToStaticMarkup(createElement(HostingEditor, { initial }));
+    assert.doesNotMatch(html, /Go to DNS|Open Cloudflare DNS Records/);
+    assert.match(html, /Open Cloudflare Tunnels/);
+    if (initial.mode === "tunnel") assert.match(html, /Published application.*Cloudflare creates the DNS record automatically.*No manual DNS record/);
+  }
 });
 
 test("existing public modes require a switch to Private only before tunnel setup", () => {
@@ -115,14 +161,15 @@ test("a legacy self-managed tunnel is read-only until disabled on the host", () 
 test("managed hosting is locked even before the assigned URL is published", () => {
   const html = renderToStaticMarkup(createElement(HostingEditor, { initial: managedPending }));
   assert.match(html, /Managed tunnel — hosting controller/);
-  assert.match(html, /Private recovery address:.*http:\/\/localhost:3000/);
+  assert.match(html, /Private recovery address.*http:\/\/localhost:3000/);
   assert.match(html, /The assigned Console URL is not published yet/);
   assert.match(html, /hosting provider manages this installation’s mode and Console address/);
   assert.doesNotMatch(html, /<form|<input|<select|Resume provisioning|From a different network/);
   const live = renderToStaticMarkup(createElement(HostingEditor, {
     initial: { ...managedPending, consoleUrl: publicUrl, transition: { state: "live" } },
   }));
-  assert.match(live, /Live.*Console address:.*https:\/\/console\.example\.test/);
+  assert.match(live, /Live.*Console address.*https:\/\/console\.example\.test/);
+  assert.match(live, /publish the assigned Console URL and configured app hostnames using the same private origin.*http:\/\/oma-tunnel-origin:8093.*requires a compatible controller/);
   assert.doesNotMatch(live, /<form|<input|<select|not published yet|href="https:\/\/console\.example\.test|Open Cloudflare Tunnels/);
 });
 
@@ -177,11 +224,13 @@ test("only explicit apply sends the same input that was previewed", async (t) =>
   assert.deepEqual(bodies, [{ action: "plan", ...input }, { action: "apply", ...input }]);
 });
 
-test("Cloudflare preview never sends the connector credential; apply clears and sends it once", async (t) => {
+test("Cloudflare sends the credential only on Connect, before previewing the hostname", async (t) => {
   const input = { mode: "tunnel", consoleUrl: publicUrl } as const;
   const credential = { value: "synthetic-connector-credential" };
-  const result = { ...byoTunnel, appDomains: [], dnsRequired: true };
-  const responses = [new Response(JSON.stringify(result)), Response.json({ ...result, connectorToken: credential.value })];
+  const result = { ...byoTunnel, appDomains: ["blog.example.test"], dnsRequired: true };
+  const privateChange = { ...connected, appDomains: [], dnsRequired: false };
+  const token = credential.value;
+  const responses = [Response.json({ ...privateChange, connectorToken: token }), Response.json(result), Response.json(result)];
   const bodies: unknown[] = [];
   const fetchMock = t.mock.method(globalThis, "fetch", async (path: string, request: RequestInit) => {
     assert.equal(path, "/api/settings/hosting");
@@ -189,53 +238,140 @@ test("Cloudflare preview never sends the connector credential; apply clears and 
     assert.equal(request.redirect, "error");
     assert.equal(request.cache, "no-store");
     bodies.push(JSON.parse(String(request.body)));
-    if (bodies.length === 2) assert.equal(credential.value, "");
+    assert.equal(credential.value, "");
     return responses.shift();
   });
-  const plan = await planHosting({ ...input, ...{ connectorToken: credential.value } });
+  assert.deepEqual(await connectHosting(credential), privateChange);
+  assert.deepEqual(bodies, [{ mode: "tunnel", action: "connect", connectorToken: token }]);
+  const plan = await planHosting({ ...input, ...{ connectorToken: token } });
   assert.deepEqual(plan.inputs, input);
-  assert.deepEqual(bodies, [{ action: "plan", ...input }]);
-  const token = credential.value;
-  assert.deepEqual(await applyHosting(plan, credential), result);
-  assert.deepEqual(bodies, [{ action: "plan", ...input }, { action: "apply", ...input, connectorToken: token }]);
-  assert.equal(fetchMock.mock.callCount(), 2);
+  assert.deepEqual(await applyHosting(plan), result);
+  assert.deepEqual(bodies, [{ mode: "tunnel", action: "connect", connectorToken: token }, { action: "plan", ...input }, { action: "apply", ...input }]);
+  assert.equal(fetchMock.mock.callCount(), 3);
 });
 
-test("Cloudflare review collects an empty password and shows the private origin instructions", () => {
-  const result = { ...byoTunnel, applied: false, appDomains: [], dnsRequired: true };
+test("connecting with a pasted Cloudflare Docker command sends only the connector token", async (t) => {
+  const result = { ...connected, appDomains: [], dnsRequired: false };
+  const token = "synthetic-connector+/=";
+  const fetchMock = t.mock.method(globalThis, "fetch", async (_path: string, request: RequestInit) => {
+    assert.deepEqual(JSON.parse(String(request.body)), { mode: "tunnel", action: "connect", connectorToken: token });
+    return Response.json(result);
+  });
+  for (const argument of [token, `'${token}'`, `"${token}"`]) {
+    const field = { value: `  docker run cloudflare/cloudflared:latest tunnel --no-autoupdate run --token ${argument}  ` };
+    await connectHosting(field);
+    assert.equal(field.value, "");
+  }
+  assert.equal(fetchMock.mock.callCount(), 3);
+});
+
+test("unsupported content in the tunnel credential field is cleared and never submitted", async (t) => {
+  const result = { ...connected, appDomains: [], dnsRequired: false };
+  const fetchMock = t.mock.method(globalThis, "fetch", async () => Response.json(result));
+  const command = "docker run cloudflare/cloudflared:latest tunnel --no-autoupdate run --token";
+  for (const value of [command, `${command} synthetic-token; other-command`, `${command} $(other-command)`, `${command} synthetic-token --token another`, "https://example.test", "a".repeat(16385)]) {
+    const field = { value };
+    await assert.rejects(connectHosting(field), {
+      message: "Paste the Cloudflare connector token or the full Docker command shown by Cloudflare.",
+    });
+    assert.equal(field.value, "");
+  }
+  assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+test("Cloudflare hostname review needs no credential and defers edge setup until after apply", () => {
+  const result = { ...byoTunnel, applied: false, appDomains: ["blog.example.test"], dnsRequired: true };
   const html = renderToStaticMarkup(createElement(HostingPlanReview, { result, onApply() {}, onEdit() {} }));
-  assert.match(html, /<input type="password"[^>]*name="connectorToken"[^>]*>/);
-  assert.doesNotMatch(html.match(/<input type="password"[^>]*>/)?.[0] ?? "", /value=/);
-  assert.match(html, /Published application.*Hostname:.*console\.example\.test.*Service URL:.*http:\/\/oma-tunnel-origin:8093.*HTTP Host Header.*original Host/);
-  assert.match(html, /not a Cloudflare management API token/);
-  assert.match(html, /Cloudflare creates the DNS record when you save the route/);
-  assert.match(html, /href="https:\/\/dash\.cloudflare\.com\/\?to=\/:account\/tunnels"/);
-  assert.doesNotMatch(html, /Point public DNS at your reverse proxy|href="https?:[^"]*(?:oma-tunnel-origin|console\.example\.test)/);
+  assert.doesNotMatch(html, /<input|name="connectorToken"/);
+  assert.match(html, /No hostname changes have been made/);
+  assert.match(html, /Existing app domains.*blog\.example\.test/);
+  assert.match(html, /After applying, publish the hostname in Cloudflare\. No separate DNS setup is needed/);
+  assert.doesNotMatch(html, /Published application|oma-tunnel-origin|Open Cloudflare Tunnels|href="https?:[^"]*console\.example\.test/);
 });
 
 test("Cloudflare status separates connector readiness from public reachability", () => {
-  const html = renderToStaticMarkup(createElement(HostingEditor, { initial: byoTunnel }));
+  const html = renderToStaticMarkup(createElement(HostingEditor, { initial: { ...byoTunnel, transition: { state: "live" } } }));
   assert.match(html, /Connector status:.*ready/);
-  assert.match(html, /Published application.*Hostname:.*console\.example\.test.*Service URL:.*http:\/\/oma-tunnel-origin:8093.*HTTP Host Header.*original Host/);
+  assert.match(html, /The connector is ready\. If you haven’t published this hostname yet, add the Cloudflare route below/);
+  assert.match(html, /Publish the Console hostname.*Published application.*Full hostname.*console\.example\.test.*Service URL.*http:\/\/oma-tunnel-origin:8093.*Path.*HTTP Host Header.*Leave both blank/);
+  assert.match(html, /Verify public access.*From another network/);
+  assert.match(html, /peer-isolated HTTP origin.*original Host/);
+  assert.match(html, /Publish each configured app alias.*same private origin/);
+  assert.match(html, /same-zone wildcard.*Traefik still matches only exact configured hostnames/);
   assert.match(html, /Open Cloudflare Tunnels/);
-  assert.match(html, /From a different network, verify DNS/);
-  assert.doesNotMatch(html, /<option value="tunnel"|href="http:\/\/oma-tunnel-origin/);
+  assert.doesNotMatch(html, />Live<|<option value="tunnel"|href="http:\/\/oma-tunnel-origin/);
 });
 
-test("Cloudflare tunnel setup links to the dashboard before a connector token is entered", () => {
+test("Cloudflare status explains what to do while the connector is not ready", () => {
+  const html = renderToStaticMarkup(createElement(HostingEditor, {
+    initial: { ...byoTunnel, connectorState: "starting", transition: { state: "applying" }, applied: false },
+  }));
+  assert.match(html, /Wait for the connector.*Check status/);
+  assert.doesNotMatch(html, /Published application|Verify public access/);
+});
+
+test("Cloudflare tunnel setup starts with an empty masked connector field and no Console URL", () => {
   const html = renderToStaticMarkup(createElement(HostingModeFields, { mode: "tunnel", status: local }));
   assert.match(html, /href="https:\/\/dash\.cloudflare\.com\/\?to=\/:account\/tunnels" target="_blank" rel="noopener noreferrer"[^>]*>Open Cloudflare Tunnels/);
-  assert.doesNotMatch(html, /name="connectorToken"/);
+  assert.match(html, /Connect the Cloudflare tunnel.*Docker.*Don’t run/);
+  assert.match(html, /not a Cloudflare management API token/);
+  const password = html.match(/<input type="password"[^>]*name="connectorToken"[^>]*>/);
+  assert.ok(password);
+  assert.doesNotMatch(password[0], /value=|pattern=/);
+  assert.doesNotMatch(html, /name="consoleUrl"|Publish the Console hostname|Verify public access/);
 });
 
-test("a failed credential-bearing apply clears the field without displaying an echoed token", async (t) => {
+test("a failed Connect clears the field, ignores echoed credentials, and can be retried", async (t) => {
   const token = "synthetic-connector-credential";
   const credential = { value: token };
-  const inputs = { mode: "tunnel", consoleUrl: publicUrl } as const;
-  const result = { ...byoTunnel, appDomains: [], dnsRequired: false };
-  t.mock.method(globalThis, "fetch", async () => Response.json({ error: `Unexpected response: ${token}` }, { status: 502 }));
-  await assert.rejects(applyHosting({ inputs, result }, credential), /Could not confirm the hosting change/);
+  const result = { ...connected, appDomains: [], dnsRequired: false };
+  const fetchMock = t.mock.method(globalThis, "fetch", async () => Response.json(result));
+  fetchMock.mock.mockImplementationOnce(async () => Response.json({ error: `Unexpected response: ${token}` }, { status: 502 }));
+  await assert.rejects(connectHosting(credential), (error: Error) => {
+    assert.match(error.message, /Could not connect the Cloudflare connector on the OMA host/);
+    assert.doesNotMatch(error.message, new RegExp(token));
+    return true;
+  });
   assert.equal(credential.value, "");
+  credential.value = token;
+  assert.deepEqual(await connectHosting(credential), result);
+  assert.equal(credential.value, "");
+});
+
+test("reloading after connection restores the URL step and ignores a stale Private-only failure", () => {
+  const html = renderToStaticMarkup(createElement(HostingEditor, {
+    initial: { ...connected, transition: { state: "failed", message: "Old Private-only reset failed" } },
+  }));
+  assert.match(html, /Private only.*Cloudflare connector connected/);
+  assert.match(html, /Console is still private/);
+  assert.match(html, /Set the Console URL.*name="consoleUrl"/);
+  assert.match(html, /Review change/);
+  assert.doesNotMatch(html, /name="connectorToken"|Hosting change failed|Old Private-only reset failed|Verify public access/);
+});
+
+test("Connect explains a typed Docker ownership conflict without showing the response's error text", async (t) => {
+  const field = { value: "synthetic-connector-credential" };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ code: "CONNECTOR_OWNERSHIP_CONFLICT", error: "synthetic-connector-credential" }, { status: 409 }));
+  await assert.rejects(connectHosting(field), (error: Error) => {
+    assert.match(error.message, /existing Docker tunnel resource belongs to a different connector/);
+    assert.doesNotMatch(error.message, /synthetic-connector-credential/);
+    return true;
+  });
+  assert.equal(field.value, "");
+});
+
+test("reloading while the private connector starts offers a status check, not the URL step", () => {
+  const html = renderToStaticMarkup(createElement(HostingEditor, { initial: { ...local, connectorState: "starting" } }));
+  assert.match(html, /Connecting the Cloudflare connector/);
+  assert.match(html, /Check status/);
+  assert.doesNotMatch(html, /name="consoleUrl"|Review change|name="connectorToken"/);
+});
+
+test("a stopped private connector can be retried without exposing a hostname field", () => {
+  const html = renderToStaticMarkup(createElement(HostingEditor, { initial: { ...local, connectorState: "degraded" } }));
+  assert.match(html, /Cloudflare connector not connected/);
+  assert.match(html, /name="connectorToken".*>Try connecting again<\/button>/);
+  assert.doesNotMatch(html, /name="consoleUrl"|Review change/);
 });
 
 test("managed setup requires a host-configured HTTPS origin and confirms it before preview", () => {
@@ -304,6 +440,7 @@ test("managed review shows the pinned origin, identifies the reservation, and wa
   assert.match(html, /https:\/\/hosting\.example\.test/);
   assert.match(html, /inst_synthetic/);
   assert.match(html, /controller assigns the Console URL/);
+  assert.doesNotMatch(html, /How the controller publishes domains/);
   assert.match(html, /Enrollment locks the hosting mode and Console address/);
   const password = html.match(/<input type="password"[^>]*name="enrollmentToken"[^>]*>/);
   assert.ok(password);
@@ -321,21 +458,32 @@ test("a preview with a mismatched or managed mode cannot be applied", async (t) 
   await assert.rejects(planHosting({ mode: "direct" }), /Could not preview/);
 });
 
-test("the confirmation shows exact Console and app domains plus DNS work before Apply", () => {
+test("the confirmation shows the exact Console and app domains and defers detailed DNS instructions", () => {
   const result = { ...direct, applied: false, appDomains: ["first.example.test", "second.example.test"], dnsRequired: true };
   const html = renderToStaticMarkup(createElement(HostingPlanReview, { result, onApply() {}, onEdit() {} }));
   assert.match(html, /No changes have been made/);
   for (const address of [result.consoleUrl, ...result.appDomains]) assert.ok(html.includes(address));
-  assert.match(html, /DNS.*TCP 80.*443/);
+  assert.match(html, /After applying, configure DNS and verify the address/);
+  assert.doesNotMatch(html, /Set up public DNS|Open Cloudflare DNS Records/);
   assert.match(html, /Existing app domains may/);
+  assert.match(html, /Review existing DNS and edge routes, including wildcards/);
   assert.match(html, /turns off public sign-up/);
   assert.match(html, /type="button"[^>]*>Apply hosting changes<\/button>/);
   assert.doesNotMatch(html, /href="https:\/\/console\.example\.test/);
 });
 
+test("DNS guidance for applied hosting distinguishes direct HTTPS from an external proxy", () => {
+  const render = (mode: "direct" | "external") => renderToStaticMarkup(createElement(HostingEditor, {
+    initial: { ...direct, mode },
+  }));
+  assert.match(render("direct"), /A record.*server’s public IPv4.*DNS for each app alias.*AAAA.*TCP 80.*443/);
+  assert.match(render("external"), /A record.*proxy’s public IPv4.*not OMA’s private listener.*CNAME.*proxy hostname.*HTTPS.*original Host/);
+});
+
 test("public forms only expose settings relevant to their selected hosting mode", () => {
-  const render = (initial: Parameters<typeof HostingEditor>[0]["initial"]) =>
-    renderToStaticMarkup(createElement(HostingEditor, { initial }));
+  const render = (status: Parameters<typeof HostingModeFields>[0]["status"]) => renderToStaticMarkup(createElement(HostingModeFields, {
+    mode: status.mode === "direct" || status.mode === "external" ? status.mode : "local", status,
+  }));
   assert.doesNotMatch(render(local), /name="consoleUrl"|name="trustedProxyIps"|name="acmeEmail"/);
   assert.match(render(direct), /name="acmeEmail"[^>]*value="ops@example\.test"/);
   assert.doesNotMatch(render(direct), /name="trustedProxyIps"/);
@@ -352,7 +500,7 @@ test("an in-progress apply does not offer another plan; pending and failure stay
   const applying = render("applying");
   assert.match(applying, /Applying hosting changes/);
   assert.match(applying, /Check status/);
-  assert.doesNotMatch(applying, /Plan hosting|Apply hosting changes/);
+  assert.doesNotMatch(applying, /Choose how to reach|Review change|Apply hosting changes/);
   assert.match(render("pending"), /Pending verification.*Host-side check details/);
   assert.match(render("failed"), /Hosting change failed.*Host-side check details/);
 });
@@ -361,7 +509,22 @@ test("pending HTTPS shows an external check only after local settings are applie
   const render = (applied: boolean) => renderToStaticMarkup(createElement(HostingEditor, {
     initial: { ...direct, applied, transition: { state: "pending" } },
   }));
-  assert.match(render(true), /From a different network, verify DNS.*HTTPS certificate.*expected Console/);
+  assert.match(render(true), /From another network, verify DNS.*HTTPS certificate.*expected Console/);
   assert.match(render(false), /Check status again after the host is ready/);
-  assert.doesNotMatch(render(false), /From a different network/);
+  assert.doesNotMatch(render(false), /From another network/);
+});
+
+test("every applied public hosting mode can record a check and replaces setup guidance after confirmation", () => {
+  for (const status of [direct, { ...direct, mode: "external" as const }, byoTunnel, publicHttp,
+    { ...managedPending, consoleUrl: publicUrl, connectorState: "ready" as const }]) {
+    const pending = renderToStaticMarkup(createElement(HostingEditor, { initial: { ...status, publicAccess: "unconfirmed" } }));
+    assert.match(pending, /Confirm public access/);
+    if (status.mode === "public-http") assert.match(pending, /allowed client.*unencrypted/i);
+    const confirmed = renderToStaticMarkup(createElement(HostingEditor, { initial: { ...status, transition: { state: "pending" }, publicAccess: "confirmed" } }));
+    assert.match(confirmed, /Public access confirmed/);
+    assert.doesNotMatch(confirmed, /Pending verification|Confirm public access|Publish the Console hostname|Set up public DNS/);
+  }
+  for (const initial of [local, managedPending, { ...byoTunnel, connectorState: "starting" as const }, { ...direct, applied: false }]) {
+    assert.doesNotMatch(renderToStaticMarkup(createElement(HostingEditor, { initial })), /Confirm public access/);
+  }
 });

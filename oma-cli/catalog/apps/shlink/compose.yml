@@ -1,0 +1,53 @@
+services:
+  shlink:
+    image: shlinkio/shlink:5.1.9@sha256:248d38c8d7fdba90d9e0c3c7ea9e73ef73ec9f54f7f46faf8f369153cc889aab
+    # Shlink takes its short domain and scheme separately; derive both from the app's public URL.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        case "$$PUBLIC_URL" in https://*) IS_HTTPS_ENABLED=true ;; *) IS_HTTPS_ENABLED=false ;; esac
+        DEFAULT_DOMAIN=$${PUBLIC_URL#*://}
+        export IS_HTTPS_ENABLED DEFAULT_DOMAIN=$${DEFAULT_DOMAIN%/}
+        exec /bin/sh ./docker-entrypoint.sh
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL}
+      DB_DRIVER: postgres
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: shlink
+      DB_USER: shlink
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      INITIAL_API_KEY: ${SHLINK_API_KEY}
+      TIMEZONE: UTC
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:8080/rest/health]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+      start_period: 15s
+  db:
+    image: postgres:17-alpine@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7
+    environment:
+      POSTGRES_USER: shlink
+      POSTGRES_DB: shlink
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      TZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - dump:/dump
+    healthcheck:
+      test: [CMD, pg_isready, -U, shlink, -d, shlink]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+      start_period: 10s
+volumes:
+  pgdata:
+    name: oma_shlink_pgdata
+  dump:
+    name: oma_shlink_dump

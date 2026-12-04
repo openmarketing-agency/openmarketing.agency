@@ -9,9 +9,9 @@ import re
 import secrets
 from threading import Lock
 from time import monotonic
-from urllib.parse import quote
 
 from agent.runtime_scope import bind_profile_scope
+from hermes_cli.oma_workspace.links import approval_path
 
 _PUBLICATION_REF = re.compile(r"([a-z0-9]+(?:-[a-z0-9]+)*)/([a-f0-9]{32})")
 _TASK_REF = re.compile(r"([a-z0-9][a-z0-9_-]{0,63})/([a-z0-9][a-z0-9_-]{0,63})")
@@ -53,8 +53,7 @@ class ChannelActions:
 
         preview = review_pending_publication(self.home, campaign, publication)
         if preview.get("kind") == "directory-listing" and len(preview["content"]["text"]) > _PREVIEW_LIMIT:
-            ref = quote(f"{campaign}-{publication}", safe="")
-            suffix = f" {console_url}/approvals#publication-{ref}" if console_url else ""
+            suffix = f" {console_url}{approval_path(campaign, publication)}" if console_url else ""
             return "Open Approvals in OMA to review the full directory submission and attachments." + suffix
         now = monotonic()
         item = _Confirmation(
@@ -126,8 +125,7 @@ def _review_message(preview: dict, item: _Confirmation, console_url: str) -> str
     if body := _chat_text(content.get("text"), _PREVIEW_LIMIT):
         lines.append(f"Preview: {body}")
     if console_url:
-        ref = quote(f"{item.campaign}-{item.publication}", safe="")
-        lines.append(f"Full review: {console_url}/approvals#publication-{ref}")
+        lines.append(f"Full review: {console_url}{approval_path(item.campaign, item.publication)}")
     elif len(content.get("text", "")) > _PREVIEW_LIMIT or content.get("media"):
         lines.append("Open Approvals in OMA to review the full content and attachments.")
     if terms := preview.get("directory_terms_url"):

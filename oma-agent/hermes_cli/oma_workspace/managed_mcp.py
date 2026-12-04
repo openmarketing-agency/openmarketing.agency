@@ -23,7 +23,7 @@ EXTERNAL_PATH = re.compile(rf"/mcp/external/([a-z0-9][a-z0-9_-]{{0,63}})/([a-z0-
 KEY = re.compile(r"[a-f0-9]{64}")
 APPS = frozenset(CONNECTORS)
 # Apps whose route Workspace answers itself with an authenticated REST passthrough (app_api).
-API_APPS = frozenset({"wordpress", "listmonk"})
+API_APPS = frozenset({"wordpress", "listmonk", "shlink"})
 
 
 # Seconds Workspace waits for one managed-MCP call. OpenScreen renders video on the CPU and its

@@ -6,7 +6,7 @@ import { RESTIC_IMAGE, HELPER_IMAGE } from '../docker/images';
 import { writeVolume } from '../docker/volumes';
 import { hook, verifyApp } from '../apps/hooks';
 import { OmaError, assert } from '../core/errors';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { untar } from '../core/tar';
 import { renderRoutes, syncRoutes } from '../routing';
 import type { Operation } from '../core/operation';
@@ -316,8 +316,12 @@ export async function restoreData(
           if (!/^(compose(?:\.[^.]+)?\.yml|\.env|hooks\/.*)$/.test(file)) continue;
           await write(path.join(ctx.appDir(id), file), value, file === '.env' ? 0o600 : 0o644);
         }
-        // Never publish the snapshot's lock, even briefly: inventory readers do not hold the mutation lock.
-        await ctx.saveApp({ ...snapshotApp, deployment_id, last_backup: current.last_backup });
+        // Never publish snapshot identity or confirmations, even briefly: readers do not hold the mutation lock.
+        const domainAccess = snapshotApp.manifest.routes.filter(route => !route.private).flatMap(route =>
+          [...new Set((snapshotApp.domains[route.name] ?? []).map(alias => alias.replace(/\.$/, '').toLowerCase()))]
+            .map(host => ({ host, route: route.name, generation: randomUUID() })));
+        await ctx.saveApp({ ...snapshotApp, deployment_id, last_backup: current.last_backup,
+          domain_access: domainAccess.length ? domainAccess : undefined });
       } finally {
         await docker(ctx, ['rm', name], { allowFailure: true });
       }

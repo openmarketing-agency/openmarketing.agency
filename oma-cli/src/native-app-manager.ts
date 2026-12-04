@@ -12,6 +12,7 @@ import { provisionWordPress } from './app-manager/wordpress-provision';
 import { ghostCredentialSchema, provisionGhost } from './app-manager/ghost-provision';
 import { provisionListmonk } from './app-manager/listmonk-provision';
 import { openScreenEndpointSchema, provisionOpenScreen } from './app-manager/openscreen-provision';
+import { provisionShlink, shlinkCredentialSchema } from './app-manager/shlink-provision';
 import type { IncidentReader } from './incidents';
 
 const listmonkCredentials = z.strictObject({
@@ -102,6 +103,17 @@ export function createNativeAppBackend(home: string, guard: (target: DeploymentT
         try { return await provisionOpenScreen(ctx, target); }
         catch (error) {
           if (error instanceof OmaError && error.code === 'OPENSCREEN_TARGET_CHANGED') throw new AppBridgeError('stale');
+          throw new AppBridgeError('unavailable');
+        }
+      }),
+      // The admin API key generated for the installed Shlink deployment.
+      shlink: defineCredentialAdapter('shlink', shlinkCredentialSchema, async target => {
+        await ensureReady();
+        const ctx = context();
+        checkManagerHome(ctx);
+        try { return await provisionShlink(ctx, target); }
+        catch (error) {
+          if (error instanceof OmaError && error.code === 'SHLINK_TARGET_CHANGED') throw new AppBridgeError('stale');
           throw new AppBridgeError('unavailable');
         }
       }),

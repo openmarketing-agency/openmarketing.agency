@@ -299,6 +299,17 @@ def _agent_data_dir(home: Path, agent_id: str, name: str) -> Path:
     return path
 
 
+CONSOLE_LINK_GUIDANCE = (
+    "## Console links\n\n"
+    "When you ask someone to do something in OMA or point them at a result, give the link to that exact screen, "
+    "never just its name. Print it with `hermes --run-module hermes_cli.oma_workspace.links <kind> <IDs>`, which "
+    "returns `{\"url\": ...}`: `approval <campaign> <publication ID>` for one approval, `approvals <campaign>` for "
+    "the campaign's queue, `task <board> <task ID>` for a Kanban card, `campaign <campaign> [view]` for a campaign tab "
+    "(`progress`, `overview` for its plan, `analytics`, `agents`, `tools` or `settings`), and `chat <chat ID>`. "
+    "Saving a publication already returns its `approval_url`. Paste the URL as it is; don't build or shorten one.\n\n"
+)
+
+
 def _campaign_context_soul(config_path: Path) -> str:
     oma = config_path.parents[2]
     playbook = oma / "playbook" / "config.yaml"
@@ -422,12 +433,15 @@ def campaign_soul(soul: str, agent_id: str, orchestrator: str, agents: tuple[str
         "When the destination is known, re-run the save command with `--id <id> --revision <revision>` and the full JSON "
         "to update that same record.\n\n"
         "Route authorized edits to existing live content to the publisher instead of saving them as new publications.\n\n"
+        "If your tools include `oma-shlink`, replace each link to the brand's own pages in the content with a short "
+        f"link from `shlink_api`, tagged `{campaign_id}`, so the campaign can count its clicks. Reuse the link you "
+        "made for the same URL rather than creating another, and leave links to other sites as they are.\n\n"
         if agent_id not in (analyst_id, publisher_id) else ""
     )
     return (
         f"{soul.rstrip()}\n\n{campaign_context}\n## Campaign Kanban board\n\n"
         f"Use only `{board}` for this campaign's Kanban work. {board_role}\n\n"
-        f"{blocker_guidance}{blocker_review}"
+        f"{blocker_guidance}{blocker_review}{CONSOLE_LINK_GUIDANCE}"
         f"{analyst_guidance}{humanizer_guidance}{authoring_guidance}{publisher_guidance}"
         "## Campaign scratch directory\n\n"
         f"Use `{scratch}` for this profile's temporary campaign files.\n\n"

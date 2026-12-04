@@ -1,5 +1,6 @@
 """CLI-private OMA archive reader and native release publisher."""
 
+import hashlib
 import json
 import os
 import re
@@ -41,6 +42,34 @@ def unpack_bundle(archive_path, directory):
             copy_member(archive, member, fixed[member.name])
     if seen != BUNDLE_MEMBERS:
         raise ValueError("Missing native bundle members")
+
+
+def verify_console_manifest(archive_path, manifest_id, config_id):
+    digest = re.fullmatch(r"sha256:([a-f0-9]{64})", manifest_id)
+    if not digest or not re.fullmatch(r"sha256:[a-f0-9]{64}", config_id):
+        raise ValueError("Invalid Console image digest")
+    name = f"blobs/sha256/{digest[1]}"
+    content = None
+    # Docker save writes an uncompressed tar. Read only the digest-addressed
+    # manifest; seek past layers and never extract archive paths to disk.
+    with tarfile.open(archive_path, "r:") as archive:
+        for member in archive:
+            if member.name.removeprefix("./") != name:
+                continue
+            if content is not None or not regular_member(member) or member.size > METADATA_LIMIT:
+                raise ValueError("Invalid or duplicate Console image manifest")
+            source = archive.extractfile(member)
+            if source is None:
+                raise ValueError("Missing Console image manifest contents")
+            with source:
+                content = source.read()
+    if content is None or hashlib.sha256(content).hexdigest() != digest[1]:
+        raise ValueError("Console image ID is not a verified manifest in the bundle")
+    manifest = json.loads(content)
+    manifest_types = ("application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json")
+    if (manifest.get("schemaVersion") != 2 or manifest.get("mediaType") not in manifest_types
+            or not isinstance(manifest.get("layers"), list) or manifest["config"]["digest"] != config_id):
+        raise ValueError("Console image manifest does not reference the pinned configuration digest")
 
 
 def member_path(name):
@@ -257,6 +286,8 @@ def main():
     if action == "bundle":
         archive, directory = map(Path, args)
         unpack_bundle(archive, directory)
+    elif action == "console-manifest":
+        verify_console_manifest(*args)
     elif action == "unpack":
         archive, directory, target = args
         directory = Path(directory)

@@ -26,7 +26,7 @@ oma start
 oma status
 ```
 
-Run stack commands from the same project directory as its owner, without `sudo`. The native supervisor and Agent run as your user; the Console runs in Docker with your UID/GID. The Console defaults to `http://localhost:3000`; create the owner privately before configuring a [public hosting mode](docs/hosting-modes.md). Optional operator settings go in `.oma/config.yaml` ([example](config.example.yaml)). After editing it, run `oma stop`, `oma setup`, then `oma start`. Gateway (`18642`), Workspace (`18643`), and Kanban (`19119`) listen on loopback. Use `oma doctor` or `oma logs console --follow` for troubleshooting.
+Run stack commands from the same project directory as its owner, without `sudo`. The native supervisor and Agent run as your user; the Console runs in Docker with your UID/GID. The Console defaults to `http://localhost:3000`; create the owner privately before configuring a [public hosting mode](docs/hosting-modes.md). Optional operator settings go in `.oma/config.yaml` ([example](config.example.yaml)). After editing it, run `oma stop`, `oma reconfigure`, then `oma start`. Gateway (`18642`), Workspace (`18643`), and Kanban (`19119`) listen on loopback. Use `oma doctor` or `oma logs console --follow` for troubleshooting.
 
 The installer uses `https://release.openmarketing.agency` for online installs, update checks (`oma updates`), and upgrades (`oma upgrade`). For a bundle-format release, OMA downloads one matching stack archive and loads the Console image from it; it does not pull OMA Console from GHCR. Pass `X.Y.Z` to select a specific release. For offline use, keep the stack archive and its `.sha256` sidecar together and pass `--bundle /path/to/archive.tar.gz`. The bundle includes the native Agent and Console image, not the CLI or third-party images. See the [bundle instructions](oma-cli/README.md#offline-bundles).
 
@@ -42,7 +42,7 @@ make build-console # Build only the console; no agent or CLI build
 OMA_BUILD_VERSION=X.Y.Z OMA_BUILD_OUT=/path/to/output make build-agent
 make dev-install   # Rebuild the stopped dev Agent from the checkout; keep dev data
 make dev           # Foreground stack with console hot reload; Ctrl+C to stop
-make dev-background # Same stack in the background; returns when ready
+make dev-background # Same stack and hot reload in the background; returns when ready
 ./oma-cli/dist/oma status # Check the local supervisor
 ./oma-cli/dist/oma stop   # Stop either dev mode
 make dev-clean     # Stop and remove dev containers; keep .oma data and images
@@ -50,7 +50,7 @@ make clean-docker-dry-run # Preview a Docker reset for this checkout
 make dev-console   # Standalone console development, without the local agent
 ```
 
-On both macOS and Linux, `make dev-install` builds the Agent from the checkout and `make dev` runs it natively as the logged-in user, with the Console in local Docker. On macOS, Docker reaches the host Agent through `host.docker.internal` (verified with Colima); on Linux, the Console uses host networking. Use distinct ports and state for concurrent installations.
+On both macOS and Linux, checkout and release installations use the same native supervisor, readiness checks, incident monitoring, and service commands. The checkout builds its artifacts locally and adds Console source Watch. Both use local Docker. On macOS, Docker reaches the host Agent through `host.docker.internal`; on Linux, the Console uses host networking. Use separate directories, ports, and credentials for concurrent installations. See the [checkout Docker and migration requirements](oma-cli/README.md#development-and-publishing).
 
 On a Mac the Agent is a macOS process; only Docker's Linux containers run in the Docker VM. Agent profiles are not OS sandboxes.
 
@@ -60,7 +60,7 @@ The OMA supervisor owns the native Gateway. Checkout dev and installed OMA use t
 
 After changing the Workspace port, use **Campaign → Tools → Sync tools** for existing campaigns with OMA-managed or registered External MCP connections. This updates the Workspace URLs saved in their Hermes profiles.
 
-Preview with `make clean-docker-dry-run`, then run `make clean-docker` by itself to apply. This stops the local dev stack and removes this checkout's identifiable Console, Camofox, and catalog containers, networks, volumes, and unused local Console builds. It leaves other projects, shared upstream images, unowned Docker resources, and host files under `.oma` alone. **Data stored only in a removed Docker volume is deleted.** For bind-backed catalog volumes, only the Docker registration is removed; the directory and any files are kept.
+Preview with `make clean-docker-dry-run`, then run `make clean-docker` by itself to apply. It stops the current checkout's dev stack and removes identifiable OMA containers, tunnel resources, networks, volumes, and unused OMA Console images, including leftovers from stopped OMA projects on the same local Docker daemon. It keeps other active projects, unrelated Docker resources, shared upstream images, and host files under `.oma`. **Data stored only in a removed Docker volume is deleted.** For bind-backed volumes, only the Docker registration is removed; the directory and its files are kept.
 
 If setup is blocked by stale catalog volume registrations and the original state and backing directories are already gone, this reset clears those registrations so you can retry setup from scratch. It does not recover missing data or reset a saved installation; use the app manager for normal lifecycle operations on existing apps.
 
@@ -122,7 +122,7 @@ The native Agent reads and writes brands, playbooks, campaigns, and agent record
 
 The console serves [API documentation](http://localhost:3000/docs) and a [database readiness endpoint](http://localhost:3000/health/ready).
 
-Press Ctrl+C to stop `make dev`. For installed stacks, run `oma stop` from the installation directory before copying persistent data (use `sudo /usr/local/bin/oma stop` for an administrator-managed stack).
+Press Ctrl+C to stop `make dev` or `oma dev`. For an installed stack, use `oma start --foreground` for the same behavior; plain `oma start` still runs in the background. Repeated Ctrl+C presses do not cut the shutdown short: the command waits for its containers and native Gateway to stop. Before copying persistent data from a background stack, run `oma stop` from the installation directory (use `sudo /usr/local/bin/oma stop` for an administrator-managed stack).
 
 ### Optional Camofox
 

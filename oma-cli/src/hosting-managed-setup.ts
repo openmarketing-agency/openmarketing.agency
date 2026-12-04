@@ -23,12 +23,13 @@ const failureMessages = {
   local: 'Managed Hosting could not prepare this installation. Inspect the saved Hosting settings and use private host recovery if needed.',
   connector: 'The managed connector could not start. Check oma doctor and resume setup without the enrollment token.',
   reservation: 'The controller did not return the reserved Console hostname. Managed Hosting did not publish a different hostname.',
-  publication: 'Managed Console provisioning did not complete. Check oma doctor and resume setup without the enrollment token.',
+  publication: 'Managed hostname provisioning did not complete. Check controller support and resume setup without the enrollment token.',
 } as const;
 const publicationState = z.enum(['unpublished', 'unverified', 'pending', 'live']);
 const job = z.strictObject({ version: z.literal(1), installationId: z.string().max(128), provisioningUrl: z.string().max(2048),
   operation: z.enum(['queued', 'running', 'complete', 'failed']), publication: publicationState,
   workerId: z.uuid().optional(), consoleUrl: z.string().max(512).optional(),
+  appPublication: z.enum(['pending', 'live']).optional(),
   failure: z.enum(['launch', 'owner', 'local', 'connector', 'reservation', 'publication']).optional(),
 }).refine(record => (record.operation === 'running') === !!record.workerId
   && (record.operation === 'failed') === !!record.failure && (record.publication === 'unpublished' || !!record.consoleUrl));
@@ -214,7 +215,8 @@ async function probeConnector(directory: string): Promise<ManagedSetupState['con
     if (!readManagedConnectorState(oma)) return 'missing';
     const { docker } = await hostingTarget(directory);
     const { managedConnectorStatus } = await import('./managed-tunnel-connector');
-    return (await managedConnectorStatus(oma, docker)).state;
+    const connector = (await managedConnectorStatus(oma, docker)).state;
+    return connector === 'connected' ? 'unavailable' : connector;
   } catch { return 'unavailable'; }
 }
 
@@ -235,9 +237,10 @@ export async function readManagedSetupState(directory: string, probe = probeConn
   const publication = record?.publication ?? (legacy?.platformManaged ? 'unverified' : 'unpublished');
   const recover = operation === 'failed' || operation === 'interrupted';
   const message = operation === 'interrupted' ? 'The managed Hosting worker stopped before completing. Resume setup without the enrollment token.'
-    : record?.failure ? failureMessages[record.failure] : undefined;
+    : record?.failure ? failureMessages[record.failure]
+    : record?.appPublication === 'pending' ? 'The controller is still verifying the configured app hostnames.' : undefined;
   return { enrolled: true, operation, connector, publication,
-    canResume: recover || operation !== 'running' && (publication !== 'live' || connector !== 'ready'),
+    canResume: recover || operation !== 'running' && (publication !== 'live' || connector !== 'ready' || record?.appPublication === 'pending'),
     ...(consoleUrl ? { consoleUrl } : {}),
     ...(message ? { message } : {}),
   };
@@ -280,6 +283,7 @@ export async function runManagedSetupWorker(directory: string, injected?: Manage
       await deps.startConnector();
       failure = 'publication';
       const result = await provisionHostedConsole(oma, { ...deps, request: async (action, body) => {
+        if (action === 'activate-apps') return deps.request(action, body);
         if (action === 'activate-console') {
           // A timeout might mean the controller accepted the request. Never claim live from local readiness.
           update({ publication: 'unverified' });
@@ -293,7 +297,7 @@ export async function runManagedSetupWorker(directory: string, injected?: Manage
         update({ consoleUrl });
         return response;
       } });
-      update({ operation: 'complete', workerId: undefined, publication: result.status });
+      update({ operation: 'complete', workerId: undefined, publication: result.status, appPublication: result.appPublication?.status });
     } catch {
       update({ operation: 'failed', workerId: undefined, failure });
     }

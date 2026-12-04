@@ -17,12 +17,12 @@ oma-cli:
 
 
   # Host Docker client settings checked by oma, not forwarded to the services.
-  OMA_DOCKER_BIN:     # macOS installed stack only: optional absolute administrator-owned Docker executable; default /usr/local/bin/docker. Pinned on first install.
-  DOCKER_HOST:        # macOS install: optional local Unix Docker socket, pinned on first install. Linux install: use the default rootful socket. Checkout dev: uses the selected local Docker endpoint.
-  DOCKER_CONTEXT:     # Checkout dev can select a local context. Installed stacks use their local socket, not a remote or rootless context.
+  OMA_DOCKER_BIN:     # macOS: optional absolute trusted Docker executable. Caller-owned installs and checkout dev discover Docker via PATH; administrator default is /usr/local/bin/docker.
+  DOCKER_HOST:        # macOS: explicit local unix:///… socket overrides context discovery before the first pin. Linux: use the default rootful socket.
+  DOCKER_CONTEXT:     # Caller-owned macOS: selects a local context at first install or first checkout start. An existing installation keeps its pinned local socket.
 ```
 
-Native service ports must be distinct and in the range 1024–65535. Traefik can use standard HTTP/HTTPS ports; its local Console port may share the HTTP entrypoint only on loopback. For DNS and TLS options, see [Console and catalog domains](ingress.md). To apply operator file changes to an existing stack, run `sudo oma stop`, `sudo oma setup`, then `sudo oma start` from the installation directory. The released CLI uses its embedded release base. Without an embedded base or `OMA_R2_PUBLIC_URL`, the CLI uses `https://release.openmarketing.agency`. Offline bundles do not need this setting.
+Native service ports must be distinct and in the range 1024–65535. Traefik can use standard HTTP/HTTPS ports; its local Console port may share the HTTP entrypoint only on loopback. For DNS and TLS options, see [Console and catalog domains](ingress.md). To apply operator file changes to an existing stack, run `oma stop`, `oma reconfigure`, then `oma start` from the installation directory. Use `sudo` for an administrator-managed installation. The released CLI uses its embedded release base. Without an embedded base or `OMA_R2_PUBLIC_URL`, the CLI uses `https://release.openmarketing.agency`. Offline bundles do not need this setting.
 
 ## OMA Agent — native services
 

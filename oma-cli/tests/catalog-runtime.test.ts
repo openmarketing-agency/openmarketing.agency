@@ -6,14 +6,17 @@ import { parse, stringify } from 'yaml';
 import { CatalogDockerUnavailable, probeConsoleIngress, syncCatalogRuntime, validateCatalogIngress } from '../src/catalog-runtime';
 import { loadManifest } from '../src/app-manager/catalog';
 import { Context } from '../src/app-manager/core/context';
+import { confirmDomainAccess, listDomains } from '../src/app-manager/apps/domains';
 import { write, writeJson } from '../src/app-manager/core/fs';
-import { consoleNetwork, consoleRouteFile, consoleRoutes } from '../src/app-manager/routing';
+import { consoleNetwork, consoleRouteFile, consoleRoutes, renderRoutes } from '../src/app-manager/routing';
 import { resolveNativeSettings, planConsoleIngress } from '../src/native-compose';
 import { queueHostingApply, runQueuedHostingApply } from '../src/hosting-settings-apply';
 import { randomUUID } from 'node:crypto';
 import { managedConnectorStatePath } from '../src/managed-tunnel-peer';
 import * as connector from '../src/managed-tunnel-connector';
 import { catalogFixture } from './fixtures/catalog-runtime';
+
+const tunnelId = 'a'.repeat(64);
 
 async function fixture(run: (ctx: Context, oma: string, calls: string[], fail: Set<string>) => Promise<void>) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'oma-catalog-runtime-')));
@@ -32,9 +35,9 @@ async function fixture(run: (ctx: Context, oma: string, calls: string[], fail: S
       Name: consoleNetwork(ctx), Driver: 'bridge', Internal: true, Labels: { 'oma.core.console': ctx.namespace },
     }]) : argv[1] === 'volume' && argv[2] === 'inspect' ? JSON.stringify([{
       Options: { device: ctx.volumeDirectory(argv[3]), type: 'none', o: 'bind' },
-    }]) : action === 'inspect' ? JSON.stringify([{ Config: { Labels: {
+    }]) : action === 'inspect' ? JSON.stringify([{ Id: tunnelId, Config: { Labels: {
       'oma.instance': 'inst_fixture', 'oma.tunnel.app': 'wordpress',
-    } }, State: { Running: !calls.includes(`stop ${id}`) } }]) : '';
+    } }, State: { Running: !calls.includes(`stop ${tunnelId}`) } }]) : '';
     return spawn(['/bin/sh', '-c', 'printf "%s" "$1"; exit "$2"', 'fake-docker', reply, fail.has(call) ? '1' : '0'], options);
   }) as typeof Bun.spawn);
   try { await run(ctx, oma, calls, fail); }
@@ -61,11 +64,12 @@ async function installFixture(ctx: Context) {
   }
 }
 
-test('catalog activation publishes only the dedicated public HTTP Console entrypoint', () => fixture(async (ctx, oma) => {
+test('Public HTTP routes exact app aliases and the Console on one port without promoting local defaults', () => fixture(async (ctx, oma) => {
   await installFixture(ctx);
   const app = (await ctx.apps()).find(row => row.id === 'wordpress')!;
   const route = app.manifest.routes.find(row => !row.private)!;
   await ctx.saveApp({ ...app, domains: { [route.name]: ['saved.example.test'] } });
+  await renderRoutes(ctx, await ctx.app(app.id));
   const settings = resolveNativeSettings({ ingress: { mode: 'public-http' },
     console: { url: 'http://203.0.113.10:3000', registrationEnabled: false } });
   await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
@@ -76,8 +80,88 @@ test('catalog activation publishes only the dedicated public HTTP Console entryp
   const { http } = parse(await readFile(ctx.p('system', 'traefik', 'dynamic', consoleRouteFile), 'utf8'));
   expect(http.routers['oma-core-console'].entryPoints).toEqual(['public-console']);
   expect(http.routers['oma-core-console-recovery'].entryPoints).toEqual(['web']);
+  const appRouters = async () => parse(await readFile(ctx.p('system', 'traefik', 'dynamic', 'wordpress.yml'), 'utf8')).http.routers;
+  const publicRouters = Object.values(await appRouters()).filter((router: any) => router.entryPoints.includes('public-console'));
+  expect(publicRouters).toEqual([expect.objectContaining({ rule: 'Host(`saved.example.test`)', service: `wordpress-${route.name}` })]);
   await syncCatalogRuntime(oma, 'start', undefined, undefined, resolveNativeSettings({}));
   expect((await compose()).services.traefik.ports).toEqual(['127.0.0.1:3000:80', '127.0.0.1:8090:8090']);
+  expect(Object.values(await appRouters()).some((router: any) => router.entryPoints.includes('public-console'))).toBe(false);
+}));
+
+test('reapplying an unchanged public target preserves a receipt, but switching away and back invalidates it', () => fixture(async (ctx, oma) => {
+  await installFixture(ctx);
+  const app = await ctx.app('wordpress');
+  const route = app.manifest.routes[0].name, host = 'saved.example.test';
+  await ctx.saveApp({ ...app, domains: { [route]: [host] } });
+  const settings = resolveNativeSettings({ ingress: { mode: 'public-http' },
+    console: { url: 'http://203.0.113.10:3000', registrationEnabled: false } });
+  const apply = () => syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+  const access = async () => (await listDomains(ctx, app.id)).routes[0].public_access?.[0];
+  await apply();
+  const target = (await access())!;
+  const confirmation = { action: 'confirm-public-access', host, route, revision: target.revision } as const;
+  await confirmDomainAccess(ctx, app.id, confirmation);
+  await apply();
+  expect(await access()).toMatchObject({ revision: target.revision, confirmed_at: expect.any(String) });
+  await syncCatalogRuntime(oma, 'start', undefined, undefined, resolveNativeSettings({}));
+  expect(await access()).toBeUndefined();
+  await apply();
+  expect((await access())?.revision).not.toBe(target.revision);
+  expect(await access()).not.toHaveProperty('confirmed_at');
+  await expect(confirmDomainAccess(ctx, app.id, confirmation)).rejects.toMatchObject({ code: 'DOMAIN_CONFIRMATION_STALE' });
+}));
+
+test('direct and external HTTPS provide a confirmation target matching the applied alias origin', () => fixture(async (ctx, oma) => {
+  await installFixture(ctx);
+  const app = await ctx.app('wordpress');
+  const route = app.manifest.routes[0].name, host = 'saved.example.test';
+  await ctx.saveApp({ ...app, domains: { [route]: [host] } });
+  for (const [settings, expected] of [
+    [resolveNativeSettings({ console: { url: 'https://console.example.test:18443' }, ingress: {
+      mode: 'direct', httpsPort: 18443, acmeEmail: 'operator@example.test',
+    } }), `https://${host}:18443`],
+    [resolveNativeSettings({ console: { url: 'https://console.example.test' }, ingress: {
+      mode: 'external', httpPort: 18080, trustedProxyIps: ['192.0.2.1'],
+    } }), `https://${host}`],
+  ] as const) {
+    await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+    const pending = (await listDomains(ctx, app.id)).routes[0].public_access?.[0];
+    expect(pending).toMatchObject({ host, url: expected });
+    expect(pending?.revision).toMatch(/^[a-f0-9]{64}$/);
+    expect(pending).not.toHaveProperty('confirmed_at');
+    await confirmDomainAccess(ctx, app.id, { action: 'confirm-public-access', host, route, revision: pending!.revision });
+    expect((await listDomains(ctx, app.id)).routes[0].public_access?.[0]).toHaveProperty('confirmed_at');
+  }
+}));
+
+test('own and enrolled tunnel aliases use the restricted connector entrypoint, not the local app listener', () => fixture(async (ctx, oma) => {
+  await installFixture(ctx);
+  const app = (await ctx.apps()).find(row => row.id === 'wordpress')!;
+  const route = app.manifest.routes.find(row => !row.private)!;
+  await ctx.saveApp({ ...app, domains: { [route.name]: ['saved.example.test'] } });
+  const peer = '10.11.12.10', consoleUrl = 'https://console.example.test';
+  const mock = spyOn(connector, 'startManagedConnector').mockResolvedValue(undefined);
+  try {
+    for (const mode of ['own', 'cloud'] as const) {
+      await writeJson(managedConnectorStatePath(oma), { version: 1, owner: randomUUID(), mode, consoleUrl, peer, enabled: true,
+        ...(mode === 'own' ? { activation: 'active' } : { installationId: 'fixture', provisioningUrl: 'https://control.example.test' }) }, 0o600);
+      const settings = resolveNativeSettings({ ingress: { mode: 'tunnel', httpPort: 18080 },
+        console: { url: consoleUrl, registrationEnabled: false, ...(mode === 'cloud' ? { platformManaged: true } : {}) } }, false, peer);
+      await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
+      const pending = (await listDomains(ctx, app.id)).routes[0].public_access?.[0];
+      expect(pending).toMatchObject({ host: 'saved.example.test', url: 'https://saved.example.test' });
+      expect(pending?.revision).toMatch(/^[a-f0-9]{64}$/);
+      expect(pending).not.toHaveProperty('confirmed_at');
+      await confirmDomainAccess(ctx, app.id, { action: 'confirm-public-access', host: pending!.host, route: route.name, revision: pending!.revision });
+      expect((await listDomains(ctx, app.id)).routes[0].public_access?.[0]).toHaveProperty('confirmed_at');
+      const { routers } = parse(await readFile(ctx.p('system', 'traefik', 'dynamic', 'wordpress.yml'), 'utf8')).http;
+      const aliases = Object.values(routers).filter((router: any) => router.rule.includes('saved.example.test'));
+      expect(aliases).toEqual([expect.objectContaining({ rule: 'Host(`saved.example.test`) && (ClientIP(`10.11.12.10`))', entryPoints: ['oma-tunnel'], service: `wordpress-${route.name}` })]);
+      expect(Object.values(routers).filter((router: any) => router.entryPoints.includes('oma-tunnel'))).toEqual(aliases);
+      const staticConfig = parse(await readFile(ctx.p('system', 'traefik', 'traefik.yml'), 'utf8'));
+      expect(staticConfig.entryPoints['oma-tunnel']).toEqual({ address: ':8093' });
+    }
+  } finally { mock.mockRestore(); }
 }));
 
 test('public HTTP readiness verifies both recovery and the exact public host locally', () => catalogFixture(async ({ ctx, oma, configure }) => {
@@ -154,9 +238,8 @@ test('a queued own-tunnel socket proof failure rolls back while ordinary boot ke
 test('stack shutdown stops its catalog projects and live tunnel without changing which apps come back', async () => fixture(async (ctx, oma, calls) => {
   await installFixture(ctx);
   const locks = await Promise.all((await ctx.apps()).map(app => readFile(ctx.p('apps', app.id, 'app.lock.json'), 'utf8')));
-  const tunnel = `${ctx.appProject('wordpress')}-tunnel`;
   await syncCatalogRuntime(oma, 'stop');
-  expect(calls).toContain(`stop ${tunnel}`);
+  expect(calls).toContain(`stop ${tunnelId}`);
   expect(calls).toContain(`stop ${ctx.appProject('wordpress')}`);
   expect(calls).toContain(`stop ${ctx.appProject('ghost')}`);
   expect(calls.at(-1)).toBe(`stop ${ctx.appProject('traefik')}`);
@@ -209,6 +292,7 @@ test('an unchanged route refreshes stale Console reservation metadata without re
   await syncCatalogRuntime(oma, 'start', undefined, undefined, settings);
   expect(JSON.parse(await readFile(reservation, 'utf8'))).toEqual({
     host: 'console.example.test', external_https: true, trusted_peers: ['192.0.2.1'],
+    app_alias_hosting: { mode: 'external', target: expect.stringMatching(/^[a-f0-9]{64}$/), revision: expect.any(String) },
   });
   expect(calls.filter(call => call.endsWith(ctx.appProject('traefik')))).toEqual([`up ${ctx.appProject('traefik')}`]);
 }));

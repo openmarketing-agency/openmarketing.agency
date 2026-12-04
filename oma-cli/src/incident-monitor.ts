@@ -1,8 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { CatalogHealthSample, CatalogObservation } from './catalog-health';
 import type { Incident, IncidentInput, ServiceEvidence, incidentJournal } from './incidents';
+import type { NativeAgentService } from './native-agent';
 
 type Journal = ReturnType<typeof incidentJournal>;
+type CoreHealthSample = Readonly<Record<NativeAgentService, boolean>>;
 type Service = CatalogObservation['services'][number];
 type Observed = { bad: number; good: number; services: Map<string, number>;
   restarts: { at: number; count: number }[]; };
@@ -43,7 +45,23 @@ function trackRestarts(previous: Observed, services: Service[], at: number) {
 
 export function incidentMonitor(journal: Journal, warn: (message: string) => void = () => {}) {
   let previous = new Map<string, Observed>(), instance = '';
+  const core = new Map<string, { bad: number; good: number }>();
   let dockerMisses = 0, dockerHits = 0, publishing = false;
+  function observeCore(sample: CoreHealthSample | null, at = Date.now()) {
+    if (!sample) { core.clear(); return; }
+    for (const [service, healthy] of Object.entries(sample)) {
+      const current = core.get(service) ?? { bad: 0, good: 0 };
+      core.set(service, current);
+      const subject = coreSubject(service);
+      if (healthy) {
+        current.bad = 0;
+        if (++current.good >= 2) journal.recover(subject, at);
+      } else {
+        current.good = 0;
+        if (++current.bad >= 2) journal.record({ ...subject, evidence: { reason: 'unhealthy' } }, at);
+      }
+    }
+  }
   function unavailable(at = Date.now()) {
     previous.clear();
     dockerHits = 0;
@@ -86,8 +104,9 @@ export function incidentMonitor(journal: Journal, warn: (message: string) => voi
       warn('Maintenance board delivery is pending. Check the Maintenance profile and board, then run oma doctor.');
     } finally { publishing = false; }
   }
-  async function run({ signal, blocked, probe, publish }: { signal: AbortSignal; blocked(): boolean;
-    probe(): Promise<CatalogHealthSample | null>; publish(incident: Incident): Promise<string | null> }) {
+  async function run({ signal, blocked, probe, probeCore, publish }: { signal: AbortSignal; blocked(): boolean;
+    probe(): Promise<CatalogHealthSample | null>; probeCore(): Promise<CoreHealthSample>;
+    publish(incident: Incident): Promise<string | null> }) {
     let nextSample = 0, nextPrune = 0;
     while (!signal.aborted) {
       try {
@@ -95,19 +114,21 @@ export function incidentMonitor(journal: Journal, warn: (message: string) => voi
           const at = Date.now();
           if (at >= nextSample) {
             nextSample = at + 30_000;
-            const sample = await probe().then(value => ({ value }), () => null);
+            const [catalog, native] = await Promise.allSettled([probe(), probeCore()]);
             if (signal.aborted) break;
             if (!blocked()) {
-              if (sample) observe(sample.value, at);
+              observeCore(native.status === 'fulfilled' ? native.value : null, at);
+              if (native.status === 'rejected') warn('OMA could not check native Agent API health. Run oma doctor.');
+              if (catalog.status === 'fulfilled') observe(catalog.value, at);
               else unavailable(at);
-            }
+            } else { observe(null); observeCore(null); }
           }
           if (!blocked()) await deliver(publish);
           if (at >= nextPrune) { journal.prune(at); nextPrune = at + 60 * 60_000; }
-        } else observe(null);
+        } else { observe(null); observeCore(null); }
       } catch { warn('The OMA incident journal could not be updated. Check host storage and permissions.'); }
       await delay(5_000, undefined, { signal }).catch(() => {});
     }
   }
-  return { observe, unavailable, deliver, run };
+  return { observe, observeCore, unavailable, deliver, run };
 }

@@ -101,8 +101,8 @@ const literal = (value: string) => value.replaceAll('$', () => '$$'); // prevent
 // Watch can copy an entire changed directory without checking its descendants against ignores.
 const consoleWatchPaths = ['app', 'components', 'lib', 'public', 'scripts', 'next.config.ts', 'proxy.ts', 'tsconfig.json'];
 
-export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, devSource, bridgeDev = false, localDev = false, ingressBackend }: {
-  consoleImage: string; camofox?: string; uid: number; gid: number; settings: NativeSettings; devSource?: string; bridgeDev?: boolean; localDev?: boolean; ingressBackend?: ConsoleBackend;
+export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, devSource, bridgeDev = false, ingressBackend }: {
+  consoleImage: string; camofox?: string; uid: number; gid: number; settings: NativeSettings; devSource?: string; bridgeDev?: boolean; ingressBackend?: ConsoleBackend;
 }) {
   if (devSource && !isAbsolute(devSource)) throw new Error('Console watch source must be absolute.');
   if (!Number.isInteger(uid) || uid < 1 || !Number.isInteger(gid) || gid < 1) throw new Error('Console must run as non-root.');
@@ -120,7 +120,7 @@ export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, d
       ...(useRelay ? { depends_on: ['console-relay'] } : {}),
       environment: {
         ...Object.fromEntries(Object.entries(settings.console).map(([key, value]) => [key, literal(value)])),
-        OMA_ENVIRONMENT: devSource ? 'development' : 'production', OMA_CONSOLE_DB_ROLLBACK: '1',
+        OMA_ENVIRONMENT: 'production', OMA_CONSOLE_DB_ROLLBACK: '1',
         HOSTNAME: consoleHost, PORT: String(backendPort), OMA_CONSOLE_PORT: String(ports.console), OMA_DATA_DIR: '/app/data',
         OMA_AGENT_URL: `http://${agentHost}:${ports.gateway}`, OMA_WORKSPACE_URL: `http://${agentHost}:${ports.workspace}`,
         ...(bridgeDev ? { OMA_WORKSPACE_DOCKER_BRIDGE: '1' } : {}),
@@ -138,21 +138,21 @@ export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, d
       } : {}),
     },
     ...(useRelay ? { 'console-relay': {
-      image: literal(consoleImage), init: true, restart: localDev ? 'no' : 'unless-stopped', read_only: true,
+      image: literal(consoleImage), init: true, restart: 'unless-stopped', read_only: true,
       cap_drop: ['ALL'], security_opt: ['no-new-privileges:true'], user: `${uid}:${gid}`,
       entrypoint: relayEntrypoint, command: [], environment: { PORT: String(backendPort) },
       networks: { oma_console: { aliases: [consoleBackendName] } },
       volumes: [{ type: 'bind', source: `./.oma/${relayDirectory}`, target: relayMount, read_only: true, bind: noChown }],
     } } : {}),
     ...(camofox ? { camofox: {
-      image: literal(camofox), profiles: ['browser'], init: true, restart: localDev ? 'no' : 'unless-stopped', shm_size: '512m',
-      ...(localDev ? { networks: ['browser'] } : {}),
+      image: literal(camofox), profiles: ['browser'], init: true, restart: 'unless-stopped', shm_size: '512m',
+      networks: ['browser'],
       ports: [`127.0.0.1:${ports.camofox}:9377`],
       environment: { CAMOFOX_API_KEY: '${OMA_CAMOFOX_API_KEY:-}', CAMOFOX_ACCESS_KEY: '${OMA_CAMOFOX_API_KEY:-}' },
       healthcheck: { test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:9377/health').then(async r=>{const b=await r.json();if(!r.ok||!b.ok||!b.browserConnected||!b.browserRunning)process.exit(1)}).catch(()=>process.exit(1))"], interval: '10s', timeout: '5s', retries: 15, start_period: '30s' },
     } } : {}),
-  }, ...((localDev && camofox) || ingressBackend ? { networks: {
-    ...(localDev && camofox ? { browser: {} } : {}),
+  }, ...(camofox || ingressBackend ? { networks: {
+    ...(camofox ? { browser: {} } : {}),
     ...(bridgeDev && ingressBackend ? { default: {} } : {}),
     ...(ingressBackend ? { oma_console: { external: true, name: ingressBackend.network } } : {}),
   } } : {}) }, null, 2) + '\n';

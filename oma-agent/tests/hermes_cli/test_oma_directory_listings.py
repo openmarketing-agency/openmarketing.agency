@@ -10,6 +10,7 @@ from hermes_cli.kanban_db_dispatch import dispatch_once
 from hermes_cli.oma_campaigns import connection_state, directory_ledger, directory_listings, publications
 from hermes_cli.oma_campaigns.directory_provider import DirectoryProviderError
 from hermes_cli.oma_campaigns.source import read_mapping
+from hermes_cli.oma_workspace.channel_actions import ChannelActions
 from tests.oma_campaign_fixtures import bundle
 
 AUTHOR = "demo__worker"
@@ -293,3 +294,16 @@ def test_shapeless_terms_are_reviewed_even_in_yolo_mode(directory_campaign):
     assert saved["directory_terms_url"] == "https://shapelessai.com/ai-tools/terms"
     approved = publications.approve_publication(home, "demo", saved["id"], 1, "operator")
     assert approved["approval"]["source"] == "human" and approved["task_id"]
+
+
+def test_long_directory_review_links_to_the_full_approval(directory_campaign):
+    home, _ = directory_campaign
+    draft = {**DRAFT, "content": {**DRAFT["content"], "text": DRAFT["content"]["text"] * 40}}
+    publication_id = publications.save_publication(home, "demo", AUTHOR, draft)["id"]
+
+    message = ChannelActions(home).approval(
+        ("telegram", "owner"), ["review", f"demo/{publication_id}"], "https://console.example",
+    )
+
+    assert f"https://console.example/approvals/demo/{publication_id}" in message
+    assert "/approval confirm" not in message

@@ -6,8 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { Context } from '../src/app-manager/core/context';
-import { queryDevSupervisor } from '../src/dev-control';
-import { runDevSession } from '../src/dev-session';
+
 import { CloudflareTunnel } from '../src/managed-tunnel-cloudflare';
 import { parseTunnelCommand } from '../src/managed-tunnel-command';
 import * as connector from '../src/managed-tunnel-connector';
@@ -17,6 +16,8 @@ import * as native from '../src/native-stack';
 import { nativeDeploymentSettings } from '../src/native-compose';
 import { hostNativePlatform, nativeAgentAsset, type NativeManifest } from '../src/release';
 import * as stack from '../src/stack';
+import * as nativeDocker from '../src/native-docker';
+import { withStackOperation } from '../src/stack-operation';
 
 const accountId = 'a'.repeat(32), zoneId = 'b'.repeat(32);
 const owner = '26fe06fb-4532-42b1-b20e-b346722574b4';
@@ -59,7 +60,6 @@ async function devFixture(testRun: (paths: { root: string; oma: string; trace: s
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'omt-'))), oma = join(root, '.oma');
   const socket = join(root, 'docker.sock'), endpoint = `unix://${socket}`, server = createServer();
   const docker = join(root, 'docker'), trace = join(root, 'docker.log'), events: string[] = [];
-  let session: ReturnType<typeof runDevSession> | undefined;
   try {
     for (const dir of ['.oma/agent-runtime/releases/dev', '.oma/agent', '.oma/console', 'oma-agent/scripts/bundles', 'oma', 'oma-console/scripts']) {
       mkdirSync(join(root, dir), { mode: 0o700, recursive: true });
@@ -67,6 +67,7 @@ async function devFixture(testRun: (paths: { root: string; oma: string; trace: s
     for (const file of ['oma-agent/scripts/bundles/native.py', 'oma/pyproject.toml', 'oma-console/scripts/compose-startup.cjs',
       '.oma/agent-runtime/releases/dev/manifest.json']) writeFileSync(join(root, file), '{}', { mode: 0o600 });
     writeFileSync(join(oma, 'local-dev'), '1\n', { mode: 0o600 });
+    writeFileSync(join(oma, 'checkout-runtime.json'), JSON.stringify({ generation: owner, camofox: `ghcr.io/jo-inc/camofox-browser@sha256:${'a'.repeat(64)}` }), { mode: 0o600 });
     writeFileSync(docker, `#!/bin/sh
 printf '%s %s\n' "$DOCKER_HOST" "$*" >> "\${0%/*}/docker.log"
 [ "$1 $2" = 'container inspect' ] || exit 99
@@ -77,32 +78,26 @@ exit 1
       server.once('error', reject);
       server.listen(socket, resolve);
     });
-    session = runDevSession(root, {
-      async prepareDocker() { return { binary: docker, host: endpoint, home: root }; },
-      async setup() { events.push('setup'); },
-      start() {
-        const settings = nativeDeploymentSettings(root);
-        events.push(`start ${settings.console.OMA_APP_URL}`);
-        return { applied: Promise.resolve(settings), async stop() { events.push('stop'); } };
-      },
+    const account = { uid: process.geteuid!(), gid: process.getegid!() };
+    const pin = { schema: 1, agentUser: String(account.uid), identity: account, consoleIdentity: account,
+      docker: { binary: docker, host: endpoint }, settings: nativeDeploymentSettings(root) };
+    const savePin = () => writeFileSync(join(oma, 'native-install.json'), JSON.stringify(pin), { mode: 0o600 });
+    savePin();
+    events.push(`start ${pin.settings.console.OMA_APP_URL}`);
+    const backend = process.platform === 'darwin' ? undefined : spyOn(nativeDocker, 'installedDocker').mockReturnValue({
+      binary: docker, pin: pin.docker, env: { ...nativeDocker.installedBaseEnv, DOCKER_HOST: endpoint }, verify() {}, command() { return ''; },
     });
-    // Consume an early failure while waiting for the socket; cleanup awaits it again.
-    void session.catch(() => {});
-    for (let attempt = 0; attempt < 200 && (!events.length || existsSync(join(oma, '.operation'))); attempt++) {
-      await Bun.sleep(10);
-    }
-    expect(await queryDevSupervisor('status', root)).toBe('ready');
-    await testRun({ root, oma, trace, endpoint, events });
+    const ready = spyOn(stack, 'stackStatus').mockResolvedValue({ version: 'dev', ready: true, services: [] });
+    const restart = spyOn(stack, 'withHostingLifecycle').mockImplementation((_dir, work) => withStackOperation(oma, () => work(async verb => {
+      expect(existsSync(join(oma, '.operation'))).toBe(true);
+      if (verb === 'setup') { pin.settings = nativeDeploymentSettings(root); savePin(); }
+      events.push(verb === 'start' ? `start ${pin.settings.console.OMA_APP_URL}` : verb);
+    })));
+    try { await testRun({ root, oma, trace, endpoint, events }); }
+    finally { restart.mockRestore(); ready.mockRestore(); backend?.mockRestore(); }
   } finally {
-    try {
-      if (session) {
-        await queryDevSupervisor('stop', root);
-        await session;
-      }
-    } finally {
-      if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-      rmSync(root, { recursive: true, force: true });
-    }
+    if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    rmSync(root, { recursive: true, force: true });
   }
 }
 
@@ -256,7 +251,7 @@ test.each([earlier, undefined])('failed local setup restores the prior YAML stat
     return { peer, origin: host };
   });
   const disable = spyOn(connector, 'disableManagedConnector').mockImplementation(async () => { records.push('disable-connector'); });
-  const lifecycle = spyOn(stack, 'lifecycle').mockImplementation(async action => {
+  const lifecycle = spyOn(stack, 'withHostingLifecycle').mockImplementation((_dir, work) => withStackOperation(oma, () => work(async action => {
     records.push(action);
     if (action !== 'setup') return;
     snapshots.push(source());
@@ -266,7 +261,7 @@ test.each([earlier, undefined])('failed local setup restores the prior YAML stat
         OMA_COOKIE_SECURE: 'true' }, ingress: { trustedPeers: [peer] } });
       throw new Error('synthetic local setup failure');
     }
-  });
+  })));
   const ambient = process.env.OMA_REGISTRATION_ENABLED;
   process.env.OMA_REGISTRATION_ENABLED = 'true';
   try {

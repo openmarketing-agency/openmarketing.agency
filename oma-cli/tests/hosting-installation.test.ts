@@ -40,6 +40,7 @@ const root = process.geteuid?.() === 0;
 function prepareDevFixture(dir: string, oma: string) {
   rmSync(join(oma, 'oma-native-stack.json'));
   writeFileSync(join(oma, 'local-dev'), '1\n', { mode: 0o600 });
+  writeFileSync(join(oma, 'checkout-runtime.json'), JSON.stringify({ generation: '12345678-1234-4123-8123-123456789abc', camofox: manifest.images.camofox }), { mode: 0o600 });
   for (const subdirectory of ['agent', 'console', 'agent-runtime/releases/dev']) {
     mkdirSync(join(oma, subdirectory), { mode: 0o700, recursive: true });
   }

@@ -1,19 +1,25 @@
+import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
+import { enrolledTunnelEntry, readManagedConnectorState } from '../../managed-tunnel-peer';
 import type { Context } from '../core/context';
 import { backupBeforeChange } from '../backup';
 import { asError, OmaError } from '../core/errors';
-import { fs, readEnv, saveEnv, write } from '../core/fs';
+import { fs, hash, now, readEnv, saveEnv, write } from '../core/fs';
+import { acquireLock } from '../core/lock';
 import { mutate, planFor } from '../core/operation';
-import { renderRoutes, syncRoutes, templateContext } from '../routing';
+import { publicHttpEntry, renderRoutes, syncRoutes, templateContext } from '../routing';
 import { render } from '../catalog/templates';
 import { up } from '../docker';
 import { hasPublicUrlHook, updatePublicUrl } from '../tunnel/public-url';
 import { linkedEnv, wordpressPublicCompose } from './render';
 import type { AppManifest, InstalledApp, InstanceConfig, OperationPlan } from '../schemas';
 
-export type DomainRoute = { name: string; host: string; domains: string[] };
+type PublicAccess = { host: string; url: string; revision: string; confirmed_at?: string };
+export type DomainRoute = { name: string; host: string; domains: string[]; public_access?: PublicAccess[] };
 export type AppDomains = { routes: DomainRoute[] };
-export type DomainChange = { action: 'add' | 'remove'; route: string; host: string };
+type DomainAliasChange = { action: 'add' | 'remove'; route: string; host: string };
+type DomainConfirmation = { action: 'confirm-public-access'; route: string; host: string; revision: string };
+export type DomainChange = DomainAliasChange | DomainConfirmation;
 
 const canonicalHost = (value: string) => value.replace(/\.$/, '').toLowerCase();
 export function hostname(value: string) {
@@ -34,7 +40,7 @@ async function publicRoutes(ctx: Context, manifest: AppManifest, domains: Instal
   if (!routes.length) return [];
   const templates = await templateContext(ctx, manifest, {}, {}, false);
   return routes.map(({ name }) => ({
-    name, host: hostname(templates.routes![name].host), domains: domains[name] ?? [],
+    name, host: hostname(templates.routes![name].host), domains: [...new Set((domains[name] ?? []).map(canonicalHost))],
   }));
 }
 
@@ -46,10 +52,63 @@ function publicRouteName(manifest: AppManifest, name?: string) {
 }
 
 type DomainSnapshot = AppDomains & { domains: Record<string, string[]> };
+
+async function appAliasTarget(ctx: Context) {
+  if (!ctx.namespace) return;
+  const { ingress, instance_id } = await ctx.config();
+  const raw = await fs.readFile(ctx.p('system', 'traefik', 'console-host.json'), 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (!raw) return;
+  const { host, app_alias_entrypoint: entrypoint, external_https, trusted_peers, app_alias_hosting: hosting } = JSON.parse(raw);
+  if (typeof host !== 'string') return;
+  let mode: string, protocol = 'https', port = 443;
+  if (entrypoint === publicHttpEntry && ingress.public_console_port !== undefined) {
+    mode = 'public-http'; protocol = 'http'; port = ingress.public_console_port;
+  } else if (ingress.tls === 'acme' && ingress.bind_address && !ingress.bind_address.startsWith('127.')) {
+    mode = 'direct'; port = ingress.https_port;
+  } else if (external_https === true && Array.isArray(trusted_peers) && trusted_peers.length) {
+    mode = entrypoint === enrolledTunnelEntry ? 'tunnel' : 'external';
+  } else return;
+
+  const connector = mode === 'tunnel' || mode === 'external' ? readManagedConnectorState(ctx.p('..')) : undefined;
+  const matchesPeer = !!connector && trusted_peers.length === 1 && connector.peer === trusted_peers[0];
+  if (mode === 'tunnel' && (!matchesPeer || !connector.enabled || connector.mode !== 'cloud' && connector.mode !== 'own' ||
+    connector.consoleUrl && URL.parse(connector.consoleUrl)?.hostname !== host)) return;
+  if (mode === 'external' && hosting?.mode === 'legacy-tunnel' && (!matchesPeer || !connector.enabled)) return;
+  const connectorTarget = matchesPeer && (mode === 'tunnel' || hosting?.mode === 'legacy-tunnel' || !hosting && (!connector.mode || connector.mode === 'legacy'))
+    ? [connector.owner, connector.mode, connector.mode === 'cloud' && connector.installationId] : null;
+  return { protocol, port, revision: hash(JSON.stringify([instance_id, mode, host, protocol, port,
+    ingress.bind_address, ingress.http_port, trusted_peers, connectorTarget, hosting?.revision])) };
+}
+
+async function attachPublicAccess(ctx: Context, app: InstalledApp, routes: DomainRoute[]) {
+  if (!routes.some(route => route.domains.length)) return;
+  const target = await appAliasTarget(ctx);
+  if (!target) return;
+  for (const route of routes) {
+    const definition = app.manifest.routes.find(item => item.name === route.name)!;
+    const aliases = route.domains.flatMap(saved => {
+      const host = saved;
+      const parsed = URL.parse(`http://${host}`);
+      if (!host.includes('.') || host.endsWith('.localhost') || !parsed || parsed.hostname !== host || isIP(host)) return [];
+      const url = `${target.protocol}://${host}${target.port === (target.protocol === 'https' ? 443 : 80) ? '' : `:${target.port}`}`;
+      const record = app.domain_access?.find(item => item.route === route.name && item.host === host);
+      const revision = hash(JSON.stringify([target.revision, app.id, app.deployment_id, app.installed_at, route.name,
+        definition.service, definition.port, host, record?.generation]));
+      const confirmed = record?.confirmation?.revision === revision ? record.confirmation.at : undefined;
+      return [{ host, url, revision, ...(confirmed ? { confirmed_at: confirmed } : {}) }];
+    });
+    if (aliases.length) route.public_access = aliases;
+  }
+}
+
 async function domainSnapshot(ctx: Context, app: InstalledApp, route?: string): Promise<DomainSnapshot> {
   if (route !== undefined) publicRouteName(app.manifest, route);
   const routes = await publicRoutes(ctx, app.manifest, app.domains);
   if (!routes.length) throw new OmaError('PRIVATE_ROUTE', 'This app has no public routes', 9);
+  await attachPublicAccess(ctx, app, routes);
   return { routes, domains: Object.fromEntries(routes
     .filter(({ name }) => route === undefined ? Object.hasOwn(app.domains, name) : route === name)
     .map(({ name, domains }) => [name, domains])) };
@@ -150,15 +209,36 @@ export async function assertInstallDomains(ctx: Context, manifest: AppManifest, 
     reserve(new URL(saved.tunnel.url).hostname, `${manifest.id}'s tunnel`);
 }
 
-export function changeDomains(ctx: Context, id: string, action: DomainChange['action'], host: string, routeName?: string) {
+export function changeDomains(ctx: Context, id: string, action: DomainAliasChange['action'], host: string, routeName?: string) {
   return applyDomains(ctx, id, action, host, routeName);
+}
+
+export async function confirmDomainAccess(ctx: Context, id: string, input: DomainConfirmation): Promise<DomainSnapshot> {
+  const host = hostname(input.host);
+  const release = await acquireLock(ctx.home, { pid: process.pid, opId: randomUUID(), command: 'domain confirm-public-access',
+    started_at: now() }, Number(ctx.opts.lockTimeout ?? 5) * 1000);
+  try {
+    const app = await domainApp(ctx, id);
+    const snapshot = await domainSnapshot(ctx, app, input.route);
+    const alias = snapshot.routes.find(route => route.name === input.route)?.public_access?.find(item => item.host === host);
+    if (alias?.revision !== input.revision) throw new OmaError('DOMAIN_CONFIRMATION_STALE', 'The public alias or hosting target changed. Refresh Domains and check the current URL.', 3);
+    if (alias.confirmed_at) return snapshot;
+    const previous = app.domain_access?.find(item => item.route === input.route && item.host === host);
+    const at = now();
+    app.domain_access = [...(app.domain_access ?? []).filter(item => item !== previous), {
+      route: input.route, host, generation: previous?.generation, confirmation: { revision: alias.revision, at },
+    }];
+    await ctx.saveApp(app);
+    alias.confirmed_at = at;
+    return snapshot;
+  } finally { await release(); }
 }
 
 export function refreshDomainPublicUrl(ctx: Context, id: string, host: string, routeName: string) {
   return applyDomains(ctx, id, 'refresh', host, routeName);
 }
 
-async function applyDomains(ctx: Context, id: string, action: DomainChange['action'] | 'refresh', host: string, routeName?: string):
+async function applyDomains(ctx: Context, id: string, action: DomainAliasChange['action'] | 'refresh', host: string, routeName?: string):
   Promise<DomainSnapshot | OperationPlan> {
   const name = hostname(host);
   const selected = await domainApp(ctx, id);
@@ -182,6 +262,12 @@ async function applyDomains(ctx: Context, id: string, action: DomainChange['acti
       if (action !== 'refresh' && (action === 'add' ? remaining.length !== aliases.length : remaining.length === aliases.length)) return domainSnapshot(ctx, app);
       const next = action === 'add' ? [...aliases, name] : action === 'remove' ? remaining : aliases;
       const candidate = { ...app, domains: { ...app.domains, [route]: next } };
+      if (action !== 'refresh') {
+        const records = (app.domain_access ?? []).filter(item => item.route !== route || item.host !== name);
+        if (action === 'add') records.push({ route, host: name, generation: randomUUID() });
+        if (records.length) candidate.domain_access = records;
+        else delete candidate.domain_access;
+      }
       const result = await domainSnapshot(ctx, candidate);
       await op.step('Apply public domains', async () => {
         const routePath = ctx.p('system', 'traefik', 'dynamic', `${id}.yml`);

@@ -1,8 +1,12 @@
 # OMA hosting modes: Console and CLI setup
 
-**Settings → Hosting** is for the hosting mode and the **Console address only**. Configure individual app hostnames under **Apps → select the app → Domains**.
+**Settings → Hosting** sets the ingress mode for the installation and the Console address. Configure individual app aliases under **Apps → select the app → Domains**.
 
-Both screens link to **Cloudflare DNS Records** in every mode. If Cloudflare manages the domain, select its zone and enter the record in Cloudflare; the link does not prefill or save it. Use your own DNS provider if the domain is hosted elsewhere. Private only needs no public DNS, and the hosting controller manages DNS for its assigned Console hostname. A saved app alias does not make the app reachable through a Console-only tunnel.
+Every public mode uses shared Traefik ingress for the configured Console address and exact aliases of non-private app routes. Private APIs and private recovery are not exposed by that ingress. The tunnel and Public HTTP listeners do not expose generated default app URLs. Saving a hostname configures routing in OMA; it does not by itself publish the hostname at your edge or set up DNS. **Private only** has no public ingress.
+
+For **Direct HTTPS** and an **External reverse proxy**, configure each hostname's record at your DNS provider. For **Tunnel — your Cloudflare**, use **Open Cloudflare Tunnels** from either screen and add a **Published application** route for the hostname. Cloudflare creates the DNS record in the selected zone; there is no separate DNS step. For **Managed tunnel**, the controller handles publication and DNS. Private only and IPv4-only Public HTTP do not need a public hostname record for the Console.
+
+After publishing, open the configured Console address or app alias from another network. Check that it serves the expected Console or app and, for HTTPS, has a valid certificate. For Public HTTP, check from an allowed client and remember that traffic is unencrypted. Select **Confirm public access** in **Settings → Hosting** for the Console, or alongside the exact alias in **Apps → Domains**. This records a manual check; it does not monitor the address, publish anything, or replace controller status. Private hosting and private app routes do not require confirmation.
 
 Use **Settings → Hosting** or `oma hosting setup --mode …` for the modes below. Public HTTP can only be enabled from the host CLI. These instructions require matching CLI and Console builds that support the chosen mode. Managed hosting requires a compatible controller.
 
@@ -15,9 +19,9 @@ All six modes also work in the full checkout stack (`make dev-install`, then `ma
 | **Private only** (`local`) | Nowhere; private HTTP | Loopback, normally `localhost:3000` | No public hostname | Console and CLI |
 | **Direct HTTPS** (`direct`) | OMA’s Traefik | Public TCP `80` and `443`; private recovery remains on loopback | You point DNS at the server; Traefik obtains the certificate | Console and CLI |
 | **External reverse proxy** (`external`) | Your existing proxy or load balancer | HTTP origin, normally `127.0.0.1:8080`; private recovery is separate | You configure DNS, certificates, and forwarding at your edge | Console and CLI |
-| **Tunnel — your Cloudflare** (`tunnel`) | Cloudflare | Private Traefik origin behind an outbound connector; no public inbound VM ports | You configure the hostname in Cloudflare | Private Console or CLI with a connector token |
-| **Managed tunnel — hosting controller** (`managed-tunnel`) | Cloudflare | Private, peer-restricted Traefik origin behind an outbound connector; no public inbound VM ports | The controller reserves and publishes the hostname | Private Console or CLI with a controller reservation and enrollment token |
-| **Public HTTP** (`public-http`) | Nowhere; unencrypted HTTP | Dedicated IPv4 Console listener on the port in the URL; recovery and the shared app listener stay on loopback | You supply the reachable IPv4 address; no DNS required | Host CLI only |
+| **Tunnel — your Cloudflare** (`tunnel`) | Cloudflare | Shared, peer-isolated `http://oma-tunnel-origin:8093` behind an outbound connector; no public inbound VM ports | You configure the hostname in Cloudflare | Private Console or CLI with a connector token |
+| **Managed tunnel — hosting controller** (`managed-tunnel`) | Cloudflare | Same shared, peer-isolated HTTP origin; no public inbound VM ports | The controller reserves and publishes the assigned Console hostname | Private Console or CLI with a controller reservation and enrollment token |
+| **Public HTTP** (`public-http`) | Nowhere; unencrypted HTTP | Shared IPv4 HTTP listener on the port in the Console URL; private recovery stays on loopback | You supply the reachable IPv4 address; no DNS required for the Console | Host CLI only |
 
 `managed-tunnel` is a Console and CLI mode. The host identifies it from protected enrollment state, even while the installation is still private. Do not set `ingress.mode: managed-tunnel` in YAML.
 
@@ -41,7 +45,7 @@ oma hosting status
 
 ## 2. Direct HTTPS (`direct`)
 
-**What changes:** Traefik itself becomes the public HTTPS endpoint. It listens on `80` for ACME HTTP-01 and on `443` for HTTPS by default. On EC2, point an `A` record at the instance’s Elastic IP and allow inbound TCP `80` and `443` in the security group. Keep recovery and Agent ports private. Add an `AAAA` record only if IPv6 actually reaches the server.
+**What changes:** Traefik itself becomes the public HTTPS endpoint for the Console and configured app aliases. It listens on `80` for ACME HTTP-01 and on `443` for HTTPS by default. On EC2, point an `A` record for each hostname you intend to publish at the instance’s Elastic IP and allow inbound TCP `80` and `443` in the security group. Keep recovery and Agent ports private. Add an `AAAA` record only if IPv6 actually reaches the server.
 
 The local rootful Docker daemon publishes Traefik's ports, including `80` and `443`; the OMA supervisor does not need `sudo` to bind them. On macOS, the Docker VM must also forward those ports to a Mac interface reachable by clients; a loopback-only forward is not public. See the [Docker and macOS requirements](../oma-cli/README.md#host-requirements-and-lifecycle) before deploying.
 
@@ -59,7 +63,7 @@ oma hosting status
 
 ## 3. External reverse proxy (`external`)
 
-**What changes:** Your edge handles public TLS and forwards HTTP to Traefik. Unlike Private only, OMA has a public HTTPS URL, uses secure cookies, and trusts only the configured proxy peers for the public route. Keep the origin listener on loopback for a same-host proxy, or use a private interface and restrict the backend firewall to a remote proxy or load balancer. Preserve the original `Host` when forwarding.
+**What changes:** Your edge handles public TLS and forwards HTTP for the Console and configured app aliases to the same Traefik listener. Unlike Private only, OMA has a public HTTPS URL, uses secure cookies, and trusts only the configured proxy peers for the public routes. Keep the origin listener on loopback for a same-host proxy, or use a private interface and restrict the backend firewall to a remote proxy or load balancer. Configure DNS and TLS for every name you publish and preserve the original `Host` when forwarding.
 
 **From the Console:** In **Settings → Hosting**, select **External reverse proxy**, enter the **public Console URL** and **Trusted proxy IPs or CIDRs**, then review and apply. Use the actual socket peers Traefik sees, not `X-Forwarded-For` values. The form accepts up to 32 exact IPs or specific CIDRs, never `/0`. Set the **Bind address** and **HTTP port** under Advanced if needed, and keep the HTTP port separate from private recovery. Configure public DNS, TLS, and the HTTP-to-HTTPS redirect at the edge.
 
@@ -75,13 +79,15 @@ oma hosting status
 
 ## 4. Tunnel — bring your own Cloudflare (`tunnel`)
 
-**What changes:** Cloudflare terminates TLS and reaches the VM through an outbound `cloudflared` connector. You own the Cloudflare tunnel and decide which public hostnames it accepts. The VM does not need a public IP or public ports `80`/`443`.
+**What changes:** Cloudflare terminates TLS and reaches the VM through an outbound `cloudflared` connector. The connector forwards to the peer-isolated Traefik listener at `http://oma-tunnel-origin:8093`. You own the Cloudflare tunnel and decide which configured hostnames to publish at the edge. The VM does not need a public IP or public ports `80`/`443`.
 
 **From the private Console:**
 
-1. Use **Open Cloudflare Tunnels** to create a **remotely managed tunnel** in your Cloudflare account and obtain its **connector token**. A connector token authorizes connecting to this tunnel; it is not a Cloudflare management API token.
-2. While **Private only** is applied, choose **Settings → Hosting → Tunnel — your Cloudflare** and enter the **Console URL**. Review, then supply the **connector token** when applying. OMA starts the connector and shows its **private origin URL**. Do not point Cloudflare directly at Next.js or a VM port.
-3. Open **Cloudflare Tunnels** again and select your tunnel. Choose **Routes → Add route → Published application**. Use the hostname and private **Service URL** shown in OMA, leave the HTTP Host Header override unset, and save. Cloudflare creates the DNS record for that route. Verify that the public hostname resolves and reaches the expected Console over HTTPS. Connector readiness and public hostname readiness are separate checks.
+1. While **Private only** is applied, choose **Settings → Hosting → Tunnel — your Cloudflare**. Use **Open Cloudflare Tunnels** to create or open your remotely managed tunnel. Choose **Docker** and copy the command Cloudflare shows; do not run it separately.
+2. Paste the Docker command or its connector token into OMA and connect. OMA extracts the token without executing the command and starts its own connector. No Console URL is needed yet. While the connector is connected but no hostname is applied, the Console and apps stay private. The connector token is not a Cloudflare management API token.
+3. Pick an unused hostname in an active Cloudflare zone, for example `console.example.com`. Enter `https://console.example.com` in OMA, preview the hosting change, and apply it. You do not need to enter the connector token again.
+4. In [Cloudflare Tunnels](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/#2a-publish-an-application), select the tunnel and choose **Routes → Add route → Published application**. For `console.example.com`, pick `example.com` and enter `console` as the subdomain. Confirm **Full hostname** matches OMA. Leave **Path** blank and **HTTP Host Header** unset; use HTTP with the private service `http://oma-tunnel-origin:8093`, not localhost or the public HTTPS URL. Cloudflare creates the DNS record when you save. If a conflicting record exists, check what it serves or use another hostname; don't add a duplicate A or CNAME record.
+5. Open the public HTTPS URL from another network. Check that it reaches the expected Console and has a valid certificate, then select **Confirm public access** in **Settings → Hosting**. A connected tunnel does not by itself prove that the public hostname works.
 
 **From the CLI:** `--apply` starts the connector; do not run `oma tunnel start` separately. In Cloudflare, set the public hostname and the private origin printed by OMA, as above. For `--apply`, redirect standard input from an already configured secure source for the connector token. On administrator-managed stacks, `sudo -n` requires existing sudo authorization or a policy that allows the command without prompting.
 
@@ -92,11 +98,15 @@ oma hosting setup --mode tunnel \
 oma hosting status
 ```
 
-This setup publishes the **Console only**. It does not use the older [Cloudflare management API workflow](managed-tunnel.md), which can publish selected app aliases. To switch away, run `oma tunnel disable --apply` on the host, then use private recovery to choose a new mode. Disabling stops the connector without deleting your Cloudflare tunnel or DNS.
+**Publish an app through the same tunnel:** Save its exact alias in **Apps → select the app → Domains**. Add a Cloudflare **Published application** route for that alias to the same Service URL (`http://oma-tunnel-origin:8093`), with **Path** blank and no HTTP Host Header override. Cloudflare creates the corresponding DNS record. A same-zone wildcard route and DNS record can cover several aliases where supported; Traefik still accepts only exact configured hostnames. Check DNS, HTTPS and the expected app from another network. The connector token does not manage Cloudflare routes or DNS; the [single-zone management API workflow](managed-tunnel.md#existing-host-managed-prototype) is a separate option for unenrolled hosts.
+
+To switch away from your Cloudflare tunnel, run `oma tunnel disable --apply` on the host, then use private recovery to choose a new mode. Disabling stops the connector without deleting your Cloudflare tunnel or DNS.
 
 ## 5. Managed tunnel — connect a hosting controller (`managed-tunnel`)
 
-**What changes:** The controller owns the tunnel, reserves the installation, and assigns a stable Console hostname. The VM receives separate installation and connector credentials, never the controller’s Cloudflare management credential. **OMA locks the mode and Console URL as soon as enrollment succeeds**, before the connector starts or the public URL exists. A failed setup or disconnected connector does not unlock them. Private recovery stays available. Moving out of managed hosting would require a separate controller-led disconnect or migration; there is no mode switch for it. The enrolled tunnel publishes the **Console only**.
+**What changes:** The controller owns the tunnel, reserves the installation, and assigns a stable Console hostname. The VM receives separate installation and connector credentials, never the controller’s Cloudflare management credential. **OMA locks the mode and Console URL as soon as enrollment succeeds**, before the connector starts or the public URL exists. A failed setup or disconnected connector does not unlock them. Private recovery stays available. Moving out of managed hosting would require a separate controller-led disconnect or migration; there is no mode switch for it.
+
+Managed provisioning asks the controller to publish both the assigned Console URL and configured public app hostnames. The routes share the peer-isolated `http://oma-tunnel-origin:8093` listener, preserving the original `Host`. After adding an alias to an enabled app in OMA, rerun `oma console provision` on the host. App publication requires a controller implementing [the app activation endpoint](hosting-controller.md#post-v1installationsinstallationidappsactivate). Older controllers still support Console provisioning on installations without app aliases to publish.
 
 **From the private Console:** The stack operator first pins the trusted controller using `hosting.trustedProvisioningUrl` in `.oma/config.yaml`. This file is owned by the installing user for a user-owned stack and by root for an administrator-managed stack. In **Settings → Hosting → Managed tunnel**, confirm that HTTPS **Provisioning URL** and enter the reserved **Installation ID**. Review, then supply the **one-time enrollment token** and apply. The provisioning URL is the controller origin, not the Console URL. OMA saves enrollment, starts the connector, and asks the controller to publish the assigned address. If **Resume provisioning** appears, continue without entering a new token. Automated Agent37 provisioning should use the [SSH flow](hosting-controller.md) instead.
 
@@ -125,7 +135,7 @@ oma hosting setup --mode public-http --console http://203.0.113.10:3000 --apply
 oma hosting status
 ```
 
-The first setup requires `--console`; subsequent `public-http` runs can reuse the saved URL. OMA closes registration and, if the public port overlaps the private Console port, moves private recovery to a separate loopback port (normally `3001`). Status prints the actual recovery URL. No catalog app routes are published by this listener, and OMA does not change firewall rules. On EC2, allow inbound TCP `3000` only from the client’s IP or trusted CIDR, then verify `http://<EC2_PUBLIC_IP>:3000` from that client.
+The first setup requires `--console`; subsequent `public-http` runs can reuse the saved URL. OMA closes registration and, if the public port overlaps the private Console port, moves private recovery to a separate loopback port (normally `3001`). Status prints the actual recovery URL. The same public port also accepts exact app aliases, not generated URLs, recovery or private APIs. Point each app alias you intend to use at the reachable IPv4 address and include the port in the URL if it is not `80` (for example, `http://cms.example.com:3000`). OMA does not change firewall rules. On EC2, allow inbound TCP `3000` only from the client’s IP or trusted CIDR, then verify the Console and any app alias from that client.
 
 To remove the listener, run `oma hosting setup --mode local --apply` and remove the inbound rule.
 
@@ -133,7 +143,7 @@ To remove the listener, run `oma hosting setup --mode local --apply` and remove 
 
 - **Preview does not make changes.** It shows the proposed Console address, DNS work, and saved app aliases that could be affected.
 - **Apply can restart the Console.** Public activation requires a private owner first and closes public signup. HTTPS modes use secure cookies. Sign in again if the hostname changes. Keep a private recovery path in case the cutover fails.
-- **Applied does not mean publicly live.** Check DNS and the certificate where applicable, and that the URL reaches the intended Console from another network. Never infer this just from a healthy connector or local listener.
-- **App domains stay separate.** Hosting doesn’t add or remove app hostnames. OMA can block a switch that would newly expose saved aliases; review those aliases in **Apps → Domains** before retrying.
+- **Applied does not mean publicly live.** Check DNS and the certificate where applicable, and verify each published hostname serves the expected Console or app from another network. Never infer this just from a healthy connector or local listener.
+- **App aliases and edge publication are separate.** Hosting doesn’t add or remove aliases. A saved alias that already has DNS and an edge route, including a wildcard, can become reachable after a mode change. Review saved aliases and existing public routes before switching.
 
 See the [ingress guide](ingress.md) for routing examples and [the operator config example](../config.example.yaml) for host-only settings.

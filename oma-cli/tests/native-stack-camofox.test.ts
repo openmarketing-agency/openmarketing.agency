@@ -50,7 +50,7 @@ async function withFixture(enabled: boolean, use: (fixture: {
   consoleDomain(): Parameters<typeof bridge.startNativeAppManager>[0]['consoleDomain'];
   profile(): boolean; failNextConfigure(): void; failNextResume(): void; assertUndisturbed(supervised?: boolean): Promise<void>;
   workers(): string[]; key(): string; holdConfigure(): { entered: Promise<void>; release(): void }; hasLock(): boolean;
-  composeCalls: string[][]; failNextDown(): void;
+  composeCalls: string[][]; failNextDown(): void; readinessChecks(): number;
 }) => Promise<void>) {
   const dir = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'oma-camofox-')));
   const cwd = process.cwd(), mask = process.umask(), oma = join(dir, '.oma');
@@ -73,7 +73,7 @@ async function withFixture(enabled: boolean, use: (fixture: {
   let configureGate: (() => Promise<void>) | undefined;
   const stops: string[] = [];
   const composeCalls: string[][] = [];
-  let failDown = false;
+  let failDown = false, readinessChecks = 0;
   const states = new Set<agent.NativeAgentService>();
   let consoleDomain: Parameters<typeof bridge.startNativeAppManager>[0]['consoleDomain'];
   const lstat = fs.lstatSync, fstat = fs.fstatSync;
@@ -87,12 +87,18 @@ async function withFixture(enabled: boolean, use: (fixture: {
     }) as typeof lstat),
     spyOn(agent, 'resolveNativeAgentUser').mockResolvedValue(identity), spyOn(agent, 'validateNativeAgentProject').mockResolvedValue(undefined),
     spyOn(agent, 'freeLoopbackPort').mockResolvedValue(true),
+    spyOn(agent, 'loopbackRequest').mockImplementation(async () => Response.json({ ok: true, browserConnected: true, browserRunning: true })),
     spyOn(agent, 'nativeAgent').mockImplementation(() => ({
       async start() {
         if (failResume) { failResume = false; throw new Error('fixture worker resume failed'); }
         for (const name of agent.nativeAgentServices) states.add(name);
         return { credentialsChanged: false };
       },
+      async readiness() {
+        readinessChecks++;
+        return { ready: true, services: { gateway: true, kanban: true, workspace: true } };
+      },
+      async maintenance() { return null; },
       async appManagerCredentials() { return { operatorKey: '', inventoryKey: '', workspaceKey: '', provisionKey: '' }; },
       async configureCamofox(value: boolean) {
         profiled = value;
@@ -123,6 +129,7 @@ async function withFixture(enabled: boolean, use: (fixture: {
     spyOn(docker, 'installedDocker').mockReturnValue({ binary: '/fixture/docker', env: { ...docker.installedBaseEnv, DOCKER_HOST: '' }, pin: { binary: '/fixture/docker', host: '' },
       verify() {}, command(args) {
         composeCalls.push(args);
+        if (args[0] === 'version') return '28.5.0';
         if (args.includes('stop')) { if (args.includes('camofox')) camofoxRunning = false; return ''; }
         if (args.includes('down')) {
           if (failDown) { failDown = false; throw new Error('fixture compose down failed'); }
@@ -143,7 +150,7 @@ async function withFixture(enabled: boolean, use: (fixture: {
   try {
     process.chdir(dir);
     const stack = () => nativeStack(dir, 'oma-0123456789abcdef');
-    await use({ cli: stack(), composeCalls, failNextDown: () => { failDown = true; }, async start() {
+    await use({ cli: stack(), composeCalls, failNextDown: () => { failDown = true; }, readinessChecks: () => readinessChecks, async start() {
       supervisor = stack().supervise(version).catch(error => { supervisorError = error; });
       for (let attempt = 0; attempt < 100; attempt++) {
         if ((await control.queryAgentSupervisor(control.agentSocket, 'status'))?.phase === 'ready') return;
@@ -178,6 +185,13 @@ async function withFixture(enabled: boolean, use: (fixture: {
     }
   }
 }
+
+test('the installed supervisor samples native Agent readiness after startup', async () => {
+  await withFixture(false, async fixture => {
+    await fixture.start();
+    expect(fixture.readinessChecks()).toBeGreaterThan(0);
+  });
+});
 
 test('the installed supervisor distinguishes staged YAML from the applied pin', async () => {
   await withFixture(false, async fixture => {

@@ -93,15 +93,6 @@ function requireUnchangedOperatorConfig(oma: string, expected: string | undefine
   if (operatorConfigSnapshot(oma) !== expected) throw new Error('OMA operator settings changed; inspect .oma/config.yaml and retry tunnel setup.');
 }
 
-async function withStackOperation<T>(oma: string, work: () => Promise<T>) {
-  const lock = join(oma, '.operation');
-  await fs.mkdir(lock, { mode: 0o700 }).catch(error => {
-    if (error.code === 'EEXIST') throw new Error('Another OMA stack operation is in progress; retry tunnel setup.');
-    throw error;
-  });
-  try { return await work(); }
-  finally { await fs.rmdir(lock); }
-}
 
 async function updateOperatorConfig(oma: string, expected: string | undefined, candidate: string | undefined) {
   requireUnchangedOperatorConfig(oma, expected);
@@ -154,11 +145,8 @@ function matchesManagedIngress(settings: NativeSettings, consoleUrl: string, pee
 
 async function prepareLocal(target: HostingTarget, state: State, connectorToken: string,
   operator: string | undefined, candidate: string, staged: OperatorConfig) {
-  const { oma, docker, lifecycle, settings, kind } = target;
-  const update = (expected: string | undefined, next: string | undefined) => {
-    const writeConfig = () => updateOperatorConfig(oma, expected, next);
-    return kind === 'dev' ? writeConfig() : withStackOperation(oma, writeConfig);
-  };
+  const { oma, docker, lifecycle, settings } = target;
+  const update = (expected: string | undefined, next: string | undefined) => updateOperatorConfig(oma, expected, next);
   const previous = await managedConnectorStatus(oma, docker);
   const prepared = await prepareManagedConnector(oma, docker, connectorToken);
   let stopped = false, updated = false;
@@ -293,11 +281,7 @@ export async function runManagedTunnel(command: Action, directory = process.cwd(
     await checkpoint();
     if (command.action === 'setup') {
       const connectorToken = await cloud.ensure(state.remote, checkpoint);
-      const prepare = () => prepareLocal(target, state, connectorToken, operator, candidate, staged);
-      // Dev lifecycle commands share the caller's lock across stop, write, restart and rollback.
-      // Installed lifecycle commands acquire that lock independently.
-      if (target.kind === 'dev') await withStackOperation(oma, prepare);
-      else await prepare();
+      await target.withLifecycle(lifecycle => prepareLocal({ ...target, lifecycle }, state, connectorToken, operator, candidate, staged));
     }
     const connector = await managedConnectorStatus(oma, docker);
     const applied = target.settings();

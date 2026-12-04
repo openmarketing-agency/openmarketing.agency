@@ -1502,6 +1502,7 @@
   "shipday": {"name": "Shipday", "composio": "shipday"},
   "shipengine": {"name": "Shipengine", "composio": "shipengine"},
   "shippo": {"name": "Shippo", "composio": "shippo"},
+  "shlink": {"name": "Shlink", "composio": null, "local": true},
   "shodan": {"name": "Shodan", "composio": "shodan"},
   "shopify": {"name": "Shopify", "composio": "shopify"},
   "short-io": {"name": "Short io", "composio": "short_io"},

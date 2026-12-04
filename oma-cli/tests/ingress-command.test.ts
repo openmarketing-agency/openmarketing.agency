@@ -28,6 +28,7 @@ test('hosting mode help documents CLI-only public HTTP and distinguishes setup f
   expect(setup.out).toContain('unencrypted');
   expect(setup.out).toContain('--plan (default)');
   expect(setup.out).toContain('--connector-token-stdin');
+  expect(setup.out).toContain('omit the token after connecting from Settings');
   expect(setup.out).toContain('--resume');
   expect(enroll.code).toBe(0);
   expect(enroll.out).toContain('--enrollment-token-stdin');
@@ -46,6 +47,22 @@ test('root help directs interactive users to Hosting while legacy ingress help r
   expect(ingress.out).toContain('--api-token-stdin');
   expect(ingress.out).toContain('default');
   expect(ingress.err).toBe('');
+});
+
+test('reconfigure is the documented command and setup remains an equivalent alias', async () => {
+  const help = await runCli(['--help']);
+  expect(help.code).toBe(0);
+  expect(help.out).toMatch(/oma reconfigure +Apply saved settings to an installed stack without starting it/);
+  await installation(configSource, async (root, oma, file) => {
+    const [current, legacy] = await Promise.all([
+      runCli(['reconfigure'], root, projectCli), runCli(['setup'], root, projectCli),
+    ]);
+    expect(current.code).toBe(1);
+    expect(current.err).toContain('OMA is not installed. Run oma install.');
+    expect(legacy).toEqual(current);
+    expect(await readdir(oma)).toEqual([operatorConfigName]);
+    expect(await readFile(file, 'utf8')).toBe(configSource);
+  });
 });
 
 test('scripted direct setup infers direct mode and defaults to a plan', async () => {
@@ -211,7 +228,7 @@ test('direct apply atomically stages only ingress and explains the remaining lif
     expect(result).toMatchObject({ code: 0, err: '' });
     expect(result.out).toContain('not active');
     const command = process.geteuid?.() === 0 ? 'sudo oma' : 'oma';
-    expect(result.out).toContain(`${command} stop && ${command} setup && ${command} start`);
+    expect(result.out).toContain(`${command} stop && ${command} reconfigure && ${command} start`);
     expect(await parseOperatorConfig(await readFile(file, 'utf8'))).toEqual({ ...parseOperatorConfig(configSource),
       console: { ...parseOperatorConfig(configSource).console, url: 'https://console.example.test', cookieSecure: true },
       ingress: { ...parseOperatorConfig(configSource).ingress, mode: 'direct', acmeEmail: 'ops@example.test' },

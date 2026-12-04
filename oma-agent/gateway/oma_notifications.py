@@ -23,6 +23,7 @@ from gateway.config_loader import load_legacy_gateway_json
 from gateway.delivery import looks_like_telegram_private_chat_id, resolve_delivery_transport
 from gateway.oma_alert_actions import PERSONAL_ALERT_KINDS, PERSONAL_ALERT_PLATFORMS, bind_runner, build_alert, remember_alert
 from gateway.session_identity import identity_of
+from hermes_cli.oma_workspace.links import valid_console_url as _console_url
 from hermes_cli.config import FailedConfigRead, cfg_get, read_raw_config_readonly
 from hermes_cli.managed_scope import load_managed_config, load_managed_env
 from hermes_cli.oma_workspace.channel_actions import ChannelActions
@@ -49,20 +50,6 @@ _PAGE_SIZE = 4
 def _identifier(value: object) -> str:
     if isinstance(value, str) and 0 < len(value) <= 320 and all(ch.isprintable() and not ch.isspace() for ch in value):
         return value
-    return ""
-
-
-def _console_url(value: object) -> str:
-    if not isinstance(value, str) or len(value) > 300 or any(ch.isspace() or ch in '\\<>"' for ch in value):
-        return ""
-    try:
-        url = urlsplit(value)
-        url.port  # Reject invalid ports rather than emitting an unusable link.
-    except ValueError:
-        return ""
-    supported = url.scheme == "https" or (url.scheme == "http" and url.hostname in {"127.0.0.1", "localhost", "::1"})
-    if supported and url.hostname and url.username is None and url.path in {"", "/"} and not url.query and not url.fragment:
-        return value.rstrip("/")
     return ""
 
 

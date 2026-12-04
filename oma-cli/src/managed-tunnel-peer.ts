@@ -19,9 +19,14 @@ const stateSchema = z.discriminatedUnion('mode', [
   z.object({ ...stateFields, mode: z.literal('legacy').optional() }),
   z.object({ ...stateFields, mode: z.literal('cloud'), installationId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
     provisioningUrl: httpsOrigin, consoleUrl: httpsOrigin.optional() }),
-  z.object({ ...stateFields, mode: z.literal('own'), consoleUrl: httpsOrigin,
-    activation: z.enum(['preparing', 'staged', 'active', 'disabled']) }),
-]).refine(state => (!state.enabled || !!state.peer) && (state.mode !== 'own' || state.enabled === (state.activation === 'active')));
+  z.object({ ...stateFields, mode: z.literal('own'), consoleUrl: httpsOrigin.optional(),
+    activation: z.enum(['preparing', 'connected', 'staged', 'active', 'disabled']), connectFirst: z.literal(true).optional(),
+    edgeProof: z.object({ connector: instance, namespace: instance, network: dockerId }).optional() }),
+]).refine(state => (!state.enabled || !!state.peer) && (state.mode !== 'own' || (
+  state.enabled === (state.activation === 'active') &&
+  (!!state.consoleUrl || !!state.connectFirst && state.activation !== 'active' && state.activation !== 'staged') &&
+  (state.activation !== 'connected' || !!state.connectFirst) &&
+  (!state.edgeProof || state.activation === 'connected'))));
 export type ManagedConnectorState = z.output<typeof stateSchema>;
 
 export const managedConnectorHome = (oma: string) => join(oma, 'managed-tunnel');

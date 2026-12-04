@@ -1809,12 +1809,13 @@ def campaign_publications(root, campaign_id, query="", *, publication_id=None, r
             if operation == "approve" and fields in ({"revision", "approver"}, {"revision", "approver", "schedule_version"}):
                 return approve_publication(*scope, **request)
             raise WorkspaceError(422, "Invalid publication update request.")
-        params = parse_qs(query, keep_blank_values=True, max_num_fields=2)
-        if set(params) - {"before", "limit"} or any(
-            len(values) != 1 or not re.fullmatch(r"[0-9]{1,16}", values[0]) for values in params.values()
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=3)
+        if set(params) - {"before", "limit", "id"} or any(len(values) != 1 for values in params.values()) or any(
+            not re.fullmatch(r"[a-f0-9]{32}" if key == "id" else r"[0-9]{1,16}", values[0]) for key, values in params.items()
         ):
             raise WorkspaceError(422, "Invalid publications page.")
-        return list_publications(root.parent, campaign_id, **{key: int(values[0]) for key, values in params.items()})
+        return list_publications(root.parent, campaign_id, **{
+            key: values[0] if key == "id" else int(values[0]) for key, values in params.items()})
     except PublicationError as exc:
         raise WorkspaceError(exc.status, str(exc)) from None
     except ValueError:
@@ -2165,7 +2166,7 @@ def preflight_integration_binding(root, campaign, key, binding, check_current):
             if key not in connection_state.CONNECTORS or not catalog.get("local") or binding["app_id"] != key:
                 raise ValueError("This integration does not have an OMA-managed connector for that app.")
             preflight = {"wordpress": bindings.preflight_wordpress, "ghost": bindings.preflight_ghost, "listmonk": bindings.preflight_listmonk,
-                         "openscreen": bindings.preflight_openscreen}.get(key)
+                         "openscreen": bindings.preflight_openscreen, "shlink": bindings.preflight_shlink}.get(key)
             mcp_endpoint = managed_mcp.upstream(root.parent, binding) if managed_mcp.configured(root.parent) else None
             if mcp_endpoint:
                 from .managed_mcp_protocol import probe

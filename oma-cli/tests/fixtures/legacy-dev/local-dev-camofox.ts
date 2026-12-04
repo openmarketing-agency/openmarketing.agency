@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AppBridgeError, type CamofoxControl } from './host-app-manager';
-import type { AppStage } from './app-manager/core/progress';
-import { parseDockerJson } from './app-manager/docker';
-import type { NativePorts } from './native-compose';
+import { AppBridgeError, type CamofoxControl } from '../../../src/host-app-manager';
+import type { AppStage } from '../../../src/app-manager/core/progress';
+import { parseDockerJson } from '../../../src/app-manager/docker';
+import type { NativePorts } from '../../../src/native-compose';
 
 export function createLocalCamofox({ oma, uid, ports, signal, compose, preparePort, verifyHost, configure, pause, resume }: {
   oma: string;

@@ -5,12 +5,15 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { DockerOptions } from './app-manager/core/context';
 import { validateCatalogIngress } from './catalog-runtime';
+import { checkoutArtifactFile, localDevMarker } from './checkout-runtime';
 import { nativeDeploymentSettings, type NativeSettings } from './native-compose';
 import { consoleOrigin } from './native-console-origin';
 import { installedBaseEnv } from './native-docker';
 import { operatorConfigName, operatorHostingMode, parseOperatorConfig } from './operator-config';
+import { assertStackOperation, stackOperationIdentity } from './stack-operation';
 
 const checkpoint = 'hosting-apply.json';
+const publicAccessReceipt = 'console-public-access';
 const maxSource = 64 * 1024;
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const jobSchema = z.object({ id: z.uuid(), previous: z.string().max(maxSource), previousExisted: z.boolean(), next: digest,
@@ -102,10 +105,12 @@ function writePrivate(oma: string, name: string, value: string) {
 }
 
 const save = (oma: string, record: Journal) => writePrivate(oma, checkpoint, `${JSON.stringify(record)}\n`);
-const fingerprint = (oma: string, name: 'oma-native-stack.json' | 'native-install.json') => {
+const fingerprint = (oma: string, name: 'oma-native-stack.json' | 'native-install.json' | typeof checkoutArtifactFile) => {
   const bytes = privateFile(join(oma, name), 128 * 1024);
   return bytes ? hash(bytes) : null;
 };
+const deploymentFingerprint = (oma: string) => fingerprint(oma,
+  lstatSync(join(oma, localDevMarker), { throwIfNoEntry: false }) ? checkoutArtifactFile : 'oma-native-stack.json');
 const operatorSource = (oma: string) => privateFile(join(oma, operatorConfigName), maxSource);
 
 export function readHostingApplyState(directory: string): HostingApplyState | undefined {
@@ -119,6 +124,21 @@ export function readHostingApplyState(directory: string): HostingApplyState | un
 function operatorDigest(oma: string) {
   const source = operatorSource(oma);
   return source ? hash(source) : null;
+}
+
+type PublicAccessTarget = { source: string; mode: string; consoleUrl: string; connectorOwner?: string };
+
+function publicAccessFingerprint({ source, mode, consoleUrl, connectorOwner }: PublicAccessTarget) {
+  return hash(JSON.stringify([source, mode, consoleUrl, connectorOwner]));
+}
+
+export function hasConsolePublicAccessReceipt(oma: string, target: PublicAccessTarget) {
+  return privateFile(join(oma, publicAccessReceipt), 64, 0o600)?.toString('utf8') === publicAccessFingerprint(target);
+}
+
+/** The caller has checked the active origin and holds the hosting operation locks. */
+export function recordConsolePublicAccess(oma: string, target: PublicAccessTarget) {
+  writePrivate(oma, publicAccessReceipt, publicAccessFingerprint(target));
 }
 
 /** Called by the new supervisor while holding the catalog route mutation lock. */
@@ -163,7 +183,7 @@ export async function queueHostingApply(directory: string, input: HostingApplyIn
     throw new Error('Hosting apply does not match the staged settings.');
   }
   const job = jobSchema.parse({ id: randomUUID(), previous, previousExisted, next: hash(next), mode: input.mode, consoleUrl,
-    deployment: fingerprint(oma, 'oma-native-stack.json'), pin: fingerprint(oma, 'native-install.json') });
+    deployment: deploymentFingerprint(oma), pin: fingerprint(oma, 'native-install.json') });
   save(oma, { schema: 1, phase: 'queued', job });
   try { await launch(directory); }
   catch {
@@ -215,16 +235,22 @@ export async function runQueuedHostingApply(directory: string, dependencies?: Ho
       await Bun.sleep(100);
     }
   }
+  const owner = stackOperationIdentity(oma);
+  const ownsLock = () => assertStackOperation(oma, owner);
   try {
     writeFileSync(marker, '', { flag: 'wx', mode: 0o600 });
     const record = readJournal(oma);
     if (!record || record.phase === 'complete' || record.job.id !== initial.job.id) return;
     if (responseGraceMs > 0) await Bun.sleep(responseGraceMs);
     const { job } = record;
-    const finish = (result: z.infer<typeof resultSchema>) => save(oma, { schema: 1, phase: 'complete', config: operatorDigest(oma), result });
+    const finish = (result: z.infer<typeof resultSchema>) => {
+      ownsLock();
+      save(oma, { schema: 1, phase: 'complete', config: operatorDigest(oma), result });
+    };
     const matches = (expected: string | null) => {
+      ownsLock();
       const source = operatorSource(oma);
-      return (source ? hash(source) : null) === expected && fingerprint(oma, 'oma-native-stack.json') === job.deployment;
+      return (source ? hash(source) : null) === expected && deploymentFingerprint(oma) === job.deployment;
     };
     const restart = async (source: string | null) => {
       for (const verb of ['stop', 'setup', 'start'] as const) {
@@ -247,6 +273,7 @@ export async function runQueuedHostingApply(directory: string, dependencies?: Ho
         if (settings.console.OMA_APP_URL !== job.consoleUrl) throw new Error('Hosting apply does not match the staged Console origin.');
         await validateCatalogIngress(oma, settings);
         await preflight?.(settings);
+        ownsLock();
         save(oma, { schema: 1, phase: 'activating', job });
         restoreServices = true;
         await restart(job.next);
@@ -264,6 +291,7 @@ export async function runQueuedHostingApply(directory: string, dependencies?: Ho
       }
     }
     const rollback = { schema: 1, phase: 'rollback', job, restart: restoreServices } as const;
+    ownsLock();
     save(oma, rollback);
     try {
       const previous = job.previousExisted ? hash(job.previous) : null;
@@ -275,6 +303,7 @@ export async function runQueuedHostingApply(directory: string, dependencies?: Ho
       }
       if (restoreServices) await restart(previous);
     } catch {
+      ownsLock();
       save(oma, { ...rollback, result: { state: 'failed',
         message: 'Hosting apply failed and could not restore the previous local Console. Use private host recovery and oma doctor.' } });
       return;
@@ -283,6 +312,7 @@ export async function runQueuedHostingApply(directory: string, dependencies?: Ho
       ? 'Hosting apply failed. The previous settings and local Console were restored.'
       : 'Hosting preflight failed. The previous settings were restored without restarting services.' });
   } finally {
+    ownsLock();
     rmSync(marker, { force: true });
     rmdirSync(lock);
   }

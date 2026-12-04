@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { lstatSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createLocalCamofox } from '../src/local-dev-camofox';
+import { createLocalCamofox } from './fixtures/legacy-dev/local-dev-camofox';
 import { nativeDeploymentSettings } from '../src/native-compose';
 import { serveHostAppManager } from '../src/host-app-manager';
 

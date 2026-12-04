@@ -103,7 +103,7 @@ test ! -e .oma/agent.sock
 rm .oma/keys/workspace.key
 if "$oma" doctor --output json > doctor.json; then exit 1; fi
 python3 -c 'import json; assert json.load(open("doctor.json"))["credentials"]["workspace"] == "missing-copy"'
-"$oma" setup
+"$oma" reconfigure
 check_status "$first_version" 0
 cmp .oma/agent/.oma/workspace.key .oma/keys/workspace.key
 "$oma" start

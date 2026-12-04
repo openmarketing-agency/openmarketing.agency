@@ -3,15 +3,17 @@ import { realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { installedNative, nativeStack, type StackStatus, type StackTarget } from './native-stack';
 import { inInstallationDirectory, stackProjectDirectory, validateStackProjectDirectory } from './installation-directory';
+import { checkoutVersion, isCheckout } from './checkout-runtime';
 
 const workingDir = () => realpathSync(process.cwd());
 export const installed = (dir = stackProjectDirectory()) => installedNative(join(dir, '.oma'));
-const native = (dir: string) => {
+const native = (dir: string, checkout = false) => {
   const id = createHash('sha256').update(dir).digest('hex').slice(0, 16);
-  return nativeStack(dir, `oma-${id}`);
+  return nativeStack(dir, `oma-${id}`, checkout);
 };
-const requireInstalled = (dir: string) => {
-  const current = installed(dir);
+const runtime = (dir: string) => native(dir, isCheckout(dir));
+const requireArtifacts = (stack: ReturnType<typeof runtime>) => {
+  const current = stack.currentArtifacts();
   if (!current) throw new Error('OMA is not installed. Run oma install.');
   return current;
 };
@@ -24,8 +26,8 @@ export function applyStack(command: 'install' | 'upgrade', requested?: string, b
 
 export async function stackStatus(doctor = false): Promise<StackStatus> {
   const dir = stackProjectDirectory();
-  const current = installed(dir);
-  return current ? inInstallationDirectory(dir, () => native(dir).status(current, doctor)) : { version: null, ready: false, services: [] };
+  const stack = runtime(dir), current = stack.currentArtifacts();
+  return current ? inInstallationDirectory(dir, () => stack.status(current, doctor)) : { version: null, ready: false, services: [] };
 }
 
 export async function uninstallStack() {
@@ -36,59 +38,68 @@ export async function uninstallStack() {
 }
 
 export function lifecycle(command: 'setup' | 'start' | 'stop' | 'restart', target?: StackTarget, dir = stackProjectDirectory()) {
-  const manifest = requireInstalled(dir);
-  return inInstallationDirectory(dir, () => native(dir).lifecycle(manifest, command, target));
+  const stack = runtime(dir), artifacts = requireArtifacts(stack);
+  return inInstallationDirectory(dir, () => stack.lifecycle(artifacts, command, target));
 }
 
-export function superviseInstalledAgent(version: string) {
+export function startForeground(signal: AbortSignal, dir = stackProjectDirectory()) {
+  const stack = runtime(dir), artifacts = requireArtifacts(stack);
+  return inInstallationDirectory(dir, () => stack.foreground(artifacts, signal));
+}
+
+export type HostingLifecycle = (verb: 'stop' | 'setup' | 'start') => Promise<void>;
+export function withHostingLifecycle<T>(dir: string, work: (run: HostingLifecycle) => Promise<T>) {
+  const stack = runtime(dir);
+  return inInstallationDirectory(dir, () => stack.withHostingLifecycle(requireArtifacts(stack), work));
+}
+
+export function superviseInstalledAgent(version: string, operation: string) {
   const dir = workingDir();
   validateStackProjectDirectory(dir);
   // An upgrade can supervise a verified staged release before committing its manifest.
-  requireInstalled(dir);
-  return native(dir).supervise(version);
+  const stack = runtime(dir), artifacts = requireArtifacts(stack);
+  if ((version === checkoutVersion) !== (artifacts.version === checkoutVersion)) throw new Error('OMA runtime and supervisor release do not match.');
+  return stack.supervise(version, operation);
 }
 
 export async function applyQueuedHosting() {
   const dir = workingDir();
   validateStackProjectDirectory(dir);
-  const { hostingTarget, requireHostingInstallation } = await import('./hosting-command');
-  if (requireHostingInstallation(dir).kind === 'dev') {
-    const { oma, docker, lifecycle } = await hostingTarget(dir);
-    const { runQueuedHostingApply, verifyHostingConnector } = await import('./hosting-settings-apply');
-    return runQueuedHostingApply(dir, { lifecycle, verify: mode => verifyHostingConnector(oma, docker, mode) });
-  }
-  return native(dir).applyQueuedHosting(requireInstalled(dir));
+  const stack = runtime(dir);
+  return stack.applyQueuedHosting(requireArtifacts(stack));
 }
 
 export function logs(target: string, follow: boolean) {
   const dir = stackProjectDirectory();
-  const manifest = requireInstalled(dir);
-  return inInstallationDirectory(dir, () => native(dir).logs(manifest, target, follow));
+  const stack = runtime(dir), artifacts = requireArtifacts(stack);
+  return inInstallationDirectory(dir, () => stack.logs(artifacts, target, follow));
 }
 
 export function setBrowser(enable: boolean) {
   const dir = stackProjectDirectory();
-  const manifest = requireInstalled(dir);
-  return inInstallationDirectory(dir, () => native(dir).setBrowser(manifest, enable));
+  const stack = runtime(dir), artifacts = requireArtifacts(stack);
+  return inInstallationDirectory(dir, () => stack.setBrowser(artifacts, enable));
 }
 
 export async function browserStatus() {
   const dir = stackProjectDirectory();
-  const current = installed(dir);
-  return current ? inInstallationDirectory(dir, () => native(dir).browserStatus()) : { enabled: false, running: false, healthy: false };
+  const stack = runtime(dir), current = stack.currentArtifacts();
+  return current ? inInstallationDirectory(dir, () => stack.browserStatus()) : { enabled: false, running: false, healthy: false };
 }
 
-export function devStack(source: string, image: string) {
+export const hasRuntime = (dir: string) => Boolean(runtime(dir).currentArtifacts());
+
+export function devStack(source: string, image: string, signal: AbortSignal) {
   const dir = workingDir();
   const manifest = installed(dir);
   if (!manifest) throw new Error('Prepare a native development installation: oma install --dev --bundle FILE.');
-  return native(dir).dev(manifest, resolve(source), image);
+  return native(dir).dev(manifest, resolve(source), image, signal);
 }
 
 export async function cleanDevStack() {
   const dir = workingDir();
-  const manifest = installed(dir);
+  const stack = runtime(dir), manifest = stack.currentArtifacts();
   if (!manifest) return false;
-  await native(dir).lifecycle(manifest, 'dev-clean');
+  await stack.lifecycle(manifest, 'dev-clean');
   return true;
 }

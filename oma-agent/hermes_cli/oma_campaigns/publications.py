@@ -134,16 +134,19 @@ def _directory_terms(draft: dict) -> str:
     return route.review_terms_url if route else ""
 
 
-def list_publications(home: Path, campaign_id: str, *, before: int | None = None, limit: int = 30) -> dict:
+def list_publications(home: Path, campaign_id: str, *, before: int | None = None, limit: int = 30,
+                      id: str | None = None) -> dict:
+    """One page of reviewable publications, newest first; with ``id``, only that one (for its own link)."""
     if type(limit) is not int or not 1 <= limit <= 50 or (
         before is not None and (type(before) is not int or not 0 < before < 2**53)
-    ):
+    ) or (id is not None and (not isinstance(id, str) or not _ID.fullmatch(id) or before is not None)):
         raise PublicationError(422, "Invalid publications page.")
     directory, config = _campaign(home, campaign_id)
     with connect_campaign_data(directory) as conn:
         rows = conn.execute(
-            _SELECT + " WHERE p.status != 'draft' AND (? IS NULL OR p.seq < ?) ORDER BY p.seq DESC LIMIT ?",
-            (before, before, limit + 1),
+            _SELECT + " WHERE p.status != 'draft' AND (? IS NULL OR p.seq < ?) AND (? IS NULL OR p.id = ?)"
+            " ORDER BY p.seq DESC LIMIT ?",
+            (before, before, id, id, limit + 1),
         ).fetchall() if conn else []
     publications = [_view(row) for row in rows[:limit]]
     mode = config.get("mode", DEFAULT_CAMPAIGN_MODE)
@@ -542,10 +545,14 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         scope = _agent_campaign()
-        if args.command == "save":
-            result = save_publication(*scope, _input(), publication_id=args.id, revision=args.revision)
-        elif args.command == "show":
-            result = get_publication(*scope, args.id)
+        if args.command in ("save", "show"):
+            result = (save_publication(*scope, _input(), publication_id=args.id, revision=args.revision)
+                      if args.command == "save" else get_publication(*scope, args.id))
+            if result.get("status") == "pending_approval":
+                # The exact review page, for a message that asks someone to approve it.
+                from hermes_cli.oma_workspace.links import approval_path, link
+
+                result = {**result, "approval_url": link(approval_path(scope[1], result["id"]), scope[0])}
         elif args.command == "claim":
             result = claim_publication(*scope, args.id, args.revision)
         else:

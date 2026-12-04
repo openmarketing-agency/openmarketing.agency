@@ -20,7 +20,7 @@ test('foreground supervisor restarts a crash and stops its owned process group',
   const dir = mkdtempSync(join(tmpdir(), 'oma-supervisor-'));
   const starts = join(dir, 'starts');
   const stopped = join(dir, 'stopped');
-  const supervisor = createForegroundSupervisor<'gateway'>({ retryDelayMs: 20, stopTimeoutMs: 300 });
+  const supervisor = createForegroundSupervisor<'gateway'>({ retryDelayMs: 20 });
   try {
     supervisor.start('gateway', { cwd: dir, env: {}, argv: ['/bin/sh', '-c',
       'if [ ! -e starts ]; then printf "crashed\\n" >> starts; exit 7; fi; trap \'printf stopped > stopped; exit 0\' TERM; printf "restarted\\n" >> starts; while :; do /bin/sleep 1; done'] });
@@ -37,7 +37,7 @@ test('foreground supervisor restarts a crash and stops its owned process group',
 });
 
 test('foreground supervisor reports exhaustion instead of restarting forever', async () => {
-  const supervisor = createForegroundSupervisor<'workspace'>({ retries: 1, retryDelayMs: 10, stopTimeoutMs: 300 });
+  const supervisor = createForegroundSupervisor<'workspace'>({ retries: 1, retryDelayMs: 10 });
   try {
     supervisor.start('workspace', { cwd: '/', env: {}, argv: ['/bin/sh', '-c', 'exit 7'] });
     const failure = await Promise.race([supervisor.failure, Bun.sleep(1500).then(() => undefined)]);
@@ -53,7 +53,7 @@ test('foreground supervisor attaches only the checked private input as a regular
   const path = join(dir, 'private-input');
   const linked = join(dir, 'link');
   const signal = join(dir, 'verified');
-  const supervisor = createForegroundSupervisor<'workspace'>({ stopTimeoutMs: 300 });
+  const supervisor = createForegroundSupervisor<'workspace'>();
   try {
     const spec = { cwd: dir, env: {}, argv: ['/bin/sh', '-c',
       'test -f /dev/fd/0 && test "$(wc -c </dev/fd/0)" -eq 64 || exit 1; printf verified > verified; exec /bin/sleep 60'] as const };

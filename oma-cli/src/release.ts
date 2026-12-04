@@ -1,9 +1,12 @@
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, closeSync, constants, createReadStream, createWriteStream, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 
 import { basename, dirname, join, resolve } from 'node:path';
+import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
+import { progress, trackProgress } from './progress';
 // @ts-ignore Bun text asset, embedded in the compiled binary.
 import extractor from '../runtime/extract_agent.py' with { type: 'text' };
 
@@ -238,23 +241,43 @@ async function copyArchive(source: string, target: string) {
   } finally { closeSync(fd); }
 }
 
-function runExtractor(...args: string[]) {
+const exec = promisify(execFile);
+async function runExtractor(...args: string[]) {
   const admin = process.geteuid?.() === 0;
-  const result = spawnSync(admin ? '/usr/bin/python3' : 'python3', ['-I', '-S', '-B', '-X', 'utf8', '-c', extractor, ...args], {
-    cwd: '/', encoding: 'utf8', env: { PATH: admin ? '/usr/bin:/bin' : process.env.PATH, LC_ALL: 'C' },
-  });
-  if (result.error || result.status !== 0) {
-    throw new Error(result.stderr?.trim() || (process.platform === 'darwin'
+  try {
+    await exec(admin ? '/usr/bin/python3' : 'python3', ['-I', '-S', '-B', '-X', 'utf8', '-c', extractor, ...args], {
+      cwd: '/', encoding: 'utf8', env: { PATH: admin ? '/usr/bin:/bin' : process.env.PATH, LC_ALL: 'C' },
+    });
+  } catch (error) {
+    throw new Error((error as { stderr?: string }).stderr?.trim() || (process.platform === 'darwin'
       ? 'OMA native release extraction requires /usr/bin/python3 (install Xcode Command Line Tools).'
       : 'OMA native release extraction requires host Python 3.12 or newer.'));
   }
+}
+
+/** `images` must be the private Docker archive from an already verified bundle. */
+export async function verifyNativeConsoleImage(inspect: string, expectedPlatform: string, expectedId?: string, images?: string) {
+  const [id, actualPlatform] = inspect.trim().split(/\s+/);
+  if (actualPlatform !== expectedPlatform) {
+    throw new Error(`The native release console image architecture did not match (expected ${expectedPlatform}, got ${actualPlatform ?? 'unknown'}).`);
+  }
+  if (!hash.test(id)) throw new Error('Docker did not report a valid native release Console image ID.');
+  if (!expectedId || id === expectedId) return id;
+
+  // Depending on its image store, Docker can return the OCI manifest digest
+  // instead of the config digest. Prove the link using the same archive we loaded.
+  const message = `The native release console image ID did not match (expected ${expectedId}, got ${id || 'unknown'}).`;
+  if (!images) throw new Error(message);
+  try { await runExtractor('console-manifest', images, id, expectedId); }
+  catch (cause) { throw new Error(message, { cause }); }
+  return id;
 }
 
 export type NativeBundleFiles = { agent: string; images: string };
 
 async function unpackNativeBundle(snapshot: string, scratch: string, checksum: string, selected: NativePlatform, label: string, version?: string) {
   await verifyHash(snapshot, checksum, label);
-  runExtractor('bundle', snapshot, scratch);
+  await runExtractor('bundle', snapshot, scratch);
   rmSync(snapshot); // Agent staging uses the verified inner archive, not the outer copy.
   const manifest = parseNativeManifest(readFileSync(join(scratch, nativeMetadata), 'utf8'), 'bundle', version);
   if (manifest.platform !== selected) throw new Error(`Native bundle platform ${manifest.platform} does not match ${selected}.`);
@@ -274,8 +297,10 @@ export async function withNativeBundle<T>(archive: string, platform: string, run
   const scratch = nativeScratch(runtimeDir);
   try {
     const snapshot = join(scratch, 'bundle.tar.gz');
-    await copyArchive(archive, snapshot);
-    const { manifest, files } = await unpackNativeBundle(snapshot, scratch, checksum, selected, archive);
+    const { manifest, files } = await trackProgress(async () => {
+      await copyArchive(archive, snapshot);
+      return unpackNativeBundle(snapshot, scratch, checksum, selected, archive);
+    });
     return await use(manifest, files);
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 }
@@ -298,6 +323,25 @@ async function publishedBundleChecksum(url: string, asset: string, request: type
   return checksum;
 }
 
+async function downloadArchive(response: Response, destination: string, asset: string, signal: AbortSignal) {
+  const body = response.body;
+  if (!response.ok || !body) throw new Error(`Could not download ${asset} (R2 HTTP ${response.status}).`);
+  const size = Number(response.headers.get('content-length'));
+  // Fetch exposes decoded bytes; an encoded wire size can't be used for a percent.
+  const encoding = response.headers.get('content-encoding');
+  const total = Number.isSafeInteger(size) && size > 0 && (!encoding || encoding === 'identity') ? size : undefined;
+  await trackProgress(async report => {
+    let received = 0;
+    report(received, total);
+    const meter = new Transform({ transform(bytes: Buffer, _encoding, next) {
+      received += bytes.length;
+      report(received, total);
+      next(null, bytes);
+    } });
+    await pipeline(body, meter, createWriteStream(destination, { flags: 'wx', mode: 0o600 }), { signal });
+  });
+}
+
 export async function withNativeBundleDownload<T>(version: string, platform: string, runtimeDir: string,
   use: (manifest: NativeManifest, files: NativeBundleFiles) => T | Promise<T>, request: typeof fetch = fetch, base?: string): Promise<T> {
   const selected = nativePlatform(platform);
@@ -310,9 +354,9 @@ export async function withNativeBundleDownload<T>(version: string, platform: str
     // Full stack bundles are several GB; unlike the checksum, allow a sizable download window.
     const signal = AbortSignal.timeout(30 * 60_000);
     const response = await request(url, { signal, redirect: 'error' });
-    if (!response.ok || !response.body) throw new Error(`Could not download ${asset} (R2 HTTP ${response.status}).`);
-    await pipeline(response.body, createWriteStream(snapshot, { flags: 'wx', mode: 0o600 }), { signal });
-    const { manifest, files } = await unpackNativeBundle(snapshot, scratch, checksum, selected, asset, version);
+    await downloadArchive(response, snapshot, asset, signal);
+    progress('Verifying and unpacking the stack bundle');
+    const { manifest, files } = await trackProgress(() => unpackNativeBundle(snapshot, scratch, checksum, selected, asset, version));
     return await use(manifest, files);
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 }
@@ -324,9 +368,9 @@ export async function withNativeAgentDownload<T>(manifest: NativeManifest, platf
   const scratch = nativeScratch(runtimeDir);
   try {
     const archive = join(scratch, artifact.asset);
-    const response = await request(releaseUrl('stack', manifest.version, artifact.asset, base), { signal: AbortSignal.timeout(180_000), redirect: 'error' });
-    if (!response.ok || !response.body) throw new Error(`Could not download ${artifact.asset} (R2 HTTP ${response.status}).`);
-    await pipeline(response.body, createWriteStream(archive, { flags: 'wx', mode: 0o600 }));
+    const signal = AbortSignal.timeout(180_000);
+    const response = await request(releaseUrl('stack', manifest.version, artifact.asset, base), { signal, redirect: 'error' });
+    await downloadArchive(response, archive, artifact.asset, signal);
     await verifyHash(archive, artifact.sha256, artifact.asset);
     return await use(archive);
   } finally { rmSync(scratch, { recursive: true, force: true }); }
@@ -361,7 +405,7 @@ export async function stageNativeAgent(manifest: NativeManifest, platform: strin
     const dir = lstatSync(releases);
     if (!dir.isDirectory() || dir.uid !== owner || (dir.mode & 0o022)) throw new Error(`Unsafe native releases directory: ${releases}`);
     const destination = join(releases, manifest.version);
-    runExtractor('publish', snapshot, join(scratch, 'payload'), destination,
+    await runExtractor('publish', snapshot, join(scratch, 'payload'), destination,
       nativeAgentTarget(selected), String(uid), String(gid), artifact.sha256);
     return destination;
   } finally { rmSync(scratch, { recursive: true, force: true }); }
