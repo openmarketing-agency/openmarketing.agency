@@ -42,7 +42,7 @@ OMA requires local rootful Docker Engine with Compose v2, not rootless Docker or
 
 ### Run OMA under a dedicated account
 
-The Agent runs shell commands, browses, and installs tools and plugins as the account that installed OMA. Under your everyday login it can read everything that account can: SSH keys, cloud CLI credentials, browser profiles, password-manager exports and other projects. A separate account keeps those out of its reach.
+The Agent runs shell commands, browses, and installs tools and plugins as the account that installed OMA. Under your everyday login it can read everything that account can: SSH keys, cloud CLI credentials, browser profiles, password-manager exports and other projects. A separate account limits what the Agent can read through ordinary file permissions. It is not a security boundary against an Agent with access to a rootful Docker daemon.
 
 On Linux, create a non-admin account, give it Docker access, and install OMA as that account:
 
@@ -54,7 +54,9 @@ sudo -iu oma
 
 Then install the CLI as that user (`./oma cli install`), and run `oma install` and `oma start` from a project directory in its home. Don't add the account to `sudo` or `wheel`, and don't copy your own SSH keys or cloud credentials into it. Give it only the credentials OMA needs, through the Console.
 
-This limits what the Agent can read; it doesn't make Docker access safe. Members of the `docker` group can still get root on the host through the daemon. For stronger isolation, run OMA on its own VM or server with nothing else of value on it. On macOS, use a separate Standard (non-administrator) user with its own Docker Desktop or Colima.
+On Linux, membership in the `docker` group is still root-equivalent on the host. For stronger isolation, run the entire OMA stack, including the native Agent, in a dedicated VM or on a dedicated server without personal files or unrelated workloads.
+
+On macOS, create a separate Standard (non-administrator) user and sign in as that user to set up Docker Desktop or Colima and install OMA. Keep the project in that user's home and share the project directory with Docker. The native Agent still runs on macOS, outside Docker's Linux VM.
 
 - **Linux:** Use `/usr/bin/python3` 3.12 or later and Docker at `/usr/bin/docker` with the local `/var/run/docker.sock` socket.
 - **macOS:** Install Xcode Command Line Tools for `/usr/bin/python3` (3.9 or later). Use Docker Desktop or a local Docker VM such as Colima with Docker Engine 28 or later and Compose v2. Containers must be able to reach `host.docker.internal`. Share the project directory with Docker so the Console's UID/GID can read its private files.
