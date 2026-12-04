@@ -41,9 +41,13 @@ export function resolveNativeSettings(config: OperatorConfig, browser = false, m
   const active = Object.entries(ports).filter(([name]) => name !== 'camofox' || browser).map(([, port]) => port);
   if (new Set(active).size !== active.length) throw new Error('OMA native listeners require distinct ports.');
   const url = publicOrigin ?? consoleOrigin(policy?.url ?? `http://localhost:${ports.console}`);
+  // Any non-local mode can expose /register. `oma hosting setup` already saves
+  // registrationEnabled: false; enforce it for hand-edited configs too. The private
+  // `oma register` bootstrap still creates the first owner.
+  const publicMode = (ingress?.mode ?? 'local') !== 'local';
   const console = { OMA_APP_URL: url.origin, OMA_CORS_ORIGINS: JSON.stringify(policy?.corsOrigins ?? []),
     OMA_COOKIE_SECURE: String(policy?.cookieSecure ?? (url.protocol === 'https:')),
-    OMA_REGISTRATION_ENABLED: String(policy?.registrationEnabled ?? true), OMA_DOCS_ENABLED: String(policy?.docsEnabled ?? true) };
+    OMA_REGISTRATION_ENABLED: String(!publicMode && (policy?.registrationEnabled ?? true)), OMA_DOCS_ENABLED: String(policy?.docsEnabled ?? true) };
   const direct = ingress?.mode === 'direct';
   const bind_address = publicOrigin ? '127.0.0.1' : ingress?.bindAddress ?? (direct ? '0.0.0.0' : '127.0.0.1');
   const external = ingress?.mode === 'external' && url.protocol === 'https:';

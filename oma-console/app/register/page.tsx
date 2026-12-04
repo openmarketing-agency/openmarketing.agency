@@ -11,8 +11,18 @@ export const metadata: Metadata = { title: "Create account" };
 
 async function Registration() {
   await connection();
-  if (!loadSettings().registrationEnabled || getDb().prepare("SELECT 1 FROM users WHERE slot = 1").get()) {
+  if (getDb().prepare("SELECT 1 FROM users WHERE slot = 1").get()) {
     return <p className="settings-note" role="status">Registration is closed. Sign in with your existing account.</p>;
+  }
+  if (!loadSettings().registrationEnabled) {
+    return (
+      <p className="settings-note" role="status">
+        <span>
+          Web registration is closed on this installation. Create the owner account on the host
+          with <code>oma register --email you@example.com</code>, then sign in.
+        </span>
+      </p>
+    );
   }
   return <RegisterForm />;
 }
