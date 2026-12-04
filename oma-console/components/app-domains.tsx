@@ -7,10 +7,29 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AppDomainChange, AppDomains, LocalApp } from "@/lib/apps";
 import { appsClient, appsError } from "@/lib/apps-client";
+import { usePublicAccessPolling } from "@/lib/public-access-polling";
 import { CloudflareDashboardLink } from "./cloudflare-dashboard-link";
 import { requestHosting, type HostingStatus } from "./hosting-settings";
 
 type PublicationHosting = Pick<HostingStatus, "mode" | "origin">;
+type AliasAccess = NonNullable<AppDomains["routes"][number]["public_access"]>[number];
+
+function isPending(access: AliasAccess) {
+  return !access.verified_at && !access.confirmed_at;
+}
+
+function checksAliasAutomatically(access: AliasAccess) {
+  return access.verification_enabled === true && isPending(access);
+}
+
+function hasAutomaticChecks(domains?: AppDomains) {
+  return domains?.routes.some(({ public_access }) => public_access?.some(checksAliasAutomatically)) ?? false;
+}
+
+// An unapplied hostname or older host may have no access metadata yet.
+function mayPublish(host: string) {
+  return host.includes(".") && !host.endsWith(".localhost") && !/^\d+(?:\.\d+){3}$/.test(host);
+}
 
 function DomainStepTitle({ number, title }: { number: number; title: string }) {
   return <h3 className="flex items-center gap-2 font-semibold">
@@ -63,10 +82,11 @@ function DomainPublication({ hosting }: { hosting?: PublicationHosting }) {
   }
 }
 
-export function PublicDomainRoutes({ routes, hosting, disabled, onChange }: {
+export function PublicDomainRoutes({ routes, hosting, disabled, editable = true, onChange }: {
   routes: AppDomains["routes"];
   hosting?: PublicationHosting;
   disabled: boolean;
+  editable?: boolean;
   onChange: (change: AppDomainChange) => Promise<boolean>;
 }) {
   const formId = useId();
@@ -74,8 +94,9 @@ export function PublicDomainRoutes({ routes, hosting, disabled, onChange }: {
   const aliases = routes.flatMap(route => route.domains.map(host => ({ route: route.name, host,
     access: route.public_access?.find(alias => alias.host === host),
   })));
-  const pending = aliases.filter(({ access }) => access && !access.confirmed_at);
-  const showPublication = !aliases.length || aliases.some(({ access }) => !access?.confirmed_at);
+  const pending = aliases.filter(({ access }) => access && isPending(access));
+  const publishable = aliases.filter(({ host, access }) => access ? isPending(access) : mayPublish(host));
+  const showPublication = hosting?.mode === "local" || !aliases.length || publishable.length > 0;
 
   async function add(event: FormEvent<HTMLFormElement>, route: string) {
     event.preventDefault();
@@ -86,7 +107,8 @@ export function PublicDomainRoutes({ routes, hosting, disabled, onChange }: {
 
   return <div className="grid gap-5 text-sm">
     <section className="grid gap-3">
-      <DomainStepTitle number={1} title="Save an alias" />
+      {editable ? <DomainStepTitle number={1} title="Save an alias" /> :
+        <p className="text-muted-foreground">The host operator has disabled domain changes in the Console.</p>}
       {routes.map(({ name, host, domains, public_access }, index) => {
         const inputId = `${formId}-${index}`;
         return <section className="grid gap-2 rounded-lg border border-border bg-card p-3" key={name} aria-label={`Public route ${name}`}>
@@ -99,36 +121,39 @@ export function PublicDomainRoutes({ routes, hosting, disabled, onChange }: {
               const access = public_access?.find(({ host }) => host === alias);
               return <li className="flex flex-wrap items-center justify-between gap-2" key={alias}>
                 <div className="min-w-0 break-words">
-                  <code>{alias}</code>
-                  {access && <p className="text-xs text-muted-foreground" title={access.confirmed_at}>
-                    {access.confirmed_at ? "Public access confirmed" : "Pending verification"}
+                  <code>{!editable && access ? access.url : alias}</code>
+                  {access && <p className="text-xs text-muted-foreground" title={access.verified_at ?? access.confirmed_at}>
+                    {access.verified_at ? "Public access verified automatically" : access.confirmed_at ? "Public access confirmed" : "Pending verification"}
+                    {checksAliasAutomatically(access) && " · Checking automatically"}
                   </p>}
                 </div>
-                <Button type="button" size="sm" variant="ghost" disabled={disabled}
+                {editable && <Button type="button" size="sm" variant="ghost" disabled={disabled}
                   aria-label={`Remove alias ${alias} from ${name}`}
-                  onClick={() => void onChange({ action: "remove", route: name, host: alias })}>Remove</Button>
+                  onClick={() => void onChange({ action: "remove", route: name, host: alias })}>Remove</Button>}
               </li>;
             })}
           </ul> : <p className="text-muted-foreground">No aliases configured.</p>}
-          <form onSubmit={(event) => void add(event, name)}>
+          {editable && <form onSubmit={(event) => void add(event, name)}>
             <div className="flex flex-wrap gap-2">
               <label className="sr-only" htmlFor={inputId}>Alias for {name}</label>
               <Input className="flex-[1_1_11rem]" id={inputId} type="text" name="host" placeholder="app.example.com"
                 maxLength={254} autoCapitalize="none" autoComplete="off" spellCheck={false} required disabled={disabled} />
               <Button type="submit" className="h-11" disabled={disabled}>Add alias</Button>
             </div>
-          </form>
+          </form>}
         </section>;
       })}
     </section>
-    {showPublication && <section className="grid gap-2 border-t border-border pt-4">
+    {editable && showPublication && <section className="grid gap-2 border-t border-border pt-4">
       <DomainStepTitle number={2} title="Publish it" />
       <div className="grid gap-2 rounded-lg border border-border bg-muted/35 p-3">
+        {hosting?.mode !== "local" && publishable.length > 0 && <p>Aliases still to publish or verify: {publishable.map(({ route, host }, index) =>
+          <span key={`${route}/${host}`}>{index > 0 && ", "}<code className="break-words">{host}</code></span>)}.</p>}
         <DomainPublication hosting={hosting} />
       </div>
       {hosting?.mode !== "local" && <p className="text-xs text-muted-foreground">Saving an alias does not publish it or verify DNS or HTTPS.</p>}
     </section>}
-    {pending.length > 0 && <section className="grid gap-2 border-t border-border pt-4">
+    {editable && pending.length > 0 && <section className="grid gap-2 border-t border-border pt-4">
       <DomainStepTitle number={3} title="Confirm public access" />
       <p>From another network, open the exact address and check that it shows the expected app. For HTTPS, check that the certificate is valid.</p>
       {pending.map(({ route, host, access }) => access && <form key={access.revision} className="grid gap-2 rounded-lg border border-border p-3"
@@ -146,7 +171,10 @@ export function PublicDomainRoutes({ routes, hosting, disabled, onChange }: {
         </Button>
       </form>)}
     </section>}
-    {aliases.some(({ access }) => access?.confirmed_at) && <p className="text-xs text-muted-foreground">
+    {aliases.some(({ access }) => access?.verified_at) && <p className="text-xs text-muted-foreground">
+      Automatically verified aliases are not continuously monitored.
+    </p>}
+    {aliases.some(({ access }) => access?.confirmed_at && !access.verified_at) && <p className="text-xs text-muted-foreground">
       Public access was manually confirmed and is not continuously monitored.
     </p>}
   </div>;
@@ -163,6 +191,13 @@ export function AppDomainsDialog({ app, onClose, restoreFocus }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  const { app_id } = app;
+  const readDomains = useCallback((signal?: AbortSignal) => appsClient.domains({ app_id }, signal), [app_id]);
+  const acceptPolledDomains = useCallback((next: AppDomains) => {
+    setDomains(next);
+    return hasAutomaticChecks(next);
+  }, []);
+  const cancelPolling = usePublicAccessPolling(!loading && !saving && hasAutomaticChecks(domains), readDomains, acceptPolledDomains);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -174,7 +209,7 @@ export function AppDomainsDialog({ app, onClose, restoreFocus }: {
       () => { if (!signal?.aborted) setHosting(undefined); },
     );
     try {
-      const next = await appsClient.domains(app, signal);
+      const next = await readDomains(signal);
       if (!signal?.aborted) setDomains(next);
     } catch (err) {
       if (!signal?.aborted) {
@@ -184,7 +219,7 @@ export function AppDomainsDialog({ app, onClose, restoreFocus }: {
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [app]);
+  }, [readDomains]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -193,14 +228,20 @@ export function AppDomainsDialog({ app, onClose, restoreFocus }: {
   }, [load]);
 
   async function save(change: AppDomainChange) {
-    if (saving || loading) return false;
+    if (saving || loading || domains?.editable === false) return false;
+    cancelPolling();
     setSaving(true);
     setError(undefined);
     setNotice(undefined);
     try {
-      setDomains(await appsClient.changeDomain(app, change));
-      setNotice(change.action === "confirm-public-access" ? "Public access confirmed."
-        : change.action === "add" ? "Domain alias saved." : "Domain alias removed.");
+      const next = await appsClient.changeDomain(app, change);
+      setDomains(next);
+      if (change.action === "confirm-public-access") {
+        const alias = next.routes.find(({ name }) => name === change.route)?.public_access?.find(({ revision }) => revision === change.revision);
+        setNotice(alias?.verified_at ? "Public access verified automatically." : "Public access confirmed.");
+      } else {
+        setNotice(change.action === "add" ? "Domain alias saved." : "Domain alias removed.");
+      }
       return true;
     } catch (err) {
       setError(appsError(err, "Couldn’t confirm the domain change. Refresh the list before retrying."));
@@ -215,15 +256,15 @@ export function AppDomainsDialog({ app, onClose, restoreFocus }: {
       <Dialog.Overlay className="local-apps-overlay" />
       <Dialog.Content className="local-apps-dialog" onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}>
         <Dialog.Title>Domains for {app.name}</Dialog.Title>
-        <Dialog.Description className="text-sm">Add or remove aliases without changing the default hostnames.</Dialog.Description>
+        <Dialog.Description className="text-sm">View the default hostnames and configured aliases.</Dialog.Description>
         <div className="local-apps-domains">
           {loading && <p role="status">Loading public routes…</p>}
           {saving && <p role="status">Saving domain change…</p>}
           {error && <p className="local-apps-note" role="alert">{error}</p>}
           {notice && <p role="status">{notice}</p>}
-          {domains && !loading && <PublicDomainRoutes routes={domains.routes} hosting={hosting} disabled={saving} onChange={save} />}
+          {domains && !loading && <PublicDomainRoutes routes={domains.routes} hosting={hosting} disabled={saving} editable={domains.editable} onChange={save} />}
           <div className="local-apps-actions">
-            <Button type="button" variant="outline" disabled={loading || saving} onClick={() => void load()}>Refresh domains</Button>
+            <Button type="button" variant="outline" disabled={loading || saving} onClick={() => { cancelPolling(); void load(); }}>Refresh domains</Button>
             <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Close</Button>
           </div>
         </div>

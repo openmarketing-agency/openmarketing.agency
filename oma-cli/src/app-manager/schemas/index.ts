@@ -172,6 +172,7 @@ export const AppLock = z.object({
   domain_access: z.array(z.object({
     route: z.string(), host: z.string(), generation: z.uuid().optional(),
     confirmation: z.object({ revision: z.string().regex(/^[a-f0-9]{64}$/), at: z.iso.datetime() }).optional(),
+    verification: z.object({ revision: z.string().regex(/^[a-f0-9]{64}$/), at: z.iso.datetime() }).optional(),
   })).optional(),
   tunnel: z
     .object({
@@ -272,6 +273,7 @@ export const dataSchemas = {
     domains: z.record(z.string(), z.array(z.string())),
   }),
   'domain list': z.object({ app: z.string(), domains: z.record(z.string(), z.array(z.string())) }),
+  'domain refresh': z.object({ app: z.string(), domains: z.record(z.string(), z.array(z.string())) }),
   credentials: z.object({ app: z.string(), values: z.record(z.string(), z.string()) }),
   exec: z.object({
     app: z.string(),

@@ -7,7 +7,7 @@ import { now } from './core/fs';
 import { assert, OmaError } from './core/errors';
 import { catalogMetadata, fingerprint, listManifests, resolveOrder } from './catalog';
 import { render } from './catalog/templates';
-import { privateRouteUrl } from './routing';
+import { generatedRouteOrigin, privateRouteUrl } from './routing';
 import { containers } from './docker';
 import { ensureDeploymentId } from './apps/deployments';
 import { applyInstall, applyLifecycle, applyRemoval, hostname, installPlan, removalPlan } from './apps';
@@ -62,9 +62,7 @@ function siteUrl(config: InstanceConfig, app: InstalledApp): string | null {
   try {
     // Only allow an origin from the configured route; never expand environment or credential templates.
     const host = hostname(render(route.host, { appId: app.id, base_domain: config.base_domain }));
-    const secure = config.ingress.tls === 'acme';
-    const port = secure ? config.ingress.https_port : config.ingress.http_port;
-    return `${secure ? 'https' : 'http'}://${host}${port === (secure ? 443 : 80) ? '' : `:${port}`}`;
+    return generatedRouteOrigin(config.ingress, host);
   } catch {
     return null;
   }

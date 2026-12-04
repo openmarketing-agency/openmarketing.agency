@@ -1,0 +1,70 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["command", "op_id", "warnings", "ok", "data", "error"],
+  "additionalProperties": false,
+  "properties": {
+    "command": { "const": "domain refresh" },
+    "op_id": { "type": ["string", "null"] },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "message"],
+        "additionalProperties": false,
+        "properties": { "code": { "type": "string" }, "message": { "type": "string" } }
+      }
+    },
+    "ok": { "type": "boolean" },
+    "data": {},
+    "error": {}
+  },
+  "if": { "properties": { "ok": { "const": true } } },
+  "then": {
+    "properties": {
+      "data": {
+        "anyOf": [
+          { "$ref": "#/definitions/plan" },
+          {
+            "type": "object",
+            "required": ["app", "domains"],
+            "additionalProperties": false,
+            "properties": {
+              "app": { "type": "string" },
+              "domains": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } }
+            }
+          }
+        ]
+      },
+      "error": { "type": "null" }
+    }
+  },
+  "else": {
+    "properties": {
+      "data": { "anyOf": [{ "$ref": "#/definitions/plan" }, { "type": "null" }] },
+      "error": {
+        "type": "object",
+        "required": ["code", "message", "details"],
+        "additionalProperties": false,
+        "properties": {
+          "code": { "type": "string" }, "message": { "type": "string" },
+          "hint": { "type": "string" }, "details": { "type": "object" }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "plan": {
+      "type": "object",
+      "required": ["command", "targets", "destructive", "confirmation", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "command": { "type": "string" },
+        "targets": { "type": "array", "items": { "type": "string" } },
+        "destructive": { "type": "boolean" },
+        "confirmation": { "type": ["string", "null"] },
+        "steps": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}
