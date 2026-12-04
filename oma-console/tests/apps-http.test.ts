@@ -106,6 +106,27 @@ test("hosting exposes CLI-only public HTTP as read-only status", async (t) => {
   assert.deepEqual(host.calls, [{ path: "/console/hosting", auth: `Bearer ${key}`, body: undefined }]);
 });
 
+test("hosting API passes on tunnel switch capability and preview without accepting a connector instruction from the browser", async (t) => {
+  const host = await fixture(t);
+  const url = `${origin}/api/settings/hosting`;
+  const tunnel = { mode: "tunnel", consoleUrl: "https://console.example.test", managed: false, applied: true, canSwitchFromTunnel: true };
+  host.setHostingStatus({ ...tunnel, ownConnectorToDisable: key });
+  const response = await hostingResponse(new Request(url), user);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), tunnel);
+
+  const plan = { mode: "local", action: "plan" };
+  const post = (body: object) => new Request(url, { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body) });
+  assert.equal((await hostingResponse(post({ ...plan, ownConnectorToDisable: key }), user)).status, 422);
+  const change = { mode: "local", consoleUrl: "http://localhost:3000", managed: false, applied: false,
+    appDomains: [], dnsRequired: false, stopsOwnConnector: true };
+  host.setHostingStatus({ ...change, ownConnectorToDisable: key });
+  const preview = await hostingResponse(post(plan), user);
+  assert.equal(preview.status, 200);
+  assert.deepEqual(await preview.json(), change);
+  assert.deepEqual(host.calls.map(call => call.body), [undefined, plan]);
+});
+
 test("hosting confirmation is same-origin, signed-in, credential-free and round-trips its recorded status", async (t) => {
   const host = await fixture(t);
   const status = { mode: "public-http", consoleUrl: "http://192.0.2.42:3000", managed: false, applied: true, publicAccess: "confirmed" };

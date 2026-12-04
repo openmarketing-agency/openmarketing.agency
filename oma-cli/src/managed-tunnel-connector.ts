@@ -306,11 +306,12 @@ export async function stopManagedConnector(oma: string, docker?: DockerOptions) 
 }
 
 /** Persist disable before stopping so a failed removal cannot trigger a restart. */
-export async function disableManagedConnector(oma: string, docker: DockerOptions): Promise<void> {
+export async function disableManagedConnector(oma: string, docker: DockerOptions, ownOwner?: string): Promise<void> {
   const local = installation(oma, docker);
-  if (!readState(local)) return;
+  if (!ownOwner && !readState(local)) return;
   await locked(local, 'disable-managed-connector', async () => {
     const state = readState(local);
+    if (ownOwner && (state?.mode !== 'own' || state.owner !== ownOwner)) throw new ConnectorOwnershipConflict();
     if (!state) return;
     await saveState(local, state.mode === 'own' ? { ...state, enabled: false, activation: 'disabled' as const, proof: undefined, edgeProof: undefined }
       : { ...state, enabled: false, proof: undefined });

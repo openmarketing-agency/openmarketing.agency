@@ -33,13 +33,16 @@ const statusSchema = z.object({
   connectorState: z.enum(["connected", "ready", "disabled", "missing", "starting", "degraded", "unavailable"]).optional(),
   provisioningUrl: z.string().optional(),
   canResume: z.boolean().optional(),
+  canSwitchFromTunnel: z.literal(true).optional(),
   publicAccess: z.enum(["unconfirmed", "confirmed", "verified"]).optional(),
   publicVerifiedAt: z.iso.datetime().optional(),
   verificationEnabled: z.boolean().optional(),
   transition: z.object({ state: z.enum(["applying", "pending", "live", "failed"]), message: z.string().optional() }).optional(),
 });
 export type HostingStatus = z.infer<typeof statusSchema>;
-const changeSchema = statusSchema.extend({ mode: hostingInputMode, appDomains: z.array(z.string()), dnsRequired: z.boolean() });
+const changeSchema = statusSchema.extend({
+  mode: hostingInputMode, appDomains: z.array(z.string()), dnsRequired: z.boolean(), stopsOwnConnector: z.literal(true).optional(),
+});
 const connectorChangeSchema = changeSchema.extend({ mode: z.literal("local"), managed: z.literal(false) });
 type HostingChange = z.infer<typeof changeSchema>;
 type StandardInputs = Pick<HostingStatus, "acmeEmail" | "bindAddress" | "httpPort" | "trustedProxyIps"> & {
@@ -426,6 +429,7 @@ export function HostingPlanReview({ result, managedSetup, onApply, onEdit }: {
     </dl>}
     <ul className="grid list-disc gap-1.5 pl-5">
       <li>Keep private access open. Applying can briefly disconnect you and require signing in again.</li>
+      {result.stopsOwnConnector && <li>OMA will stop its local Cloudflare connector after the replacement is ready on this host. The Cloudflare tunnel and its DNS records are not changed.</li>}
       {result.mode === "local" ? <li>Public access to the Console and app aliases will stop. Saved aliases stay configured.</li> :
         <li>Public hosting turns off public sign-up. Existing app domains may change reachability or have downtime.</li>}
       {managed && <li>The controller assigns the Console URL. Enrollment locks the hosting mode and Console address.</li>}
@@ -455,7 +459,7 @@ function focusHeading(node: HTMLHeadingElement | null) { node?.focus(); }
 
 function editableMode(next: HostingStatus, keepTunnel = false): HostingStatus["mode"] {
   if (next.mode === "local" && next.applied && !next.managed && (keepTunnel || privateConnectorStage(next))) return "tunnel";
-  return next.mode === "tunnel" && !next.managed && next.connectorState === "disabled" ? "local" : next.mode;
+  return next.mode === "tunnel" ? "local" : next.mode;
 }
 
 const readHostingStatus = (signal: AbortSignal) => requestHosting(undefined, signal);
@@ -498,7 +502,8 @@ export function HostingEditor({ initial }: { initial: HostingStatus }) {
   const [error, setError] = useState<string>();
   const [uncertain, setUncertain] = useState(false);
   const editingDisabled = status.editable === false;
-  const readOnly = editingDisabled || status.managed || status.mode === "managed-tunnel" || status.mode === "tunnel" && status.connectorState !== "disabled";
+  const tunnelLocked = status.mode === "tunnel" && status.connectorState !== "disabled" && !(status.applied && status.canSwitchFromTunnel);
+  const readOnly = editingDisabled || status.managed || status.mode === "managed-tunnel" || tunnelLocked;
   const editableModes: HostingInputMode[] = ["local", "direct", "external"];
   if (status.mode === "local" && status.applied) editableModes.push("tunnel", "managed-tunnel");
   const connector = privateConnectorStage(status);
@@ -509,9 +514,12 @@ export function HostingEditor({ initial }: { initial: HostingStatus }) {
   const showWizard = !readOnly && !applying && !uncertain;
 
   const showStatus = useCallback((next: HostingStatus, keepTunnel = false) => {
+    const nextMode = editableMode(next, keepTunnel);
     setStatus(next);
-    setMode(editableMode(next, keepTunnel));
-    if (privateConnectorStage(next) || keepTunnel && editableMode(next, keepTunnel) === "tunnel") setStep("configure");
+    setMode(nextMode);
+    if (privateConnectorStage(next) || keepTunnel && nextMode === "tunnel") setStep("configure");
+    // Once tunnel hosting is reported, don't reuse the old configuration step for the exit target.
+    else if (next.mode === "tunnel") setStep((current) => current === "finish" ? current : "choose");
     setFormVersion((version) => version + 1);
   }, []);
 

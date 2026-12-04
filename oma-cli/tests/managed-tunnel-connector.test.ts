@@ -221,6 +221,56 @@ test('own-tunnel preview requires no credential and stages an inert, retryable c
   expect(networks.size).toBe(1);
 }));
 
+test('a direct switch keeps the owned connector until readiness and restores it on failed activation', () => fixture(async f => {
+  const { oma, docker } = f;
+  const edge = await enrolledFixture(f);
+  const dir = dirname(oma), config = join(oma, 'config.yaml');
+  const consoleUrl = 'https://console.example.test';
+  const { peer } = await stageOwnTunnel(dir, { consoleUrl, connectorToken: fixtureToken }, { docker });
+  const original = `console: {url: ${consoleUrl}, registrationEnabled: false}\ningress: {mode: tunnel, httpPort: 18080}\n`;
+  await writeFile(config, original, { mode: 0o600 });
+  await edge.reserve('console.example.test', peer);
+  await startManagedConnector(oma, docker, nativeDeploymentSettings(dir));
+  const activate = (transition: Parameters<typeof queueHostingApply>[1]) => queueHostingApply(dir, transition, { launch: async () => {} });
+  const control = () => createHostingSettingsControl(dir, { running: nativeDeploymentSettings(dir), docker, hasOwner: () => true, activate });
+  const apply = { action: 'apply', mode: 'local' };
+  expect(await control().status()).toMatchObject({ mode: 'tunnel', connectorState: 'ready', canSwitchFromTunnel: true });
+  for (const target of [{ mode: 'local' }, { mode: 'direct', consoleUrl, acmeEmail: 'ops@example.test' },
+    { mode: 'external', consoleUrl, trustedProxyIps: ['127.0.0.1'] }]) {
+    expect(await control().change({ ...target, action: 'plan' })).toMatchObject({ mode: target.mode, stopsOwnConnector: true });
+  }
+  expect(await readFile(config, 'utf8')).toBe(original);
+  expect(edge.running()).toBe(true);
+
+  const run = (fail: boolean) => runQueuedHostingApply(dir, { responseGraceMs: 0, docker: () => docker,
+    async lifecycle(verb) {
+      const settings = nativeDeploymentSettings(dir);
+      if (!settings.ingress?.tunnel) {
+        expect(edge.running()).toBe(true);
+        expect(readManagedConnectorState(oma)).toMatchObject({ activation: 'active' });
+        return;
+      }
+      if (verb === 'start') await startManagedConnector(oma, docker, settings);
+    }, async verify(mode) {
+      expect(edge.running()).toBe(true);
+      if (fail && mode === 'local') throw new Error('replacement failed readiness');
+      await verifyHostingConnector(oma, docker, mode);
+    },
+  });
+  expect(await control().change(apply)).toMatchObject({ stopsOwnConnector: true, transition: { state: 'applying' } });
+  await run(true);
+  expect(await readFile(config, 'utf8')).toBe(original);
+  expect(await control().status()).toMatchObject({ mode: 'tunnel', applied: true, connectorState: 'ready', transition: { state: 'failed' } });
+
+  await control().change(apply);
+  await run(false);
+  expect(await control().status()).toMatchObject({ mode: 'local', applied: true, transition: { state: 'live' } });
+  expect(readManagedConnectorState(oma)).toMatchObject({ activation: 'disabled', enabled: false });
+  expect(edge.running()).toBe(false);
+  expect(edge.namespaceRunning()).toBe(false);
+  expect(await readFile(join(oma, 'managed-tunnel', 'connector-token'), 'utf8')).toBe(fixtureToken);
+}));
+
 test('own tunnel needs the exact applied HTTPS origin and installs a firewall before starting cloudflared', () => fixture(async f => {
   const { oma, docker, calls } = f;
   const edge = await enrolledFixture(f);

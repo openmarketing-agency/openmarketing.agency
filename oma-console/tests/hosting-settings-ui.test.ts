@@ -203,6 +203,36 @@ test("a legacy self-managed tunnel is read-only until disabled on the host", () 
   }
 });
 
+test("a switchable Cloudflare tunnel offers only non-tunnel modes and defaults to Private only", async (t) => {
+  const status = { ...byoTunnel, canSwitchFromTunnel: true, publicAccess: "unconfirmed" } as const;
+  t.mock.method(globalThis, "fetch", async () => Response.json(status));
+  const current = await requestHosting();
+  assert.deepEqual(current, status);
+  const html = renderToStaticMarkup(createElement(HostingEditor, { initial: current }));
+  const picker = html.match(/<select id="hosting-mode"[^>]*>(.*?)<\/select>/)?.[1];
+  assert.ok(picker);
+  assert.deepEqual([...picker.matchAll(/<option value="([^"]+)"/g)].map((option) => option[1]), ["local", "direct", "external"]);
+  assert.match(picker, /<option value="local" selected="">Private only<\/option>/);
+  assert.match(html, /Switch to Private only.*before setting up a tunnel/);
+  assert.match(html, /Publish the Console hostname.*From another network.*Confirm public access/);
+  assert.doesNotMatch(html, /oma tunnel disable|name="connectorToken"/);
+});
+
+test("the tunnel switch capability does not override hosting locks or an in-progress apply", () => {
+  const switching = { ...byoTunnel, canSwitchFromTunnel: true, publicAccess: "unconfirmed" } as const;
+  for (const initial of [
+    { ...switching, editable: false },
+    { ...switching, managed: true },
+    { ...managedPending, canSwitchFromTunnel: true },
+    { ...switching, transition: { state: "applying" } },
+    { ...switching, applied: false },
+  ] as const) {
+    const html = renderToStaticMarkup(createElement(HostingEditor, { initial }));
+    assert.match(html, /Check status/);
+    assert.doesNotMatch(html, /id="hosting-mode"|Review change|Apply hosting changes/);
+  }
+});
+
 test("managed hosting is locked even before the assigned URL is published", () => {
   const html = renderToStaticMarkup(createElement(HostingEditor, { initial: managedPending }));
   assert.match(html, /Managed tunnel — hosting controller/);
@@ -267,6 +297,27 @@ test("only explicit apply sends the same input that was previewed", async (t) =>
   assert.deepEqual(bodies, [{ action: "plan", ...input }]);
   assert.equal((await applyHosting(plan)).transition?.state, "pending");
   assert.deepEqual(bodies, [{ action: "plan", ...input }, { action: "apply", ...input }]);
+});
+
+test("a tunnel exit preview explains the local connector stop without changing the Cloudflare tunnel or DNS", async (t) => {
+  const input = { mode: "direct", consoleUrl: publicUrl, acmeEmail: "ops@example.test" } as const;
+  const result = { ...direct, applied: false, appDomains: [], dnsRequired: true, stopsOwnConnector: true } as const;
+  const bodies: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (_path: string, request: RequestInit) => {
+    const body = JSON.parse(String(request.body));
+    bodies.push(body);
+    return Response.json(result);
+  });
+  const plan = await planHosting(input);
+  const render = (result: typeof plan.result) => renderToStaticMarkup(createElement(HostingPlanReview, { result, onApply() {}, onEdit() {} }));
+  const html = render(plan.result);
+  assert.match(html, /stop its local Cloudflare connector after the replacement is ready on this host/);
+  assert.match(html, /The Cloudflare tunnel and its DNS records are not changed/);
+  assert.match(html, /Applying can briefly disconnect you/);
+  assert.match(html, /After applying, configure DNS and verify the address/);
+  assert.doesNotMatch(render({ ...plan.result, stopsOwnConnector: undefined }), /stop its local Cloudflare connector/);
+  assert.equal((await applyHosting(plan)).stopsOwnConnector, true);
+  assert.deepEqual(bodies, [{ ...input, action: "plan" }, { ...input, action: "apply" }]);
 });
 
 test("Cloudflare sends the credential only on Connect, before previewing the hostname", async (t) => {
