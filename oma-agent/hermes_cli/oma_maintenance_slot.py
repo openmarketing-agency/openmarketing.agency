@@ -7,7 +7,7 @@ slot. The kernel releases locks on process exit; no PID reuse or time-based stea
 """
 import errno
 import os
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -16,17 +16,10 @@ from hermes_cli import kanban_db as kb
 QUEUE_ENV = "OMA_MAINTENANCE_QUEUE"
 _SLOT_FD_ENV = "_OMA_MAINTENANCE_SLOT_FD"
 _RESERVED: ContextVar[int | None] = ContextVar("oma_maintenance_spawn_fd", default=None)
-_INCIDENT_TOOLS = frozenset({"kanban_show", "kanban_block", "kanban_complete", "kanban_heartbeat"})
 
 
 def enabled():
     return os.environ.get(QUEUE_ENV) == "1"
-
-
-def incident_worker_scope(active):
-    from tools.hosted_tool_policy import restricted_tool_scope
-
-    return restricted_tool_scope(_INCIDENT_TOOLS) if active else nullcontext()
 
 
 def operator_board(assignee, board):

@@ -138,6 +138,11 @@ def test_starter_config_applies_oma_policy(tmp_path, monkeypatch, entry):
     monkeypatch.setenv("HERMES_BUNDLED_SKILLS", str(bundled))
 
     if entry == "install":
+        from hermes_cli import kanban_db as kb
+        from hermes_cli.kanban_db_connect import connect_closing
+        from hermes_cli.oma_maintenance import ensure as ensure_maintenance_board
+        from tools.kanban_tools import _handle_list
+
         source = bundled.parent
         subprocess.run(
             [sys.executable, "-I", "-B", str(source / "hermes_cli/source_completion.py"),
@@ -150,27 +155,40 @@ def test_starter_config_applies_oma_policy(tmp_path, monkeypatch, entry):
         soul = (maintenance / "SOUL.md").read_text(encoding="utf-8")
         assert "OMA Maintenance" in soul and "`oma-operations`" in soul
         maintenance_config = load_user_config_effective(maintenance / "config.yaml")
-        assert "camofox" in maintenance_config["agent"]["enabled_toolsets"]
+        assert "kanban" in maintenance_config["agent"]["enabled_toolsets"]
         assert _get_platform_tools(maintenance_config, "cli") == {
-            "file", "terminal", "skills", "memory", "session_search", "web", "browser", "camofox",
+            "file", "terminal", "skills", "memory", "session_search", "web", "browser", "camofox", "kanban",
         }
         assert maintenance_config["tools"]["tool_search"]["eager_toolsets"] == ["file", "skills", "memory"]
         assert maintenance_config["tools"]["tool_search"]["listing"] == "off"
+        assert maintenance_config["kanban"]["profile_board"] == "maintenance"
         assert maintenance_config["approvals"]["cron_mode"] == "approve"
         assert not (maintenance / "skills" / "oma").exists()
         assert (maintenance / "skills" / "autonomous-ai-agents" / "hermes-agent" / "SKILL.md").is_file()
+        ensure_maintenance_board()
+        with connect_closing(board="maintenance") as conn:
+            task_id = kb.create_task(conn, title="Only on the Maintenance board")
         with bind_profile_scope(maintenance, hydrate_secrets=False):
             from tools.skills_tool import skill_view
             loaded = json.loads(skill_view("oma-operations", preprocess=False))
             assert loaded["success"], loaded
             assert "oma apps catalog list --output json" in loaded["content"]
+            assert "try the smallest safe, authorized fix yourself" in loaded["content"]
+            assert "`user_summary`" in loaded["content"]
+            assert [task["id"] for task in json.loads(_handle_list({}))["tasks"]] == [task_id]
+            assert "only Kanban board 'maintenance'" in json.loads(_handle_list({"board": "default"}))["error"]
             maintenance_tools = get_tool_definitions(
                 enabled_toolsets=sorted(_get_platform_tools(maintenance_config, "cli")),
                 skip_tool_search_assembly=True,
             )
             disclosed = assemble_tool_defs(maintenance_tools)
             assert disclosed.activated
-            assert {tool["function"]["name"] for tool in disclosed.tool_defs} == {
+            disclosed_names = {tool["function"]["name"] for tool in disclosed.tool_defs}
+            kanban_names = {tool["function"]["name"] for tool in maintenance_tools
+                            if tool["function"]["name"].startswith("kanban_")}
+            assert {"kanban_list", "kanban_show", "kanban_block", "kanban_complete"} <= kanban_names
+            assert not (disclosed_names & kanban_names)
+            assert disclosed_names == {
                 "read_file", "write_file", "search_files", "patch",
                 "skills_list", "skills_search", "skill_view", "skill_manage", "memory",
             } | BRIDGE_TOOL_NAMES

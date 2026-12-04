@@ -431,7 +431,7 @@ def _stored_conversation(agent):
 
 def _run_task_turns(agent, frame, history, context):
     skills = ''
-    # Monitor workers cannot load host skills. Ignore attachments on older incident cards.
+    # Maintenance can load skills on demand; don't force-preload legacy monitor attachments.
     if not context.get('oma_monitor_incident') and context['skills']:
         from agent.skill_commands import build_preloaded_skills_prompt
         skills, loaded, missing = build_preloaded_skills_prompt(context['skills'], task_id=agent.session_id)
