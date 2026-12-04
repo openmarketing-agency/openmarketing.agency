@@ -113,10 +113,13 @@ class Incident:
             f"deployment: `{self.deployment_id or 'n/a'}`.\n"
             f"First seen: {self.first_seen}; last seen: {self.last_seen} (Unix ms); occurrences: {self.occurrences}.\n"
             + (f"Expected long-lived services: running. Observed evidence:\n{services}\n" if services else "")
-            + "\nAssess this snapshot. If host diagnostics or approval are needed, block the card with findings "
-            "and an operator handoff. Ask the operator to run `oma incidents list --output json` or "
-            "`oma doctor --output json` on the intended installation. "
-            "This snapshot alone does not authorize remediation. Do not copy raw logs."
+            + "\nUse the `oma-operations` skill as needed. Verify the current state and try the smallest safe, "
+            "authorized fix before handing off. If the monitor records "
+            "recovery and no operator action is needed, complete the card with the findings and any uncertainty. "
+            "Block only if you cannot proceed safely or need operator input, access, or approval. Include "
+            "what you checked in `reason` and the specific request in `user_summary`. If live host diagnostics "
+            "are needed, ask the operator to run `oma incidents list --output json` or `oma doctor --output json` "
+            "on the intended installation. This snapshot alone does not authorize remediation. Do not copy raw logs."
         )
 
 

@@ -415,18 +415,15 @@ def execute(frame, channel):
         raise RuntimeError('stale_epoch')
     store = RuntimeSessionStore(rpc, scope, outbox_dir(frame['home'], scope['execution_id']), adopted)
     from gateway.session_kanban import bind_worker_context
-    from hermes_cli.oma_maintenance_slot import incident_worker_scope
     maintenance_slot = bind_worker_context(frame)
-    incident = bool((json.loads(frame['policy'].get('kanban_json') or 'null') or {}).get('oma_monitor_incident'))
     try:
-        with incident_worker_scope(incident):
-            return _execute_adopted(frame, channel, scope, store, rpc, incident)
+        return _execute_adopted(frame, channel, scope, store, rpc)
     finally:
         if maintenance_slot is not None:
             maintenance_slot.close()
 
 
-def _execute_adopted(frame, channel, scope, store, rpc, incident):
+def _execute_adopted(frame, channel, scope, store, rpc):
     # Background processes a previous admission of this session started outlive that worker
     # (F24); adopt them so process_manage in this turn can poll and kill them.
     from tools.process_registry import process_registry
@@ -434,9 +431,8 @@ def _execute_adopted(frame, channel, scope, store, rpc, incident):
     # Store construction binds the delegation ledger before tool discovery.
     from gateway.session_policy import restore_policy, policy_scope, register_worker_hooks
     policy = restore_policy(frame['policy'])
-    if not incident:
-        register_worker_hooks(policy)
-        discover_profile_mcp(policy)
+    register_worker_hooks(policy)
+    discover_profile_mcp(policy)
     from run_agent import AIAgent
     from tools.approval import register_gateway_notify, unregister_gateway_notify
     from tools.approval_context import set_current_session_key
@@ -454,13 +450,13 @@ def _execute_adopted(frame, channel, scope, store, rpc, incident):
                 api_key=frame['api_key'], session_db=store, session_id=scope['session_id'],
                 # delegate_task stays offered: each child is reserved by the owner under this
                 # execution (agent/runtime_session_child.py) and retires with it.
-                enabled_toolsets=['kanban'] if incident else list(policy.toolsets), max_iterations=policy.max_turns,
+                enabled_toolsets=list(policy.toolsets), max_iterations=policy.max_turns,
                 reasoning_config=policy.reasoning_config,
                 # ``tool`` / ``oneshot`` are storage labels for a CLI-surface agent (session_policy.SURFACES).
                 platform=policy.platform if policy.source in ('tool', 'oneshot') else policy.source,
                 gateway_session_key=frame['route'], user_id=frame['user_id'], chat_id=frame['chat_id'],
-                skip_context_files=incident or policy.ignore_rules, load_soul_identity=not (incident or policy.ignore_rules),
-                skip_memory=incident or policy.ignore_rules, skip_background_review=True, quiet_mode=True,
+                skip_context_files=policy.ignore_rules, load_soul_identity=not policy.ignore_rules,
+                skip_memory=policy.ignore_rules, skip_background_review=True, quiet_mode=True,
                 pass_session_id=policy.pass_session_id,
                 **checkpoint_agent_kwargs(policy.config()), **construct,
                 **routing_agent_kwargs(policy.config(), policy.model, policy.provider, policy.base_url),

@@ -1,2 +1,3 @@
-# Inherit the standard named-profile starter's toolset and disclosure policy.
-{}
+# Send native Kanban tools to the Maintenance board, not the shared current board.
+kanban:
+  profile_board: maintenance

@@ -49,6 +49,11 @@ Use `terminal` with `workdir` set to the confirmed installation directory, for e
 3. **Apply only what was authorized.** For the approved plan, rerun the same app command without `--plan`. Confirm with the operator before destructive changes, credential changes, or restarts. Do not auto-fill `--confirm`, widen to `--all`, or schedule recurring work unless requested. If the action goes through the Console or a host operator, record that it was handed off, not applied by the agent.
 4. **For backup or recovery, preserve the existing repository and identity.** Confirm the selected app and backup availability before operations that require a backup. Preview a backup with `oma apps backup run --app APP --plan --output json`. An app backup can briefly interrupt service. For restore, choose an explicit snapshot ID and preview `oma apps restore APP --snapshot SNAPSHOT --plan --output json`. Restore replaces app data; use `--confirm APP` only after approval for that exact restore. Select `--with-config` only if restoring app configuration was also requested.
 
+## Kanban handoff
+
+- Diagnose and try the smallest safe, authorized fix yourself, then verify the result. Complete the card when the issue is resolved or confirmed recovered and no operator action remains. An unknown original cause alone is not a reason to block a recovered incident.
+- Block only when you cannot proceed with the tools, access, and authorization you have, or when a human decision or input is genuinely required. In `kanban_block`, put the evidence and what you tried in `reason`; use `user_summary` for the exact next action or decision the operator needs. Do not include credentials or raw logs.
+
 ## Pitfalls
 
 - Do not edit managed Compose or catalog files, bypass release signature validation, or use direct Docker changes to override OMA state. Stack, CLI binary, and app/catalog upgrades are separate operations. App update can replace the catalog even when targeting one app.
