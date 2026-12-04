@@ -62,7 +62,7 @@ After changing the document component library, run `node --import tsx scripts/ge
 
 ## Messaging channels
 
-Open **Settings → Channels** on the full OMA stack. Expand WhatsApp, Telegram, Discord, Signal, or Slack and select **Setup guide**. OMA stores linked-device credentials and bot tokens in the gateway’s default profile. Leave a saved credential field blank when you want to keep its current value.
+Open **Settings → Channels** on the full OMA stack. Expand WhatsApp, Telegram, Discord, or Slack and select **Setup guide**. OMA stores linked-device credentials and bot tokens in the gateway’s default profile. Leave a saved credential field blank when you want to keep its current value.
 
 Select **Disconnect** on a configured channel to stop its connection in OMA, or **Reconnect** to resume with the saved setup. The gateway checks for changes every 30 seconds. Disconnecting can take longer while a reply is in progress. To remove the linked device from your WhatsApp account, use **Linked devices** in WhatsApp on your phone.
 
@@ -103,12 +103,6 @@ Use a Discord server you own or can manage. If you need one, click **+** in Disc
 - **Bot missing from the member list.** Open the invite link again and make sure you select the same server you’re looking at in Discord.
 - **You can’t open a DM.** Check that direct messages are allowed for your shared server. [Discord direct-message settings](https://support.discord.com/hc/en-us/articles/217916488-Blocking-Privacy-Settings)
 
-### Connect Signal
-
-1. Install signal-cli on the OMA Agent host and run `signal-cli link -n OMA`. Link the device from **Signal → Settings → Linked Devices** on your phone. [Signal setup](../oma-agent/website/docs/user-guide/messaging/signal.md)
-2. Start the daemon with `signal-cli --account +15551234567 daemon --http 127.0.0.1:8080`, replacing the example with your linked phone number. Keep signal-cli running.
-3. Enter the daemon’s loopback URL, the linked account’s phone number, and the allowed senders’ international phone numbers or UUIDs. Select **Connect Signal**. To test with your personal account, allow your own number and send a **Note to Self**.
-
 ### Connect Slack
 
 To get your Slack tokens, follow **Create a Slack app** in the OMA Slack setup guide. Once you have the `xapp-` and `xoxb-` tokens, follow the connection steps below. [Slack app creation steps](../oma-agent/website/docs/user-guide/messaging/slack.md#create-a-slack-app-and-get-tokens)
@@ -127,19 +121,18 @@ Send `/approval` to see posts waiting for approval or `/blockers` to see blocked
 
 OMA sends alerts automatically when the messaging gateway is running. It checks for publications awaiting approval, blocked tasks, open host incidents that have reached the **Maintenance** board, and onboarding plans ready to confirm. A blocker alert says when a task needs your input. OMA also sends a notice when a Console chat is waiting for an answer to a structured question or approval for a tool command.
 
-For Telegram, Discord, Slack, and Signal, enter just your own ID as the allowed user in **Settings → Channels**. Alerts work on new and existing connections.
+For Telegram, Discord, and Slack, enter just your own ID as the allowed user in **Settings → Channels**. Alerts work on new and existing connections.
 
 - **Telegram** sends alerts to your private bot chat after you tap **Start**.
 - **Discord** sends alerts to your DM with the bot.
 - **Slack** sends alerts to the app’s **Messages** tab.
-- **Signal** sends alerts to the single allowed account. If you allowed your linked number, look in **Note to Self**.
 - **Personal WhatsApp** sends alerts to **Message yourself**.
 
 In **Telegram**, **Discord**, and **Slack**, select **Comment** on a blocker alert to leave a note or **Unblock** to resume the task. Discord and Slack open a form. In Telegram, answer the bot’s reply prompt.
 
-In **Signal** and **personal WhatsApp**, reply to the blocker alert with your comment or reply `unblock` to resume. You can also use the command shown in the alert, such as `comment 1a2b3c4d Use the brand account` or `unblock 1a2b3c4d`.
+In **personal WhatsApp**, reply to the blocker alert with your comment or reply `unblock` to resume. You can also use the command shown in the alert, such as `comment 1a2b3c4d Use the brand account` or `unblock 1a2b3c4d`.
 
-Discord and Slack show **Approve and queue** for publications, **Answer** for Console questions, and **Approve once** or **Deny** for Console tool approvals. In Signal and WhatsApp, reply `approve` to a publication, reply with your answer to a Console question, or reply `approve` or `deny` to a tool approval. Review incidents on **Incidents** and onboarding plans on the onboarding progress page.
+Discord and Slack show **Approve and queue** for publications, **Answer** for Console questions, and **Approve once** or **Deny** for Console tool approvals. In WhatsApp, reply `approve` to a publication, reply with your answer to a Console question, or reply `approve` or `deny` to a tool approval. Review incidents on **Incidents** and onboarding plans on the onboarding progress page.
 
 After updating OMA Agent, look for a new Discord alert with buttons for a task that is still blocked.
 

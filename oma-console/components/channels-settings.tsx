@@ -2,7 +2,7 @@
 
 "use client";
 
-import { ChevronDown, Gamepad2, Hash, MessageCircle, RefreshCw, Send, ShieldCheck } from "lucide-react";
+import { ChevronDown, Gamepad2, Hash, MessageCircle, RefreshCw, Send } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { WhatsAppLink } from "@/components/whatsapp-link";
@@ -16,19 +16,18 @@ import "./channels-settings.css";
 
 type ManagedChannel = PersonalChannel | "slack";
 type CredentialChannel = Exclude<ManagedChannel, "whatsapp">;
+type ManagedChannelUpdate = ChannelUpdate & { platform: ManagedChannel };
 
 const channelNames = {
   telegram: "Telegram",
   whatsapp: "WhatsApp",
   discord: "Discord",
-  signal: "Signal",
   slack: "Slack",
 } satisfies Record<ManagedChannel, string>;
 
 const connectionDetails = {
   telegram: { icon: Send, allowedLabel: "Allowed Telegram user IDs", placeholder: "123456789, 987654321", button: "Connect Telegram" },
   discord: { icon: Gamepad2, allowedLabel: "Allowed Discord user IDs", placeholder: "284102345871466496", button: "Connect Discord" },
-  signal: { icon: ShieldCheck, allowedLabel: "Allowed Signal phone numbers or UUIDs", placeholder: "+15551234567", button: "Connect Signal" },
   slack: { icon: Hash, allowedLabel: "Allowed Slack member IDs", placeholder: "U01ABC2DEF3", button: "Connect Slack" },
 } satisfies Record<CredentialChannel, { icon: typeof Send; allowedLabel: string; placeholder: string; button: string }>;
 
@@ -55,7 +54,7 @@ function ConnectionToggle({ platform, settings, busy, save }: {
   platform: ManagedChannel;
   settings: ChannelSettings;
   busy: boolean;
-  save: (update: ChannelUpdate) => Promise<boolean>;
+  save: (update: ManagedChannelUpdate) => Promise<boolean>;
 }) {
   const connection = settings.connections[platform];
   if (!connection || !(connection.configured || connection.disabled || connection.state)) return null;
@@ -95,12 +94,11 @@ function ConnectionRow({ platform, settings, busy, save }: {
   platform: CredentialChannel;
   settings: ChannelSettings;
   busy: boolean;
-  save: (update: ChannelUpdate) => Promise<boolean>;
+  save: (update: ManagedChannelUpdate) => Promise<boolean>;
 }) {
   const { icon: Icon, allowedLabel, placeholder, button } = connectionDetails[platform];
   const connection = settings.connections[platform];
   const saved = (key: string) => connection?.savedFields.includes(key) ?? false;
-  const fields = connection?.publicFields;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -108,10 +106,8 @@ function ConnectionRow({ platform, settings, busy, save }: {
     const data = new FormData(form);
     const read = (key: string) => String(data.get(key) ?? "").trim();
     const allowedUsers = read("allowedUsers");
-    let update: ChannelUpdate;
-    if (platform === "signal") {
-      update = { kind: "connection", platform, values: { allowedUsers, httpUrl: read("httpUrl"), account: read("account") } };
-    } else if (platform === "slack") {
+    let update: ManagedChannelUpdate;
+    if (platform === "slack") {
       update = { kind: "connection", platform, values: { allowedUsers, botToken: read("botToken"), appToken: read("appToken") } };
     } else {
       update = { kind: "connection", platform, values: { allowedUsers, botToken: read("botToken") } };
@@ -157,27 +153,11 @@ function ConnectionRow({ platform, settings, busy, save }: {
               <SecretField platform={platform} field="botToken" label="Bot User OAuth Token (xoxb-)" saved={saved("botToken")} maxLength={4096} />
             </>
           )}
-          {platform === "signal" && (
-            <>
-              <Field id="signal-http-url" label="signal-cli HTTP URL">
-                <Input id="signal-http-url" name="httpUrl" type="url" maxLength={32} spellCheck={false}
-                  defaultValue={fields?.httpUrl ?? (saved("httpUrl") ? "" : "http://127.0.0.1:8080")}
-                  placeholder={saved("httpUrl") ? "Saved. Enter a loopback URL to replace it." : undefined}
-                  required={!saved("httpUrl")} />
-              </Field>
-              <Field id="signal-account" label="Linked Signal phone number">
-                <Input id="signal-account" name="account" type="tel" maxLength={16} defaultValue={fields?.account}
-                  placeholder="+15551234567" required={!saved("account")} />
-              </Field>
-            </>
-          )}
           <Field id={`${platform}-allowed-users`} label={allowedLabel}>
             <Input id={`${platform}-allowed-users`} name="allowedUsers" defaultValue={connection.allowedUsers} maxLength={4096}
               placeholder={placeholder} required />
           </Field>
-          <p>{platform === "signal"
-            ? "Include the country code in phone numbers and separate entries with commas."
-            : "Separate entries with commas."} Existing gateway access rules still apply.</p>
+          <p>Separate entries with commas. Existing gateway access rules still apply.</p>
           <div><Button type="submit">{connection.configured ? "Save credentials" : button}</Button></div>
         </fieldset>}
         {connection?.disabled && <p role="status">Reconnect this channel to resume messages and alerts.</p>}
@@ -193,7 +173,7 @@ export function ChannelsSettings({ initial, initialError }: { initial?: ChannelS
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function load(update?: ChannelUpdate) {
+  async function load(update?: ManagedChannelUpdate) {
     setBusy(true);
     setError("");
     setNotice("");
