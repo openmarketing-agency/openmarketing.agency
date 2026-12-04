@@ -3,6 +3,7 @@ import { chmodSync, closeSync, constants, copyFileSync, fstatSync, linkSync, lst
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { cliAsset, extract, hostNativePlatform, releaseUrl, sha256 } from './release';
+import { progress, warning } from './progress';
 
 export const cliHostPlatform = hostNativePlatform;
 const systemBin = '/usr/local/bin';
@@ -50,7 +51,7 @@ function showPathHint(bin: string, pathBin?: string) {
   if (!pathBin) return;
   const entries = (process.env.PATH ?? '').split(delimiter).filter(isAbsolute).map(entry => resolve(entry));
   if (entries.includes(bin) || entries.includes(pathBin)) return;
-  console.error(`Add ~/.local/bin to PATH if needed. For Bash or Zsh, add to your shell startup file:\n  export PATH="$HOME/.local/bin:$PATH"`);
+  warning(`~/.local/bin is not on PATH. For Bash or Zsh, add to your shell startup file:\n  export PATH="$HOME/.local/bin:$PATH"`);
 }
 
 export async function installCli() {
@@ -116,7 +117,7 @@ export async function upgradeCli(version: string, downloadFile = downloadCliRele
       downloadFile(releaseUrl('cli', version, name), path, name);
       return path;
     };
-    console.error(`==> Downloading oma-cli ${version}`);
+    progress(`Downloading oma-cli ${version}`);
     const archive = download(asset);
     const entries = readFileSync(download('SHA256SUMS'), 'utf8').split(/\r?\n/)
       .map(line => /^([a-f0-9]{64}) [ *](.+)$/.exec(line)).filter(entry => entry?.[2] === asset);
@@ -132,7 +133,7 @@ export async function upgradeCli(version: string, downloadFile = downloadCliRele
     if (result.error || result.status !== 0 || result.stdout.trim() !== version) {
       throw new Error('Downloaded CLI could not be verified as the requested release.');
     }
-    console.error(`==> Replacing ${cliPath}`);
+    progress(`Replacing ${cliPath}`);
     renameSync(executable, cliPath);
   } finally {
     rmSync(stage, { force: true, recursive: true });

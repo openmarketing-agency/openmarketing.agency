@@ -8,9 +8,9 @@ import { nativeStack } from './native-stack';
 import { initializeOperatorConfig } from './operator-config';
 import { startForeground } from './stack';
 import { withStackOperation } from './stack-operation';
+import { progress } from './progress';
 
 const stat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
-const progress = (message: string) => console.error(`==> ${message}`);
 const projectId = (dir: string) => `oma-${createHash('sha256').update(dir).digest('hex').slice(0, 16)}`;
 
 /** Build and stage artifacts only. All service operations go through nativeStack. */

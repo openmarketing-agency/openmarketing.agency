@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { cliAsset, cliVersions, hostNativePlatform, nativeAgentAsset, nativeAgentTarget, nativeBundleAsset, nativeReleases, nativeRegistryManifest, nativeVersions,
   parseNativeManifest, releaseUrl, stageNativeAgent, verifyNativeConsoleImage, withNativeAgentDownload, withNativeBundle, withNativeBundleDownload } from '../src/release';
 import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -203,6 +203,21 @@ const nativeMembers = ['oma-native-stack.json', 'images.tar', 'agent.tar.gz'];
 // These tests launch the system Python repeatedly; hosted Intel Macs can exceed Bun's 5s default.
 const extractionTestTimeout = 30_000;
 
+test('published bundle download reports bytes before staging the verified payload', async () => fixture(async (runtimeDir, pack) => {
+  const asset = nativeBundleAsset(version, platform);
+  const archive = readFileSync(pack(nativeMembers, publishedBundle()));
+  const request = (async (url: string) => url.endsWith('.sha256')
+    ? new Response(`${hash(archive)}  ${asset}\n`)
+    : new Response(archive, { headers: { 'Content-Length': String(archive.length) } })) as typeof fetch;
+  const output = spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await withNativeBundleDownload(version, platform, runtimeDir, () => {
+      expect(output.mock.calls.flat()).toContain(`==> Downloaded ${archive.length} B`);
+      expect(output.mock.calls.flat()).toContain('==> Verifying and unpacking the stack bundle');
+    }, request, r2Base);
+  } finally { output.mockRestore(); }
+}), extractionTestTimeout);
+
 test('bundled Console verification accepts the Docker manifest digest only when it proves the pinned configuration', async () => fixture(async (_runtimeDir, _pack, dir) => {
   const archive = join(dir, 'images.tar');
   const expected = `sha256:${digest}`;
@@ -217,20 +232,20 @@ test('bundled Console verification accepts the Docker manifest digest only when 
   };
   mkdirSync(join(dir, 'blobs', 'sha256'), { recursive: true });
   bundleImage(manifestId, content);
-  expect(() => verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected, archive)).not.toThrow();
-  expect(() => verifyNativeConsoleImage(`${expected} ${platform}`, platform, expected)).not.toThrow();
-  expect(() => verifyNativeConsoleImage(`${manifestId} ${platform}`, platform)).not.toThrow();
-  expect(() => verifyNativeConsoleImage(`${manifestId} ${other}`, platform, expected, archive)).toThrow(/architecture/);
-  expect(() => verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected)).toThrow(/image ID/);
-  expect(() => verifyNativeConsoleImage(`sha256:${'11'.repeat(32)} ${platform}`, platform, expected, archive)).toThrow(/image ID/);
+  await expect(verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected, archive)).resolves.toBeUndefined();
+  await expect(verifyNativeConsoleImage(`${expected} ${platform}`, platform, expected)).resolves.toBeUndefined();
+  await expect(verifyNativeConsoleImage(`${manifestId} ${platform}`, platform)).resolves.toBeUndefined();
+  await expect(verifyNativeConsoleImage(`${manifestId} ${other}`, platform, expected, archive)).rejects.toThrow(/architecture/);
+  await expect(verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected)).rejects.toThrow(/image ID/);
+  await expect(verifyNativeConsoleImage(`sha256:${'11'.repeat(32)} ${platform}`, platform, expected, archive)).rejects.toThrow(/image ID/);
   bundleImage(manifestId, `${content} `);
-  expect(() => verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected, archive)).toThrow(/image ID/);
+  await expect(verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected, archive)).rejects.toThrow(/image ID/);
   bundleImage(manifestId, content, true);
-  expect(() => verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected, archive)).toThrow(/image ID/);
+  await expect(verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected, archive)).rejects.toThrow(/image ID/);
   const foreign = blob(`sha256:${'cd'.repeat(32)}`);
   const foreignId = `sha256:${hash(foreign)}`;
   bundleImage(foreignId, foreign);
-  expect(() => verifyNativeConsoleImage(`${foreignId} ${platform}`, platform, expected, archive)).toThrow(/image ID/);
+  await expect(verifyNativeConsoleImage(`${foreignId} ${platform}`, platform, expected, archive)).rejects.toThrow(/image ID/);
 }), extractionTestTimeout);
 
 test('published stack downloads only the platform bundle and exposes no unverified payloads', async () => fixture(async (runtimeDir, pack) => {

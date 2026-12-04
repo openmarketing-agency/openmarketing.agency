@@ -15,6 +15,7 @@ import { ingressHelp, readIngressSetup, runDirectIngress } from './ingress-comma
 import { parseTunnelCommand, tunnelHelp } from './managed-tunnel-command';
 import { cliHostingSettings, hostingHelp, ownerHelp, runHostedConsoleProvision, runHostedTunnelStart, runHostingEnrollment, runOwnerRegistration } from './hosting-command';
 import { stackProjectDirectory } from './installation-directory';
+import { withProgressOutput } from './progress';
 
 const help = `OMA CLI
 
@@ -155,12 +156,12 @@ async function cliCommand([command, ...args]: string[]) {
     const target = requested || list[0];
     if (requested && !list.includes(requested)) throw new Error(`No CLI release ${requested} for ${platform}.`);
     const changed = Boolean(target && compare(target, version) > 0);
-    if (changed) await upgradeCli(target);
+    if (changed) await withProgressOutput(output, () => upgradeCli(target));
     return emit(output, { version: changed ? target : version, changed }, changed ? `Upgraded oma-cli to ${target}.` : `oma-cli ${version} is unchanged.`);
   }
   if (positional.length) return invalid();
   if (command === 'install') {
-    const { changed, executable } = await installCli();
+    const { changed, executable } = await withProgressOutput(output, installCli);
     return emit(output, { version, changed }, changed ? `Installed oma-cli ${version} at ${executable}.` : `oma-cli ${version} is already installed at ${executable}.`);
   }
   if (command === 'uninstall') {
@@ -235,8 +236,8 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     const ingress = await readIngressSetup(options, dir);
     if (ingress.mode === 'tunnel') await (await import('./managed-tunnel')).runManagedTunnel(ingress.command, dir);
     else await runDirectIngress(dir, ingress, hasNativeStack ?? (() => hasRuntime(dir)));
-    if (!options.length && process.stdin.isTTY && process.stderr.isTTY) {
-      console.error(`To continue in guided mode, run ${process.geteuid?.() === 0 ? 'sudo ' : ''}oma ingress setup --apply.`);
+    if (!options.length && process.stdin.isTTY && process.stdout.isTTY) {
+      console.log(`To continue in guided mode, run ${process.geteuid?.() === 0 ? 'sudo ' : ''}oma ingress setup --apply.`);
     }
     return;
   }
@@ -245,7 +246,7 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
       if (args.length === 2 && ['--help', '-h'].includes(args[1])) return console.log('Usage: oma tunnel start [--output text|json]');
       const { positional, output } = outputOptions(args.slice(1));
       if (positional.length) return invalid();
-      return emit(output, await runHostedTunnelStart(), 'Connector ready. No hostnames were published.');
+      return emit(output, await withProgressOutput(output, runHostedTunnelStart), 'Connector ready. No hostnames were published.');
     }
     const tunnel = parseTunnelCommand(args);
     if (tunnel.action === 'help') return console.log(tunnelHelp);
@@ -259,7 +260,7 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
       if (noun === 'provision') {
         if (positional.length === 2 && ['--help', '-h'].includes(verb)) return console.log('Usage: oma console provision [--output text|json]');
         if (positional.length !== 1) return invalid();
-        const result = await runHostedConsoleProvision();
+        const result = await withProgressOutput(output, runHostedConsoleProvision);
         const consoleStatus = result.status === 'live' ? `Console published at ${result.consoleUrl}.` : `Console publication pending for ${result.consoleUrl}.`;
         const apps = result.appPublication;
         const appStatus = apps ? `\nApp publication ${apps.status}: ${apps.hostnames.join(', ')}.` : '';
@@ -302,13 +303,13 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
         if (positional.length > 1 || positional[0]?.startsWith('--')) return invalid();
         if (positional.length) requested = versionArg(positional[0]);
       }
-      const result = await applyStack(command, requested, bundle, dev);
+      const result = await withProgressOutput(output, () => applyStack(command, requested, bundle, dev));
       return emit(output, result, result.changed ? `OMA ${result.version} ${command === 'install' ? 'installed. Run oma start.' : 'upgraded.'}` : `OMA ${result.version} is unchanged.`);
     }
     case 'uninstall': {
       if (positional.length) return invalid();
       if (isCheckout(process.cwd())) throw new Error('This is a local development checkout. Use make dev-clean instead.');
-      const data = await uninstallStack();
+      const data = await withProgressOutput(output, uninstallStack);
       return emit(output, data, data.changed ? `OMA stack uninstalled. Data and configuration retained at ${data.retained}.` : 'No OMA stack is installed.');
     }
     case 'versions': case 'updates':
