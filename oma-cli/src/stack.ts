@@ -60,13 +60,13 @@ export function withHostingLifecycle<T>(dir: string, work: (run: HostingLifecycl
   return inInstallationDirectory(dir, () => stack.withHostingLifecycle(requireArtifacts(stack), work));
 }
 
-export function superviseInstalledAgent(version: string, operation: string, scope: StartupScope) {
+export function superviseInstalledAgent(version: string, operation: string, scope: StartupScope, lockCount = 0) {
   const dir = workingDir();
   validateStackProjectDirectory(dir);
   // An upgrade can supervise a verified staged release before committing its manifest.
   const stack = runtime(dir), artifacts = requireArtifacts(stack);
   if ((version === checkoutVersion) !== (artifacts.version === checkoutVersion)) throw new Error('OMA runtime and supervisor release do not match.');
-  return stack.supervise(version, operation, scope);
+  return stack.supervise(version, operation, scope, lockCount);
 }
 
 export async function applyQueuedHosting() {

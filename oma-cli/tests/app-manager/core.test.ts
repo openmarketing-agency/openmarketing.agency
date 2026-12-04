@@ -97,7 +97,7 @@ test('lock excludes contenders, releases, and takes over dead owners', async () 
     exitCode: 4,
   });
   await release();
-  await fs.mkdir(path.join(home, 'state', 'lock'));
+  await fs.mkdir(path.join(home, 'state', 'lock'), { mode: 0o700 });
   await writeJson(path.join(home, 'state', 'lock', 'owner.json'), { ...owner, pid: 2147483647 });
   let stale = false;
   const release2 = await acquireLock(home, { ...owner, opId: 'takeover' }, 100, () => {

@@ -83,9 +83,5 @@ file=oma-agent-v${version}-${platform}-${arch}${suffix}.tar.gz
 # BSD tar must not add AppleDouble members to Linux-compatible archives.
 COPYFILE_DISABLE=1 tar -C "$stage/payload" -czf "$stage/$file" .
 (cd "$stage" && shasum -a 256 "$file" > "$file.sha256")
-python3 -I -c 'import os, sys
-from pathlib import Path
-source, dest = map(Path, sys.argv[1:3])
-for name in (sys.argv[3], sys.argv[3] + ".sha256"):
-    os.replace(source / name, dest / name)' "$stage" "$dest" "$file"
+python3 -I "$root/oma/publish-native-agent.py" "$stage" "$dest" "$file"
 printf '%s\n' "$dest/$file"

@@ -1,5 +1,5 @@
 import { lstatSync } from 'node:fs';
-import { mkdir, rmdir } from 'node:fs/promises';
+import { tryStackOperation } from './stack-operation';
 import { join } from 'node:path';
 import { write } from './app-manager/core/fs';
 import { stageConsoleIngress } from './catalog-runtime';
@@ -30,15 +30,11 @@ type Stage = (url: string, validate?: (candidate: OperatorConfig, persist: () =>
 // The callback receives only a URL writer, valid while this process owns .operation.
 // Standalone CLI and both bridges acquire it per write.
 async function withConsoleOriginOperation<T>(directory: string, work: (stage: Stage) => Promise<T>) {
-  const oma = protectedState(directory), lock = join(oma, '.operation');
-  try { await mkdir(lock, { mode: 0o700 }); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new StackOperationBusy(busyMessage);
-    throw error;
-  }
+  const oma = protectedState(directory), lock = tryStackOperation(oma);
+  if (!lock) throw new StackOperationBusy(busyMessage);
   let held = true;
   try {
-    return await work(async (url, validate) => {
+    return await lock.run(() => work(async (url, validate) => {
       if (!held) throw new StackOperationBusy(busyMessage);
       const file = join(oma, operatorConfigName), source = readOperatorConfigSource(oma);
       const current = parseOperatorConfig(source);
@@ -55,10 +51,10 @@ async function withConsoleOriginOperation<T>(directory: string, work: (stage: St
       };
       if (validate) await validate(candidate, persist);
       else await persist();
-    });
+    }));
   } finally {
     held = false;
-    await rmdir(lock);
+    lock.release();
   }
 }
 

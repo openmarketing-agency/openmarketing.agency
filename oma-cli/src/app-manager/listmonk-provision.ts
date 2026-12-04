@@ -58,7 +58,8 @@ export async function provisionListmonk(ctx: Context, input: ListmonkTarget): Pr
     const home = await fs.lstat(ctx.home);
     if (!home.isDirectory() || home.uid !== process.geteuid?.() || (home.mode & 0o022) || ctx.home.includes(':')) throw unavailable();
     await privateDir(ctx.p('state'));
-    release = await acquireLock(ctx.home, { pid: process.pid, opId: randomUUID(), command: 'listmonk-provision', started_at: now() }, Number(ctx.opts.lockTimeout ?? 5) * 1000);
+    const operation = await acquireLock(ctx.home, { pid: process.pid, opId: randomUUID(), command: 'listmonk-provision', started_at: now() }, Number(ctx.opts.lockTimeout ?? 5) * 1000);
+    release = operation;
     if ((await ctx.config()).instance_id !== target.instance_id) throw stale();
     const app = await ctx.appOrNull('listmonk');
     if (!app || app.deployment_id !== target.deployment_id) throw stale();
@@ -76,12 +77,12 @@ export async function provisionListmonk(ctx: Context, input: ListmonkTarget): Pr
     const args = await composeArgs(ctx, 'listmonk');
     // The runner sees only the canonical service on the Compose network. Its fixed name serializes a retry
     // even if an interrupted Docker client left a worker alive. Neither credential crosses a pipe or argv.
-    const child = spawnDocker(ctx, [...args, 'run', '--rm', '--no-deps', '-T', '--interactive=false', '--pull', 'never',
+    const child = operation.run(() => spawnDocker(ctx, [...args, 'run', '--rm', '--no-deps', '-T', '--interactive=false', '--pull', 'never',
       '--name', `${ctx.appProject('listmonk')}-provision`, '--entrypoint', 'bun', '--user', `${process.geteuid?.()}:${process.getegid?.()}`,
       '--cap-drop', 'ALL', '-e', 'NO_PROXY=listmonk', '-e', 'no_proxy=listmonk',
       '--volume', `${dir}:/run/oma-listmonk`, 'verify', '-e', recipe, '--', JSON.stringify(target)], {
       cwd: ctx.appDir('listmonk'), stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', timeout: 24_000,
-    });
+    }));
     const code = await child.exited;
     if (code === 70) throw setup();
     if (code !== 0) throw unavailable();

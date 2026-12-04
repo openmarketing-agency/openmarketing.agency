@@ -30,6 +30,7 @@ import { AppBridgeError } from './host-app-manager';
 import type { AppStage, ReportAppProgress } from './app-manager/core/progress';
 import { nativeTransition } from './native-transition';
 import { assertStackOperation, stackOperationIdentity, stackOperationRunning, withStackOperation } from './stack-operation';
+import { operationLockDescriptors, withStartupLocks } from './file-lock';
 import { consoleWatch, watchLocalCompose } from './console-watch';
 import { checkoutAgentDirectory, checkoutArtifacts, checkoutConsoleImage, checkoutConsoleSource, checkoutVersion, composeFileName, composeProject,
   isCheckout, validateCheckout } from './checkout-runtime';
@@ -236,7 +237,8 @@ export function nativeStack(dir: string, project: string, checkout = false) {
   }
   async function dockerBackground(args: string[], extras: NodeJS.ProcessEnv = {}) {
     const { binary, env } = hostDocker();
-    const job = Bun.spawn([binary, ...args], { env: { ...env, ...extras }, stdout: 'ignore', stderr: 'ignore' });
+    const job = Bun.spawn([binary, ...args], { env: { ...env, ...extras },
+      stdio: ['ignore', 'ignore', 'ignore', ...operationLockDescriptors()] });
     const timer = setTimeout(() => job.kill('SIGKILL'), 300_000);
     try { if (await job.exited !== 0) throw new Error('Docker could not complete the Camofox operation.'); }
     finally { clearTimeout(timer); }
@@ -387,7 +389,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       if (!(await queryAgentSupervisor(agentSocket, 'watch-on'))) throw new Error('The OMA supervisor stopped before Console Watch could start.');
     }
   }
-  async function supervise(version: string, operation?: string, scope: StartupScope = 'stack') {
+  async function supervise(version: string, operation?: string, scope: StartupScope = 'stack', startupComplete = () => {}) {
     nativeHostPlatform();
     if (operation) assertStackOperation(oma, operation);
     const artifacts = checkout ? currentArtifacts() : undefined;
@@ -537,6 +539,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       } finally { process.umask(mask); }
       abort.signal.throwIfAborted();
       if (operation) assertStackOperation(oma, operation);
+      startupComplete();
       phase = 'ready';
       publicAccessWork = runPublicAccessVerification({ oma, signal: abort.signal, async targets() {
         if (!isCurrent() || stackOperationRunning(oma)) return [];
@@ -1037,12 +1040,14 @@ export function nativeStack(dir: string, project: string, checkout = false) {
   return { apply, uninstall, currentArtifacts, assertCheckoutStopped, foreground, lifecycle: (manifest: RuntimeArtifacts, command: LifecycleVerb, target?: StackTarget) => lifecycle(manifest, command, target),
     withHostingLifecycle: <T>(artifacts: RuntimeArtifacts, work: (run: (verb: 'stop' | 'setup' | 'start') => Promise<void>) => Promise<T>) =>
       withLock(() => work(verb => lifecycle(artifacts, verb, undefined, heldOperation))),
-    applyQueuedHosting, status, logs, setBrowser, browserStatus, dev, supervise };
+    applyQueuedHosting, status, logs, setBrowser, browserStatus, dev,
+    supervise: (version: string, operation?: string, scope?: StartupScope, lockCount = 0) =>
+      withStartupLocks(lockCount, ready => supervise(version, operation, scope, ready)) };
 }
 
 function waitFor(command: string, args: string[], env: Record<string, string>, stopping?: AbortSignal) {
   return new Promise<void>((accept, reject) => {
-    const child = spawn(command, args, { env, stdio: 'inherit', detached: Boolean(stopping) });
+    const child = spawn(command, args, { env, stdio: ['inherit', 'inherit', 'inherit', ...operationLockDescriptors()], detached: Boolean(stopping) });
     const interrupt = () => { child.kill('SIGINT'); };
     const terminate = () => { child.kill('SIGTERM'); };
     if (stopping) {

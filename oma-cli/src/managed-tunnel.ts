@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
 import { constants, lstatSync } from 'node:fs';
+import { tryStackOperation } from './stack-operation';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
@@ -207,17 +208,14 @@ export async function runManagedTunnel(command: Action, directory = process.cwd(
       if (command.action !== 'disable') throw new Error('Configure this tunnel in your Cloudflare account. It does not use the OMA Cloudflare management workflow.');
       if (!command.apply) return console.log(command.json ? JSON.stringify({ apply: false, stopConnector: true, keepCloudflare: true }) :
         'Plan: stop the OMA connector; keep the Cloudflare tunnel and DNS. Use --apply.');
-      const lock = join(oma, '.operation');
-      await fs.mkdir(lock, { mode: 0o700 }).catch(error => {
-        if (error.code === 'EEXIST') throw new Error('An OMA operation is running. Wait for it to finish and retry.');
-        throw error;
-      });
-      try {
+      const lock = tryStackOperation(oma);
+      if (!lock) throw new Error('An OMA operation is running. Wait for it to finish and retry.');
+      try { await lock.run(async () => {
         if ((await (await import('./hosting-settings-apply')).readHostingApplyState(dir))?.state === 'applying') {
           throw new Error('Hosting apply is queued. Wait for it to finish and retry.');
         }
         await disableManagedConnector(oma, docker);
-      } finally { await fs.rmdir(lock); }
+      }); } finally { lock.release(); }
       return emit(command.json, await status(oma, docker, current));
     }
     if (command.action === 'disable') {
@@ -284,8 +282,9 @@ export async function runManagedTunnel(command: Action, directory = process.cwd(
       await target.withLifecycle(lifecycle => prepareLocal({ ...target, lifecycle }, state, connectorToken, operator, candidate, staged));
     }
     const connector = await managedConnectorStatus(oma, docker);
+    const origin = connector.origin;
     const applied = target.settings();
-    if (connector.state !== 'ready' || !connector.peer || !connector.origin || !matchesManagedIngress(applied, state.consoleUrl, connector.peer)) {
+    if (connector.state !== 'ready' || !connector.peer || !origin || !matchesManagedIngress(applied, state.consoleUrl, connector.peer)) {
       throw new Error('Local managed ingress is not ready; fix or reapply tunnel setup before publishing DNS.');
     }
     // Recheck local intent after the potentially slow provider/connector work.
@@ -299,7 +298,7 @@ export async function runManagedTunnel(command: Action, directory = process.cwd(
       await refreshDomainPublicUrl(ctx, app, host, route);
     }
     const releaseCatalog = await acquireLock(ctx.home, { pid: process.pid, opId: randomUUID(), command: 'tunnel-publish', started_at: now() }, 0);
-    try {
+    const publish = async () => {
       requireUnchangedOperatorConfig(oma, candidate);
       if (JSON.stringify(apps) !== JSON.stringify(await selectedRoutes(ctx, state, command))) {
         throw new Error('An app route changed during setup; nothing new was published. Retry the command.');
@@ -307,15 +306,17 @@ export async function runManagedTunnel(command: Action, directory = process.cwd(
       // Retain reservations for removals until Cloudflare confirms the old records are gone.
       state.apps = { ...state.apps, ...apps };
       await checkpoint();
-      await cloud.sync(state.remote, hosts, connector.origin, checkpoint);
+      await cloud.sync(state.remote, hosts, origin, checkpoint);
       state.apps = apps;
       state.phase = 'configured';
       await checkpoint();
-    } finally { await releaseCatalog(); }
+    };
+    try { await releaseCatalog.run(publish); }
+    finally { await releaseCatalog(); }
     return emit(command.json, await status(oma, docker, state));
   };
   if (!command.apply) return run();
   const release = await acquireLock(join(oma, 'managed-tunnel-operation'), { pid: process.pid, opId: randomUUID(), command: `tunnel-${command.action}`, started_at: now() }, 0);
-  try { return await run(); }
+  try { return await release.run(run); }
   finally { await release(); }
 }

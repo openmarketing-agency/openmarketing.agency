@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstatSync, realpathSync } from 'node:fs';
-import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
+import { tryStackOperation } from './stack-operation';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -125,16 +126,16 @@ function protectedDirectory(path: string) {
 // Enroll/provision and the legacy managed-tunnel command take this lock first.
 async function withHostingOperation<T>(oma: string, work: () => Promise<T>) {
   const tunnel = join(oma, 'managed-tunnel-operation');
-  const lock = join(oma, '.operation');
   for (const path of [tunnel, join(tunnel, 'state'), join(tunnel, 'state', 'lock')]) protectedDirectory(path);
   const release = await acquireLock(tunnel, { pid: process.pid, opId: randomUUID(), command: 'hosting-settings', started_at: now() }, 0).catch(error => {
     if (error instanceof OmaError && error.code === 'LOCK_HELD') throw busy();
     throw error;
   });
   try {
-    await mkdir(lock, { mode: 0o700 }).catch(error => { if (error.code === 'EEXIST') throw busy(); throw error; });
-    try { return await work(); }
-    finally { await rmdir(lock); }
+    const lock = tryStackOperation(oma);
+    if (!lock) throw busy();
+    try { return await release.run(() => lock.run(work)); }
+    finally { lock.release(); }
   } finally { await release(); }
 }
 

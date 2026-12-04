@@ -18,7 +18,7 @@ export async function provisionGhost(ctx: Context, target: AppCredentialTarget<'
   const release = await acquireLock(ctx.home, {
     pid: process.pid, opId: randomUUID(), command: 'ghost-provision', started_at: now(),
   }, Number(ctx.opts.lockTimeout ?? 5) * 1000);
-  try {
+  const provision = async () => {
     if ((await ctx.config()).instance_id !== target.instance_id) throw stale();
     const app = await ctx.appOrNull('ghost');
     if (!app || app.deployment_id !== target.deployment_id) throw stale();
@@ -54,7 +54,9 @@ export async function provisionGhost(ctx: Context, target: AppCredentialTarget<'
       if (child.exitCode === null) child.kill('SIGKILL');
       await child.exited;
     }
-  } catch (error) {
+  };
+  try { return await release.run(provision); }
+  catch (error) {
     if (error instanceof OmaError && ['GHOST_TARGET_CHANGED', 'GHOST_SETUP_REQUIRED'].includes(error.code)) throw error;
     throw unavailable();
   } finally { await release(); }

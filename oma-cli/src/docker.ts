@@ -1,9 +1,11 @@
 import { spawnSync, type StdioOptions } from 'node:child_process';
 import { progressEnabled } from './progress';
+import { operationLockDescriptors } from './file-lock';
 
 export function run(command: string, args: string[], capture: boolean | 'progress' = false, env = process.env, timeout?: number): string {
-  const stdio: StdioOptions = capture === 'progress' ? ['ignore', progressEnabled() ? 'inherit' : 'ignore', 'inherit']
-    : capture ? ['ignore', 'pipe', 'pipe'] : 'inherit';
+  const streams: StdioOptions = capture === 'progress' ? ['ignore', progressEnabled() ? 'inherit' : 'ignore', 'inherit']
+    : capture ? ['ignore', 'pipe', 'pipe'] : ['inherit', 'inherit', 'inherit'];
+  const stdio: StdioOptions = [...streams, ...operationLockDescriptors()];
   const result = spawnSync(command, args, { env, timeout, killSignal: 'SIGKILL', encoding: 'utf8', stdio });
   if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
     throw new Error(`Docker preflight timed out running ${command} ${args.join(' ')}. Check that the local Docker daemon is responding.`, { cause: result.error });

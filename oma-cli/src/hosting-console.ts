@@ -1,5 +1,6 @@
 import { lstatSync } from 'node:fs';
-import { mkdir, rm, rmdir } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
+import { tryStackOperation } from './stack-operation';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -69,18 +70,17 @@ function isApplied(settings: NativeSettings, expected: NativeSettings, peer: str
 
 async function updateConfig(oma: string, expected: string, text: string, existed = true,
   validate: (persist: () => Promise<void>) => Promise<void> = persist => persist(), lockHeld = false) {
-  const lock = join(oma, '.operation'), file = join(oma, operatorConfigName);
-  if (!lockHeld) await mkdir(lock, { mode: 0o700 }).catch(error => {
-    if (error.code === 'EEXIST') throw new Error('Another OMA stack operation is in progress. Retry provisioning.');
-    throw error;
+  const file = join(oma, operatorConfigName);
+  const commit = () => validate(async () => {
+    if (readOperatorConfigSource(oma) !== expected) throw new Error('OMA operator settings changed; inspect them and retry provisioning.');
+    if (existed) { if (text !== expected) await write(file, text, 0o600); }
+    else await rm(file, { force: true });
   });
-  try {
-    await validate(async () => {
-      if (readOperatorConfigSource(oma) !== expected) throw new Error('OMA operator settings changed; inspect them and retry provisioning.');
-      if (existed) { if (text !== expected) await write(file, text, 0o600); }
-      else await rm(file, { force: true });
-    });
-  } finally { if (!lockHeld) await rmdir(lock); }
+  if (lockHeld) return commit();
+  const lock = tryStackOperation(oma);
+  if (!lock) throw new Error('Another OMA stack operation is in progress. Retry provisioning.');
+  try { await lock.run(commit); }
+  finally { lock.release(); }
 }
 
 async function appHostnames(oma: string, consoleUrl: string) {

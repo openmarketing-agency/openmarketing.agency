@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, realpathSync, rmdirSync, statSync } from 'node:fs';
+import { lstatSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, normalize } from 'node:path';
 import { acquireLock } from '../oma-cli/src/app-manager/core/lock';
 import { isCheckout } from '../oma-cli/src/checkout-runtime';
 import { installedCatalogDocker } from '../oma-cli/src/native-stack';
 import { lifecycle } from '../oma-cli/src/stack';
+import { operationLockDescriptors } from '../oma-cli/src/file-lock';
+import { stackOperationRunning, withStackOperation } from '../oma-cli/src/stack-operation';
 
 const fullId = /^[a-f0-9]{64}$/;
 const appId = /^[a-z0-9][a-z0-9-]*$/;
@@ -43,7 +45,7 @@ function composeRoot([, , labels]: Container) {
 }
 
 function dockerCommand(env: NodeJS.ProcessEnv, ...args: string[]) {
-  const result = Bun.spawnSync(['docker', ...args], { env, stdin: 'ignore' });
+  const result = Bun.spawnSync(['docker', ...args], { env, stdio: ['ignore', 'pipe', 'pipe', ...operationLockDescriptors()] });
   if (result.exitCode !== 0) throw new Error(result.stderr.toString().trim() || `Docker ${args[0]} failed`);
   return result.stdout.toString().trim();
 }
@@ -92,7 +94,8 @@ export async function cleanDocker(root: string, docker: Docker, apply: boolean, 
     if (managed(labels) && match && canonicalAbsolute(match[1]) && name === `oma_${hash(catalogHome(match[1]))}_${match[2]}`) roots.add(match[1]);
   }
   const active = new Set(all.filter(row => !stopped(row[3])).map(row => compose.get(row[0])));
-  const devActiveAt = (path: string) => ['.operation', 'agent.sock', 'supervisor.sock', '.dev-session'].some(file => entry(join(path, '.oma', file)));
+  const devActiveAt = (path: string) => stackOperationRunning(join(path, '.oma')) ||
+    ['agent.sock', 'supervisor.sock', '.dev-session'].some(file => entry(join(path, '.oma', file)));
   const targets = new Map([...roots].filter(path => path === root || !active.has(path) && !devActiveAt(path))
     .map(path => [hash(catalogHome(path)), path]));
   const devProjects = new Set([...targets.values()].map(devName));
@@ -162,7 +165,6 @@ export async function cleanDocker(root: string, docker: Docker, apply: boolean, 
   for (const [name, , , options] of volumes) log(`  volume    ${name} (${options?.device ? 'bind registration only; host files kept' : 'Docker-stored data will be deleted'})`);
   for (const [tag, id] of images) log(`  image     ${tag.endsWith(':<none>') ? id : tag}`);
   log('Keeps files in .oma, shared upstream images, other active OMA projects and unrelated Docker resources. Docker-stored data in listed volumes is not kept.');
-  const devLock = join(oma, '.operation');
   const devActive = devActiveAt(root);
   if (!selected.length && !networks.length && !volumes.length && !images.length && !devActive) { log('Nothing to clean.'); return; }
   if (devActive) log('  stop      local OMA dev supervisor');
@@ -173,10 +175,9 @@ export async function cleanDocker(root: string, docker: Docker, apply: boolean, 
     await stopDev();
   }
   mkdirSync(oma, { recursive: true, mode: 0o700 });
-  mkdirSync(devLock, { mode: 0o700 });
-  try {
+  await withStackOperation(oma, async () => {
     const release = await acquireLock(home, { pid: process.pid, opId: randomUUID(), command: 'clean-docker', started_at: new Date().toISOString() }, 0);
-    try {
+    const remove = () => {
       const remainingContainers = devActive ? new Set(lines(docker('ps', '-aq', '--no-trunc'))) : ids;
       const remainingNetworks = devActive ? new Set(networkIds()) : new Set(networks.map(row => row[0]));
       for (const [id, name] of selected) {
@@ -211,8 +212,10 @@ export async function cleanDocker(root: string, docker: Docker, apply: boolean, 
         throw new Error('A planned Docker resource still exists.');
       }
       log('OMA Docker cleanup complete.');
-    } finally { await release(); }
-  } finally { rmdirSync(devLock); }
+    };
+    try { release.run(remove); }
+    finally { await release(); }
+  });
 }
 
 if (import.meta.main) {
