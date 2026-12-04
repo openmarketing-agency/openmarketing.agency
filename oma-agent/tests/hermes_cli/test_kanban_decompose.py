@@ -107,6 +107,11 @@ def test_decompose_with_fanout_creates_children(kanban_home):
     assert c1.status == "todo"
     assert c0.assignee == "researcher"
     assert c1.assignee == "engineer"
+    assert c0.user_summary == "research"
+    assert c1.user_summary == "build"
+    with kbc.connect_closing() as conn:
+        assert kb.edit_task(conn, c0.id, title="Research the options")
+        assert kb.get_task(conn, c0.id).user_summary == "Research the options"
 
 
 def test_decompose_fanout_children_inherit_root_assignee_when_unrouted(kanban_home):

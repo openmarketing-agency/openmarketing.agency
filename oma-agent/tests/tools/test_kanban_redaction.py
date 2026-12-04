@@ -265,6 +265,33 @@ def test_user_summary_tool_roundtrip(worker_env, monkeypatch, value):
     assert "We found the issue." not in shown["worker_context"]
 
 
+@pytest.mark.parametrize("authored", [False, True])
+def test_board_summary_stores_redacted_url_credentials(worker_env, monkeypatch, authored):
+    from hermes_cli import kanban_db as kb
+    from hermes_cli.kanban_db_connect import connect_closing
+
+    monkeypatch.setenv("HERMES_REDACT_SECRETS", "false")
+    secret = "fixture-only"
+    text = f"Review https://example.invalid/item?token={secret}&view=compact"
+    expected = "Review https://example.invalid/item?token=***&view=compact"
+    with connect_closing() as conn:
+        task_id = kb.create_task(
+            conn, title="Review item" if authored else text, user_summary=text if authored else None,
+        )
+        comment_id = kb.add_comment(
+            conn, worker_env, "operator", "Review item" if authored else text + "\nDetails follow.",
+            user_summary=text if authored else None,
+        )
+        stored_task = conn.execute("SELECT user_summary FROM tasks WHERE id = ?", (task_id,)).fetchone()[0]
+        stored_comment = conn.execute(
+            "SELECT user_summary FROM task_comments WHERE id = ?", (comment_id,),
+        ).fetchone()[0]
+        assert stored_task == (expected if authored else None)
+        assert stored_comment == expected
+        assert kb.get_task(conn, task_id).user_summary == expected
+        assert kb.list_comments(conn, worker_env)[0].user_summary == expected
+
+
 def test_workspace_reads_model_written_summaries(worker_env, monkeypatch):
     from pathlib import Path
     from urllib.parse import parse_qs, urlsplit

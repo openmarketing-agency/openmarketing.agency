@@ -1187,7 +1187,9 @@ def create_task(
     assignee = _canonical_assignee(assignee)
     if not title or not title.strip():
         raise ValueError("title is required")
-    user_summary = _board_user_summary(user_summary, title, "Kanban task")
+    # Persist only authored summaries. Task.from_row derives the fallback from
+    # the current title, so every title update is reflected without a rewrite.
+    user_summary = _board_user_summary(user_summary, title, "Kanban task") if (user_summary or "").strip() else None
     if initial_status not in VALID_INITIAL_STATUSES:
         raise ValueError(f"initial_status must be one of {sorted(VALID_INITIAL_STATUSES)}")
     # A project-scoped board anchors every new task to its project's repo
