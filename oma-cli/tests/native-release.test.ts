@@ -218,7 +218,7 @@ test('published bundle download reports bytes before staging the verified payloa
   } finally { output.mockRestore(); }
 }), extractionTestTimeout);
 
-test('bundled Console verification accepts the Docker manifest digest only when it proves the pinned configuration', async () => fixture(async (_runtimeDir, _pack, dir) => {
+test('bundled Console verification returns the Docker image ID only when it proves the pinned configuration', async () => fixture(async (_runtimeDir, _pack, dir) => {
   const archive = join(dir, 'images.tar');
   const expected = `sha256:${digest}`;
   const blob = (config: string) => JSON.stringify({ schemaVersion: 2, mediaType: 'application/vnd.oci.image.manifest.v1+json',
@@ -232,9 +232,10 @@ test('bundled Console verification accepts the Docker manifest digest only when 
   };
   mkdirSync(join(dir, 'blobs', 'sha256'), { recursive: true });
   bundleImage(manifestId, content);
-  await expect(verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected, archive)).resolves.toBeUndefined();
-  await expect(verifyNativeConsoleImage(`${expected} ${platform}`, platform, expected)).resolves.toBeUndefined();
-  await expect(verifyNativeConsoleImage(`${manifestId} ${platform}`, platform)).resolves.toBeUndefined();
+  await expect(verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected, archive)).resolves.toBe(manifestId);
+  await expect(verifyNativeConsoleImage(`${expected} ${platform}`, platform, expected)).resolves.toBe(expected);
+  await expect(verifyNativeConsoleImage(`${manifestId} ${platform}`, platform)).resolves.toBe(manifestId);
+  await expect(verifyNativeConsoleImage(`invalid-id ${platform}`, platform)).rejects.toThrow(/image ID/);
   await expect(verifyNativeConsoleImage(`${manifestId} ${other}`, platform, expected, archive)).rejects.toThrow(/architecture/);
   await expect(verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected)).rejects.toThrow(/image ID/);
   await expect(verifyNativeConsoleImage(`sha256:${'11'.repeat(32)} ${platform}`, platform, expected, archive)).rejects.toThrow(/image ID/);
