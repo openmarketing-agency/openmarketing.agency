@@ -61,8 +61,9 @@ def _board_user_summary(value: Optional[str], fallback: str, label: str) -> str:
     summary = (_lossy_text(value) or "").strip()
     if summary:
         return redact_sensitive_text(summary, force=True)
-    first_line = next((line.strip() for line in (_lossy_text(fallback) or "").splitlines() if line.strip()), label)
-    text = redact_sensitive_text(first_line, force=True)
+    # Redact before excerpting so redaction can match across line boundaries.
+    redacted = redact_sensitive_text(_lossy_text(fallback) or "", force=True)
+    text = next((line.strip() for line in redacted.splitlines() if line.strip()), label)
     return text[:239].rstrip() + "…" if len(text) > 240 else text
 
 
