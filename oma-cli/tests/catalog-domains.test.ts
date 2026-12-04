@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -11,8 +11,10 @@ import { Manifest, type InstalledApp } from '../src/app-manager/schemas';
 import { serveHostAppManager } from '../src/host-app-manager';
 import { createNativeAppBackend } from '../src/native-app-manager';
 import { domain, installOne } from '../src/app-manager/apps';
-import { refreshDomainPublicUrl } from '../src/app-manager/apps/domains';
+import { publicAppAccessTargets, refreshDomainPublicUrl } from '../src/app-manager/apps/domains';
 import { renderRoutes } from '../src/app-manager/routing';
+import { verifyPublicTargets } from '../src/public-access-check';
+import { runApps } from '../src/app-manager/cli';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -142,6 +144,47 @@ esac
     expect(await access()).not.toHaveProperty('confirmed_at');
     expect((await access()).revision).not.toBe(before.revision);
     expect((await server.call(app, operatorKey, confirm)).status).toBe(409);
+  } finally { await server.close(); }
+});
+
+test('only the checked public app alias is verified and a new alias generation rejects an in-flight result', async () => {
+  const ctx = await fixture(true);
+  const config = await ctx.config();
+  await ctx.saveConfig({ ...config, ingress: { ...config.ingress, public_console_port: 18081 } });
+  await writeJson(ctx.p('system', 'traefik', 'console-host.json'), { host: '192.0.2.42', app_alias_entrypoint: 'public-console' });
+  const app = await ctx.app('testapp');
+  app.domains.web.push('other.example.test', 'local.localhost');
+  app.domains.docs = ['media.example.test'];
+  await ctx.saveApp(app);
+  await renderRoutes(ctx, app);
+  const verifier = { origin: 'https://verifier.example.test', token: 'c'.repeat(64) };
+  await writeFile(ctx.p('..', 'public-access-verifier.json'), JSON.stringify(verifier), { mode: 0o600 });
+  const originalRoutes = await Bun.file(ctx.p('system', 'traefik', 'dynamic', 'testapp.yml')).text();
+  const targets = await publicAppAccessTargets(ctx);
+  expect(targets.map(target => target.origin).sort()).toEqual([
+    'http://media.example.test:18081', 'http://other.example.test:18081', 'http://saved.example.test:18081',
+  ]);
+  const saved = targets.find(target => target.origin.includes('saved.'))!;
+  const other = targets.find(target => target.origin.includes('other.'))!;
+  const docs = targets.find(target => target.origin.includes('media.'))!;
+  expect(saved.identity).not.toBe(docs.identity);
+  expect(originalRoutes).toContain(saved.identity);
+  await verifyPublicTargets(verifier, [saved, docs], new AbortController().signal, async (_url, init) =>
+    Response.json({ nonce: JSON.parse(String(init.body)).nonce, identity: saved.identity }));
+  expect(await Bun.file(ctx.p('system', 'traefik', 'dynamic', 'testapp.yml')).text()).toBe(originalRoutes);
+  const changed = await ctx.app('testapp');
+  changed.domain_access!.push({ route: 'web', host: 'other.example.test', generation: randomUUID() });
+  await ctx.saveApp(changed);
+  await expect(other.accept(new AbortController().signal)).rejects.toMatchObject({ code: 'DOMAIN_CONFIRMATION_STALE' });
+  const server = bridge(ctx);
+  try {
+    const { routes } = await (await server.call('testapp', operatorKey)).json();
+    expect(routes[0].public_access[0]).toMatchObject({ host: 'saved.example.test', verified_at: expect.any(String) });
+    expect(routes[0].public_access[0]).not.toHaveProperty('confirmed_at');
+    for (const pending of [routes[0].public_access[1], routes[1].public_access[0]]) {
+      expect(pending).toMatchObject({ verification_enabled: true });
+      expect(pending).not.toHaveProperty('verified_at');
+    }
   } finally { await server.close(); }
 });
 
@@ -341,6 +384,32 @@ fi
 `);
   return ctx;
 }
+
+test('domain refresh repairs an old generated URL without publishing an alias', async () => {
+  const ctx = await publicUrlFixture();
+  const old = await ctx.config();
+  await ctx.saveConfig({ ...old, ingress: { ...old.ingress, console_port: 3000 } });
+  const env = () => readEnv(ctx.p('apps', 'testapp', '.env'));
+  const hook = ctx.p('apps', 'testapp', 'hook.log');
+  const run = async (...flags: string[]) => {
+    const previous = process.exitCode;
+    try {
+      process.exitCode = 0;
+      await runApps(['domain', 'refresh', 'testapp', '--quiet', ...flags], ctx.home, () => ctx.opts);
+      return process.exitCode;
+    } finally { process.exitCode = previous; }
+  };
+  expect(await run('--plan')).toBe(0);
+  expect((await env()).PUBLIC_URL).toBe(localPublicUrl);
+  expect(await Bun.file(hook).exists()).toBe(false);
+  expect(await run()).toBe(0);
+  expect(await env()).toEqual({ PUBLIC_URL: 'http://testapp.example.test:3000', OTHER_VALUE: 'keep' });
+  expect(await readFile(hook, 'utf8')).toContain("export OMA_BASE_URL='http://testapp.example.test:3000'");
+  expect((await ctx.app('testapp')).domains).toEqual({});
+  await rm(hook);
+  expect(await run()).toBe(0);
+  expect(await Bun.file(hook).exists()).toBe(false);
+});
 
 test('managed domains make the first alias canonical and removing it selects the next alias or generated URL', async () => {
   const ctx = await publicUrlFixture();

@@ -52,7 +52,10 @@ test('root help directs interactive users to Hosting while legacy ingress help r
 test('reconfigure is the documented command and setup remains an equivalent alias', async () => {
   const help = await runCli(['--help']);
   expect(help.code).toBe(0);
-  expect(help.out).toMatch(/oma reconfigure +Apply saved settings to an installed stack without starting it/);
+  expect(help.out).toMatch(/oma reconfigure \[--dev\].*without starting OMA/);
+  const usage = await runCli(['reconfigure', '--help']);
+  expect(usage.code).toBe(0);
+  expect(usage.out).toContain('stage app URL migrations for the next start');
   await installation(configSource, async (root, oma, file) => {
     const [current, legacy] = await Promise.all([
       runCli(['reconfigure'], root, projectCli), runCli(['setup'], root, projectCli),

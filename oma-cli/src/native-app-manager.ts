@@ -14,6 +14,7 @@ import { provisionListmonk } from './app-manager/listmonk-provision';
 import { openScreenEndpointSchema, provisionOpenScreen } from './app-manager/openscreen-provision';
 import { provisionShlink, shlinkCredentialSchema } from './app-manager/shlink-provision';
 import type { IncidentReader } from './incidents';
+import { readConsoleEditPolicy } from './console-edit-policy';
 
 const listmonkCredentials = z.strictObject({
   username: z.string().regex(/^oma_connect_[a-f0-9]{32}$/), api_token: z.string().regex(/^[A-Za-z0-9]{48}$/),
@@ -145,6 +146,7 @@ export function startNativeAppManager({ oma, ports, credentials, camofox, consol
   if (provisionKey === workspaceKey) throw new Error('App-manager credential audiences must use different keys.');
   const adapter = createNativeAppBackend(join(oma, 'catalog-apps'), workspaceRemovalGuard(ports.workspace, workspaceKey), docker);
   try { return serveHostAppManager({ port: ports.appManager, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain, hosting,
+    consolePolicy: () => readConsoleEditPolicy(oma),
     incidentReader: incidents && incidentKey ? { key: incidentKey, journal: incidents } : undefined }); }
   catch { throw new Error(`Could not start the host app manager on loopback port ${ports.appManager}.`); }
 }

@@ -5,12 +5,13 @@ import { resolveOrder, fingerprint } from '../catalog';
 import { renderApp, linkedEnv } from './render';
 import { docker, compose, pull, up, containers, parseDockerJson } from '../docker';
 import { hook, verifyApp } from './hooks';
+import { completeDeferredUrlMigration } from './url-migration';
 import { syncRoutes } from '../routing';
 import { backupBeforeChange, selectSnapshot, restic } from '../backup';
 import { EXIT, OmaError, assert, asError } from '../core/errors';
 import { planFor, mutate, type Operation } from '../core/operation';
 import { AppId, AppLock, type AppManifest, type InstalledApp } from '../schemas';
-import { assertInstallDomains, changeDomains, hostname, listDomains } from './domains';
+import { assertInstallDomains, changeDomains, hostname, listDomains, refreshDomainPublicUrl } from './domains';
 export { hostname } from './domains';
 export function assignments(values: string[] = []): Record<string, string> {
   const out: Record<string, string> = {};
@@ -268,13 +269,27 @@ export async function applyLifecycle(ctx: Context, op: Operation, command: 'star
     if (command === 'stop') {
       if (app.tunnel) await removeTunnel(ctx, id);
       await compose(ctx, id, ['stop']);
-    } else if (command === 'restart') {
-      await compose(ctx, id, ['stop']);
-      await up(ctx, id);
-    } else await up(ctx, id);
-    app.desired_state = command === 'stop' ? 'stopped' : 'running';
-    app.state = app.desired_state;
-    await ctx.saveApp(app);
+    } else {
+      if (command === 'restart') await compose(ctx, id, ['stop']);
+      let startedForMigration = false;
+      try {
+        const migrated = await completeDeferredUrlMigration(ctx, app, async () => {
+          startedForMigration = true;
+          await up(ctx, id);
+        });
+        if (!migrated) await up(ctx, id);
+      } catch (error) {
+        if (startedForMigration && app.desired_state === 'stopped') {
+          try { await compose(ctx, id, ['stop']); }
+          catch (stopError) { throw new AggregateError([error, stopError], `Could not stop ${id} after its URL migration failed.`); }
+        }
+        throw error;
+      }
+    }
+    const latest = await ctx.app(id);
+    latest.desired_state = command === 'stop' ? 'stopped' : 'running';
+    latest.state = latest.desired_state;
+    await ctx.saveApp(latest);
   }, { stage: command === 'start' ? 'starting_app' : command === 'stop' ? 'stopping_app' : 'restarting_app', app_id: id });
   return { app: id, ok: true };
 }
@@ -485,7 +500,7 @@ export async function link(
 }
 export async function domain(
   ctx: Context,
-  command: 'add' | 'remove' | 'list',
+  command: 'add' | 'remove' | 'list' | 'refresh',
   id: string,
   host: string | undefined,
   routeName?: string,
@@ -494,6 +509,6 @@ export async function domain(
     const { domains } = await listDomains(ctx, id, routeName);
     return { app: id, domains };
   }
-  const result = await changeDomains(ctx, id, command, host ?? '', routeName);
+  const result = await (command === 'refresh' ? refreshDomainPublicUrl(ctx, id) : changeDomains(ctx, id, command, host ?? '', routeName));
   return 'domains' in result ? { app: id, domains: result.domains } : result;
 }
