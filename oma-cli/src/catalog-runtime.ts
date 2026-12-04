@@ -50,6 +50,19 @@ export async function withCatalogConnectorLock<T>(oma: string, docker: DockerOpt
   try { return await run(); } finally { await release(); }
 }
 
+/** Fence catalog mutations, not app traffic, while the stack replaces its core. */
+export async function withCatalogUpgradeLock<T>(oma: string, run: () => Promise<T>) {
+  const ctx = consoleContext(oma);
+  checkManagerHome(ctx);
+  const release = await runtimeLock(ctx, 'stack-upgrade').catch(error => {
+    if (error instanceof OmaError && error.code === 'LOCK_HELD') {
+      throw new Error('Another catalog operation is in progress. Retry the stack upgrade when it completes.', { cause: error });
+    }
+    throw error;
+  });
+  try { return await run(); } finally { await release(); }
+}
+
 /** Caller holds the catalog lock and has stopped the connector before removing its public route. */
 export async function clearEnrolledTunnelOrigin(oma: string, docker: DockerOptions | undefined) {
   const ctx = consoleContext(oma, docker), file = enrolledRoute(ctx);
@@ -102,46 +115,6 @@ export async function configureEnrolledTunnelOrigin(oma: string, docker: DockerO
     await reload();
     await write(staticFile, text);
   }
-}
-
-/** Snapshot only ingress, never catalog desired state, data, or credentials. */
-export async function snapshotCatalogIngress(oma: string, docker?: DockerOptions) {
-  const ctx = consoleContext(oma, docker);
-  checkManagerHome(ctx);
-  const paths = coreFiles(ctx);
-  const before = await (async () => {
-    if (!(await catalogConfigured(oma))) return null;
-    const release = await runtimeLock(ctx, 'stack-snapshot-ingress');
-    try { return { config: await ctx.config(), files: await Promise.all(paths.map(readOptional)) }; }
-    finally { await release(); }
-  })();
-  return async () => {
-    if (!(await catalogConfigured(oma))) return;
-    const release = await runtimeLock(ctx, 'stack-restore-ingress');
-    try {
-      const current = await ctx.config();
-      if (!before) {
-        // The failed candidate bootstrapped this catalog. Keep images, named
-        // volumes and operation history, but release its published ports.
-        if (!current.ingress.console_port) return;
-        await compose(ctx, 'traefik', ['down']);
-        await Promise.all([...paths, ctx.p('apps', 'traefik', 'app.lock.json'), ctx.p('omactl.yml')].map(file => restoreFile(file)));
-        return;
-      }
-      const currentFiles = await Promise.all(paths.map(readOptional));
-      const ingressChanged = !isDeepStrictEqual(current.ingress, before.config.ingress);
-      const entrypointChanged = aliasEntrypoint(currentFiles[1]) !== aliasEntrypoint(before.files[1]);
-      if (!ingressChanged && currentFiles.every((file, index) => file === before.files[index])) return;
-      await Promise.all(paths.map((file, index) => restoreFile(file, before.files[index])));
-      const replaceAppRoutes = entrypointChanged || current.ingress.tls !== before.config.ingress.tls ||
-        !isDeepStrictEqual(routePeers(currentFiles[1]), routePeers(before.files[1]));
-      if (ingressChanged) await ctx.saveConfig({ ...current, ingress: before.config.ingress });
-      if (replaceAppRoutes) for (const app of await readCatalogApps(ctx)) await renderRoutes(ctx, app);
-      if (!ingressChanged && !entrypointChanged) { await syncRoutes(ctx, false); return; }
-      await refreshTraefikCompose(ctx);
-      await configureTraefik(ctx, false);
-    } finally { await release(); }
-  };
 }
 
 export async function validateCatalogIngress(oma: string, settings: NativeSettings) {

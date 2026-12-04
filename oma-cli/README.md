@@ -13,7 +13,7 @@ Install Docker Engine and Compose v2 separately and check `docker info` and `doc
 | `oma versions` lists stable stack releases for this platform. | `oma cli versions` lists matching CLI releases. |
 | `oma install [X.Y.Z]` verifies the matching stack bundle, loads its Console image into Docker, and prepares stopped services. | `oma cli status` shows the running executable and CLI version. |
 | `oma updates` checks for a newer stack release. | `oma cli updates` checks for a newer binary. |
-| `oma upgrade [X.Y.Z]` preserves installation state, checks readiness when the stack was running, and restores the snapshot on failed startup. | `~/.local/bin/oma cli upgrade [X.Y.Z]` updates only the user's copy. |
+| `oma upgrade [X.Y.Z]` upgrades the core without stopping catalog apps or shared ingress, and restores the core snapshot on failed startup. | `~/.local/bin/oma cli upgrade [X.Y.Z]` updates only the user's executable, without restarting services. |
 | `oma uninstall` stops the stack and removes its core containers, retaining its data. | `~/.local/bin/oma cli uninstall` removes only the user's copy. |
 
 OMA stores Compose files, release metadata, and settings under the project’s private `.oma` directory (`0700` for a user-owned install). The macOS Docker VM must be able to access this directory for bind mounts. Each directory has a separate Compose project; use distinct host ports when running more than one. Optional host settings go in `.oma/config.yaml` ([example](../config.example.yaml)); the old stack `.env` and corresponding shell overrides are not read. See [Settings → Hosting](../docs/hosting-modes.md) for public hosting. `status` and `doctor` support `--output text|json`; install progress goes to stderr. For local development, build a native binary with `bun run build --current`.
@@ -59,6 +59,8 @@ In all public modes, the Console and exact aliases of non-private catalog app ro
 `oma apps` uses the selected stack directory. `oma apps init` initializes the bundled catalog and Traefik under `.oma/catalog-apps`; its Docker volumes use bind-backed storage under `.oma/catalog-apps/volumes`. Use `oma apps catalog list`, `oma apps install wordpress`, `oma apps status`, and `oma apps backup --help`. Preview changes with `--plan --output json`. For an administrator-managed stack, use the Console's **Apps** page or the system CLI with `sudo` to manage the protected OMA state. The app-only `--home` flag remains available for explicitly selecting a standalone catalog directory.
 
 A full `oma stop`, including Ctrl+C in `make dev`, stops the installation's catalog apps and Traefik without removing their containers or data. The next stack start restores apps whose desired state is `running`; apps explicitly stopped with `oma apps stop` stay off. Public Cloudflare Quick Tunnels stop too; rerun `oma apps tunnel <app>` after startup if you need a new temporary public URL.
+
+An in-place `oma upgrade` leaves app containers, their data, Traefik, and existing tunnels alone, including on rollback. The Console, Agent, and app management may be briefly unavailable; a stopped core stays stopped. Upgrades reuse the applied hosting settings. Apply pending hosting changes separately, and schedule any app or ingress changes that require a restart outside the core upgrade.
 
 ## Incidents and Maintenance
 

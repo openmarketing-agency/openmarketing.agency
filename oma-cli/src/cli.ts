@@ -284,8 +284,9 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
       if (output || positional.length) return invalid();
       return startDev();
     case '_agent-supervisor':
-      if (output || positional.length !== 2 || !/^[0-9]+:[0-9]+$/.test(positional[1])) return invalid();
-      return superviseInstalledAgent(positional[0] === checkoutVersion ? checkoutVersion : versionArg(positional[0]), positional[1]);
+      if (output || positional.length !== 3 || !/^[0-9]+:[0-9]+$/.test(positional[1]) ||
+          (positional[2] !== 'stack' && positional[2] !== 'core')) return invalid();
+      return superviseInstalledAgent(positional[0] === checkoutVersion ? checkoutVersion : versionArg(positional[0]), positional[1], positional[2]);
     case '_hosting-apply':
       if (output || positional.length) return invalid();
       return applyQueuedHosting();
