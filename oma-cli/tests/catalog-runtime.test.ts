@@ -599,3 +599,13 @@ test('every non-local ingress mode closes web registration, even when a hand-edi
     { console: { url: https }, ingress: { mode: 'tunnel' as const } },
   ]) expect(resolveNativeSettings(config).console.OMA_REGISTRATION_ENABLED).toBe('false');
 });
+
+test('API docs default off in public modes but follow an explicit setting', () => {
+  const https = 'https://console.example.test';
+  const direct = { mode: 'direct' as const, acmeEmail: 'ops@example.test' };
+  expect(resolveNativeSettings({}).console.OMA_DOCS_ENABLED).toBe('true');
+  expect(resolveNativeSettings({ console: { docsEnabled: false } }).console.OMA_DOCS_ENABLED).toBe('false');
+  expect(resolveNativeSettings({ console: { url: https }, ingress: direct }).console.OMA_DOCS_ENABLED).toBe('false');
+  expect(resolveNativeSettings({ console: { url: https }, ingress: { mode: 'tunnel' } }).console.OMA_DOCS_ENABLED).toBe('false');
+  expect(resolveNativeSettings({ console: { url: https, docsEnabled: true }, ingress: direct }).console.OMA_DOCS_ENABLED).toBe('true');
+});
