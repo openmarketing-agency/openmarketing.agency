@@ -21,6 +21,7 @@ import { incidentJournal, incidentSummary, type IncidentInput } from './incident
 import { catalogSubject, coreSubject, dockerFailure, incidentMonitor } from './incident-monitor';
 import { dockerImagePlatform, installedBaseEnv, installedDocker, type NativeDockerPin } from './native-docker';
 import { run as runDocker } from './docker';
+import { progress, trackProgress, warning } from './progress';
 import { inInstallationDirectory, validateStackProjectDirectory } from './installation-directory';
 import { AppBridgeError } from './host-app-manager';
 import type { AppStage, ReportAppProgress } from './app-manager/core/progress';
@@ -41,7 +42,6 @@ type RuntimeArtifacts = Pick<NativeManifest, 'version' | 'images'> & { generatio
 
 type NativePin = { schema: 1; agentUser: string; identity: NativeAgentIdentity; consoleIdentity: NativeAgentIdentity; settings: NativeSettings;
   docker?: NativeDockerPin; dev?: boolean; generation?: string };
-const progress = (text: string) => console.error(`==> ${text}`);
 async function releaseStep<T>(description: string, work: () => Promise<T>): Promise<T> {
   progress(description);
   try { return await work(); }
@@ -401,7 +401,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       const { binary, env } = hostDocker();
       const { command } = composeInvocation(dir, oma, projectName, composeFile, ['watch', '--no-up', 'console'], false);
       return watchLocalCompose([binary, ...command], { cwd: dir, env, signal });
-    }, progress) : undefined;
+    }, warning) : undefined;
     let watchControl = Promise.resolve();
     const setWatch = (enabled: boolean) => {
       const work = watchControl.then(async () => {
@@ -411,7 +411,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
           watch?.start();
         } else await watch?.stop();
       });
-      watchControl = work.catch(error => { progress(error instanceof Error ? error.message : 'Console Watch operation failed.'); });
+      watchControl = work.catch(error => { warning(error instanceof Error ? error.message : 'Console Watch operation failed.'); });
       return work;
     };
     const ended = new Promise<void>(done => abort.signal.addEventListener('abort', () => done(), { once: true }));
@@ -426,7 +426,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
     const warn = (message: string) => {
       if (performance.now() - lastWarning < 60_000) return;
       lastWarning = performance.now();
-      progress(message);
+      warning(message);
     };
     const recordIncident = (incident: IncidentInput) => {
       if (!monitoring) return;
@@ -480,9 +480,9 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       if (pin.settings.ingress || await catalogConfigured(oma)) {
         progress('Starting Traefik and restoring enabled catalog apps');
         await syncCatalogRuntime(oma, 'start', catalogDocker(), abort.signal, pin.settings, ({ instanceId, appId, deploymentId, blockedBy }) => {
-          if (blockedBy) progress(`Catalog app ${appId} did not start because its dependency ${blockedBy} failed.`);
+          if (blockedBy) warning(`Catalog app ${appId} did not start because its dependency ${blockedBy} failed.`);
           else {
-            progress(`Catalog app ${appId} did not start. Other apps will continue to start.`);
+            warning(`Catalog app ${appId} did not start. Other apps will continue to start.`);
             recordIncident({ ...catalogSubject(instanceId, appId, deploymentId), evidence: { reason: 'startup' } });
           }
         }).catch(error => {
@@ -619,7 +619,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
           throw new Error(`Native upgrade must be newer than installed OMA ${prior}.`);
         }
         progress('Verifying and staging the native agent release');
-        await stageNativeAgent(manifest, platform, archive, runtimeDir, identity.uid, identity.gid);
+        await trackProgress(() => stageNativeAgent(manifest, platform, archive, runtimeDir, identity.uid, identity.gid));
         const image = manifest.images.console;
         progress(images ? 'Loading the bundled Console image into Docker' : 'Pulling the Console image into Docker');
         if (browser()) {
@@ -637,7 +637,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
           }
         }
         const inspect = docker(['image', 'inspect', '--format', '{{.Id}} {{.Os}}/{{.Architecture}}', image.ref]);
-        verifyNativeConsoleImage(inspect, dockerImagePlatform(platform), image.id, images);
+        await verifyNativeConsoleImage(inspect, dockerImagePlatform(platform), image.id, images);
         return manifest;
       };
       const activate = async (manifest: NativeManifest | null) => {
