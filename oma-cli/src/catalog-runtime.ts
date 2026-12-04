@@ -501,6 +501,8 @@ export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', 
   }
   const release = await runtimeLock(ctx, `stack-${action}`);
   try {
+    const { isActivatingHostingRoutes, isPreservingOwnHostingConnector } = await import('./hosting-settings-apply');
+    const preserveOwnConnector = isPreservingOwnHostingConnector(oma);
     const apps = await readCatalogApps(ctx);
     if (action === 'start') {
       signal?.throwIfAborted();
@@ -517,7 +519,6 @@ export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', 
         const current = await ctx.config();
         const plan = planConsoleIngress(core, current);
         const migration = await planUrlMigration(ctx, apps, plan.config);
-        const { isActivatingHostingRoutes } = await import('./hosting-settings-apply');
         const activatingHosting = isActivatingHostingRoutes(oma);
         const connector = readManagedConnectorState(oma);
         const requireOwnConnector = activatingHosting && core.ingress?.tunnel && connector?.mode === 'own';
@@ -536,7 +537,7 @@ export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', 
         // Ordinary boot keeps private recovery even if the public edge fails.
         // A queued first activation, however, must roll back if proof fails.
         try {
-          await startManagedConnector(oma, docker, core, signal);
+          if (!preserveOwnConnector) await startManagedConnector(oma, docker, core, signal);
           if (requireOwnConnector && !readManagedConnectorState(oma)?.enabled) throw new Error('Own tunnel did not prove its isolated Console origin.');
         } catch (error) {
           signal?.throwIfAborted();
@@ -561,7 +562,7 @@ export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', 
       return;
     }
     const failures: string[] = [];
-    try { await stopManagedConnector(oma, docker); }
+    try { if (!preserveOwnConnector) await stopManagedConnector(oma, docker); }
     catch { failures.push('managed Cloudflare connector'); }
     const stop = async (app: InstalledApp) => {
       if (app.tunnel) {

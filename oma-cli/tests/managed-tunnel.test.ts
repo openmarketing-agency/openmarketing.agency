@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { Context } from '../src/app-manager/core/context';
+import { main } from '../src/cli';
 
 import { CloudflareTunnel } from '../src/managed-tunnel-cloudflare';
 import { parseTunnelCommand } from '../src/managed-tunnel-command';
@@ -56,7 +57,7 @@ async function fixture(testRun: (paths: { root: string; oma: string; yaml: strin
   }
 }
 
-async function devFixture(testRun: (paths: { root: string; oma: string; trace: string; endpoint: string; events: string[] }) => Promise<void>) {
+async function devFixture(testRun: (paths: { root: string; oma: string; trace: string; endpoint: string; events: string[]; pinHosting: () => void }) => Promise<void>) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'omt-'))), oma = join(root, '.oma');
   const socket = join(root, 'docker.sock'), endpoint = `unix://${socket}`, server = createServer();
   const docker = join(root, 'docker'), trace = join(root, 'docker.log'), events: string[] = [];
@@ -93,7 +94,8 @@ exit 1
       if (verb === 'setup') { pin.settings = nativeDeploymentSettings(root); savePin(); }
       events.push(verb === 'start' ? `start ${pin.settings.console.OMA_APP_URL}` : verb);
     })));
-    try { await testRun({ root, oma, trace, endpoint, events }); }
+    const pinHosting = () => { pin.settings = nativeDeploymentSettings(root); savePin(); };
+    try { await testRun({ root, oma, trace, endpoint, events, pinHosting }); }
     finally { restart.mockRestore(); ready.mockRestore(); backend?.mockRestore(); }
   } finally {
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
@@ -131,6 +133,28 @@ test.skipIf(process.getuid?.() === 0)('dev BYO tunnel disable previews without c
     expect(namespace).toBe(`${workload}-net`);
     expect(existsSync(join(oma, 'managed-tunnel.json'))).toBe(false);
     expect(events).toEqual(['start http://localhost:3000']);
+  } finally { output.mockRestore(); }
+}));
+
+test.skipIf(process.getuid?.() === 0)('hosting setup previews a direct switch from a connected own tunnel without touching Docker', () => devFixture(async ({ root, oma, trace, pinHosting }) => {
+  const dir = join(oma, 'managed-tunnel'), config = join(oma, 'config.yaml');
+  const state = { version: 1, owner, mode: 'own', enabled: true, peer, consoleUrl, activation: 'active' } as const;
+  const original = `console: {url: ${consoleUrl}, registrationEnabled: false}\ningress: {mode: tunnel, httpPort: 18080}\n`;
+  mkdirSync(dir, { mode: 0o700 });
+  writeFileSync(join(dir, 'connector.json'), JSON.stringify(state), { mode: 0o600 });
+  writeFileSync(config, original, { mode: 0o600 });
+  pinHosting();
+  const output = spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    const run = (...flags: string[]) => main(['hosting', 'setup', ...flags], { projectDirectory: () => root });
+    await run('--mode', 'local', '--plan');
+    expect(output.mock.calls[0][0]).toContain('OMA will stop its Cloudflare connector after the replacement is locally ready.');
+    await run('--mode', 'public-http', '--console', 'http://192.0.2.42:8080', '--plan', '--output', 'json');
+    expect(JSON.parse(output.mock.calls[1][0])).toMatchObject({ mode: 'public-http', stopsOwnConnector: true });
+    expect(readFileSync(config, 'utf8')).toBe(original);
+    expect(readManagedConnectorState(oma)).toEqual(state);
+    expect(existsSync(join(oma, 'hosting-apply.json'))).toBe(false);
+    expect(existsSync(trace)).toBe(false);
   } finally { output.mockRestore(); }
 }));
 

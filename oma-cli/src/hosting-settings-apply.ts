@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { DockerOptions } from './app-manager/core/context';
 import { validateCatalogIngress } from './catalog-runtime';
 import { checkoutArtifactFile, localDevMarker } from './checkout-runtime';
+import { readManagedConnectorState } from './managed-tunnel-peer';
 import { nativeDeploymentSettings, type NativeSettings } from './native-compose';
 import { consoleOrigin } from './native-console-origin';
 import { installedBaseEnv } from './native-docker';
@@ -18,17 +19,18 @@ const publicVerificationReceipt = 'console-public-verification.json';
 const maxSource = 64 * 1024;
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const jobSchema = z.object({ id: z.uuid(), previous: z.string().max(maxSource), previousExisted: z.boolean(), next: digest,
-  deployment: digest.nullable(), pin: digest.nullable(), mode: operatorHostingMode, consoleUrl: z.string().max(512) });
+  deployment: digest.nullable(), pin: digest.nullable(), mode: operatorHostingMode, consoleUrl: z.string().max(512),
+  ownConnectorToDisable: z.uuid().optional() });
 const resultSchema = z.object({ state: z.enum(['pending', 'live', 'failed']), message: z.string().max(512).optional() });
 const journalSchema = z.union([
-  z.object({ schema: z.literal(1), phase: z.enum(['queued', 'activating']), job: jobSchema }),
+  z.object({ schema: z.literal(1), phase: z.enum(['queued', 'activating', 'retiring']), job: jobSchema }),
   z.object({ schema: z.literal(1), phase: z.literal('rollback'), job: jobSchema, restart: z.boolean(),
     result: z.object({ state: z.literal('failed'), message: z.string().max(512) }).optional() }),
   z.object({ schema: z.literal(1), phase: z.literal('complete'), config: digest.nullable().optional(), result: resultSchema }),
 ]);
 type Journal = z.infer<typeof journalSchema>;
 export type HostingApplyState = z.infer<typeof resultSchema> | { state: 'applying'; message?: string };
-export type HostingApplyInput = { previous: string; next: string; mode: z.infer<typeof operatorHostingMode>; consoleUrl: string; previousExisted?: boolean };
+export type HostingApplyInput = { previous: string; next: string; mode: z.infer<typeof operatorHostingMode>; consoleUrl: string; previousExisted?: boolean; ownConnectorToDisable?: string };
 export type HostingLifecycleVerb = 'stop' | 'setup' | 'start';
 /** Shared readiness gate after the stack applies the isolated tunnel routes. */
 export async function verifyHostingConnector(oma: string, docker: DockerOptions, mode: HostingApplyInput['mode']) {
@@ -50,6 +52,7 @@ export type HostingApplyDependencies = {
   /** Optional host policy revalidation before stop; the native route commit must revalidate any catalog-dependent policy. */
   preflight?(settings: NativeSettings): void | Promise<void>;
   verify?(mode: HostingApplyInput['mode']): void | Promise<void>;
+  docker?: () => DockerOptions;
   responseGraceMs?: number;
   lockTimeoutMs?: number;
 };
@@ -164,6 +167,15 @@ export function isActivatingHostingRoutes(oma: string) {
   return record?.phase === 'activating' && operatorDigest(oma) === record.job.next;
 }
 
+/** Keep the old connector process, not its routes, until the new mode is locally ready. */
+export function isPreservingOwnHostingConnector(oma: string) {
+  const record = readJournal(oma);
+  if (record?.phase !== 'activating' || !record.job.ownConnectorToDisable || operatorDigest(oma) !== record.job.next) return false;
+  const connector = readManagedConnectorState(oma);
+  if (connector?.mode !== 'own' || connector.owner !== record.job.ownConnectorToDisable) throw new Error('Cloudflare connector ownership changed during Hosting apply.');
+  return true;
+}
+
 async function launchWorker(directory: string) {
   const entry = process.argv[1];
   if (!entry) throw new Error('No native CLI entry point for Hosting apply.');
@@ -194,12 +206,20 @@ export async function queueHostingApply(directory: string, input: HostingApplyIn
     throw new Error('Staged Hosting settings changed; retry from Settings.');
   }
   const config = parseOperatorConfig(next);
-  parseOperatorConfig(previous);
+  const priorConfig = parseOperatorConfig(previous);
   const consoleUrl = consoleOrigin(input.consoleUrl).origin;
   if ((config.ingress?.mode ?? 'local') !== input.mode || (config.console?.url && consoleOrigin(config.console.url).origin !== consoleUrl)) {
     throw new Error('Hosting apply does not match the staged settings.');
   }
-  const job = jobSchema.parse({ id: randomUUID(), previous, previousExisted, next: hash(next), mode: input.mode, consoleUrl,
+  const ownConnectorToDisable = input.ownConnectorToDisable;
+  if (ownConnectorToDisable) {
+    const connector = readManagedConnectorState(oma);
+    if (priorConfig.ingress?.mode !== 'tunnel' || input.mode === 'tunnel' || connector?.mode !== 'own' || connector.owner !== ownConnectorToDisable ||
+        !priorConfig.console?.url || consoleOrigin(priorConfig.console.url).origin !== connector.consoleUrl) {
+      throw new Error('Cannot switch away from an unverified Cloudflare connector.');
+    }
+  }
+  const job = jobSchema.parse({ id: randomUUID(), previous, previousExisted, next: hash(next), mode: input.mode, consoleUrl, ownConnectorToDisable,
     deployment: deploymentFingerprint(oma), pin: fingerprint(oma, 'native-install.json') });
   save(oma, { schema: 1, phase: 'queued', job });
   try { await launch(directory); }
@@ -240,7 +260,7 @@ export async function runQueuedHostingApply(directory: string, dependencies?: Ho
   if (!initial) return;
   if (initial.phase === 'complete') { recoverWorkerLock(lock); return; }
   if (!dependencies) throw new Error('Missing native lifecycle adapter for Hosting apply.');
-  const { lifecycle, preflight, verify, responseGraceMs = 1_000, lockTimeoutMs = 120_000 } = dependencies;
+  const { lifecycle, preflight, verify, docker, responseGraceMs = 1_000, lockTimeoutMs = 120_000 } = dependencies;
   const marker = join(lock, `hosting-${process.pid}-${randomUUID()}`);
   const started = performance.now();
   for (;;) {
@@ -276,6 +296,34 @@ export async function runQueuedHostingApply(directory: string, dependencies?: Ho
       }
       if (!matches(source)) throw new Error('Hosting settings or the installed release changed.');
     };
+    const completeActivation = async () => {
+      if (job.ownConnectorToDisable) {
+        if (!matches(job.next)) {
+          finish({ state: 'failed', message: 'Hosting settings changed before connector cleanup. Check the installation from private recovery.' });
+          return;
+        }
+        // Once the replacement is ready, recovery must not rerun activation
+        // or roll back after changing the old connector's desired state.
+        save(oma, { schema: 1, phase: 'retiring', job });
+        try {
+          if (!docker) throw new Error('Missing Docker adapter for connector retirement.');
+          const { disableManagedConnector } = await import('./managed-tunnel-connector');
+          await disableManagedConnector(oma, docker(), job.ownConnectorToDisable);
+        } catch {
+          finish({ state: 'failed', message: 'The replacement hosting mode is locally ready, but the old Cloudflare connector cleanup failed. Ask the host operator to review the connector and retry cleanup with oma tunnel disable --apply.' });
+          return;
+        }
+        if (!matches(job.next)) {
+          finish({ state: 'failed', message: 'Hosting settings changed during connector cleanup. Check the installation from private recovery.' });
+          return;
+        }
+      }
+      // Native start verifies local ingress, not access from another network.
+      finish(job.mode === 'local' && !job.consoleUrl.startsWith('https:') ? { state: 'live' } : { state: 'pending',
+        message: job.mode === 'public-http' ? 'Local Console and HTTP listener are ready. Verify the HTTP URL from an allowed client; external reachability has not been checked.'
+          : 'Local Console is ready. Verify HTTPS from an external network; public HTTPS has not been checked.' });
+    };
+    if (record.phase === 'retiring') return await completeActivation();
     let restoreServices = record.phase === 'rollback' ? record.restart : record.phase === 'activating';
     if (record.phase !== 'rollback') {
       if (!matches(job.next) || record.phase === 'queued' && fingerprint(oma, 'native-install.json') !== job.pin) {
@@ -286,12 +334,14 @@ export async function runQueuedHostingApply(directory: string, dependencies?: Ho
       }
       let activated = false;
       try {
+        if (job.ownConnectorToDisable && !docker) throw new Error('Missing Docker adapter for connector retirement.');
         const settings = nativeDeploymentSettings(directory, Boolean(lstatSync(join(oma, 'camofox.key'), { throwIfNoEntry: false })));
         if (settings.console.OMA_APP_URL !== job.consoleUrl) throw new Error('Hosting apply does not match the staged Console origin.');
         await validateCatalogIngress(oma, settings);
         await preflight?.(settings);
         ownsLock();
         save(oma, { schema: 1, phase: 'activating', job });
+        if (job.ownConnectorToDisable && !isPreservingOwnHostingConnector(oma)) throw new Error('Cannot preserve the old Cloudflare connector.');
         restoreServices = true;
         await restart(job.next);
         await verify?.(job.mode);
@@ -299,13 +349,7 @@ export async function runQueuedHostingApply(directory: string, dependencies?: Ho
         activated = true;
       }
       catch { /* The rollback checkpoint must be on disk before modifying the operator file. */ }
-      if (activated) {
-        // Native start verifies local ingress. It cannot prove access from another network.
-        finish(job.mode === 'local' && !job.consoleUrl.startsWith('https:') ? { state: 'live' } : { state: 'pending',
-          message: job.mode === 'public-http' ? 'Local Console and HTTP listener are ready. Verify the HTTP URL from an allowed client; external reachability has not been checked.'
-            : 'Local Console is ready. Verify HTTPS from an external network; public HTTPS has not been checked.' });
-        return;
-      }
+      if (activated) return await completeActivation();
     }
     const rollback = { schema: 1, phase: 'rollback', job, restart: restoreServices } as const;
     ownsLock();
@@ -318,7 +362,10 @@ export async function runQueuedHostingApply(directory: string, dependencies?: Ho
       } else if (record.phase !== 'rollback' || !matches(previous)) {
         throw new Error('Hosting settings changed before rollback.');
       }
-      if (restoreServices) await restart(previous);
+      if (restoreServices) {
+        await restart(previous);
+        if (job.ownConnectorToDisable) await verify?.('tunnel');
+      }
     } catch {
       ownsLock();
       save(oma, { ...rollback, result: { state: 'failed',

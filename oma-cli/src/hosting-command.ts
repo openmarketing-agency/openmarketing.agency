@@ -146,7 +146,8 @@ export async function runCliHostingChange(directory: string, input: HostingChang
         status.transition?.state === 'applying' || status.transition?.state === 'failed') {
       throw new Error('Could not confirm the requested hosting settings are active. Run oma hosting status for details.');
     }
-    return { ...status, appDomains: queued.appDomains, dnsRequired: queued.dnsRequired };
+    return { ...status, appDomains: queued.appDomains, dnsRequired: queued.dnsRequired,
+      ...(queued.stopsOwnConnector ? { stopsOwnConnector: true as const } : {}) };
   });
 }
 

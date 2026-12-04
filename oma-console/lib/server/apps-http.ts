@@ -48,13 +48,14 @@ const hostingStatus = z.object({
   provisioningUrl: z.string().max(2048).optional(),
   origin: z.string().regex(/^http:\/\/oma-tunnel-origin:(?:80|8093)$/).optional(),
   connectorState: z.enum(["connected", "ready", "disabled", "missing", "starting", "degraded", "unavailable"]).optional(),
+  canSwitchFromTunnel: z.literal(true).optional(),
   canResume: z.boolean().optional(),
   publicAccess: z.enum(["unconfirmed", "confirmed", "verified"]).optional(),
   publicVerifiedAt: z.iso.datetime().optional(),
   verificationEnabled: z.boolean().optional(),
   transition: z.object({ state: z.enum(["applying", "pending", "live", "failed"]), message: z.string().max(512).optional() }).optional(),
 });
-const hostingChange = hostingStatus.extend({ mode: hostingInputMode, appDomains: z.array(z.string().max(253)), dnsRequired: z.boolean() });
+const hostingChange = hostingStatus.extend({ mode: hostingInputMode, appDomains: z.array(z.string().max(253)), dnsRequired: z.boolean(), stopsOwnConnector: z.literal(true).optional() });
 const connectorChange = hostingChange.extend({ mode: z.literal("local"), managed: z.literal(false) });
 
 function withoutHostingDiagnostic<T extends z.infer<typeof hostingStatus>>(status: T): T {

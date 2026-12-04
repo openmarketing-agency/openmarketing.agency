@@ -49,7 +49,10 @@ async function fixture(run: (ctx: Context, oma: string, calls: string[], fail: S
     }]) : action === 'inspect' ? JSON.stringify([{ Id: tunnelId, Config: { Labels: {
       'oma.instance': 'inst_fixture', 'oma.tunnel.app': 'wordpress',
     } }, State: { Running: !calls.includes(`stop ${tunnelId}`) } }]) : '';
-    return spawn(['/bin/sh', '-c', 'printf "%s" "$1"; exit "$2"', 'fake-docker', reply, fail.has(call) ? '1' : '0'], options);
+    // Route-volume uploads pipe their payload to Docker; the fixture must read it before exiting.
+    const pipedInput = options?.stdin === 'pipe';
+    return spawn(['/bin/sh', '-c', 'if [ "$3" = yes ]; then cat >/dev/null; fi; printf "%s" "$1"; exit "$2"',
+      'fake-docker', reply, fail.has(call) ? '1' : '0', pipedInput ? 'yes' : 'no'], options);
   }) as typeof Bun.spawn);
   try { await run(ctx, oma, calls, fail); }
   finally { mock.mockRestore(); await rm(root, { recursive: true, force: true }); }
@@ -294,6 +297,44 @@ test('own and enrolled tunnel aliases use the restricted connector entrypoint, n
       expect(staticConfig.entryPoints['oma-tunnel']).toEqual({ address: ':8093' });
     }
   } finally { mock.mockRestore(); }
+}));
+
+test('catalog replaces tunnel routes without stopping the old connector before the hosting readiness gate', () => fixture(async (ctx, oma) => {
+  await installFixture(ctx);
+  const dir = join(oma, '..'), lock = join(oma, '.operation');
+  const owner = randomUUID(), peer = '10.11.12.10', consoleUrl = 'https://console.example.test';
+  const previous = `ingress: {mode: tunnel, httpPort: 18080}\nconsole: {url: ${consoleUrl}, registrationEnabled: false}\n`;
+  const next = 'ingress: {mode: local}\nconsole: {url: http://localhost:3000, registrationEnabled: false}\n';
+  await writeJson(managedConnectorStatePath(oma), { version: 1, owner, mode: 'own', consoleUrl, peer, enabled: true, activation: 'active' }, 0o600);
+  const calls: string[] = [];
+  const start = spyOn(connector, 'startManagedConnector').mockImplementation(async () => { calls.push('start connector'); });
+  const stop = spyOn(connector, 'stopManagedConnector').mockImplementation(async () => { calls.push('stop connector'); });
+  const disable = spyOn(connector, 'disableManagedConnector').mockImplementation(async (_oma, _docker, ownOwner) => {
+    expect(ownOwner).toBe(owner);
+    calls.push('disable connector');
+  });
+  try {
+    const prior = resolveNativeSettings({ ingress: { mode: 'tunnel', httpPort: 18080 }, console: { url: consoleUrl, registrationEnabled: false } }, false, peer);
+    const staticConfig = async () => parse(await readFile(ctx.p('system', 'traefik', 'traefik.yml'), 'utf8'));
+    await syncCatalogRuntime(oma, 'start', undefined, undefined, prior);
+    expect((await staticConfig()).entryPoints['oma-tunnel']).toEqual({ address: ':8093' });
+    calls.length = 0;
+    await write(join(oma, 'config.yaml'), next, 0o600);
+    await mkdir(lock, { mode: 0o700 });
+    try {
+      await queueHostingApply(dir, { previous, next, mode: 'local', consoleUrl: 'http://localhost:3000', ownConnectorToDisable: owner }, { launch: async () => {} });
+    } finally { await rmdir(lock); }
+    const replacement = resolveNativeSettings({ console: { registrationEnabled: false } });
+    await runQueuedHostingApply(dir, { responseGraceMs: 0, docker: () => ({}), async lifecycle(verb) {
+      if (verb === 'stop') await syncCatalogRuntime(oma, 'stop');
+      if (verb === 'start') await syncCatalogRuntime(oma, 'start', undefined, undefined, replacement);
+    }, async verify() {
+      expect((await staticConfig()).entryPoints['oma-tunnel']).toBeUndefined();
+      expect(calls).toEqual([]);
+      calls.push('ready');
+    } });
+    expect(calls).toEqual(['ready', 'disable connector']);
+  } finally { start.mockRestore(); stop.mockRestore(); disable.mockRestore(); }
 }));
 
 test('public HTTP readiness verifies both recovery and the exact public host locally', () => catalogFixture(async ({ ctx, oma, configure }) => {

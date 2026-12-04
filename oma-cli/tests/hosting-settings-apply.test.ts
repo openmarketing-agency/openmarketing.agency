@@ -9,6 +9,8 @@ import { createHostingSettingsControl, type HostingChangeResult } from '../src/h
 import { queueHostingApply, readHostingApplyState, runQueuedHostingApply, type HostingApplyInput, type HostingLifecycleVerb } from '../src/hosting-settings-apply';
 import { nativeDeploymentSettings } from '../src/native-compose';
 import { withProgressOutput } from '../src/progress';
+import * as connector from '../src/managed-tunnel-connector';
+import { managedConnectorStatePath } from '../src/managed-tunnel-peer';
 
 const previous = '# Before\r\n{}\r\n';
 const next = 'console:\n  url: http://localhost:3001\nports:\n  console: 3001\n';
@@ -47,6 +49,31 @@ test('failed local activation restores the exact prior operator file and restart
     expect(readHostingApplyState(f.dir)).toEqual({ state: 'failed', message: 'Hosting apply failed. The previous settings and local Console were restored.' });
     expect(readFileSync(join(f.oma, 'hosting-apply.json'), 'utf8')).not.toContain('some private subprocess output');
   } finally { f.close(); }
+});
+
+test.each([false, true])('connector retirement replays without restarting the ready replacement (cleanup failure: %s)', async fail => {
+  const f = fixture();
+  const owner = '26fe06fb-4532-42b1-b20e-b346722574b4';
+  const old = `console: {url: ${publicUrl}, registrationEnabled: false}\ningress: {mode: tunnel}\n`;
+  const journal = join(f.oma, 'hosting-apply.json');
+  const disable = spyOn(connector, 'disableManagedConnector').mockImplementation(async () => {
+    if (fail) throw new Error('synthetic Docker failure');
+  });
+  try {
+    mkdirSync(join(f.oma, 'managed-tunnel'), { mode: 0o700 });
+    writeFileSync(managedConnectorStatePath(f.oma), JSON.stringify({ version: 1, mode: 'own', owner, activation: 'active',
+      enabled: true, consoleUrl: publicUrl, peer: '10.4.5.10' }), { mode: 0o600 });
+    await f.enqueue({ ...local, previous: old, ownConnectorToDisable: owner });
+    // Simulate interruption after the worker proved the replacement ready.
+    writeFileSync(journal, JSON.stringify({ ...JSON.parse(readFileSync(journal, 'utf8')), phase: 'retiring' }));
+    const calls: HostingLifecycleVerb[] = [];
+    await runQueuedHostingApply(f.dir, { responseGraceMs: 0, docker: () => ({}), async lifecycle(verb) { calls.push(verb); } });
+    expect(calls).toEqual([]);
+    expect(disable.mock.calls).toEqual([[f.oma, {}, owner]]);
+    expect(readFileSync(f.config, 'utf8')).toBe(next);
+    expect(readHostingApplyState(f.dir)).toMatchObject(fail
+      ? { state: 'failed', message: expect.stringContaining('replacement hosting mode is locally ready') } : { state: 'live' });
+  } finally { disable.mockRestore(); f.close(); }
 });
 
 test('a failed rollback keeps enough private state for a later retry without restaging the candidate', async () => {

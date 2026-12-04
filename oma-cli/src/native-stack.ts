@@ -836,6 +836,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
     await runQueuedHostingApply(dir, {
       lifecycle: verb => lifecycle(manifest, verb, undefined, heldOperation),
       verify: mode => verifyHostingConnector(oma, catalogDocker(), mode),
+      docker: catalogDocker,
     });
   }
   async function status(manifest: RuntimeArtifacts, doctor = false): Promise<StackStatus> {
