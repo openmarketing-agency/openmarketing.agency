@@ -297,7 +297,13 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     }
     case 'dev-setup':
       if (output || positional.length) return invalid();
-      return setupLocalDev();
+      return withGracefulInterrupt(['dev-setup'], async signal => {
+        try { await setupLocalDev(signal); }
+        catch (error) {
+          if (!signal.aborted || error !== signal.reason) throw error;
+          process.exitCode = 130;
+        }
+      });
     case 'dev-start':
       if (output || positional.length) return invalid();
       return startDev();

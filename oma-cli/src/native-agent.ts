@@ -9,22 +9,25 @@ import { incidentTaskId, type Incident } from './incidents';
 import type { AgentWorkerState } from './native-supervisor';
 import type { NativeDockerPin } from './native-docker';
 import { validateInstallationDirectory, validateStackProjectDirectory } from './installation-directory';
+import { signalOwnedGroup, waitForOwnedGroup } from './owned-process-group';
 // @ts-ignore Bun embeds the Python source; TypeScript only knows the YAML text declaration.
 import bootstrapSource from '../runtime/bootstrap.py' with { type: 'text' };
 
 export interface NativeAgentIdentity { uid: number; gid: number }
 interface CommandBudget { timeout?: number; signal?: AbortSignal }
-interface CommandOptions extends CommandBudget { cwd?: string; env?: Record<string, string>; stdin?: string }
+interface CommandOptions extends CommandBudget { cwd?: string; env?: Record<string, string>; stdin?: string; lockFd?: number }
 interface CommandResult { code: number; stdout: string; stderr?: string }
 export type NativeAgentRunner = (argv: readonly [string, ...string[]], options?: CommandOptions) => Promise<CommandResult>;
 
 const baseEnv = { PATH: '/usr/bin:/bin', LANG: 'C' };
-const run: NativeAgentRunner = (argv, options = {}) => new Promise(resolve => {
-  // Fixed executable, no shell, no parent environment or inherited output fds.
+const run: NativeAgentRunner = async (argv, options = {}) => {
+  const stopGroup = options.lockFd === undefined ? undefined : options.signal;
+  stopGroup?.throwIfAborted();
+  // Fixed executable, explicit environment, and only the checkout lock is inherited when supplied.
   const child = spawn(argv[0], argv.slice(1), {
     cwd: options.cwd, env: { ...baseEnv, ...options.env },
-    stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
-    timeout: options.timeout ?? 30_000, signal: options.signal, killSignal: 'SIGKILL',
+    stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe', ...(options.lockFd === undefined ? [] : [options.lockFd])],
+    timeout: options.timeout ?? 30_000, detached: Boolean(stopGroup), signal: stopGroup ? undefined : options.signal, killSignal: 'SIGKILL',
   });
   const output = { stdout: '', stderr: '' };
   let overflow = false;
@@ -37,11 +40,20 @@ const run: NativeAgentRunner = (argv, options = {}) => new Promise(resolve => {
       } else output[channel] += chunk;
     });
   }
-  child.on('error', () => resolve({ code: -1, stdout: '' }));
-  child.on('close', code => resolve(overflow ? { code: -1, stdout: '' } : { code: code ?? -1, ...output }));
   child.stdin?.on('error', () => { /* early helper exit is reported by its status */ });
   child.stdin?.end(options.stdin);
-});
+  const stop = () => { signalOwnedGroup(child, 'SIGTERM'); };
+  stopGroup?.addEventListener('abort', stop, { once: true });
+  try {
+    return await new Promise<CommandResult>(resolve => {
+      child.on('error', () => resolve({ code: -1, stdout: '' }));
+      child.on('close', code => resolve(overflow ? { code: -1, stdout: '' } : { code: code ?? -1, ...output }));
+    });
+  } finally {
+    stopGroup?.removeEventListener('abort', stop);
+    if (stopGroup?.aborted) await waitForOwnedGroup(child);
+  }
+};
 
 const validId = (id: number) => Number.isInteger(id) && id > 0 && id < 0xffffffff;
 export function nativeCallerIdentity(): NativeAgentIdentity {
@@ -270,6 +282,7 @@ function decodeOriginals(result: CommandResult): Record<CredentialName, string> 
 
 interface NativeAgentDependencies {
   run?: NativeAgentRunner;
+  lockFd?: number;
   adminUid?: number;
   callerOwned?: boolean;
   foreground?: Pick<ReturnType<typeof createForegroundSupervisor<NativeAgentService>>, 'state' | 'start' | 'stop'>;
@@ -425,7 +438,9 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     PYTHONPYCACHEPREFIX: join(home, '.cache', 'hermes-pycache'), OMA_GATEWAY_PORT: String(ports.gateway), OMA_MAINTENANCE_QUEUE: '1' });
 
   const agentArgv = (command: readonly [string, ...string[]]) => sameUser ? command : installedAgentArgv(identity, command);
-  const asAgent = (command: readonly [string, ...string[]], settings: CommandOptions) => runner(agentArgv(command), { cwd: home, ...settings });
+  const asAgent = (command: readonly [string, ...string[]], settings: CommandOptions) => runner(agentArgv(command), {
+    cwd: home, ...settings, ...(sameUser && dependencies.lockFd !== undefined ? { lockFd: dependencies.lockFd } : {}),
+  });
 
   const bootstrap = (release: ReturnType<typeof runtime>, args: string[], extra: Record<string, string> = {}, budget?: CommandBudget) =>
     asAgent([release.storePython, '-I', '-B', '-c', bootstrapLoader, release.sitePackages, release.repoDir, ...args],
@@ -517,23 +532,24 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     return { operatorKey, incidentKey, inventoryKey, provisionKey, credentialsChanged };
   }
 
-  async function prepare(release: ReturnType<typeof runtime>, provisionMissing = false) {
+  async function prepare(release: ReturnType<typeof runtime>, provisionMissing = false, signal?: AbortSignal) {
     // On repair/start, refuse a missing authoritative key before any state-changing helper runs.
-    if (!provisionMissing) await originals(release);
-    const result = await bootstrap(release, ['--native', ...(provisionMissing ? ['--provision-missing'] : [])]);
+    if (!provisionMissing) await originals(release, { signal });
+    const result = await bootstrap(release, ['--native', ...(provisionMissing ? ['--provision-missing'] : [])], {}, { signal });
     if (result.code >= 10 && result.code <= 15) throw originalError(result.code);
     if (result.code !== 0) throw new Error('Could not configure the native OMA agent. Check its home permissions and managed credentials.');
     const seed = await asAgent([release.hermes, '--run-module', 'hermes_cli.oma_campaigns.standalone', 'seed',
-      '--install-dir', release.repoDir, '--ensure-maintenance'], { env: env(release), timeout: 120_000 });
+      '--install-dir', release.repoDir, '--ensure-maintenance'], { env: env(release), timeout: 120_000, signal });
     if (seed.code !== 0) throw new Error('Could not seed the native OMA agent workspace and maintenance profile.');
-    const credentials = await originals(release);
+    const credentials = await originals(release, { signal });
+    signal?.throwIfAborted();
     const credentialsChanged = mirror(credentials);
     const bridge = ports.appManager === undefined ? undefined : bridgeCredentials(true, credentials);
     return { credentials, credentialsChanged: credentialsChanged || Boolean(bridge?.credentialsChanged) };
   }
 
-  async function setup({ provisionMissing = false }: { provisionMissing?: boolean } = {}) {
-    const { credentialsChanged } = await prepare(runtime(), provisionMissing);
+  async function setup({ provisionMissing = false, signal }: { provisionMissing?: boolean; signal?: AbortSignal } = {}) {
+    const { credentialsChanged } = await prepare(runtime(), provisionMissing, signal);
     return { credentialsChanged };
   }
 

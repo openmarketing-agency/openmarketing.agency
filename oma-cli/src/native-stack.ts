@@ -29,9 +29,9 @@ import { inInstallationDirectory, validateStackProjectDirectory } from './instal
 import { AppBridgeError } from './host-app-manager';
 import type { AppStage, ReportAppProgress } from './app-manager/core/progress';
 import { nativeTransition } from './native-transition';
-import { assertStackOperation, stackOperationIdentity, withStackOperation } from './stack-operation';
+import { assertStackOperation, stackOperationIdentity, stackOperationRunning, withStackOperation } from './stack-operation';
 import { consoleWatch, watchLocalCompose } from './console-watch';
-import { checkoutArtifacts, checkoutConsoleImage, checkoutConsoleSource, checkoutVersion, composeFileName, composeProject,
+import { checkoutAgentDirectory, checkoutArtifacts, checkoutConsoleImage, checkoutConsoleSource, checkoutVersion, composeFileName, composeProject,
   isCheckout, validateCheckout } from './checkout-runtime';
 import { compare, nativeRegistryManifest, nativeReleases, stageNativeAgent, verifyNativeConsoleImage, withNativeAgentDownload, withNativeBundle,
   withNativeBundleDownload, type NativeManifest, parseNativeManifest } from './release';
@@ -253,7 +253,8 @@ export function nativeStack(dir: string, project: string, checkout = false) {
     return state;
   }
   const withAgent = (version: string, pin: NativePin, dependencies?: Parameters<typeof nativeAgent>[1]) => nativeAgent({ project, omaDir: oma,
-    releaseDir: join(runtimeDir, 'releases', version), identity: pin.identity, consoleIdentity: pin.consoleIdentity,
+    releaseDir: checkout ? checkoutAgentDirectory(oma, checkoutArtifacts(oma).release) : join(runtimeDir, 'releases', version),
+    identity: pin.identity, consoleIdentity: pin.consoleIdentity,
     ports: { ...pin.settings.ports, camofox: browser() ? pin.settings.ports.camofox : undefined } }, { callerOwned, ...(dependencies ?? {
     serviceStates: async () => (await supervisorStatus(version))?.services ?? { gateway: 'inactive', kanban: 'inactive', workspace: 'inactive' },
   }) });
@@ -538,7 +539,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       if (operation) assertStackOperation(oma, operation);
       phase = 'ready';
       publicAccessWork = runPublicAccessVerification({ oma, signal: abort.signal, async targets() {
-        if (!isCurrent() || existsSync(join(oma, '.operation'))) return [];
+        if (!isCurrent() || stackOperationRunning(oma)) return [];
         const ctx = new Context({ home: join(oma, 'catalog-apps'), quiet: true, lockTimeout: '0' });
         const [core, apps] = await Promise.all([
           hosting.publicAccessTarget().catch(() => undefined), publicAppAccessTargets(ctx).catch(() => []),
@@ -546,7 +547,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
         return core ? [core, ...apps] : apps;
       } });
       if (journal && monitoring) monitorWork = incidentMonitor(journal, warn).run({ signal: abort.signal,
-        blocked: () => Boolean(browserWork) || existsSync(join(oma, '.operation')),
+        blocked: () => Boolean(browserWork) || stackOperationRunning(oma),
         probeCore: async () => (await agent.readiness()).services,
         probe: async () => readCatalogHealth(oma, catalogDocker(), abort.signal), publish: incident => agent.maintenance(incident) });
       await ended;
@@ -807,10 +808,9 @@ export function nativeStack(dir: string, project: string, checkout = false) {
         const tail = new AbortController();
         const cancel = () => tail.abort();
         signal.addEventListener('abort', cancel, { once: true });
-        const lock = join(oma, '.operation');
         const watch = async () => {
           while (!tail.signal.aborted) {
-            if (!existsSync(lock) && !await queryAgentSupervisor(agentSocket, 'status') && !existsSync(lock)) return;
+            if (!stackOperationRunning(oma) && !await queryAgentSupervisor(agentSocket, 'status') && !stackOperationRunning(oma)) return;
             await Bun.sleep(250);
           }
         };
