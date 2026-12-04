@@ -214,6 +214,7 @@ def brand_documents(data, directory):
     candidates = [
         ("Design guidelines", mapping(data.get("design_system")).get("guidelines")),
         ("Market report", research.get("market_report")),
+        ("Search foundation", research.get("search_report")),
         ("Competitor report", research.get("competitor_report")),
         ("Internal documentation", mapping(mapping(data.get("documentation")).get("internal_reference")).get("index")),
     ]

@@ -11,7 +11,7 @@ const initial: OnboardingSnapshot = {
 const card = (key: string, status: string, fields?: Partial<OnboardingCard>): OnboardingCard => ({
   key, status, startedAt: null, completedAt: null, failure: "", blockReason: "", ...fields,
 });
-const research = ["brand-core", "market", "creatives-own", "playbook"];
+const research = ["brand-core", "market", "search-foundation", "creatives-own", "playbook"];
 
 test("a saved plan cannot move the screen past waiting research cards", () => {
   const missing = onboardingView({ ...initial, board: "missing" }, "example.com");
@@ -21,11 +21,11 @@ test("a saved plan cannot move the screen past waiting research cards", () => {
     ...initial, cards: [card("brand-core", "running", { startedAt: 50 }), card("playbook", "todo")],
   }, "example.com");
   assert.equal(active.phase, "researching");
-  assert.deepEqual(active.steps.map(({ state }) => state), ["running", "waiting", "waiting", "waiting", "waiting"]);
+  assert.deepEqual(active.steps.map(({ state }) => state), ["running", "waiting", "waiting", "waiting", "waiting", "waiting"]);
   assert.equal(active.feed[0]?.at, 50_000);
 });
 
-test("review requires all four cards, and the playbook card completes both presentation steps", () => {
+test("review requires all five cards, and the playbook card completes both presentation steps", () => {
   assert.equal(onboardingView({ ...initial, cards: [card("playbook", "done")] }, "example.com").phase, "researching");
   const view = onboardingView({
     ...initial, cards: research.map((key) => card(key, "done", { completedAt: 50 })),
@@ -33,6 +33,15 @@ test("review requires all four cards, and the playbook card completes both prese
   assert.equal(view.phase, "review");
   assert.ok(view.steps.every((step) => step.state === "done"));
   assert.ok(view.feed.some(({ id, text }) => id === "campaigns:done" && text.startsWith("1 campaign drafted")));
+});
+
+test("a plan drafted before the search foundation card existed reaches review without that step", () => {
+  const legacy = ["brand-core", "market", "creatives-own", "playbook"].map((key) => card(key, "done", { completedAt: 50 }));
+  const view = onboardingView({ ...initial, cards: legacy }, "example.com");
+  assert.equal(view.phase, "review");
+  assert.ok(!view.steps.some(({ id }) => id === "search"));
+  const waiting = onboardingView({ ...initial, cards: [...legacy.slice(0, 3), card("playbook", "running")] }, "example.com");
+  assert.equal(waiting.steps.find(({ id }) => id === "search")?.state, "waiting");
 });
 
 test("confirmation and provisioning are separate milestones, and a failed installation stays visible", () => {

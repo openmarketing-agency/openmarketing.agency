@@ -15,8 +15,8 @@ Run by the cards:
   board.py merge-config <home> <file>    merge a YAML fragment into oma/brand/config.yaml under a lock
   board.py provision <home> [--when-ready]  install the enriched campaigns paused (run by the cron job)
 
-``start`` creates the first stage: brand core, market, the brand's own posts (its ad libraries
-recorded as deferred), and the playbook, which also names the campaigns and their agents and saves them
+``start`` creates the first stage: brand core, market, the search foundation, the brand's own posts
+(its ad libraries recorded as deferred), and the playbook, which also names the campaigns and their agents and saves them
 as drafts. Onboarding then waits for the user's confirmation. ``confirm``, run from the onboarding
 session, adds screenshots and assets, the design system, a playbook refresh, and one card per campaign
 that enriches the draft with full agent definitions; the campaigns are then installed paused. Two
@@ -65,6 +65,21 @@ CREATOR = "oma-onboarding"
 CAMPAIGN_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SEO_CORE = ("content", "technical", "authority")
 SEO_AREAS = (*SEO_CORE, "ai-search", "local")
+SEO_TIERS = ("lean", "standard", "comprehensive")
+# Each SEO area's workstreams: the required ones are decided (selected, deferred or not applicable) whenever
+# a campaign owns the area; the conditional ones may be listed when they apply. See seo-capabilities.md.
+SEO_WORKSTREAMS = {
+    "technical": (("page-speed", "crawl-index", "rendering", "structured-data", "architecture", "monitoring"),
+                  ("faceted-navigation", "hreflang", "merchant-feed", "indexnow", "image-delivery", "migration")),
+    "content": (("keyword-map", "commercial-pages", "new-content", "refresh-consolidation", "internal-links"),
+                ("programmatic-pages", "glossary", "docs", "video-images", "snippets", "authors", "translation")),
+    "ai-search": (("question-set", "citation-baseline", "source-gaps", "eligibility", "answer-assets",
+                   "entity-consistency", "resample"), ("native-reports", "referral-tracking")),
+    "authority": (("mentions-baseline", "link-targets", "link-gap", "unlinked-mentions", "listings", "reviews-profiles"),
+                  ("digital-pr", "podcasts", "journalist-requests", "partnerships")),
+    "local": (("profile-audit", "nap-consistency", "location-pages", "reviews", "map-sampling"), ("multi-location",)),
+}
+WORKSTREAM_DECISIONS = ("selected", "deferred", "not_applicable")
 CAMPAIGN_HELPER = SKILLS / "oma-campaigns" / "scripts" / "campaign.py"
 CRON_NAME, CRON_SCRIPT = "OMA onboarding: install campaigns", "oma-onboarding-provision.py"
 CRON_WRAPPER = '''"""Written by oma-onboarding board.py confirm: install the designed campaigns once their cards are done."""
@@ -76,7 +91,8 @@ sys.exit(runpy.run_path({board!r})["main"](["provision", {home!r}, "--when-ready
 
 
 MAX_CANDIDATES, COMPETITORS = 30, 5  # the competitor stage; its landscape card validates with --full 5 --light 0
-CAMPAIGN_SLOTS = 5
+CAMPAIGN_SLOTS = 5  # campaigns a proposal may hold, and campaign cards confirm always adds
+MAX_CAMPAIGN_SLOTS = 7  # a comprehensive search program may hold this many
 
 
 @dataclass(frozen=True)
@@ -118,6 +134,7 @@ class Graph:
                 "sources_template": str(SKILLS / "oma-creatives" / "references" / "sources.md"),
                 "validate_creatives": str(SKILLS / "oma-creatives" / "scripts" / "validate_creatives.py"),
                 "validate_competitors": str(SKILLS / "oma-competitors" / "scripts" / "validate_competitors.py"),
+                "validate_search": str(SKILLS / "oma-brand" / "scripts" / "validate_search.py"),
                 "campaign": str(CAMPAIGN_HELPER), "campaign_helper": str(CAMPAIGN_HELPER)}
 
 
@@ -147,11 +164,14 @@ def first_stage(url: str) -> list[Spec]:
              user_summary="Research the brand's website, public channels, integrations, and documentation."),
         Spec("market", "Brand: market research", "market", ("brand-core",), ("oma-brand",),
              user_summary="Find out who buys the product, what prompts them to buy, and how the market is changing."),
+        Spec("search-foundation", "Brand: search foundation", "search-foundation", ("brand-core",), ("oma-brand",),
+             "90m",
+             user_summary="Map the brand's sites, search properties, pages, search demand and search competitors."),
         Spec("creatives-own", "Creatives: the brand's own posts and summary", "creatives-posts", ("brand-core",),
              ("oma-creatives",), "120m", {"target": "own", "name": "the brand"},
              user_summary="Collect and summarize the brand's unpaid posts. Ads are handled separately."),
         Spec("playbook", "Strategy: playbook and campaigns", "playbook",
-             ("brand-core", "market", "creatives-own"), ("oma-playbook",),
+             ("brand-core", "market", "search-foundation", "creatives-own"), ("oma-playbook",),
              user_summary="Use the research to write a marketing playbook and draft prioritized campaigns for review."),
     ]
 
@@ -165,7 +185,12 @@ def revisions(count: int) -> list[Spec]:
             for n in range(1, count + 1)]
 
 
-def confirmed_stage() -> list[Spec]:
+def campaign_slots(state: dict) -> int:
+    """Campaign cards for this plan: five, or one per campaign of a larger comprehensive search program."""
+    return max(CAMPAIGN_SLOTS, min(MAX_CAMPAIGN_SLOTS, len(state.get("campaigns") or [])))
+
+
+def confirmed_stage(slots: int = CAMPAIGN_SLOTS) -> list[Spec]:
     """The stage ``confirm`` adds; its parents include cards of the first stage."""
     return [
         Spec("visuals", "Brand: screenshots and visual assets", "visuals", ("brand-core",), ("oma-brand",),
@@ -178,7 +203,7 @@ def confirmed_stage() -> list[Spec]:
         *(Spec(f"campaign-{n}", f"Campaign {n}: agents and plan", "campaign", ("playbook-refresh",),
                ("oma-campaigns", "oma-agents"), slot=("campaign", n),
                user_summary=f"If campaign {n} was recommended, turn its draft into a plan and define each agent's role.")
-          for n in range(1, CAMPAIGN_SLOTS + 1)),
+          for n in range(1, slots + 1)),
     ]
 
 
@@ -227,7 +252,7 @@ def requested(state: dict) -> list[Spec]:
     """Every card the requested stages call for, parents first."""
     specs = first_stage(state.get("url", ""))
     specs += revisions(int(state.get("revisions") or 0))
-    specs += confirmed_stage() if state.get("confirmed_at") else []
+    specs += confirmed_stage(campaign_slots(state)) if state.get("confirmed_at") else []
     specs += competitor_research() if state.get("competitors_at") else []
     specs += own_ads() if state.get("ads_at") else []
     specs += competitor_ads() if state.get("competitor_ads_at") else []
@@ -337,8 +362,16 @@ def _extend(graph: Graph, state: dict, existing: dict[str, dict], *flags: str) -
     return [card for card in graph.created if card["key"] not in existing]
 
 
+def _first_keys(cards: dict[str, dict]) -> list[str]:
+    """The first stage's cards; a board whose playbook finished before the search foundation existed has none."""
+    keys = [spec.key for spec in first_stage("")]
+    if "search-foundation" not in cards and cards.get("playbook", {}).get("status") == "done":
+        keys.remove("search-foundation")
+    return keys
+
+
 def _first_done(cards: dict[str, dict]) -> bool:
-    return all(cards.get(spec.key, {}).get("status") == "done" for spec in first_stage(""))
+    return all(cards.get(key, {}).get("status") == "done" for key in _first_keys(cards))
 
 
 def _revisions_done(cards: dict[str, dict], state: dict) -> bool:
@@ -352,7 +385,7 @@ def _recover_review(graph: Graph) -> dict:
     playbook = graph.home / "oma" / "playbook" / "config.yaml"
     records = sorted((graph.home / "oma" / "campaigns").glob("*/config.yaml"))
     ids = [path.parent.name for path in records]
-    if not (isinstance(url, str) and url.strip() and 1 <= len(ids) <= CAMPAIGN_SLOTS
+    if not (isinstance(url, str) and url.strip() and 1 <= len(ids) <= MAX_CAMPAIGN_SLOTS
             and all(CAMPAIGN_ID.fullmatch(cid) for cid in ids)):
         raise SystemExit("ERROR: cannot recover the review without the saved brand URL and its campaign records")
     for kind, path in [("playbook", playbook), *(("campaign", path) for path in records)]:
@@ -510,7 +543,21 @@ def _resolve_campaign(graph: Graph, n: int) -> tuple[dict | None, str]:
         return None, f"`{entry}` already has an installed campaign definition and team"
     execution = (state.get("campaign_execution") or {}).get(entry)
     scope = f"## Proposed execution scope\n\n```json\n{json.dumps(execution, indent=2)}\n```\n" if execution else ""
-    return {"campaign": entry, "execution_scope": scope}, why
+    return {"campaign": entry, "execution_scope": scope, "seo_scope": _seo_scope(state.get("seo_coverage"), entry)}, why
+
+
+def _seo_scope(seo: object, cid: str) -> str:
+    """The SEO areas this campaign owns, with their workstream decisions, for its campaign card."""
+    if not isinstance(seo, dict) or not isinstance(seo.get("coverage"), dict):
+        return ""
+    owned = {area: decision for area, decision in seo["coverage"].items()
+             if isinstance(decision, dict) and decision.get("campaign") == cid}
+    if not owned:
+        return ""
+    scope = {"tier": seo.get("tier") or ("standard" if seo.get("priority") else "lean"), "areas": owned}
+    return ("## SEO scope\n\nThis campaign owns these SEO areas. Plan every `selected` workstream, record each "
+            "`deferred` one with its reason and revisit condition, and leave `not_applicable` ones out.\n\n"
+            f"```json\n{json.dumps(scope, indent=2)}\n```\n")
 
 
 RESOLVERS = {"profile": _resolve_profile, "creatives": _resolve_creatives, "campaign": _resolve_campaign}
@@ -519,7 +566,7 @@ RESOLVERS = {"profile": _resolve_profile, "creatives": _resolve_creatives, "camp
 def brief(graph: Graph, key: str) -> str:
     """The instructions of card *key*, rendered from what the earlier cards saved."""
     url = _load(graph.state_path).get("url", "")
-    every = first_stage(url) + confirmed_stage() + competitor_research() + own_ads() + competitor_ads()
+    every = first_stage(url) + confirmed_stage(MAX_CAMPAIGN_SLOTS) + competitor_research() + own_ads() + competitor_ads()
     spec = next((s for s in every if s.key == key), None)
     if spec is None:
         raise SystemExit(f"ERROR: no onboarding card has the key {key!r}")
@@ -563,9 +610,10 @@ def _execution_problems(execution: object, cid: str, write_owners: dict[str, str
     return problems
 
 
-def _plan_problems(plan: object) -> list[str]:
-    if not isinstance(plan, list) or not 1 <= len(plan) <= CAMPAIGN_SLOTS:
-        return [f"give 1 to {CAMPAIGN_SLOTS} campaigns"]
+def _plan_problems(plan: object, limit: int = CAMPAIGN_SLOTS) -> list[str]:
+    if not isinstance(plan, list) or not 1 <= len(plan) <= limit:
+        more = "" if limit == MAX_CAMPAIGN_SLOTS else f" (up to {MAX_CAMPAIGN_SLOTS} when `seo.tier` is comprehensive)"
+        return [f"give 1 to {limit} campaigns{more}"]
     problems: list[str] = []
     ids: set[str] = set()
     write_owners: dict[str, str] = {}
@@ -591,10 +639,49 @@ def _plan_problems(plan: object) -> list[str]:
     return problems
 
 
+def _tier(seo: dict) -> str | None:
+    """The program tier: given, or implied by a secondary search decision."""
+    tier = seo.get("tier")
+    if tier is None and seo.get("priority") is False:
+        return "lean"
+    return tier if tier in SEO_TIERS else None
+
+
+def _workstream_problems(area: str, workstreams: object) -> list[str]:
+    """Every required workstream of an owned area is decided; deferrals carry a reason."""
+    required, conditional = SEO_WORKSTREAMS[area]
+    where = f"`seo.coverage.{area}.workstreams`"
+    if not isinstance(workstreams, dict):
+        return [f"{where} must map each of {', '.join(required)} to a decision"]
+    problems = []
+    if missing := [w for w in required if w not in workstreams]:
+        problems.append(f"{where} must decide {', '.join(missing)}")
+    if unknown := sorted(set(workstreams) - set(required) - set(conditional)):
+        problems.append(f"{where} has unknown workstreams {', '.join(unknown)}; use {', '.join(required + conditional)}")
+    selected = 0
+    for name, decision in workstreams.items():
+        if isinstance(decision, str):
+            decision = {"decision": decision}
+        if not isinstance(decision, dict) or decision.get("decision") not in WORKSTREAM_DECISIONS:
+            problems.append(f"{where}.{name} must be one of {', '.join(WORKSTREAM_DECISIONS)}")
+            continue
+        selected += decision["decision"] == "selected"
+        if decision["decision"] != "selected" and not _nonblank(decision.get("reason")):
+            problems.append(f"{where}.{name} is {decision['decision']}; give its `reason`")
+    if not selected:
+        problems.append(f"{where} must select at least one workstream for the campaign that owns {area}")
+    return problems
+
+
 def _seo_problems(seo: object, plan: list[dict]) -> list[str]:
-    """Require concrete campaign ownership for each selected search capability."""
+    """Require concrete campaign ownership and decided workstreams for each selected search capability."""
     if not isinstance(seo, dict) or not isinstance(seo.get("priority"), bool):
         return ["give `seo.priority` as true or false and record the decision for each SEO area"]
+    tier = _tier(seo)
+    if tier is None:
+        return [f"give `seo.tier` as one of {', '.join(SEO_TIERS)}"]
+    if seo["priority"] == (tier == "lean"):
+        return ["use `seo.tier: lean` when search is secondary, and standard or comprehensive when it is a priority"]
     coverage = seo.get("coverage")
     if not isinstance(coverage, dict) or set(coverage) != set(SEO_AREAS):
         return [f"`seo.coverage` must include exactly {', '.join(SEO_AREAS)}"]
@@ -617,8 +704,11 @@ def _seo_problems(seo: object, plan: list[dict]) -> list[str]:
             problems.append(f"`seo.coverage.{area}.campaign` must name a proposed campaign with an execution scope")
         else:
             owners[area] = owner
-    unique_owners = [owner for area, owner in owners.items()
-                     if area != "ai-search" or owner != owners.get("content")]
+        problems.extend(_workstream_problems(area, decision.get("workstreams")))
+    shares_content = owners.get("ai-search") is not None and owners.get("ai-search") == owners.get("content")
+    if tier == "comprehensive" and shares_content:
+        problems.append("A comprehensive program gives AI Search its own campaign; it may share Content only in a standard program")
+    unique_owners = [owner for area, owner in owners.items() if area != "ai-search" or not shares_content]
     if len(set(unique_owners)) != len(unique_owners):
         problems.append("Each SEO area needs its own campaign. AI Search may share the Content campaign")
     return problems
@@ -628,7 +718,9 @@ def campaigns(graph: Graph, plan_path: Path, *, require_seo_coverage: bool = Fal
     """Save the playbook's campaigns as drafts in ``oma/campaigns/``: a name, a description, and the agents' roles."""
     proposal = _load(plan_path)
     plan = proposal.get("campaigns") if isinstance(proposal, dict) else None
-    problems = _plan_problems(plan)
+    seo = proposal.get("seo") if isinstance(proposal, dict) else None
+    comprehensive = isinstance(seo, dict) and seo.get("tier") == "comprehensive"
+    problems = _plan_problems(plan, MAX_CAMPAIGN_SLOTS if comprehensive else CAMPAIGN_SLOTS)
     if not problems and (require_seo_coverage or "seo" in proposal):
         problems = _seo_problems(proposal.get("seo"), plan)
     if problems:
@@ -749,7 +841,7 @@ def provision(graph: Graph, when_ready: bool) -> dict:
         _end_job(graph)
         return {"provisioned": state["provisioned"]}
     statuses = {key: card["status"] for key, card in _ours(graph).items()}
-    open_designs = sorted(spec.title for spec in confirmed_stage()
+    open_designs = sorted(spec.title for spec in confirmed_stage(campaign_slots(state))
                           if spec.template == "campaign" and statuses.get(spec.key) != "done")
     ids = list(state.get("campaigns") or [])
     if open_designs or not ids:
@@ -811,7 +903,7 @@ def status(graph: Graph) -> dict:
         counts[item["status"]] = counts.get(item["status"], 0) + 1
     state = _load(graph.state_path)
     return {"board": BOARD, "counts": counts, "cards": cards,
-            "first_stage_created": all(spec.key in existing for spec in first_stage("")),
+            "first_stage_created": all(key in existing for key in _first_keys(existing)),
             "stage": "confirmed" if state.get("confirmed_at") else "first",
             "requested": [name for name, flag in (("competitors", "competitors_at"), ("ads", "ads_at")) if state.get(flag)],
             "awaiting_confirmation": (_first_done(existing) and _revisions_done(existing, state)

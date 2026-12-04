@@ -20,6 +20,15 @@ test("the estimate counts down through brand, the longer of market and posts, an
   assert.equal(researchRemaining(parallel, 3 * minute), minute + typicalMs.playbook);
 });
 
+test("the search foundation runs beside market and posts, and older plans without it wait for neither", () => {
+  const withSearch = (states: Partial<Record<StepId, [ResearchStep["state"], number?]>>) =>
+    (["brand", "market", "search", "posts", "playbook", "campaigns"] as const).map((id) => step(id, states[id]?.[0] ?? "waiting", states[id]?.[1] ?? null));
+  const longest = Math.max(typicalMs.market, typicalMs.search, typicalMs.posts);
+  assert.equal(researchRemaining(withSearch({}), 0), typicalMs.brand + longest + typicalMs.playbook);
+  const searching = withSearch({ brand: ["done"], market: ["done"], posts: ["done"], search: ["running", 0] });
+  assert.equal(researchRemaining(searching, 2 * minute), typicalMs.search - 2 * minute + typicalMs.playbook);
+});
+
 test("an overrunning step still leaves a minute, and a blocked step gives no estimate", () => {
   assert.equal(researchRemaining(all({ brand: ["done"], market: ["done"], posts: ["done"], playbook: ["running", 0] }), 20 * minute), minute);
   assert.equal(researchRemaining(all({ brand: ["blocked"] }), 0), null);

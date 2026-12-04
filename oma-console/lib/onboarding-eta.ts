@@ -4,9 +4,9 @@ import type { ResearchStep, StepId } from "./onboarding-progress";
 
 const minute = 60_000;
 
-/** Typical durations seen in onboarding runs. Market and social posts run side by side after the brand step. */
+/** Typical durations seen in onboarding runs. Market, search and social posts run side by side after the brand step. */
 export const typicalMs: Record<Exclude<StepId, "campaigns">, number> = {
-  brand: 4 * minute, market: 4 * minute, posts: 3.5 * minute, playbook: 5 * minute,
+  brand: 4 * minute, market: 4 * minute, search: 6 * minute, posts: 3.5 * minute, playbook: 5 * minute,
 };
 
 /** A step running past its typical time is assumed to need about another minute. */
@@ -23,7 +23,12 @@ export function researchRemaining(steps: ResearchStep[], now: number): number | 
   if (steps.some(({ state }) => state === "blocked")) return null;
   const byId = new Map(steps.map((step) => [step.id, step]));
   return remaining(byId.get("brand"), typicalMs.brand, now)
-    + Math.max(remaining(byId.get("market"), typicalMs.market, now), remaining(byId.get("posts"), typicalMs.posts, now))
+    + Math.max(
+      remaining(byId.get("market"), typicalMs.market, now),
+      // Plans drafted before the search step have none to wait for.
+      byId.has("search") ? remaining(byId.get("search"), typicalMs.search, now) : 0,
+      remaining(byId.get("posts"), typicalMs.posts, now),
+    )
     + remaining(byId.get("playbook"), typicalMs.playbook, now);
 }
 
