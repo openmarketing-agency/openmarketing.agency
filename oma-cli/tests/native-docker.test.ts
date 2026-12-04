@@ -1,8 +1,8 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { resolveMacDocker, trustedMacDocker } from '../src/native-docker';
+import { linuxDockerHelp, resolveMacDocker, trustedMacDocker, unsupportedLinuxDocker } from '../src/native-docker';
 
 const colima = 'unix:///Users/fixture/.colima/default/docker.sock';
 const brew = '/opt/homebrew/bin/docker';
@@ -158,3 +158,31 @@ for (const [fixture, diagnosis] of [
     }
   });
 }
+
+describe('unsupported Linux Docker setups get a specific diagnosis', () => {
+  const host = (paths: string[], files: Record<string, string> = {}, env: NodeJS.ProcessEnv = { HOME: '/home/owner' }) => ({
+    exists: (path: string) => paths.includes(path), read: (path: string) => files[path], env, uid: 1000,
+  });
+  test.each([
+    [['/snap/bin/docker'], {}, 'Snap-packaged Docker', 'sudo snap remove docker'],
+    [['/var/snap/docker'], {}, 'Snap-packaged Docker', 'sudo snap remove docker'],
+    [['/home/owner/.docker/desktop/docker.sock'], {}, 'Docker Desktop for Linux', 'docker context use default'],
+    [[], { '/home/owner/.docker/config.json': '{"auths":{},"currentContext": "desktop-linux"}' }, 'Docker Desktop for Linux', 'docker context use default'],
+    [['/run/user/1000/docker.sock'], {}, 'Rootless Docker', '/var/run/docker.sock'],
+    [['/usr/bin/podman'], {}, 'Podman is not supported', 'Docker-compatible socket'],
+  ] as const)('%p', (paths, files, kind, hint) => {
+    const fake = host([...paths], { ...files });
+    expect(unsupportedLinuxDocker(fake)).toContain(kind);
+    expect(unsupportedLinuxDocker(fake)).toContain(hint);
+    expect(linuxDockerHelp(fake)).toContain('https://docs.docker.com/engine/install/');
+  });
+
+  test('rootless detection follows XDG_RUNTIME_DIR', () => {
+    expect(unsupportedLinuxDocker(host(['/tmp/xdg/docker.sock'], {}, { HOME: '/home/owner', XDG_RUNTIME_DIR: '/tmp/xdg' }))).toContain('Rootless');
+  });
+
+  test('a plain host with no Docker only gets install guidance', () => {
+    expect(unsupportedLinuxDocker(host([]))).toBeUndefined();
+    expect(linuxDockerHelp(host([]))).toStartWith('Install Docker Engine');
+  });
+});
