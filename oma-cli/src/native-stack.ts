@@ -532,7 +532,8 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       phase = 'ready';
       if (journal && monitoring) monitorWork = incidentMonitor(journal, warn).run({ signal: abort.signal,
         blocked: () => Boolean(browserWork) || existsSync(join(oma, '.operation')),
-        probe: () => readCatalogHealth(oma, catalogDocker(), abort.signal), publish: incident => agent.maintenance(incident) });
+        probeCore: async () => (await agent.readiness()).services,
+        probe: async () => readCatalogHealth(oma, catalogDocker(), abort.signal), publish: incident => agent.maintenance(incident) });
       await ended;
       abort.signal.throwIfAborted();
     } catch (error) {

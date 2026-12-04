@@ -639,3 +639,29 @@ test('authenticated readiness connects directly to loopback even when HTTP_PROXY
     rmSync(f.root, { recursive: true, force: true });
   }
 });
+
+test('supervisor shutdown cancels a stalled authenticated readiness probe', async () => {
+  const f = fixture();
+  const stop = new AbortController();
+  const entered = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<Response>();
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
+    if (request.headers.get('X-Hermes-Session-Token') !== f.dashboard || new URL(request.url).pathname !== '/api/plugins/kanban/boards') {
+      return new Response(null, { status: 401 });
+    }
+    entered.resolve();
+    return response.promise;
+  } });
+  try {
+    f.options.ports.dashboard = server.port!;
+    const check = nativeAgent(f.options, { adminUid: f.administrator, run: f.run, signal: stop.signal,
+      serviceStates: async () => ({ gateway: 'inactive', kanban: 'active', workspace: 'inactive' }) }).readiness();
+    await entered.promise;
+    stop.abort();
+    await expect(check).rejects.toMatchObject({ name: 'AbortError' });
+  } finally {
+    response.resolve(Response.json({ boards: [] }));
+    server.stop(true);
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
