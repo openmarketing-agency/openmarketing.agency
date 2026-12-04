@@ -13,7 +13,8 @@ import { validateInstallationDirectory, validateStackProjectDirectory } from './
 import bootstrapSource from '../runtime/bootstrap.py' with { type: 'text' };
 
 export interface NativeAgentIdentity { uid: number; gid: number }
-interface CommandOptions { cwd?: string; env?: Record<string, string>; stdin?: string; timeout?: number }
+interface CommandBudget { timeout?: number; signal?: AbortSignal }
+interface CommandOptions extends CommandBudget { cwd?: string; env?: Record<string, string>; stdin?: string }
 interface CommandResult { code: number; stdout: string; stderr?: string }
 export type NativeAgentRunner = (argv: readonly [string, ...string[]], options?: CommandOptions) => Promise<CommandResult>;
 
@@ -23,7 +24,7 @@ const run: NativeAgentRunner = (argv, options = {}) => new Promise(resolve => {
   const child = spawn(argv[0], argv.slice(1), {
     cwd: options.cwd, env: { ...baseEnv, ...options.env },
     stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
-    timeout: options.timeout ?? 30_000, killSignal: 'SIGKILL',
+    timeout: options.timeout ?? 30_000, signal: options.signal, killSignal: 'SIGKILL',
   });
   const output = { stdout: '', stderr: '' };
   let overflow = false;
@@ -426,11 +427,12 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   const agentArgv = (command: readonly [string, ...string[]]) => sameUser ? command : installedAgentArgv(identity, command);
   const asAgent = (command: readonly [string, ...string[]], settings: CommandOptions) => runner(agentArgv(command), { cwd: home, ...settings });
 
-  const bootstrap = (release: ReturnType<typeof runtime>, args: string[], extra: Record<string, string> = {}, timeout?: number) =>
+  const bootstrap = (release: ReturnType<typeof runtime>, args: string[], extra: Record<string, string> = {}, budget?: CommandBudget) =>
     asAgent([release.storePython, '-I', '-B', '-c', bootstrapLoader, release.sitePackages, release.repoDir, ...args],
-      { stdin: bootstrapSource, env: { ...env(release), ...extra }, timeout });
+      { stdin: bootstrapSource, env: { ...env(release), ...extra }, ...budget });
 
-  const originals = async (release: ReturnType<typeof runtime>) => decodeOriginals(await bootstrap(release, ['--read-native-credentials']));
+  const originals = async (release: ReturnType<typeof runtime>, budget?: CommandBudget) =>
+    decodeOriginals(await bootstrap(release, ['--read-native-credentials'], {}, budget));
 
   function copyState(name: CredentialName, original: string): NativeCredentialState {
     try {
@@ -568,7 +570,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
       chmodSync(stage, 0o710);
       if ((await bootstrap(release, ['--configure-native-camofox'], {
         CAMOFOX_URL: `http://127.0.0.1:${ports.camofox}`, OMA_CAMOFOX_KEY_FILE: path,
-      }, 300_000)).code !== 0) throw new Error('Could not configure managed Camofox.');
+      }, { timeout: 300_000 })).code !== 0) throw new Error('Could not configure managed Camofox.');
     } finally { rmSync(stage, { recursive: true, force: true }); }
   }
 
@@ -602,8 +604,8 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     return failed;
   }
 
-  async function dashboardToken(release: ReturnType<typeof runtime>) {
-    const result = await asAgent([release.storePython, '-I', '-B', '-c', dashboardReader, dashboardKey], { env: env(release) });
+  async function dashboardToken(release: ReturnType<typeof runtime>, budget?: CommandBudget) {
+    const result = await asAgent([release.storePython, '-I', '-B', '-c', dashboardReader, dashboardKey], { env: env(release), ...budget });
     if (result.code !== 0 || !visibleToken(result.stdout)) throw new OriginalCredentialError('kanban');
     return result.stdout;
   }
@@ -611,9 +613,11 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   async function probe(service: NativeAgentService, token: string, timeout = 1_800) {
     const path = { gateway: '/v1/models', kanban: '/api/plugins/kanban/boards', workspace: '/health' }[service];
     const headers: Record<string, string> = service === 'kanban' ? { 'X-Hermes-Session-Token': token } : { Authorization: `Bearer ${token}` };
+    const deadline = AbortSignal.timeout(timeout);
+    const signal = dependencies.signal ? AbortSignal.any([dependencies.signal, deadline]) : deadline;
     try {
       const response = await request(`http://127.0.0.1:${agentPorts[service]}${path}`, {
-        headers, redirect: 'error', signal: AbortSignal.timeout(timeout),
+        headers, redirect: 'error', signal,
       });
       if (!response.ok) { await response.body?.cancel(); return false; }
       const payload = await response.json();
@@ -622,19 +626,24 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   }
 
   async function readiness() {
+    const signal = dependencies.signal;
+    signal?.throwIfAborted();
     const states = await status();
     const services = { gateway: false, kanban: false, workspace: false };
     if (nativeAgentServices.some(service => states[service] === 'active')) {
       const release = runtime();
+      const budget = { timeout: 5_000, signal };
       const tokens = await Promise.all([
-        states.gateway === 'active' || states.workspace === 'active' ? originals(release).catch(() => undefined) : undefined,
-        states.kanban === 'active' ? dashboardToken(release).catch(() => undefined) : undefined,
+        states.gateway === 'active' || states.workspace === 'active' ? originals(release, budget).catch(() => undefined) : undefined,
+        states.kanban === 'active' ? dashboardToken(release, budget).catch(() => undefined) : undefined,
       ]);
+      signal?.throwIfAborted();
       await Promise.all(nativeAgentServices.map(async service => {
         const token = service === 'kanban' ? tokens[1] : tokens[0]?.[service];
         if (states[service] === 'active' && token) services[service] = await probe(service, token);
       }));
     }
+    signal?.throwIfAborted();
     return { ready: nativeAgentServices.every(service => services[service]), services };
   }
 
