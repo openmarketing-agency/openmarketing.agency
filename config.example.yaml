@@ -4,8 +4,8 @@
 console:
   # url: http://localhost:3000  # Defaults to http://localhost:<ports.console>.
   # cookieSecure: false        # Defaults to true on HTTPS and false on HTTP.
-  registrationEnabled: true   # Create the first owner privately; close before publishing.
-  docsEnabled: true
+  registrationEnabled: true   # Local mode only; every public ingress mode closes web signup (use oma register).
+  # docsEnabled: true        # Defaults to true locally and false in public modes.
   corsOrigins: []             # Additional browser origins, not needed to connect a domain.
 ingress:
   mode: local                 # local, direct (ACME), external (operator proxy), tunnel, or public-http (CLI setup).

@@ -75,7 +75,6 @@ test("every personal channel uses the shared two-stage guide and explains its co
     whatsapp: ["Link WhatsApp", "Linked devices", "scan", "Save connection", "Message yourself"],
     discord: ["Privileged Gateway Intents", "Guild Install", "applications.commands", "Copy User ID", "Connect Discord"],
     slack: ["Create and Install", "Allowed Slack member IDs", "Connect Slack"],
-    signal: ["signal-cli link -n OMA", "Linked Devices", "127.0.0.1:8080", "Connect Signal", "Note to Self"],
   } satisfies Record<ComponentProps<typeof ChannelSetupGuide>["platform"], string[]>;
 
   for (const [platform, steps] of Object.entries(connectionSteps)) {
@@ -89,6 +88,7 @@ test("every personal channel uses the shared two-stage guide and explains its co
     for (const label of stageLabels) assert.ok(html.includes(`id="${label}"`), `Missing ${platform} guide heading`);
 
     const text = guideText(html).toLowerCase();
+    assert.doesNotMatch(text, /hermes/, platform);
     for (const step of steps) assert.ok(text.includes(step.toLowerCase()), `Missing ${platform} setup step: ${step}`);
   }
 });
@@ -113,11 +113,9 @@ test("personal channel guides explain how to respond to automatic alerts", () =>
     assert.match(text, /\bUnblock\b.*\bresume\b/i);
   }
 
-  for (const platform of ["signal", "whatsapp"] as const) {
-    const text = guideText(renderGuide(platform));
-    for (const action of [/\breply\b/i, /\bapprove\b/i, /\bdeny\b/i, /\bcomment\b/i, /\banswer\b/i, /\bunblock\b/i]) {
-      assert.match(text, action, `${platform} guide is missing an alert action`);
-    }
+  const whatsapp = guideText(renderGuide("whatsapp"));
+  for (const action of [/\breply\b/i, /\bapprove\b/i, /\bdeny\b/i, /\bcomment\b/i, /\banswer\b/i, /\bunblock\b/i]) {
+    assert.match(whatsapp, action, "The WhatsApp guide is missing an alert action");
   }
 });
 
@@ -174,7 +172,8 @@ test("Channels shows Slack credentials, status, and controls with the other conn
   assert.match(html, /Disconnect Telegram/);
   assert.match(html, /Disconnect Discord/);
   assert.match(html, /Disconnect Slack/);
-  assert.match(html, /Reconnect Signal/);
+  assert.equal(settings.connections.signal?.configured, true);
+  assert.doesNotMatch(html, /<h3>Signal<\/h3>|Connect Signal|Reconnect Signal|signal-cli/);
   assert.doesNotMatch(html, /Disconnect WhatsApp/);
   assert.match(html, /Setup guide/);
   assert.match(html, /class="[^"]*\bchannel-guide-panel\b/);
@@ -189,6 +188,14 @@ test("Channels shows Slack credentials, status, and controls with the other conn
   const newSlackHtml = renderToStaticMarkup(createElement(ChannelsSettings, { initial: newSlack }));
   assert.match(newSlackHtml, /<button[^>]+type="submit"[^>]*>Connect Slack<\/button>/);
   assert.doesNotMatch(newSlackHtml, /Disconnect Slack/);
+
+  assert.ok(settings.connections.slack);
+  const disconnectedSlack = {
+    ...settings,
+    connections: { ...settings.connections, slack: { ...settings.connections.slack, state: null, disabled: true } },
+  };
+  const disconnectedSlackHtml = renderToStaticMarkup(createElement(ChannelsSettings, { initial: disconnectedSlack }));
+  assert.match(disconnectedSlackHtml, /Reconnect Slack/);
 
   const oldAgentHtml = renderToStaticMarkup(createElement(ChannelsSettings, { initial: channelSettings.parse(beforeSlack) }));
   assert.match(oldAgentHtml, /Update OMA Agent to connect Slack/);

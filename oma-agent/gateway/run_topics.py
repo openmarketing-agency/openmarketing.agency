@@ -726,7 +726,7 @@ class GatewayTopicThreadsMixin:
         store = self.persistence
         if store is None:
             from storage_user_copy import format_session_db_unavailable
-            return format_session_db_unavailable(prefix=t("gateway.shared.session_db_unavailable_prefix"))
+            return format_session_db_unavailable(prefix=t("gateway.shared.session_db_unavailable_prefix"), channel=True)
         chat_id = str(source.chat_id or "")
         if not chat_id:
             return t("gateway.topic.no_chat_id")

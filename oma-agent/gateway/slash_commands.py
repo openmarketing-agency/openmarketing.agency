@@ -216,7 +216,7 @@ class GatewaySlashCommandsMixin(
     @staticmethod
     def _session_db_unavailable_reply() -> str:
         from storage_user_copy import format_session_db_unavailable
-        return format_session_db_unavailable(prefix=t("gateway.shared.session_db_unavailable_prefix"))
+        return format_session_db_unavailable(prefix=t("gateway.shared.session_db_unavailable_prefix"), channel=True)
 
     def _reply_metadata(self, event: MessageEvent):
         """Thread/reply metadata for an outbound send anchored on *event*."""
@@ -1374,7 +1374,7 @@ class GatewaySlashCommandsMixin(
         import json
         from gateway.approval_actor import opener_authority
         from gateway.run import _hermes_home, _resolve_hermes_bin
-        from hermes_cli.config import is_managed, format_managed_message
+        from hermes_cli.config import get_managed_system
         # Block non-messaging platforms (API server, webhooks, ACP); plugin platforms with
         # allow_update_command=True are also allowed.
         src = event.source
@@ -1386,8 +1386,10 @@ class GatewaySlashCommandsMixin(
                     return t("gateway.update.platform_not_messaging")
             except Exception:
                 return t("gateway.update.platform_not_messaging")
-        if is_managed():
-            return f"✗ {format_managed_message(t('gateway.update.managed_action'))}"
+        operator_update = "Ask your OMA operator to install the update."
+        managed_system = get_managed_system()
+        if managed_system is not None:
+            return t("gateway.update.not_applicable", method=managed_system, command=operator_update)
 
         project_root = Path(project_root_str())
 
@@ -1402,8 +1404,10 @@ class GatewaySlashCommandsMixin(
 
             method = detect_install_method(project_root)
             if method not in {"git", "unknown"}:
-                return t("gateway.update.not_applicable", method=method,
-                         command=recommended_update_command_for_method(method))
+                command = recommended_update_command_for_method(method)
+                if "hermes" in command.casefold():
+                    command = operator_update
+                return t("gateway.update.not_applicable", method=method, command=command)
         except Exception:
             pass  # config unreadable — fall through to the .git check below
 

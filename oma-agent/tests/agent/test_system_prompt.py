@@ -525,6 +525,19 @@ def test_build_system_prompt_records_stable_prefix():
     assert prompt[len(agent._cached_system_prompt_static):].startswith("\n\ncontext")
 
 
+def test_native_oma_identity_when_no_custom_persona(monkeypatch):
+    from agent import system_prompt
+
+    monkeypatch.setenv("OMA_GATEWAY_PORT", "18642")
+    monkeypatch.setattr("agent.prompt_builder.load_soul_md", lambda *a, **kw: "")
+    parts, loaded = system_prompt._identity_parts(_make_agent(platform="telegram"), None)
+    assert not loaded
+    assert parts[0].startswith("You are OMA Agent, built by Open Marketing Agency.")
+
+    monkeypatch.setattr("agent.prompt_builder.load_soul_md", lambda *a, **kw: "A custom persona")
+    assert system_prompt._identity_parts(_make_agent(platform="telegram"), None) == (["A custom persona"], True)
+
+
 def test_coding_prompt_orders_shared_context_before_workspace(monkeypatch):
     """Keep workspace guidance intact after the shared context."""
     from agent import system_prompt

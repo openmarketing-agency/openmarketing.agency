@@ -21,3 +21,15 @@ def test_upgrades_only_stock_oma_persona(tmp_path, monkeypatch, customized):
     ensure_hermes_home()
     expected = existing if customized else starter_soul(tmp_path)
     assert soul_path.read_text(encoding="utf-8") == expected
+
+
+def test_upgrades_previous_stock_oma_profile_opening(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    (tmp_path / "SOUL.md").write_text(
+        "You are OMA Agent built by Open Marketing Agency powered by Hermes Agent.", encoding="utf-8",
+    )
+    ensure_hermes_home()
+
+    assert (tmp_path / "SOUL.md").read_text(encoding="utf-8").startswith(
+        "You are OMA Agent, built by Open Marketing Agency.",
+    )

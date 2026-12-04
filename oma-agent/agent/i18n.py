@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 from functools import lru_cache
 from pathlib import Path
@@ -35,6 +36,95 @@ SUPPORTED_LANGUAGES: tuple[str, ...] = (
     "af", "ko", "it", "ga", "pt", "ru", "hu", "ar",
 )
 DEFAULT_LANGUAGE = "en"
+
+_CHANNEL_COPY_PREFIXES = ("gateway.", "platform.", "slash.")
+# Localized particles can touch the product name (for example, in Korean).
+_CHANNEL_PRODUCT_NAME = re.compile(r"(?<![A-Za-z0-9_])Hermes(?![A-Za-z0-9_])")
+
+# Only these exact terminal examples have equivalents in the OMA CLI.
+_CHANNEL_COMMAND_EXAMPLES = {
+    '`hermes gateway restart`': '`oma restart agent`',
+    '`hermes doctor`': '`oma doctor`',
+    '`hermes logs`': '`oma logs agent`',
+    '`hermes update`': '`oma upgrade`',
+}
+
+# Bundled translations that still describe standalone terminal features use OMA guidance until
+# the equivalent copy is translated. Values deliberately omit arguments such as filesystem paths
+# and upstream update commands when the relevant action takes place in OMA.
+_OMA_CHANNEL_GENERATED_HINTS = frozenset({"gateway.pairing.code_reply", "gateway.update.not_applicable"})
+_OMA_CHANNEL_GUIDANCE = {
+    'gateway.model.err_skew': 'The OMA Agent is running {boot_rev}, but the checkout is now {disk_rev}. '
+                              'Run `oma restart agent` before switching models.',
+    'gateway.background.no_credentials': '❌ The background task could not start because AI model sign-in is missing. '
+                                          'Use /login or ask the operator to check the Agent settings in OMA.',
+    'gateway.compress.hygiene_timeout_doctor_hint': ' If this keeps happening, ask the operator to check `oma doctor`.',
+    'gateway.compress.hygiene_failed': '⚠️ Shortening the conversation history failed. Your history was kept. '
+                                      'Use /compress to try again or /new to start a fresh conversation.',
+    'gateway.debug.full_logs_hint': 'This summary has no log lines. If support needs the full logs, '
+                                    'ask the operator to collect them with `oma logs agent`.',
+    'gateway.kanban.truncated_suffix': '… (open Tasks in OMA for the full list)',
+    'gateway.kanban.ping.gave_up': '⛔ {head} is now blocked: {count}{last}. '
+                                   'Open task {task_id} in OMA to review its activity, fix the cause, and unblock or reassign it.',
+    'gateway.restart.restarting': '♻ Restarting OMA Agent. If you do not hear back within 60 seconds, '
+                                  'ask the operator to run `oma restart agent`.',
+    'gateway.update.platform_not_messaging': 'Use `oma upgrade` on the OMA host to install an update.',
+    'gateway.update.hermes_cmd_not_found': '✗ The updater could not start. Ask the operator to update OMA with `oma upgrade`.',
+    'gateway.update.failed_notice': '❌ The update failed. The current version is still running. '
+                                     'Ask the operator to check the `oma upgrade` output.',
+    'gateway.update.not_applicable': '✗ Chat updates are unavailable for this installation ({method}). {command}',
+    'gateway.verbose.mode_log': '⚙️ Tool progress: **LOG**. Tool calls are recorded in the Agent logs.',
+    'gateway.shared.history_unreadable': '⚠️ OMA could not load this conversation’s history. Use /new to start fresh, '
+                                         'or ask the operator to check the Agent’s session storage.',
+    'gateway.unauthorized.action_notice': 'This bot is private. Ask its owner to add your account to the allowed list in '
+                                          'OMA → Settings → Channels.',
+    'gateway.unauthorized.owner_notice': 'Dropped a message from unrecognized {platform} user {who}. '
+                                         'If you trust this sender, allow their ID in OMA → Settings → Channels.',
+    'gateway.pairing.code_reply': 'This chat needs the bot owner’s approval before OMA can reply.\n\n'
+                                  'Pairing code: `{code}` (valid for {validity}).\n\n'
+                                  'Share this code with the bot owner. After approval, send your message again.',
+    'gateway.errors.auth_failed': '⚠️ Model sign-in failed. Use /login to sign in again, '
+                                  'or ask the operator to check the Agent’s model settings in OMA.',
+    'gateway.errors.connection_interrupted': '⚠️ The model connection was interrupted. Use /retry to try again.',
+    'gateway.errors.unreachable': '⚠️ The model endpoint is unreachable. Wait a moment and use /retry. '
+                                   'If it persists, ask the operator to check the model endpoint.',
+    'gateway.errors.connection_unknown': '⚠️ OMA could not reach the model service. Use /retry to try again.',
+    'gateway.errors.provider_kept_failing': '⚠️ The model service kept failing. Use /retry or /model to switch models. '
+                                            'Details are available with `oma logs agent`.',
+    'gateway.errors.generic_failed': '⚠️ OMA could not finish this reply. Use /retry or /new. '
+                                      'Details are available with `oma logs agent`.',
+    'gateway.errors.generic_failed_with_hint': '⚠️ OMA could not finish this reply.{hint}\n'
+                                                'Use /retry or /new. Details are available with `oma logs agent`.',
+    'gateway.errors.no_credentials': '⚠️ OMA could not sign in to the model service. Use /login to sign in '
+                                      'or /model to choose a different model.',
+    'gateway.skills.disabled': 'The **{name}** skill is installed but disabled. Ask the OMA operator to enable it.',
+    'gateway.skills.not_installed': 'The **{name}** skill is available. Ask the OMA operator to install it.',
+    'gateway.skills.disabled_for_platform': 'The **{name}** skill is disabled on {platform}. '
+                                            'Ask the OMA operator to enable it.',
+    'gateway.skills.stacked_disabled': 'These skills are disabled on {platform}: **{names}**. '
+                                       'Ask the OMA operator to enable them.',
+    'gateway.skills.diff_truncated': '\n… (truncated; the OMA operator can review change {pending_id})',
+    'gateway.shutdown.cron_interrupted': '⚠️ Scheduled job {job} was interrupted because OMA is {action}. '
+                                         'It will run again on schedule.',
+    'gateway.startup.db_corrupt': '⚠️ The session database is damaged. Stop the Agent and ask the OMA operator '
+                                  'to check storage diagnostics. Keep the damaged file and backups for recovery.',
+    'gateway.startup.db_fts_corrupt': '⚠️ The session search index is damaged. Your saved messages are intact. '
+                                      'Ask the OMA operator to repair the search index before restarting the Agent. '
+                                      'Keep the session database and backups in place.',
+    'gateway.startup.db_then_restart': '{action} Then ask the operator to restart the Agent with `oma restart agent`.',
+    'gateway.platform.paused': '✓ {name} paused. Use /platform resume {name} to resume it.',
+    'gateway.bundles.none_plain': 'No skill bundles installed. Ask the OMA operator to create a bundle.',
+    'gateway.bundles.none': 'No skill bundles installed. Ask the OMA operator to create a bundle.',
+    'gateway.heartbeat.set': '♥ Heartbeat set (every {interval}): {prompt}\n'
+                             'It runs while the gateway is online. Use Scheduled work in OMA for a durable schedule.',
+    'platform.discord.command.reload_skills.description': 'Re-scan the Agent’s skills for additions or removals',
+    'platform.discord.command.thread.arg_message': 'Optional first message for the Agent in this thread',
+    'platform.telegram.install_hint': 'Ask your OMA operator to enable Telegram support, then reconnect in Channels.',
+    'slash.hermes.description': 'Talk to OMA or run a command',
+    'slash.plan.description': 'Write a Markdown implementation plan without running it',
+    'slash.reload-skills.description': 'Re-scan the Agent’s skills for additions or removals',
+}
+
 
 # Natural aliases so "chinese" / "zh-CN" / "jp" hit the right catalog instead of
 # silently falling back to English. Bare "chinese" defaults to Simplified;
@@ -178,6 +268,18 @@ def _load_catalog(lang: str, home: str | None = None) -> dict[str, str]:
         if cached is not None:
             return cached
     merged = _load_bundled(lang)
+    # Brand bundled chat copy before overlays and formatting. Command names and user-supplied
+    # values must pass through unchanged.
+    for message_key, text in merged.items():
+        if not message_key.startswith(_CHANNEL_COPY_PREFIXES):
+            continue
+        text = _CHANNEL_PRODUCT_NAME.sub("OMA", text)
+        if "hermes" in text.casefold():
+            for command, replacement in _CHANNEL_COMMAND_EXAMPLES.items():
+                text = text.replace(command, replacement)
+        if "hermes" in text.casefold() or message_key in _OMA_CHANNEL_GENERATED_HINTS:
+            text = _OMA_CHANNEL_GUIDANCE.get(message_key, text)
+        merged[message_key] = text
     merged.update(i18n_layers.overlay_layer(home, lang))
     merged.update(i18n_layers.pack_layer(lang))
     with _catalog_lock:

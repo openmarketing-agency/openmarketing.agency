@@ -1,6 +1,5 @@
-"""Unauthorized-sender copy: the pairing DM tells a stranger what happens next, and an ignored DM
-(allowlist configured) stays silent toward the stranger while the owner gets the approve command in
-the log and, once, in the home channel."""
+"""Unauthorized-sender copy: pairing explains the approval step, and an ignored DM stays silent
+toward the stranger while the owner gets one notice in the home channel."""
 
 import logging
 
@@ -16,9 +15,11 @@ from tests.gateway.restart_test_helpers import make_restart_runner
 
 
 
-def test_pairing_reply_pins_profile_in_approve_command():
+def test_pairing_reply_shows_the_code_and_explains_approval():
     reply = pairing_code_reply("discord", "ZZZZ9999", "-p work ")
-    assert "`hermes -p work pairing approve discord ZZZZ9999`" in reply
+    assert "`ZZZZ9999`" in reply and "valid for" in reply
+    assert "Share this code with the bot owner" in reply
+    assert "hermes" not in reply.lower()
 
 
 
@@ -41,8 +42,8 @@ async def test_ignored_dm_sends_nothing_to_stranger_and_notifies_owner_once(tmp_
     chats = [chat_id for chat_id, _msg, _meta in adapter.sent_calls]
     assert "dm-777" not in chats, "the unauthorized user must never receive a reply"
     assert chats.count("home-1") == 1, "the owner is told once per sender, not per message"
-    assert "TELEGRAM_ALLOWED_USERS" in adapter.sent_calls[0][1] and "777" in adapter.sent_calls[0][1]
-    assert any("TELEGRAM_ALLOWED_USERS" in r.getMessage() for r in caplog.records)
+    assert "Settings → Channels" in adapter.sent_calls[0][1] and "777" in adapter.sent_calls[0][1]
+    assert any("Unauthorized user (ignored)" in r.getMessage() for r in caplog.records)
     assert runner.pairing_store.list_pending("telegram") == [], "an ignored sender must not create pairing state"
 
 

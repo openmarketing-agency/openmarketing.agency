@@ -14,7 +14,7 @@ For a public Console address, see [hosting modes](docs/hosting-modes.md). For ca
 
 ### Released stack
 
-Use a standalone [OMA CLI release](oma-cli/README.md#install-and-manage) that supports user-owned stack installs. Install Docker Engine and Compose v2 separately. OMA needs a local rootful Docker engine that your account can access without `sudo`; check with `docker info` and `docker compose version`. **Access to a rootful Docker daemon is effectively root access on the Docker host.** Run only trusted Agent workloads. On macOS, use a release with a native macOS artifact and a local Docker VM with Engine 28 or later, project directory sharing, and `host.docker.internal` access to the host Agent. See the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
+Use a standalone [OMA CLI release](oma-cli/README.md#install-and-manage) that supports user-owned stack installs. Install Docker Engine and Compose v2 separately. OMA needs a local rootful Docker engine that your account can access without `sudo`; check with `docker info` and `docker compose version`. **Access to a rootful Docker daemon is effectively root access on the Docker host.** Run only trusted Agent workloads, and install OMA under a [dedicated non-admin account](oma-cli/README.md#run-oma-under-a-dedicated-account) rather than your everyday login. On macOS, use a release with a native macOS artifact and a local Docker VM with Engine 28 or later, project directory sharing, and `host.docker.internal` access to the host Agent. See the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
 
 ```sh
 ./oma cli install       # From the verified CLI archive; installs ~/.local/bin/oma
@@ -89,7 +89,7 @@ The panel uses oma-agent’s default profile. The full stack supplies its gatewa
 
 Open **Settings → Default and maintenance agents** to change the model or provider base URL, rotate the API key, or set the shared reasoning effort. The console writes `agent.reasoning_effort` to both saved records and syncs it to their Hermes profiles. **Provider default** leaves effort selection to Hermes and the model, while **None** asks Hermes to disable reasoning. The console forwards a submitted API key to both profiles through the authenticated internal workspace API. Hermes stores it in each profile’s credential file. The YAML uses a `model.api_key` reference such as `${OPENROUTER_API_KEY}`. The console needs no key in its `.env`. Start a new chat after changing the model or reasoning effort.
 
-Open **Settings → Channels** to link your personal WhatsApp account or connect Telegram, Discord, Signal, or Slack for direct chats. Each connection has a setup guide. [Channel setup instructions](oma-console/README.md#messaging-channels)
+Open **Settings → Channels** to link your personal WhatsApp account or connect Telegram, Discord, or Slack for direct chats. Each connection has a setup guide. [Channel setup instructions](oma-console/README.md#messaging-channels)
 
 Use [Campaigns](http://localhost:3000/dashboard) to open a campaign. Its **Progress** tab shows Kanban tasks by status, with assignees, blockers, run attempts, and results. It also shows scheduled jobs with their latest and next runs, plus recent publication statuses. Expand a task to see recorded events. Progress refreshes about every 12 seconds while the tab is visible. The campaign list shows the saved lifecycle and Kanban counts on page load.
 

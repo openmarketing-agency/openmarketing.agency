@@ -139,6 +139,31 @@ def test_language_is_per_profile_under_multiplex(monkeypatch, tmp_path):
 
 
 
+@pytest.mark.parametrize("lang", i18n.SUPPORTED_LANGUAGES)
+def test_bundled_channel_notices_use_oma_branding(lang):
+    home_notice = i18n.t(
+        "gateway.notify.no_home_channel", lang=lang, platform="Slack", sethome_cmd="!sethome",
+    )
+    shutdown_notice = i18n.t("gateway.shutdown.notice_shutdown", lang=lang)
+
+    assert "OMA" in home_notice and "Hermes" not in home_notice
+    assert "!sethome" in home_notice
+    assert "OMA" in shutdown_notice and "Hermes" not in shutdown_notice
+
+    channel_keys = (
+        key for key in _flatten(_load_raw(lang))
+        if key.startswith(("gateway.", "platform.", "slash."))
+    )
+    leaked = [key for key in channel_keys if "hermes" in i18n.t(key, lang=lang).casefold()]
+    assert not leaked, f"Stock {lang} channel messages mention the underlying brand: {leaked}"
+
+
+def test_bundled_channel_branding_preserves_the_user_supplied_title():
+    assert i18n.t("gateway.startup.handoff_thread_title", lang="en", title="Hermes notes") == (
+        "OMA — Hermes notes"
+    )
+
+
 def test_t_missing_key_in_non_english_falls_back_to_english(tmp_path, monkeypatch):
     """If a key exists in English but not in the target locale, fall back."""
     # Stand up a fake incomplete locale under a temp locales dir.

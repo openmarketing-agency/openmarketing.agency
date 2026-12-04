@@ -612,7 +612,7 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
             message = t("gateway.startup.db_fts_corrupt", profile_arg=profile_arg)
         else:
             from storage_user_copy import describe_storage_failure
-            failure = describe_storage_failure(error)
+            failure = describe_storage_failure(error, channel=True)
             # The cause table owns the remedy: for a held retired-WAL generation a bare `doctor --fix`
             # is the second-writer trap this notice used to send users into (#110054). Its copy is
             # user-phrased, so a store-level failure still gets the operator tail — this gateway
