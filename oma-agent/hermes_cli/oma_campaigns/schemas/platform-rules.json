@@ -1,0 +1,119 @@
+{
+  "description": "What each social and community platform accepts in a post or reply. OMA checks saved publications against the post and reply limits; the rest guides the agents and is explained in the channel's rules file. Platform IDs are integration IDs; channel names the rules file in skills/oma/oma-campaigns/channels/.",
+  "checked": "2026-12-04",
+  "platforms": {
+    "instagram": {
+      "name": "Instagram", "channel": "instagram",
+      "post": {"media": "required", "media_kinds": ["image", "video"], "max_media": 10, "max_text": 2200,
+               "max_hashtags": 30, "public_media_url": true,
+               "formats": "Feed image, carousel of 2 to 10 images or videos, or a Reel. Stories through the API have no stickers."},
+      "reply": {"max_text": 2200, "note": "A private message is at most 1,000 characters."},
+      "links": "not_clickable",
+      "messages": {"first_contact": false, "window_hours": 24, "human_agent_days": 7, "private_reply": "one per comment within 7 days"}
+    },
+    "facebook": {
+      "name": "Facebook Page", "channel": "facebook",
+      "post": {"media": "optional", "media_kinds": ["image", "video"], "max_media": 10, "max_text": 63206,
+               "formats": "Text, link, photos, video or Reel on a Page. No personal profiles and no Groups through the API."},
+      "reply": {"max_text": 8000},
+      "links": "clickable",
+      "messages": {"first_contact": false, "window_hours": 24, "private_reply": "one per comment within 7 days"}
+    },
+    "x": {
+      "name": "X", "channel": "x",
+      "post": {"media": "optional", "media_kinds": ["image", "video"], "max_media": 4, "soft_max_text": 280,
+               "max_text": 25000, "soft_max_text_note": "Over 280 characters needs X Premium on the connected account.",
+               "formats": "Text, up to 4 images, or 1 video or GIF; a thread is several posts."},
+      "reply": {"max_text": 25000, "soft_max_text": 280},
+      "links": "downranked",
+      "messages": {"first_contact": false, "note": "DMs only to people who asked and whose settings allow them."}
+    },
+    "linkedin": {
+      "name": "LinkedIn", "channel": "linkedin",
+      "post": {"media": "optional", "media_kinds": ["image", "video", "document"], "max_media": 20, "max_text": 3000,
+               "formats": "Text, images, one video, or a PDF document shown as a carousel, from a member or a company page."},
+      "reply": {"max_text": 1250},
+      "links": "clickable",
+      "messages": {"api": false}
+    },
+    "tiktok": {
+      "name": "TikTok", "channel": "tiktok",
+      "post": {"media": "required", "media_kinds": ["image", "video"], "max_media": 35, "max_text": 2200,
+               "single_video": true, "public_media_url": true,
+               "formats": "One vertical video, or a photo post of up to 35 images."},
+      "reply": {"api": false},
+      "links": "not_clickable",
+      "messages": {"api": false}
+    },
+    "youtube": {
+      "name": "YouTube", "channel": "youtube",
+      "post": {"media": "required", "media_kinds": ["video"], "max_media": 1, "max_text": 5000,
+               "title": "required", "max_title": 100,
+               "formats": "One video with a title; a Short is vertical and at most 3 minutes."},
+      "reply": {"max_text": 10000},
+      "links": "not_clickable_in_shorts",
+      "messages": {"api": false}
+    },
+    "threads": {
+      "name": "Threads", "channel": "threads",
+      "post": {"media": "optional", "media_kinds": ["image", "video"], "max_media": 20, "max_text": 500,
+               "public_media_url": true,
+               "formats": "Text, an image, a video or a carousel."},
+      "reply": {"max_text": 500},
+      "links": "clickable",
+      "messages": {"api": false}
+    },
+    "pinterest": {
+      "name": "Pinterest", "channel": "pinterest",
+      "post": {"media": "required", "media_kinds": ["image", "video"], "max_media": 5, "max_text": 500,
+               "title": "optional", "max_title": 100, "public_media_url": true,
+               "formats": "A pin with an image or a video on a board, with a destination link."},
+      "reply": {"api": false},
+      "links": "clickable",
+      "messages": {"api": false}
+    },
+    "reddit": {
+      "name": "Reddit", "channel": "reddit",
+      "post": {"media": "optional", "media_kinds": ["image", "video"], "max_media": 20, "max_text": 40000,
+               "title": "required", "max_title": 300,
+               "formats": "A text, link, image or video post in a subreddit that allows that type."},
+      "reply": {"max_text": 10000},
+      "links": "clickable",
+      "messages": {"first_contact": false, "note": "Unsolicited messages count as spam."}
+    },
+    "discord": {
+      "name": "Discord", "channel": "discord_server",
+      "post": {"media": "optional", "media_kinds": ["image", "video", "document"], "max_media": 10, "max_text": 2000,
+               "formats": "A channel message, with attachments."},
+      "reply": {"max_text": 2000},
+      "links": "clickable",
+      "messages": {"first_contact": false}
+    },
+    "telegram": {
+      "name": "Telegram", "channel": "telegram",
+      "post": {"media": "optional", "media_kinds": ["image", "video", "document"], "max_media": 10, "max_text": 4096,
+               "max_text_with_media": 1024,
+               "formats": "A channel message, or media with a caption."},
+      "reply": {"max_text": 4096},
+      "links": "clickable",
+      "messages": {"first_contact": false, "note": "A bot can message only people who started it."}
+    },
+    "whatsapp": {
+      "name": "WhatsApp", "channel": "whatsapp",
+      "post": {"media": "optional", "media_kinds": ["image", "video", "document"], "max_media": 1, "max_text": 4096,
+               "max_text_with_media": 1024,
+               "formats": "A message to people who opted in; outside 24 hours only an approved template."},
+      "reply": {"max_text": 4096},
+      "links": "clickable",
+      "messages": {"first_contact": false, "window_hours": 24, "outside_window": "approved template only"}
+    },
+    "google-business-profile": {
+      "name": "Google Business Profile", "channel": "business_profile",
+      "post": {"media": "optional", "media_kinds": ["image"], "max_media": 1, "max_text": 1500,
+               "formats": "An update, offer or event on a location's profile."},
+      "reply": {"max_text": 4096},
+      "links": "clickable",
+      "messages": {"api": false}
+    }
+  }
+}

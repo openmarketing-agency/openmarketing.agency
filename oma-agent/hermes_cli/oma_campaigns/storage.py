@@ -126,4 +126,9 @@ def connect_campaign_data(directory: Path, *, write: bool = False):
                 if "scheduled_at" not in columns:
                     conn.execute("ALTER TABLE publications ADD COLUMN scheduled_at TEXT")
                     conn.execute("ALTER TABLE publications ADD COLUMN schedule_version INTEGER NOT NULL DEFAULT 0")
+                if "chosen_account" not in columns:
+                    # The account a reviewer picked among several connected ones, and platform-limit waits.
+                    conn.execute("ALTER TABLE publications ADD COLUMN chosen_account TEXT")
+                    conn.execute("ALTER TABLE publications ADD COLUMN delivery_attempts INTEGER NOT NULL DEFAULT 0")
+                    conn.execute("ALTER TABLE publications ADD COLUMN retry_reason TEXT")
             yield conn

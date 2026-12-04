@@ -20,8 +20,10 @@ export function PublicationApproval({ campaignId, publication }: {
   campaignId: string;
   publication: CampaignPublication;
 }) {
-  const { id, revision, status, scheduledAt, scheduleVersion, scheduleEditable, canPostNow } = publication;
+  const { id, revision, status, scheduledAt, scheduleVersion, scheduleEditable, canPostNow, accountOptions } = publication;
   const awaitingApproval = status === "pending_approval";
+  const choosingAccount = awaitingApproval && publication.accountChoice === "choose";
+  const accountFieldId = useId();
   const zone = useSyncExternalStore(subscribe, browserZone, serverZone);
   const inputId = useId();
   const [editing, setEditing] = useState(false);
@@ -71,6 +73,16 @@ export function PublicationApproval({ campaignId, publication }: {
     {awaitingApproval && <form action={action}>
       {reviewed}
       <input type="hidden" name="operation" value="approve" />
+      {choosingAccount && <p>
+        <label htmlFor={accountFieldId}>Post from</label>{" "}
+        <select id={accountFieldId} name="account_id" required defaultValue="" disabled={pending}>
+          <option value="" disabled>Choose a connected account</option>
+          {accountOptions.map((option) => <option key={option.id} value={option.id}>
+            {[option.displayName, option.handle && `@${option.handle.replace(/^@/, "")}`].filter(Boolean).join(" · ") || option.id}
+          </option>)}
+        </select>
+        <span> None of the connected accounts matches the brand name, so choose the one this goes out from.</span>
+      </p>}
       <Button type="submit" disabled={pending || editing}>{instant ? "Approve and schedule" : "Approve and queue"}</Button>
     </form>}
     {canPostNow && <Button type="button" variant="outline" disabled={pending || editing} onClick={() => {
