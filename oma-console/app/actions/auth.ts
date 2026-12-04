@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import * as api from "@/lib/backend";
@@ -25,7 +26,7 @@ export async function loginAction(
     return { error: "Enter both your email and password." };
   }
 
-  const result = await api.login(email, password);
+  const result = await api.login(email, password, (await headers()).get("x-forwarded-for"));
   if (!result.ok) {
     return { error: result.error.message };
   }
@@ -57,7 +58,7 @@ export async function registerAction(
     return { error: created.error.message };
   }
 
-  const signedIn = await api.login(created.data.email, password);
+  const signedIn = await api.login(created.data.email, password, (await headers()).get("x-forwarded-for"));
   if (!signedIn.ok) redirect("/login");
   await setToken(signedIn.data);
   redirect("/onboarding");

@@ -2,9 +2,10 @@
 
 import { getDb, writeTransaction } from "@/lib/db";
 
-import { ErrorCode, apiError } from "../common/api-error";
+import { ApiError, ErrorCode, apiError } from "../common/api-error";
 import { tokenBody } from "../common/serialize";
 import { loadSettings } from "../settings";
+import { assertLoginAllowed, recordLoginFailure, recordLoginSuccess } from "./login-throttle";
 import { hashPassword, PASSWORD_MAX_LENGTH, verifyPassword } from "./password";
 import { signAccessToken } from "./tokens";
 import { findUser, userColumns, type User } from "./users";
@@ -13,7 +14,20 @@ function badCredentials() {
   return apiError(400, ErrorCode.LOGIN_BAD_CREDENTIALS);
 }
 
-export async function login(username: string, password: string) {
+/** `client` is the caller's address from `clientAddress`; failures are throttled per address. */
+export async function login(username: string, password: string, client = "local") {
+  assertLoginAllowed(client);
+  try {
+    const token = await verifiedLogin(username, password);
+    recordLoginSuccess(client);
+    return token;
+  } catch (error) {
+    if (error instanceof ApiError && error.detail === ErrorCode.LOGIN_BAD_CREDENTIALS) recordLoginFailure(client);
+    throw error;
+  }
+}
+
+async function verifiedLogin(username: string, password: string) {
   if (password.length > PASSWORD_MAX_LENGTH) throw badCredentials();
   const settings = loadSettings();
   const db = getDb();
