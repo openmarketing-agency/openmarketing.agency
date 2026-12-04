@@ -24,6 +24,7 @@ from tools.registry import (
 from tools.registry import _MAX_TOOL_ERROR_CHARS as _TOOL_ERROR_MAX_LEN
 from toolsets import resolve_toolset, validate_toolset
 from tools.arg_coercion import coerce_tool_args
+from tools.hosted_tool_policy import hosted_tool_refusal, restricted_tool_allowlist
 from tools.todo_tool import TODO_LEGACY_ALIASES, TODO_SCHEMA
 
 logger = logging.getLogger(__name__)
@@ -275,8 +276,8 @@ def _tool_defs_cache_key(
 
     Covers every argument plus everything that changes the result without one:
     registry generation, check_fn cache epoch, config.yaml stat signature (dynamic
-    schemas), kanban context, profile scope. check_fn verdicts expire the entry
-    itself (see get_tool_definitions).
+    schemas), kanban context, profile scope, and execution tool restrictions.
+    check_fn verdicts expire the entry itself (see get_tool_definitions).
     """
     profile_scope = check_fn_cache_scope()
     if profile_scope == CHECK_FN_CACHE_BYPASS:
@@ -293,7 +294,7 @@ def _tool_defs_cache_key(
         frozenset(disabled_toolsets) if disabled_toolsets else None, registry._generation, cfg_fp,
         bool(os.environ.get("HERMES_KANBAN_TASK")), bool(skip_tool_search_assembly),
         _is_delegated_child_context(), _is_dispatcher_owned_worker(), profile_scope, check_fn_cache_epoch(),
-        hosted_scope() is not None,
+        hosted_scope() is not None, restricted_tool_allowlist(),
     )
 
 
@@ -560,9 +561,11 @@ def _compute_tool_definitions(enabled_toolsets: Optional[list[str]] = None, disa
     # configured share of the context window. Core tools are never deferred.
     # Must be the LAST step (after sanitization); idempotent if called twice.
     try:
-        from tools.tool_search import assemble_tool_defs, load_config as _load_ts_config
+        from tools.tool_search import BRIDGE_TOOL_NAMES, assemble_tool_defs, load_config as _load_ts_config
         ts_cfg = _load_ts_config()
-        if not skip_tool_search_assembly and ts_cfg.enabled != "off":
+        # Keep allowed tools visible when this execution cannot use the discovery bridge.
+        if (not skip_tool_search_assembly and ts_cfg.enabled != "off"
+                and all(hosted_tool_refusal(name) is None for name in BRIDGE_TOOL_NAMES)):
             assembly = assemble_tool_defs(filtered_tools, context_length=_resolve_active_context_length(), config=ts_cfg)
             if assembly.activated and not quiet_mode:
                 print(f"🔎 Tool Search (tier {assembly.tier}): {assembly.deferred_count} "
@@ -573,7 +576,6 @@ def _compute_tool_definitions(enabled_toolsets: Optional[list[str]] = None, disa
     except Exception as e:  # pragma: no cover — never break tool loading
         logger.warning("Tool search assembly skipped: %s", e)
 
-    from tools.hosted_tool_policy import hosted_tool_refusal
     # A hosted scope runs only its allowlist (the tool_search bridge included): advertising the
     # rest would only earn refusals.
     return [tool for tool in filtered_tools if hosted_tool_refusal(tool["function"]["name"]) is None]

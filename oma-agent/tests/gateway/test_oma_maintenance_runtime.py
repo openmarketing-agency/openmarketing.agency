@@ -164,6 +164,28 @@ def test_monitor_worker_tool_policy_allows_card_handoff_not_host_actions():
     assert not hosted_tool_refusal("terminal")
 
 
+def test_monitor_worker_exposes_task_tools_directly_with_tool_search_enabled(monkeypatch):
+    from hermes_cli.oma_maintenance_slot import incident_worker_scope
+    from model_tools import get_tool_definitions
+    from tools.hosted_tool_policy import restricted_tool_scope
+    from tools.tool_search import BRIDGE_TOOL_NAMES, ToolSearchConfig
+
+    config = ToolSearchConfig.from_raw({"enabled": "on", "eager_toolsets": ["file", "skills", "memory"],
+                                       "listing": "off"})
+    monkeypatch.setattr("tools.tool_search.load_config", lambda: config)
+
+    def offered():
+        return {tool["function"]["name"] for tool in get_tool_definitions(enabled_toolsets=["kanban"], quiet_mode=True)}
+
+    # Ordinary workers keep Tool Search, even when they share the cached tool selection.
+    assert offered() == BRIDGE_TOOL_NAMES
+    with incident_worker_scope(True):
+        assert offered() == {"kanban_show", "kanban_block", "kanban_complete", "kanban_heartbeat"}
+        with restricted_tool_scope():
+            assert not offered()
+    assert offered() == BRIDGE_TOOL_NAMES
+
+
 def test_monitor_worker_reaches_triage_with_legacy_skill_attachment():
     from gateway.session_kanban import _run_task_turns
     from hermes_cli.oma_maintenance_slot import incident_worker_scope

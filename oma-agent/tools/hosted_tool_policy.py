@@ -45,6 +45,12 @@ def restricted_tool_scope(allowed: frozenset[str] = frozenset()):
     finally:
         _RESTRICTED.reset(token)
 
+
+def restricted_tool_allowlist() -> frozenset[str] | None:
+    """Current execution allowlist for schema cache keys; None means no additional restriction."""
+    return _RESTRICTED.get()
+
+
 # Tools whose every effect goes through the agent's ScopedEnvironment and nothing on this host:
 #   terminal        commands run by env.execute in the sandbox; background spawns via spawn_via_env,
 #                   their records stamped with the sandbox key.
