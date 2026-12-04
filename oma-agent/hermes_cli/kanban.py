@@ -513,6 +513,8 @@ def _cmd_show(args: argparse.Namespace) -> int:
         print(f"  {label + ':':<11}{value}")
 
     print(f"Task {task.id}: {task.title}")
+    if task.user_summary:
+        print(f"  Card summary: {task.user_summary}")
     field("status", task.status)
     field("assignee", task.assignee or "-")
     if task.tenant:

@@ -341,6 +341,41 @@ def test_workspace_reads_model_written_summaries(worker_env, monkeypatch):
     assert activity["userSummary"] == detail["userSummary"]
 
 
+def test_dashboard_board_caps_summary_bytes_but_detail_preserves_full_summary(worker_env):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from hermes_cli import kanban_db as kb
+    from hermes_cli.kanban_db_connect import connect_closing
+    from plugins.kanban.dashboard import plugin_api
+
+    long_summary = ("Review the draft. " * 3500).strip()
+    fallback_title = "Check the links. " * 15 + "Save the results."
+    with connect_closing() as conn:
+        authored_ids = {
+            kb.create_task(conn, title=f"Review draft {i}", user_summary=long_summary)
+            for i in range(40)
+        }
+        fallback_id = kb.create_task(conn, title=fallback_title)
+
+    budget = 2 * 1024 * 1024  # Workspace's dashboard response limit.
+    assert len(authored_ids) * len(long_summary.encode("utf-8")) > budget
+    app = FastAPI()
+    app.include_router(plugin_api.router)
+    with TestClient(app) as client:
+        board = client.get("/board", params={"board": "default"})
+        assert board.status_code == 200
+        assert len(board.content) <= budget
+        tasks = {task["id"]: task for column in board.json()["columns"] for task in column["tasks"]}
+        for task_id in authored_ids:
+            assert tasks[task_id]["user_summary"] == long_summary[:200]
+        assert tasks[fallback_id]["user_summary"] == fallback_title[:200]
+
+        detail = client.get(f"/tasks/{min(authored_ids)}", params={"board": "default"})
+        assert detail.status_code == 200
+        assert detail.json()["task"]["user_summary"] == long_summary
+
+
 def test_workspace_and_campaign_lists_keep_card_and_run_summaries_separate(tmp_path, monkeypatch):
     from hermes_cli.oma_workspace import server as workspace
 

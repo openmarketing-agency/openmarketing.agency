@@ -325,6 +325,10 @@ def get_board(
             full = summary_map.get(t.id)
             d = _task_dict(t, latest_summary=(full[:_CARD_SUMMARY_PREVIEW_CHARS] if full else None),
                            current_run_started_at=run_start_map.get(t.id))
+            # Cap card summaries before serialization; Workspace limits the response bytes.
+            # Task detail still returns the full summary.
+            if t.user_summary:
+                d["user_summary"] = t.user_summary[:_CARD_SUMMARY_PREVIEW_CHARS]
             d["link_counts"] = link_counts.get(t.id, {"parents": 0, "children": 0})
             d["comment_count"] = comment_counts.get(t.id, 0)
             d["progress"] = progress.get(t.id)  # None when the task has no children

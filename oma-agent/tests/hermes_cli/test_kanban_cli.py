@@ -86,20 +86,29 @@ def test_kanban_show_json_includes_runtime_limit(kanban_home):
     assert uncapped["task"]["max_runtime_seconds"] is None
 
 
-def test_kanban_show_reads_back_comment_summary_in_json_and_text(kanban_home):
+def test_kanban_show_reads_back_card_run_and_comment_summaries(kanban_home):
+    card_summary = "Check the draft before publication."
+    run_summary = "Draft checks passed."
+    created = json.loads(kc.run_slash(f"create 'Review draft' --user-summary '{card_summary}' --json"))
+    task_id = created["id"]
     with kbc.connect_closing() as conn:
-        task_id = kb.create_task(conn, title="Review draft")
+        assert kb.complete_task(conn, task_id, summary=run_summary)
 
     body = "I checked all three links in the draft."
     summary = "Links verified."
     result = kc.run_slash(f"comment {task_id} '{body}' --user-summary '{summary}' --author reviewer")
     assert result == f"Comment added to {task_id}"
 
-    comment, = json.loads(kc.run_slash(f"show {task_id} --json"))["comments"]
+    shown = json.loads(kc.run_slash(f"show {task_id} --json"))
+    assert shown["task"]["user_summary"] == card_summary
+    assert shown["latest_summary"] == run_summary
+    comment, = shown["comments"]
     assert comment["body"] == body
     assert comment["user_summary"] == summary
 
     output = kc.run_slash(f"show {task_id}")
+    assert f"Task {task_id}: Review draft\n  Card summary: {card_summary}" in output
+    assert f"Latest summary:\n{run_summary}" in output
     assert f"reviewer: {body}\n    Summary: {summary}" in output
 
 
