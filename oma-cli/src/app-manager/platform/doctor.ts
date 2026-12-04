@@ -5,6 +5,7 @@ import { capacity } from '../docker/probes';
 import { compareVersions } from '../catalog';
 import { fs, path, exists } from '../core/fs';
 import { supportTier, platformId, isWsl, systemdAvailable } from './index';
+import { appReleaseUrl } from '../core/release-base';
 export type DoctorCheck = {
   name: string;
   status: 'ok' | 'warn' | 'fail';
@@ -160,8 +161,7 @@ export async function doctor(
         'Enable systemd in /etc/wsl.conf and restart WSL2',
       );
   }
-  const release =
-    (await ctx.config().catch(() => null))?.release_url ?? 'https://releases.openmarketing.agency';
+  const release = appReleaseUrl((await ctx.config().catch(() => null))?.release_url);
   try {
     const response = await fetch(release, { method: 'HEAD', signal: AbortSignal.timeout(3000) });
     const date = response.headers.get('date');

@@ -79,7 +79,7 @@ esac
   const fetch = globalThis.fetch;
   const clockProbe = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(
     (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
-      input === 'https://releases.openmarketing.agency' && init?.method === 'HEAD'
+      input === 'https://release.openmarketing.agency' && init?.method === 'HEAD'
         ? Promise.resolve(new Response(null, { headers: { date: new Date().toUTCString() } })) : fetch(input, init),
     { preconnect: fetch.preconnect },
   ));
