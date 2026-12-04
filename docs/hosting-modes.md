@@ -2,11 +2,15 @@
 
 **Settings → Hosting** sets the ingress mode for the installation and the Console address. Configure individual app aliases under **Apps → select the app → Domains**.
 
-Every public mode uses shared Traefik ingress for the configured Console address and exact aliases of non-private app routes. Private APIs and private recovery are not exposed by that ingress. The tunnel and Public HTTP listeners do not expose generated default app URLs. Saving a hostname configures routing in OMA; it does not by itself publish the hostname at your edge or set up DNS. **Private only** has no public ingress.
+Every public mode uses shared Traefik ingress for the configured Console address and exact aliases of non-private app routes. It does not expose generated app hostnames, private APIs, or recovery. Saving a hostname configures routing in OMA; it does not by itself publish the hostname at your edge or set up DNS. **Private only** has no public ingress.
+
+The private Console and generated app URLs share the same loopback port in every mode (normally `http://localhost:3000` and addresses such as `http://wordpress.localhost:3000`). Switching hosting changes the public listeners, not those URLs. A deliberately configured canonical alias is separate; an app such as WordPress may redirect to it even when opened by its private address.
+
+If a previous release saved a different generated URL, stop OMA, run `oma reconfigure`, then start OMA. For a checkout, stop dev and run `make reconfigure` followed by `make dev`. Reconfigure stages recognizable generated URL changes without starting services. Startup checks the app's settings and new route, and rolls back the migration if verification fails. Apps explicitly stopped stay stopped and finish migrating on their next explicit start. For a single running app outside this workflow, `oma apps domain refresh <app>` refreshes its URL configuration from current routing without changing aliases.
 
 For **Direct HTTPS** and an **External reverse proxy**, configure each hostname's record at your DNS provider. For **Tunnel — your Cloudflare**, use **Open Cloudflare Tunnels** from either screen and add a **Published application** route for the hostname. Cloudflare creates the DNS record in the selected zone; there is no separate DNS step. For **Managed tunnel**, the controller handles publication and DNS. Private only and IPv4-only Public HTTP do not need a public hostname record for the Console.
 
-After publishing, open the configured Console address or app alias from another network. Check that it serves the expected Console or app and, for HTTPS, has a valid certificate. For Public HTTP, check from an allowed client and remember that traffic is unencrypted. Select **Confirm public access** in **Settings → Hosting** for the Console, or alongside the exact alias in **Apps → Domains**. This records a manual check; it does not monitor the address, publish anything, or replace controller status. Private hosting and private app routes do not require confirmation.
+After publishing, OMA can verify the Console address and each app alias automatically using an [off-host verifier](#automatic-public-access-verification). With no verifier configured, or if the verifier cannot reach the address, open the exact URL from another network. Check that it serves the expected Console or app and, for HTTPS, has a valid certificate. For Public HTTP, check from an allowed client; traffic is unencrypted. Select **Confirm public access** in **Settings → Hosting** for the Console, or alongside the exact alias in **Apps → Domains**. Neither kind of check publishes the address, monitors ongoing availability, or replaces controller status. Private hosting and private app routes do not require confirmation.
 
 Use **Settings → Hosting** or `oma hosting setup --mode …` for the modes below. Public HTTP can only be enabled from the host CLI. These instructions require matching CLI and Console builds that support the chosen mode. Managed hosting requires a compatible controller.
 
@@ -27,7 +31,18 @@ All six modes also work in the full checkout stack (`make dev-install`, then `ma
 
 Run host commands from the OMA installation directory. The examples use a [user-owned stack](../oma-cli/README.md#install-and-manage): run them without `sudo` as the account that installed OMA. For an [administrator-managed stack](../oma-cli/README.md#administrator-managed-installs), use `sudo /usr/local/bin/oma` in place of `oma` and run from `/opt/oma` or your custom installation directory. When supplying a token on standard input, run `sudo -v` first and use `sudo -n /usr/local/bin/oma` so `sudo` cannot prompt for a password there.
 
-`oma install` does not start OMA. Run `oma start` in Private only mode and create the first owner through the private Console or `oma register --email owner@example.com`. `hosting setup` previews by default; rerun with `--apply` to confirm. `oma hosting status` shows the settings and transition status. Keep SSH or other private access open during changes.
+`oma install` does not start OMA. Run `oma start` in Private only mode and create the first owner through the private Console or `oma register --email owner@example.com`. `hosting setup` previews by default; rerun with `--apply` to confirm. The CLI shows progress and waits for local activation (up to five minutes after queueing), not for public reachability or pending controller publication. `--output json` emits only the final result on success. Interrupting or timing out while waiting does not cancel the queued worker; use `oma hosting status` to check it later. Keep SSH or other private access open during changes.
+
+## Restrict editing in the Console
+
+Run these commands on the OMA host to make either section read-only independently:
+
+```bash
+oma console set settings.hosting false
+oma console set apps.domains false
+```
+
+`settings.hosting` controls **Settings → Hosting**, including the older Console URL editor. `apps.domains` controls **Apps → Domains**. Both are enabled when unset; use `true` to re-enable editing, subject to the current mode and controller rules. Refresh the relevant Console view to see the change. Existing URLs, routes, connectors, and automatic verification are unchanged. Host commands such as `oma hosting setup` and `oma apps domain` remain available.
 
 ## 1. Private only (`local`)
 
@@ -40,7 +55,6 @@ Run host commands from the OMA installation directory. The examples use a [user-
 ```bash
 oma hosting setup --mode local --plan
 oma hosting setup --mode local --apply
-oma hosting status
 ```
 
 ## 2. Direct HTTPS (`direct`)
@@ -58,7 +72,6 @@ oma hosting setup --mode direct --console https://console.example.com \
   --acme-email ops@example.com --plan
 oma hosting setup --mode direct --console https://console.example.com \
   --acme-email ops@example.com --apply
-oma hosting status
 ```
 
 ## 3. External reverse proxy (`external`)
@@ -74,7 +87,6 @@ oma hosting setup --mode external --console https://console.example.com \
   --trusted-proxy 192.0.2.10/32 --bind-address 10.0.1.5 --http-port 8080 --plan
 oma hosting setup --mode external --console https://console.example.com \
   --trusted-proxy 192.0.2.10/32 --bind-address 10.0.1.5 --http-port 8080 --apply
-oma hosting status
 ```
 
 ## 4. Tunnel — bring your own Cloudflare (`tunnel`)
@@ -87,7 +99,7 @@ oma hosting status
 2. Paste the Docker command or its connector token into OMA and connect. OMA extracts the token without executing the command and starts its own connector. No Console URL is needed yet. While the connector is connected but no hostname is applied, the Console and apps stay private. The connector token is not a Cloudflare management API token.
 3. Pick an unused hostname in an active Cloudflare zone, for example `console.example.com`. Enter `https://console.example.com` in OMA, preview the hosting change, and apply it. You do not need to enter the connector token again.
 4. In [Cloudflare Tunnels](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/#2a-publish-an-application), select the tunnel and choose **Routes → Add route → Published application**. For `console.example.com`, pick `example.com` and enter `console` as the subdomain. Confirm **Full hostname** matches OMA. Leave **Path** blank and **HTTP Host Header** unset; use HTTP with the private service `http://oma-tunnel-origin:8093`, not localhost or the public HTTPS URL. Cloudflare creates the DNS record when you save. If a conflicting record exists, check what it serves or use another hostname; don't add a duplicate A or CNAME record.
-5. Open the public HTTPS URL from another network. Check that it reaches the expected Console and has a valid certificate, then select **Confirm public access** in **Settings → Hosting**. A connected tunnel does not by itself prove that the public hostname works.
+5. Wait for automatic verification if configured, or open the public HTTPS URL from another network and check that it reaches the expected Console with a valid certificate before selecting **Confirm public access** in **Settings → Hosting**. A connected tunnel does not by itself prove that the public hostname works.
 
 **From the CLI:** `--apply` starts the connector; do not run `oma tunnel start` separately. In Cloudflare, set the public hostname and the private origin printed by OMA, as above. For `--apply`, redirect standard input from an already configured secure source for the connector token. On administrator-managed stacks, `sudo -n` requires existing sudo authorization or a policy that allows the command without prompting.
 
@@ -95,7 +107,6 @@ oma hosting status
 oma hosting setup --mode tunnel --console https://console.example.com --plan
 oma hosting setup --mode tunnel \
   --console https://console.example.com --connector-token-stdin --apply
-oma hosting status
 ```
 
 **Publish an app through the same tunnel:** Save its exact alias in **Apps → select the app → Domains**. Add a Cloudflare **Published application** route for that alias to the same Service URL (`http://oma-tunnel-origin:8093`), with **Path** blank and no HTTP Host Header override. Cloudflare creates the corresponding DNS record. A same-zone wildcard route and DNS record can cover several aliases where supported; Traefik still accepts only exact configured hostnames. Check DNS, HTTPS and the expected app from another network. The connector token does not manage Cloudflare routes or DNS; the [single-zone management API workflow](managed-tunnel.md#existing-host-managed-prototype) is a separate option for unenrolled hosts.
@@ -118,7 +129,6 @@ oma hosting setup --mode managed-tunnel --provisioning-url https://hosting.examp
 oma hosting setup --mode managed-tunnel \
   --provisioning-url https://hosting.example.com \
   --installation-id INSTALLATION_ID --enrollment-token-stdin --apply
-oma hosting status
 ```
 
 A `pending` provisioning response is not a live URL. Run `oma hosting setup --mode managed-tunnel --resume` to continue with the same reservation and saved credentials. Do not re-enroll because DNS or TLS is pending. The controller automation commands remain separate: `oma hosting enroll` saves enrollment only, `oma tunnel start` starts the enrolled connector only, and `oma console provision` prepares and activates the assigned address. See the [controller integration guide](hosting-controller.md) for the SSH sequence.
@@ -130,14 +140,23 @@ Use this for temporary access from a restricted network when you only have an IP
 Create the first owner privately. On the OMA host, replace `203.0.113.10` with the IPv4 address that clients use (on EC2, the instance’s public or Elastic IP):
 
 ```bash
-oma hosting setup --mode public-http --console http://203.0.113.10:3000 --plan
-oma hosting setup --mode public-http --console http://203.0.113.10:3000 --apply
-oma hosting status
+oma hosting setup --mode public-http --console http://203.0.113.10:8080 --plan
+oma hosting setup --mode public-http --console http://203.0.113.10:8080 --apply
 ```
 
-The first setup requires `--console`; subsequent `public-http` runs can reuse the saved URL. OMA closes registration and, if the public port overlaps the private Console port, moves private recovery to a separate loopback port (normally `3001`). Status prints the actual recovery URL. The same public port also accepts exact app aliases, not generated URLs, recovery or private APIs. Point each app alias you intend to use at the reachable IPv4 address and include the port in the URL if it is not `80` (for example, `http://cms.example.com:3000`). OMA does not change firewall rules. On EC2, allow inbound TCP `3000` only from the client’s IP or trusted CIDR, then verify the Console and any app alias from that client.
+The first setup requires `--console`; subsequent `public-http` runs can reuse the saved URL. OMA closes registration and rejects a public port that conflicts with the private Console and app port. If an older setup already moved recovery to a fallback port, OMA preserves that private port when changing modes. Status prints the actual recovery URL. The same public port also accepts exact app aliases, not generated URLs, recovery or private APIs. Point each app alias you intend to use at the reachable IPv4 address and include the port in the URL if it is not `80` (for example, `http://cms.example.com:8080`). OMA does not change firewall rules. On EC2, allow inbound TCP `8080` only from the client’s IP or trusted CIDR, then verify the Console and any app alias from that client.
 
 To remove the listener, run `oma hosting setup --mode local --apply` and remove the inbound rule.
+
+## Automatic public access verification
+
+Run the [OMA verifier](../oma-cli/src/public-access-verifier.ts) on a separate Internet-connected host whose DNS and network view you want to test. OMA does not use an OMA-hosted or third-party endpoint by default.
+
+1. On the verifier host, generate a shared token (`openssl rand -hex 32`) into an owner-only file. Under an unprivileged service account, run `OMA_PUBLIC_VERIFIER_TOKEN_FILE=/path/to/token bun run oma-cli/src/public-access-verifier.ts` from a matching checkout. The service listens on `127.0.0.1:8787` by default. Publish only `POST /v1/check` behind an HTTPS reverse proxy with a publicly trusted certificate. Use a separate host without access to private services, and keep the token out of proxy logs.
+2. In the OMA installation's `.oma/` directory, create `public-access-verifier.json` with mode `0600`, owned by the account that runs OMA. Its content is `{"origin":"https://verifier.example.com","token":"<the same 64 lowercase hex characters>"}`. Use an HTTPS origin without a path or trailing slash. Do not share the token with the Console, apps, or DNS provider.
+3. Once a public Console origin or an app alias is applied and published, the running supervisor tries unsettled targets in the background, with another pass about 30 seconds after the previous pass finishes. Check **Settings → Hosting**, **Apps → Domains**, or `oma hosting status` for the Console. Removing the configuration file stops future attempts without erasing past receipts.
+
+For HTTPS, the verifier checks the certificate for the configured name. It requests the Console readiness endpoint or app root without credentials and checks that the response identifies the intended OMA route. It does not follow redirects; for apps, a same-origin redirect with the expected route identity can prove the route is reachable. Keep `X-OMA-Public-Identity` intact at the edge and do not cache verification requests (the `_oma_verify` query parameter identifies them). Public HTTP can be checked without TLS if the verifier is an allowed client. If the route is access-restricted or the check stays pending, use manual confirmation from an authorized client. A successful check is evidence from that verifier at that time, not a promise of ongoing reachability from every network.
 
 ## Switching safely
 

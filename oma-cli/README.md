@@ -13,7 +13,7 @@ Install Docker Engine and Compose v2 separately and check `docker info` and `doc
 | `oma versions` lists stable stack releases for this platform. | `oma cli versions` lists matching CLI releases. |
 | `oma install [X.Y.Z]` verifies the matching stack bundle, loads its Console image into Docker, and prepares stopped services. | `oma cli status` shows the running executable and CLI version. |
 | `oma updates` checks for a newer stack release. | `oma cli updates` checks for a newer binary. |
-| `oma upgrade [X.Y.Z]` preserves installation state, checks readiness when the stack was running, and restores the snapshot on failed startup. | `~/.local/bin/oma cli upgrade [X.Y.Z]` updates only the user's copy. |
+| `oma upgrade [X.Y.Z]` upgrades the core without stopping catalog apps or shared ingress, and restores the core snapshot on failed startup. | `~/.local/bin/oma cli upgrade [X.Y.Z]` updates only the user's executable, without restarting services. |
 | `oma uninstall` stops the stack and removes its core containers, retaining its data. | `~/.local/bin/oma cli uninstall` removes only the user's copy. |
 
 OMA stores Compose files, release metadata, and settings under the project’s private `.oma` directory (`0700` for a user-owned install). The macOS Docker VM must be able to access this directory for bind mounts. Each directory has a separate Compose project; use distinct host ports when running more than one. Optional host settings go in `.oma/config.yaml` ([example](../config.example.yaml)); the old stack `.env` and corresponding shell overrides are not read. See [Settings → Hosting](../docs/hosting-modes.md) for public hosting. `status` and `doctor` support `--output text|json`; install progress goes to stderr. For local development, build a native binary with `bun run build --current`.
@@ -47,7 +47,7 @@ OMA requires local rootful Docker Engine with Compose v2, not rootless Docker or
 
 - Discover builds with `oma versions`. Docker-agent releases and installations are no longer accepted; their data is not changed.
 - `oma start` starts and probes the Agent workers, then starts the Console. The supervisor remains running after the command exits, but it does not start at boot. Use `oma status`, `oma doctor --output json`, `oma logs agent`, and `oma stop` to manage it.
-- `oma reconfigure` applies saved `.oma/config.yaml` settings to a stopped, installed stack without starting it. It also repairs missing Console credential copies. A fresh `oma install` already prepares the stack. `oma setup` remains an alias for existing scripts.
+- `oma reconfigure` applies saved `.oma/config.yaml` settings to a stopped stack without starting services. It repairs missing Console credential copies and stages changes to OMA-generated app URLs for the next start. Explicit aliases and custom canonical URLs are not migrated. A fresh `oma install` already prepares the stack. `oma setup` remains an alias for existing scripts.
 - Host state is scoped to `./.oma`: the versioned Agent code is in `agent-runtime/releases/<version>/oma-agent/`, mutable agent state is under `agent/`, and console state is under `console/`. Gateway and workspace credentials are copied to `keys/` for two read-only file mounts, not stored in configuration or a shared Docker volume. Console signing/encryption keys stay in console storage.
 
 Traefik serves the Console on loopback by default and is the shared gateway for public browser traffic. The local rootful Docker daemon publishes Traefik's host ports, including `80` and `443` in Direct HTTPS mode; the OMA process does not need to run as root to bind them. Next.js and the native Agent APIs are private backends. For domain settings, direct TLS, and private-host deployments, see [Hosting modes](../docs/hosting-modes.md). Set distinct ports in every installation; don't share the same project or key files between development and production.
@@ -59,6 +59,8 @@ In all public modes, the Console and exact aliases of non-private catalog app ro
 `oma apps` uses the selected stack directory. `oma apps init` initializes the bundled catalog and Traefik under `.oma/catalog-apps`; its Docker volumes use bind-backed storage under `.oma/catalog-apps/volumes`. Use `oma apps catalog list`, `oma apps install wordpress`, `oma apps status`, and `oma apps backup --help`. Preview changes with `--plan --output json`. For an administrator-managed stack, use the Console's **Apps** page or the system CLI with `sudo` to manage the protected OMA state. The app-only `--home` flag remains available for explicitly selecting a standalone catalog directory.
 
 A full `oma stop`, including Ctrl+C in `make dev`, stops the installation's catalog apps and Traefik without removing their containers or data. The next stack start restores apps whose desired state is `running`; apps explicitly stopped with `oma apps stop` stay off. Public Cloudflare Quick Tunnels stop too; rerun `oma apps tunnel <app>` after startup if you need a new temporary public URL.
+
+An in-place `oma upgrade` leaves app containers, their data, Traefik, and existing tunnels alone, including on rollback. The Console, Agent, and app management may be briefly unavailable; a stopped core stays stopped. Upgrades reuse the applied hosting settings. Apply pending hosting changes separately, and schedule any app or ingress changes that require a restart outside the core upgrade.
 
 ## Incidents and Maintenance
 
@@ -81,6 +83,8 @@ For full-stack development on macOS or Linux, run `make dev-install` from the so
 On macOS, the checkout pins its Docker engine at first start using the same rules as a caller-owned installation. For later builds, keep the shell's Docker context on that same engine so Make builds the dev image where OMA will use it. Linux uses the local rootful engine. To switch an existing checkout from the older dev supervisor, stop it with the previous CLI before rebuilding with `make dev-install`; do not remove another owner's socket or operation lock. The rebuild keeps workspace data and credentials.
 
 The OMA supervisor starts the Gateway for the checkout's Agent home. Local Hermes clients can attach once the stack is ready. If a client reports that the Gateway is managed by OMA, use `make dev` or `make dev-background` to start the stack.
+
+After stopping dev, run `make reconfigure` to apply saved settings and stage app URL migrations without starting services. This runs `oma reconfigure --dev`, which refuses to select a released installation. The next `make dev` completes staged migrations before reporting ready; an app you explicitly stopped stays off and migrates when you start that app.
 
 The full dev stack uses the same [Hosting modes](../docs/hosting-modes.md) as an installed stack. Change them in **Settings → Hosting** or with `./oma-cli/dist/oma hosting setup`; Public HTTP remains CLI-only. Preview works after `make dev-install`; start the stack and create its private owner before applying a public mode. Hosting activation restarts the runtime and restores Watch. For manual `.oma/config.yaml` edits, use `stop`, `reconfigure`, then `start`; plain `restart` reuses applied settings.
 

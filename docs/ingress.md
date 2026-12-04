@@ -1,6 +1,6 @@
 # Console and catalog domains
 
-In every public hosting mode, the Console and configured aliases of non-private catalog routes share Traefik ingress. Traefik matches exact hostnames: for example, `console.example.com` to the Console and `cms.example.com` to WordPress. Private APIs and recovery are not exposed on public ingress. The tunnel and Public HTTP listeners do not expose generated default app URLs. **Private only** has no public ingress. Saving an alias in OMA does not create DNS, configure an edge route, or verify a certificate.
+In every public hosting mode, the Console and configured aliases of non-private catalog routes share Traefik ingress. Traefik matches exact hostnames: for example, `console.example.com` to the Console and `cms.example.com` to WordPress. Generated default app URLs, private APIs, and recovery are not exposed on public ingress. **Private only** has no public ingress. Saving an alias in OMA does not create DNS, configure an edge route, or verify a certificate.
 
 See the [public IP vs. Agent37 network diagram](oma-ingress-public-ip-vs-agent37.excalidraw) for the request paths and TLS boundaries, or the [hosting and enrollment diagram](oma-console-hosting-network.excalidraw) for the planned Console-driven workflow and what is implemented on the host today.
 
@@ -19,9 +19,9 @@ For a side-by-side comparison of listener defaults, user-configurable fields, an
 
 For apps with managed public URLs (including WordPress, Ghost and Listmonk), the first domain on the route becomes canonical, including when installing with `--domain`. The other aliases still route to the app, which may redirect to its canonical URL. Removing the first alias selects the next one, or the original generated URL when no aliases remain. An existing Quick Tunnel still takes precedence. Start a stopped app explicitly before changing its canonical URL; the domain command does not start it.
 
-Changing the ingress TLS mode updates routing, not URLs already stored inside apps. The same applies to aliases saved before canonical app URLs were managed. If an app still uses its old URL, remove and re-add its aliases in the desired order so the first alias is applied with the new scheme.
+Changing hosting leaves the generated private URLs unchanged and does not rewrite a URL already stored by an app. If an older installation saved an outdated URL or a canonical public alias needs to pick up a change in the applied ingress, start the app and run `oma apps domain refresh <app>` to refresh its saved URL without changing the aliases.
 
-On a fresh installation Traefik binds to loopback. `ports.console` is the local Console/recovery port, not the port Next.js listens on. If the shared HTTP port differs, the recovery listener remains loopback-only. Reserve separate ports for both listeners, the private catalog listener, and the Next.js backend when running multiple stacks on one host.
+On a fresh installation Traefik binds to loopback. `ports.console` is the shared loopback port for private Console access and generated app URLs, not the port Next.js listens on. Reserve separate ports for this listener, any published HTTP origin, the private catalog listener, and the Next.js backend when running multiple stacks on one host. An existing reverse proxy that forwards to the private port must be moved to a separate `ingress.httpPort` (normally `8080`) before switching to this routing layout.
 
 Before first signup, keep Console access private or restrict it at the public edge so someone else cannot register the installation's first account. Traefik is routing, not an authentication layer.
 

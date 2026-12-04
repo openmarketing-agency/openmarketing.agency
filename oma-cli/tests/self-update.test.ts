@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { version } from '../package.json';
@@ -74,7 +74,7 @@ test.skipIf(root)('compiled install refuses symlinked directories and conflictin
   expect(readFileSync(executable, 'utf8')).toBe('existing');
 });
 
-test.skipIf(root)('compiled upgrade verifies the release and replaces only the managed user binary', async () => {
+test.skipIf(root)('compiled CLI upgrade replaces only the verified executable without interrupting a service', async () => {
   const home = mkdtempSync(join(scratch, 'home-'));
   const releases = mkdtempSync(join(scratch, 'releases-'));
   const driver = join(home, 'driver');
@@ -83,19 +83,94 @@ test.skipIf(root)('compiled upgrade verifies the release and replaces only the m
   const install = run(driver, home, dir, 'install');
   expect(install.exitCode, install.stderr.toString()).toBe(0);
   const current = await sha256(exe);
+  const previous = join(home, 'previous-oma');
+  linkSync(exe, previous);
+  const currentInode = lstatSync(previous).ino;
   copyFileSync(binary, join(releases, 'oma'));
   const asset = cliAsset(version, hostNativePlatform()), archive = join(releases, asset);
   const tar = Bun.spawnSync(['/usr/bin/tar', '-czf', archive, '-C', releases, 'oma']);
   expect(tar.exitCode, tar.stderr.toString()).toBe(0);
   const sums = join(releases, 'SHA256SUMS');
-  writeFileSync(sums, `${'0'.repeat(64)}  ${asset}\n`);
-  const rejected = run(exe, home, dir, 'upgrade', releases);
-  expect(rejected.exitCode).toBe(1);
-  expect(rejected.stderr.toString()).toContain('SHA-256 verification failed');
-  expect(await sha256(exe)).toBe(current);
-  writeFileSync(sums, `${await sha256(archive)}  ${asset}\n`);
-  const upgraded = run(exe, home, dir, 'upgrade', releases);
-  expect(upgraded.exitCode, upgraded.stderr.toString()).toBe(0);
-  expect(await sha256(exe)).toBe(await sha256(binary));
-  expect(run(exe, home, dir, '--version').stdout.toString().trim()).toBe(version);
+  const validSum = await sha256(archive);
+
+  const stack = join(home, '.oma'), sentinel = join(stack, 'stack-sentinel');
+  const stackState = 'running stack state\n';
+  mkdirSync(stack);
+  writeFileSync(sentinel, stackState);
+  const { ino: sentinelInode, mtimeMs: sentinelMtime } = lstatSync(sentinel);
+  const ready = Promise.withResolvers<string>();
+  const service = Bun.spawn([process.execPath, '-e', `
+    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch() {
+      return Response.json({ pid: process.pid, state: await Bun.file('.oma/stack-sentinel').text() });
+    } });
+    process.send(server.url.href);
+  `], { cwd: home, env: { HOME: home, PATH: dir }, ipc: url => ready.resolve(url) });
+  const startup = setTimeout(() => ready.reject(new Error('Fixture service did not report its URL')), 5_000);
+  try {
+    const url = await Promise.race([ready.promise, service.exited.then(code => {
+      throw new Error(`Fixture service exited before readiness (${code})`);
+    })]);
+    clearTimeout(startup);
+    const probe = async () => {
+      const response = await fetch(url, { keepalive: false, signal: AbortSignal.timeout(2_000) });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ pid: service.pid, state: stackState });
+      const executable = lstatSync(exe);
+      expect(executable.isFile()).toBe(true);
+      expect(executable.mode & 0o777).toBe(0o755);
+      return executable.ino;
+    };
+    const upgrade = async (sum: string) => {
+      writeFileSync(sums, `${sum}  ${asset}\n`);
+      const inodes = new Set([await probe()]);
+      // The compiled driver changes only release transport; verification and
+      // publication are the same upgradeCli path used by `oma cli upgrade`.
+      const update = Bun.spawn([exe, 'upgrade', releases], {
+        cwd: home, env: { HOME: home, PATH: dir }, stdout: 'ignore', stderr: 'pipe', timeout: 15_000,
+      });
+      const stderr = new Response(update.stderr).text();
+      const running = () => update.exitCode === null && update.signalCode === null;
+      let during = 0;
+      try {
+        while (running()) {
+          inodes.add(await probe());
+          if (running()) during++;
+          await Bun.sleep(5);
+        }
+        const exitCode = await update.exited;
+        inodes.add(await probe());
+        expect(during, 'HTTP probes completed while the upgrade was still running').toBeGreaterThan(0);
+        expect(service.exitCode).toBeNull();
+        expect(service.signalCode).toBeNull();
+        expect(readFileSync(sentinel, 'utf8')).toBe(stackState);
+        expect(lstatSync(sentinel)).toMatchObject({ ino: sentinelInode, mtimeMs: sentinelMtime });
+        expect(readdirSync(dir)).toEqual(['oma']);
+        return { exitCode, stderr: await stderr, inodes };
+      } finally {
+        if (running()) update.kill('SIGKILL');
+        await update.exited;
+      }
+    };
+
+    const rejected = await upgrade('0'.repeat(64));
+    expect(rejected.exitCode).toBe(1);
+    expect(rejected.stderr).toContain('SHA-256 verification failed');
+    expect(rejected.inodes).toEqual(new Set([currentInode]));
+    expect(await sha256(exe)).toBe(current);
+
+    const upgraded = await upgrade(validSum);
+    expect(upgraded.exitCode, upgraded.stderr).toBe(0);
+    const newInode = lstatSync(exe).ino;
+    expect(newInode).not.toBe(currentInode);
+    expect(upgraded.inodes).toEqual(new Set([currentInode, newInode]));
+    expect(await sha256(previous)).toBe(current);
+    expect(await sha256(exe)).toBe(await sha256(binary));
+    const installed = run(exe, home, dir, '--version');
+    expect(installed.exitCode, installed.stderr.toString()).toBe(0);
+    expect(installed.stdout.toString().trim()).toBe(version);
+  } finally {
+    clearTimeout(startup);
+    service.kill();
+    await service.exited;
+  }
 }, 30_000);
