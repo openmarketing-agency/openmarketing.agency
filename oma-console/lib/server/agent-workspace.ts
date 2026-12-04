@@ -17,7 +17,11 @@ export const publicationScheduleTimestamp = z.iso.datetime({ offset: true });
 export const nativeCampaignPublication = z.object({
   id: publicationId, revision: publicationRevision,
   status: z.enum(["pending_approval", "approved", "publishing", "published", "failed"]),
-  platform: z.string(), kind: z.enum(["post", "reply"]),
+  platform: z.string(), kind: z.enum(["post", "reply", "directory-listing"]),
+  directory_terms_url: z.literal("https://shapelessai.com/ai-tools/terms").optional(),
+  directory_state: z.enum(["prepared", "submitting", "awaiting-verification", "verifying", "ready-to-publish",
+    "publishing-listing", "queued", "live",
+    "blocked", "failed", "unknown"]).optional(),
   account: z.object({ id: z.string(), name: z.string().optional(), handle: z.string().optional(), avatar_url: z.string().optional() }),
   content: z.object({ text: z.string(), title: z.string().optional(), media: z.array(z.object({
     asset_id: z.string(), kind: z.enum(["image", "video", "document"]), url: z.string().optional(), alt_text: z.string().optional(),

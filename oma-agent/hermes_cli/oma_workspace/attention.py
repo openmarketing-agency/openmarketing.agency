@@ -15,7 +15,7 @@ from agent.runtime_scope import bind_profile_scope
 from hermes_cli import kanban_db
 from hermes_cli.kanban_db_dispatch import WORKER_OUTPUT_SEP
 from hermes_cli.oma_campaigns.install import _campaigns_dir
-from hermes_cli.oma_campaigns.publications import PublicationError, _campaign
+from hermes_cli.oma_campaigns.publications import PublicationError, _campaign, _directory_terms
 from hermes_cli.oma_campaigns.storage import campaign_data_exists, connect_campaign_data
 from hermes_cli.oma_workspace.errors import WorkspaceError
 from hermes_cli.sqlite_safe_read import connect_tracked
@@ -86,7 +86,7 @@ def _publication_item(campaign_id: str, campaign: str, row: sqlite3.Row) -> Atte
     account = draft.get("account") if isinstance(draft.get("account"), dict) else {}
     title = _chat_text(content.get("title"), 160)
     platform = _chat_text(draft.get("platform"), 64).replace("_", " ").replace("-", " ").title()
-    kind = {"post": "Post", "reply": "Reply"}.get(draft.get("kind"), "")
+    kind = {"post": "Post", "reply": "Reply", "directory-listing": "Directory listing"}.get(draft.get("kind"), "")
     handle = _chat_text(account.get("handle") or account.get("name"), 80)
     meta = " · ".join(part for part in (platform, kind, handle) if part)
     media = [item for item in content.get("media") or [] if isinstance(item, dict)]
@@ -95,11 +95,13 @@ def _publication_item(campaign_id: str, campaign: str, row: sqlite3.Row) -> Atte
     columns = row.keys()
     scheduled = row["scheduled_at"] if "scheduled_at" in columns else None
     release = f"Release time: {_chat_text(scheduled, 40)}" if isinstance(scheduled, str) and scheduled else "No release time set."
+    terms = _directory_terms(draft)
+    terms_note = "Approving accepts the directory terms at " + terms if terms else ""
     return AttentionItem(
         (campaign_id, row["id"], row["revision"]),
         f"{campaign} · {title}" if title else f"{campaign} · publication {row['id'][:8]}",
         "/approvals#publication-" + quote(campaign_id + "-" + row["id"], safe=""),
-        preview="\n\n".join(part for part in (meta, _chat_block(content.get("text"), 700), attachments, release) if part),
+        preview="\n\n".join(part for part in (meta, terms_note, _chat_block(content.get("text"), 700), attachments, release) if part),
         image_url=image,
         schedule_version=row["schedule_version"] if "schedule_version" in columns else 0,
     )

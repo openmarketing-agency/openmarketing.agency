@@ -21,6 +21,9 @@ const publication = nativeCampaignPublication
   .refine((value) => (value.content.text.trim() || value.content.media?.length) && (value.kind !== "reply" || value.target))
   .transform(({ account, content, target, approval, result, ...value }) => ({
     id: value.id, revision: value.revision, status: value.status, platform: value.platform, kind: value.kind,
+    ...(value.directory_state && { directoryState: value.directory_state }),
+    ...(value.directory_terms_url && { directoryTermsUrl: value.directory_terms_url }),
+    ...(value.kind === "directory-listing" && result && "error" in result && { directoryIssue: result.error }),
     awaitingPublisher: value.status === "approved" && value.task_id === null,
     scheduledAt: value.scheduled_at ?? null, scheduleVersion: value.schedule_version ?? 0,
     scheduleEditable: value.schedule_editable ?? false, scheduledHold: value.scheduled_hold ?? false,

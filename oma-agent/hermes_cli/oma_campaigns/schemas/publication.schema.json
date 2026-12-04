@@ -6,7 +6,7 @@
   "required": ["kind", "content"],
   "properties": {
     "platform": {"type": "string", "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*(?![\\s\\S])", "maxLength": 64},
-    "kind": {"enum": ["post", "reply"]},
+    "kind": {"enum": ["post", "reply", "directory-listing"]},
     "scheduled_at": {
       "type": "string",
       "description": "Optional release instant with explicit UTC or numeric offset (for example 2035-01-01T09:30:00+05:45)."
@@ -48,8 +48,23 @@
       }
     }
   },
-  "if": {"properties": {"kind": {"const": "post"}}},
-  "then": {"not": {"required": ["target"]}},
+  "allOf": [
+    {
+      "if": {"properties": {"kind": {"const": "post"}}},
+      "then": {"not": {"required": ["target"]}}
+    },
+    {
+      "if": {"properties": {"kind": {"const": "directory-listing"}}},
+      "then": {
+        "required": ["platform", "account", "target"],
+        "properties": {
+          "platform": {"enum": ["toolfound-mcp", "azn8", "another-directory", "curlship", "nowfound", "awesome-tools", "saas-page", "shapeless-directory", "feedmystartup", "indielineup", "theaitoolsdir", "thedevtoolsdir"]},
+          "target": {"required": ["url"]},
+          "content": {"required": ["title"], "not": {"required": ["media"]}}
+        }
+      }
+    }
+  ],
   "$defs": {
     "id": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^\\S+(?![\\s\\S])"},
     "label": {"type": "string", "maxLength": 256},

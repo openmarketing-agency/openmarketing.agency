@@ -15,21 +15,38 @@ import { Button } from "@/components/ui/button";
 const platformLabels: Record<string, string> = {
   x: "X", twitter: "X", linkedin: "LinkedIn", discord: "Discord", facebook: "Facebook",
   instagram: "Instagram", reddit: "Reddit", slack: "Slack", email: "Email", wordpress: "WordPress", ghost: "Ghost",
+  "toolfound-mcp": "Toolfound", azn8: "AZN8", "another-directory": "Another Directory",
+  curlship: "CurlShip", nowfound: "NowFound", "awesome-tools": "Awesome Tools", "saas-page": "SaaS Page",
+  "shapeless-directory": "Shapeless Directory",
+  feedmystartup: "FeedMyStartup",
+  indielineup: "IndieLineup", theaitoolsdir: "TheAIToolsDir", thedevtoolsdir: "TheDevToolsDir",
 };
 const statusLabels: Partial<Record<string, string>> = {
   draft: "Draft", pending_approval: "Needs approval", approved: "Approved", queued: "Queued",
   publishing: "Publishing", published: "Published", failed: "Publishing failed",
   rejected: "Rejected", superseded: "Superseded",
 };
-const kindLabels: Record<string, string> = { post: "Post", reply: "Reply", comment: "Comment", email: "Email" };
+const kindLabels: Record<string, string> = { post: "Post", reply: "Reply", comment: "Comment", email: "Email", "directory-listing": "Directory listing" };
+const directoryStatusLabels: Record<string, string> = {
+  prepared: "Waiting to submit", submitting: "Submitting", "awaiting-verification": "Waiting for verification email",
+  verifying: "Checking verification", "ready-to-publish": "Verified · waiting to publish",
+  "publishing-listing": "Publishing listing", queued: "Launch queued", live: "Live", blocked: "Needs attention",
+  failed: "Submission failed", unknown: "Checking submission status",
+};
 const numberFormat = new Intl.NumberFormat("en");
 
 type Entry = { campaignId: string; publication: CampaignPublication };
 type Filter = "pending" | "all";
 
 const entryKey = ({ campaignId, publication }: Entry) => campaignId + "/" + publication.id;
-const statusLabel = ({ status, awaitingPublisher, scheduledHold }: CampaignPublication) => awaitingPublisher
-  ? "Approved · waiting for publisher" : scheduledHold ? "Approved · scheduled" : statusLabels[status] ?? status.replaceAll("_", " ");
+function statusLabel({ status, awaitingPublisher, scheduledHold, directoryState, platform }: CampaignPublication) {
+  if (directoryState === "awaiting-verification" && platform === "nowfound") return "Waiting for maker confirmation";
+  if (directoryState === "queued" && platform === "feedmystartup") return "Submitted for editorial review";
+  if (directoryState) return directoryStatusLabels[directoryState];
+  if (awaitingPublisher) return "Approved · waiting for publisher";
+  if (scheduledHold) return "Approved · scheduled";
+  return statusLabels[status] ?? status.replaceAll("_", " ");
+}
 
 function describe(publication: CampaignPublication) {
   const { account, platform, kind } = publication;
@@ -72,6 +89,8 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
 }) {
   const [plain, setPlain] = useState(false);
   const { account, content, target, result, status, id, revision, approval } = publication;
+  const structuredListing = publication.kind === "directory-listing" && !["toolfound-mcp", "curlship"].includes(publication.platform);
+  const usesVerificationInbox = ["toolfound-mcp", "azn8", "nowfound"].includes(publication.platform);
   const { accountName, meta } = describe(publication);
   const characters = [...content.text].length;
   return (
@@ -97,27 +116,39 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
               onClick={() => onMove(1)}><ChevronRight size={16} aria-hidden="true" /></Button>
           </div>}
         </div>
+        {status === "pending_approval" && publication.directoryTermsUrl && <p>
+          Approving this submission accepts the{" "}
+          <a href={publication.directoryTermsUrl} target="_blank" rel="noreferrer">directory terms</a>.
+        </p>}
         {(status === "pending_approval" || publication.scheduledAt) && <PublicationApproval
           key={`${revision}:${publication.scheduleVersion}:${status}`} campaignId={campaignId} publication={publication} />}
       </header>
 
       <div className="publication-review-body" role="region" aria-label="Publication content" tabIndex={0}>
-        {target && (publication.platform === "wordpress" && publication.kind === "post"
+        {target && ((publication.platform === "wordpress" && publication.kind === "post") || publication.kind === "directory-listing"
           ? <figure className="publication-target"><figcaption>
-            Destination{target.author ? `: ${target.author}` : ""}
+            {publication.kind === "directory-listing" ? "Product website" : "Destination"}{target.author ? `: ${target.author}` : ""}
             {target.url && <a href={target.url} target="_blank" rel="noreferrer">{target.url} <ArrowUpRight size={13} aria-hidden="true" /></a>}
             {!target.url && !target.author && ": WordPress site"}
           </figcaption></figure>
           : <ReplyTarget target={target} />)}
+        {publication.kind === "directory-listing" && <p>
+          {usesVerificationInbox ? "Verification inbox" : "Listing contact"} {account.id}
+        </p>}
+        {publication.kind === "directory-listing" && publication.platform === "curlship" &&
+          <p>CurlShip builds the public listing from the approved product page.</p>}
+        {publication.kind === "directory-listing" && publication.platform === "feedmystartup" &&
+          <p>Recipient contact@feedmystartup.com</p>}
+        {publication.directoryIssue && <p role="status">{publication.directoryIssue}</p>}
         {content.text && <section className="publication-copy-section" aria-label="Post copy">
           <div className="publication-copy-toolbar">
             <span>{numberFormat.format(characters)} {characters === 1 ? "character" : "characters"}</span>
-            <div className="publication-view-toggle" role="group" aria-label="Copy view">
+            {!structuredListing && <div className="publication-view-toggle" role="group" aria-label="Copy view">
               <button type="button" aria-pressed={!plain} onClick={() => setPlain(false)}>Formatted</button>
               <button type="button" aria-pressed={plain} onClick={() => setPlain(true)}>Exact text</button>
-            </div>
+            </div>}
           </div>
-          {plain
+          {plain || structuredListing
             ? <pre className="publication-copy-plain">{content.text}</pre>
             : <MarkdownContent className="doc-compact publication-copy" text={content.text} plain />}
         </section>}

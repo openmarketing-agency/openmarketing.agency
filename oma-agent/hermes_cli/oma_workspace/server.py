@@ -3134,15 +3134,18 @@ def main():
         raise SystemExit("Invalid workspace service credential.")
     os.umask(0o077)
     with WorkspaceHTTPServer((host, port), Path(os.environ["HERMES_HOME"]) / "oma", workspace_key) as server:
+        from hermes_cli.oma_campaigns.directory_listings import DirectoryRecoveryWorker
         from .publication_recovery import PublicationRecoveryWorker
 
         pending = pending_campaign_pauses(server.root)
         if pending:
             Thread(target=recover_campaign_pauses, args=(server.root, pending, server.edit_lock), daemon=True).start()
         recovery = PublicationRecoveryWorker(server.root.parent, edit_lock=server.edit_lock)
+        directories = DirectoryRecoveryWorker(server.root.parent)
         try:
             server.serve_forever()
         finally:
+            directories.stop()
             recovery.stop()
 
 

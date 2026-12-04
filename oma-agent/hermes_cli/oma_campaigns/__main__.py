@@ -60,6 +60,17 @@ def main(argv=None) -> int:
     commands.add_parser("create", help="Create a paused campaign with its team and Kanban board").add_argument("path", type=Path)
     commands.add_parser("install", help="Provision a legacy saved campaign definition without starting it").add_argument("id")
     commands.add_parser("integrations", help="List brand-derived candidate integrations")
+    directories = commands.add_parser("directories", help="Find directory candidates in the bundled catalog")
+    directories.add_argument("query", nargs="?", default="")
+    directories.add_argument("--niche")
+    directories.add_argument("--automated", action="store_true", help="Show directories with supported automatic submission")
+    directories.add_argument("--limit", type=int, default=20)
+    submit = commands.add_parser("directory-submit", help="Queue an approved directory listing from the publisher task")
+    submit.add_argument("publication_id")
+    submit.add_argument("revision", type=int)
+    commands.add_parser("directory-status", help="Read a listing attempt from its campaign profile").add_argument("publication_id")
+    saas_page_key = commands.add_parser("directory-saas-page-key", help="Store the operator-created SaaS Page API key from standard input")
+    saas_page_key.add_argument("email", help="The connected Gmail address used to create the SaaS Page key")
     commands.add_parser("analytics-status", help="Read campaign analytics refresh status").add_argument("id")
     commands.add_parser("analytics-save", help="Save observed analytics from a JSON array on stdin").add_argument("id")
     read = commands.add_parser("analytics-read", help="Read saved campaign observations without calling providers")
@@ -125,6 +136,34 @@ def main(argv=None) -> int:
             validate_record(args.kind, record, args.path)
             _check_reserved_skills(args.kind, record)
             print(json.dumps({"kind": args.kind, "valid": True}))
+            return 0
+        if args.command == "directories":
+            from .directory_catalog import match_directories
+
+            matches = match_directories(args.query, niche=args.niche, limit=args.limit, automated_only=args.automated)
+            print(json.dumps({"directories": matches}, indent=2))
+            return 0
+        if args.command == "directory-saas-page-key":
+            from .directory_provider import DirectoryGmail
+            from .directory_saaspage import save_api_key
+
+            home = default_home()
+            email = args.email.lower()
+            DirectoryGmail(home).mailbox(email)
+            save_api_key(home, sys.stdin.read(513).strip(), email)
+            print(json.dumps({"platform": "saas-page", "configured": True}))
+            return 0
+        if args.command in {"directory-submit", "directory-status"}:
+            from .directory_listings import start_submission, submission_status
+            from .publications import _agent_campaign, _campaign
+
+            home, campaign_id, agent_id = _agent_campaign()
+            _, config = _campaign(home, campaign_id)
+            if agent_id not in config["agents"]:
+                raise ValueError("This profile does not belong to the campaign.")
+            result = (start_submission(home, campaign_id, agent_id, args.publication_id, args.revision)
+                      if args.command == "directory-submit" else submission_status(home, campaign_id, args.publication_id))
+            print(json.dumps(result, indent=2))
             return 0
         writes = ("analytics-save", "analytics-collector-save", "analytics-collector-test", "analytics-collect")
         home = (_analytics_home(args.id, write=args.command in writes)

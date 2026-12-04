@@ -66,6 +66,31 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.match(review, /Published ID 42/);
   assert.doesNotMatch(review, /Replying to|Approve and queue|Post now/);
 
+  const listing = renderToStaticMarkup(createElement(PublicationReview, {
+    campaignId: "seo", publication: { ...publication("listing", "pending_approval", "Approved description"),
+      platform: "toolfound-mcp", kind: "directory-listing",
+      account: { id: "listings@product.example", displayName: "", handle: "", avatar: "" },
+      content: { text: "Approved description", title: "Example product", media: [] },
+      target: { providerId: "product.example", url: "https://product.example/", author: "", text: "" },
+    },
+  }));
+  assert.match(listing, /Toolfound · Directory listing/);
+  assert.match(listing, /Product website.*https:\/\/product\.example\//);
+  assert.match(listing, /Verification inbox listings@product\.example/);
+  assert.match(listing, /Approve and queue/);
+  assert.doesNotMatch(listing, /Replying to/);
+
+  const structured = renderToStaticMarkup(createElement(PublicationReview, {
+    campaignId: "seo", publication: { ...publication("azn8", "publishing", '{"tagline":"Exact tagline"}'),
+      platform: "azn8", kind: "directory-listing", directoryState: "ready-to-publish",
+      account: { id: "maker@gmail.com", displayName: "", handle: "", avatar: "" },
+    },
+  }));
+  assert.match(structured, /AZN8 · Directory listing/);
+  assert.match(structured, /Verified · waiting to publish/);
+  assert.match(structured, /Exact tagline/);
+  assert.doesNotMatch(structured, /Copy view/);
+
   const waiting = renderToStaticMarkup(createElement(PublicationReview, {
     campaignId: "seo", publication: { ...publication("waiting", "approved", "Approved copy"), awaitingPublisher: true },
   }));

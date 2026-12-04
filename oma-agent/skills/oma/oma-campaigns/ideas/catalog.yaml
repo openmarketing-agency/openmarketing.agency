@@ -351,10 +351,11 @@ ideas:
   example: podcast-tour
 - id: 34
   name: Directory submissions
-  what: Finds relevant directories and prepares listings for an authorized integration or operator to submit.
+  what: Finds relevant directories and submits eligible listings through supported routes with shared Gmail verification.
   integrations:
   - Hermes web
-  - Toolfound for supported listings
+  - Toolfound MCP
+  - Gmail for email verification
   for:
   - SaaS
   - OSS

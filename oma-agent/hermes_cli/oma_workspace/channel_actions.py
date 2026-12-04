@@ -52,6 +52,10 @@ class ChannelActions:
         from hermes_cli.oma_campaigns.publications import review_pending_publication
 
         preview = review_pending_publication(self.home, campaign, publication)
+        if preview.get("kind") == "directory-listing" and len(preview["content"]["text"]) > _PREVIEW_LIMIT:
+            ref = quote(f"{campaign}-{publication}", safe="")
+            suffix = f" {console_url}/approvals#publication-{ref}" if console_url else ""
+            return "Open Approvals in OMA to review the full directory submission and attachments." + suffix
         now = monotonic()
         item = _Confirmation(
             secrets.token_urlsafe(9), now + _CONFIRM_TTL, campaign, publication,
@@ -111,7 +115,10 @@ def _review_message(preview: dict, item: _Confirmation, console_url: str) -> str
     lines = [f"Review {item.campaign}/{item.publication} · revision {item.revision}",
              f"Destination: {platform} · {destination}"]
     if target:
-        lines.append("Reply target: " + _chat_text(target.get("id") or target.get("url"), 160))
+        if preview.get("kind") == "directory-listing":
+            lines.append("Product website: " + _chat_text(target.get("url"), 160))
+        else:
+            lines.append("Reply target: " + _chat_text(target.get("id") or target.get("url"), 160))
     scheduled = preview.get("scheduled_at")
     lines.append(f"Release: {_chat_text(scheduled, 64)}" if scheduled else "Release: after approval")
     if title := _chat_text(content.get("title"), 120):
@@ -123,5 +130,7 @@ def _review_message(preview: dict, item: _Confirmation, console_url: str) -> str
         lines.append(f"Full review: {console_url}/approvals#publication-{ref}")
     elif len(content.get("text", "")) > _PREVIEW_LIMIT or content.get("media"):
         lines.append("Open Approvals in OMA to review the full content and attachments.")
+    if terms := preview.get("directory_terms_url"):
+        lines.append("Approving this submission accepts the directory terms at " + _chat_text(terms, 160))
     lines.append(f"To approve this revision, send /approval confirm {item.code} within 10 minutes.")
     return "\n".join(lines)

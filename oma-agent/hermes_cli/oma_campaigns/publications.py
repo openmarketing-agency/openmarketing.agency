@@ -18,6 +18,8 @@ from agent.runtime_scope import bind_profile_scope
 from hermes_constants import get_hermes_home
 from hermes_cli import kanban_db
 from hermes_cli.kanban_db_connect import connect_closing, write_txn
+from hermes_cli.oma_campaigns import directory_ledger
+from hermes_cli.oma_campaigns.directory_routes import DIRECTORY_ROUTES
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _status
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.source import (
@@ -122,8 +124,14 @@ def _view(row: sqlite3.Row) -> dict:
         "schedule_version": _schedule_version(row),
         "approval": approval if row["approved_at"] else None,
         "result": result,
+        **({"directory_terms_url": _directory_terms(draft)} if _directory_terms(draft) else {}),
         **({"schedule_editable": True} if row["status"] == "pending_approval" else {}),
     }
+
+
+def _directory_terms(draft: dict) -> str:
+    route = DIRECTORY_ROUTES.get(draft.get("platform")) if draft.get("kind") == "directory-listing" else None
+    return route.review_terms_url if route else ""
 
 
 def list_publications(home: Path, campaign_id: str, *, before: int | None = None, limit: int = 30) -> dict:
@@ -144,6 +152,10 @@ def list_publications(home: Path, campaign_id: str, *, before: int | None = None
     board = config.get("kanban_board")
     states = _publication_task_states(home, board, relevant) if relevant and board else None
     for item in publications:
+        if item["kind"] == "directory-listing":
+            attempt = directory_ledger.get(home, item["id"], campaign_id=campaign_id)
+            if attempt:
+                item["directory_state"] = attempt["state"]
         state, hold = (states or {}).get(item["task_id"], (None, False))
         held = item["status"] == "approved" and bool(item["scheduled_at"] and hold and state == "scheduled")
         future_hold = held and _waiting(item["scheduled_at"])
@@ -187,7 +199,12 @@ def _draft_json(draft: dict) -> str:
 
 def _prepare_draft(draft: dict) -> tuple[str, bool]:
     """A draft is ready for approval once it names its exact platform, account and any reply target."""
-    return _draft_json(draft), "platform" in draft and "account" in draft and (draft["kind"] == "post" or "target" in draft)
+    payload = _draft_json(draft)
+    if draft["kind"] == "directory-listing":
+        from .directory_listings import listing_destination
+
+        listing_destination(draft)
+    return payload, "platform" in draft and "account" in draft and (draft["kind"] == "post" or "target" in draft)
 
 
 def _agent_campaign() -> tuple[Path, str, str]:
@@ -237,7 +254,7 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
             _check_revision(row, revision)
             if row["status"] not in ("draft", "pending_approval"):
                 raise PublicationError(409, "Only drafts and publications awaiting approval can be edited.")
-        automatic = ready and yolo
+        automatic = ready and yolo and not _directory_terms(draft)
         status = ("approved" if automatic else "pending_approval") if ready else "draft"
         if automatic:
             _publisher(home, config)
@@ -262,14 +279,14 @@ def approve_publication(home: Path, campaign_id: str, publication_id: str, revis
                         *, schedule_version: int | None = None, post_now: bool = False,
                         require_pending: bool = False) -> dict:
     directory, config = _campaign(home, campaign_id)
-    if config.get("mode", DEFAULT_CAMPAIGN_MODE) not in ("approve", "control"):
-        raise PublicationError(409, "This campaign does not use manual publication approval.")
     if not isinstance(approver, str) or not 0 < len(approver) <= 128 or not approver.isprintable() or not approver.strip():
         raise PublicationError(422, "A valid approver is required.")
     if not campaign_data_exists(directory):
         raise PublicationError(404, "Publication not found.")
     with connect_campaign_data(directory, write=True) as conn:
         row = _row(conn, publication_id)
+        if config.get("mode", DEFAULT_CAMPAIGN_MODE) not in ("approve", "control") and not _directory_terms(_view(row)):
+            raise PublicationError(409, "This campaign does not use manual publication approval.")
         _check_revision(row, revision)
         if row["status"] == "draft":
             raise PublicationError(409, "Set the publication's exact destination before approving it.")
@@ -352,9 +369,13 @@ def post_publication_now(home: Path, campaign_id: str, publication_id: str, revi
     return _edit_schedule(home, campaign_id, publication_id, revision, schedule_version, status, None)
 
 
-def _task_body(publication_id: str, revision: int) -> str:
+def _task_body(publication_id: str, revision: int, *, directory_listing: bool = False) -> str:
     command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     intro = f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
+    if directory_listing:
+        return (f"{intro}Run `hermes --run-module hermes_cli.oma_campaigns directory-submit {publication_id} {revision}`. "
+                "Record the returned status in this task. OMA follows verification and launch in the background. "
+                "If the command reports a blocker, record it on this task and use the same command after it is resolved.")
     return (f"{intro}Claim the saved revision with `{command} claim {publication_id} {revision}`. "
             f"{PUBLICATION_DELIVERY_GUIDANCE} Before completing this task, run `{command} finish {publication_id} {revision}`. "
             "Pass JSON on stdin with `claim_token` from claim and `result` containing the verified `provider_id` "
@@ -384,11 +405,12 @@ def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, rev
                 or (config.get("mode", DEFAULT_CAMPAIGN_MODE) != "yolo" and not row["approved_by"])):
             return _view(row)
         publisher, board = _publisher(home, config)
+        directory_listing = _view(row)["kind"] == "directory-listing"
         with bind_profile_scope(home, hydrate_secrets=False), connect_closing(board=board) as board_conn:
             task_id = kanban_db.create_task(
                 board_conn, board=board, assignee=publisher, created_by="oma-publications",
-                title=f"Publish publication {publication_id}",
-                body=_task_body(publication_id, revision),
+                title=f"Submit directory listing {publication_id}" if directory_listing else f"Publish publication {publication_id}",
+                body=_task_body(publication_id, revision, directory_listing=directory_listing),
                 idempotency_key=f"oma-publication:{publication_id}:{revision}",
                 publication_hold=_waiting(_schedule(row)),
             )
@@ -400,7 +422,7 @@ def _validate_publish_authority(config: dict, row: sqlite3.Row) -> None:
     mode = config.get("mode", DEFAULT_CAMPAIGN_MODE)
     if (config.get("lifecycle_state", "resumed") != "resumed" or not row["task_id"] or not row["approved_at"]
             or _waiting(_schedule(row))
-            or (mode in ("approve", "control") and not row["approved_by"])):
+            or ((mode in ("approve", "control") or _directory_terms(_view(row))) and not row["approved_by"])):
         raise PublicationError(409, "This revision is not available to publish.")
 
 
@@ -423,7 +445,8 @@ def _active_publisher_task(home: Path, board: str, publisher: str, row: sqlite3.
     return task[4]
 
 
-def claim_publication(home: Path, campaign_id: str, agent_id: str, publication_id: str, revision: int) -> dict:
+def claim_publication(home: Path, campaign_id: str, agent_id: str, publication_id: str, revision: int, *,
+                      directory_listing: bool = False) -> dict:
     directory, config = _campaign(home, campaign_id)
     publisher, board = _publisher(home, config)
     if agent_id != publisher:
@@ -432,9 +455,16 @@ def claim_publication(home: Path, campaign_id: str, agent_id: str, publication_i
         row = _row(conn, publication_id)
         _check_revision(row, revision)
         _validate_publish_authority(config, row)
+        is_listing = _view(row)["kind"] == "directory-listing"
+        if is_listing != directory_listing:
+            raise PublicationError(409, "Use the assigned publication command for this kind of delivery.")
+        if is_listing and row["status"] == "publishing":
+            # The active task may recover a claim interrupted before directory reservation.
+            _active_publisher_task(home, board, publisher, row)
+            return {**_view(row), "claim_token": row["claim_token"]}
         if row["status"] != "approved":
             raise PublicationError(409, "This revision is not available to publish.")
-        if _schedule_version(row):
+        if is_listing or _schedule_version(row):
             _active_publisher_task(home, board, publisher, row)
         token = _claim(conn, row)
         return {**_view(_row(conn, publication_id)), "claim_token": token}

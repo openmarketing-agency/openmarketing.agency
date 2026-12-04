@@ -472,7 +472,10 @@ class OmaNotifications:
             lines = [f"{item.label} · revision {revision}",
                      f"Destination: {platform} · {destination}", f"Release time: {release}"]
             if target:
-                lines.append("Reply target: " + detail_text(target.get("url") or target.get("id") or ""))
+                label = "Product website" if review.get("kind") == "directory-listing" else "Reply target"
+                lines.append(f"{label}: " + detail_text(target.get("url") or target.get("id") or ""))
+            if terms := review.get("directory_terms_url"):
+                lines.append("Approving accepts the directory terms at " + detail_text(terms))
             if content.get("media"):
                 lines.append(f"Attachments: {len(content['media'])} · review all attachments in OMA.")
             return "\n".join([*lines, "", detail_text(content["text"])])
