@@ -61,6 +61,7 @@
       "type": "object", "additionalProperties": false,
       "properties": {
         "market_report": { "$ref": "#/$defs/markdown" },
+        "search_report": { "$ref": "#/$defs/markdown" },
         "competitor_report": { "$ref": "#/$defs/markdown" },
         "competitors": {
           "type": "array",

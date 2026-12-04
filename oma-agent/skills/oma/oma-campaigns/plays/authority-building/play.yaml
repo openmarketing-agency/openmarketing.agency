@@ -1,0 +1,95 @@
+id: authority-building
+version: 1
+name: Authority Building
+summary: Earn relevant links, mentions, listings and reviews that point at the pages that need them, from a verified prospect list and honest, sourced outreach.
+ideas: [28, 29, 33, 34]
+example: example.md
+pairs_with: [podcast-tour, review-asks]
+
+fits:
+  product_types: [saas, devtool, b2b, ecommerce, oss, consumer_app, creator, local]
+  stages: [pre_launch, launch, early, growth]
+  best_when:
+    - Search is a priority and the pages that should rank have few relevant links.
+    - Editors, directories or partners in the category publish lists, reviews or resources.
+  avoid_when:
+    - The brand has nothing true and specific to offer a publisher yet.
+
+outcome: "Publishers and communities that reach {audience} mention {product} and link to its pages, so more of them find it and go on to {conversion}."
+horizon: ongoing
+time_to_signal: Replies within 2 weeks of outreach; placements and referring domains over 1 to 3 months.
+
+requires:
+  - {channel: email, mode: write, fallback: assisted, note: "One-to-one outreach from an authorized mailbox."}
+  - {channel: search_console, mode: read, fallback: research_only, optional: true}
+  - {channel: analytics, mode: read, fallback: research_only, optional: true}
+
+roster:
+  - role: orchestrator
+    does: Owns the prospect and placements log, chooses the owned page each placement should point to, and reads handoffs from Content and AI Search.
+    per_run: The next prospect batch chosen and queued, link targets updated from handoffs, and a five-line review note on placements, replies and referring domains.
+    toolsets: [file, web, skills, memory, session_search, kanban, integrations]
+    reads: [search_console, analytics]
+    untrusted_input: true
+    skills: [link-building, public-relations, analytics]
+  - role: outreach-researcher
+    does: Finds and verifies prospects (link gaps, unlinked mentions, broken links, directories, review platforms), records each venue's policy and contact, and drafts sourced, venue-specific pitches.
+    per_run: Up to 15 verified prospects with audience, evidence, target page and contact or submission policy, plus a pitch or listing draft for each approved one.
+    toolsets: [file, web, browser, skills, memory, kanban, integrations]
+    reads: [search_console]
+    untrusted_input: true
+    skills: [seo-backlinks, link-building, prospecting, directory-submissions, competitors, copywriting, humanizer]
+  - role: publisher
+    does: Sends approved pitches unchanged from the authorized mailbox, submits approved listings, and confirms each live placement.
+    per_run: Every approved pitch sent or listing submitted, each with its receipt, and every new placement verified live.
+    toolsets: [file, web, skills, memory, kanban, integrations]
+    writes: [email]
+    untrusted_input: false
+    skills: [cold-email, copy-editing]
+
+deliverables:
+  - {id: baseline, what: "Mentions, referring domains and reviews today", cadence: once, owner: outreach-researcher, approval: none}
+  - {id: prospect-batch, what: "Verified prospects with target pages", cadence: 2/month, owner: outreach-researcher, approval: batch}
+  - {id: pitch, what: "A venue-specific, sourced pitch or listing", cadence: 10/month, owner: outreach-researcher, approval: per_item}
+  - {id: placement-check, what: "Live placements and mentions rechecked", cadence: monthly, owner: outreach-researcher, approval: none}
+
+jobs:
+  - id: campaign-review
+    owner: orchestrator
+    cadence: weekly
+    checks:
+      - Replies, placements and new mentions since the last review
+      - Pitches and listings on the board against the plan
+      - Handoff briefs from Content and AI Search in this campaign's handoff folder
+    max_items: 30
+
+kpis:
+  leading: [Verified prospects, Pitches sent, Reply rate]
+  lagging: [Relevant referring domains to target pages, Live mentions, Review count and rating]
+  targets: after_baseline
+  baseline_weeks: 4
+
+limits:
+  pitches_per_week: 15
+  follow_ups_per_pitch: 1
+  paid_placements: 0
+  review_incentives: 0
+
+slots:
+  - {id: product, required: true, source: brand, ask: "What the product is and the facts a publisher can check."}
+  - {id: audience, required: true, source: playbook, ask: "Who the publications and communities reach."}
+  - {id: conversion, required: true, source: playbook, ask: "What a reader should do next."}
+  - {id: link_targets, required: true, source: research, ask: "The owned pages that most need links, from the keyword map."}
+  - {id: sender, required: false, source: integration, ask: "The authorized outreach mailbox."}
+
+kickoff:
+  - {owner: outreach-researcher, task: "Record the baseline of mentions, referring domains and reviews, and list the link gap against the search foundation's ranking domains."}
+  - {owner: orchestrator, task: "Choose the first link targets from the keyword map and confirm the outreach mailbox and authority."}
+
+plan:
+  - Record the baseline and choose the link targets.
+  - Build a verified prospect list from link gaps, unlinked mentions, broken links, directories and review platforms.
+  - Send approved, sourced pitches and listings from the authorized mailbox, one follow-up at most.
+  - Recheck placements monthly and move effort to the venues that reply and link.
+
+rules: rules.md

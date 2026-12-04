@@ -23,7 +23,7 @@ import { mergeActivity, type ActivityKind, type FeedItem, type ResearchActivity,
 import type { OnboardingProgress } from "@/lib/server/onboarding-progress";
 
 const icons: Record<StepId, LucideIcon> = {
-  brand: Fingerprint, market: TrendingUp, posts: MessagesSquare, playbook: BookOpen, campaigns: Megaphone,
+  brand: Fingerprint, market: TrendingUp, search: Search, posts: MessagesSquare, playbook: BookOpen, campaigns: Megaphone,
 };
 const activityIcons: Record<ActivityKind, LucideIcon> = { page: Globe, search: Search, file: FileText, image: ImageIcon, step: Sparkles };
 const stateLabel = { waiting: "Waiting", running: "In progress", done: "Done", blocked: "Needs attention" } as const;
@@ -177,8 +177,8 @@ export function ProgressView({ initial, site }: { initial?: OnboardingProgress; 
   );
 }
 
-const placeholderSteps: ResearchStep[] = (["brand", "market", "posts", "playbook", "campaigns"] as const).map((id) => ({
-  id, label: { brand: "Brand", market: "Market", posts: "Social posts", playbook: "Playbook", campaigns: "Campaigns" }[id],
+const placeholderSteps: ResearchStep[] = (["brand", "market", "search", "posts", "playbook", "campaigns"] as const).map((id) => ({
+  id, label: { brand: "Brand", market: "Market", search: "Search", posts: "Social posts", playbook: "Playbook", campaigns: "Campaigns" }[id],
   state: "waiting", now: "", startedAt: null, completedAt: null, problem: "",
 }));
 

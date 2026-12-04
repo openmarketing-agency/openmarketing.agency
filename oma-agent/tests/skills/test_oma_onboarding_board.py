@@ -6,6 +6,7 @@ real Kanban fence, it refuses every call from a card worker's commands (``HERMES
 
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import subprocess
@@ -121,6 +122,27 @@ def _write(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data))
 
 
+REQUIRED_WORKSTREAMS = {
+    "technical": ("page-speed", "crawl-index", "rendering", "structured-data", "architecture", "monitoring"),
+    "content": ("keyword-map", "commercial-pages", "new-content", "refresh-consolidation", "internal-links"),
+    "ai-search": ("question-set", "citation-baseline", "source-gaps", "eligibility", "answer-assets",
+                  "entity-consistency", "resample"),
+    "authority": ("mentions-baseline", "link-targets", "link-gap", "unlinked-mentions", "listings", "reviews-profiles"),
+    "local": ("profile-audit", "nap-consistency", "location-pages", "reviews", "map-sampling"),
+}
+
+
+def _workstreams(area: str) -> dict:
+    """Every required workstream of an area, selected."""
+    return {name: "selected" for name in REQUIRED_WORKSTREAMS[area]}
+
+
+def _scoped(cid: str, deliverable: str = "Audit the public pages.") -> dict:
+    return {"id": cid, "name": cid.replace("-", " ").title(), "description": deliverable,
+            "agents": ["orchestrator", "publisher"],
+            "execution": {"first_deliverable": deliverable, "evidence": ["research/search.md"], "writes": []}}
+
+
 @pytest.mark.platforms("posix")
 def test_brand_core_validates_with_bundled_launcher_interface(board):
     brand = "oma/brand/brand config.yaml"
@@ -182,11 +204,14 @@ def test_start_builds_the_first_stage_and_waits_without_scheduling_anything(boar
     assert tasks().keys() == first.keys(), "a second start returns the same cards"
 
     parents = _parents(first)
-    assert len(first) == 4 and first["Brand: website, channels, integrations, docs"]["parents"] == []
+    assert len(first) == 5 and first["Brand: website, channels, integrations, docs"]["parents"] == []
     assert "board.py" in first["Strategy: playbook and campaigns"]["body"]
+    assert parents("Brand: search foundation") == {"Brand: website, channels, integrations, docs"}
     assert parents("Strategy: playbook and campaigns") == {
-        "Brand: website, channels, integrations, docs", "Brand: market research",
+        "Brand: website, channels, integrations, docs", "Brand: market research", "Brand: search foundation",
         "Creatives: the brand's own posts and summary"}
+    search = first["Brand: search foundation"]["body"]
+    assert "validate_search.py" in search and not re.search(r"\{[a-z_]+\}", search), "every placeholder is rendered"
     assert not [title for title in first if "ompetitor" in title or "epository" in title]
     own = first["Creatives: the brand's own posts and summary"]["body"]
     assert "--defer" in own and "{" not in own
@@ -283,7 +308,7 @@ def test_confirm_adds_the_deferred_stage_once_and_schedules_provisioning(board):
     assert tasks().keys() == cards.keys() and len(board.cron()) == 1, "a second confirm adds nothing"
 
     parents = _parents(cards)
-    assert len(cards) == 12 and not [title for title in cards if "ompetitor" in title or " ads" in title]
+    assert len(cards) == 13 and not [title for title in cards if "ompetitor" in title or " ads" in title]
     assert parents("Brand: design system") == {"Brand: screenshots and visual assets",
                                                "Creatives: the brand's own posts and summary"}
     assert parents("Strategy: playbook refresh") == {"Strategy: playbook and campaigns", "Brand: design system"}
@@ -476,13 +501,15 @@ def test_search_priority_requires_independent_campaigns_without_write_access(boa
         )
     ]
     coverage = {
-        "content": {"campaign": "buyer-guides", "rationale": "Search demand is comparison-led."},
+        "content": {"campaign": "buyer-guides", "rationale": "Search demand is comparison-led.",
+                    "workstreams": _workstreams("content")},
         "technical": {"rationale": "Repository access is unavailable."},
         "authority": {"rationale": "The store is prelaunch."},
-        "ai-search": {"campaign": "buyer-guides", "rationale": "The same comparison pages need citation sampling."},
+        "ai-search": {"campaign": "buyer-guides", "rationale": "The same comparison pages need citation sampling.",
+                      "workstreams": _workstreams("ai-search")},
         "local": {"rationale": "The store sells online and has no customer-facing locations."},
     }
-    proposal = {"campaigns": scoped[:1], "seo": {"priority": True, "coverage": coverage}}
+    proposal = {"campaigns": scoped[:1], "seo": {"priority": True, "tier": "standard", "coverage": coverage}}
     command = ("campaigns", str(home), str(plan), "--require-seo-coverage")
     _write(plan, proposal)
     refused = board.cli(*command)
@@ -492,15 +519,16 @@ def test_search_priority_requires_independent_campaigns_without_write_access(boa
     assert not (home / "oma/campaigns").exists()
 
     proposal["campaigns"] = scoped
-    coverage["technical"]["campaign"] = "buyer-guides"
-    coverage["authority"]["campaign"] = "proof-and-press"
+    coverage["technical"].update(campaign="buyer-guides", workstreams=_workstreams("technical"))
+    coverage["authority"].update(campaign="proof-and-press", workstreams=_workstreams("authority"))
     _write(plan, proposal)
     refused = board.cli(*command)
     assert refused.returncode != 0
     assert "AI Search may share the Content campaign" in refused.stderr
     assert not (home / "oma/campaigns").exists()
 
-    coverage["technical"] = {"campaign": "store-release-checks", "rationale": "The storefront is public."}
+    coverage["technical"] = {"campaign": "store-release-checks", "rationale": "The storefront is public.",
+                             "workstreams": _workstreams("technical")}
     coverage["authority"]["rationale"] = "Public prospect research can start before outreach."
     content_geo = coverage["ai-search"].pop("campaign")
     _write(plan, proposal)
@@ -751,3 +779,98 @@ def test_change_requests_revise_the_plan_before_confirmation(board):
     run("confirm", str(home), worker=False)
     late = board.cli("revise", str(home), "--request-file", str(request), worker=False)
     assert late.returncode != 0 and "already confirmed" in late.stderr
+
+
+def _search_program(tier: str, campaigns: list[dict], owners: dict[str, str]) -> dict:
+    coverage = {area: {"rationale": f"Evidence for {area}."} for area in REQUIRED_WORKSTREAMS}
+    for area, cid in owners.items():
+        coverage[area].update(campaign=cid, workstreams=_workstreams(area))
+    return {"campaigns": campaigns, "seo": {"priority": tier != "lean", "tier": tier, "coverage": coverage}}
+
+
+@pytest.mark.platforms("posix")
+def test_owned_seo_areas_decide_every_required_workstream_before_drafts_are_saved(board):
+    home = board.home
+    plan = home / "plan.yaml"
+    command = ("campaigns", str(home), str(plan), "--require-seo-coverage")
+    campaigns = [_scoped("content"), _scoped("site-health"), _scoped("authority")]
+    owners = {"content": "content", "ai-search": "content", "technical": "site-health", "authority": "authority"}
+
+    def refused(change) -> str:
+        proposal = _search_program("standard", campaigns, owners)
+        change(proposal["seo"])
+        _write(plan, proposal)
+        result = board.cli(*command)
+        assert result.returncode != 0
+        assert not (home / "oma/campaigns").exists()
+        return result.stderr
+
+    def content(seo):
+        return seo["coverage"]["content"]["workstreams"]
+
+    assert "must decide keyword-map" in refused(lambda seo: content(seo).pop("keyword-map"))
+    assert "is deferred; give its `reason`" in refused(
+        lambda seo: content(seo).update({"internal-links": {"decision": "deferred"}}))
+    assert "unknown workstreams backlinks" in refused(lambda seo: content(seo).update(backlinks="selected"))
+    assert "must be one of selected" in refused(lambda seo: content(seo).update({"keyword-map": "maybe"}))
+    assert "must select at least one workstream" in refused(lambda seo: seo["coverage"]["content"].update(
+        workstreams={name: {"decision": "not_applicable", "reason": "No blog."}
+                     for name in REQUIRED_WORKSTREAMS["content"]}))
+    assert "`seo.tier`" in refused(lambda seo: seo.pop("tier"))
+    assert "use `seo.tier: lean` when search is secondary" in refused(lambda seo: seo.update(tier="lean"))
+
+    proposal = _search_program("standard", campaigns, owners)
+    proposal["seo"]["coverage"]["content"]["workstreams"].update(
+        {"refresh-consolidation": {"decision": "deferred", "reason": "Only nine posts exist."}, "glossary": "selected"})
+    _write(plan, proposal)
+    assert [draft["id"] for draft in json.loads(board.run(*command))["drafts"]] == ["content", "site-health", "authority"]
+
+
+@pytest.mark.platforms("posix")
+def test_comprehensive_program_gives_ai_search_its_own_campaign_and_up_to_seven_cards(board):
+    run, home = board.run, board.home
+    _start(run, home)
+    plan = home / "plan.yaml"
+    command = ("campaigns", str(home), str(plan), "--require-seo-coverage")
+    seo = [_scoped("content"), _scoped("site-health"), _scoped("authority"), _scoped("ai-answers")]
+    others = [{"id": cid, "name": cid.title(), "description": "Other marketing work.", "agents": ["orchestrator", "publisher"]}
+              for cid in ("social", "email", "launch")]
+
+    shared = {"content": "content", "ai-search": "content", "technical": "site-health", "authority": "authority"}
+    _write(plan, _search_program("comprehensive", seo + others, shared))
+    result = board.cli(*command)
+    assert result.returncode != 0 and "gives AI Search its own campaign" in result.stderr
+
+    owners = {**shared, "ai-search": "ai-answers"}
+    _write(plan, _search_program("standard", seo + others, owners))
+    result = board.cli(*command)
+    assert result.returncode != 0 and "give 1 to 5 campaigns (up to 7 when `seo.tier` is comprehensive)" in result.stderr
+
+    _write(plan, _search_program("comprehensive", seo + others, owners))
+    assert len(json.loads(run(*command))["drafts"]) == 7
+    board.finish(*board.tasks())
+    run("confirm", str(home), worker=False)
+    assert {"Campaign 6: agents and plan", "Campaign 7: agents and plan"} <= board.tasks().keys()
+    assert "agents and plan for `launch`" in run("brief", str(home), "campaign-7")
+
+    content = run("brief", str(home), "campaign-1")
+    assert "## SEO scope" in content and '"tier": "comprehensive"' in content
+    assert "keyword-map" in content and "question-set" not in content
+    assert "question-set" in run("brief", str(home), "campaign-4")
+    assert "## SEO scope" not in run("brief", str(home), "campaign-5")
+
+
+@pytest.mark.platforms("posix")
+def test_secondary_search_may_still_scope_an_owned_area_in_a_lean_program(board):
+    home = board.home
+    plan = home / "plan.yaml"
+    command = ("campaigns", str(home), str(plan), "--require-seo-coverage")
+    proposal = _search_program("lean", [_scoped("guides")], {"content": "guides"})
+    proposal["seo"]["coverage"]["content"]["workstreams"].pop("internal-links")
+    _write(plan, proposal)
+    result = board.cli(*command)
+    assert result.returncode != 0 and "must decide internal-links" in result.stderr
+    proposal["seo"]["coverage"]["content"]["workstreams"]["internal-links"] = "selected"
+    _write(plan, proposal)
+    assert json.loads(board.run(*command))["drafts"][0]["id"] == "guides"
+    assert "## SEO scope" in board.run("brief", str(home), "campaign-1")

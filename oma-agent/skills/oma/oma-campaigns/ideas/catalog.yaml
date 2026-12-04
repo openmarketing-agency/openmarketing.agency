@@ -215,8 +215,8 @@ ideas:
   for:
   - All
   section: Website, SEO and blog
-  example: null
-  note: See references/seo-capabilities.md for technical crawl and fix workflows.
+  example: technical-seo-sweep
+  note: See references/seo-capabilities.md for the Technical SEO & Site Health workstreams.
 - id: 22
   name: AI search and citations
   what: Samples answers, identifies cited-source gaps, and improves owned pages with first-hand evidence.
@@ -226,8 +226,8 @@ ideas:
   for:
   - All
   section: Website, SEO and blog
-  example: null
-  note: See references/seo-capabilities.md for AI search scope and when to combine it with content SEO.
+  example: ai-search-citations
+  note: See references/seo-capabilities.md for AI search scope and when it may share the Content campaign.
 - id: 23
   name: Analytics-driven page fixes
   what: Finds weak pages in analytics and ships copy and call-to-action fixes.
@@ -299,7 +299,7 @@ ideas:
   for:
   - All
   section: Links and PR
-  example: podcast-tour
+  example: authority-building
 - id: 29
   name: Broken link building
   what: Offers your page to replace dead links on resource pages.
@@ -309,7 +309,7 @@ ideas:
   for:
   - All
   section: Links and PR
-  example: podcast-tour
+  example: authority-building
 - id: 30
   name: Journalist source requests
   what: Answers reporters looking for expert quotes, using founder quotes.
@@ -348,7 +348,7 @@ ideas:
   for:
   - All
   section: Links and PR
-  example: podcast-tour
+  example: authority-building
 - id: 34
   name: Directory submissions
   what: Finds relevant directories and submits eligible listings through supported routes with shared Gmail verification.
@@ -360,7 +360,7 @@ ideas:
   - SaaS
   - OSS
   section: Links and PR
-  example: podcast-tour
+  example: authority-building
 - id: 35
   name: Founder story pitch
   what: Writes the origin story and pitches it to media.

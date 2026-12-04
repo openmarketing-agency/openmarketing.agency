@@ -1,0 +1,104 @@
+id: technical-seo-sweep
+version: 1
+name: Technical SEO Sweep
+summary: Measure page speed, crawl, indexing, rendering and structured data on a fixed sample, decide where content should live, ship scoped fixes, and catch regressions every week.
+ideas: [21]
+example: example.md
+
+fits:
+  product_types: [saas, devtool, b2b, ecommerce, oss, consumer_app, creator, local]
+  stages: [pre_launch, launch, early, growth]
+  best_when:
+    - The site has public templates that search engines can already reach.
+    - Search is a priority, or a launch or migration is coming.
+  avoid_when:
+    - There are no public pages yet.
+
+outcome: "{audience} reach {site} on fast, crawlable, correctly indexed pages, so search can send them to {conversion}."
+horizon: ongoing
+time_to_signal: Lab results move with each fix; index coverage within 2 to 4 weeks; field Core Web Vitals over a 28-day window.
+
+requires:
+  - {channel: site, mode: write, fallback: assisted, note: "Template, configuration and markup changes through the repository or CMS."}
+  - {channel: search_console, mode: read, fallback: research_only}
+  - {channel: analytics, mode: read, fallback: research_only, optional: true}
+
+roster:
+  - role: orchestrator
+    does: Owns the issue backlog and the fixed URL sample, ranks fixes by impact and effort, and runs the weekly review against the dated baseline.
+    per_run: The next roadmap step queued as one task, the backlog re-ranked, and a five-line review note comparing this week's sample with the baseline.
+    toolsets: [file, web, skills, memory, session_search, kanban, integrations]
+    reads: [search_console, analytics]
+    untrusted_input: true
+    skills: [seo-technical, seo-drift, analytics]
+  - role: technical-auditor
+    does: Measures, crawls and inspects the sampled templates, diagnoses each problem down to its cause, and writes fix briefs a developer can act on.
+    per_run: One dated audit section (speed, crawl and index, rendering, structured data or architecture) with each finding tied to URLs or templates, its severity, reproduction steps and pass criterion.
+    toolsets: [file, web, browser, skills, memory, kanban, integrations]
+    reads: [search_console]
+    untrusted_input: true
+    skills: [seo, seo-technical, seo-site-audit, seo-sitemap, seo-google, seo-images, schema, site-architecture]
+  - role: publisher
+    does: Turns approved fix briefs into a scoped pull request or reviewable patch, submits changed sitemaps, and re-runs the pass criterion on the live site.
+    per_run: Each approved fix delivered as a pull request, patch or operator handoff, with the live re-check recorded against its pass criterion.
+    toolsets: [file, web, skills, memory, kanban, integrations]
+    writes: [site]
+    untrusted_input: false
+    skills: [seo-technical, seo-drift]
+
+deliverables:
+  - {id: baseline, what: "Dated page-speed and index baseline on the fixed URL sample", cadence: once, owner: technical-auditor, approval: none}
+  - {id: audit-section, what: "One audit section with ranked, URL-linked findings", cadence: 1/week, owner: technical-auditor, approval: none}
+  - {id: architecture-decision, what: "Where each content host should live and which search properties cover it", cadence: once, owner: technical-auditor, approval: per_item}
+  - {id: fix, what: "A scoped fix as a pull request, patch or operator handoff", cadence: 2/month, owner: publisher, approval: per_item}
+  - {id: regression-report, what: "Weekly re-run of the same sample with new regressions queued", cadence: weekly, owner: technical-auditor, approval: none}
+
+jobs:
+  - id: campaign-review
+    owner: orchestrator
+    cadence: weekly
+    checks:
+      - New audit findings and fixes on the board against the roadmap
+      - The weekly regression report against the dated baseline
+      - Index coverage and crawl errors in Search Console and Bing, where connected
+      - Handoff briefs from other SEO campaigns in this campaign's handoff folder
+    max_items: 30
+  - id: regression-check
+    owner: technical-auditor
+    cadence: weekly
+    checks:
+      - Lab page speed on the fixed URL sample with the same device and settings
+      - Status codes, canonicals and index controls on the same URLs
+      - Structured data on the sampled templates against visible facts
+    max_items: 20
+
+kpis:
+  leading: [Mobile LCP and CLS on the sample, Crawl errors, Valid structured data on sampled templates]
+  lagging: [Field LCP INP and CLS at p75, Important pages indexed, Rich results earned]
+  targets: after_baseline
+  baseline_weeks: 2
+
+limits:
+  sample_urls: 12
+  fixes_in_flight: 3
+  full_crawls_per_month: 1
+
+slots:
+  - {id: site, required: true, source: research, ask: "The hosts and templates in scope, from the search foundation."}
+  - {id: audience, required: true, source: playbook, ask: "Who should reach the site through search."}
+  - {id: conversion, required: true, source: playbook, ask: "What a searcher should do next on the site."}
+  - {id: change_route, required: false, source: research, ask: "How a fix reaches the site: repository, CMS, or the owner."}
+  - {id: properties, required: false, source: integration, ask: "The Search Console and Bing properties and the hosts they cover."}
+
+kickoff:
+  - {owner: technical-auditor, task: "Fix the URL sample from the search foundation and record a dated mobile page-speed baseline with the bottleneck for each template."}
+  - {owner: technical-auditor, task: "Write the architecture and property decision for every host in the search foundation."}
+  - {owner: orchestrator, task: "Confirm which Search Console and Bing properties cover each host and list the missing ones for the operator."}
+
+plan:
+  - Record the dated page-speed baseline on the fixed sample and decide where each content host should live.
+  - Audit crawl, index controls, rendering and structured data on the same sample, one section a week.
+  - Ship the top fixes as pull requests or patches, each with a pass criterion checked on the live site.
+  - Re-run the sample weekly and after each release, and queue confirmed regressions.
+
+rules: rules.md
