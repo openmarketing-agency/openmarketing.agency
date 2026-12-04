@@ -25,6 +25,7 @@ export async function doctor(
   ctx: Context,
   ports?: { http_port: number; https_port: number; private_port?: number; tls: string },
   scheduling = false,
+  releaseUrl?: string,
 ) {
   const checks: DoctorCheck[] = [];
   const add = (name: string, status: DoctorCheck['status'], message: string, hint?: string) =>
@@ -161,7 +162,7 @@ export async function doctor(
         'Enable systemd in /etc/wsl.conf and restart WSL2',
       );
   }
-  const release = appReleaseUrl((await ctx.config().catch(() => null))?.release_url);
+  const release = appReleaseUrl(releaseUrl ?? (await ctx.config().catch(() => null))?.release_url);
   try {
     const response = await fetch(release, { method: 'HEAD', signal: AbortSignal.timeout(3000) });
     const date = response.headers.get('date');

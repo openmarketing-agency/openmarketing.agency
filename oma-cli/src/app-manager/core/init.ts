@@ -67,7 +67,7 @@ export async function init(ctx: Context, options: any, report?: ReportAppProgres
         return { initialized: true, instance_id: config.instance_id, home: ctx.home };
       }
       await op.step('Doctor preflight', async () => {
-        const result = await doctor(ctx, ingress);
+        const result = await doctor(ctx, ingress, false, options.releaseUrl);
         assert(!result.checks.some((c) => c.status === 'fail'), 'DOCTOR_FAILED', 'Doctor found blocking failures', 3);
       }, { stage: 'checking_host' });
       const id = 'inst_' + randomBytes(6).toString('hex');
