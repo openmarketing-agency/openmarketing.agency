@@ -46,6 +46,19 @@ export async function registerUser({ email, password }: UserCreateInput): Promis
   return user;
 }
 
+/**
+ * Host-only recovery for a forgotten password. Sets the installation owner's password
+ * and ends every existing session. Returns undefined when no owner exists yet.
+ */
+export async function resetOwnerPassword(password: string): Promise<User | undefined> {
+  const hash = await passwordHash(password, ErrorCode.UPDATE_USER_INVALID_PASSWORD);
+  const db = getDb();
+  return writeTransaction(db, () => db.prepare(`
+    UPDATE users SET hashed_password = ?, session_version = session_version + 1 WHERE slot = 1
+    RETURNING ${userColumns}
+  `).get(hash) as User | undefined);
+}
+
 export async function updateOwnProfile(user: User, { email, password }: UserUpdateInput): Promise<User> {
   const hash = password === undefined ? undefined : await passwordHash(password, ErrorCode.UPDATE_USER_INVALID_PASSWORD);
   const db = getDb();

@@ -19,6 +19,10 @@ import { lifecycle, stackStatus, withHostingLifecycle, type HostingLifecycle } f
 
 export const hostingHelp = 'Usage: oma hosting enroll --provisioning-url HTTPS_URL --installation-id ID --enrollment-token-stdin';
 export const ownerHelp = 'Usage: oma register --email EMAIL [--password-stdin]';
+export const passwordResetHelp = `Usage: oma reset-password [--password-stdin]
+
+Set a new password for the Console owner from the host and sign out every existing
+session. Use it when the owner password is lost; the Console must be running.`;
 
 function parseOptions(args: string[], values: string[], switches: string[], help: string) {
   const flags = new Map<string, string>();
@@ -49,7 +53,7 @@ async function secretFromStdin() {
   return value;
 }
 
-async function hiddenPassword() {
+async function hiddenPassword(prompt = 'Console owner password (hidden): ') {
   if (!process.stdin.isTTY || !process.stderr.isTTY) throw new Error('Use --password-stdin with redirected input.');
   const blind = new Writable({ write(_chunk, _encoding, done) { done(); } });
   const rl = createInterface({ input: process.stdin, output: blind, terminal: true });
@@ -61,7 +65,7 @@ async function hiddenPassword() {
     finally { process.stderr.write('\n'); }
   }
   try {
-    const password = await read('Console owner password (hidden): ');
+    const password = await read(prompt);
     if (password !== await read('Confirm password (hidden): ')) throw new Error('Passwords do not match.');
     return password;
   } finally { rl.close(); }
@@ -189,6 +193,14 @@ export async function runOwnerRegistration(args: string[]) {
   const { registerOwner } = await import('./owner-bootstrap');
   const password = flags.has('--password-stdin') ? await secretFromStdin() : await hiddenPassword();
   await registerOwner(email, password, dir);
+}
+
+export async function runOwnerPasswordReset(args: string[]) {
+  const flags = parseOptions(args, [], ['--password-stdin'], passwordResetHelp);
+  const { dir } = requireHostingInstallation();
+  const { resetOwnerPassword } = await import('./owner-bootstrap');
+  const password = flags.has('--password-stdin') ? await secretFromStdin() : await hiddenPassword('New Console owner password (hidden): ');
+  await resetOwnerPassword(password, dir);
 }
 
 export function runHostedTunnelStart() {

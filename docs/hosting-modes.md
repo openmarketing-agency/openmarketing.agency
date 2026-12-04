@@ -158,6 +158,10 @@ Run the [OMA verifier](../oma-cli/src/public-access-verifier.ts) on a separate I
 
 For HTTPS, the verifier checks the certificate for the configured name. It requests the Console readiness endpoint or app root without credentials and checks that the response identifies the intended OMA route. It does not follow redirects; for apps, a same-origin redirect with the expected route identity can prove the route is reachable. Keep `X-OMA-Public-Identity` intact at the edge and do not cache verification requests (the `_oma_verify` query parameter identifies them). Public HTTP can be checked without TLS if the verifier is an allowed client. If the route is access-restricted or the check stays pending, use manual confirmation from an authorized client. A successful check is evidence from that verifier at that time, not a promise of ongoing reachability from every network.
 
+## Recover the Console owner
+
+If you lose the owner password, run `oma reset-password` on the host (`sudo /usr/local/bin/oma reset-password` for an administrator-managed stack). It signs out every existing session.
+
 ## Switching safely
 
 - **Preview does not make changes.** It shows the proposed Console address, DNS work, and saved app aliases that could be affected.
