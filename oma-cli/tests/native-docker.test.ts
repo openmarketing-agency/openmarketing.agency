@@ -7,6 +7,8 @@ import { resolveMacDocker, trustedMacDocker } from '../src/native-docker';
 const colima = 'unix:///Users/fixture/.colima/default/docker.sock';
 const brew = '/opt/homebrew/bin/docker';
 const cellar = '/opt/homebrew/Cellar/docker/29.10.0/bin/docker';
+const desktopLink = '/usr/local/bin/docker';
+const desktopBinary = '/Applications/Docker.app/Contents/Resources/bin/docker';
 
 function discovery(host = colima) {
   const contexts: (string | undefined)[] = [];
@@ -66,6 +68,60 @@ test('only caller-owned standard Homebrew paths allow admin-group directory writ
   expect(() => trustedMacDocker(brew, 501, paths)).toThrow('not publicly writable');
   mode = 0o775; target = '/opt/homebrew/Cellar/other/1.0/bin/docker';
   expect(() => trustedMacDocker(brew, 501, paths)).toThrow('not publicly writable');
+});
+
+function desktopPaths({ binary = desktopBinary, bundleUid = 501, overrides = {} }: {
+  binary?: string;
+  bundleUid?: number;
+  overrides?: Record<string, Partial<{ uid: number; gid: number; mode: number }>>;
+} = {}) {
+  return {
+    resolve: (path: string) => path === desktopLink ? binary : path,
+    stat(path: string) {
+      return {
+        uid: path.startsWith('/Applications/') ? bundleUid : 0,
+        gid: path === '/Applications' ? 80 : 0,
+        mode: path === '/Applications' ? 0o775 : 0o755,
+        isFile: () => path === binary,
+        isDirectory: () => path !== binary && path !== desktopLink,
+        isSymbolicLink: () => path === desktopLink,
+        ...overrides[path],
+      };
+    },
+  };
+}
+
+test('caller-owned macOS stacks trust Docker Desktop and revalidate its canonical pin', () => {
+  const paths = desktopPaths();
+  const host = 'unix:///Users/fixture/.docker/run/docker.sock';
+  const fixture = {
+    locate: () => desktopLink,
+    trust: (path: string, uid: number) => trustedMacDocker(path, uid, paths),
+    socket: () => host,
+  };
+  const expected = { binary: desktopBinary, pin: { binary: desktopBinary, host } };
+  const result = resolveMacDocker(undefined, {}, 501, fixture);
+  expect(result).toEqual(expected);
+  expect(resolveMacDocker(result.pin, {}, 501, fixture)).toEqual(expected);
+});
+
+test('administrator-managed macOS stacks still reject admin-group writes for Docker Desktop', () => {
+  expect(() => trustedMacDocker(desktopLink, 0, desktopPaths({ bundleUid: 0 }))).toThrow('not publicly writable');
+});
+
+test('Docker Desktop trust requires the exact bundle path and safe ownership and permissions', () => {
+  const unsafe = [
+    desktopPaths({ binary: '/Applications/Other.app/Contents/Resources/bin/docker' }),
+    desktopPaths({ overrides: { '/Applications': { uid: 501 } } }),
+    desktopPaths({ overrides: { '/Applications': { gid: 20 } } }),
+    desktopPaths({ overrides: { '/Applications': { mode: 0o777 } } }),
+    desktopPaths({ overrides: { '/Applications/Docker.app': { mode: 0o775 } } }),
+    desktopPaths({ overrides: { [desktopBinary]: { mode: 0o775 } } }),
+    desktopPaths({ bundleUid: 502 }),
+  ];
+  for (const paths of unsafe) {
+    expect(() => trustedMacDocker(desktopLink, 501, paths)).toThrow('not publicly writable');
+  }
 });
 
 for (const [fixture, diagnosis] of [

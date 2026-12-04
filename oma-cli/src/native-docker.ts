@@ -11,6 +11,7 @@ export const dockerImagePlatform = (hostPlatform: string) => `linux/${hostPlatfo
 
 const linuxDocker: NativeDockerPin = { binary: '/usr/bin/docker', host: 'unix:///var/run/docker.sock' };
 const defaultMacDocker = '/usr/local/bin/docker';
+const dockerDesktopBinary = '/Applications/Docker.app/Contents/Resources/bin/docker';
 const homebrewPrefixes = ['/opt/homebrew', '/usr/local'];
 const macAdminGid = 80;
 
@@ -28,14 +29,17 @@ export function trustedMacDocker(path: string, uid: number, paths = dockerPaths)
   const cellar = `${homebrewEntry}/Cellar/docker/`;
   const prefix = uid !== 0 && homebrewEntry && real.startsWith(cellar) &&
     /^[^/]+\/bin\/docker$/.test(real.slice(cellar.length)) ? homebrewEntry : undefined;
+  const desktop = uid !== 0 && real === dockerDesktopBinary;
   const trustedOwner = (entry: DockerPathInfo) => entry.uid === 0 || entry.uid === uid;
   const checkDirectories = (path: string) => {
     for (let current = path; ; current = dirname(current)) {
       const entry = paths.stat(current);
-      // Standard Homebrew directories may be writable by macOS administrators,
-      // but never by a regular group or other users. Never allow this under sudo.
-      const brewAdmin = prefix && (current === prefix || current.startsWith(`${prefix}/`)) && entry.gid === macAdminGid;
-      if (!entry.isDirectory() || !trustedOwner(entry) || (entry.mode & (brewAdmin ? 0o002 : 0o022))) throw notTrusted();
+      // macOS allows administrators to manage apps in /Applications. The
+      // Docker Desktop exception applies to this directory for caller-owned stacks.
+      const desktopDirectory = desktop && current === '/Applications' && entry.uid === 0;
+      const brewDirectory = prefix && (current === prefix || current.startsWith(`${prefix}/`));
+      const adminWrite = (desktopDirectory || brewDirectory) && entry.gid === macAdminGid;
+      if (!entry.isDirectory() || !trustedOwner(entry) || (entry.mode & (adminWrite ? 0o002 : 0o022))) throw notTrusted();
       if (current === '/') break;
     }
   };
