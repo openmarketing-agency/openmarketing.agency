@@ -159,6 +159,33 @@ for (const [fixture, diagnosis] of [
   });
 }
 
+test.each([
+  [{ DOCKER_CONTEXT: 'desktop-linux' }, 'Docker Desktop for Linux is not supported'],
+  [{ DOCKER_HOST: 'unix:///home/owner/.docker/desktop/docker.sock' }, 'Docker Desktop for Linux is not supported'],
+  [{ DOCKER_CONTEXT: 'rootless' }, 'Rootless Docker is not supported'],
+  [{ DOCKER_HOST: 'unix:///tmp/xdg/docker.sock' }, 'Rootless Docker is not supported'],
+  [{ DOCKER_HOST: 'tcp://remote.example.test:2375' }, undefined],
+] as const)('Linux preflight rejects Docker override %p', (override, diagnosis) => {
+  const child = Bun.spawnSync([process.execPath, '-e', `
+    import { installedDocker } from './src/native-docker';
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    installedDocker().verify('linux/amd64');
+  `], {
+    cwd: join(import.meta.dir, '..'),
+    env: { HOME: '/home/owner', XDG_RUNTIME_DIR: '/tmp/xdg', ...override },
+    stdout: 'pipe', stderr: 'pipe',
+  });
+  const stderr = child.stderr.toString();
+  expect(child.exitCode).toBe(1);
+  expect(stderr).toContain('Native OMA requires the local rootful Docker socket');
+  expect(stderr).toContain('Unset DOCKER_HOST and DOCKER_CONTEXT');
+  if (diagnosis) expect(stderr).toContain(diagnosis);
+  else {
+    expect(stderr).not.toContain('Docker Desktop for Linux is not supported');
+    expect(stderr).not.toContain('Rootless Docker is not supported');
+  }
+});
+
 describe('unsupported Linux Docker setups get a specific diagnosis', () => {
   const host = (paths: string[], files: Record<string, string> = {}, env: NodeJS.ProcessEnv = { HOME: '/home/owner' }) => ({
     exists: (path: string) => paths.includes(path), read: (path: string) => files[path], env, uid: 1000,

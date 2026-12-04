@@ -62,6 +62,8 @@ const linuxDockerHost = (): LinuxDockerHost => ({
   env: process.env, uid: process.geteuid!(),
 });
 const installEngine = 'Install Docker Engine from Docker\'s apt or dnf repository (https://docs.docker.com/engine/install/), add your account to the docker group, and check `docker info` and `docker compose version` without sudo.';
+const desktopHelp = 'Docker Desktop for Linux is not supported: it runs the engine in a VM, so the Console cannot reach the native Agent over host networking. Use Docker Engine instead, and run `docker context use default` so `docker info` checks the same engine OMA uses.';
+const rootlessHelp = 'Rootless Docker is not supported: OMA needs the rootful engine socket at /var/run/docker.sock.';
 
 /**
  * Name a Linux Docker setup OMA can't use. Only called after the standard
@@ -76,9 +78,9 @@ export function unsupportedLinuxDocker(host = linuxDockerHost()): string | undef
   }
   const context = home ? host.read(`${home}/.docker/config.json`) : undefined;
   if ((home && host.exists(`${home}/.docker/desktop/docker.sock`)) || /"currentContext"\s*:\s*"desktop-linux"/.test(context ?? '')) {
-    return 'Docker Desktop for Linux is not supported: it runs the engine in a VM, so the Console cannot reach the native Agent over host networking. Use Docker Engine instead, and run `docker context use default` so `docker info` checks the same engine OMA uses.';
+    return desktopHelp;
   }
-  if (host.exists(`${runtime}/docker.sock`)) return 'Rootless Docker is not supported: OMA needs the rootful engine socket at /var/run/docker.sock.';
+  if (host.exists(`${runtime}/docker.sock`)) return rootlessHelp;
   if (host.exists('/usr/bin/podman')) return 'Podman is not supported, including its Docker-compatible socket.';
 }
 
@@ -117,9 +119,18 @@ export function installedDocker(pin?: NativeDockerPin) {
   const command = (args: string[], extra: NodeJS.ProcessEnv = {}) => run(binary, args, true, { ...env, ...extra });
   const probe = (args: string[]) => run(binary, args, true, env, 15_000);
   function verify(imagePlatform: string) {
-    if (!mac && ((process.env.DOCKER_HOST && !['unix:///var/run/docker.sock', 'unix:///run/docker.sock'].includes(process.env.DOCKER_HOST)) ||
-      (process.env.DOCKER_CONTEXT && process.env.DOCKER_CONTEXT !== 'default'))) {
-      throw new Error('Native OMA requires the local rootful Docker socket, not a remote or rootless context.');
+    const { DOCKER_HOST: hostOverride, DOCKER_CONTEXT: contextOverride, HOME: home, XDG_RUNTIME_DIR: runtime } = process.env;
+    if (!mac && ((hostOverride && ![linuxDocker.host, 'unix:///run/docker.sock'].includes(hostOverride)) ||
+      (contextOverride && contextOverride !== 'default'))) {
+      const diagnosis = contextOverride === 'desktop-linux' || (home && hostOverride === `unix://${home}/.docker/desktop/docker.sock`)
+        ? desktopHelp
+        : contextOverride === 'rootless' || hostOverride === `unix:///run/user/${uid}/docker.sock` ||
+          (runtime && hostOverride === `unix://${runtime}/docker.sock`) ? rootlessHelp : undefined;
+      throw new Error([
+        'Native OMA requires the local rootful Docker socket, not a remote or rootless context.',
+        'Unset DOCKER_HOST and DOCKER_CONTEXT if set, then retry with the local rootful engine.',
+        diagnosis,
+      ].filter(Boolean).join(' '));
     }
     if (!mac && !existsSync(binary)) {
       throw new Error(`Docker CLI not found at ${binary}. OMA requires Docker Engine with Compose v2 and does not install Docker. ${linuxDockerHelp()}`);
