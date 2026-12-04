@@ -5,7 +5,7 @@ import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { now } from './app-manager/core/fs';
-import { acquireLock, alive, type LockOwner } from './app-manager/core/lock';
+import { acquireLock, alive, decodeLockOwner } from './app-manager/core/lock';
 import { provisionHostedConsole, type HostedConsoleDependencies } from './hosting-console';
 import { hostingSettingsFor, hostingTarget } from './hosting-command';
 import { enrollHosting, readHostingEnrollment } from './hosting-enrollment';
@@ -71,7 +71,7 @@ function privateJson(path: string, limit: number): unknown {
 function operationOwner(oma: string) {
   const home = operationHome(oma), state = join(home, 'state'), lock = join(state, 'lock');
   if (protectedDirectory(oma) && protectedDirectory(home) && protectedDirectory(state) && protectedDirectory(lock, 0o700)) {
-    return privateJson(join(lock, 'owner.json'), 4096) as LockOwner | undefined;
+    return decodeLockOwner(privateJson(join(lock, 'owner.json'), 4096));
   }
 }
 
@@ -260,7 +260,7 @@ export async function runManagedSetupWorker(directory: string, injected?: Manage
   operationOwner(oma); // Refuse unsafe locks before using the shared lock implementation.
   const workerId = randomUUID();
   const release = await acquireLock(operationHome(oma), { pid: process.pid, opId: workerId, command: 'hosting-managed-apply', started_at: now() }, 120_000);
-  try {
+  const apply = async () => {
     const current = readHostingEnrollment(oma);
     if (!current || current.installationId !== enrollment.installationId || current.provisioningUrl !== enrollment.provisioningUrl) {
       throw new Error('Managed Hosting enrollment changed before the worker started.');
@@ -301,5 +301,7 @@ export async function runManagedSetupWorker(directory: string, injected?: Manage
     } catch {
       update({ operation: 'failed', workerId: undefined, failure });
     }
-  } finally { await release(); }
+  };
+  try { await release.run(apply); }
+  finally { await release(); }
 }

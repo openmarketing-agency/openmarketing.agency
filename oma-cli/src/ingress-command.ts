@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { lstatSync } from 'node:fs';
-import { mkdir, rmdir } from 'node:fs/promises';
+import { withStackOperation } from './stack-operation';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { z } from 'zod';
@@ -133,15 +133,8 @@ async function withIngressOperation<T>(oma: string, work: () => Promise<T>): Pro
   const tunnelLock = join(oma, 'managed-tunnel-operation');
   for (const path of [tunnelLock, join(tunnelLock, 'state'), join(tunnelLock, 'state', 'lock')]) protectedDirectory(path);
   const release = await acquireLock(tunnelLock, { pid: process.pid, opId: randomUUID(), command: 'direct-ingress', started_at: now() }, 0);
-  const lock = join(oma, '.operation');
-  try {
-    await mkdir(lock, { mode: 0o700 }).catch(error => {
-      if (error.code === 'EEXIST') throw new Error('Another OMA stack operation is in progress.');
-      throw error;
-    });
-    try { return await work(); }
-    finally { await rmdir(lock); }
-  } finally { await release(); }
+  try { return await release.run(() => withStackOperation(oma, work)); }
+  finally { await release(); }
 }
 
 export async function runDirectIngress(directory: string, setup: DirectSetup, hasNativeStack = (oma: string) => Boolean(installedNative(oma))) {

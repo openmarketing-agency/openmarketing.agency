@@ -312,10 +312,12 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     case 'dev-start':
       if (output || positional.length) return invalid();
       return startDev();
-    case '_agent-supervisor':
-      if (output || positional.length !== 3 || !/^[0-9]+:[0-9]+$/.test(positional[1]) ||
+    case '_agent-supervisor': {
+      const lockCount = positional[3] ?? '0';
+      if (output || positional.length < 3 || positional.length > 4 || !/^[0-9]+:[0-9]+$/.test(positional[1]) || !/^[0-8]$/.test(lockCount) ||
           (positional[2] !== 'stack' && positional[2] !== 'core')) return invalid();
-      return superviseInstalledAgent(positional[0] === checkoutVersion ? checkoutVersion : versionArg(positional[0]), positional[1], positional[2]);
+      return superviseInstalledAgent(positional[0] === checkoutVersion ? checkoutVersion : versionArg(positional[0]), positional[1], positional[2], Number(lockCount));
+    }
     case '_hosting-apply':
       if (output || positional.length) return invalid();
       return applyQueuedHosting();
