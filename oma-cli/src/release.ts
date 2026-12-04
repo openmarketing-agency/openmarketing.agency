@@ -250,6 +250,22 @@ function runExtractor(...args: string[]) {
   }
 }
 
+/** `images` must be the private Docker archive from an already verified bundle. */
+export function verifyNativeConsoleImage(inspect: string, expectedPlatform: string, expectedId?: string, images?: string) {
+  const [id, actualPlatform] = inspect.trim().split(/\s+/);
+  if (actualPlatform !== expectedPlatform) {
+    throw new Error(`The native release console image architecture did not match (expected ${expectedPlatform}, got ${actualPlatform ?? 'unknown'}).`);
+  }
+  if (!expectedId || id === expectedId) return;
+
+  // Depending on its image store, Docker can return the OCI manifest digest
+  // instead of the config digest. Prove the link using the same archive we loaded.
+  const message = `The native release console image ID did not match (expected ${expectedId}, got ${id || 'unknown'}).`;
+  if (!images || !hash.test(id)) throw new Error(message);
+  try { runExtractor('console-manifest', images, id, expectedId); }
+  catch (cause) { throw new Error(message, { cause }); }
+}
+
 export type NativeBundleFiles = { agent: string; images: string };
 
 async function unpackNativeBundle(snapshot: string, scratch: string, checksum: string, selected: NativePlatform, label: string, version?: string) {

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { cliAsset, cliVersions, hostNativePlatform, nativeAgentAsset, nativeAgentTarget, nativeBundleAsset, nativeReleases, nativeRegistryManifest, nativeVersions,
-  parseNativeManifest, releaseUrl, stageNativeAgent, withNativeAgentDownload, withNativeBundle, withNativeBundleDownload } from '../src/release';
+  parseNativeManifest, releaseUrl, stageNativeAgent, verifyNativeConsoleImage, withNativeAgentDownload, withNativeBundle, withNativeBundleDownload } from '../src/release';
 import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -202,6 +202,36 @@ async function fixture(use: (runtimeDir: string, pack: (names: string[], metadat
 const nativeMembers = ['oma-native-stack.json', 'images.tar', 'agent.tar.gz'];
 // These tests launch the system Python repeatedly; hosted Intel Macs can exceed Bun's 5s default.
 const extractionTestTimeout = 30_000;
+
+test('bundled Console verification accepts the Docker manifest digest only when it proves the pinned configuration', async () => fixture(async (_runtimeDir, _pack, dir) => {
+  const archive = join(dir, 'images.tar');
+  const expected = `sha256:${digest}`;
+  const blob = (config: string) => JSON.stringify({ schemaVersion: 2, mediaType: 'application/vnd.oci.image.manifest.v1+json',
+    config: { digest: config }, layers: [] });
+  const content = blob(expected);
+  const manifestId = `sha256:${hash(content)}`;
+  const bundleImage = (id: string, bytes: string, duplicate = false) => {
+    const member = `blobs/sha256/${id.slice('sha256:'.length)}`;
+    writeFileSync(join(dir, member), bytes);
+    expect(Bun.spawnSync(['tar', '-cf', archive, '-C', dir, member, ...(duplicate ? [member] : [])]).exitCode).toBe(0);
+  };
+  mkdirSync(join(dir, 'blobs', 'sha256'), { recursive: true });
+  bundleImage(manifestId, content);
+  expect(() => verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected, archive)).not.toThrow();
+  expect(() => verifyNativeConsoleImage(`${expected} ${platform}`, platform, expected)).not.toThrow();
+  expect(() => verifyNativeConsoleImage(`${manifestId} ${platform}`, platform)).not.toThrow();
+  expect(() => verifyNativeConsoleImage(`${manifestId} ${other}`, platform, expected, archive)).toThrow(/architecture/);
+  expect(() => verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected)).toThrow(/image ID/);
+  expect(() => verifyNativeConsoleImage(`sha256:${'11'.repeat(32)} ${platform}`, platform, expected, archive)).toThrow(/image ID/);
+  bundleImage(manifestId, `${content} `);
+  expect(() => verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected, archive)).toThrow(/image ID/);
+  bundleImage(manifestId, content, true);
+  expect(() => verifyNativeConsoleImage(`${manifestId} ${platform}`, platform, expected, archive)).toThrow(/image ID/);
+  const foreign = blob(`sha256:${'cd'.repeat(32)}`);
+  const foreignId = `sha256:${hash(foreign)}`;
+  bundleImage(foreignId, foreign);
+  expect(() => verifyNativeConsoleImage(`${foreignId} ${platform}`, platform, expected, archive)).toThrow(/image ID/);
+}), extractionTestTimeout);
 
 test('published stack downloads only the platform bundle and exposes no unverified payloads', async () => fixture(async (runtimeDir, pack) => {
   const asset = `oma-v${version}-linux-amd64.tar.gz`;
