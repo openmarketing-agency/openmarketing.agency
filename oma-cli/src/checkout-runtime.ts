@@ -9,8 +9,8 @@ export const checkoutVersion = 'dev';
 export const composeFileName = (checkout: boolean) => checkout ? 'compose.local-dev.yaml' : 'compose.native.yaml';
 export const composeProject = (project: string, checkout: boolean) => project.replace('oma-', checkout ? 'oma-dev-' : 'oma-native-');
 export const checkoutConsoleImage = ({ uid, gid }: { uid: number; gid: number }) => `oma-console:dev-${uid}-${gid}`;
-export const checkoutAgentDirectory = (oma: string) => join(oma, 'agent-runtime', 'releases', checkoutVersion);
-export type CheckoutArtifacts = { generation: string; camofox: string };
+export const checkoutAgentDirectory = (oma: string, release = checkoutVersion) => join(oma, 'agent-runtime', 'releases', release);
+export type CheckoutArtifacts = { generation: string; camofox: string; release?: string };
 
 const stat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
 export const isCheckout = (dir: string) => stat(join(dir, '.oma'))?.isDirectory() && Boolean(stat(join(dir, '.oma', localDevMarker)));
@@ -49,11 +49,12 @@ function readCheckoutFile(path: string, maxBytes: number) {
 export function checkoutArtifacts(oma: string): CheckoutArtifacts {
   const file = join(oma, checkoutArtifactFile);
   if (!stat(file)) throw new Error('Run make dev-install to prepare this checkout for the shared OMA runtime.');
-  const { generation, camofox } = JSON.parse(readCheckoutFile(file, 4096));
-  if (typeof generation !== 'string' || !/^[a-f0-9-]{36}$/.test(generation) || !pinnedCamofox(camofox)) {
+  const { generation, camofox, release } = JSON.parse(readCheckoutFile(file, 4096));
+  if (typeof generation !== 'string' || !/^[a-f0-9-]{36}$/.test(generation) || !pinnedCamofox(camofox) ||
+      (release !== undefined && release !== `${checkoutVersion}-${generation}`)) {
     throw new Error('Invalid OMA checkout artifact descriptor. Run make dev-install.');
   }
-  return { generation, camofox };
+  return { generation, camofox, release };
 }
 
 export function checkoutConsoleSource(dir: string, source = join(dir, 'oma-console')) {

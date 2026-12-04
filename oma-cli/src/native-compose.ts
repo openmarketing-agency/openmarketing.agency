@@ -46,8 +46,9 @@ export function resolveNativeSettings(config: OperatorConfig, browser = false, m
     OMA_REGISTRATION_ENABLED: String(policy?.registrationEnabled ?? true), OMA_DOCS_ENABLED: String(policy?.docsEnabled ?? true) };
   const direct = ingress?.mode === 'direct';
   const bind_address = publicOrigin ? '127.0.0.1' : ingress?.bindAddress ?? (direct ? '0.0.0.0' : '127.0.0.1');
+  const external = ingress?.mode === 'external' && url.protocol === 'https:';
   const listeners: Partial<IngressConfig> = { tls: direct ? 'acme' : 'off', bind_address,
-    http_port: publicOrigin ? ports.console : ingress?.httpPort ?? (direct ? 80 : bind_address === '127.0.0.1' ? ports.console : 8080),
+    http_port: publicOrigin ? ports.console : ingress?.httpPort ?? (direct ? 80 : external || bind_address !== '127.0.0.1' ? 8080 : ports.console),
     https_port: ingress?.httpsPort ?? 443, private_port: privatePort,
     ...(publicPort === undefined ? {} : { public_console_port: publicPort }),
     acme_email: ingress?.acmeEmail ?? null };
@@ -83,6 +84,9 @@ export function planConsoleIngress(settings: NativeSettings, previous?: Pick<Ins
   if (tls === 'acme' && (local || !https)) throw new Error('console.url must use public HTTPS for direct ACME.');
   const trustedPeers = https && tls === 'off' ? settings.ingress?.trustedPeers ?? [] : [];
   if (https && tls === 'off' && !trustedPeers.length) throw new Error('Configure an ingress for HTTPS: use direct ACME, managed tunnel setup, or ingress.trustedProxyIps for an external proxy.');
+  if (sharedRecovery && trustedPeers.length && !settings.ingress?.tunnel) {
+    throw new Error('The external proxy origin must use a different port from the private Console and app port.');
+  }
   const canonicalPort = Number(origin.port || (https ? 443 : 80));
   if (publicHttp) {
     publicHttpConsoleOrigin(origin.origin);

@@ -7,6 +7,9 @@ Plays are only examples. Campaigns start by picking ideas from the catalog for t
 | Play | Example business | Shows |
 |---|---|---|
 | `seo-blog-engine` | Ledgerline, payroll software | Articles on a schedule, from research to publish |
+| `technical-seo-sweep` | Northwind Atlas, route-planning software | A fixed-sample speed, crawl, rendering and markup audit, hosting decisions, fixes and weekly regression checks |
+| `ai-search-citations` | Brightpour, a cold-brew maker | A fixed question set sampled across AI answers, source gaps, first-hand answer assets and resampling |
+| `authority-building` | Fernleaf Outdoor, camping stoves | Links, mentions, listings and reviews aimed at the pages that need them |
 | `show-hn-launch` | Driftless, an open-source Postgres CLI | A time-boxed launch with a demo and a person posting |
 | `comment-to-dm` | Fernbloom, skincare | Content that invites comments, and replies to people who asked |
 | `abandoned-cart-recovery` | Kestrel Supply, a Shopify store | Email and SMS flows that recover carts |
@@ -16,6 +19,7 @@ Plays are only examples. Campaigns start by picking ideas from the catalog for t
 | `buying-intent-listening` | Tallybook, accounting for freelancers | Finding people asking, publishing permitted replies, answer pages |
 | `discord-community` | Lantern Forge, an indie game studio | Fast answers, a living FAQ and weekly events in the brand's own server |
 | `search-intent-ads` | Ortega & Lin Immigration Law | Search ads on buying intent with matching landing pages, inside regulated rules |
+| `newsletter` | Fieldnote, a note-taking app | A weekly issue on approved, on-brand templates |
 
 Channel rules were checked on 2026-11-24. Re-check them every quarter.
 

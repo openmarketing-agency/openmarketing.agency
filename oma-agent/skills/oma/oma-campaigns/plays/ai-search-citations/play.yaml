@@ -1,0 +1,107 @@
+id: ai-search-citations
+version: 1
+name: AI Search and Citations
+summary: Sample a fixed set of buyer questions across AI answer surfaces, find why other sources get cited, improve the brand's own answer assets with first-hand evidence, and resample the same way.
+ideas: [22]
+example: example.md
+
+fits:
+  product_types: [saas, devtool, b2b, ecommerce, oss, consumer_app, creator, local]
+  stages: [launch, early, growth]
+  best_when:
+    - Buyers ask AI assistants which product to choose, how to compare options, or how to solve the problem.
+    - The brand has first-hand facts, data or comparisons that others don't publish.
+  avoid_when:
+    - Nobody asks questions about the category yet, and there is nothing first-hand to add.
+
+outcome: "When {audience} ask AI assistants about {category}, the answers mention {product} and cite its pages, and more of them go on to {conversion}."
+horizon: ongoing
+time_to_signal: Eligibility fixes show in samples within 2 to 6 weeks; citation rates move over 1 to 3 months.
+
+requires:
+  - {channel: site, mode: write, fallback: assisted, note: "The campaign's own answer assets, such as a brand facts page or FAQ hub."}
+  - {channel: search_console, mode: read, fallback: research_only, optional: true}
+  - {channel: analytics, mode: read, fallback: research_only, optional: true}
+
+roster:
+  - role: orchestrator
+    does: Owns the fixed question set and the sampling budget, picks the citation gap to work on next, and sends off-site, on-page and technical fixes to the campaigns that own them.
+    per_run: The next gap chosen and queued as one task, handoff briefs written for other SEO campaigns, and a five-line review note with citation rates and their denominators.
+    toolsets: [file, web, skills, memory, session_search, kanban, integrations]
+    reads: [search_console, analytics]
+    untrusted_input: true
+    skills: [seo-geo, ai-seo, analytics]
+  - role: geo-analyst
+    does: Samples the question set under fixed settings, verifies every cited link, compares cited sources with owned pages, and audits crawler access and brand-fact consistency.
+    per_run: One dated sample table (question, engine, locale, date, mention, cited links, owned citation) or one source-gap or eligibility audit, with what was unmeasured and why.
+    toolsets: [file, web, browser, skills, memory, kanban, integrations]
+    reads: [search_console]
+    untrusted_input: true
+    skills: [seo-geo, ai-seo, seo-sxo, seo-page]
+  - role: writer
+    does: Writes and improves the answer assets from verified first-hand facts, so each answer is easy to find and quote in the rendered page.
+    per_run: One finished answer asset or evidence patch with every claim sourced, plus the question it targets.
+    toolsets: [file, web, skills, memory, kanban]
+    untrusted_input: true
+    skills: [seo-content, seo-content-brief, copywriting, humanizer]
+  - role: publisher
+    does: Publishes approved answer assets, checks the rendered page, and submits the changed URL to Bing.
+    per_run: Each approved asset delivered or packaged for assisted delivery, with the live render checked and the Bing submission recorded.
+    toolsets: [file, web, skills, memory, kanban, integrations]
+    writes: [site]
+    untrusted_input: false
+    skills: [seo-page, schema]
+
+deliverables:
+  - {id: question-set, what: "A fixed cohort of 15 to 30 buyer questions with engines and locale", cadence: once, owner: geo-analyst, approval: none}
+  - {id: citation-sample, what: "A dated sample table across the chosen engines", cadence: 2/month, owner: geo-analyst, approval: none}
+  - {id: gap-audit, what: "A source-gap, eligibility or brand-fact audit", cadence: 1/month, owner: geo-analyst, approval: none}
+  - {id: answer-asset, what: "A new or improved answer asset", cadence: 2/month, owner: writer, approval: per_item}
+
+jobs:
+  - id: campaign-review
+    owner: orchestrator
+    cadence: weekly
+    checks:
+      - The latest sample against the baseline, with denominators
+      - Answer assets drafted and published against the roadmap
+      - Handoff briefs from other SEO campaigns in this campaign's handoff folder
+    max_items: 30
+  - id: citation-resample
+    owner: geo-analyst
+    cadence: 2/month
+    checks:
+      - The fixed question set on the same engines, models or surfaces and locale
+      - Owned citations, brand mentions, no-answer and provider-error results
+    max_items: 30
+
+kpis:
+  leading: [Answers mentioning the brand per valid answer, Eligibility issues open, Answer assets published]
+  lagging: [Answers citing an owned URL per valid answer, Assistant referral sessions]
+  targets: after_baseline
+  baseline_weeks: 4
+
+limits:
+  questions_in_set: 30
+  engines_per_sample: 4
+  paid_samples_per_month: 120
+
+slots:
+  - {id: product, required: true, source: brand, ask: "What the product is, in one sentence."}
+  - {id: category, required: true, source: research, ask: "The category or problem buyers ask AI assistants about."}
+  - {id: audience, required: true, source: playbook, ask: "Who asks the questions."}
+  - {id: conversion, required: true, source: playbook, ask: "What a buyer should do after the answer."}
+  - {id: answer_assets, required: true, source: research, ask: "The owned pages this campaign may write, such as a facts page or FAQ hub."}
+
+kickoff:
+  - {owner: geo-analyst, task: "Draft the fixed question set from the search foundation's keyword groups and run the first dated sample, or the public eligibility and source audit when no sampling access exists."}
+  - {owner: geo-analyst, task: "List the brand facts answers repeat and where the site, bios and external profiles disagree."}
+  - {owner: orchestrator, task: "Confirm the answer assets this campaign owns and the sampling budget, and record them on the board."}
+
+plan:
+  - Fix the question set and record the dated citation baseline, or the eligibility audit when sampling is unavailable.
+  - Compare cited sources with owned pages, and check crawler access and brand-fact consistency.
+  - Improve one answer asset at a time with first-hand evidence, and hand fixes outside this campaign to their owners.
+  - Resample the same set twice a month under the same settings and report rates with denominators.
+
+rules: rules.md

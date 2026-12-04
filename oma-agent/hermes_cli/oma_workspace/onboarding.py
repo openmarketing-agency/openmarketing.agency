@@ -26,7 +26,7 @@ from .process import run_campaign_command
 BOARD = "oma-onboarding"
 KEY = re.compile(r"onboarding:([a-z0-9][a-z0-9-]{0,63})")
 CAMPAIGN_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-RESEARCH = ("brand-core", "market", "creatives-own", "playbook")
+RESEARCH = ("brand-core", "market", "search-foundation", "creatives-own", "playbook")
 REVISION = re.compile(r"plan-revision-[1-9][0-9]{0,2}")
 REQUEST_LIMIT = 4000
 
@@ -122,7 +122,9 @@ def start_onboarding(home: Path, url: str) -> dict:
 def _plan_cards(home: Path) -> dict:
     progress = onboarding_progress(home)
     cards = {card["key"]: card["status"] for card in progress["cards"]}
-    if any(cards.get(key) != "done" for key in RESEARCH):
+    # A plan drafted before the search foundation card existed has no such card to wait for.
+    legacy = "search-foundation" not in cards and cards.get("playbook") == "done"
+    if any(cards.get(key) != "done" for key in RESEARCH if not (legacy and key == "search-foundation")):
         raise WorkspaceError(409, "The plan isn’t ready yet. Confirm once the research finishes.")
     if any(cards[key] != "done" for key in revision_keys(progress["cards"])):
         raise WorkspaceError(409, "The plan is being revised. Confirm once the revision finishes.")

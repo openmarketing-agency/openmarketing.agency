@@ -1,4 +1,4 @@
-.PHONY: dev dev-native dev-background dev-console dev-clean clean-docker clean-docker-dry-run dev-install _dev-cli _dev-image build-cli build-agent build-native-agent build-console
+.PHONY: dev dev-native dev-background dev-console dev-clean reconfigure clean-docker clean-docker-dry-run dev-install _dev-cli _dev-image build-cli build-agent build-native-agent build-console oma-alias
 compose = docker compose --project-directory .
 dev_cli = $${OMA_BIN:-$$(pwd -P)/oma-cli/dist/oma}
 
@@ -16,6 +16,10 @@ build-console:
 # Install locked CLI dependencies and compile oma-cli/dist/oma for this machine.
 build-cli:
 	cd oma-cli && bun install --frozen-lockfile && bun run build --current
+
+# Print a shell alias for the checkout CLI without changing shell startup files.
+oma-alias:
+	@printf '%s\n' "alias oma-dev='./oma-cli/dist/oma'"
 
 # Build the checkout CLI unless an absolute OMA_BIN is supplied.
 _dev-cli:
@@ -45,6 +49,10 @@ dev-background: _dev-cli _dev-image
 # Stop the installed dev stack and remove its containers without deleting images or .oma data.
 dev-clean: _dev-cli
 	"$(dev_cli)" dev-clean
+
+# Reconfigure the dev stack for this checkout.
+reconfigure: _dev-cli
+	"$(dev_cli)" reconfigure --dev
 
 # Require an explicit standalone apply goal; never combine reset with other recipes.
 ifneq ($(filter clean-docker,$(MAKECMDGOALS)),)

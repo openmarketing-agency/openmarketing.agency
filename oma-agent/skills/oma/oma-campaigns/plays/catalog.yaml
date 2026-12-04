@@ -19,6 +19,59 @@ plays:
     human_posted: []
     api_posts_only: []
     path: plays/abandoned-cart-recovery/play.yaml
+  - id: ai-search-citations
+    version: 1
+    name: AI Search and Citations
+    summary: Sample a fixed set of buyer questions across AI answer surfaces, find why other sources get cited, improve the brand's own answer assets with first-hand evidence, and resample the same way.
+    product_types:
+      - saas
+      - devtool
+      - b2b
+      - ecommerce
+      - oss
+      - consumer_app
+      - creator
+      - local
+    stages:
+      - launch
+      - early
+      - growth
+    horizon: ongoing
+    core_channels:
+      - site
+    optional_channels:
+      - search_console
+      - analytics
+    human_posted: []
+    api_posts_only: []
+    path: plays/ai-search-citations/play.yaml
+  - id: authority-building
+    version: 1
+    name: Authority Building
+    summary: Earn relevant links, mentions, listings and reviews that point at the pages that need them, from a verified prospect list and honest, sourced outreach.
+    product_types:
+      - saas
+      - devtool
+      - b2b
+      - ecommerce
+      - oss
+      - consumer_app
+      - creator
+      - local
+    stages:
+      - pre_launch
+      - launch
+      - early
+      - growth
+    horizon: ongoing
+    core_channels:
+      - email
+    optional_channels:
+      - search_console
+      - analytics
+    human_posted: []
+    api_posts_only: []
+    path: plays/authority-building/play.yaml
   - id: buying-intent-listening
     version: 2
     name: Buying-Intent Listening
@@ -107,6 +160,31 @@ plays:
     human_posted: []
     api_posts_only: []
     path: plays/discord-community/play.yaml
+  - id: newsletter
+    version: 1
+    name: Newsletter
+    summary: Send a regular newsletter that subscribers read, click and reply to, on approved on-brand templates.
+    product_types:
+      - saas
+      - devtool
+      - oss
+      - ecommerce
+      - consumer_app
+      - creator
+      - local
+    stages:
+      - launch
+      - early
+      - growth
+    horizon: ongoing
+    core_channels:
+      - newsletter
+    optional_channels:
+      - blog
+      - analytics
+    human_posted: []
+    api_posts_only: []
+    path: plays/newsletter/play.yaml
   - id: podcast-tour
     version: 1
     name: Podcast Tour
@@ -221,3 +299,30 @@ plays:
     human_posted: []
     api_posts_only: []
     path: plays/show-hn-launch/play.yaml
+  - id: technical-seo-sweep
+    version: 1
+    name: Technical SEO Sweep
+    summary: Measure page speed, crawl, indexing, rendering and structured data on a fixed sample, decide where content should live, ship scoped fixes, and catch regressions every week.
+    product_types:
+      - saas
+      - devtool
+      - b2b
+      - ecommerce
+      - oss
+      - consumer_app
+      - creator
+      - local
+    stages:
+      - pre_launch
+      - launch
+      - early
+      - growth
+    horizon: ongoing
+    core_channels:
+      - site
+      - search_console
+    optional_channels:
+      - analytics
+    human_posted: []
+    api_posts_only: []
+    path: plays/technical-seo-sweep/play.yaml

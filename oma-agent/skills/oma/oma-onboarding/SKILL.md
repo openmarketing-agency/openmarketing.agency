@@ -13,7 +13,7 @@ metadata:
 
 # OMA Onboarding Skill
 
-Set up OMA from a website, public brand profile, or GitHub repository URL in stages on the `oma-onboarding` Kanban board, one stage per card, so each stage gets a fresh context and finishes only when its check passes. The first stage researches the brand, its market, and its own posts, saves the strategy, and creates its campaigns as drafts with their agents named, then waits for the user's confirmation. Once they confirm, it captures the brand's visuals, builds the design system, refreshes the strategy, writes each campaign's agents and plan, and installs and starts the campaigns. Competitor research and ads are separate stages that run only when the user asks for them. Repositories are never cloned or analysed. This session plans the board, extends it, and reports on it; it does not do the stages itself.
+Set up OMA from a website, public brand profile, or GitHub repository URL in stages on the `oma-onboarding` Kanban board, one stage per card, so each stage gets a fresh context and finishes only when its check passes. The first stage researches the brand, its market, its search foundation, and its own posts, saves the strategy, and creates its campaigns as drafts with their agents named, then waits for the user's confirmation. Once they confirm, it captures the brand's visuals, builds the design system, refreshes the strategy, writes each campaign's agents and plan, and installs and starts the campaigns. Competitor research and ads are separate stages that run only when the user asks for them. Repositories are never cloned or analysed. This session plans the board, extends it, and reports on it; it does not do the stages itself.
 
 ## When to Use
 
@@ -53,8 +53,9 @@ Card workers cannot change the board, so a card whose target comes from an earli
 | --- | --- | --- |
 | Brand | brand core (website, every platform's profile status, launches, integrations, technologies, docs) | — |
 | Brand | market research | brand core |
+| Brand | search foundation: hosts and search properties, page inventory, keyword universe, search competitors, quick baseline, eligibility | brand core |
 | Creatives | the brand's own posts, labels, and summary; its ad libraries are recorded as deferred | brand core |
-| Strategy | playbook; it names the campaigns and their agents' roles and saves them as drafts with `board.py campaigns` | brand core, market, the brand's posts |
+| Strategy | playbook; it chooses the search program tier, names the campaigns and their agents' roles and saves them as drafts with `board.py campaigns` | brand core, market, search foundation, the brand's posts |
 
 **After confirmation** (`confirm`):
 
@@ -63,7 +64,7 @@ Card workers cannot change the board, so a card whose target comes from an earli
 | Brand | screenshots and visual assets | brand core |
 | Brand | design system | visual assets, the brand's posts |
 | Strategy | playbook refresh | the playbook, design system |
-| Campaigns | one slot per draft campaign (up to five): its agents' configs and souls, goals, plans, and schedules; then the cron job installs and starts the campaigns | playbook refresh |
+| Campaigns | one slot per draft campaign (five, or up to seven for a comprehensive search program): its agents' configs and souls, goals, plans, and schedules; then the cron job installs and starts the campaigns | playbook refresh |
 
 **Competitor research, on request** (`competitors`):
 
@@ -99,4 +100,4 @@ Verify the existing campaign and its installation status. Use `oma-agents` to sa
 
 ## Verification
 
-After the first stage, report the source URL, the brand and playbook saved or reused, the brand's own posts coverage (including `limited` and `blocked` sources and why), and the draft campaigns with their named agents and prerequisites, and say what runs after confirmation. After the deferred stage, report the design system, the refreshed strategy, and each campaign installed and started with its team and board; report any failed installation as a blocker, and list the access or connections each campaign still needs. After competitor research, report the five competitors and their posts coverage per source; after the ads stage, the ads coverage per library for the brand and each competitor.
+After the first stage, report the source URL, the brand and playbook saved or reused, the search foundation (its maturity, uncovered hosts and gaps), the brand's own posts coverage (including `limited` and `blocked` sources and why), the search program tier, and the draft campaigns with their named agents and prerequisites, and say what runs after confirmation. After the deferred stage, report the design system, the refreshed strategy, and each campaign installed and started with its team and board; report any failed installation as a blocker, and list the access or connections each campaign still needs. After competitor research, report the five competitors and their posts coverage per source; after the ads stage, the ads coverage per library for the brand and each competitor.

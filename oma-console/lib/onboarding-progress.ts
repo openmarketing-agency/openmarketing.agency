@@ -29,7 +29,7 @@ export type OnboardingSnapshot = {
  */
 export type OnboardingPhase = "starting" | "researching" | "review" | "launching" | "saved";
 export type StepState = "waiting" | "running" | "done" | "blocked";
-export type StepId = "brand" | "market" | "posts" | "playbook" | "campaigns";
+export type StepId = "brand" | "market" | "search" | "posts" | "playbook" | "campaigns";
 
 export type ResearchStep = {
   id: StepId;
@@ -83,6 +83,12 @@ const stepCopy: Record<StepId, StepCopy> = {
     started: "Started researching your market",
     done: "Market research saved",
   },
+  search: {
+    label: "Search", card: "search-foundation",
+    now: (site) => `Mapping how ${site} shows up in search: its pages, search properties, and demand`,
+    started: "Started mapping your search presence",
+    done: "Search foundation saved: your pages, search demand, and who ranks",
+  },
   posts: {
     label: "Social posts", card: "creatives-own",
     now: () => "Collecting your recent posts and labelling what works",
@@ -103,7 +109,7 @@ const stepCopy: Record<StepId, StepCopy> = {
   },
 };
 
-export const stepOrder: StepId[] = ["brand", "market", "posts", "playbook", "campaigns"];
+export const stepOrder: StepId[] = ["brand", "market", "search", "posts", "playbook", "campaigns"];
 
 /** Cards that `board.py confirm` adds once the user reviews the plan. */
 const launchCopy: Record<string, string> = {
@@ -128,7 +134,9 @@ const ms = (seconds: number | null) => seconds === null ? null : seconds * 1000;
 
 function researchSteps(snapshot: OnboardingSnapshot, site: string): ResearchStep[] {
   const cards = new Map(snapshot.cards.map((card) => [card.key, card]));
-  return stepOrder.map((id) => {
+  // A plan drafted before the search foundation card existed has no such step.
+  const legacy = !cards.has("search-foundation") && cards.get("playbook")?.status === "done";
+  return stepOrder.filter((id) => !(legacy && id === "search")).map((id) => {
     const copy = stepCopy[id];
     const card = cards.get(copy.card);
     // The last card verifies the playbook and drafts together. Saved files may belong to an earlier attempt.

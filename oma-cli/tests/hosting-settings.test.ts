@@ -15,7 +15,7 @@ import { readOperatorConfig } from '../src/operator-config';
 
 const localUrl = 'http://localhost:3000';
 const directUrl = 'https://console.example.test';
-const publicHttpUrl = 'http://203.0.113.10:3000';
+const publicHttpUrl = 'http://203.0.113.10:8080';
 
 async function fixture(run: (data: { dir: string; oma: string; file: string }) => Promise<void>) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'oma-hosting-settings-')));
@@ -94,13 +94,13 @@ test('public HTTP previews and queues public Traefik ingress while keeping recov
   const control = createHostingSettingsControl(dir, { running: nativeDeploymentSettings(dir), allowPublicHttp: true, hasOwner: () => true,
     activate: transition => queueHostingApply(dir, transition, { launch: async () => {} }) });
   const input = { mode: 'public-http', consoleUrl: publicHttpUrl };
-  expect(await control.change({ ...input, action: 'plan' })).toMatchObject({ ...input, bindAddress: '0.0.0.0', httpPort: 3000, dnsRequired: false });
+  expect(await control.change({ ...input, action: 'plan' })).toMatchObject({ ...input, bindAddress: '0.0.0.0', httpPort: 8080, dnsRequired: false });
   expect(await readFile(file, 'utf8')).toBe(original);
   expect(await control.change({ ...input, action: 'apply' })).toMatchObject({ ...input, applied: false, transition: { state: 'applying' } });
   const settings = nativeDeploymentSettings(dir);
   expect(settings.console).toMatchObject({ OMA_APP_URL: publicHttpUrl, OMA_COOKIE_SECURE: 'false', OMA_REGISTRATION_ENABLED: 'false', OMA_DOCS_ENABLED: 'false' });
   const plan = planConsoleIngress(settings);
-  expect(plan.config).toMatchObject({ bind_address: '127.0.0.1', public_console_port: 3000, http_port: 3001, console_port: 3001, tls: 'off' });
+  expect(plan.config).toMatchObject({ bind_address: '127.0.0.1', public_console_port: 8080, http_port: 3000, console_port: 3000, tls: 'off' });
   expect(consoleRoutes(plan, 'http://oma-console-backend:13000').http.routers).toMatchObject({
     'oma-core-console': { rule: 'Host(`203.0.113.10`)', entryPoints: ['public-console'] },
     'oma-core-console-recovery': { rule: 'Host(`localhost`)', entryPoints: ['web'] },
@@ -125,7 +125,7 @@ test('public HTTP needs the first URL and owner, reuses the saved URL, and resto
   await expect(saveConsoleOrigin(dir, 'http://203.0.113.11:3000')).rejects.toThrow(/oma hosting setup --mode public-http/);
   const repeat = createHostingSettingsControl(dir, { running: nativeDeploymentSettings(dir), allowPublicHttp: true, hasOwner: () => true,
     activate: async () => { throw new Error('unexpected restart'); } });
-  expect(await repeat.change(request)).toMatchObject({ consoleUrl: publicHttpUrl, applied: true, recoveryPort: 3001 });
+  expect(await repeat.change(request)).toMatchObject({ consoleUrl: publicHttpUrl, applied: true, recoveryPort: 3000 });
   expect(await control.change({ action: 'apply', mode: 'local' })).toMatchObject({ consoleUrl: localUrl, httpPort: 3000 });
   expect(planConsoleIngress(nativeDeploymentSettings(dir)).config.public_console_port).toBeUndefined();
 }));
@@ -141,6 +141,26 @@ test('public HTTP rejects bypassing the CLI and invalid or conflicting origins',
     await expect(control.change({ ...input, consoleUrl })).rejects.toThrow();
   }
   await expect(control.change({ ...input, consoleUrl: publicHttpUrl, bindAddress: '127.0.0.1' })).rejects.toThrow(/fields supported/);
+}));
+
+test('new public HTTP cannot take over the private port', async () => fixture(async ({ dir, file }) => {
+  const original = 'ports: {console: 3100}\n';
+  await writeFile(file, original, { mode: 0o600 });
+  const control = createHostingSettingsControl(dir, { running: nativeDeploymentSettings(dir), allowPublicHttp: true, hasOwner: () => true });
+  const input = { mode: 'public-http', consoleUrl: 'http://203.0.113.10:3100' };
+  await expect(control.change({ ...input, action: 'plan' })).rejects.toThrow(/private Console and app port/);
+  await expect(control.change({ ...input, action: 'apply' })).rejects.toThrow(/private Console and app port/);
+  expect(await readFile(file, 'utf8')).toBe(original);
+}));
+
+test('legacy overlapping Public HTTP keeps its current recovery port when changing modes', async () => fixture(async ({ dir, file }) => {
+  const legacyUrl = 'http://203.0.113.10:3000';
+  await writeFile(file, `console: {url: ${legacyUrl}, registrationEnabled: false}\ningress: {mode: public-http}\n`, { mode: 0o600 });
+  const running = nativeDeploymentSettings(dir);
+  const control = createHostingSettingsControl(dir, { running, allowPublicHttp: true, hasOwner: () => true });
+  expect(await control.change({ mode: 'public-http', action: 'plan' })).toMatchObject({ consoleUrl: legacyUrl, recoveryPort: 3001, applied: true });
+  expect(await control.change({ mode: 'local', action: 'apply' })).toMatchObject({ consoleUrl: 'http://localhost:3001', httpPort: 3001 });
+  expect(readOperatorConfig(join(dir, '.oma')).ports?.console).toBe(3001);
 }));
 
 test('tunnel previews are read-only and only the pinned controller can be selected from the Console', async () => fixture(async ({ dir, oma, file }) => {
@@ -389,8 +409,9 @@ test('the activation guard rejects exposure added after staging and permits unch
   expect(() => assertNoHostingAliasExposure(apps, direct, direct)).not.toThrow();
   expect(() => assertNoHostingAliasExposure(apps, direct, local)).not.toThrow();
   const external = planConsoleIngress(resolveNativeSettings({ console: { url: directUrl },
-    ingress: { mode: 'external', httpPort: local.config.http_port, trustedProxyIps: ['127.0.0.1'] } }));
-  expect(() => assertNoHostingAliasExposure(apps, external, local)).toThrow(/saved app aliases/);
+    ingress: { mode: 'external', trustedProxyIps: ['127.0.0.1'] } }));
+  const reusedOrigin = { ...local, config: { ...local.config, http_port: external.config.http_port } };
+  expect(() => assertNoHostingAliasExposure(apps, external, reusedOrigin)).toThrow(/saved app aliases/);
 }));
 
 test('reapplying unchanged private defaults avoids rewriting settings or queuing a restart', async () => fixture(async ({ dir, file }) => {

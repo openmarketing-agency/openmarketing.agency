@@ -42,7 +42,7 @@ JS
 const legacyScript = (id: string) => id === 'wordpress' ? wordpress : id === 'listmonk' ? listmonk : undefined;
 export const hasPublicUrlHook = (manifest: AppManifest) => !!(manifest.hooks.on_public_url || legacyScript(manifest.id));
 
-export async function updatePublicUrl(ctx: Context, id: string, op: Operation) {
+export async function updatePublicUrl(ctx: Context, id: string, op?: Operation) {
   const app = await ctx.app(id);
   if (app.manifest.hooks.on_public_url) return hook(ctx, id, 'on_public_url', op);
   const script = legacyScript(id);
@@ -53,7 +53,7 @@ export async function updatePublicUrl(ctx: Context, id: string, op: Operation) {
     timeout: app.manifest.hooks.setup.timeout * 1000,
     allowFailure: true,
   });
-  await op.log('public_url', {
+  await op?.log('public_url', {
     app: id,
     exit_code: result.exitCode,
     stdout: result.stdout,

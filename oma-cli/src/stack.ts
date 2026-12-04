@@ -3,7 +3,8 @@ import { realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { installedNative, nativeStack, type StackStatus, type StackTarget } from './native-stack';
 import { inInstallationDirectory, stackProjectDirectory, validateStackProjectDirectory } from './installation-directory';
-import { checkoutVersion, isCheckout } from './checkout-runtime';
+import { checkoutVersion, isCheckout, validateCheckout } from './checkout-runtime';
+import type { StartupScope } from './native-supervisor';
 
 const workingDir = () => realpathSync(process.cwd());
 export const installed = (dir = stackProjectDirectory()) => installedNative(join(dir, '.oma'));
@@ -37,9 +38,15 @@ export async function uninstallStack() {
   return { changed: true, retained: await inInstallationDirectory(dir, () => native(dir).uninstall(manifest)) };
 }
 
-export function lifecycle(command: 'setup' | 'start' | 'stop' | 'restart', target?: StackTarget, dir = stackProjectDirectory()) {
+export function lifecycle(command: 'setup' | 'reconfigure' | 'start' | 'stop' | 'restart', target?: StackTarget, dir = stackProjectDirectory()) {
   const stack = runtime(dir), artifacts = requireArtifacts(stack);
   return inInstallationDirectory(dir, () => stack.lifecycle(artifacts, command, target));
+}
+
+export function reconfigureDev() {
+  const dir = workingDir();
+  validateCheckout(dir);
+  return lifecycle('reconfigure', undefined, dir);
 }
 
 export function startForeground(signal: AbortSignal, dir = stackProjectDirectory()) {
@@ -53,13 +60,13 @@ export function withHostingLifecycle<T>(dir: string, work: (run: HostingLifecycl
   return inInstallationDirectory(dir, () => stack.withHostingLifecycle(requireArtifacts(stack), work));
 }
 
-export function superviseInstalledAgent(version: string, operation: string) {
+export function superviseInstalledAgent(version: string, operation: string, scope: StartupScope) {
   const dir = workingDir();
   validateStackProjectDirectory(dir);
   // An upgrade can supervise a verified staged release before committing its manifest.
   const stack = runtime(dir), artifacts = requireArtifacts(stack);
   if ((version === checkoutVersion) !== (artifacts.version === checkoutVersion)) throw new Error('OMA runtime and supervisor release do not match.');
-  return stack.supervise(version, operation);
+  return stack.supervise(version, operation, scope);
 }
 
 export async function applyQueuedHosting() {

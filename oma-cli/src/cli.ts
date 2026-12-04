@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { runApps } from './app-manager/cli';
 import { cliVersions, compare, nativeVersions, versionArg, type Channel } from './release';
 import { cliHostPlatform, installCli, managedCliForUpgrade, uninstallCli, upgradeCli } from './self-update';
-import { applyQueuedHosting, applyStack, browserStatus, cleanDevStack, devStack, hasRuntime, installed, lifecycle, logs, setBrowser, stackStatus, startForeground, superviseInstalledAgent, uninstallStack } from './stack';
+import { applyQueuedHosting, applyStack, browserStatus, cleanDevStack, devStack, hasRuntime, installed, lifecycle, logs, reconfigureDev, setBrowser, stackStatus, startForeground, superviseInstalledAgent, uninstallStack } from './stack';
 import { withGracefulInterrupt } from './graceful-interrupt';
 import { installedCatalogDocker, nativeHostPlatform } from './native-stack';
 import { isCheckout, checkoutVersion, validateCheckout } from './checkout-runtime';
@@ -13,7 +13,7 @@ import { nativeDeploymentSettings } from './native-compose';
 import { incidentHistory } from './incidents';
 import { ingressHelp, readIngressSetup, runDirectIngress } from './ingress-command';
 import { parseTunnelCommand, tunnelHelp } from './managed-tunnel-command';
-import { cliHostingSettings, hostingHelp, ownerHelp, runHostedConsoleProvision, runHostedTunnelStart, runHostingEnrollment, runOwnerRegistration } from './hosting-command';
+import { cliHostingSettings, hostingHelp, ownerHelp, runCliHostingChange, runHostedConsoleProvision, runHostedTunnelStart, runHostingEnrollment, runOwnerRegistration } from './hosting-command';
 import { stackProjectDirectory } from './installation-directory';
 import { withProgressOutput } from './progress';
 
@@ -23,7 +23,7 @@ const help = `OMA CLI
   oma versions                          List stable stack releases
   oma updates                          Check for a newer stack release
   oma upgrade [X.Y.Z | --bundle FILE]   Upgrade the stack
-  oma reconfigure                       Apply saved settings to an installed stack without starting it
+  oma reconfigure [--dev]               Apply saved settings and stage app URL migrations without starting OMA
   oma start|stop|restart [target]       Control agent, console, or camofox
   oma start --foreground               Run a stopped stack; Ctrl+C waits for shutdown
   oma register --help                   Create the first Console owner privately
@@ -37,6 +37,7 @@ const help = `OMA CLI
   oma dev-setup                       Build and prepare a local dev stack from the checkout
   oma dev-start                       Start only a local checkout's dev stack in the background
   oma console domain show|set [URL]    Read or stage the Console origin
+  oma console set KEY true|false       Set Console edit access (settings.hosting or apps.domains)
   oma console provision                Publish the enrolled installation's fixed Console URL
   oma hosting enroll --help            Enroll with a managed hosting controller (does not publish)
   oma hosting setup|status --help       Configure or inspect Console hosting
@@ -67,7 +68,8 @@ const hostingSetupHelp = `Usage: oma hosting setup --mode local|direct|external|
   oma hosting setup --mode managed-tunnel --resume [--output text|json]
   oma hosting status [--output text|json]
 
-Preview does not read a token or change the installation. Managed mode and the Console URL lock at enrollment.`;
+Preview does not read a token or change the installation. Apply and resume wait for local activation, not external verification.
+Managed mode and the Console URL lock at enrollment.`;
 const hostingSettingsOptions = (args: string[]) => {
   const fields = new Map([['--mode', 'mode'], ['--console', 'consoleUrl'], ['--acme-email', 'acmeEmail'],
     ['--bind-address', 'bindAddress'], ['--http-port', 'httpPort'], ['--provisioning-url', 'provisioningUrl'], ['--installation-id', 'installationId']]);
@@ -195,17 +197,22 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
       if (verb === 'status' && positional.length) return invalid();
       const requested = verb === 'setup' ? hostingSettingsOptions(positional) : undefined;
       const input = requested && parseHostingChange(requested.input);
-      const control = await cliHostingSettings(projectDirectory());
+      const directory = projectDirectory();
+      const control = await cliHostingSettings(directory);
       if (input && requested?.secret) {
         await control.change({ ...input, action: 'plan' });
         input[requested.secret] = await readHostingSecret(requested.secret === 'connectorToken' ? 16384 : 4096);
       }
-      const result = input ? await control.change(input) : await control.status();
+      const result = input ? await withProgressOutput(output, () => runCliHostingChange(directory, input, control)) : await control.status();
       return emit(output, result, [`Hosting: ${result.mode} — ${result.consoleUrl}`,
-        result.transition?.message ?? (input?.action === 'plan' ? 'Preview only; no settings changed.' : result.applied ? 'Settings applied.'
-          : result.mode === 'public-http' && result.transition?.state === 'applying' ? 'Activation in progress. Run oma hosting status to check.' : 'Settings not yet applied.'),
-        ...(result.publicAccess === 'confirmed' ? ['Public access confirmed by an operator.'] : result.publicAccess === 'unconfirmed'
-          ? ['After checking the public address from another network, use Settings → Hosting → Confirm public access.'] : []),
+        (input?.action === 'plan' ? 'Preview only; no settings changed.' : result.transition?.message ??
+          (result.transition?.state === 'applying' ? 'Activation in progress.' : result.applied
+            ? result.mode === 'managed-tunnel' && result.transition?.state === 'pending' ? 'Settings applied. Managed tunnel publication or readiness is still pending.' : 'Settings applied.'
+            : 'Settings not yet applied.')),
+        ...(result.publicAccess === 'verified' ? ['Public access verified automatically from another network.']
+          : result.publicAccess === 'confirmed' ? ['Public access confirmed by an operator.'] : result.publicAccess === 'unconfirmed'
+          ? [result.verificationEnabled ? 'Automatic public access verification is pending. You can still confirm manually in Settings → Hosting.'
+            : 'After checking the public address from another network, use Settings → Hosting → Confirm public access.'] : []),
         ...(result.mode === 'public-http' ? [`Public HTTP is unencrypted. Restrict inbound TCP ${result.httpPort} to trusted clients.`,
           `Private recovery: http://localhost:${result.recoveryPort}`] : []),
         ...(result.connectorState ? [`Connector: ${result.connectorState}`] : []),
@@ -257,6 +264,17 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
   switch (command) {
     case 'console': {
       const [noun, verb, value] = positional;
+      if (noun === 'set') {
+        const usage = 'Usage: oma console set settings.hosting|apps.domains true|false [--output text|json]';
+        if (positional.length === 2 && ['--help', '-h'].includes(verb)) return console.log(usage);
+        const { consoleEditKey, setConsoleEditPolicy } = await import('./console-edit-policy');
+        const parsed = consoleEditKey.safeParse(verb);
+        if (positional.length !== 3 || !parsed.success || !['true', 'false'].includes(value)) throw new Error(usage);
+        const { requireHostingInstallation } = await import('./hosting-command');
+        const { oma } = requireHostingInstallation(appProject());
+        const result = await setConsoleEditPolicy(oma, parsed.data, value === 'true');
+        return emit(output, result, `Console editing (${result.key}): ${result.value ? 'enabled' : 'read-only'}. Live routes were not changed.`);
+      }
       if (noun === 'provision') {
         if (positional.length === 2 && ['--help', '-h'].includes(verb)) return console.log('Usage: oma console provision [--output text|json]');
         if (positional.length !== 1) return invalid();
@@ -279,13 +297,20 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     }
     case 'dev-setup':
       if (output || positional.length) return invalid();
-      return setupLocalDev();
+      return withGracefulInterrupt(['dev-setup'], async signal => {
+        try { await setupLocalDev(signal); }
+        catch (error) {
+          if (!signal.aborted || error !== signal.reason) throw error;
+          process.exitCode = 130;
+        }
+      });
     case 'dev-start':
       if (output || positional.length) return invalid();
       return startDev();
     case '_agent-supervisor':
-      if (output || positional.length !== 2 || !/^[0-9]+:[0-9]+$/.test(positional[1])) return invalid();
-      return superviseInstalledAgent(positional[0] === checkoutVersion ? checkoutVersion : versionArg(positional[0]), positional[1]);
+      if (output || positional.length !== 3 || !/^[0-9]+:[0-9]+$/.test(positional[1]) ||
+          (positional[2] !== 'stack' && positional[2] !== 'core')) return invalid();
+      return superviseInstalledAgent(positional[0] === checkoutVersion ? checkoutVersion : versionArg(positional[0]), positional[1], positional[2]);
     case '_hosting-apply':
       if (output || positional.length) return invalid();
       return applyQueuedHosting();
@@ -329,10 +354,11 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
       });
     case 'reconfigure': case 'setup': {
       if (!output && positional.length === 1 && ['--help', '-h'].includes(positional[0])) {
-        return console.log('Usage: oma reconfigure\n\nApply saved settings to a stopped, installed stack. oma setup remains an alias.');
+        return console.log('Usage: oma reconfigure [--dev]\n\nApply saved settings and stage app URL migrations for the next start. With --dev, only the current prepared checkout is selected. oma setup remains an alias.');
       }
+      if (!output && positional.length === 1 && positional[0] === '--dev') return reconfigureDev();
       if (output || positional.length) return invalid();
-      return lifecycle('setup', undefined, projectDirectory());
+      return lifecycle('reconfigure', undefined, projectDirectory());
     }
     case 'start': case 'stop': case 'restart': {
       if (command === 'start' && !output && positional.length === 1 && positional[0] === '--foreground') {
