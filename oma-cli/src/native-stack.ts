@@ -29,7 +29,7 @@ import { assertStackOperation, stackOperationIdentity, withStackOperation } from
 import { consoleWatch, watchLocalCompose } from './console-watch';
 import { checkoutArtifacts, checkoutConsoleImage, checkoutConsoleSource, checkoutVersion, composeFileName, composeProject,
   isCheckout, validateCheckout } from './checkout-runtime';
-import { compare, nativeRegistryManifest, nativeReleases, stageNativeAgent, withNativeAgentDownload, withNativeBundle,
+import { compare, nativeRegistryManifest, nativeReleases, stageNativeAgent, verifyNativeConsoleImage, withNativeAgentDownload, withNativeBundle,
   withNativeBundleDownload, type NativeManifest, parseNativeManifest } from './release';
 
 export type StackTarget = 'agent' | 'console' | 'camofox';
@@ -636,8 +636,8 @@ export function nativeStack(dir: string, project: string, checkout = false) {
             dockerProgress(['pull', dependency]);
           }
         }
-        const inspect = docker(['image', 'inspect', '--format', '{{.Id}} {{.Os}}/{{.Architecture}}', image.ref]).trim().split(' ');
-        if (inspect[1] !== dockerImagePlatform(platform) || (image.id && inspect[0] !== image.id)) throw new Error('The native release console image ID or architecture did not match.');
+        const inspect = docker(['image', 'inspect', '--format', '{{.Id}} {{.Os}}/{{.Architecture}}', image.ref]);
+        verifyNativeConsoleImage(inspect, dockerImagePlatform(platform), image.id, images);
         return manifest;
       };
       const activate = async (manifest: NativeManifest | null) => {
