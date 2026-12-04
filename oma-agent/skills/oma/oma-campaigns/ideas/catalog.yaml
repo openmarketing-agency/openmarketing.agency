@@ -389,7 +389,7 @@ ideas:
   for:
   - All
   section: Email and newsletter
-  example: abandoned-cart-recovery
+  example: newsletter
 - id: 38
   name: Lead magnet + welcome sequence
   what: Delivers a free resource, then sends a 5-email welcome series.
