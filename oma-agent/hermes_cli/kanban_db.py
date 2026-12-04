@@ -3952,6 +3952,30 @@ def schedule_task(
         return True
 
 
+def hold_publication_task(
+    conn: sqlite3.Connection, task_id: str, *, expected_run_id: int, reason: str,
+) -> bool:
+    """Park a running publication card behind its publication hold, so the board releases it once the
+    publication's retry time has passed (see ``_release_held_publications``)."""
+    with write_txn(conn):
+        cur = conn.execute(
+            """
+            UPDATE tasks
+               SET status = 'scheduled', publication_hold = 1,
+                   claim_lock = NULL, claim_expires = NULL, worker_pid = NULL
+             WHERE id = ? AND status = 'running' AND current_run_id = ? AND created_by = 'oma-publications'
+            """,
+            (task_id, int(expected_run_id)),
+        )
+        if cur.rowcount != 1:
+            return False
+        run_id = _end_or_synthesize_run(
+            conn, task_id, outcome="scheduled", status="scheduled", summary=reason, synthesize=True,
+        )
+        _append_event(conn, task_id, "publication_retry_scheduled", {"reason": reason}, run_id=run_id)
+        return True
+
+
 # --- Worker context builder (what a spawned worker sees) ---
 
 def build_worker_context(conn: sqlite3.Connection, task_id: str) -> str:
