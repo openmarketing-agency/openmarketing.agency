@@ -478,7 +478,7 @@ def _refusals():
         pytest.param("terminal", {"command": "rm -rf build"},
                      _error_json("", status="pending_approval"),
                      ["awaiting the user's approval, not run"], id="pending_approval"),
-        pytest.param("kanban_block", {"reason": "need creds"},
+        pytest.param("kanban_block", {"reason": "need creds", "user_summary": "Credentials are needed."},
                      _ok(task_id="t_1", run_id=None, status="blocked", block_kind="needs_input"),
                      [], id="kanban_block_ok"),
     ]

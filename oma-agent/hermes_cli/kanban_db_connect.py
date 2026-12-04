@@ -47,6 +47,25 @@ _INIT_LOCK_TIMEOUT_SECONDS = 10.0
 _INIT_LOCK_POLL_SECONDS = 0.05
 
 
+def _lossy_text(value: Any) -> Any:
+    """Decode TEXT and BLOB bytes without letting one corrupt row break board reads."""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value
+
+
+def _board_user_summary(value: Optional[str], fallback: str, label: str) -> str:
+    """Keep explicit summaries; derive a short one for automated and legacy records."""
+    from agent.redact import redact_sensitive_text
+
+    summary = (_lossy_text(value) or "").strip()
+    if summary:
+        return redact_sensitive_text(summary, force=True)
+    first_line = next((line.strip() for line in (_lossy_text(fallback) or "").splitlines() if line.strip()), label)
+    text = redact_sensitive_text(first_line, force=True)
+    return text[:239].rstrip() + "…" if len(text) > 240 else text
+
+
 def _resolve_busy_timeout_ms() -> int:
     """Return the SQLite busy timeout for Kanban connections. Kanban is the
     shared cross-profile dispatch bus, so worker stampedes are expected; a
@@ -638,7 +657,7 @@ def _open_configured(path: Path, under_lock) -> tuple[sqlite3.Connection, Any]:
     conn = _sqlite_connect(path)
     try:
         conn.row_factory = sqlite3.Row
-        conn.text_factory = _kb._lossy_text
+        conn.text_factory = _lossy_text
         with _INIT_LOCK:
             # WAL doesn't work on network filesystems; the helper falls back to
             # DELETE with one ERROR log (see sqlite_support._WAL_INCOMPAT_MARKERS).
@@ -726,7 +745,7 @@ def connect(db_path: Optional[Path] = None, *, board: Optional[str] = None) -> s
         # missing board or migrate on a descendant's behalf; the owner initializes it.
         conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row
-        conn.text_factory = _kb._lossy_text
+        conn.text_factory = _lossy_text
         if not _schema_is_present(conn):
             conn.close()
             raise PermissionError("Kanban descendants require an initialized board; ask its owner to initialize it")

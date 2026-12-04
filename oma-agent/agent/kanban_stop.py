@@ -90,7 +90,7 @@ def build_kanban_stop_nudge(
         "1. Finish any remaining deliverable (write the required file(s) now).\n"
         "2. Call `kanban_complete(summary=..., artifacts=[...])` if the work is done "
         "and needs no review, `kanban_request_review(summary=...)` if it is a code "
-        "change that needs same-card review, OR `kanban_block(reason=...)` if you are "
+        "change that needs same-card review, OR `kanban_block(reason=..., user_summary=...)` if you are "
         "blocked. Reviewers approve with `kanban_complete` or send the card back with "
         "`kanban_request_changes(reason=...)`.\n\n"
         "Never end a turn with only a promise of future action. Repeated "

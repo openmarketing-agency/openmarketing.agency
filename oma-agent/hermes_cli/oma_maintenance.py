@@ -170,6 +170,7 @@ def _write_incident(conn, incident):
             return None
         task_id = kb.create_task(conn, board=BOARD, assignee=PROFILE, created_by=OWNER,
                                  title=f"OMA incident: {incident.target}", body=body, workspace_kind="scratch",
+                                 user_summary=f"Check the health of {incident.target} and report what still needs attention.",
                                  idempotency_key=incident.id)
     else:
         task_id = row["id"]
@@ -265,9 +266,11 @@ def request_fix(incident_id, actor):
             # The first assessment finished without a fix: a fix card carries the authorization.
             kb.create_task(conn, board=BOARD, assignee=PROFILE, created_by=OWNER, title=f"Fix {row['title']}",
                            body=f"{row['body']}\n\n{note}", workspace_kind="scratch",
+                           user_summary="Investigate the reported incident and apply the smallest authorized fix.",
                            idempotency_key=f"{incident_id}:fix:{row['last_seen']}")
             return "queued"
-        kb.add_comment(conn, task.id, actor, note)
+        kb.add_comment(conn, task.id, actor, note,
+                       user_summary=f"{actor} authorized Maintenance to apply the smallest fix for this incident.")
         if task.status in ("blocked", "scheduled"):
             return "queued" if kb.unblock_task(conn, task.id) else "paused"
         if task.status == "review":

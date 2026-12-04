@@ -53,7 +53,7 @@ def test_kanban_comment_body_scrubbed_github_pat(worker_env):
     from hermes_cli import kanban_db as kb
     from hermes_cli import kanban_db_connect as kbc
     secret = "ghp_" + "A" * 40
-    kt._handle_comment({"task_id": worker_env, "body": f"token: {secret}"})
+    kt._handle_comment({"task_id": worker_env, "body": f"token: {secret}", "user_summary": "Found a token."})
     conn = kbc.connect()
     try:
         comments = kb.list_comments(conn, worker_env)
@@ -76,7 +76,7 @@ def test_kanban_block_reason_scrubbed_jwt(worker_env):
         ".eyJzdWIiOiIxMjM0NTY3ODkwIn0"
         ".dozjgNryP4J3jVmNHl0w5N_5NjP1-iXkpHgcth826Iw"
     )
-    kt._handle_block({"reason": f"Bearer {jwt}"})
+    kt._handle_block({"reason": f"Bearer {jwt}", "user_summary": "Credentials need attention."})
     conn = kbc.connect()
     try:
         run = kb.latest_run(conn, worker_env)
@@ -99,7 +99,7 @@ def test_kanban_comment_no_secret_passthrough(worker_env):
     from hermes_cli import kanban_db as kb
     from hermes_cli import kanban_db_connect as kbc
     plain = "hello from the pipeline — no secrets here"
-    kt._handle_comment({"task_id": worker_env, "body": plain})
+    kt._handle_comment({"task_id": worker_env, "body": plain, "user_summary": plain})
     conn = kbc.connect()
     try:
         comments = kb.list_comments(conn, worker_env)
@@ -120,7 +120,7 @@ def test_scrub_respects_force_flag_regardless_of_config(worker_env, monkeypatch)
     from hermes_cli import kanban_db as kb
     from hermes_cli import kanban_db_connect as kbc
     secret = "ghp_" + "C" * 40
-    kt._handle_comment({"task_id": worker_env, "body": f"token: {secret}"})
+    kt._handle_comment({"task_id": worker_env, "body": f"token: {secret}", "user_summary": "Found a token."})
     conn = kbc.connect()
     try:
         comments = kb.list_comments(conn, worker_env)
@@ -164,6 +164,7 @@ def test_kanban_create_body_scrubbed_api_key(worker_env):
     secret = "sk-" + "a" * 30
     out = json.loads(kt._handle_create({
         "title": f"rotate {secret} now",
+        "user_summary": "Rotate the exposed credential.",
         "assignee": "test-worker",
         "body": f"complete using {secret}",
     }))
@@ -192,6 +193,7 @@ def test_kanban_create_secret_free_body_passthrough(worker_env):
     body = "Investigate the flaky e2e suite and report findings."
     out = json.loads(kt._handle_create({
         "title": "plain task",
+        "user_summary": "Handle the task.",
         "assignee": "test-worker",
         "body": body,
     }))
@@ -212,9 +214,10 @@ def test_user_summary_tool_roundtrip(worker_env, monkeypatch, value):
     from hermes_cli import kanban_db as kb
     from hermes_cli.kanban_db_connect import connect_closing
 
-    for schema in (kanban_tools.KANBAN_CREATE_SCHEMA, kanban_tools.KANBAN_COMMENT_SCHEMA):
+    for schema in (kanban_tools.KANBAN_CREATE_SCHEMA, kanban_tools.KANBAN_COMMENT_SCHEMA,
+                   kanban_tools.KANBAN_BLOCK_SCHEMA):
         params = schema["parameters"]
-        assert "user_summary" not in params["required"]
+        assert "user_summary" in params["required"]
         assert params["properties"]["user_summary"]["type"] == "string"
 
     monkeypatch.setenv("HERMES_REDACT_SECRETS", "false")
@@ -230,10 +233,10 @@ def test_user_summary_tool_roundtrip(worker_env, monkeypatch, value):
         return json.loads(result)
 
     create = dispatch("kanban_create", {**create_args, "user_summary": value})
-    if not isinstance(value, str):
+    if not isinstance(value, str) or not value.strip():
         comment = dispatch("kanban_comment", {"task_id": worker_env, "body": body, "user_summary": value})
-        assert "user_summary must be a string" in create["error"]
-        assert "user_summary must be a string" in comment["error"]
+        assert "user_summary" in create["error"]
+        assert "user_summary" in comment["error"]
         with connect_closing() as conn:
             assert [task.id for task in kb.list_tasks(conn)] == [worker_env]
             assert kb.list_comments(conn, worker_env) == []
@@ -243,14 +246,13 @@ def test_user_summary_tool_roundtrip(worker_env, monkeypatch, value):
     task_id = create["task_id"]
     comment = dispatch("kanban_comment", {"task_id": task_id, "body": body, "user_summary": value})
     assert comment.get("ok"), comment
-    assert dispatch("kanban_comment", {"task_id": task_id, "body": "Legacy comment"}).get("ok")
+    assert "user_summary" in dispatch("kanban_comment", {"task_id": task_id, "body": "Missing summary"})["error"]
     shown = dispatch("kanban_show", {"task_id": task_id})
     with connect_closing() as conn:
         task = kb.get_task(conn, task_id)
         assert task is not None
-        saved_comment, legacy = kb.list_comments_after(conn, task_id)
+        saved_comment, = kb.list_comments_after(conn, task_id)
         assert task.body == saved_comment.body == body
-        assert legacy.user_summary is None
         assert task.user_summary == saved_comment.user_summary
         if secret in value:
             assert task.user_summary and task.user_summary.startswith("We found the issue.")
@@ -282,8 +284,13 @@ def test_workspace_reads_model_written_summaries(worker_env, monkeypatch):
     reply = registry.dispatch("kanban_comment", {"task_id": task_id, "body": "The links were checked.",
                                                  "user_summary": "All links work."})
     assert isinstance(reply, str) and json.loads(reply)["ok"]
-    legacy_reply = registry.dispatch("kanban_comment", {"task_id": task_id, "body": "Ready."})
-    assert isinstance(legacy_reply, str) and json.loads(legacy_reply)["ok"]
+    from hermes_cli import kanban_db as kb
+    from hermes_cli.kanban_db_connect import connect_closing
+    with connect_closing() as conn:
+        generated_comment_id = kb.add_comment(conn, task_id, "operator", "Ready.\nDetails follow.")
+        assert conn.execute("SELECT user_summary FROM task_comments WHERE id = ?", (generated_comment_id,)).fetchone()[0] == "Ready."
+    plugin_api.add_comment(task_id, plugin_api.CommentBody(body="Dashboard details.", user_summary="Dashboard update."),
+                           board="default")
 
     def dashboard(_home, route):
         parsed = urlsplit(route)
@@ -298,7 +305,8 @@ def test_workspace_reads_model_written_summaries(worker_env, monkeypatch):
     assert detail["body"] == body
     assert detail["userSummary"] == "Please review the updated draft."
     assert {item["body"]: item["userSummary"] for item in detail["comments"]} == {
-        "The links were checked.": "All links work.", "Ready.": None,
+        "The links were checked.": "All links work.", "Ready.\nDetails follow.": "Ready.",
+        "Dashboard details.": "Dashboard update.",
     }
     monkeypatch.setattr(workspace, "read_saved_campaign", lambda *_: {"kanban_board": "default"})
     activity = workspace.campaign_task_activity(home, "example", task_id)

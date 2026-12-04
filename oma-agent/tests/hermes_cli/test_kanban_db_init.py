@@ -152,8 +152,8 @@ def test_user_summary_upgrade_preserves_legacy_rows(tmp_path, monkeypatch, comme
         task = kb.get_task(conn, "task-1")
         assert task is not None
         old_comment, = kb.list_comments(conn, task.id)
-        assert task.body == "old worker body" and task.user_summary is None
-        assert old_comment.body == "hi" and old_comment.user_summary == expected_summary
+        assert task.body == "old worker body" and task.user_summary == task.title
+        assert old_comment.body == "hi" and old_comment.user_summary == (expected_summary or "hi")
         if comment_schema == "integer-pk":
             assert old_comment.id == 42  # The additive migration doesn't rebuild current tables.
         kb.add_comment(conn, task.id, "agent", "More details", user_summary="We found the issue.")

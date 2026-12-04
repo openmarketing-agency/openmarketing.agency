@@ -412,6 +412,7 @@ def get_task(
 class CreateTaskBody(BaseModel):
     title: str
     body: Optional[str] = None
+    user_summary: Optional[str] = None
     assignee: Optional[str] = None
     tenant: Optional[str] = None
     priority: int = 0
@@ -795,6 +796,7 @@ def _set_status_direct(conn: sqlite3.Connection, task_id: str, new_status: str) 
 class CommentBody(BaseModel):
     body: str
     author: Optional[str] = "dashboard"
+    user_summary: Optional[str] = None
 
 
 @router.post("/tasks/{task_id}/comments")
@@ -803,7 +805,8 @@ def add_comment(task_id: str, payload: CommentBody, board: Optional[str] = Query
         raise HTTPException(status_code=400, detail="body is required")
     with _board_conn(board) as (board, conn):
         _require_task(conn, task_id)
-        kanban_db.add_comment(conn, task_id, author=payload.author or "dashboard", body=payload.body)
+        kanban_db.add_comment(conn, task_id, author=payload.author or "dashboard", body=payload.body,
+                              user_summary=payload.user_summary)
         return {"ok": True}
 
 
