@@ -86,6 +86,23 @@ def test_kanban_show_json_includes_runtime_limit(kanban_home):
     assert uncapped["task"]["max_runtime_seconds"] is None
 
 
+def test_kanban_show_reads_back_comment_summary_in_json_and_text(kanban_home):
+    with kbc.connect_closing() as conn:
+        task_id = kb.create_task(conn, title="Review draft")
+
+    body = "I checked all three links in the draft."
+    summary = "Links verified."
+    result = kc.run_slash(f"comment {task_id} '{body}' --user-summary '{summary}' --author reviewer")
+    assert result == f"Comment added to {task_id}"
+
+    comment, = json.loads(kc.run_slash(f"show {task_id} --json"))["comments"]
+    assert comment["body"] == body
+    assert comment["user_summary"] == summary
+
+    output = kc.run_slash(f"show {task_id}")
+    assert f"reviewer: {body}\n    Summary: {summary}" in output
+
+
 def test_kanban_show_text_renders_graph_with_open_connection(kanban_home):
     with kbc.connect_closing() as conn:
         parent_id = kb.create_task(conn, title="parent task")

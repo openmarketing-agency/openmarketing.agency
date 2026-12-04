@@ -341,6 +341,34 @@ def test_workspace_reads_model_written_summaries(worker_env, monkeypatch):
     assert activity["userSummary"] == detail["userSummary"]
 
 
+def test_workspace_and_campaign_lists_keep_card_and_run_summaries_separate(tmp_path, monkeypatch):
+    from hermes_cli.oma_workspace import server as workspace
+
+    tasks = [
+        {"id": "t_authored", "title": "Review draft", "status": "done",
+         "user_summary": "Please review the updated draft.", "latest_summary": "Draft checks passed."},
+        {"id": "t_fallback", "title": "Check links", "status": "todo", "user_summary": "Check links"},
+    ]
+
+    def dashboard(_home, route):
+        if route == "/boards":
+            return 200, {"boards": [{"slug": "default", "name": "Default"}]}
+        assert route == "/board?board=default"
+        return 200, {"columns": [{"tasks": tasks}]}
+
+    monkeypatch.setattr(workspace, "read_kanban_dashboard", dashboard)
+    monkeypatch.setattr(workspace, "read_saved_campaign", lambda *_: {"kanban_board": "default"})
+    monkeypatch.setattr(workspace, "campaign_schedule", lambda *_: {})
+    workspace_list = workspace.workspace_tasks(tmp_path)["boards"][0]["tasks"]
+    campaign_list = workspace.campaign_progress(tmp_path / "oma", "example")["board"]["tasks"]
+
+    for rows in (workspace_list, campaign_list):
+        assert {row["id"]: (row["userSummary"], row["summary"]) for row in rows} == {
+            "t_authored": ("Please review the updated draft.", "Draft checks passed."),
+            "t_fallback": ("Check links", ""),
+        }
+
+
 def test_kanban_complete_corrupting_metadata_stays_structured(worker_env):
     from tools import kanban_tools as kt
     from hermes_cli import kanban_db as kb

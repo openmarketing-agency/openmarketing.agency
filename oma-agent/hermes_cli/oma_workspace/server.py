@@ -2359,6 +2359,7 @@ def progress_task(task):
         "startedAt": progress_timestamp(task.get("current_run_started_at")) or progress_timestamp(task.get("started_at")),
         "completedAt": progress_timestamp(task.get("completed_at")),
         "summary": progress_content(task.get("latest_summary"), 400),
+        "userSummary": progress_content(task.get("user_summary"), 400) or None,
         "failure": progress_content(task.get("last_failure_error"), 500),
     }
 
