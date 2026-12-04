@@ -1,0 +1,96 @@
+id: newsletter
+version: 1
+name: Newsletter
+summary: Send a regular newsletter that subscribers read, click and reply to, on approved on-brand templates.
+ideas: [37]
+example: example.md
+
+fits:
+  product_types: [saas, devtool, oss, ecommerce, consumer_app, creator, local]
+  stages: [launch, early, growth]
+  best_when:
+    - The business has a mailing list with recorded opt-in consent, or a signup form that collects it.
+    - There is something worth sending on a schedule, such as product updates, posts, customer stories or niche news.
+  avoid_when:
+    - There is no consented list and no way to collect consent.
+
+outcome: "Subscribers to {list} read and click every issue, and the newsletter drives {conversion}."
+horizon: ongoing
+time_to_signal: Click and reply rates from the first two issues; list growth after a month.
+
+requires:
+  - {channel: newsletter, mode: write, fallback: assisted}
+  - {channel: newsletter, mode: read, fallback: research_only}
+  - {channel: blog, mode: read, fallback: research_only, optional: true}
+  - {channel: analytics, mode: read, fallback: research_only, optional: true}
+
+roster:
+  - role: orchestrator
+    does: Owns the newsletter, plans each issue from what is new, and runs the weekly review.
+    per_run: The next issue's plan queued as tasks (theme, sections, sources, send date), plus a review note on clicks, replies, unsubscribes and list growth.
+    toolsets: [file, web, skills, memory, session_search, kanban, integrations]
+    reads: [newsletter, blog, analytics]
+    untrusted_input: false
+    skills: [email-and-newsletter, emails, analytics]
+  - role: designer
+    does: Makes the newsletter's templates from the saved brand design, and changes them only when asked.
+    per_run: One finished template per task, with a preview and the sections the writer fills.
+    toolsets: [file, web, skills, memory, kanban]
+    untrusted_input: false
+    skills: [design-and-templates, brand-profile, emails]
+  - role: writer
+    does: Writes each issue in the brand's voice, on an approved template.
+    per_run: One finished issue per task, with three subject lines, preview text, the body, links with their sources, and the call to action.
+    toolsets: [file, web, skills, memory, kanban]
+    untrusted_input: false
+    skills: [email-and-newsletter, emails, copywriting, humanizer]
+  - role: publisher
+    does: Adds approved templates to the newsletter platform, builds each approved issue, sends a test, and schedules or sends it to the consented list.
+    per_run: Every approved template and issue in the platform, a test send checked on desktop and mobile, and the send scheduled or sent with its ID recorded.
+    toolsets: [file, web, skills, memory, kanban, integrations]
+    writes: [newsletter]
+    untrusted_input: false
+    skills: [emails]
+
+deliverables:
+  - {id: templates, what: "The newsletter templates, such as a regular issue and a short announcement", cadence: once, owner: designer, approval: per_item}
+  - {id: issue, what: "Newsletter issue built on an approved template", cadence: 1/week, owner: writer, approval: per_item}
+  - {id: template-change, what: "A requested change to a template", cadence: per_event, owner: designer, approval: per_item}
+
+jobs:
+  - id: campaign-review
+    owner: orchestrator
+    cadence: weekly
+    checks:
+      - Issues sent in the last 7 days, with clicks, replies, unsubscribes, bounces and spam complaints for each
+      - New subscribers and their signup sources
+      - Issues waiting for a template, a draft or approval
+    max_items: 30
+
+kpis:
+  leading: [Issues sent against plan, Click rate per issue, Unsubscribe and complaint rate]
+  lagging: [List growth, Conversions from newsletter clicks]
+  targets: after_baseline
+  baseline_weeks: 4
+
+limits:
+  max_sends_per_week: 2
+  templates_before_first_issue: 1
+
+slots:
+  - {id: list, required: true, source: integration, ask: "The mailing list the newsletter goes to."}
+  - {id: conversion, required: true, source: playbook, ask: "What a newsletter click should lead to, such as a signup, a sale or a booked call."}
+  - {id: cadence, required: false, source: user, ask: "How often an issue goes out, if not weekly."}
+  - {id: voice, required: true, source: brand, ask: "How the brand sounds in email."}
+
+kickoff:
+  - {owner: designer, task: "Make the newsletter templates from the saved brand design and ask for approval."}
+  - {owner: orchestrator, task: "Plan the first issue, to be written once a template is approved."}
+  - {owner: orchestrator, task: "Record the list's current size and recent click rate as the baseline."}
+
+plan:
+  - Get the newsletter templates made from the brand and approved.
+  - Send the first issue, then keep the cadence.
+  - Review clicks, replies and list growth weekly, and improve what works.
+
+rules: rules.md

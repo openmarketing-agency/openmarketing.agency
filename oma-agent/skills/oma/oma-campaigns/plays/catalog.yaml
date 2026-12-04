@@ -107,6 +107,31 @@ plays:
     human_posted: []
     api_posts_only: []
     path: plays/discord-community/play.yaml
+  - id: newsletter
+    version: 1
+    name: Newsletter
+    summary: Send a regular newsletter that subscribers read, click and reply to, on approved on-brand templates.
+    product_types:
+      - saas
+      - devtool
+      - oss
+      - ecommerce
+      - consumer_app
+      - creator
+      - local
+    stages:
+      - launch
+      - early
+      - growth
+    horizon: ongoing
+    core_channels:
+      - newsletter
+    optional_channels:
+      - blog
+      - analytics
+    human_posted: []
+    api_posts_only: []
+    path: plays/newsletter/play.yaml
   - id: podcast-tour
     version: 1
     name: Podcast Tour
