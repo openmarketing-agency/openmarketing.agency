@@ -271,6 +271,16 @@ class TestSlashCommandSessionIsolation:
         assert adapter.handle_message.await_count == (1 if dispatched else 0)
         assert ("text" in ack.await_args.kwargs) == dispatched
 
+    @pytest.mark.asyncio
+    async def test_legacy_slash_dispatches_without_a_branded_ack(self, adapter):
+        ack = AsyncMock()
+        await adapter._handle_hermes_command(ack, {
+            "command": "/hermes", "text": "discard", "user_id": "U123", "channel_id": "D123",
+            "team_id": "T123"})
+
+        ack.assert_awaited_once_with()
+        assert adapter.handle_message.await_args.args[0].text == "/discard"
+
 
 class TestSlackWorkspaceCollisionIsolation:
     @pytest.mark.asyncio
@@ -1397,6 +1407,15 @@ class TestBangPrefixCommands:
         assert msg_event.text == "/queue  --flag  value  "
         assert msg_event.get_command_args() == "--flag  value  "
 
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("name", ["sethome", "discard"])
+    async def test_typed_setup_and_recovery_commands_are_dispatched(self, adapter, name):
+        await adapter._handle_slack_message(self._make_event(f"!{name}"))
+
+        msg_event = adapter.handle_message.await_args.args[0]
+        assert msg_event.message_type == MessageType.COMMAND
+        assert msg_event.get_command() == name
 
     @pytest.mark.asyncio
     async def test_leading_space_slash_command_is_a_command(self, adapter):

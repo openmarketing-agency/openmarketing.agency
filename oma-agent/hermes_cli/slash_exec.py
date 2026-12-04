@@ -45,6 +45,8 @@ class CommandReply:
 def _exec_version(ctx: CommandContext) -> CommandReply:
     """Core /version text — the banner version label."""
     from hermes_cli.banner import format_banner_version_label
+    if ctx.surface == "gateway":
+        return CommandReply(format_banner_version_label(product_name="OMA Agent"))
     return CommandReply(format_banner_version_label())
 
 

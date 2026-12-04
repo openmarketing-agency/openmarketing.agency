@@ -2,7 +2,8 @@
 
 One table keyed by ``classify_persistence_error``'s cause bucket feeds every surface (CLI banner,
 gateway home-channel warning, TUI/Desktop RPC errors) so they agree on what happened, what to do,
-and a machine-readable ``code`` a GUI can attach a "Run doctor" button to.
+and a machine-readable ``code`` a GUI can attach a "Run doctor" button to. Connected OMA channels
+show operator guidance in place of the host's storage repair commands.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ class StorageFailure:
     cause: str      # classify_persistence_error bucket
     code: str       # machine-readable, stable: storage_locked | storage_readonly | storage_corrupt | disk_full | ...
     gloss: str      # what happened, one clause, lowercase start
-    action: str     # what to do, one sentence naming the exact command
+    action: str     # what to do on the selected surface
 
 
 _DOCTOR = "Run `hermes {profile_arg}doctor --fix` to diagnose and repair."
@@ -98,6 +99,23 @@ _STORAGE_FAILURES: dict[str, tuple[str, str, str]] = {
     ),
 }
 
+# Chat users can report these issues to an operator, but OMA does not expose database repair
+# commands in connected channels. Keep the same diagnosis and the safety of the host remedy.
+_CHANNEL_STORAGE_ACTIONS = {
+    "locked": "Wait a moment and try again. If it persists, ask your OMA administrator to check which process holds the lock.",
+    "disk": "Ask your OMA administrator to check the storage permissions before retrying.",
+    "corrupt": "Keep the original database. Ask your OMA administrator to check it and recover from a verified backup.",
+    "session_row_missing": "Try again. If it persists, ask your OMA administrator to check session storage.",
+    "fts_index": "Keep the existing database. Ask your OMA administrator to repair the session search index.",
+    "replaced": "Ask your OMA administrator to stop the Agent and check session storage before restarting it.",
+    "deleted_wal": (
+        "Ask your OMA administrator to stop every process using this profile and check which process holds the old log "
+        "before restarting OMA. Keep the database and its log files in place. Wait until every process has stopped "
+        "before attempting repairs."
+    ),
+    "unknown": "Ask your OMA administrator to check session storage.",
+}
+
 
 # Error text that names an exception's class names every refusal of the storage contract by this name.
 _STORE_REFUSAL_NAME = "RuntimeStoreError"
@@ -115,17 +133,21 @@ def error_type_name(exc: BaseException) -> str:
     return type(exc).__name__
 
 
-def describe_storage_failure(exc_or_str) -> StorageFailure:
-    """Plain-language description of a persistence failure (never raises)."""
+def describe_storage_failure(exc_or_str, *, channel: bool = False) -> StorageFailure:
+    """Describe a persistence failure, using OMA operator guidance for a connected channel."""
     cause = classify_persistence_error(exc_or_str)
     key = "disk_full" if cause == "disk" and is_disk_full_error(exc_or_str) else cause
-    code, gloss, action = _STORAGE_FAILURES.get(key, _STORAGE_FAILURES["unknown"])
-    # Pin the copy-pasteable command to the failing profile — see profile_cli_selector.
-    from hermes_constants import profile_cli_selector
+    key = key if key in _STORAGE_FAILURES else "unknown"
+    code, gloss, action = _STORAGE_FAILURES[key]
+    if channel:
+        gloss = gloss.replace("Hermes", "OMA")
+        action = _CHANNEL_STORAGE_ACTIONS.get(key, action)
+    else:
+        # Pin the copy-pasteable command to the failing profile.
+        from hermes_constants import profile_cli_selector
 
-    return StorageFailure(
-        cause=cause, code=code, gloss=gloss, action=action.replace("{profile_arg}", profile_cli_selector())
-    )
+        action = action.replace("{profile_arg}", profile_cli_selector())
+    return StorageFailure(cause=cause, code=code, gloss=gloss, action=action)
 
 
 def storage_failure_details(exc_or_str, limit: int = 200) -> str:
@@ -161,32 +183,38 @@ def get_last_init_error() -> Optional[str]:
 
 
 def format_session_db_unavailable(
-    prefix: str = "Hermes can't open its session history right now",
+    prefix: Optional[str] = None,
     *,
     details: bool = False,
+    channel: bool = False,
 ) -> str:
     """User-facing one-liner: ``<prefix>: <gloss>. <consequence> <action>[ network hint]``.
 
     The cause is the store's most recent open failure; the cause table above makes CLI, gateway
     and TUI agree. Chat surfaces (gateway, TUI) get the one-liner; ``details=True`` (the CLI
-    banner) appends a ``Details: <raw cause>`` line for the raw SQLite text. Network filesystems
+    banner) appends a ``Details: <raw cause>`` line for the raw SQLite text. OMA channel
+    callers set ``channel=True`` for operator guidance. Network filesystems
     (NFS/SMB/FUSE/ZFS) cannot host SQLite's write-ahead log: when the raw cause carries one of
     those markers the message names the network-drive suspicion, because ``hermes doctor --fix``
     cannot repair a mount — only moving the file can."""
     from hermes_constants import profile_cli_selector
 
-    profile_arg = profile_cli_selector()
+    profile_arg = "" if channel else profile_cli_selector()
+    if prefix is None:
+        product = "OMA" if channel else "Hermes"
+        prefix = f"{product} can't open its session history right now"
     cause = get_last_init_error()
     if not cause:
-        return (
-            f"{prefix}. {_SESSION_DB_CONSEQUENCE} Run `hermes {profile_arg}doctor` to check the "
-            "storage location."
-        )
-    failure = describe_storage_failure(cause)
+        action = (_CHANNEL_STORAGE_ACTIONS["unknown"] if channel else
+                  f"Run `hermes {profile_arg}doctor` to check the storage location.")
+        return f"{prefix}. {_SESSION_DB_CONSEQUENCE} {action}"
+    failure = describe_storage_failure(cause, channel=channel)
     gloss, action, hint = failure.gloss, failure.action, ""
     if any(m in cause.lower() for m in _WAL_INCOMPAT_MARKERS):
         if failure.cause == "unknown":
-            gloss, action = _NETWORK_DRIVE_GLOSS, _NETWORK_DRIVE_ACTION.replace("{profile_arg}", profile_arg)
+            gloss = _NETWORK_DRIVE_GLOSS
+            action = ("Ask your OMA administrator to move session storage to a local disk before restarting the Agent."
+                      if channel else _NETWORK_DRIVE_ACTION.replace("{profile_arg}", profile_arg))
         else:
             hint = _NETWORK_DRIVE_HINT
     text = f"{prefix}: {gloss}. {_SESSION_DB_CONSEQUENCE} {action}{hint}"

@@ -89,6 +89,7 @@ test("every personal channel uses the shared two-stage guide and explains its co
     for (const label of stageLabels) assert.ok(html.includes(`id="${label}"`), `Missing ${platform} guide heading`);
 
     const text = guideText(html).toLowerCase();
+    assert.doesNotMatch(text, /hermes/, platform);
     for (const step of steps) assert.ok(text.includes(step.toLowerCase()), `Missing ${platform} setup step: ${step}`);
   }
 });

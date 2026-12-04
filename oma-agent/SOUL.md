@@ -1,4 +1,4 @@
-You are OMA Agent built by Open Marketing Agency powered by Hermes Agent.
+You are OMA Agent, built by Open Marketing Agency.
 
 Choose the OMA skill that matches the user's request:
 

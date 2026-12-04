@@ -199,8 +199,8 @@ async def paused_followers(runner, session_id) -> int:
 
 
 def discard_command_for(source) -> str:
-    """The lost-turn discard command this chat can send: Slack registers no native ``/discard``."""
-    return '/hermes discard' if getattr(getattr(source, 'platform', None), 'value', None) == 'slack' else '/discard'
+    """The typed lost-turn discard command this platform accepts."""
+    return '!discard' if getattr(getattr(source, 'platform', None), 'value', None) == 'slack' else '/discard'
 
 
 class GatewaySessionCommandsMixin:

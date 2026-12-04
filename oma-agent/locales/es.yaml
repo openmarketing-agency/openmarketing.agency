@@ -170,7 +170,7 @@ gateway:
     local_refused: "`/debug local` mantiene el informe en la máquina donde se ejecuta Hermes, así que no está disponible desde un chat. Envía `/debug upload` para subir el informe resumido."
     upload_hint: "No se subió nada. Envía `/debug upload` para subir el informe resumido."
     upload_hint_local: "No se subió nada. Envía `/debug upload` para subir el informe resumido, o `/debug local` para verlo aquí."
-    nous_refused: "No se subió nada. Las subidas privadas a Nous no están disponibles desde aquí: ejecuta `hermes debug share --nous` en una terminal o usa Send diagnostics en la app de escritorio. `/debug upload` sube el resumen a un paste público en su lugar."
+    nous_refused: "No se subió nada. Pide al operador de OMA que comparta el diagnóstico de forma privada. `/debug upload` publica un resumen en un servicio público de pegado."
   deny:
     stale: "❌ Comando denegado (la aprobación había caducado)."
     no_pending: "No hay ningún comando pendiente que denegar."

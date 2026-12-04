@@ -170,7 +170,7 @@ gateway:
     local_refused: "`/debug local` はレポートを Hermes を実行しているマシン上に保持するため、チャットからは使えません。要約レポートをアップロードするには `/debug upload` を送信してください。"
     upload_hint: "何もアップロードされていません。要約レポートをアップロードするには `/debug upload` を送信してください。"
     upload_hint_local: "何もアップロードされていません。要約レポートをアップロードするには `/debug upload` を、ここで表示するには `/debug local` を送信してください。"
-    nous_refused: "何もアップロードされていません。ここからは Nous へのプライベートアップロードは利用できません。ターミナルで `hermes debug share --nous` を実行するか、デスクトップアプリの Send diagnostics を使ってください。`/debug upload` は代わりに要約を公開ペーストにアップロードします。"
+    nous_refused: "何もアップロードされていません。診断情報を非公開で共有するには、OMA の運用担当者に依頼してください。`/debug upload` は概要を公開テキスト共有サービスに掲載します。"
   deny:
     stale: "❌ コマンドを拒否しました (承認は期限切れでした)。"
     no_pending: "拒否待ちのコマンドはありません。"

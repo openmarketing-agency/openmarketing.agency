@@ -41,6 +41,7 @@ from agent.compression_marker import ELISION_MARKER_MAX_LEN, elide
 from agent.i18n import t
 from agent.retry_utils import parse_retry_after_seconds
 from agent.secret_scope import get_secret
+from hermes_cli.commands_platforms import rewrite_slack_bang_command
 from gateway.config import Platform, PlatformConfig
 from gateway.approval_actor import approval_refusal, clarify_refusal, refusal_text, slash_confirm_refusal
 from gateway.platforms._shared import (
@@ -407,21 +408,6 @@ def _slack_mention_detection_text(event: dict) -> str:
     blocks = event.get("blocks")
     extra = [m for m in _collect_slack_block_mentions(blocks) if m not in flat] if blocks else []
     return (flat.strip() + "\n" + " ".join(extra)).strip() if extra else flat
-
-
-def _rewrite_known_bang_command(text: str) -> str:
-    """Rewrite a known leading ``!cmd`` to the gateway ``/cmd`` form."""
-    if not text.startswith("!"):
-        return text
-    try:
-        from hermes_cli.commands import is_gateway_known_command
-        first_token = text[1:].split(maxsplit=1)[0]
-        cmd_name = first_token.split("@", 1)[0].lower()
-        if cmd_name and "/" not in cmd_name and is_gateway_known_command(cmd_name):
-            return "/" + text[1:]
-    except Exception:  # pragma: no cover - defensive
-        pass
-    return text
 
 
 def _slack_permalink_path(channel_id: str | None, message_ts: str | None) -> str:
@@ -4647,7 +4633,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, SlackOmaAlert
         command_text = (
             mention_stripped
             if mention_stripped.startswith("/")
-            else _rewrite_known_bang_command(mention_stripped))
+            else rewrite_slack_bang_command(mention_stripped))
         if command_text.startswith("/"):
             original_text = text = command_probe_text = command_text
             is_command_text = True
@@ -4669,7 +4655,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, SlackOmaAlert
         original_text = event.get("text", "")
         # Slack rejects slash commands inside threads, so a leading ``!`` is rewritten to ``/``
         # — only for known gateway commands, so "!nice work" passes through.
-        command_probe_text = _rewrite_known_bang_command(original_text.lstrip())
+        command_probe_text = rewrite_slack_bang_command(original_text.lstrip())
         if command_probe_text != original_text.lstrip():
             original_text = command_probe_text
         is_command_text = command_probe_text.startswith("/")
@@ -6181,12 +6167,12 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, SlackOmaAlert
         return bool(allowed_channels) and not str(channel_id).startswith("D") and channel_id not in allowed_channels
 
     async def _handle_hermes_command(self, ack, command: dict) -> None:
-        """Bolt listener for every native slash: ack within 3s, then run. A gated channel gets a
-        bare ack, never a "Running /x" promise the gate in _handle_slash_command will break."""
-        if self._slash_channel_gated(command.get("channel_id", "")):
+        """Acknowledge native slashes within 3s. Gated channels receive no promise of a
+        response, and legacy umbrella calls receive a quiet acknowledgement."""
+        slash = (command.get("command") or "").lstrip("/")
+        if slash in {"", "hermes"} or self._slash_channel_gated(command.get("channel_id", "")):
             await ack()
         else:
-            slash = (command.get("command") or "").lstrip("/")
             await ack(response_type="ephemeral", text=t("platform.slack.slash.running", command=slash))
         await self._handle_slash_command(command)
 

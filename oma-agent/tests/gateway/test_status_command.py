@@ -445,7 +445,7 @@ async def test_tasks_alias_routes_to_agents_command(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_first_run_slack_home_channel_onboarding_uses_parent_command(monkeypatch):
+async def test_first_run_slack_home_channel_onboarding_uses_typed_command(monkeypatch):
     import gateway.run as gateway_run
 
     session_entry = SessionEntry(
@@ -484,8 +484,8 @@ async def test_first_run_slack_home_channel_onboarding_uses_parent_command(monke
     assert result == "ok"
     runner.adapters[Platform.SLACK].send.assert_awaited_once()
     onboarding = runner.adapters[Platform.SLACK].send.await_args.args[1]
-    assert "/hermes sethome" in onboarding
-    assert "Type /sethome" not in onboarding
+    assert "Type !sethome" in onboarding
+    assert "hermes" not in onboarding.lower()
 
 
 @pytest.mark.asyncio

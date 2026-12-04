@@ -463,15 +463,12 @@ if TYPE_CHECKING:
 
 GATEWAY_SECRET_CAPTURE_UNSUPPORTED_MESSAGE = (
     "Secure secret entry is not supported over messaging. "
-    "Load this skill in the local CLI to be prompted, or add the key to ~/.hermes/.env manually.")
+    "Ask your OMA administrator to configure the secret on the Agent host, then try again.")
 
 # One sentence for every "you may not press/run this" refusal on every platform (slash commands,
-# approval buttons, pickers, prompts). ``{platform}`` is the ``Platform.value`` for the
-# ``hermes pairing approve`` command (hermes_cli/subcommands/pairing.py) that lets the owner fix it.
+# approval buttons, pickers, prompts).
 # Kept under 200 chars: Telegram's answerCallbackQuery truncates longer text.
-UNAUTHORIZED_ACTION_NOTICE = (
-    "This bot is private and you're not on its allowed list. If you own it, run "
-    "`hermes pairing approve {platform} <request-id>` on the host (`hermes pairing list` shows the id).")
+UNAUTHORIZED_ACTION_NOTICE = "This bot is private. Ask its owner to allow your account in OMA → Settings → Channels."
 
 
 def unauthorized_action_notice(platform: Any) -> str:

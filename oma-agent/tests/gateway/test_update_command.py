@@ -48,6 +48,20 @@ class TestHandleUpdateCommand:
     """Tests for GatewayRunner._handle_update_command."""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("managed_system", ["nix", None])
+    async def test_packaged_update_shows_only_oma_guidance(self, managed_system):
+        runner = _make_runner()
+
+        with patch("hermes_cli.config.get_managed_system", return_value=managed_system), \
+             patch("hermes_cli.config.detect_install_method", return_value="docker"), \
+             patch("subprocess.Popen") as start:
+            result = await runner._handle_update_command(_make_event())
+
+        start.assert_not_called()
+        assert "OMA operator" in result
+        assert "hermes" not in result.casefold()
+
+    @pytest.mark.asyncio
     async def test_no_git_directory(self, tmp_path):
         """Returns an error when .git does not exist."""
         runner = _make_runner()
@@ -571,7 +585,7 @@ class TestSendUpdateNotification:
         assert "ok before" in sent_text
         assert "invalid byte" in sent_text
         assert "continued after" in sent_text
-        assert "Hermes update finished" in sent_text
+        assert "OMA update finished" in sent_text
         assert not pending_path.exists()
         assert not output_path.exists()
         assert not exit_code_path.exists()
@@ -631,7 +645,7 @@ class TestWatchUpdateProgress:
         sent = "\n".join(call.args[1] for call in mock_adapter.send.call_args_list)
         assert "ok before" in sent
         assert "continued after" in sent
-        assert "Hermes update finished" in sent
+        assert "OMA update finished" in sent
         assert not (hermes_home / ".update_pending.json").exists()
 # ---------------------------------------------------------------------------
 # Install-method refusal gate
@@ -659,8 +673,8 @@ class TestUpdateCommandInstallMethodRefusal:
              patch("subprocess.Popen", mock_popen):
             result = await runner._handle_update_command(event)
 
-        assert f"does not apply to this install ({method})" in result
-        assert f"Update with: steward-update --{method}" in result
+        assert f"Chat updates are unavailable for this installation ({method})" in result
+        assert f"steward-update --{method}" in result
         # No update attempt: nothing spawned, no pending marker written.
         mock_popen.assert_not_called()
         assert not (hermes_home / ".update_pending.json").exists()

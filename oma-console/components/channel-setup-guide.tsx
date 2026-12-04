@@ -139,7 +139,7 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
             <GuideCommands prefix="/" />
             <GuideHelp>
               <p>Keep only your own ID in <strong>Allowed Discord user IDs</strong> to get alerts in your DM. On a blocker, select <strong>Comment</strong> to open a form or <strong>Unblock</strong> to resume the task.</p>
-              <p>Use the commands above in chats where Hermes allows them. Use <code>/approve</code> when the agent asks you to approve a tool command.</p>
+              <p>Use these commands in chats where your OMA Agent allows them. Use <code>/approve</code> when the agent asks you to approve a tool command.</p>
               <p><strong>Need a server?</strong> Select <strong>+ → Create My Own → For me and my friends</strong>, name it, and select <strong>Create</strong>.</p>
               <p><strong>Bot offline or missing?</strong> Check the two bot intents and the server you picked for the install. After saving the intents, disconnect and reconnect Discord in OMA. If <strong>Public Bot</strong> is off, use the <a href="https://hermes-agent.nousresearch.com/docs/user-guide/messaging/discord#option-b-manual-url" target="_blank" rel="noreferrer">manual invite link</a>.</p>
               <p><strong>Chatting in a server channel?</strong> Mention the bot with <code>@YourBot hello</code>. Give it <strong>Create Public Threads</strong> and <strong>Send Messages in Threads</strong> so it can reply in a thread. <a href="https://hermes-agent.nousresearch.com/docs/user-guide/messaging/discord#troubleshooting" target="_blank" rel="noreferrer">Discord troubleshooting</a></p>

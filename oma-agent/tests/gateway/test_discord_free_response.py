@@ -654,6 +654,11 @@ def test_nonconversational_fallback_requires_self_improvement_emoji():
     )
 
 
+@pytest.mark.parametrize("name", ("OMA", "Hermes"))
+def test_update_notices_stay_out_of_discord_context(name):
+    assert discord_platform._looks_like_nonconversational_history_message(f"✅ {name} update finished.")
+
+
 # ---------------------------------------------------------------------------
 # TestChannelContextUnverifiedTagging
 # ---------------------------------------------------------------------------

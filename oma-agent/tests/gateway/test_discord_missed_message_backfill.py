@@ -173,10 +173,11 @@ async def test_thread_unreferenced_bot_message_does_not_mask_request(adapter):
 
 
 @pytest.mark.asyncio
-async def test_backfills_when_only_down_notice_exists(adapter):
+@pytest.mark.parametrize("notice", ("The agent is down right now.", "Hermes is offline.", "OMA is offline."))
+async def test_backfills_when_only_down_notice_exists(adapter, notice):
     down_notice = SimpleNamespace(
         id=2,
-        content="The agent is down right now.",
+        content=notice,
         author=SimpleNamespace(id=999, bot=True),
         reference=SimpleNamespace(message_id=1),
         created_at=datetime.now(dt.UTC),

@@ -10,7 +10,8 @@ from typing import Any
 
 from agent.i18n import t
 from hermes_cli.commands import (
-    COMMAND_REGISTRY, _is_gateway_available, _iter_plugin_command_entries, _resolve_config_gates)
+    COMMAND_REGISTRY, _is_gateway_available, _iter_plugin_command_entries, _resolve_config_gates,
+    is_gateway_known_command)
 
 # Logger name parity with the origin module (tests capture "hermes_cli.commands").
 logger = logging.getLogger("hermes_cli.commands")
@@ -393,6 +394,16 @@ def discord_skill_commands_by_category(
 
 
 # --- Slack native slash commands --------------------------------------------
+
+def rewrite_slack_bang_command(text: str) -> str:
+    """Translate a known typed Slack command to the gateway's slash form, preserving arguments."""
+    if not text.startswith("!"):
+        return text
+    name = text.split(maxsplit=1)[0][1:].split("@", 1)[0].lower()
+    if name and "/" not in name and is_gateway_known_command(name):
+        return "/" + text[1:]
+    return text
+
 
 # Slack slash names: lowercase a-z, 0-9, hyphens, underscores, max 32 chars; an app manifest
 # accepts up to 50 slash commands. Reserved = Slack built-ins apps cannot register
