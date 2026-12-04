@@ -21,6 +21,33 @@ The publisher, through the official Instagram API on a professional (business or
 - At most 2 feed posts a day.
 - 1 private reply per comment.
 
+## Formats and media
+- Every post needs media: a feed image, a carousel of 2 to 10 images or videos, or a Reel. A text-only post is refused when saved, so turn a statement into a designed image or carousel.
+- The API fetches each file from a public https link. Images are JPEG. Feed images are 4:5 to 1.91:1; Reels are vertical 9:16.
+- Captions are at most 2,200 characters and 30 hashtags. Links in captions don't work: say "link in bio".
+- Music from Instagram's library can't be added through the API. Use audio that is in the video file and that the brand owns or licenses, or none.
+- Stories posted through the API have no stickers or links.
+
+## When the platform says no
+Kinds are explained in `references/social-publishing.md`.
+
+| What happens | Kind | What to do |
+|---|---|---|
+| A rate limit or a posting cap | wait | `retry` with the platform's reset time |
+| Media still processing | wait | Check the media container's status; if it isn't ready within a few minutes, `retry` |
+| The 24-hour messaging window has closed | not now | Finish with `next_step: manual` while a person can still reply in the app (within 7 days, with the human agent tag), else `wait_for_message` |
+| A private reply was already sent for this comment, or the comment is older than 7 days | not now | Finish with `next_step: manual` |
+| The person never commented or messaged | not allowed | Don't send |
+| The comment was deleted, comments are off, or the person is restricted | not now | Finish with the error |
+| The media link isn't public, the file type is wrong, or processing failed | content | Finish with `next_step: revise` |
+| Not a professional account, not linked to a Facebook Page, or a permission is missing | setup | Finish with `next_step: reconnect` |
+
+## Public questions
+- Questions about price, stock, sizing, an order, a discount or a complaint get a short public reply that invites the person to message the brand. Don't answer them in full in public.
+- Then send one private reply to that comment, within 7 days. Further messages only after the person answers.
+- Say "we've sent you a DM" only after the private reply went out.
+- Answer general questions, such as care or materials, in public: they help the post.
+
 ## Sources to re-check
 - Instagram private replies: https://developers.facebook.com/docs/messenger-platform/instagram/features/private-replies/
 - Messenger Platform and IG Messaging API policy: https://developers.facebook.com/documentation/business-messaging/messenger-platform/policy

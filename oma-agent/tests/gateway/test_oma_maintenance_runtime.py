@@ -152,35 +152,92 @@ async def test_named_chat_and_real_dispatcher_share_slot_until_execution_returns
             finish.set()
 
 
-def test_monitor_worker_tool_policy_allows_card_handoff_not_host_actions():
-    from hermes_cli.oma_maintenance_slot import incident_worker_scope
-    from tools.hosted_tool_policy import hosted_tool_refusal, host_feature_enabled
-
-    with incident_worker_scope(True):
-        assert not hosted_tool_refusal("kanban_block")
-        for forbidden in ("terminal", "execute_code", "write_file", "delegate_task", "kanban_create", "skills"):
-            assert hosted_tool_refusal(forbidden)
-        assert not host_feature_enabled("skill_inline_shell")
-    assert not hosted_tool_refusal("terminal")
-
-
-def test_monitor_worker_reaches_triage_with_legacy_skill_attachment():
-    from gateway.session_kanban import _run_task_turns
-    from hermes_cli.oma_maintenance_slot import incident_worker_scope
+@pytest.mark.parametrize("incident", [False, True])
+def test_maintenance_worker_uses_the_assignee_profile(monkeypatch, tmp_path, incident):
+    from contextlib import nullcontext
+    import json
+    import hermes_scope
+    from agent import managed_worker, runtime_session_store
+    from gateway import session_kanban, session_policy, session_worker_construct
     from tools.hosted_tool_policy import hosted_tool_refusal
+
+    class CapturedAgentConstruction(Exception):
+        pass
+
+    profile_toolsets = ["kanban", "terminal", "skills", "web"]
+    policy = SimpleNamespace(toolsets=profile_toolsets, source="kanban", platform="cli", model="m",
+                             provider="p", base_url="", max_turns=10, reasoning_config=None,
+                             skills_prompt="", ignore_rules=False, pass_session_id=False, config=dict)
+    initialized = []
+    closed = []
+    monkeypatch.setattr(hermes_scope, "push_state", lambda **kwargs: None)
+    monkeypatch.setattr(managed_worker, "bind_worker_policy", lambda frame: None)
+    monkeypatch.setattr(managed_worker, "outbox_dir", lambda *args: tmp_path)
+    monkeypatch.setattr(runtime_session_store, "WorkerRPC", lambda home: lambda *a, **k: {"owner_epoch": 1})
+    monkeypatch.setattr(runtime_session_store, "RuntimeSessionStore", lambda *args: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(session_kanban, "bind_worker_context", lambda frame: SimpleNamespace(close=lambda: closed.append(True)))
+    monkeypatch.setattr(session_policy, "restore_policy", lambda frame_policy: policy)
+    monkeypatch.setattr(session_policy, "policy_scope", lambda *args, **kwargs: nullcontext())
+    monkeypatch.setattr(session_policy, "register_worker_hooks", lambda p: initialized.append(("hooks", p)))
+    monkeypatch.setattr(managed_worker, "discover_profile_mcp", lambda p: initialized.append(("mcp", p)))
+    monkeypatch.setattr(managed_worker, "WorkerControls", lambda *args: SimpleNamespace(approval=None, clarify=None))
+    for name in ("construct_kwargs", "checkpoint_agent_kwargs", "routing_agent_kwargs"):
+        monkeypatch.setattr(session_worker_construct, name, lambda *args: {})
+
+    def construct(frame, factory, restored_policy, **kwargs):
+        assert not hosted_tool_refusal("terminal")
+        assert not hosted_tool_refusal("tool_search")
+        assert kwargs["enabled_toolsets"] == profile_toolsets
+        assert kwargs["load_soul_identity"] and not kwargs["skip_context_files"] and not kwargs["skip_memory"]
+        raise CapturedAgentConstruction
+
+    monkeypatch.setattr(managed_worker, "_construct_agent", construct)
+    frame = {"scope": {"session_id": "s", "execution_id": "e", "epoch": 1, "generation": 1},
+             "home": str(tmp_path), "route": "test-maintenance", "api_key": None, "user_id": None, "chat_id": None,
+             "policy": {"kanban_json": json.dumps({"oma_monitor_incident": incident})}}
+    with pytest.raises(CapturedAgentConstruction):
+        managed_worker.execute(frame, SimpleNamespace(send=lambda *args, **kwargs: None))
+    assert initialized == [("hooks", policy), ("mcp", policy)]
+    assert closed == [True]
+
+
+def test_restricted_runs_keep_allowed_tools_direct_when_tool_search_is_denied(monkeypatch):
+    from model_tools import get_tool_definitions
+    from tools.hosted_tool_policy import restricted_tool_scope
+    from tools.tool_search import BRIDGE_TOOL_NAMES, ToolSearchConfig
+
+    config = ToolSearchConfig.from_raw({"enabled": "on", "eager_toolsets": ["file", "skills", "memory"],
+                                       "listing": "off"})
+    monkeypatch.setattr("tools.tool_search.load_config", lambda: config)
+
+    def offered():
+        return {tool["function"]["name"] for tool in get_tool_definitions(enabled_toolsets=["kanban"], quiet_mode=True)}
+
+    # Ordinary workers keep Tool Search, even when they share the cached tool selection.
+    assert offered() == BRIDGE_TOOL_NAMES
+    with restricted_tool_scope(frozenset({"kanban_show", "kanban_block", "kanban_complete", "kanban_heartbeat"})):
+        assert offered() == {"kanban_show", "kanban_block", "kanban_complete", "kanban_heartbeat"}
+        with restricted_tool_scope():
+            assert not offered()
+    assert offered() == BRIDGE_TOOL_NAMES
+
+
+def test_monitor_worker_reaches_triage_with_legacy_skill_attachment(monkeypatch):
+    from gateway.session_kanban import _run_task_turns
+
+    def preload(*args, **kwargs):
+        pytest.fail("incident skill should be loaded on demand, not attached by the monitor")
+
+    monkeypatch.setattr("agent.skill_commands.build_preloaded_skills_prompt", preload)
 
     class Agent:
         session_id = "incident-attempt"
 
         def run_conversation(self, prompt, **kwargs):
             assert "WordPress exited" in prompt
-            assert hosted_tool_refusal("terminal")
-            assert hosted_tool_refusal("skill_view")
-            assert not hosted_tool_refusal("kanban_block")
             return {"final_response": "Triaged"}
 
     context = {"skills": ["oma-operations"], "context": "WordPress exited", "task_id": "t_incident",
                "goal_mode": False, "oma_monitor_incident": True}
-    with incident_worker_scope(True):
-        result = _run_task_turns(Agent(), {"text": "Assess this incident"}, [], context)
+    result = _run_task_turns(Agent(), {"text": "Assess this incident"}, [], context)
     assert result["final_response"] == "Triaged"

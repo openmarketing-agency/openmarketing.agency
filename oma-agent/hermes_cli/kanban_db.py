@@ -3154,13 +3154,15 @@ def edit_task(
 def block_task(
     conn: sqlite3.Connection, task_id: str, *, reason: Optional[str] = None,
     kind: Optional[str] = None, expected_run_id: Optional[int] = None,
+    comment_author: Optional[str] = None, user_summary: Optional[str] = None,
 ) -> bool:
     """``running``/``ready`` -> ``blocked`` (or ``todo`` / ``triage``, see
     :func:`_route_block`). ``kind='dependency'`` with no incomplete parent is
     re-kinded to ``needs_input`` (sticky) so ``recompute_ready`` cannot
     promote it into a context-free respawn. ``transient`` still counts
     toward the loop breaker so a forever-flaky task escalates. True on any
-    transition.
+    transition. When a comment author and reason are supplied, record the
+    blocker comment in the same transaction as the successful transition.
 
     An already-``blocked`` card that the failure breaker parked UNTYPED
     (``block_kind IS NULL``, no live run) is classified in place when *kind*
@@ -3198,6 +3200,8 @@ def block_task(
             _append_event(conn, task_id, "blocked", {
                 "kind": kind, "reason": reason, "classified_in_place": True,
             })
+            if comment_author and reason:
+                add_comment(conn, task_id, comment_author, reason, user_summary=user_summary)
             return True
         source_status = _retry_status_for_run(conn, task_id) if cur_row["status"] == "running" else "ready"
         requested_kind = kind
@@ -3236,6 +3240,8 @@ def block_task(
             conn, task_id, outcome="blocked", status="blocked", summary=reason, synthesize=bool(reason),
         )
         _append_event(conn, task_id, event_kind, payload, run_id=run_id)
+        if comment_author and reason:
+            add_comment(conn, task_id, comment_author, reason, user_summary=user_summary)
         blocked_task = get_task(conn, task_id)
     _fire_task_hook("kanban_task_blocked", blocked_task, task_id, run_id, reason=reason)
     return True
@@ -3943,6 +3949,30 @@ def schedule_task(
             conn, task_id, outcome="scheduled", status="scheduled", summary=reason, synthesize=bool(reason),
         )
         _append_event(conn, task_id, "scheduled", {"reason": reason}, run_id=run_id)
+        return True
+
+
+def hold_publication_task(
+    conn: sqlite3.Connection, task_id: str, *, expected_run_id: int, reason: str,
+) -> bool:
+    """Park a running publication card behind its publication hold, so the board releases it once the
+    publication's retry time has passed (see ``_release_held_publications``)."""
+    with write_txn(conn):
+        cur = conn.execute(
+            """
+            UPDATE tasks
+               SET status = 'scheduled', publication_hold = 1,
+                   claim_lock = NULL, claim_expires = NULL, worker_pid = NULL
+             WHERE id = ? AND status = 'running' AND current_run_id = ? AND created_by = 'oma-publications'
+            """,
+            (task_id, int(expected_run_id)),
+        )
+        if cur.rowcount != 1:
+            return False
+        run_id = _end_or_synthesize_run(
+            conn, task_id, outcome="scheduled", status="scheduled", summary=reason, synthesize=True,
+        )
+        _append_event(conn, task_id, "publication_retry_scheduled", {"reason": reason}, run_id=run_id)
         return True
 
 

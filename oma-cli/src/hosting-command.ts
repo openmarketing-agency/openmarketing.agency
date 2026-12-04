@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { lstatSync } from 'node:fs';
-import { mkdir, rmdir } from 'node:fs/promises';
+import { tryStackOperation } from './stack-operation';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
@@ -157,7 +157,7 @@ async function hostingOperation<T>(label: string, work: (local: ReturnType<typeo
   const release = await acquireLock(join(local.oma, 'managed-tunnel-operation'), {
     pid: process.pid, opId: randomUUID(), command: label, started_at: now(),
   }, 0);
-  try { return await work(local); }
+  try { return await release.run(() => work(local)); }
   finally { await release(); }
 }
 
@@ -168,16 +168,12 @@ export function runHostingEnrollment(args: string[]) {
   return hostingOperation('hosting-enroll', async ({ dir, oma }) => {
     const enrollmentToken = await secretFromStdin();
     // Match Settings lock order and serialize against legacy Console-domain writes and stack changes.
-    const lock = join(oma, '.operation');
-    try { await mkdir(lock, { mode: 0o700 }); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('Another OMA stack operation is in progress. Retry enrollment.');
-      throw error;
-    }
-    try {
+    const lock = tryStackOperation(oma);
+    if (!lock) throw new Error('Another OMA stack operation is in progress. Retry enrollment.');
+    try { return await lock.run(async () => {
       const { enrollManagedInstallation } = await import('./hosting-managed-setup');
       return await enrollManagedInstallation(dir, { provisioningUrl: url, installationId: id, enrollmentToken });
-    } finally { await rmdir(lock); }
+    }); } finally { lock.release(); }
   });
 }
 

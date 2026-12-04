@@ -193,6 +193,7 @@ KANBAN_BLOCK_SCHEMA = _schema(
                 "two sentences. Don't paste the whole conversation; the "
                 "human has the board and can ask follow-ups via comments."
         )),
+        "user_summary": _prop("string", _DESC_USER_SUMMARY + " Saved on the blocker comment; defaults to reason."),
         "kind": {
             "type": "string",
             "enum": ["dependency", "needs_input", "capability", "transient"],

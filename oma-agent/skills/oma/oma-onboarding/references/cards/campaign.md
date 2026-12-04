@@ -13,7 +13,7 @@ Honor the reviewed evidence, first deliverable, and write scope where supplied. 
 
 Write the full definition to `oma/staging/{campaign}.yaml` using the existing campaign fields. Use `goals` for the target audience, outcome and how it will be measured. Order `plans` around work that can start now, prerequisites and approvals for later steps, how to verify the result, and what to repeat. Give each step a short label, a role, a concrete output, and a fallback when a dependency can block it. For a prelaunch or release campaign, use the capture, readiness, distribution, release and measurement stages in the tool guide. If the scope ends at prelaunch, include the handoff conditions for the release.
 
-For a broad social or community campaign, give every connected or verified social account its work in `plans`, following the social rules in the campaign **Procedure** step 3: use the connected account whatever its name, build an empty account from its first post, and work Reddit through the connected account in existing subreddits.
+For a broad social or community campaign, give every connected or verified social account its work in `plans`, following the social rules in the campaign **Procedure** step 3: use the connected account whatever its name, build an empty account from its first post, and work Reddit through the connected account in existing subreddits. Name accounts by platform, never by a handle from brand research. Give each platform a step that names the format its channel rules require and who makes the media (brand assets first), and give community roles the public-question rule from `references/social-publishing.md` in `oma-campaigns`.
 
 For an SEO campaign, follow **Plan an SEO campaign** in the SEO capabilities guide:
 

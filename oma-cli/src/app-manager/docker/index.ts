@@ -2,6 +2,8 @@ import { exists, fs, path } from '../core/fs';
 import { Context } from '../core/context';
 import { OmaError } from '../core/errors';
 export const MINIMUM = { engine: '24.0.0', compose: '2.24.0' };
+import { operationLockDescriptors } from '../../file-lock';
+
 export type ProcessResult = { stdout: string; stderr: string; exitCode: number };
 
 export function spawnDocker<
@@ -10,7 +12,10 @@ export function spawnDocker<
   const Err extends Bun.Spawn.Readable = 'inherit',
 >(ctx: Context, args: string[], options: Omit<Bun.Spawn.SpawnOptions<In, Out, Err>, 'env'>) {
   // Use the supervisor's configured environment as-is: an ambient DOCKER_CONTEXT can override DOCKER_HOST.
-  return Bun.spawn([ctx.opts.dockerBinary ?? 'docker', ...args], { ...options, env: ctx.opts.dockerEnv });
+  const streams = options.stdio ?? [options.stdin ?? 'ignore', options.stdout ?? 'pipe', options.stderr ?? 'inherit'];
+  return Bun.spawn([ctx.opts.dockerBinary ?? 'docker', ...args], {
+    ...options, env: ctx.opts.dockerEnv, stdio: [...streams, ...operationLockDescriptors()] as [In, Out, Err, ...Bun.Spawn.Readable[]],
+  });
 }
 
 export async function docker(

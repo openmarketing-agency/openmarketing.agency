@@ -1807,7 +1807,7 @@ def campaign_publications(root, campaign_id, query="", *, publication_id=None, r
                 return change_publication_schedule(*scope, **request)
             if operation == "post-now" and fields == expected | {"approver"}:
                 return post_publication_now(*scope, **request)
-            if operation == "approve" and fields in ({"revision", "approver"}, {"revision", "approver", "schedule_version"}):
+            if operation == "approve" and fields - {"schedule_version", "account_id"} == {"revision", "approver"}:
                 return approve_publication(*scope, **request)
             raise WorkspaceError(422, "Invalid publication update request.")
         params = parse_qs(query, keep_blank_values=True, max_num_fields=3)

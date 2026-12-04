@@ -17,9 +17,14 @@ function cmsLink(value: string | undefined) {
   return url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url.href : "";
 }
 
+function reviewAccount(account: { id: string; name?: string; handle?: string; avatar_url?: string }) {
+  return { id: account.id, displayName: account.name ?? "", handle: account.handle ?? "", avatar: httpsLink(account.avatar_url) };
+}
+
 const publication = nativeCampaignPublication
-  .refine((value) => (value.content.text.trim() || value.content.media?.length) && (value.kind !== "reply" || value.target))
-  .transform(({ account, content, target, approval, result, ...value }) => ({
+  .refine((value) => (value.content.text.trim() || value.content.media?.length) && (value.kind !== "reply" || value.target)
+    && (value.account || (value.account_choice === "choose" && value.account_options?.length)))
+  .transform(({ account, account_options, account_choice, content, target, approval, result, ...value }) => ({
     id: value.id, revision: value.revision, status: value.status, platform: value.platform, kind: value.kind,
     ...(value.directory_state && { directoryState: value.directory_state }),
     ...(value.directory_terms_url && { directoryTermsUrl: value.directory_terms_url }),
@@ -28,7 +33,12 @@ const publication = nativeCampaignPublication
     scheduledAt: value.scheduled_at ?? null, scheduleVersion: value.schedule_version ?? 0,
     scheduleEditable: value.schedule_editable ?? false, scheduledHold: value.scheduled_hold ?? false,
     canPostNow: value.can_post_now ?? false,
-    account: { id: account.id, displayName: account.name ?? "", handle: account.handle ?? "", avatar: httpsLink(account.avatar_url) },
+    account: account ? reviewAccount(account) : { id: "", displayName: "", handle: "", avatar: "" },
+    accountChoice: account_choice ?? null,
+    accountOptions: (account_options ?? []).map(reviewAccount),
+    ...(value.delivery_waits && { platformWait: { waits: value.delivery_waits, reason: value.wait_reason ?? "" } }),
+    ...(value.kind !== "directory-listing" && result && "error" in result && {
+      deliveryIssue: { error: result.error, nextStep: result.next_step ?? null } }),
     content: { text: content.text, ...(content.title && { title: content.title }), media: (content.media ?? []).map(({ asset_id, kind, url, alt_text }) => ({
       assetId: asset_id, kind, url: httpsLink(url), alt: alt_text ?? "",
     })) },
@@ -56,7 +66,8 @@ export type CampaignPublicationGroup = {
 
 /** A reviewer may post a pending publication at once only where its campaign waits for human approval. */
 function withPostNow(item: CampaignPublication, mode: z.infer<typeof campaignMode> | undefined) {
-  if (item.status === "pending_approval") item.canPostNow = item.scheduleEditable && (mode === "approve" || mode === "control");
+  if (item.status === "pending_approval") item.canPostNow = item.scheduleEditable && (mode === "approve" || mode === "control")
+    && item.accountChoice !== "choose";
   return item;
 }
 
@@ -100,9 +111,10 @@ export async function approveCampaignPublication(campaignId: string, id: string,
     throw new WorkspaceRequestError(404, "Publication not found.");
   }
   const reviewed = z.object({ revision: publicationRevision, schedule_version: publicationScheduleVersion.optional(),
-    approver: z.string().min(1).max(128) }).safeParse(input);
+    approver: z.string().min(1).max(128), account_id: z.string().min(1).max(256).optional() }).safeParse(input);
   if (!reviewed.success) throw new WorkspaceRequestError(422, "Review the current publication before approving.");
-  return approveWorkspacePublication(campaignId, id, reviewed.data.revision, reviewed.data.approver, reviewed.data.schedule_version);
+  return approveWorkspacePublication(campaignId, id, reviewed.data.revision, reviewed.data.approver,
+    reviewed.data.schedule_version, reviewed.data.account_id);
 }
 
 const reviewedSchedule = z.object({ revision: publicationRevision, schedule_version: publicationScheduleVersion,

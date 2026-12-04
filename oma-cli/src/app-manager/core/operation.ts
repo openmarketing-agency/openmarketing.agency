@@ -99,7 +99,7 @@ export async function mutate<T>(
     await ctx.loadSecrets();
     await op.save();
     await op.log('started', { command: plan.command, args, warnings: ctx.warnings });
-    const result = await fn(op);
+    const result = await release.run(() => fn(op));
     op.journal.result = { ok: true, data: result };
     await commit(
       ctx,

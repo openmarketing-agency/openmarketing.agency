@@ -16,6 +16,7 @@ import { parseTunnelCommand, tunnelHelp } from './managed-tunnel-command';
 import { cliHostingSettings, hostingHelp, ownerHelp, runCliHostingChange, runHostedConsoleProvision, runHostedTunnelStart, runHostingEnrollment, runOwnerRegistration } from './hosting-command';
 import { stackProjectDirectory } from './installation-directory';
 import { withProgressOutput } from './progress';
+import { printStartupBanner } from './startup-banner';
 
 const help = `OMA CLI
 
@@ -131,6 +132,7 @@ function outputOptions(args: string[]) {
 const emit = (json: boolean, data: unknown, text: string) => console.log(json ? JSON.stringify(data, null, 2) : text);
 const startDev = async () => {
   const { dir } = validateCheckout(process.cwd());
+  printStartupBanner();
   await lifecycle('start', undefined, dir);
   console.log('Development stack ready.');
 };
@@ -310,10 +312,12 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     case 'dev-start':
       if (output || positional.length) return invalid();
       return startDev();
-    case '_agent-supervisor':
-      if (output || positional.length !== 3 || !/^[0-9]+:[0-9]+$/.test(positional[1]) ||
+    case '_agent-supervisor': {
+      const lockCount = positional[3] ?? '0';
+      if (output || positional.length < 3 || positional.length > 4 || !/^[0-9]+:[0-9]+$/.test(positional[1]) || !/^[0-8]$/.test(lockCount) ||
           (positional[2] !== 'stack' && positional[2] !== 'core')) return invalid();
-      return superviseInstalledAgent(positional[0] === checkoutVersion ? checkoutVersion : versionArg(positional[0]), positional[1], positional[2]);
+      return superviseInstalledAgent(positional[0] === checkoutVersion ? checkoutVersion : versionArg(positional[0]), positional[1], positional[2], Number(lockCount));
+    }
     case '_hosting-apply':
       if (output || positional.length) return invalid();
       return applyQueuedHosting();
@@ -343,13 +347,15 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     case 'versions': case 'updates':
       if (positional.length) return invalid();
       return catalog('stack', command, output);
-    case 'dev':
+    case 'dev': {
       if (output || positional.length < 1 || positional.length > 2 || positional.some(arg => arg.startsWith('--'))) return invalid();
-      if (isCheckout(process.cwd())) {
-        if (positional.length !== 1) return invalid();
-        return withGracefulInterrupt(['dev', ...positional], signal => runLocalDev(positional[0], signal));
-      }
-      return withGracefulInterrupt(['dev', ...positional], signal => devStack(positional[0], positional[1] ?? 'oma-console:dev', signal));
+      const checkout = isCheckout(process.cwd());
+      if (checkout && positional.length !== 1) return invalid();
+      return withGracefulInterrupt(['dev', ...positional], signal => {
+        printStartupBanner();
+        return checkout ? runLocalDev(positional[0], signal) : devStack(positional[0], positional[1] ?? 'oma-console:dev', signal);
+      });
+    }
     case 'dev-clean':
       if (output || positional.length) return invalid();
       return withGracefulInterrupt(['dev-clean'], async () => {
@@ -365,12 +371,18 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     }
     case 'start': case 'stop': case 'restart': {
       if (command === 'start' && !output && positional.length === 1 && positional[0] === '--foreground') {
-        return withGracefulInterrupt(['start', '--foreground'], signal => startForeground(signal));
+        return withGracefulInterrupt(['start', '--foreground'], signal => {
+          printStartupBanner();
+          return startForeground(signal);
+        });
       }
       const target = targets.find(name => name === positional[0]);
       if (output || positional.length > 1 || (positional[0] && positional[0] !== 'all' && !target)) return invalid();
-      if (command !== 'start') return withGracefulInterrupt([command, ...positional], () => lifecycle(command, target));
-      return lifecycle(command, target);
+      const run = () => {
+        if (!target && command !== 'stop') printStartupBanner();
+        return lifecycle(command, target);
+      };
+      return command === 'start' ? run() : withGracefulInterrupt([command, ...positional], run);
     }
     case 'status': case 'doctor': {
       if (positional.length) return invalid();

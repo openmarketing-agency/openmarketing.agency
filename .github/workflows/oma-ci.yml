@@ -57,7 +57,7 @@ jobs:
         with:
           bun-version: '1.4.4'
       - run: bun install --cwd oma-cli --frozen-lockfile
-      - run: bun test tests/stack/console-build.test.ts tests/stack/native-packager-fixture.test.ts
+      - run: bun test tests/stack/console-build.test.ts tests/stack/native-packager-fixture.test.ts tests/stack/native-artifact-publication.test.ts
       - run: python3 -B -m unittest discover -s tests/runtime -p test_r2_publish.py
       - run: python3 -B -m unittest discover -s tests/runtime -p test_dev_foreground.py
       - run: bash oma/build.sh check v$(bun -p 'Bun.YAML.parse(await Bun.file("oma/versions.yaml").text()).version')

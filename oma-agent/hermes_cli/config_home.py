@@ -151,7 +151,9 @@ def _initialize_maintenance_profile(staging: Path) -> None:
 
     path = staging / "config.yaml"
     overrides = FileBackend.read_path(MAINTENANCE_TEMPLATE / "config.yaml")
-    atomic_config_write(path, _deep_merge(read_user_config_raw(path), overrides))
+    config = _deep_merge(read_user_config_raw(path), overrides)
+    config["agent"]["enabled_toolsets"].append("kanban")
+    atomic_config_write(path, config)
     with bind_profile_scope(staging, hydrate_secrets=False):
         sync_skills(quiet=True)
     source, skills = MAINTENANCE_TEMPLATE / "skills", staging / "skills"

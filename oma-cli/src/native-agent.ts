@@ -10,6 +10,7 @@ import type { AgentWorkerState } from './native-supervisor';
 import type { NativeDockerPin } from './native-docker';
 import { validateInstallationDirectory, validateStackProjectDirectory } from './installation-directory';
 import { signalOwnedGroup, waitForOwnedGroup } from './owned-process-group';
+import { operationLockDescriptors } from './file-lock';
 // @ts-ignore Bun embeds the Python source; TypeScript only knows the YAML text declaration.
 import bootstrapSource from '../runtime/bootstrap.py' with { type: 'text' };
 
@@ -26,7 +27,8 @@ const run: NativeAgentRunner = async (argv, options = {}) => {
   // Fixed executable, explicit environment, and only the checkout lock is inherited when supplied.
   const child = spawn(argv[0], argv.slice(1), {
     cwd: options.cwd, env: { ...baseEnv, ...options.env },
-    stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe', ...(options.lockFd === undefined ? [] : [options.lockFd])],
+    stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe',
+      ...operationLockDescriptors(), ...(options.lockFd === undefined ? [] : [options.lockFd])],
     timeout: options.timeout ?? 30_000, detached: Boolean(stopGroup), signal: stopGroup ? undefined : options.signal, killSignal: 'SIGKILL',
   });
   const output = { stdout: '', stderr: '' };

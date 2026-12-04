@@ -49,7 +49,7 @@ export async function withCatalogConnectorLock<T>(oma: string, docker: DockerOpt
   const ctx = consoleContext(oma, docker);
   checkManagerHome(ctx);
   const release = await runtimeLock(ctx, 'stack-enrolled-connector');
-  try { return await run(); } finally { await release(); }
+  try { return await release.run(run); } finally { await release(); }
 }
 
 /** Fence catalog mutations, not app traffic, while the stack replaces its core. */
@@ -62,7 +62,7 @@ export async function withCatalogUpgradeLock<T>(oma: string, run: () => Promise<
     }
     throw error;
   });
-  try { return await run(); } finally { await release(); }
+  try { return await release.run(run); } finally { await release(); }
 }
 
 /** Caller holds the catalog lock and has stopped the connector before removing its public route. */
@@ -500,7 +500,7 @@ export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', 
     }
   }
   const release = await runtimeLock(ctx, `stack-${action}`);
-  try {
+  const apply = async () => {
     const { isActivatingHostingRoutes, isPreservingOwnHostingConnector } = await import('./hosting-settings-apply');
     const preserveOwnConnector = isPreservingOwnHostingConnector(oma);
     const apps = await readCatalogApps(ctx);
@@ -576,5 +576,7 @@ export async function syncCatalogRuntime(oma: string, action: 'start' | 'stop', 
     const ingress = apps.find(app => app.id === 'traefik');
     if (ingress) await stop(ingress);
     if (failures.length) throw new Error(`Could not stop catalog apps: ${failures.sort().join(', ')}.`);
-  } finally { await release(); }
+  };
+  try { await release.run(apply); }
+  finally { await release(); }
 }

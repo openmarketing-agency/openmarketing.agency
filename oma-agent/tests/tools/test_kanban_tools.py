@@ -420,16 +420,32 @@ def test_complete_goal_mode_rejected_by_judge(monkeypatch, tmp_path):
         conn2.close()
 
 
-def test_block_happy_path(worker_env):
+@pytest.mark.parametrize("include_summary", [False, True])
+def test_block_posts_one_comment(worker_env, include_summary):
     from tools import kanban_tools as kt
-    out = kt._handle_block({"reason": "need clarification"})
-    d = json.loads(out)
-    assert d["ok"] is True
     from hermes_cli import kanban_db as kb
     from hermes_cli import kanban_db_connect as kbc
+    reason = "The incident snapshot says recovered, but does not establish why WordPress stopped."
+    secret = "ghp_" + "A" * 40
+    summary = "Confirm that WordPress is healthy."
+    args = {"reason": reason, "kind": "needs_input"}
+    if include_summary:
+        args["user_summary"] = f"{summary} Token: {secret}"
+    assert json.loads(kt._handle_block(args))["ok"] is True
+    assert "error" in json.loads(kt._handle_block(args))  # the run already ended
     conn = kbc.connect()
     try:
         assert kb.get_task(conn, worker_env).status == "blocked"
+        run = kb.latest_run(conn, worker_env)
+        assert run is not None and run.summary == reason
+        comment, = kb.list_comments(conn, worker_env)
+        assert comment.body == reason
+        assert comment.author == "test-worker"
+        if include_summary:
+            assert comment.user_summary is not None and comment.user_summary.startswith(summary)
+            assert secret not in comment.user_summary
+        else:
+            assert comment.user_summary == reason
     finally:
         conn.close()
 

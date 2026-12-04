@@ -91,7 +91,7 @@ export async function provisionWordPress(ctx: Context, input: WordPressTarget, r
   const release = await acquireLock(ctx.home, {
     pid: process.pid, opId: randomUUID(), command: 'wordpress-provision', started_at: now(),
   }, Number(ctx.opts.lockTimeout ?? 5) * 1000);
-  try {
+  const provision = async () => {
     if ((await ctx.config()).instance_id !== target.instance_id) throw stale();
     const app = await ctx.appOrNull('wordpress');
     if (!app || app.deployment_id !== target.deployment_id) throw stale();
@@ -126,7 +126,9 @@ export async function provisionWordPress(ctx: Context, input: WordPressTarget, r
     if (result.status !== 'issued' || (issue.uuid && issue.uuid !== result.uuid)) throw unavailable();
     if (!issue.uuid) await records.save({ ...issue, uuid: result.uuid });
     return { username: login(issue.owner), application_password: issue.password };
-  } catch (error) {
+  };
+  try { return await release.run(provision); }
+  catch (error) {
     // Do not expose raw CLI/DB/JSON diagnostics (including parse errors containing input).
     if (error instanceof OmaError && error.code === 'WORDPRESS_TARGET_CHANGED') throw error;
     throw unavailable();

@@ -2,7 +2,7 @@
 
 import argparse
 from contextlib import ExitStack, closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from hmac import compare_digest
 import json
@@ -18,7 +18,7 @@ from agent.runtime_scope import bind_profile_scope
 from hermes_constants import get_hermes_home
 from hermes_cli import kanban_db
 from hermes_cli.kanban_db_connect import connect_closing, write_txn
-from hermes_cli.oma_campaigns import directory_ledger
+from hermes_cli.oma_campaigns import account_choice, directory_ledger, platform_rules
 from hermes_cli.oma_campaigns.directory_routes import DIRECTORY_ROUTES
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _status
 from hermes_cli.oma_campaigns.schema import validate_record
@@ -31,6 +31,9 @@ from hermes_cli.sqlite_safe_read import connect_tracked
 _ID = re.compile(r"[a-f0-9]{32}")
 _OFFSET_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])")
 _MAX_DRAFT_BYTES = 96 * 1024
+MAX_DELIVERY_WAITS = 3
+_MAX_WAIT = timedelta(days=7)
+NEXT_STEPS = ("manual", "wait_for_message", "revise", "reconnect")
 _SELECT = """SELECT p.*, r.draft FROM publications p JOIN publication_revisions r
     ON r.publication_id = p.id AND r.revision = p.revision"""
 _LOG = logging.getLogger(__name__)
@@ -112,13 +115,28 @@ def _check_revision(row: sqlite3.Row, revision: object) -> None:
         raise PublicationError(409, "This publication changed. Review the new revision before continuing.")
 
 
+def _column(row: sqlite3.Row, name: str, default=None):
+    return row[name] if name in row.keys() else default
+
+
+def _chosen(row: sqlite3.Row, draft: dict) -> dict:
+    """The draft as it will be delivered: a reviewer's account choice replaces the options."""
+    chosen = _column(row, "chosen_account")
+    if not chosen or draft.get("account_choice") != "choose":
+        return draft
+    rest = {key: value for key, value in draft.items() if key not in ("account_options", "account_choice")}
+    return {**rest, "account": json.loads(chosen), "account_choice": "chosen"}
+
+
 def _view(row: sqlite3.Row) -> dict:
     approval = {"revision": row["revision"], "by": row["approved_by"], "at": row["approved_at"],
                 "source": "human" if row["approved_by"] else "automatic"}
-    draft = json.loads(row["draft"])
+    draft = _chosen(row, json.loads(row["draft"]))
     result = json.loads(row["result"]) if row["result"] else None
+    waits = _column(row, "delivery_attempts", 0)
     return {
         **draft,
+        **({"delivery_waits": waits, "wait_reason": _column(row, "retry_reason")} if waits else {}),
         **{k: row[k] for k in ("id", "revision", "status", "task_id", "created_at", "updated_at")},
         "scheduled_at": _schedule(row),
         "schedule_version": _schedule_version(row),
@@ -200,14 +218,19 @@ def _draft_json(draft: dict) -> str:
     return payload
 
 
-def _prepare_draft(draft: dict) -> tuple[str, bool]:
-    """A draft is ready for approval once it names its exact platform, account and any reply target."""
+def _prepare_draft(draft: dict) -> tuple[str, bool, list[str]]:
+    """A draft is ready for approval once it names its exact platform, its account (or the connected accounts
+    a reviewer chooses from) and any reply target, and fits what the platform accepts."""
     payload = _draft_json(draft)
     if draft["kind"] == "directory-listing":
         from .directory_listings import listing_destination
 
         listing_destination(draft)
-    return payload, "platform" in draft and "account" in draft and (draft["kind"] == "post" or "target" in draft)
+    errors, warnings = platform_rules.check(draft)
+    if errors:
+        raise PublicationError(422, " ".join(errors))
+    has_account = "account" in draft or draft.get("account_choice") == "choose"
+    return payload, "platform" in draft and has_account and (draft["kind"] == "post" or "target" in draft), warnings
 
 
 def _agent_campaign() -> tuple[Path, str, str]:
@@ -247,7 +270,8 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
         scheduled_at = _canonical_schedule(draft["scheduled_at"])
         # Timing is mutable metadata, never part of the approved content/destination bytes.
         draft = {key: value for key, value in draft.items() if key != "scheduled_at"}
-    payload, ready = _prepare_draft(draft)
+    draft = account_choice.resolve(home, draft)
+    payload, ready, warnings = _prepare_draft(draft)
     yolo = config.get("mode", DEFAULT_CAMPAIGN_MODE) == "yolo"
     item_id = publication_id if publication_id is not None else uuid4().hex
     at = _now()
@@ -257,7 +281,8 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
             _check_revision(row, revision)
             if row["status"] not in ("draft", "pending_approval"):
                 raise PublicationError(409, "Only drafts and publications awaiting approval can be edited.")
-        automatic = ready and yolo and not _directory_terms(draft)
+        # A reviewer must pick among several connected accounts, even where approval is otherwise automatic.
+        automatic = ready and yolo and not _directory_terms(draft) and draft.get("account_choice") != "choose"
         status = ("approved" if automatic else "pending_approval") if ready else "draft"
         if automatic:
             _publisher(home, config)
@@ -269,18 +294,33 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
         else:
             revision = row["revision"] + 1
             conn.execute("UPDATE publications SET revision = ?, status = ?, updated_at = ?, approved_at = ?, "
-                         "approved_by = NULL, task_id = NULL, claim_token = NULL, result = NULL WHERE id = ?",
+                         "approved_by = NULL, task_id = NULL, claim_token = NULL, result = NULL, "
+                         "chosen_account = NULL, delivery_attempts = 0, retry_reason = NULL WHERE id = ?",
                          (revision, status, at, at if automatic else None, item_id))
         conn.execute("UPDATE publications SET scheduled_at = ?, schedule_version = ? WHERE id = ?",
                      (scheduled_at, int(scheduled_at is not None), item_id))
         conn.execute("INSERT INTO publication_revisions VALUES (?, ?, ?)", (item_id, revision, payload))
         record = _view(_row(conn, item_id))
-    return _try_enqueue(home, directory, config, record) if automatic else record
+    record = _try_enqueue(home, directory, config, record) if automatic else record
+    return {**record, "warnings": warnings} if warnings else record
+
+
+def _account_pick(row: sqlite3.Row, account_id: object) -> dict | None:
+    """The connected account the reviewer picked, when this revision asks for one."""
+    draft = json.loads(row["draft"])
+    if draft.get("account_choice") != "choose" or _column(row, "chosen_account"):
+        if account_id is not None:
+            raise PublicationError(422, "This publication already names its account.")
+        return None
+    picked = next((item for item in draft["account_options"] if item["id"] == account_id), None)
+    if picked is None:
+        raise PublicationError(409, "Choose which connected account posts this before approving it.")
+    return picked
 
 
 def approve_publication(home: Path, campaign_id: str, publication_id: str, revision: int, approver: str,
                         *, schedule_version: int | None = None, post_now: bool = False,
-                        require_pending: bool = False) -> dict:
+                        require_pending: bool = False, account_id: str | None = None) -> dict:
     directory, config = _campaign(home, campaign_id)
     if not isinstance(approver, str) or not 0 < len(approver) <= 128 or not approver.isprintable() or not approver.strip():
         raise PublicationError(422, "A valid approver is required.")
@@ -288,11 +328,17 @@ def approve_publication(home: Path, campaign_id: str, publication_id: str, revis
         raise PublicationError(404, "Publication not found.")
     with connect_campaign_data(directory, write=True) as conn:
         row = _row(conn, publication_id)
-        if config.get("mode", DEFAULT_CAMPAIGN_MODE) not in ("approve", "control") and not _directory_terms(_view(row)):
+        needs_account = json.loads(row["draft"]).get("account_choice") == "choose"
+        if (config.get("mode", DEFAULT_CAMPAIGN_MODE) not in ("approve", "control") and not _directory_terms(_view(row))
+                and not needs_account):
             raise PublicationError(409, "This campaign does not use manual publication approval.")
         _check_revision(row, revision)
         if row["status"] == "draft":
             raise PublicationError(409, "Set the publication's exact destination before approving it.")
+        picked = _account_pick(row, account_id) if row["status"] == "pending_approval" else None
+        if picked is not None:
+            conn.execute("UPDATE publications SET chosen_account = ? WHERE id = ?",
+                         (json.dumps(picked, sort_keys=True), publication_id))
         _check_schedule_version(row, schedule_version, allow_legacy=not post_now)
         if (post_now or require_pending) and row["status"] != "pending_approval":
             raise PublicationError(409, "This publication is no longer awaiting approval.")
@@ -382,7 +428,12 @@ def _task_body(publication_id: str, revision: int, *, directory_listing: bool = 
     return (f"{intro}Claim the saved revision with `{command} claim {publication_id} {revision}`. "
             f"{PUBLICATION_DELIVERY_GUIDANCE} Before completing this task, run `{command} finish {publication_id} {revision}`. "
             "Pass JSON on stdin with `claim_token` from claim and `result` containing the verified `provider_id` "
-            "and optional `url`, or `error` for a definitive blocker or rejection. "
+            "and optional `url`, or `error` for a definitive blocker or rejection, with `next_step` when a person "
+            f"or a new message can still deliver it ({', '.join(NEXT_STEPS)}). "
+            f"When the platform says to wait (a rate limit, a daily cap, media still processing), run "
+            f"`{command} retry {publication_id} {revision}` with JSON `{{claim_token, retry_at, reason}}` on stdin, "
+            "using the platform's reset time; OMA holds this task until then and releases it to you, "
+            f"at most {MAX_DELIVERY_WAITS} times. Do not wait or loop inside this run. "
             "Until finish records the receipt, OMA shows the publication as publishing, not published. "
             "If receipt recording fails, retry finish with the same receipt, never the send. "
             "If claim refuses, do not publish. If delivery is uncertain, do not resend; report it for verification.")
@@ -486,15 +537,54 @@ def linked_publication_task(directory: Path, task_id: str, *, require_human: boo
         return False
 
 
+def retry_publication(home: Path, campaign_id: str, agent_id: str, publication_id: str, revision: int,
+                      token: str, retry_at: str, reason: str) -> dict:
+    """Hold a claimed publication until the platform's limit resets, then hand it back to the publisher."""
+    directory, config = _campaign(home, campaign_id)
+    publisher, board = _publisher(home, config)
+    if agent_id != publisher:
+        raise PublicationError(403, "Only the campaign publisher can wait on a platform limit.")
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 500 or not reason.isprintable():
+        raise PublicationError(422, "Say which platform limit to wait for, in at most 500 characters.")
+    at = _canonical_schedule(retry_at)
+    now = datetime.fromisoformat(_now())
+    if not now < datetime.fromisoformat(at) <= now + _MAX_WAIT:
+        raise PublicationError(422, "Choose a retry time after now and within 7 days.")
+    if not isinstance(token, str) or not _ID.fullmatch(token):
+        raise PublicationError(409, "The publisher does not own this claim.")
+    with connect_campaign_data(directory, write=True) as conn:
+        row = _row(conn, publication_id)
+        _check_revision(row, revision)
+        if row["status"] != "publishing" or not compare_digest(row["claim_token"] or "", token):
+            raise PublicationError(409, "The publisher does not own this claim.")
+        waits = _column(row, "delivery_attempts", 0) + 1
+        if waits > MAX_DELIVERY_WAITS:
+            raise PublicationError(409, f"This publication already waited {MAX_DELIVERY_WAITS} times. Finish it with "
+                                        "an error and a next step, or block the task for a person.")
+        run_id = _active_publisher_task(home, board, publisher, row)
+        conn.execute("UPDATE publications SET status = 'approved', claim_token = NULL, scheduled_at = ?, "
+                     "schedule_version = schedule_version + 1, delivery_attempts = ?, retry_reason = ?, updated_at = ? "
+                     "WHERE id = ?", (at, waits, reason.strip(), _now(), publication_id))
+        # The campaign row commits after the board; until then the held card cannot be released.
+        with bind_profile_scope(home, hydrate_secrets=False), connect_closing(board=board) as board_conn:
+            if not kanban_db.hold_publication_task(board_conn, row["task_id"], expected_run_id=run_id,
+                                                   reason=f"Waiting until {at}: {reason.strip()}"):
+                raise PublicationError(409, "Run the retry from the assigned publisher's active Kanban task.")
+        return _view(_row(conn, publication_id))
+
+
 def finish_publication(home: Path, campaign_id: str, agent_id: str, publication_id: str, revision: int,
                        token: str, result: dict) -> dict:
     directory, config = _campaign(home, campaign_id)
     if agent_id != _publisher(home, config)[0]:
         raise PublicationError(403, "Only the campaign publisher can record a result.")
-    if not isinstance(result, dict) or set(result) not in ({"provider_id"}, {"provider_id", "url"}, {"error"}):
+    if not isinstance(result, dict) or set(result) not in (
+            {"provider_id"}, {"provider_id", "url"}, {"error"}, {"error", "next_step"}):
         raise PublicationError(422, "Supply a provider receipt or a definitive error.")
     if any(not isinstance(value, str) or not value.strip() or len(value) > 2048 for value in result.values()):
         raise PublicationError(422, "Invalid publication result.")
+    if result.get("next_step", NEXT_STEPS[0]) not in NEXT_STEPS:
+        raise PublicationError(422, f"next_step must be one of {', '.join(NEXT_STEPS)}.")
     if "url" in result:
         url = urlsplit(result["url"])
         if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password:
@@ -538,7 +628,8 @@ def main(argv=None) -> int:
     save.add_argument("--revision", type=int)
     commands.add_parser("show", help="Read a saved publication or draft by ID").add_argument("id")
     for name, help_text in (("claim", "Claim an approved revision (publisher only)"),
-                            ("finish", "Record {claim_token, result} on stdin (publisher only)")):
+                            ("finish", "Record {claim_token, result} on stdin (publisher only)"),
+                            ("retry", "Wait for a platform limit: {claim_token, retry_at, reason} on stdin (publisher only)")):
         sub = commands.add_parser(name, help=help_text)
         sub.add_argument("id")
         sub.add_argument("revision", type=int)
@@ -555,6 +646,12 @@ def main(argv=None) -> int:
                 result = {**result, "approval_url": link(approval_path(scope[1], result["id"]), scope[0])}
         elif args.command == "claim":
             result = claim_publication(*scope, args.id, args.revision)
+        elif args.command == "retry":
+            data = _input()
+            if not isinstance(data, dict) or set(data) != {"claim_token", "retry_at", "reason"}:
+                raise PublicationError(422, "Supply {claim_token, retry_at, reason} on stdin.")
+            result = retry_publication(*scope, args.id, args.revision, data["claim_token"], data["retry_at"],
+                                       data["reason"])
         else:
             data = _input()
             if not isinstance(data, dict) or set(data) != {"claim_token", "result"}:

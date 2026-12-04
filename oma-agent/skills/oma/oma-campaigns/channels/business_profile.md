@@ -20,6 +20,22 @@ The publisher uses the Business Profile API for profile posts and replies to rev
 - 1 request per customer per visit, plus at most 1 reminder.
 - Incentives offered: 0.
 
+## Formats and media
+- Updates, offers and events with at most 1,500 characters and one image.
+- Keep phone numbers out of the post text; posts with contact details in the text can be rejected.
+
+## When the platform says no
+Kinds are explained in `references/social-publishing.md`.
+
+| What happens | Kind | What to do |
+|---|---|---|
+| A rate limit or a posting cap | wait | `retry` with the platform's reset time |
+| The post is rejected by policy | content | Finish with `next_step: revise` |
+| The location isn't verified or access is missing | setup | Finish with `next_step: reconnect` |
+
+## Public questions
+- Reply to questions on reviews in general terms and invite the person to call or message the business. Never confirm personal details in public.
+
 ## Sources to re-check
 - Google Business Profile, prohibited and restricted content in reviews: https://support.google.com/business/answer/3474122
 - HHS, settlement with a dental practice over review replies: https://www.hhs.gov/about/news/2022/12/14/hhs-civil-rights-office-enters-settlement-with-dental-practice-over-disclosures-of-patients-protected-health-information.html

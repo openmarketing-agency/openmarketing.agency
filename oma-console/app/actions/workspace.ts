@@ -143,6 +143,7 @@ export async function updateCampaignPublicationAction(
     const publication = operation === "post-now" ? await postCampaignPublicationNow(campaignId, publicationId, approval)
       : operation === "approve" ? await approveCampaignPublication(campaignId, publicationId, {
         ...approval, schedule_version: approval.schedule_version || undefined,
+        ...(typeof form.get("account_id") === "string" && form.get("account_id") && { account_id: form.get("account_id") }),
       }) : null;
     if (!publication) return { error: "Invalid publication action." };
     return { message: publication.task_id ? "Publisher task saved." : "Approved · waiting for publisher" };

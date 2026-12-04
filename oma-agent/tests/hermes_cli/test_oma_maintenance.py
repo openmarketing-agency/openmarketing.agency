@@ -64,6 +64,8 @@ def test_racing_replay_updates_an_archived_card_without_reopening_it(installatio
         task = kb.get_task(conn, task_id)
         assert task and task.status == "archived"
         assert "recovered" in (task.body or "")
+        assert "recovery and no operator action is needed, complete the card" in (task.body or "")
+        assert "the specific request in `user_summary`" in (task.body or "")
         assert conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0] == 1
 
 

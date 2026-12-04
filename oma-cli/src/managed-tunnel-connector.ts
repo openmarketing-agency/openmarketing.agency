@@ -62,7 +62,7 @@ async function saveState(local: Installation, state: State) {
 async function locked<T>(local: Installation, command: string, run: () => Promise<T>) {
   for (const suffix of ['state', 'state/lock']) await checkedEntry(join(local.home, suffix), 'directory', 0o077);
   const release = await acquireLock(local.home, { pid: process.pid, opId: randomUUID(), command, started_at: now() }, 5_000);
-  try { return await run(); } finally { await release(); }
+  try { return await release.run(run); } finally { await release(); }
 }
 
 // Never render Docker responses or cloudflared output in diagnostics. Capture both

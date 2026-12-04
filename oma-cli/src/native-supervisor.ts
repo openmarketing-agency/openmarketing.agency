@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { operationLockDescriptors } from './file-lock';
 import { closeSync, constants, fstatSync, lstatSync, openSync, unlinkSync } from 'node:fs';
 import { createConnection, createServer, type Socket } from 'node:net';
 import { nativeAgentServices, type NativeAgentService } from './native-agent';
@@ -126,7 +127,8 @@ export async function stopAgentSupervisor(version: string) {
 
 export async function startAgentSupervisor(version: string, cwd: string, logPath: string, operation: string, scope: StartupScope) {
   const entry = process.argv[1];
-  const args = [...(entry.startsWith('/$bunfs/') ? [] : [entry]), '_agent-supervisor', version, operation, scope];
+  const locks = operationLockDescriptors();
+  const args = [...(entry.startsWith('/$bunfs/') ? [] : [entry]), '_agent-supervisor', version, operation, scope, String(locks.length)];
   await removeStaleSocket();
   const fd = openSync(logPath, constants.O_CREAT | constants.O_APPEND | constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
   let child;
@@ -135,7 +137,7 @@ export async function startAgentSupervisor(version: string, cwd: string, logPath
     if (!log.isFile() || log.uid !== process.geteuid?.() || log.nlink !== 1 || (log.mode & 0o777) !== 0o600) {
       throw new Error('Unsafe OMA agent supervisor log.');
     }
-    child = spawn(process.execPath, args, { cwd, detached: true, stdio: ['ignore', fd, fd],
+    child = spawn(process.execPath, args, { cwd, detached: true, stdio: ['ignore', fd, fd, ...locks],
       env: installedBaseEnv });
   } finally { closeSync(fd); }
   let failure: Error | undefined;

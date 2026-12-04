@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, constants, fsyncSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fsyncSync, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { DockerOptions } from './app-manager/core/context';
@@ -11,7 +11,8 @@ import { nativeDeploymentSettings, type NativeSettings } from './native-compose'
 import { consoleOrigin } from './native-console-origin';
 import { installedBaseEnv } from './native-docker';
 import { operatorConfigName, operatorHostingMode, parseOperatorConfig } from './operator-config';
-import { assertStackOperation, stackOperationIdentity } from './stack-operation';
+import { assertStackOperation, stackOperationIdentity, tryStackOperation } from './stack-operation';
+import { recoverDirectoryLock } from './directory-lock';
 
 const checkpoint = 'hosting-apply.json';
 const publicAccessReceipt = 'console-public-access';
@@ -258,24 +259,21 @@ export async function runQueuedHostingApply(directory: string, dependencies?: Ho
   const lock = join(oma, '.operation');
   const initial = readJournal(oma);
   if (!initial) return;
-  if (initial.phase === 'complete') { recoverWorkerLock(lock); return; }
+  if (initial.phase === 'complete') { recoverDirectoryLock(lock); recoverWorkerLock(lock); return; }
   if (!dependencies) throw new Error('Missing native lifecycle adapter for Hosting apply.');
   const { lifecycle, preflight, verify, docker, responseGraceMs = 1_000, lockTimeoutMs = 120_000 } = dependencies;
-  const marker = join(lock, `hosting-${process.pid}-${randomUUID()}`);
   const started = performance.now();
-  for (;;) {
-    try { mkdirSync(lock, { mode: 0o700 }); break; }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      if (recoverWorkerLock(lock)) continue;
+  let operation = tryStackOperation(oma);
+  while (!operation) {
+    if (!recoverWorkerLock(lock)) {
       if (performance.now() - started >= lockTimeoutMs) throw new Error('Hosting apply is still queued because another OMA operation holds the lock.');
       await Bun.sleep(100);
     }
+    operation = tryStackOperation(oma);
   }
   const owner = stackOperationIdentity(oma);
   const ownsLock = () => assertStackOperation(oma, owner);
-  try {
-    writeFileSync(marker, '', { flag: 'wx', mode: 0o600 });
+  const apply = async () => {
     const record = readJournal(oma);
     if (!record || record.phase === 'complete' || record.job.id !== initial.job.id) return;
     if (responseGraceMs > 0) await Bun.sleep(responseGraceMs);
@@ -375,9 +373,7 @@ export async function runQueuedHostingApply(directory: string, dependencies?: Ho
     finish({ state: 'failed', message: restoreServices
       ? 'Hosting apply failed. The previous settings and local Console were restored.'
       : 'Hosting preflight failed. The previous settings were restored without restarting services.' });
-  } finally {
-    ownsLock();
-    rmSync(marker, { force: true });
-    rmdirSync(lock);
-  }
+  };
+  try { await operation.run(apply); }
+  finally { operation.release(); }
 }
