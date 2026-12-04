@@ -1,25 +1,53 @@
+import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkoutAgentDirectory, checkoutArtifactFile, checkoutConsoleSource, checkoutVersion, pinnedCamofox, validateCheckout } from './checkout-runtime';
+import { checkoutAgentDirectory, checkoutArtifactFile, checkoutArtifacts, checkoutConsoleSource, checkoutVersion, pinnedCamofox, validateCheckout } from './checkout-runtime';
+import { withDevInstallLock } from './dev-install-lock';
 import { nativeAgent } from './native-agent';
 import { nativeDeploymentSettings } from './native-compose';
 import { nativeStack } from './native-stack';
 import { initializeOperatorConfig } from './operator-config';
+import { signalOwnedGroup, waitForOwnedGroup } from './owned-process-group';
 import { startForeground } from './stack';
-import { withStackOperation } from './stack-operation';
 import { progress } from './progress';
 
 const stat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
 const projectId = (dir: string) => `oma-${createHash('sha256').update(dir).digest('hex').slice(0, 16)}`;
 
+async function buildRuntime(args: [string, ...string[]], cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, lockFd: number) {
+  const mask = process.umask();
+  let child: ReturnType<typeof spawn>;
+  // The native loader rejects group- or world-writable runtime files.
+  process.umask(mask | 0o022);
+  try {
+    child = spawn(args[0], args.slice(1), { cwd, env, detached: true, stdio: ['ignore', 'inherit', 'inherit', lockFd] });
+  } finally { process.umask(mask); }
+
+  const stopBuild = () => { signalOwnedGroup(child, 'SIGTERM'); };
+  signal.addEventListener('abort', stopBuild, { once: true });
+  try {
+    const status = await new Promise<{ code: number | null; exitSignal: NodeJS.Signals | null }>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', (code, exitSignal) => resolve({ code, exitSignal }));
+    });
+    signal.throwIfAborted();
+    if (status.code !== 0) throw new Error(`uv exited with ${status.code ?? status.exitSignal}.`);
+  } finally {
+    signal.removeEventListener('abort', stopBuild);
+    if (signal.aborted) await waitForOwnedGroup(child);
+  }
+}
+
 /** Build and stage artifacts only. All service operations go through nativeStack. */
-export async function setupLocalDev() {
+export async function setupLocalDev(signal: AbortSignal) {
+  signal.throwIfAborted();
   const { dir, oma } = validateCheckout(realpathSync(process.cwd()), true);
   const project = projectId(dir);
-  await withStackOperation(oma, async () => {
+  await withDevInstallLock(oma, async lockFd => {
     const { account, marker, installed } = validateCheckout(dir, true);
     await nativeStack(dir, project, true).assertCheckoutStopped();
+    signal.throwIfAborted();
     const source = join(dir, 'oma-agent'), tools = join(dir, 'oma');
     if (!stat(join(source, 'scripts', 'bundles', 'native.py'))?.isFile() || !stat(join(tools, 'pyproject.toml'))?.isFile()) {
       throw new Error('Run make dev-install from the OMA source checkout.');
@@ -36,50 +64,46 @@ export async function setupLocalDev() {
         throw new Error(`Local OMA requires a real, user-owned private directory: ${path}`);
       }
     }
-    const target = checkoutAgentDirectory(oma), previous = stat(target);
+    const artifactPath = join(oma, checkoutArtifactFile);
+    const previousPath = checkoutAgentDirectory(oma, stat(artifactPath) ? checkoutArtifacts(oma).release : undefined);
+    const previous = stat(previousPath);
     if (previous && (!previous.isDirectory() || previous.uid !== account.uid || (previous.mode & 0o022))) {
       throw new Error('Unsafe local OMA dev runtime directory.');
     }
     const uv = Bun.which('uv');
     if (!uv) throw new Error('Install uv and make it available on PATH, then rerun make dev-install.');
     const stage = mkdtempSync(join(oma, 'agent-runtime', 'releases', '.build-'));
-    const payload = join(stage, 'payload'), backup = join(stage, 'previous');
-    const artifact = join(stage, 'artifact'), artifactPath = join(oma, checkoutArtifactFile);
-    let keepBackup = false;
+    const generation = randomUUID(), release = `${checkoutVersion}-${generation}`;
+    const payload = join(stage, 'payload'), target = checkoutAgentDirectory(oma, release);
+    const artifact = join(stage, 'artifact');
     try {
       const env = { ...process.env, HERMES_HOME: join(stage, 'home'), HERMES_RUNTIME_DIR: join(payload, 'tools'),
         UV_CACHE_DIR: join(oma, 'dev-cache'), UV_PROJECT_ENVIRONMENT: join(oma, 'build-venv') };
       progress('Building a fresh native Agent runtime from the checkout');
-      const build = Bun.spawn([uv, 'run', '--project', tools, '--locked', 'python', '-B', '-m', 'scripts.bundles.native', '--out', payload,
-        '--source', source, '--repo-name', 'oma-agent', '--local-candidate'], { cwd: source, env, stdout: 'inherit', stderr: 'inherit' });
-      if (await build.exited !== 0) throw new Error(`uv exited with ${build.exitCode ?? build.signalCode}.`);
-      writeFileSync(artifact, JSON.stringify({ generation: randomUUID(), camofox }) + '\n', { flag: 'wx', mode: 0o600 });
-      if (previous) renameSync(target, backup);
-      let moved = false, marked = false;
+      await buildRuntime([uv, 'run', '--project', tools, '--locked', 'python', '-B', '-m', 'scripts.bundles.native', '--out', payload,
+        '--source', source, '--repo-name', 'oma-agent', '--local-candidate'], source, env, signal, lockFd);
+      // Keep the previous runtime usable until the descriptor points to the completed replacement.
+      writeFileSync(artifact, JSON.stringify({ generation, camofox, release }) + '\n', { flag: 'wx', mode: 0o600 });
+      renameSync(payload, target);
       try {
-        renameSync(payload, target);
-        moved = true;
         initializeOperatorConfig(oma);
         const browser = existsSync(join(oma, 'camofox.key'));
         const settings = nativeDeploymentSettings(dir, browser);
         const agent = nativeAgent({ project, omaDir: oma, releaseDir: target, identity: account, consoleIdentity: account,
-          ports: { ...settings.ports, camofox: browser ? settings.ports.camofox : undefined } }, { callerOwned: true });
+          ports: { ...settings.ports, camofox: browser ? settings.ports.camofox : undefined } }, { callerOwned: true, lockFd });
         progress(installed ? 'Preparing the replacement runtime with the existing dev workspace' : 'Preparing the Agent workspace and local service credentials');
-        await agent.setup({ provisionMissing: !installed });
-        if (!installed) { writeFileSync(marker, '1\n', { flag: 'wx', mode: 0o600 }); marked = true; }
+        await agent.setup({ provisionMissing: !installed, signal });
+        signal.throwIfAborted();
+        if (!installed) writeFileSync(marker, '1\n', { flag: 'wx', mode: 0o600 });
         renameSync(artifact, artifactPath);
       } catch (error) {
-        try {
-          if (marked) rmSync(marker);
-          if (moved) renameSync(target, payload);
-          if (previous) renameSync(backup, target);
-        } catch (rollbackError) {
-          keepBackup = true;
-          throw new AggregateError([error, rollbackError], `Could not restore the previous dev runtime. Check ${stage}.`);
-        }
+        if (!installed && stat(marker)) rmSync(marker);
+        rmSync(target, { recursive: true });
+        signal.throwIfAborted();
         throw error;
       }
-    } finally { if (!keepBackup) rmSync(stage, { recursive: true, force: true }); }
+      if (previous) rmSync(previousPath, { recursive: true });
+    } finally { rmSync(stage, { recursive: true, force: true }); }
     progress('Local development prepared. Run make dev or make dev-background.');
   });
 }

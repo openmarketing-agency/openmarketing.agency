@@ -1,11 +1,17 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { checkoutAgentDirectory, checkoutArtifacts } from '../src/checkout-runtime';
+import { stackOperationRunning, withStackOperation } from '../src/stack-operation';
 
 const cli = new URL('../src/cli.ts', import.meta.url).pathname;
 
-function fixture(use: (fixture: { oma: string; target: string; data: string; setup: (result?: string) => { exitCode: number; stderr: Buffer } }) => void) {
+async function fixture(use: (fixture: {
+  oma: string; target: string; data: string;
+  setup: (result?: string) => { exitCode: number; stderr: Buffer };
+  startBuild: (result?: string) => Bun.Subprocess<'ignore', 'ignore', 'pipe'>;
+}) => void | Promise<void>) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'oma-dev-install-')));
   try {
     const oma = join(root, '.oma'), target = join(oma, 'agent-runtime/releases/dev');
@@ -27,6 +33,10 @@ function fixture(use: (fixture: { oma: string; target: string; data: string; set
     writeFileSync(join(bin, 'uv'), `#!/bin/sh
 set -eu
 [ "$BUILD_RESULT" != build-fails ] || exit 41
+if [ "$BUILD_RESULT" = interrupted ]; then
+  printf '%s %s\n' "$PPID" "$$" > ../.oma/build-running
+  exec /bin/sleep 8
+fi
 while [ "$1" != --out ]; do shift; done
 out=$2
 /bin/mkdir -p "$out/bin" "$out/tools" "$out/site" "$out/repo"
@@ -40,24 +50,38 @@ for arg; do
   fi
 done
 BOOTSTRAP
-if [ "$BUILD_RESULT" = setup-fails ]; then printf '#!/bin/sh\nexit 42\n'; else printf '#!/bin/sh\nexit 0\n'; fi > "$out/bin/hermes"
+case "$BUILD_RESULT" in
+  setup-fails) printf '#!/bin/sh\nexit 42\n' ;;
+  setup-interrupted) /bin/cat <<'SEED'
+#!/bin/sh
+printf '%s %s\n' "$PPID" "$$" > ../setup-running
+exec /bin/sleep 8
+SEED
+    ;;
+  *) printf '#!/bin/sh\nexit 0\n' ;;
+esac > "$out/bin/hermes"
 /bin/chmod 755 "$out/tools/python" "$out/bin/hermes"
 `, { mode: 0o755 });
-    const setup = (result = 'built') => Bun.spawnSync([process.execPath, cli, 'dev-setup'], {
-      cwd: root, env: { ...process.env, PATH: bin, BUILD_RESULT: result },
-    });
-    use({ oma, target, data, setup });
+    const args = [process.execPath, cli, 'dev-setup'];
+    const options = (result: string) => ({ cwd: root, env: { ...process.env, PATH: bin, BUILD_RESULT: result } });
+    const setup = (result = 'built') => Bun.spawnSync(args, options(result));
+    const startBuild = (result = 'interrupted') => Bun.spawn(args, { ...options(result), detached: true, stdout: 'ignore', stderr: 'pipe' });
+    await use({ oma, target, data, setup, startBuild });
   } finally { rmSync(root, { recursive: true, force: true }); }
 }
+
+const activeRuntime = (oma: string) => checkoutAgentDirectory(oma, checkoutArtifacts(oma).release);
 
 test.skipIf(process.getuid?.() === 0)('dev setup replaces the prepared runtime on every call without deleting workspace data', () => fixture(({ oma, target, data, setup }) => {
   const first = setup();
   expect(first.exitCode, first.stderr.toString()).toBe(0);
   expect(existsSync(join(target, 'old-only'))).toBe(false);
-  expect(readFileSync(join(target, 'new-only'), 'utf8')).toBe('built');
+  const previous = activeRuntime(oma);
+  expect(readFileSync(join(previous, 'new-only'), 'utf8')).toBe('built');
   const second = setup('rebuilt');
   expect(second.exitCode, second.stderr.toString()).toBe(0);
-  expect(readFileSync(join(target, 'new-only'), 'utf8')).toBe('rebuilt');
+  expect(existsSync(previous)).toBe(false);
+  expect(readFileSync(join(activeRuntime(oma), 'new-only'), 'utf8')).toBe('rebuilt');
   expect(readFileSync(data, 'utf8')).toBe('existing agent data');
   expect(readFileSync(join(oma, 'console', 'keep'), 'utf8')).toBe('existing console data');
 }));
@@ -84,3 +108,109 @@ test.skipIf(process.getuid?.() === 0)('dev setup refuses to replace a runtime ow
     } finally { rmSync(path, { recursive: true }); }
   }
 }));
+
+test.skipIf(process.getuid?.() === 0)('interrupting dev setup releases the stack lock and lets the next build run', () => fixture(async ({ oma, target, setup, startBuild }) => {
+  const build = startBuild();
+  const stderr = new Response(build.stderr).text();
+  try {
+    const running = join(oma, 'build-running');
+    for (let i = 0; i < 150 && !existsSync(running); i++) await Bun.sleep(20);
+    expect(existsSync(running)).toBe(true);
+    const concurrent = setup();
+    expect(concurrent.stderr.toString()).toContain('Another OMA stack operation is in progress');
+
+    process.kill(-build.pid, 'SIGINT');
+    const code = await build.exited;
+    expect(code, await stderr).toBe(130);
+    expect(existsSync(join(oma, '.operation'))).toBe(false);
+    expect(readdirSync(join(oma, 'agent-runtime/releases'))).toEqual(['dev']);
+    expect(readFileSync(join(target, 'old-only'), 'utf8')).toBe('previous runtime');
+
+    const retry = setup('retried');
+    expect(retry.exitCode, retry.stderr.toString()).toBe(0);
+    expect(readFileSync(join(activeRuntime(oma), 'new-only'), 'utf8')).toBe('retried');
+  } finally {
+    if (build.exitCode === null && build.signalCode === null) build.kill('SIGTERM');
+    await build.exited;
+  }
+}), 12_000);
+
+test.skipIf(process.getuid?.() === 0)('a killed installer leaves the lock held until its build process exits', () => fixture(async ({ oma, target, setup, startBuild }) => {
+  const build = startBuild();
+  let writer: number | undefined;
+  try {
+    const running = join(oma, 'build-running');
+    for (let i = 0; i < 150 && !existsSync(running); i++) await Bun.sleep(20);
+    const [runnerPid, writerPid] = readFileSync(running, 'utf8').trim().split(' ').map(Number);
+    expect(runnerPid).toBeGreaterThan(1);
+    expect(writerPid).toBeGreaterThan(1);
+    writer = writerPid;
+    process.kill(runnerPid, 'SIGKILL');
+    await build.exited;
+    expect(setup().stderr.toString()).toContain('Another OMA stack operation is in progress');
+    expect(readFileSync(join(target, 'old-only'), 'utf8')).toBe('previous runtime');
+
+    process.kill(writer, 'SIGKILL');
+    writer = undefined;
+    for (let i = 0; i < 100 && stackOperationRunning(oma); i++) await Bun.sleep(20);
+    await withStackOperation(oma, () => expect(existsSync(join(oma, '.operation'))).toBe(true));
+    const retry = setup('retried');
+    expect(retry.exitCode, retry.stderr.toString()).toBe(0);
+    expect(existsSync(join(oma, '.operation'))).toBe(false);
+    expect(readFileSync(join(activeRuntime(oma), 'new-only'), 'utf8')).toBe('retried');
+  } finally {
+    if (writer) process.kill(writer, 'SIGKILL');
+    if (build.exitCode === null && build.signalCode === null) build.kill('SIGTERM');
+    await build.exited;
+  }
+}), 12_000);
+
+test.skipIf(process.getuid?.() === 0)('forced exit during workspace setup keeps the previous runtime active', () => fixture(async ({ oma, setup, startBuild }) => {
+  expect(setup().exitCode).toBe(0);
+  const previous = activeRuntime(oma);
+  const install = startBuild('setup-interrupted');
+  let writer: number | undefined;
+  try {
+    const running = join(oma, 'setup-running');
+    for (let i = 0; i < 150 && !existsSync(running); i++) await Bun.sleep(20);
+    const [runnerPid, writerPid] = readFileSync(running, 'utf8').trim().split(' ').map(Number);
+    expect(runnerPid).toBeGreaterThan(1);
+    expect(writerPid).toBeGreaterThan(1);
+    writer = writerPid;
+    process.kill(runnerPid, 'SIGKILL');
+    await install.exited;
+    expect(setup().stderr.toString()).toContain('Another OMA stack operation is in progress');
+    process.kill(writer, 'SIGKILL');
+    writer = undefined;
+
+    for (let i = 0; i < 100 && stackOperationRunning(oma); i++) await Bun.sleep(20);
+    await withStackOperation(oma, () => expect(activeRuntime(oma)).toBe(previous));
+    expect(readFileSync(join(previous, 'new-only'), 'utf8')).toBe('built');
+    const retry = setup('retried');
+    expect(retry.exitCode, retry.stderr.toString()).toBe(0);
+    expect(readFileSync(join(activeRuntime(oma), 'new-only'), 'utf8')).toBe('retried');
+  } finally {
+    if (writer) process.kill(writer, 'SIGKILL');
+    if (install.exitCode === null && install.signalCode === null) install.kill('SIGTERM');
+    await install.exited;
+  }
+}), 12_000);
+
+test.skipIf(process.getuid?.() === 0)('cancelling workspace setup releases the lock without publishing the candidate', () => fixture(async ({ oma, setup, startBuild }) => {
+  expect(setup().exitCode).toBe(0);
+  const previous = activeRuntime(oma);
+  const install = startBuild('setup-interrupted');
+  try {
+    const running = join(oma, 'setup-running');
+    for (let i = 0; i < 150 && !existsSync(running); i++) await Bun.sleep(20);
+    expect(existsSync(running)).toBe(true);
+    process.kill(-install.pid, 'SIGINT');
+    const code = await install.exited;
+    expect(code, await new Response(install.stderr).text()).toBe(130);
+    expect(existsSync(join(oma, '.operation'))).toBe(false);
+    expect(activeRuntime(oma)).toBe(previous);
+  } finally {
+    if (install.exitCode === null && install.signalCode === null) install.kill('SIGTERM');
+    await install.exited;
+  }
+}), 12_000);
