@@ -50,6 +50,15 @@ make clean-docker-dry-run # Preview a Docker reset for this checkout
 make dev-console   # Standalone console development, without the local agent
 ```
 
+For a shorter way to run the built CLI, load the `oma-dev` alias in your current Bash or Zsh session:
+
+```sh
+eval "$(make -s oma-alias)"
+oma-dev status --output json
+```
+
+Use `oma-dev` from the repository root. `make oma-alias` only prints the alias; it does not build the CLI, edit shell startup files, or replace an installed `oma` command.
+
 On both macOS and Linux, checkout and release installations use the same native supervisor, readiness checks, incident monitoring, and service commands. The checkout builds its artifacts locally and adds Console source Watch. Both use local Docker. On macOS, Docker reaches the host Agent through `host.docker.internal`; on Linux, the Console uses host networking. Use separate directories, ports, and credentials for concurrent installations. See the [checkout Docker and migration requirements](oma-cli/README.md#development-and-publishing).
 
 On a Mac the Agent is a macOS process; only Docker's Linux containers run in the Docker VM. Agent profiles are not OS sandboxes.
