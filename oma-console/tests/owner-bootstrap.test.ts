@@ -116,3 +116,29 @@ test("concurrent private subprocesses can only create one owner", async t => {
   assert.deepEqual(results.sort(), ["oma-owner-bootstrap-v1:already-registered\n", "oma-owner-bootstrap-v1:registered\n"]);
   reply(run(directory, "status"), "ready");
 });
+
+test("private password reset replaces the owner's password and ends existing sessions", async t => {
+  const directory = dataDirectory(t);
+  const reset = (input: string) => run(directory, "reset-password", input);
+  reply(reset(JSON.stringify({ password: "replacement-password" })), "no-owner");
+  reply(run(directory, "register", JSON.stringify(login)), "registered");
+  const owner = () => {
+    const db = new DatabaseSync(join(directory, "oma.sqlite"), { readOnly: true });
+    try { return db.prepare("SELECT hashed_password, session_version FROM users WHERE slot = 1").get() as { hashed_password: string; session_version: number }; }
+    finally { db.close(); }
+  };
+  const before = owner();
+  for (const input of [JSON.stringify({ password: "short" }), JSON.stringify({ password: "replacement-password", email: "x@example.test" }),
+    JSON.stringify({}), `"${password}`]) {
+    const result = reset(input);
+    reply(result, "invalid-input");
+    assert.equal(result.stderr.includes(password), false);
+  }
+  assert.deepEqual(owner(), before);
+  reply(reset(JSON.stringify({ password: "replacement-password" })), "password-reset");
+  const after = owner();
+  assert.equal(after.session_version, before.session_version + 1);
+  const argon2 = await import("argon2");
+  assert.equal(await argon2.verify(after.hashed_password, "replacement-password"), true);
+  assert.equal(await argon2.verify(after.hashed_password, password), false);
+});
