@@ -8,6 +8,7 @@ import { after, test } from "node:test";
 
 import { getDb } from "../lib/db";
 import { controlPlane } from "../lib/server/control-plane";
+import { MAX_FAILURES_PER_CLIENT, resetLoginThrottle } from "../lib/server/identity/login-throttle";
 
 const directory = mkdtempSync(join(tmpdir(), "oma-test-"));
 process.env.OMA_DATA_DIR = directory;
@@ -17,9 +18,10 @@ after(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-function request(path: string, method: string, body?: object, token?: string) {
+function request(path: string, method: string, body?: object, token?: string, forwardedFor?: string) {
   const url = new URL(path, "http://oma.test/api/v1/");
   const headers = new Headers();
+  if (forwardedFor) headers.set("X-Forwarded-For", forwardedFor);
   if (body) headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
   return controlPlane(new Request(url, { method, headers, body: body && JSON.stringify(body) }), path.split("/"));
@@ -65,4 +67,21 @@ test("concurrent signup creates one account and login requires its password", as
   assert.equal(changed.status, 200);
   assert.equal((await request("users/me", "GET", undefined, successor.access_token)).status, 401);
   assert.equal((await request("auth/jwt/login", "POST", { username: user.email, password: "updated-password" })).status, 200);
+});
+
+test("repeated failed sign-ins from one address get 429 even with the right password", async () => {
+  resetLoginThrottle();
+  // The previous test leaves one owner whose password is "updated-password".
+  const { email } = getDb().prepare("SELECT email FROM users WHERE slot = 1").get() as { email: string };
+  const attacker = "203.0.113.9";
+  for (let i = 0; i < MAX_FAILURES_PER_CLIENT; i++) {
+    assert.equal((await request("auth/jwt/login", "POST", { username: email, password: "wrong" }, undefined, `1.1.1.1, ${attacker}`)).status, 400);
+  }
+  const blocked = await request("auth/jwt/login", "POST", { username: email, password: "updated-password" }, undefined, attacker);
+  assert.equal(blocked.status, 429);
+  assert.deepEqual(await blocked.json(), { detail: "LOGIN_RATE_LIMITED" });
+  // A spoofed leftmost entry doesn't help, and the private recovery path is unaffected.
+  assert.equal((await request("auth/jwt/login", "POST", { username: email, password: "updated-password" }, undefined, `192.0.2.1, ${attacker}`)).status, 429);
+  assert.equal((await request("auth/jwt/login", "POST", { username: email, password: "updated-password" }, undefined, "127.0.0.1")).status, 200);
+  resetLoginThrottle();
 });

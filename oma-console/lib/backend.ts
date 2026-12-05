@@ -32,6 +32,8 @@ function invoke(path: string, init: RequestInit): Promise<Response> {
 /** Backend error codes mapped to user-facing copy. */
 const MESSAGES: Record<string, string> = {
   LOGIN_BAD_CREDENTIALS: "Incorrect email or password.",
+  LOGIN_RATE_LIMITED: "Too many failed sign-in attempts. Wait 15 minutes and try again.",
+  SERVER_BUSY: "The Console is busy. Try again in a moment.",
   REGISTRATION_CLOSED: "This installation already has an account. Sign in to continue.",
   REGISTER_INVALID_PASSWORD: "That password is not allowed.",
 };
@@ -119,10 +121,15 @@ function bearer(accessToken: string): HeadersInit {
 export function login(
   email: string,
   password: string,
+  /** The browser request's X-Forwarded-For, so sign-in throttling sees the real client. */
+  forwardedFor?: string | null,
 ): Promise<Result<SessionToken>> {
   return request<SessionToken>("/api/v1/auth/jwt/login", {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      ...(forwardedFor ? { "X-Forwarded-For": forwardedFor } : {}),
+    },
     body: new URLSearchParams({ username: email, password }),
     fallbackMessage: "Could not sign in. Please try again.",
   });
