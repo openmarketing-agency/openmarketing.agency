@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
-import { cliAsset, cliVersions, hostNativePlatform, nativeAgentAsset, nativeAgentTarget, nativeBundleAsset, nativeReleases, nativeRegistryManifest, nativeVersions,
+import { cliAsset, cliVersions, extractorPythonMinimum, hostNativePlatform, nativeAgentAsset, nativeAgentTarget, nativeBundleAsset, nativeReleases, nativeRegistryManifest, nativeVersions,
   parseNativeManifest, releaseUrl, stageNativeAgent, verifyNativeConsoleImage, withNativeAgentDownload, withNativeBundle, withNativeBundleDownload } from '../src/release';
 import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -218,6 +218,62 @@ test('published bundle download reports bytes before staging the verified payloa
   } finally { output.mockRestore(); }
 }), extractionTestTimeout);
 
+const extractorPath = join(import.meta.dir, '../runtime/extract_agent.py');
+// Runs the real extractor under the host python3 while reporting an older version.
+const olderPython = (version: string) => `import sys
+sys.version_info = tuple(map(int, ${JSON.stringify(version)}.split("."))) + ("final", 0)
+args = sys.argv[1:]
+code = args[args.index("-c") + 1]
+sys.argv = ["-c", *args[args.index("-c") + 2:]]
+exec(compile(code, "<extractor>", "exec"), {"__name__": "__main__"})
+`;
+const belowMinimum = () => {
+  const [major, minor] = extractorPythonMinimum().split('.').map(Number);
+  return `${major}.${minor - 1}.2`;
+};
+
+test('the extractor check names the host Python it found when it is too old', () => {
+  const check = (version: string) => Bun.spawnSync(['python3', '-I', '-c', `import runpy, sys
+path, version = sys.argv[1:]
+sys.version_info = tuple(map(int, version.split("."))) + ("final", 0)
+sys.argv = [path, "check"]
+runpy.run_path(path, run_name="__main__")`, extractorPath, version]);
+  expect(check(`${extractorPythonMinimum()}.0`).exitCode).toBe(0);
+  const old = check(belowMinimum());
+  expect(old.exitCode).toBe(1);
+  expect(old.stderr.toString()).toContain(`requires host Python ${extractorPythonMinimum()} or newer`);
+  expect(old.stderr.toString()).toContain(`is Python ${belowMinimum()}.`);
+}, extractionTestTimeout);
+
+// Root uses /usr/bin/python3 and macOS has a different fix, so emulate a user-owned Linux install.
+test.skipIf(process.geteuid?.() === 0 || process.platform !== 'linux')('installs reject an old host Python before downloading or copying a release',
+  async () => fixture(async (runtimeDir, pack, dir) => {
+    const bin = join(dir, 'old-python');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'python3'), `#!${Bun.which('python3')}\n${olderPython(belowMinimum())}`, { mode: 0o755 });
+    const archive = pack(nativeMembers, publishedBundle());
+    let requests = 0;
+    const request = (async (_url: string) => { requests++; return new Response('unused'); }) as typeof fetch;
+    const use = () => { throw new Error('release payload must not be used'); };
+    const minimum = extractorPythonMinimum();
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    try {
+      for (const install of [
+        () => withNativeBundleDownload(version, platform, runtimeDir, use, request, r2Base),
+        () => withNativeAgentDownload(parse(registry()), platform, runtimeDir, use, request, r2Base),
+        () => withNativeBundle(archive, platform, runtimeDir, use),
+      ]) {
+        const message = await install().then(() => 'resolved', (error: Error) => error.message);
+        expect(message).toContain(`requires host Python ${minimum} or newer; `);
+        expect(message).toContain(` is Python ${belowMinimum()}.\nOMA uses the first python3 on PATH.`);
+        expect(message).toContain(`uv python install ${minimum} && ln -sf "$(uv python find ${minimum})" ~/.local/bin/python3`);
+      }
+    } finally { process.env.PATH = path; }
+    expect(requests).toBe(0);
+    expect(readdirSync(runtimeDir)).toEqual([]);
+  }), extractionTestTimeout);
+
 test('bundled Console verification returns the Docker image ID only when it proves the pinned configuration', async () => fixture(async (_runtimeDir, _pack, dir) => {
   const archive = join(dir, 'images.tar');
   const expected = `sha256:${digest}`;
@@ -342,7 +398,7 @@ test('registry agent download checks the canonical URL and hides mismatched byte
   expect(existsSync(await withNativeAgentDownload(manifest, platform, runtimeDir, use, request, r2Base))).toBe(false);
   await expect(withNativeAgentDownload(parse(source), platform, runtimeDir, use, request, r2Base)).rejects.toThrow(/SHA-256/);
   expect(calls).toBe(1);
-}));
+}), extractionTestTimeout);
 
 test('Darwin downloads use only Darwin registry metadata, never a Linux fallback', async () => fixture(async runtimeDir => {
   const selected = 'darwin/arm64';
