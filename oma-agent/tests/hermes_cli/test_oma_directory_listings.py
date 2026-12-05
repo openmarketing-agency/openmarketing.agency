@@ -77,7 +77,7 @@ def _prepare(home, payload=DRAFT):
     draft = publications.save_publication(home, "demo", AUTHOR, payload)
     publication_id = draft["id"]
     assert draft["status"] == "pending_approval"
-    with pytest.raises(ValueError, match="must be approved"):
+    with pytest.raises(ValueError, match="must be approved|delivered through the browser"):
         directory_listings.start_submission(home, "demo", PUBLISHER, publication_id, 1, provider=FixtureProvider())
     approved = publications.approve_publication(home, "demo", publication_id, 1, "operator")
     with connect_closing(board="campaign-demo") as conn:
@@ -248,7 +248,7 @@ def test_another_directory_delivers_through_its_badge_route(directory_campaign):
     assert not provider.verifications
 
 
-def test_nowfound_hands_confirmation_to_the_maker_and_reconciles_live(directory_campaign):
+def test_nowfound_confirms_from_the_connected_inbox_and_reconciles_live(directory_campaign):
     home, _ = directory_campaign
     payload = {**DRAFT, "platform": "nowfound", "content": {
         "title": "Demo", "text": '{"tagline":"Configuration reviews for software teams"}',
@@ -267,15 +267,47 @@ def test_nowfound_hands_confirmation_to_the_maker_and_reconciles_live(directory_
             self.receipt = {"status": "awaiting_email", "submission_id": "demo"}
             return self.receipt
 
+        def verify_from_inbox(self, account_id, address, url, started_at, provider_id):
+            self.verifications.append((account_id, address, url, started_at, provider_id))
+            return self.mail_received
+
     provider = Provider()
     directory_listings.start_submission(home, "demo", PUBLISHER, publication_id, 1, provider=provider, now=100)
     _tick(home, provider, 100)
-    assert directory_listings.submission_status(home, "demo", publication_id)["detail"] == "maker-confirmation-required"
-    _tick(home, provider, 400)
-    assert not provider.verifications
+    assert directory_listings.submission_status(home, "demo", publication_id)["state"] == "awaiting-verification"
+    _tick(home, provider, 120)
+    assert provider.verifications == [("ca-pinned", MAILBOX, PRODUCT, 100, "demo")]
+    provider.mail_received = True
+    _tick(home, provider, 165)
+    assert directory_listings.submission_status(home, "demo", publication_id)["state"] == "verifying"
     provider.receipt = {"status": "live", "submission_id": "demo", "listing_url": "https://nowfound.app/launch/demo"}
     _tick(home, provider, 700)
     assert publications.get_publication(home, "demo", PUBLISHER, publication_id)["result"]["url"] == provider.receipt["listing_url"]
+
+
+def test_catalog_directory_without_a_route_is_delivered_by_the_publisher_browser(directory_campaign):
+    home, _ = directory_campaign
+    payload = {**DRAFT, "platform": "dodopayments-com",
+               "content": {"title": "Demo", "text": "Approved software listing for the directory form."}}
+    publication_id = _prepare(home, payload)
+    draft = publications.get_publication(home, "demo", PUBLISHER, publication_id)
+    with connect_closing(board="campaign-demo") as conn:
+        body = conn.execute("SELECT body FROM tasks WHERE id = ?", (draft["task_id"],)).fetchone()[0]
+    assert "directory-account <directory-id> <email>" in body and "directory-inbox" in body
+    assert "directory-submit" not in body
+    with pytest.raises(ValueError, match="delivered through the browser"):
+        directory_listings.start_submission(home, "demo", PUBLISHER, publication_id, 1, provider=FixtureProvider())
+    claim = publications.claim_publication(home, "demo", PUBLISHER, publication_id, 1)
+    done = publications.finish_publication(home, "demo", PUBLISHER, publication_id, 1, claim["claim_token"], {
+        "provider_id": "dodopayments-com:demo", "url": "https://index.dodopayments.com/tools/demo"})
+    assert done["status"] == "published"
+
+
+@pytest.mark.parametrize("platform", ["not-in-catalog", "f6s-com"])
+def test_unknown_or_excluded_directories_cannot_be_drafted(directory_campaign, platform):
+    home, _ = directory_campaign
+    with pytest.raises(ValueError, match="bundled catalog"):
+        publications.save_publication(home, "demo", AUTHOR, {**DRAFT, "platform": platform})
 
 
 def test_shapeless_terms_are_reviewed_even_in_yolo_mode(directory_campaign):

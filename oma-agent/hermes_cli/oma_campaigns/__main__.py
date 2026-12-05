@@ -69,6 +69,17 @@ def main(argv=None) -> int:
     submit.add_argument("publication_id")
     submit.add_argument("revision", type=int)
     commands.add_parser("directory-status", help="Read a listing attempt from its campaign profile").add_argument("publication_id")
+    web_account = commands.add_parser("directory-account",
+                                      help="Get the publisher's account for a catalog directory, creating its password once")
+    web_account.add_argument("directory_id")
+    web_account.add_argument("email", help="The connected Gmail address used for the listing")
+    web_account.add_argument("--mark", choices=("registered", "confirmed"),
+                             help="Record that the account was registered or its email confirmed")
+    web_inbox = commands.add_parser("directory-inbox",
+                                    help="Read a catalog directory's confirmation link or one-time code from Gmail")
+    web_inbox.add_argument("directory_id")
+    web_inbox.add_argument("email")
+    web_inbox.add_argument("--since", type=int, required=True, help="Unix time the sign-up or submission started")
     saas_page_key = commands.add_parser("directory-saas-page-key", help="Store the operator-created SaaS Page API key from standard input")
     saas_page_key.add_argument("email", help="The connected Gmail address used to create the SaaS Page key")
     commands.add_parser("analytics-status", help="Read campaign analytics refresh status").add_argument("id")
@@ -152,6 +163,22 @@ def main(argv=None) -> int:
             DirectoryGmail(home).mailbox(email)
             save_api_key(home, sys.stdin.read(513).strip(), email)
             print(json.dumps({"platform": "saas-page", "configured": True}))
+            return 0
+        if args.command in {"directory-account", "directory-inbox"}:
+            from .directory_web import directory_account, directory_inbox, record_account
+            from .publications import _agent_campaign, _campaign, _publisher
+
+            home, campaign_id, agent_id = _agent_campaign()
+            _, config = _campaign(home, campaign_id)
+            if agent_id != _publisher(home, config)[0]:
+                raise ValueError("Only the campaign publisher signs in to directories.")
+            if args.command == "directory-inbox":
+                result = directory_inbox(home, args.directory_id, args.email, args.since)
+            elif args.mark:
+                result = record_account(home, args.directory_id, args.email, args.mark)
+            else:
+                result = directory_account(home, args.directory_id, args.email)
+            print(json.dumps(result, indent=2))
             return 0
         if args.command in {"directory-submit", "directory-status"}:
             from .directory_listings import start_submission, submission_status

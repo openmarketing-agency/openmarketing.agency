@@ -99,6 +99,25 @@ def test_shared_gmail_accepts_only_the_exact_azn8_verification_link(tmp_path, ro
     assert "from:azn8.com" in calls[-1][2]["tools"][0]["arguments"]["query"]
 
 
+def test_confirmation_link_requires_the_venue_sender_and_this_product(tmp_path, router):
+    _, results = router
+    options = {"sender": "NowFound <hello@nowfound.app>", "sender_domain": "nowfound.app", "destination": "nowfound.app",
+               "verification_path": "/confirm", "token": "abc123def456"}
+    results["GMAIL_FETCH_EMAILS"]["messages"] = [
+        _message(**{**options, "auth": False, "token": "spoofed000000"}),
+        _message(**{**options, "correlation": "other.example", "token": "otherproduct1"}),
+        _message(**{**options, "destination": "nowfound.app.evil.example", "token": "lookalike0000"}),
+        _message(**options),
+    ]
+    gmail = provider.DirectoryGmail(tmp_path)
+    assert gmail.find_confirmation_url("ca_work", EMAIL, STARTED, venue="nowfound.app",
+                                       correlation=("example.com", "demo")) == "https://nowfound.app/confirm?token=abc123def456"
+    # Two different live links for the same product are ambiguous, so nothing is opened.
+    results["GMAIL_FETCH_EMAILS"]["messages"].append(_message(**{**options, "token": "second0000000"}))
+    assert gmail.find_confirmation_url("ca_work", EMAIL, STARTED, venue="nowfound.app",
+                                       correlation=("example.com", "demo")) is None
+
+
 def test_toolfound_submits_and_reads_only_public_receipt_data(tmp_path, router):
     calls, results = router
     service = provider.ToolfoundProvider(tmp_path)
@@ -132,7 +151,7 @@ def test_verification_uses_one_pinned_mailbox_then_exact_toolfound_token(tmp_pat
     assert profile["account"] == fetch["account"] == "ca_work"
     assert fetch["arguments"]["user_id"] == EMAIL
     assert fetch["arguments"]["query"] == (
-        f'from:toolfound.com to:"{EMAIL}" after:{STARTED} {{subject:verify subject:verification}}')
+        f'from:toolfound.com to:"{EMAIL}" after:{STARTED} {{subject:verify subject:verification subject:confirm subject:confirmation subject:activate}}')
     assert verify == {"tool_slug": "TOOLFOUND_MCP_TOOLFOUND_VERIFY_SUBMISSION", "arguments": {"token": TOKEN}}
 
 
