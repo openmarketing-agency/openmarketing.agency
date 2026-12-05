@@ -7,9 +7,11 @@ import { requireUser } from "@/lib/dal";
 import { maintenanceBoard } from "@/lib/incidents";
 import { requireAgentSetup } from "@/lib/server/agent-setup";
 import { WorkspaceRequestError } from "@/lib/server/agent-workspace";
-import { listWorkspaceTasks, readWorkspaceTask } from "@/lib/server/workspace-tasks";
+import { listWorkspaceTasks, readTaskRuns, readWorkspaceTask } from "@/lib/server/workspace-tasks";
+import { taskRunPath } from "@/lib/console-links";
 import { groupTasks, selectTaskBoard, selectTaskCard, taskHref, taskStatusLabel } from "@/lib/tasks";
 import { TaskActions } from "./task-actions";
+import { LocalTime } from "@/components/local-time";
 import { KanbanBody } from "@/components/kanban-body";
 import { MarkdownContent } from "@/components/workspace-document";
 import { agentDisplayName, agentInitials } from "@/lib/agent-name";
@@ -131,6 +133,30 @@ async function Tasks({ searchParams }: { searchParams: Promise<Query> }) {
   );
 }
 
+/** The task's runs, newest first, each linking to its own page with the thinking trace. */
+async function TaskRuns({ board, id }: { board: string; id: string }) {
+  const runs = await readTaskRuns(board, id).catch(() => null);
+  return <details className="task-detail-section" open>
+    <summary><h3>Runs {runs && <small>{runs.length}</small>}</h3><ChevronRight className="task-chevron" size={16} aria-hidden="true" /></summary>
+    <div className="task-detail-section-body">
+      {!runs ? <p className="task-feedback">Couldn’t load this task’s runs.</p>
+        : !runs.length ? <p className="task-feedback">No runs yet. They appear once an agent picks this task up.</p>
+        : <ol className="task-runs">
+          {runs.map((run, index) => <li key={run.id}>
+            <Link href={taskRunPath(board, id, run.id)} className="task-run-link">
+              <span><strong>Run {runs.length - index}</strong> · {agentDisplayName({ id: run.profile, name: run.profile })}</span>
+              <span className="task-run-meta" data-status={run.status}>
+                {run.status === "running" ? "Running" : run.outcome || run.status}
+                {run.startedAt ? <> · <LocalTime at={run.startedAt} /></> : null}
+              </span>
+              <span className="task-run-open">Thinking trace <ChevronRight size={14} aria-hidden="true" /></span>
+            </Link>
+          </li>)}
+        </ol>}
+    </div>
+  </details>;
+}
+
 async function TaskPanel({ board, id, filter, boardName }: { board: string; id: string; filter?: string; boardName: string }) {
   const close = <Button asChild variant="ghost" className="task-detail-close"><Link href={taskHref(filter)} scroll={false} aria-label="Close task details"><X size={18} aria-hidden="true" /></Link></Button>;
   const detail = await readWorkspaceTask(board, id).then(
@@ -166,6 +192,7 @@ async function TaskPanel({ board, id, filter, boardName }: { board: string; id: 
             {!body && !userSummary?.trim() && !task.summary && task.status !== "blocked" && <p className="task-feedback">No details yet.</p>}
           </div>
         </details>
+        <TaskRuns board={board} id={id} />
         <details className="task-detail-section" open>
           <summary><h3>Comments <small>{comments.length}</small></h3><ChevronRight className="task-chevron" size={16} aria-hidden="true" /></summary>
           <div className="task-detail-section-body">
@@ -185,7 +212,7 @@ async function TaskPanel({ board, id, filter, boardName }: { board: string; id: 
           </div>
         </details>
       </div>
-      <TaskActions board={board} id={id} blocked={task.status === "blocked"} />
+      <TaskActions key={`${board}/${id}`} board={board} id={id} blocked={task.status === "blocked"} status={task.status} />
     </>
   );
 }

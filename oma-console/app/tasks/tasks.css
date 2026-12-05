@@ -88,6 +88,7 @@
 .task-action-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .task-actions button:disabled { opacity: .6; cursor: not-allowed; }
 .task-actions .task-feedback, .task-actions .form-error { margin-top: 5px; }
+.task-operations { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
 @media (min-width: 1080px) {
   .tasks-page[data-detail] .tasks-layout { grid-template-columns: minmax(0, 1fr) minmax(288px, 33%); }
   .tasks-page[data-detail] .task-detail { grid-column: 2; grid-row: 1; }
@@ -109,4 +110,51 @@
   .task-board-chip { max-width: 46vw; }
   .task-row-meta time { margin-left: auto; }
   .task-assignee { max-width: 23vw; }
+}
+
+/* Runs: each links to its own page with the thinking trace. */
+.task-runs { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.task-run-link {
+  display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 9px 12px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--surface); color: var(--text); font-size: 13px; text-decoration: none;
+}
+.task-run-link:hover { border-color: var(--accent); }
+.task-run-meta { grid-column: 1; color: var(--muted); font-size: 12px; text-transform: capitalize; }
+.task-run-meta[data-status="running"] { color: var(--positive, #1a7f37); font-weight: 600; }
+.task-run-open { grid-column: 2; grid-row: 1 / span 2; align-self: center; display: inline-flex; align-items: center; gap: 2px; color: var(--accent); font-size: 12px; }
+
+/* Run page: one run's thinking trace. */
+.task-run-page { max-width: 920px; margin-inline: auto; }
+.task-run-heading { margin-bottom: 18px; }
+.task-run-heading h1 { margin: 4px 0 6px; font-size: clamp(1.4rem, 3vw, 1.9rem); font-weight: 650; letter-spacing: -0.02em; }
+.task-run-heading p { margin: 0; color: var(--muted); font-size: 14px; }
+.task-run-back { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; text-decoration: none; }
+.task-run-back:hover { color: var(--text); }
+.task-run-others { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.task-run-others a {
+  padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 12px; text-decoration: none;
+}
+.task-run-others a[aria-current="page"] { border-color: var(--accent); color: var(--text); background: var(--active); }
+.task-trace-live-note { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+
+/* Thinking trace: each run's reasoning, messages and tool calls. */
+.task-trace-live {
+  padding: 1px 7px; border-radius: 999px; background: var(--positive-soft, #e7f6ec);
+  color: var(--positive, #1a7f37); font-size: 11px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase;
+}
+.task-trace-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.task-trace-steps li { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.task-trace-steps p { margin: 0; white-space: pre-wrap; }
+.task-trace-steps li[data-kind="thinking"] { padding: 8px 10px; border-left: 3px solid var(--accent); border-radius: 4px; background: var(--raised); }
+.task-trace-steps li[data-kind="thinking"] p { color: var(--muted); font-style: italic; }
+.task-trace-label { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 3px; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; }
+.task-trace-steps code {
+  display: inline-flex; align-items: baseline; gap: 5px; max-width: 100%; padding: 3px 8px; border: 1px solid var(--border);
+  border-radius: 6px; background: var(--surface); color: var(--muted); font-size: 12px; overflow-wrap: anywhere;
+}
+.task-trace-steps code strong { color: var(--text); font-weight: 600; }
+.task-trace-steps details > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.task-trace-steps pre {
+  margin: 4px 0 0; padding: 8px; max-height: 220px; overflow: auto; border-radius: 6px; background: var(--raised);
+  font-size: 12px; white-space: pre-wrap;
 }

@@ -4,7 +4,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { Bot, Plus, RefreshCw, Send } from "lucide-react";
+import { Bot, Pencil, Plus, RefreshCw, Send, X } from "lucide-react";
 
 import { answerChatPrompt, readChatTurn, readOlderChatMessages, sendChatMessage, steerChatMessage, syncCompletedCampaignChat } from "@/app/actions/chat";
 import { maxChatMessageLength, type ActiveAgentRun, type AgentStatus, type ChatHistory, type ChatMessage } from "@/lib/agent-chat";
@@ -76,17 +76,20 @@ const subscribeToTab = (notify: () => void) => {
 };
 
 export function HermesChat({
-  status, history, campaignId,
+  status, history, campaignId, asset,
 }: {
   status: AgentStatus;
   history: ChatHistory;
   campaignId?: string;
+  /** The generated asset a new chat edits: shown as a tag, and sent ahead of the owner's first message. */
+  asset?: { label: string; prefix: string };
 }) {
   const router = useRouter();
   const showChatError = useContext(ChatErrorToastContext);
   const headingId = useId();
   const [navigating, startTransition] = useTransition();
   const [draft, setDraft] = useState<string>();
+  const [editing, setEditing] = useState(asset);
   const latestDraft = useRef<string | undefined>(undefined);
   const [older, setOlder] = useState<ChatMessage[]>([]);
   const [nextOffset, setNextOffset] = useState<number | null | undefined>(undefined);
@@ -263,7 +266,9 @@ export function HermesChat({
       url.searchParams.set("chat", threadId);
       window.history.replaceState(null, "", url);
     }
-    const turn = retry && pending ? pending : { id: crypto.randomUUID(), text };
+    const turn = retry && pending ? pending
+      : { id: crypto.randomUUID(), text: editing && !retry ? `${editing.prefix}\n\n${text}` : text };
+    setEditing(undefined);
     setPending(turn);
     setMessage("");
     setSending(true);
@@ -397,6 +402,10 @@ export function HermesChat({
           const result = await answerChatPrompt(handle, { id, generation, kind, answer });
           return result.ok ? undefined : result.message;
         }} />}
+        {editing && <p className="chat-editing-asset">
+          <Pencil size={13} aria-hidden="true" /> Editing <strong>{editing.label}</strong>
+          <button type="button" onClick={() => setEditing(undefined)} aria-label="Stop editing this asset"><X size={13} aria-hidden="true" /></button>
+        </p>}
         <form className="runtime-form runtime-composer" onSubmit={(event) => { event.preventDefault(); void send(message.trim()); }}>
           <label className="sr-only" htmlFor={headingId + "-message"}>Message oma-agent</label>
           <Textarea id={headingId + "-message"} value={message} onChange={(event) => setMessage(event.target.value)}
@@ -406,8 +415,8 @@ export function HermesChat({
                 void send(message.trim());
               }
             }}
-            placeholder={handle ? "Steer this turn…" : "Message oma-agent…"}
-            maxLength={maxChatMessageLength} rows={3} required disabled={navigating} />
+            placeholder={handle ? "Steer this turn…" : editing ? "What should change?" : "Message oma-agent…"}
+            maxLength={maxChatMessageLength} rows={3} required disabled={navigating} autoFocus={Boolean(editing)} />
           <Button disabled={!canSend || !message.trim()}>
             <Send size={16} aria-hidden="true" /> {steering ? "Steering…" : handle ? "Steer" : campaignId ? "Send" : "Send message"}
           </Button>

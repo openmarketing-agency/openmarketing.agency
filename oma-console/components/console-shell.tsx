@@ -5,10 +5,11 @@
 import { createContext, Suspense, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { ChevronRight, CircleAlert, ClipboardCheck, LayoutGrid, ListTodo, LogOut, Menu, MessageSquare, Megaphone, PanelLeft, Plug, Settings, X } from "lucide-react";
+import { ChevronRight, CircleAlert, ClipboardCheck, Eye, LayoutGrid, ListTodo, LogOut, Menu, MessageSquare, Megaphone, PanelLeft, Plug, Settings, X } from "lucide-react";
 
 import { logoutAction } from "@/app/actions/auth";
 import { Brand } from "@/components/brand";
+import { PreviewModal } from "@/components/preview-modal";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import "./console-shell.css";
@@ -18,6 +19,7 @@ const destinations = [
   { href: "/tasks", label: "Tasks", icon: ListTodo },
   { href: "/incidents", label: "Incidents", icon: CircleAlert },
   { href: "/approvals", label: "Approvals", icon: ClipboardCheck },
+  { href: "/previews", label: "Assets", icon: Eye },
   { href: "/apps", label: "Apps", icon: LayoutGrid },
   { href: "/external-mcps", label: "External MCPs", icon: Plug },
   { href: "/settings", label: "Settings", icon: Settings },
@@ -30,6 +32,7 @@ export function ConsoleShell(props: ConsoleProps) {
   const [chatError, setChatError] = useState("");
   return (
     <ChatErrorToastContext.Provider value={setChatError}>
+      <PreviewModal />
       <Suspense fallback={<ConsoleFrame {...props} pathname="" />}>
         <PathAwareConsole {...props} />
       </Suspense>

@@ -307,6 +307,10 @@ CONSOLE_LINK_GUIDANCE = (
     "the campaign's queue, `task <board> <task ID>` for a Kanban card, `campaign <campaign> [view]` for a campaign tab "
     "(`progress`, `overview` for its plan, `analytics`, `agents`, `tools` or `settings`), and `chat <chat ID>`. "
     "Saving a publication already returns its `approval_url`. Paste the URL as it is; don't build or shorten one.\n\n"
+    "To show someone work to review, such as a template, page, report or image, publish it as a preview with "
+    "`hermes --run-module hermes_cli.oma_workspace.previews publish <campaign> <name> <folder or file>` and send the "
+    "`url` it returns. A folder opens at its `index.html`; scripts work. Each publish is a new version, so publish "
+    "again after a change and send the new link.\n\n"
 )
 
 
