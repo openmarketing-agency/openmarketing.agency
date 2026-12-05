@@ -23,6 +23,9 @@ Newsletters also follow `channels/newsletter.md`.
 - At most 2 marketing sends a week to the same list.
 - Abandoned cart: at most 3 emails per cart, and stop as soon as the order is placed.
 
+## What the review shows
+Every review or approval request shows the rendered email as the recipient will see it, at desktop and mobile width, with the sender name, subject line and preview text above it. Publish it as one asset and attach the screenshots. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - FTC CAN-SPAM compliance guide: https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business
 - Gmail email sender guidelines: https://support.google.com/a/answer/81126

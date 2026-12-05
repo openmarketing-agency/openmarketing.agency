@@ -12,7 +12,7 @@ function publication(id: string, status: CampaignPublication["status"], text: st
   return {
     id, revision: 2, status, platform: "linkedin", kind: "post", awaitingPublisher: false,
     account: { id: "acct-1", displayName: "Retail Co", handle: "", avatar: "" }, accountChoice: null, accountOptions: [],
-    content: { text, media: [] }, target: null, approval: null, result: null,
+    content: { text, media: [] }, target: null, approval: null, result: null, preview: null,
     scheduledAt: null, scheduleVersion: 0, scheduleEditable: false, scheduledHold: false, canPostNow: false,
   };
 }

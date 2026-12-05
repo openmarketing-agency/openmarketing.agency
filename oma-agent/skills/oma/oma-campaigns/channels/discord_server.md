@@ -34,6 +34,9 @@ Kinds are explained in `references/social-publishing.md`.
 - Answer in the channel or a thread so others can find it.
 - Move to DMs only for account or order details, and only when the member agrees.
 
+## What the review shows
+Every review or approval request shows the message as it will appear in the channel, with any embed, image or button. Publish it as one asset and attach the screenshot. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - Discord Developer Policy: https://support-dev.discord.com/hc/en-us/articles/8563934450327
 - Discord Community Guidelines: https://discord.com/guidelines

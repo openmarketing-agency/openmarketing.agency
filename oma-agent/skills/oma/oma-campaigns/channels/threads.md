@@ -31,5 +31,8 @@ Kinds are explained in `references/social-publishing.md`.
 ## Limits
 - At most 3 posts a day.
 
+## What the review shows
+Every review or approval request shows the post as it will appear on Threads: the account name and avatar, the exact caption, and every image or video in order and each post of a thread in order. Render it as a mock of the Threads post, publish it as one asset, and attach the screenshot. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - Threads API: https://developers.facebook.com/docs/threads

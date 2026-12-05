@@ -14,6 +14,7 @@ import { PreviewFrame } from "@/components/preview-frame";
 import { assetEditHref, previewPath } from "@/lib/console-links";
 import { previewTarget, type PreviewTarget as Target } from "@/lib/preview-links";
 import "./preview-modal.css";
+import "./preview-frame.css";
 
 type Loaded = {
   title: string; version: number; latest: number; src: string; sandbox: string;

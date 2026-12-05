@@ -34,6 +34,9 @@ Kinds are explained in `references/social-publishing.md`.
 ## Limits
 - At most 2 posts a day.
 
+## What the review shows
+Every review or approval request shows the video itself (or a storyboard of its frames when it is not rendered yet), with the caption, sound and cover frame. Publish it as one asset and attach the cover frame and three key frames. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - TikTok Content Posting API: https://developers.tiktok.com/doc/content-posting-api-get-started
 - TikTok branded content policy: https://support.tiktok.com/en/business-and-creator/creator-and-business-accounts/branded-content-on-tiktok

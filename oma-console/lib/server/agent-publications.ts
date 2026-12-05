@@ -6,6 +6,7 @@ import {
   publicationScheduleTimestamp, publicationScheduleVersion,
   workspaceId, workspaceRequest, WorkspaceRequestError,
 } from "./agent-workspace";
+import { previewToken } from "./previews";
 
 function httpsLink(value: string | undefined) {
   const url = URL.parse(value ?? "");
@@ -24,7 +25,8 @@ function reviewAccount(account: { id: string; name?: string; handle?: string; av
 const publication = nativeCampaignPublication
   .refine((value) => (value.content.text.trim() || value.content.media?.length) && (value.kind !== "reply" || value.target)
     && (value.account || (value.account_choice === "choose" && value.account_options?.length)))
-  .transform(({ account, account_options, account_choice, content, target, approval, result, ...value }) => ({
+  .transform(({ account, account_options, account_choice, content, target, approval, result, preview, ...value }) => ({
+    preview: preview ? { name: preview.name, version: preview.version, src: "" } : null,
     id: value.id, revision: value.revision, status: value.status, platform: value.platform, kind: value.kind,
     ...(value.directory_state && { directoryState: value.directory_state }),
     ...(value.directory_terms_url && { directoryTermsUrl: value.directory_terms_url }),
@@ -64,6 +66,12 @@ export type CampaignPublicationGroup = {
   error?: string;
 };
 
+/** The rendered asset beside the copy: a signed frame link to the exact version the draft names. */
+function withPreview(item: CampaignPublication, campaignId: string) {
+  if (item.preview) item.preview.src = `/preview-files/${previewToken(campaignId, item.preview.name, item.preview.version)}/`;
+  return item;
+}
+
 /** A reviewer may post a pending publication at once only where its campaign waits for human approval. */
 function withPostNow(item: CampaignPublication, mode: z.infer<typeof campaignMode> | undefined) {
   if (item.status === "pending_approval") item.canPostNow = item.scheduleEditable && (mode === "approve" || mode === "control")
@@ -86,7 +94,7 @@ export async function listCampaignPublications(campaignId: string, before?: numb
   let skipped = 0;
   for (const item of result.data.publications) {
     const parsed = publication.safeParse(item);
-    if (parsed.success) publications.push(withPostNow(parsed.data, result.data.mode));
+    if (parsed.success) publications.push(withPreview(withPostNow(parsed.data, result.data.mode), campaignId));
     else skipped++;
   }
   return { publications, skipped, nextCursor: result.data.next_cursor ?? undefined };
@@ -103,7 +111,7 @@ export async function readCampaignPublication(campaignId: string, id: string) {
   const parsed = result.data.publications.map((item) => publication.safeParse(item));
   const found = parsed.find((item) => item.success && item.data.id === id);
   if (!found?.success) return null;
-  return withPostNow(found.data, result.data.mode);
+  return withPreview(withPostNow(found.data, result.data.mode), campaignId);
 }
 
 export async function approveCampaignPublication(campaignId: string, id: string, input: unknown) {

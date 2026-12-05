@@ -14,3 +14,6 @@ export function previewTarget(href: string, base: string): PreviewTarget | undef
   const version = Number(url.searchParams.get("version"));
   return { campaign: match[1], name: match[2], ...(Number.isInteger(version) && version > 0 ? { version } : {}) };
 }
+
+/** The sandbox shared by the file responses and the Console's iframe: scripts yes, the Console's origin no. */
+export const previewSandbox = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";

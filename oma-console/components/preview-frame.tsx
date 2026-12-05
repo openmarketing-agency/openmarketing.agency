@@ -5,7 +5,6 @@
 import { useState } from "react";
 import { ExternalLink, Monitor, Smartphone } from "lucide-react";
 
-import "./preview-frame.css";
 
 const widths = { desktop: undefined, mobile: 390 } as const;
 type Width = keyof typeof widths;

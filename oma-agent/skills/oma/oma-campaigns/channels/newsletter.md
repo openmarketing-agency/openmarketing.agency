@@ -17,5 +17,8 @@ Newsletter campaigns follow `plays/newsletter/rules.md` by default, including ap
 ## Limits
 - At most 2 marketing sends a week to the same list, counting issues and announcements together.
 
+## What the review shows
+Every review or approval request shows the rendered issue in its approved template, at desktop (600 to 720px) and mobile (390px) width, with images on and with images off, plus the subject line and preview text above it. Publish the rendered HTML and the screenshots as one asset, and attach the desktop and mobile screenshots. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - Gmail email sender guidelines: https://support.google.com/a/answer/81126

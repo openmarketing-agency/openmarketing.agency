@@ -9,6 +9,7 @@ import { ApprovalQueue } from "./approval-queue";
 import { loadApprovalQueue } from "./load-queue";
 import "@/components/workspace-document.css";
 import "./approvals.css";
+import "@/components/preview-frame.css";
 
 export const metadata = { title: "Approvals" };
 type Props = { searchParams: Promise<{ campaign?: string | string[]; before?: string | string[] }> };

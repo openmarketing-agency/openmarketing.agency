@@ -37,6 +37,9 @@ Kinds are explained in `references/social-publishing.md`.
 - Answer the question fully in public first; that is what Reddit rewards.
 - Invite a private message only when the person asks for something personal, such as an order. Never message first.
 
+## What the review shows
+Every review or approval request shows the post as it will appear in the subreddit: the subreddit, title, flair, body and any image or link card. Publish it as one asset and attach the screenshot. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - Reddit Responsible Builder Policy: https://support.reddithelp.com/hc/articles/42728983564564
 - Reddit app labeling: https://support.reddithelp.com/hc/articles/45376380316052

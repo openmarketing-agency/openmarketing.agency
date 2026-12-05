@@ -15,5 +15,8 @@ The publisher uses the authorized GitHub integration for pull requests, releases
 - At most 1 pull request per external list, and no resubmission after a rejection.
 - Never ask for stars in exchange for anything.
 
+## What the review shows
+Every review or approval request shows the rendered README, release notes or discussion as it will appear on GitHub. Publish it as one asset and attach the screenshot. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - GitHub Acceptable Use Policies: https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies

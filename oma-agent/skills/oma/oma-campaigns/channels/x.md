@@ -37,6 +37,9 @@ Kinds are explained in `references/social-publishing.md`.
 - Questions about price, stock, sizing, an order, a discount or a complaint get a short public reply that invites the person to message the brand. Don't answer them in full in public.
 - Invite a DM only from someone who asked; X's automation rules forbid unsolicited automated replies and DMs.
 
+## What the review shows
+Every review or approval request shows the post as it will appear on X: the account name and avatar, the exact caption, and every image or video in order, each post of a thread in order, and the link card when a post has a link. Render it as a mock of the X post, publish it as one asset, and attach the screenshot. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - X automation rules: https://help.x.com/en/rules-and-policies/x-automation
 - X platform manipulation and spam policy: https://help.x.com/en/rules-and-policies/platform-manipulation
