@@ -13,7 +13,7 @@ import { controlPlane } from "../lib/server/control-plane";
 
 const cwd = join(import.meta.dirname, "..");
 const argv = ["--import", "tsx", "scripts/owner-bootstrap.ts"];
-const password = "test-only\nowner\"password";
+const password = "Test-only\nowner\"Passw0rd";
 const login = { email: " Owner@Example.Test ", password };
 
 function dataDirectory(t: TestContext) {
@@ -131,7 +131,7 @@ test("concurrent private subprocesses can only create one owner", async t => {
 test("private password reset replaces the owner's password and ends existing sessions", async t => {
   const directory = dataDirectory(t);
   const reset = (input: string) => run(directory, "reset-password", input);
-  reply(reset(JSON.stringify({ password: "replacement-password" })), "no-owner");
+  reply(reset(JSON.stringify({ password: "Replacement-Passw0rd" })), "no-owner");
   reply(run(directory, "register", JSON.stringify(login)), "registered");
   const owner = () => {
     const db = new DatabaseSync(join(directory, "oma.sqlite"), { readOnly: true });
@@ -139,17 +139,18 @@ test("private password reset replaces the owner's password and ends existing ses
     finally { db.close(); }
   };
   const before = owner();
-  for (const input of [JSON.stringify({ password: "short" }), JSON.stringify({ password: "replacement-password", email: "x@example.test" }),
+  for (const input of [JSON.stringify({ password: "short" }), JSON.stringify({ password: "Replacement-Passw0rd", email: "x@example.test" }),
     JSON.stringify({}), `"${password}`]) {
     const result = reset(input);
     reply(result, "invalid-input");
     assert.equal(result.stderr.includes(password), false);
   }
   assert.deepEqual(owner(), before);
-  reply(reset(JSON.stringify({ password: "replacement-password" })), "password-reset");
+  reply(reset(JSON.stringify({ password: "Replacement-Passw0rd" })), "password-reset");
   const after = owner();
   assert.equal(after.session_version, before.session_version + 1);
-  const argon2 = await import("argon2");
-  assert.equal(await argon2.verify(after.hashed_password, "replacement-password"), true);
-  assert.equal(await argon2.verify(after.hashed_password, password), false);
+  const bcrypt = await import("bcryptjs");
+  assert.match(after.hashed_password, /^\$2[aby]\$12\$/);
+  assert.equal(await bcrypt.compare("Replacement-Passw0rd", after.hashed_password), true);
+  assert.equal(await bcrypt.compare(password, after.hashed_password), false);
 });

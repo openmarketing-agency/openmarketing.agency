@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import * as api from "@/lib/backend";
 import { clearToken, getAccessToken, setToken } from "@/lib/session";
+import { passwordPolicyError } from "@/lib/password-policy";
 import { workspaceConfigured } from "@/lib/server/agent-workspace";
 
 /**
@@ -46,8 +47,9 @@ export async function registerAction(
   if (!email || !password) {
     return { error: "Enter both your email and password." };
   }
-  if (password.length < 8 || password.length > 128) {
-    return { error: "Choose a password between 8 and 128 characters." };
+  const policy = passwordPolicyError(password);
+  if (policy) {
+    return { error: `${policy}.` };
   }
   if (password !== confirmPassword) {
     return { error: "The passwords do not match." };

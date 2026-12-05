@@ -1,8 +1,8 @@
 /**
  * Bounds what unauthenticated callers can make the Console spend on passwords.
  *
- * Each Argon2id operation deliberately uses 64 MiB of memory, so unbounded concurrent
- * sign-in requests could exhaust a small host. `withPasswordWork` caps concurrent
+ * Each bcrypt check deliberately costs a few hundred milliseconds of CPU, so unbounded
+ * concurrent sign-in requests could saturate a small host. `withPasswordWork` caps concurrent
  * hashing and rejects excess work with 429. Failed sign-ins are also counted per client
  * address and, as a backstop against distributed guessing, across every non-loopback
  * client. Loopback callers (SSH forwarding, the private recovery URL) keep their own
