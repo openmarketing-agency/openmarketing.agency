@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createNativeAppBackend, workspaceRemovalGuard } from '../src/native-app-manager';
 import { serveHostAppManager } from '../src/host-app-manager';
 import { Context } from '../src/app-manager/core/context';
+import { appReleaseUrl } from '../src/app-manager/core/release-base';
 
 const target = { instance_id: 'inst_fixture', app_id: 'wordpress', deployment_id: 'cd697359-4249-4790-a07c-93de711ef66e' };
 
@@ -77,9 +78,10 @@ esac
     return spawn(argv, options);
   }) as typeof Bun.spawn);
   const fetch = globalThis.fetch;
+  const releaseUrl = appReleaseUrl();
   const clockProbe = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(
     (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
-      input === 'https://releases.openmarketing.agency' && init?.method === 'HEAD'
+      input === releaseUrl && init?.method === 'HEAD'
         ? Promise.resolve(new Response(null, { headers: { date: new Date().toUTCString() } })) : fetch(input, init),
     { preconnect: fetch.preconnect },
   ));
