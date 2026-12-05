@@ -17,7 +17,7 @@ import { VERSION } from './version';
 import { bundledCatalogVersion, stageBundledCatalog } from '../catalog/bundled';
 import type { InstanceConfig } from '../schemas';
 import { ingressProbeHost } from '../routing';
-import { appReleaseUrl } from './release-base';
+import { savedReleaseUrl } from './release-base';
 export async function init(ctx: Context, options: any, report?: ReportAppProgress, coreIngress?: InstanceConfig['ingress']) {
   if (await exists(ctx.p('omactl.yml'))) {
     const config = await ctx.config();
@@ -80,7 +80,7 @@ export async function init(ctx: Context, options: any, report?: ReportAppProgres
             base_domain: domain,
             ingress,
             channel,
-            release_url: appReleaseUrl(options.releaseUrl),
+            release_url: savedReleaseUrl(options.releaseUrl),
             updates: 'notify',
             backup: { repository: null, policy: 'self-managed', nightly_window: '01:00-05:00' },
             heartbeat: { url: null },
