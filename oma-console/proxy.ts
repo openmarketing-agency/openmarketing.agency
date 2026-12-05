@@ -47,7 +47,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (pathname.startsWith("/api/v1/") || pathname === "/api/v1" ||
       pathname === "/health" || pathname === "/health/ready" ||
       pathname === "/docs" || pathname.startsWith("/docs/") ||
-      pathname === "/openapi.json" || pathname === "/openapi.yaml") {
+      pathname === "/openapi.json" || pathname === "/openapi.yaml" ||
+      // Sandboxed previews send no session cookie; their signed path token authorizes them.
+      pathname.startsWith("/preview-files/")) {
     return NextResponse.next();
   }
 
