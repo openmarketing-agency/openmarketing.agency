@@ -38,6 +38,39 @@ export async function postTaskComment(board: string, id: string, body: string, a
   z.object({ ok: z.literal(true) }).parse(await workspaceRequest(taskPath(board, id), { action: "comment", body, author }, "POST"));
 }
 
+export type TaskOperation = "stop" | "complete" | "archive";
+
+/** The owner's Stop, Mark done and Archive buttons. */
+export async function operateWorkspaceTask(board: string, id: string, action: TaskOperation, author: string) {
+  return z.object({ status: z.string() }).parse(await workspaceRequest(taskPath(board, id), { action, author }, "POST"));
+}
+
 export async function unblockWorkspaceTask(board: string, id: string) {
   return z.object({ status: z.string() }).parse(await workspaceRequest(taskPath(board, id), { action: "unblock" }, "POST"));
+}
+
+const traceStep = z.object({
+  kind: z.enum(["thinking", "message", "tool", "result"]), name: z.string().max(80).optional(),
+  text: z.string().max(8000), at: z.number().nullable().optional(),
+});
+const taskTrace = z.object({
+  runs: z.array(z.object({
+    id: z.number().int(), profile: z.string().max(100), status: z.string().max(40), outcome: z.string().max(40),
+    startedAt: z.number().nullable(), endedAt: z.number().nullable(), found: z.boolean(), steps: z.array(traceStep).max(300),
+  })).max(10),
+});
+export type TaskTrace = z.infer<typeof taskTrace>;
+export type TaskRun = TaskTrace["runs"][number];
+
+/** A task's runs, newest first, without their steps. */
+export async function readTaskRuns(board: string, id: string) {
+  return taskTrace.parse(await workspaceRequest(`${taskPath(board, id)}/runs`)).runs;
+}
+
+/** One run of a task with what it thought and did, from its worker session. */
+export async function readTaskRun(board: string, id: string, run: number) {
+  if (!Number.isInteger(run) || run < 1) throw new WorkspaceRequestError(404, "This run was not found.");
+  const [found] = taskTrace.parse(await workspaceRequest(`${taskPath(board, id)}/runs/${run}`)).runs;
+  if (!found || found.id !== run) throw new WorkspaceRequestError(404, "This run was not found.");
+  return found;
 }

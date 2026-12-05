@@ -40,15 +40,36 @@ Before installing on the offline host, preload the catalog's [pinned Traefik and
 
 OMA requires local rootful Docker Engine with Compose v2, not rootless Docker or a remote context. OMA does not install Docker, create OS accounts, or grant Docker access. **Access to the rootful Docker daemon is root-equivalent on the machine running Docker Engine.** Run only trusted Agent workloads. In a user-owned install, the native supervisor and Agent run as the installing user, and the Console runs in Docker with the same numeric UID and GID. The Console does not mount the Docker socket; the native Agent retains its user's OS permissions, including any Docker access.
 
-- **Linux:** Use `/usr/bin/python3` 3.12 or later and Docker at `/usr/bin/docker` with the local `/var/run/docker.sock` socket.
+### Run OMA under a dedicated account
+
+The Agent runs shell commands, browses, and installs tools and plugins as the account that installed OMA. Under your everyday login it can read everything that account can: SSH keys, cloud CLI credentials, browser profiles, password-manager exports and other projects. A separate account limits what the Agent can read through ordinary file permissions. It is not a security boundary against an Agent with access to a rootful Docker daemon.
+
+On Linux, create a non-admin account, give it Docker access, and install OMA as that account:
+
+```sh
+sudo useradd --create-home --shell /bin/bash oma
+sudo usermod -aG docker oma
+sudo -iu oma
+```
+
+Then install the CLI as that user (`./oma cli install`), and run `oma install` and `oma start` from a project directory in its home. Don't add the account to `sudo` or `wheel`, and don't copy your own SSH keys or cloud credentials into it. Give it only the credentials OMA needs, through the Console.
+
+On Linux, membership in the `docker` group is still root-equivalent on the host. For stronger isolation, run the entire OMA stack, including the native Agent, in a dedicated VM or on a dedicated server without personal files or unrelated workloads.
+
+On macOS, create a separate Standard (non-administrator) user and sign in as that user to set up Docker Desktop or Colima and install OMA. Keep the project in that user's home and share the project directory with Docker. The native Agent still runs on macOS, outside Docker's Linux VM.
+
+- **Linux:** Use `/usr/bin/python3` 3.12 or later and Docker at `/usr/bin/docker` with the local `/var/run/docker.sock` socket. Install Docker Engine from [Docker's apt or dnf repository](https://docs.docker.com/engine/install/). Snap-packaged Docker, Docker Desktop for Linux, rootless Docker and Podman aren't supported; when the Docker check fails, OMA names the one it finds and what to change.
 - **macOS:** Install Xcode Command Line Tools for `/usr/bin/python3` (3.9 or later). Use Docker Desktop or a local Docker VM such as Colima with Docker Engine 28 or later and Compose v2. Containers must be able to reach `host.docker.internal`. Share the project directory with Docker so the Console's UID/GID can read its private files.
   - **Caller-owned installations and checkout dev:** Select your local Docker context, typically `desktop-linux` for Docker Desktop or `colima` for Colima's default profile. OMA uses a trusted Docker CLI from `PATH` and saves it with the selected context's local Unix socket. You can set `OMA_DOCKER_BIN` (absolute path) or `DOCKER_HOST` (local `unix:///…` endpoint) before that first selection. OMA pins the selected daemon for future starts. For the standard Docker Desktop CLI in `/Applications/Docker.app`, OMA allows `admin` group writes on root-owned `/Applications` and requires protected permissions inside the app bundle. For the standard Homebrew Docker symlink, OMA allows `admin` group writes on the package directories and revalidates the symlink after upgrades.
   - **Administrator-managed installations:** Use a root-owned Docker executable and protected directories; OMA does not discover Docker from the invoking user's `PATH` or context. The defaults are `/usr/local/bin/docker` and `unix:///var/run/docker.sock`; specify a trusted absolute executable and local socket explicitly if needed. A login-user file share may not cover an administrator-managed installation. Don't widen private file permissions to make it work.
 
 - Discover builds with `oma versions`. Docker-agent releases and installations are no longer accepted; their data is not changed.
-- `oma start` starts and probes the Agent workers, then starts the Console. The supervisor remains running after the command exits, but it does not start at boot. Use `oma status`, `oma doctor --output json`, `oma logs agent`, and `oma stop` to manage it.
+- `oma start` starts and probes the Agent workers, then starts the Console. The supervisor remains running after the command exits. Use `oma status`, `oma doctor --output json`, `oma logs agent`, and `oma stop` to manage it.
+- `oma service enable` starts the stack at boot. Without it, Docker brings the Console container back after a reboot but the Agent, Workspace, Kanban and tunnel connector stay down. On Linux it installs a systemd user unit (a system unit for administrator-managed stacks) that waits for Docker, runs `oma start`, and runs `oma stop` at shutdown. A user unit needs lingering to start before you log in; OMA tries `loginctl enable-linger` and otherwise prints the `sudo` command. On macOS it installs a launchd LaunchAgent that runs at login, or a LaunchDaemon for administrator-managed stacks. Enabling doesn't start or stop OMA now. Use `oma service status` to check it and `oma service disable` to remove it. The unit runs the `oma` executable you enabled it with, so install that with `oma cli install` first.
 - `oma reconfigure` applies saved `.oma/config.yaml` settings to a stopped stack without starting services. It repairs missing Console credential copies and stages changes to OMA-generated app URLs for the next start. Explicit aliases and custom canonical URLs are not migrated. A fresh `oma install` already prepares the stack. `oma setup` remains an alias for existing scripts.
+- `oma reset-password` sets a new Console owner password from the host and signs out every existing session. It prompts twice, or reads one line with `--password-stdin`. The Console must be running.
 - Host state is scoped to `./.oma`: the versioned Agent code is in `agent-runtime/releases/<version>/oma-agent/`, mutable agent state is under `agent/`, and console state is under `console/`. Gateway and workspace credentials are copied to `keys/` for two read-only file mounts, not stored in configuration or a shared Docker volume. Console signing/encryption keys stay in console storage.
+- `oma upgrade` snapshots Agent and Console state to `.oma/backups/pre-<version>-*` before switching releases, and restores it if the new release fails to start. The uv package cache under `agent/cache/uv` is left out because it is regenerated. After a successful upgrade OMA keeps the two newest snapshots and the newest `failed-*` candidate, and deletes older ones.
 
 Traefik serves the Console on loopback by default and is the shared gateway for public browser traffic. The local rootful Docker daemon publishes Traefik's host ports, including `80` and `443` in Direct HTTPS mode; the OMA process does not need to run as root to bind them. Next.js and the native Agent APIs are private backends. For domain settings, direct TLS, and private-host deployments, see [Hosting modes](../docs/hosting-modes.md). Set distinct ports in every installation; don't share the same project or key files between development and production.
 

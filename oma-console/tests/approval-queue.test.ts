@@ -11,7 +11,7 @@ import type { CampaignPublication } from "../lib/server/agent-publications";
 function publication(id: string, status: CampaignPublication["status"], text: string): CampaignPublication {
   return {
     id, revision: 2, status, platform: "linkedin", kind: "post", awaitingPublisher: false,
-    account: { id: "acct-1", displayName: "Retail Co", handle: "", avatar: "" },
+    account: { id: "acct-1", displayName: "Retail Co", handle: "", avatar: "" }, accountChoice: null, accountOptions: [],
     content: { text, media: [] }, target: null, approval: null, result: null,
     scheduledAt: null, scheduleVersion: 0, scheduleEditable: false, scheduledHold: false, canPostNow: false,
   };
@@ -105,4 +105,42 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.match(held, />Post now</);
   assert.match(held, /Change time/);
   assert.doesNotMatch(held, /Approve and queue/);
+});
+
+test("asks the reviewer to choose a connected account when none matches the brand", (t) => {
+  const require = createRequire(import.meta.url);
+  const actionsPath = require.resolve("../app/actions/workspace.ts");
+  const queuePath = require.resolve("../app/(console)/(workspace)/approvals/approval-queue.tsx");
+  const original = require.cache[actionsPath];
+  const actions = new Module(actionsPath);
+  actions.exports = { updateCampaignPublicationAction: async () => ({}) };
+  actions.loaded = true;
+  require.cache[actionsPath] = actions;
+  t.after(() => {
+    if (original) require.cache[actionsPath] = original;
+    else delete require.cache[actionsPath];
+    delete require.cache[queuePath];
+  });
+  const { PublicationReview } = require(queuePath) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
+  const base = publication("ig", "pending_approval", "New colours are here");
+  const choosing = renderToStaticMarkup(createElement(PublicationReview, {
+    campaignId: "social", publication: { ...base, platform: "instagram", account: { id: "", displayName: "", handle: "", avatar: "" },
+      accountChoice: "choose", canPostNow: false, accountOptions: [
+        { id: "17841", displayName: "Shiva", handle: "shiva.r", avatar: "" },
+        { id: "17842", displayName: "Sneaker Lab", handle: "sneakerlab", avatar: "" },
+      ] },
+  }));
+  assert.match(choosing, /Choose an account/);
+  assert.match(choosing, /<select[^>]*name="account_id"[^>]*required/);
+  assert.match(choosing, /<option value="17842">Sneaker Lab · @sneakerlab<\/option>/);
+  assert.doesNotMatch(choosing, /Account ID/);
+
+  const matched = renderToStaticMarkup(createElement(PublicationReview, {
+    campaignId: "social", publication: { ...base, status: "failed", platform: "instagram",
+      account: { id: "17843", displayName: "Clozva", handle: "clozvaa", avatar: "" }, accountChoice: "brand",
+      deliveryIssue: { error: "Instagram 24h window closed.", nextStep: "manual" } },
+  }));
+  assert.match(matched, /Posting from @clozvaa · Matches the brand/);
+  assert.match(matched, /Instagram 24h window closed\. A person can still send this from the platform’s app\./);
+  assert.doesNotMatch(matched, /<select/);
 });

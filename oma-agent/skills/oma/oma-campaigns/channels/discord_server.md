@@ -16,6 +16,24 @@ The publisher uses the bot the brand installed on its own server. New announceme
 - Announcements: at most 1 a day.
 - DMs to members who didn't ask: 0.
 
+## Formats and media
+- Messages are at most 2,000 characters, with up to 10 attachments.
+- Use threads for long answers and events for scheduled sessions.
+
+## When the platform says no
+Kinds are explained in `references/social-publishing.md`.
+
+| What happens | Kind | What to do |
+|---|---|---|
+| Too many requests (the response says how long to wait) | wait | `retry` after that time |
+| Slow mode in the channel | wait | `retry` after the slow-mode delay |
+| Missing access or permission in the channel | setup | Finish with `next_step: reconnect` |
+| The member doesn't accept DMs from server members | not allowed | Reply in the channel or thread instead |
+
+## Public questions
+- Answer in the channel or a thread so others can find it.
+- Move to DMs only for account or order details, and only when the member agrees.
+
 ## Sources to re-check
 - Discord Developer Policy: https://support-dev.discord.com/hc/en-us/articles/8563934450327
 - Discord Community Guidelines: https://discord.com/guidelines

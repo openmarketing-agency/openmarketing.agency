@@ -54,24 +54,29 @@ test('bridge.js serves /auth-proof openly and puts every other route behind the 
       }
       export async function fetchLatestBaileysVersion() { return { version: [2, 3000, 1] }; }
       export function makeWASocket({ auth }) {
-        const record = (kind) => appendFileSync(${JSON.stringify(sentFile)}, kind + '\\n');
+        const record = (event) => appendFileSync(${JSON.stringify(sentFile)}, JSON.stringify(event) + '\\n');
         const socket = {
           ev: new EventEmitter(), ws: new EventEmitter(), authState: auth,
           user: { id: '15551234567:1@s.whatsapp.net', lid: '67890123456789:1@lid' },
-          async sendMessage(jid) { record('send'); return { key: { id: 'SENT-' + jid } }; },
-          async sendPresenceUpdate() { record('presence'); },
-          async readMessages() { record('read'); },
-          async groupMetadata() { record('group'); return { subject: 'g', participants: [] }; },
+          async sendMessage(jid, payload) {
+            record({ type: 'send', text: payload.text });
+            return { key: { id: 'SENT-' + jid } };
+          },
+          async sendPresenceUpdate() { record({ type: 'presence' }); },
+          async readMessages() { record({ type: 'read' }); },
+          async groupMetadata() { record({ type: 'group' }); return { subject: 'g', participants: [] }; },
         };
-        const message = (id, remoteJid, fromMe) => ({
+        const message = (id, remoteJid, fromMe, text = 'approve') => ({
           key: { id, remoteJid, fromMe },
-          message: { extendedTextMessage: { text: 'approve', contextInfo: { stanzaId: 'OMA-ALERT' } } },
+          message: { extendedTextMessage: { text, contextInfo: { stanzaId: 'OMA-ALERT' } } },
         });
         setImmediate(() => {
           socket.ev.emit('connection.update', { connection: 'open' });
           socket.ev.emit('messages.upsert', { type: 'append', messages: [
             message('PHONE', '15551234567@s.whatsapp.net', true),
             message('LID', '67890123456789@lid', true),
+            message('LEGACY-ECHO', '15551234567@s.whatsapp.net', true, '☤ *Hermes Agent*\\n────────────\\nLegacy reply'),
+            message('OMA-ECHO', '15551234567@s.whatsapp.net', true, '*OMA Agent*\\n────────────\\nNew reply'),
             message('BROADCAST', '15551234567@broadcast', true),
             message('STRANGER', '15550001111@s.whatsapp.net', false),
             message('CONTACT', '15550001111@s.whatsapp.net', true),
@@ -158,7 +163,11 @@ test('bridge.js serves /auth-proof openly and puts every other route behind the 
       assert.equal(sent.status, 200, output);
     }
     assert.equal((await request('POST', '/send', ROUTES[3][2], bearer)).status, 200, output);
-    assert.equal(readFileSync(sentFile, 'utf8'), 'send\nsend\nsend\n');
+    assert.deepEqual(readFileSync(sentFile, 'utf8').trim().split('\n').map(line => JSON.parse(line)), [
+      { type: 'send', text: '*OMA Agent*\n────────────\nA post needs approval' },
+      { type: 'send' },
+      { type: 'send', text: '*OMA Agent*\n────────────\nhi' },
+    ]);
   } finally {
     if (child && child.exitCode === null) {
       const exited = new Promise(resolve => child.once('exit', resolve));

@@ -6,7 +6,8 @@ from pathlib import Path
 from hermes_cli._startup_fast import project_root_str
 from hermes_constants import get_default_hermes_root
 
-DEFAULT_SOUL_MD = "You are OMA Agent built by Open Marketing Agency powered by Hermes Agent."
+DEFAULT_SOUL_MD = "You are OMA Agent, built by Open Marketing Agency."
+_LEGACY_OMA_IDENTITY = "You are OMA Agent built by Open Marketing Agency powered by Hermes Agent."
 
 
 def _is_default_home(home: Path) -> bool:
@@ -19,7 +20,7 @@ def starter_soul(home: Path) -> str:
     return (Path(project_root_str()) / "SOUL.md").read_text(encoding="utf-8-sig")
 
 
-_LEGACY_ROOT_SOUL_WITH_OMA_SKILLS = DEFAULT_SOUL_MD + "\n\n" + (
+_LEGACY_ROOT_SOUL_WITH_OMA_SKILLS = _LEGACY_OMA_IDENTITY + "\n\n" + (
     "Choose the OMA skill that matches the user's request:\n\n"
     "- `oma-onboarding`: Get started, or add campaigns or agents to existing OMA work.\n"
     "- `oma-brands`: Create or update brands, logos, and brand knowledge.\n"
@@ -42,11 +43,13 @@ _SCAFFOLD_TAIL = (
     "Delete the contents (or this file) to use the default personality.\n-->"
 )
 
-# Fingerprints of earlier normalized root starters: before paused campaign creation, and before Console links.
+# Fingerprints of earlier normalized root starters, including the previous branding.
 # Match exactly so a user-edited persona is never replaced.
 _PREVIOUS_OMA_SOUL_SHA256 = frozenset({
     "3c1ad6dfa54bd14191da512a3741103be4b0c92699d17a1a8b2a850a6b7ea14d",
     "2413ec788d736adeb53543b572b4916d6f65b61771e2e644866b7aa5bc3856c8",
+    "7c31df364a755a988be388b38852af6f95390187651d550e7200c6f545de64c7",
+    "54db83515fde822f6dcd850196847b261d451e6beb117292ccf27c1431dc8b86",
 })
 
 # Auto-seeded SOUL.md content that carries zero user intent, so a matching file is safe to upgrade
@@ -55,8 +58,9 @@ _PREVIOUS_OMA_SOUL_SHA256 = frozenset({
 # normalized content (stripped, line endings unified). NEVER add anything here a user might have
 # intentionally written -- that is the whole safety guarantee.
 _LEGACY_TEMPLATE_SOULS = (
-    DEFAULT_SOUL_MD + "\n\nUse the `oma-playbooks` skill to manage playbooks.",
-    DEFAULT_SOUL_MD + "\n\nUse the `oma-campaigns` skill to manage playbooks.",
+    _LEGACY_OMA_IDENTITY,
+    _LEGACY_OMA_IDENTITY + "\n\nUse the `oma-playbooks` skill to manage playbooks.",
+    _LEGACY_OMA_IDENTITY + "\n\nUse the `oma-campaigns` skill to manage playbooks.",
     _LEGACY_ROOT_SOUL_WITH_OMA_SKILLS,
     _LEGACY_ROOT_SOUL_WITH_CLARIFY,
     _SCAFFOLD_HEAD + (

@@ -111,7 +111,7 @@ export const channelUpdate = z.union([
 export type ChannelSettings = z.infer<typeof channelSettings>;
 export type Channel = keyof ChannelSettings["connections"];
 export type ChannelUpdate = z.infer<typeof channelUpdate>;
-export type PersonalChannel = "telegram" | "discord" | "signal" | "whatsapp";
+export type PersonalChannel = "telegram" | "discord" | "whatsapp";
 
 const pairingId = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
 export const whatsappLinkRequest = z.union([

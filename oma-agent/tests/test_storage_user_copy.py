@@ -74,3 +74,15 @@ def test_db_unavailable_network_drive_cause_does_not_offer_doctor_fix():
     lead, details = text.splitlines()
     assert "doctor --fix" not in lead
     assert "locking protocol" not in lead and "locking protocol" in details
+
+
+def test_oma_channel_storage_warning_keeps_deleted_wal_recovery_safe(monkeypatch):
+    monkeypatch.setattr(storage_user_copy, "get_last_init_error", lambda: "deleted state.db-wal")
+
+    text = format_session_db_unavailable(channel=True)
+
+    assert text.startswith("OMA can't open its session history")
+    assert "stop every process using this profile" in text
+    assert "Keep the database and its log files in place" in text
+    assert "before attempting repairs" in text
+    assert "hermes" not in text.lower()

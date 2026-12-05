@@ -14,6 +14,9 @@ def test_each_screen_has_its_own_path():
     assert links.campaign_path("newsletter", "analytics") == "/campaigns/newsletter?view=analytics"
     assert links.chat_path("abc 1") == "/chat?chat=abc+1"
     assert links.approval_path("a/b", "c?d") == "/approvals/a%2Fb/c%3Fd", "IDs never change the path"
+    assert links.task_run_path("campaign-newsletter", "t_1", 3) == "/tasks/campaign-newsletter/t_1/runs/3"
+    assert links.preview_path("newsletter", "issue-template") == "/previews/newsletter/issue-template"
+    assert links.preview_path("newsletter", "issue-template", 3) == "/previews/newsletter/issue-template?version=3"
 
 
 def test_links_use_the_console_address_only_when_it_is_safe(monkeypatch, tmp_path):

@@ -14,6 +14,9 @@ export const publicationId = z.string().regex(/^[a-f0-9]{32}$/);
 export const publicationRevision = z.number().int().positive();
 export const publicationScheduleVersion = z.number().int().nonnegative();
 export const publicationScheduleTimestamp = z.iso.datetime({ offset: true });
+const publicationAccount = z.object({
+  id: z.string(), name: z.string().optional(), handle: z.string().optional(), avatar_url: z.string().optional(),
+});
 export const nativeCampaignPublication = z.object({
   id: publicationId, revision: publicationRevision,
   status: z.enum(["pending_approval", "approved", "publishing", "published", "failed"]),
@@ -22,7 +25,10 @@ export const nativeCampaignPublication = z.object({
   directory_state: z.enum(["prepared", "submitting", "awaiting-verification", "verifying", "ready-to-publish",
     "publishing-listing", "queued", "live",
     "blocked", "failed", "unknown"]).optional(),
-  account: z.object({ id: z.string(), name: z.string().optional(), handle: z.string().optional(), avatar_url: z.string().optional() }),
+  account: publicationAccount.optional(),
+  account_options: z.array(publicationAccount).optional(),
+  account_choice: z.enum(["only", "brand", "choose", "chosen"]).optional(),
+  delivery_waits: z.number().int().positive().optional(), wait_reason: z.string().nullish(),
   content: z.object({ text: z.string(), title: z.string().optional(), media: z.array(z.object({
     asset_id: z.string(), kind: z.enum(["image", "video", "document"]), url: z.string().optional(), alt_text: z.string().optional(),
   })).optional() }),
@@ -30,7 +36,8 @@ export const nativeCampaignPublication = z.object({
     author_handle: z.string().optional(), author_avatar_url: z.string().optional(), text: z.string().optional() }).optional(),
   approval: z.object({ revision: publicationRevision, source: z.enum(["human", "automatic"]), by: z.string().nullable(), at: z.string() }).nullable(),
   result: z.object({ provider_id: z.string(), url: z.string().optional(), published_at: z.string() })
-    .or(z.object({ error: z.string() })).nullable(),
+    .or(z.object({ error: z.string(), next_step: z.enum(["manual", "wait_for_message", "revise", "reconnect"]).optional() }))
+    .nullable(),
   task_id: z.string().nullable(), created_at: z.string(), updated_at: z.string(),
   scheduled_at: publicationScheduleTimestamp.nullish(), schedule_version: publicationScheduleVersion.optional(),
   schedule_editable: z.boolean().optional(), scheduled_hold: z.boolean().optional(), can_post_now: z.boolean().optional(),
@@ -1064,8 +1071,9 @@ export async function listWorkspacePublications(id: string, before?: number) {
   return result.data;
 }
 
-export async function approveWorkspacePublication(id: string, item: string, revision: number, approver: string, schedule_version?: number) {
-  return mutateWorkspacePublication(id, item, "approve", { revision, schedule_version, approver });
+export async function approveWorkspacePublication(id: string, item: string, revision: number, approver: string,
+  schedule_version?: number, account_id?: string) {
+  return mutateWorkspacePublication(id, item, "approve", { revision, schedule_version, approver, ...(account_id && { account_id }) });
 }
 
 export async function mutateWorkspacePublication(id: string, item: string, operation: "approve" | "schedule" | "post-now",

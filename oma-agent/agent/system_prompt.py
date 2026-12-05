@@ -632,7 +632,11 @@ def _identity_parts(agent: Any, ctx_len: Optional[int]) -> tuple[list[str], bool
     Returns ``(parts, soul_loaded)``."""
     wants_soul = agent.load_soul_identity or not agent.skip_context_files
     _soul_content = _pb.load_soul_md(ctx_len, home_override=_agent_home(agent)) if wants_soul else None
-    return ([_soul_content], True) if _soul_content else ([DEFAULT_AGENT_IDENTITY], False)
+    if _soul_content:
+        return [_soul_content], True
+    # The native OMA supervisor sets this for its Agent services.
+    identity = _pb.OMA_AGENT_IDENTITY if os.environ.get("OMA_GATEWAY_PORT") else DEFAULT_AGENT_IDENTITY
+    return [identity], False
 
 
 def _guidance_parts(agent: Any) -> list[str]:

@@ -12,7 +12,15 @@ export const approvalPath = (campaignId: string, publicationId: string) => `/app
 export const approvalsPath = (campaignId?: string) => campaignId ? "/approvals?" + new URLSearchParams({ campaign: campaignId }) : "/approvals";
 /** One Kanban card, open in the task board. */
 export const taskPath = (board: string, taskId: string) => "/tasks?" + new URLSearchParams({ task: `${board}/${taskId}` }) + "#task-detail";
+/** An asset's page with a new chat beside it, started with that asset to edit. */
+export const assetEditHref = (campaign: string, name: string, version: number) =>
+  `${previewPath(campaign, name, version)}&${new URLSearchParams({ chat: "new", asset: `${campaign}/${name}/${version}` })}`;
+/** One run of a Kanban card: what the agent thought and did. */
+export const taskRunPath = (board: string, taskId: string, runId: number) => `/tasks/${part(board)}/${part(taskId)}/runs/${runId}`;
 /** A campaign, on one of its tabs. */
 export const campaignPath = (campaignId: string, view?: string) => `/campaigns/${part(campaignId)}` + (view ? "?" + new URLSearchParams({ view }) : "");
 /** One chat conversation. */
 export const chatPath = (chatId: string) => "/chat?" + new URLSearchParams({ chat: chatId });
+/** A published preview, such as a newsletter template, at its newest version or the one given. */
+export const previewPath = (campaignId: string, name: string, version?: number) =>
+  `/previews/${part(campaignId)}/${part(name)}` + (version ? "?" + new URLSearchParams({ version: String(version) }) : "");

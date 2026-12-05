@@ -47,3 +47,12 @@ def test_bundled_release_banner_does_not_say_installer(desktop_stamp):
 
     desktop_stamp("bundled", "electron-updater")
     assert "installer" not in banner.format_banner_version_label()
+
+
+def test_gateway_version_command_names_oma_agent(desktop_stamp):
+    from hermes_cli.slash_exec import CommandContext, execute_command
+
+    desktop_stamp("bundled", "electron-updater")
+    reply = execute_command("version", CommandContext(surface="gateway"))
+
+    assert reply.text.startswith("OMA Agent v0.17.6")

@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
-import { Eye, EyeOff } from "lucide-react";
+import { Check, Circle, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PASSWORD_MIN_LENGTH, passwordRequirements } from "@/lib/password-policy";
 export function PasswordField({
   confirm = false,
   register = false,
@@ -28,8 +29,8 @@ export function PasswordField({
           autoComplete={register ? "new-password" : "current-password"}
           aria-describedby={hintId}
           required
-          minLength={register ? 8 : undefined}
-          maxLength={128}
+          minLength={register ? PASSWORD_MIN_LENGTH : undefined}
+          maxLength={register ? undefined : 128}
           placeholder={
             confirm
               ? "Enter your password again"
@@ -50,7 +51,18 @@ export function PasswordField({
         </Button>
       </div>
       {hintId && (
-        <span id={hintId} className="field-hint">Use 8–128 characters.</span>
+        <ul id={hintId} className="password-rules" aria-label="Password requirements">
+          {passwordRequirements.map((rule) => {
+            const met = rule.met(value);
+            return (
+              <li key={rule.id} className={met ? "met" : undefined}>
+                {met ? <Check size={13} aria-hidden="true" /> : <Circle size={13} aria-hidden="true" />}
+                <span>{rule.label}</span>
+                <span className="sr-only">{met ? " (done)" : " (missing)"}</span>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );

@@ -1,6 +1,6 @@
 /** Guides operators through provider setup, credential entry, and a first test message. */
 
-import { Gamepad2, Hash, Link2, QrCode, Send, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Gamepad2, Hash, Link2, QrCode, Send, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { PersonalChannel } from "@/lib/channel-settings";
@@ -139,7 +139,7 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
             <GuideCommands prefix="/" />
             <GuideHelp>
               <p>Keep only your own ID in <strong>Allowed Discord user IDs</strong> to get alerts in your DM. On a blocker, select <strong>Comment</strong> to open a form or <strong>Unblock</strong> to resume the task.</p>
-              <p>Use the commands above in chats where Hermes allows them. Use <code>/approve</code> when the agent asks you to approve a tool command.</p>
+              <p>Use these commands in chats where your OMA Agent allows them. Use <code>/approve</code> when the agent asks you to approve a tool command.</p>
               <p><strong>Need a server?</strong> Select <strong>+ → Create My Own → For me and my friends</strong>, name it, and select <strong>Create</strong>.</p>
               <p><strong>Bot offline or missing?</strong> Check the two bot intents and the server you picked for the install. After saving the intents, disconnect and reconnect Discord in OMA. If <strong>Public Bot</strong> is off, use the <a href="https://hermes-agent.nousresearch.com/docs/user-guide/messaging/discord#option-b-manual-url" target="_blank" rel="noreferrer">manual invite link</a>.</p>
               <p><strong>Chatting in a server channel?</strong> Mention the bot with <code>@YourBot hello</code>. Give it <strong>Create Public Threads</strong> and <strong>Send Messages in Threads</strong> so it can reply in a thread. <a href="https://hermes-agent.nousresearch.com/docs/user-guide/messaging/discord#troubleshooting" target="_blank" rel="noreferrer">Discord troubleshooting</a></p>
@@ -245,42 +245,6 @@ export function ChannelSetupGuide({ platform }: { platform: PersonalChannel | "s
             <li>
               <strong>Send a test message</strong>
               <p>Once <strong>Connected</strong>, open your Slack app under <strong>Apps → Messages</strong> and send <code>Hello</code>.</p>
-            </li>
-          </GuideStage>
-        </GuidePanel>
-      )}
-      {platform === "signal" && (
-        <GuidePanel footer={
-          <GuideHelp>
-            <p>OMA sends alerts automatically when you save one allowed sender. If that is your linked number, look in <strong>Note to Self</strong>.</p>
-            <TextAlertReplies />
-            <p><strong>No reply?</strong> Check that <code>signal-cli</code> is running and that the sender is allowed in OMA.</p>
-          </GuideHelp>
-        }>
-          <GuideStage id="signal-link-device" icon={ShieldCheck} title="Link Signal to your agent">
-            <li>
-              <strong>Link a device</strong>
-              <p>Install <a href="https://github.com/AsamK/signal-cli" target="_blank" rel="noreferrer">signal-cli</a> on the OMA Agent host and run <code>signal-cli link -n OMA</code>. Link from <strong>Signal → Settings → Linked Devices</strong>.</p>
-            </li>
-            <li>
-              <strong>Start the Signal service</strong>
-              <p><code>signal-cli --account +15551234567 daemon --http 127.0.0.1:8080</code></p>
-              <p>Replace the example with your linked number and keep the service running.</p>
-            </li>
-          </GuideStage>
-          <GuideStage id="signal-connect-to-oma" icon={Link2} title="Connect to OMA">
-            <li>
-              <strong>Fill in the three fields below</strong>
-              <GuideFields fields={[
-                ["signal-cli HTTP URL", "http://127.0.0.1:8080"],
-                ["Linked Signal phone number", "The number you linked"],
-                ["Allowed Signal phone numbers or UUIDs", "The senders you want to allow"],
-              ]} />
-              <p>Select <strong>Connect Signal</strong>, then <strong>Refresh status</strong>.</p>
-            </li>
-            <li>
-              <strong>Send a test message</strong>
-              <p>Message the linked account from an allowed sender. If you allowed your linked number, send a message in <strong>Note to Self</strong>.</p>
             </li>
           </GuideStage>
         </GuidePanel>

@@ -9,7 +9,7 @@ The roster is the minimum. Add any other role the campaign needs, such as a rese
 ## Templates first
 By default, templates come before the first issue. Skip this only when the campaign's brief or plans say so, for example "use the existing template".
 
-1. The designer makes the templates and asks for approval on the task (`kanban_block` kind `needs_input`, with a preview and the Console link).
+1. The designer makes the templates, publishes each one as a preview (`hermes --run-module hermes_cli.oma_workspace.previews publish <campaign> <name> <folder>`), and asks for approval on the task (`kanban_block` kind `needs_input`) with the preview link.
 2. The orchestrator makes each issue's writing task a child of the template task, so writing starts once a template is approved.
 3. The publisher adds a template to the platform only after that version is approved, and records its ID.
 4. When the step is skipped, the orchestrator records which existing template to use, and the publisher checks it exists before the first send.

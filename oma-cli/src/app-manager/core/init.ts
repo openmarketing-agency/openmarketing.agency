@@ -17,6 +17,7 @@ import { VERSION } from './version';
 import { bundledCatalogVersion, stageBundledCatalog } from '../catalog/bundled';
 import type { InstanceConfig } from '../schemas';
 import { ingressProbeHost } from '../routing';
+import { savedReleaseUrl } from './release-base';
 export async function init(ctx: Context, options: any, report?: ReportAppProgress, coreIngress?: InstanceConfig['ingress']) {
   if (await exists(ctx.p('omactl.yml'))) {
     const config = await ctx.config();
@@ -66,7 +67,7 @@ export async function init(ctx: Context, options: any, report?: ReportAppProgres
         return { initialized: true, instance_id: config.instance_id, home: ctx.home };
       }
       await op.step('Doctor preflight', async () => {
-        const result = await doctor(ctx, ingress);
+        const result = await doctor(ctx, ingress, false, options.releaseUrl);
         assert(!result.checks.some((c) => c.status === 'fail'), 'DOCTOR_FAILED', 'Doctor found blocking failures', 3);
       }, { stage: 'checking_host' });
       const id = 'inst_' + randomBytes(6).toString('hex');
@@ -79,7 +80,7 @@ export async function init(ctx: Context, options: any, report?: ReportAppProgres
             base_domain: domain,
             ingress,
             channel,
-            release_url: options.releaseUrl ?? 'https://releases.openmarketing.agency',
+            release_url: savedReleaseUrl(options.releaseUrl),
             updates: 'notify',
             backup: { repository: null, policy: 'self-managed', nightly_window: '01:00-05:00' },
             heartbeat: { url: null },

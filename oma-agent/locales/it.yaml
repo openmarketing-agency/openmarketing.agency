@@ -170,7 +170,7 @@ gateway:
     local_refused: "`/debug local` mantiene il report sulla macchina che esegue Hermes, quindi non è disponibile da una chat. Invia `/debug upload` per caricare il report riepilogativo."
     upload_hint: "Non è stato caricato nulla. Invia `/debug upload` per caricare il report riepilogativo."
     upload_hint_local: "Non è stato caricato nulla. Invia `/debug upload` per caricare il report riepilogativo, oppure `/debug local` per vederlo qui."
-    nous_refused: "Non è stato caricato nulla. I caricamenti privati su Nous non sono disponibili da qui: esegui `hermes debug share --nous` in un terminale, oppure usa Send diagnostics nell'app desktop. `/debug upload` carica invece il riepilogo su un paste pubblico."
+    nous_refused: "Non è stato caricato nulla. Chiedi all’operatore OMA di condividere i dati diagnostici in privato. `/debug upload` pubblica un riepilogo su un servizio pubblico di condivisione di testo."
   deny:
     stale: "❌ Comando negato (l'approvazione era obsoleta)."
     no_pending: "Nessun comando in attesa da negare."

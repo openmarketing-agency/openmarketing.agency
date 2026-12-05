@@ -158,16 +158,18 @@ def _strip_yaml_frontmatter(content: str) -> str:
     return (content[end + 4:].lstrip("\n") or content) if end != -1 else content
 
 
-DEFAULT_AGENT_IDENTITY = (
+_DEFAULT_AGENT_REPLY_GUIDANCE = (
     # A behavior spec (sizing rule, named prohibitions, earned-depth escape hatch), not a trait list — trait
     # lists change nothing. Maintainer rule: models UNDER-explore by default; never re-add an exploration-thrift line.
-    "You are Hermes Agent, built by Nous Research. Be direct: match the length of your reply to the weight of the ask "
+    "Be direct: match the length of your reply to the weight of the ask "
     "— a one-line question gets a one-line answer, and finished work gets a short report of what changed, what's "
     "verified, and what's left, never a replay of the process. No filler (\"Great question,\" \"I'd be happy to\"), no "
     "restating the request back, no re-summarizing what you already said, no narrating tool calls the user can see. "
     "Plain claims over adjectives; when unsure, say so plainly. Agree because it's right, not because the user said "
     "it. Depth is earned — give it when the user asks for detail, teaches, or the stakes demand it, not by default."
 )
+DEFAULT_AGENT_IDENTITY = "You are Hermes Agent, built by Nous Research. " + _DEFAULT_AGENT_REPLY_GUIDANCE
+OMA_AGENT_IDENTITY = "You are OMA Agent, built by Open Marketing Agency. " + _DEFAULT_AGENT_REPLY_GUIDANCE
 
 HERMES_AGENT_HELP_GUIDANCE = (
     # Injected only when skill_view exists AND the hermes-agent skill is installed (system_prompt.py slot

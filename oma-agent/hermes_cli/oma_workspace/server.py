@@ -44,6 +44,7 @@ from .channels import ChannelSettingsError, read_channel_settings, update_channe
 from .custom_mcp import MCPCheckError, check_tools, toolkit_connections
 from . import integration_bindings as bindings
 from . import external_mcp, managed_mcp
+from . import previews, task_trace
 from .errors import WorkspaceError
 from .kanban_projection import progress_content, progress_task, progress_text, progress_timestamp
 from .monitoring_plan import plan_in_background, read_campaign_plan
@@ -1808,7 +1809,7 @@ def campaign_publications(root, campaign_id, query="", *, publication_id=None, r
                 return change_publication_schedule(*scope, **request)
             if operation == "post-now" and fields == expected | {"approver"}:
                 return post_publication_now(*scope, **request)
-            if operation == "approve" and fields in ({"revision", "approver"}, {"revision", "approver", "schedule_version"}):
+            if operation == "approve" and fields - {"schedule_version", "account_id"} == {"revision", "approver"}:
                 return approve_publication(*scope, **request)
             raise WorkspaceError(422, "Invalid publication update request.")
         params = parse_qs(query, keep_blank_values=True, max_num_fields=3)
@@ -2459,6 +2460,20 @@ def task_block_reason(task, result):
                  for event in reversed(objects(result.get("events"))) if event.get("kind") == "blocked"), "")
 
 
+def workspace_task_trace(home, slug, task_id, run_id=None):
+    from hermes_cli import kanban_db
+
+    if not kanban_db.board_exists(slug) or kanban_db.read_board_metadata(slug).get("archived"):
+        raise WorkspaceError(404, "Kanban board not found.")
+    board_db = kanban_db.kanban_db_path(board=slug)
+    if any(path.is_symlink() for path in (kanban_db.board_dir(slug), board_db)):
+        raise WorkspaceError(404, "Kanban board not found.")
+    result = task_trace.task_trace(home, board_db, task_id, run_id)
+    if run_id is not None and not result["runs"]:
+        raise WorkspaceError(404, "This run was not found.")
+    return result
+
+
 def workspace_task_detail(home, slug, task_id):
     path = "/tasks/" + task_id + "?" + urlencode({"board": slug, "compact": "true"})
     status, result = read_kanban_dashboard(home, path)
@@ -2481,6 +2496,36 @@ def workspace_task_detail(home, slug, task_id):
     }
 
 
+def operate_workspace_task(conn, task, action, author):
+    """The owner's Stop, Mark done and Archive buttons, through the board's own transitions."""
+    from hermes_cli import kanban_db
+
+    task_id = task.id
+    if action == "stop":
+        # Stop the worker, then park the card so the dispatcher doesn't start it again. Unblock resumes it.
+        if task.status not in {"running", "ready"}:
+            raise WorkspaceError(409, "Only a running or ready task can be stopped.")
+        if task.status == "running":
+            kanban_db.reclaim_task(conn, task_id, reason=f"Stopped from the Console by {author}.")
+        if not kanban_db.block_task(conn, task_id, reason=f"Stopped from the Console by {author}. Unblock to resume."):
+            raise WorkspaceError(409, "This task changed before it could be stopped. Refresh and check its status.")
+    elif action == "complete":
+        if task.status not in {"running", "ready", "blocked", "review", "todo"}:
+            raise WorkspaceError(409, "This task can't be marked done from its current status.")
+        if task.status == "todo":
+            raise WorkspaceError(409, "This task still waits on other tasks. Finish or archive those first.")
+        try:
+            done = kanban_db.complete_task(conn, task_id, result=f"Marked done from the Console by {author}.", force=True)
+        except ValueError as error:
+            raise WorkspaceError(409, "This task couldn't be marked done: " + str(error)[:300]) from None
+        if not done:
+            raise WorkspaceError(409, "This task still waits on other tasks, or it changed. Refresh and check its status.")
+    elif not kanban_db.archive_task(conn, task_id):
+        raise WorkspaceError(409, "This task changed before it could be archived. Refresh and check its status.")
+    updated = kanban_db.get_task(conn, task_id)
+    return {"status": updated.status if updated else "archived"}
+
+
 def update_workspace_task(slug, task_id, request, *, require_blocked=False):
     from hermes_cli import kanban_db
     from hermes_cli.kanban_db_connect import connect_closing
@@ -2489,8 +2534,10 @@ def update_workspace_task(slug, task_id, request, *, require_blocked=False):
         raise WorkspaceError(422, "Invalid task update.")
     comment = request.get("action") == "comment" and set(request) == {"action", "author", "body"}
     unblock = request == {"action": "unblock"}
+    operator = request.get("action") in {"stop", "complete", "archive"} and set(request) == {"action", "author"}
     body, author = string(request.get("body")).strip(), string(request.get("author")).strip()
-    if not (unblock or (comment and 0 < len(body) <= 4000 and 0 < len(author) <= 254)):
+    if not (unblock or (comment and 0 < len(body) <= 4000 and 0 < len(author) <= 254)
+            or (operator and 0 < len(author) <= 254)):
         raise WorkspaceError(422, "Invalid task update.")
     if not kanban_db.board_exists(slug) or kanban_db.read_board_metadata(slug).get("archived"):
         raise WorkspaceError(404, "Kanban board not found.")
@@ -2512,6 +2559,8 @@ def update_workspace_task(slug, task_id, request, *, require_blocked=False):
             task = kanban_db.get_task(conn, task_id)
             if task is None or task.status == "archived":
                 raise WorkspaceError(404, "Task not found on this board.")
+            if operator:
+                return operate_workspace_task(conn, task, request["action"], author)
             # Use the native unblock operation rather than forcing Ready: it rechecks dependencies
             # and won't overwrite a task that another operator already resumed.
             if task.status != "blocked" or not kanban_db.unblock_task(conn, task_id):
@@ -2529,6 +2578,33 @@ def brand_document(root, record_id, document_id):
             raise WorkspaceError(404, "This brand document was not found.")
         content = read_markdown(record, document["path"])[0]
         return {**document, "content": content}
+
+
+def preview_file_response(root, campaign, name, version, path):
+    try:
+        content, media_type = previews.read_preview_file(root, campaign, name, int(version), unquote(path))
+    except previews.PreviewError as error:
+        raise WorkspaceError(error.status, str(error)) from None
+    return {"mediaType": media_type, "content": b64encode(content).decode("ascii")}
+
+
+def preview_call(function, *args, **kwargs):
+    try:
+        return function(*args, **kwargs)
+    except previews.PreviewError as error:
+        raise WorkspaceError(error.status, str(error)) from None
+
+
+def update_preview(root, campaign, name, request):
+    """The owner's delete of a generated asset: one version, or all of them."""
+    if not isinstance(request, dict):
+        raise WorkspaceError(422, "Invalid asset update.")
+    version = request.get("version")
+    if version is not None and (type(version) is not int or version < 1):
+        raise WorkspaceError(422, "Invalid asset version.")
+    if request.get("action") == "delete" and set(request) <= {"action", "version"}:
+        return preview_call(previews.delete, root, campaign, name, version)
+    raise WorkspaceError(422, "Invalid asset update.")
 
 
 def brand_asset(root, record_id, asset_id):
@@ -2630,6 +2706,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         document = re.fullmatch(r"/workspace/brands/([^/]+)/documents/([a-f0-9]{16})", self.path)
         logo = re.fullmatch(r"/workspace/brands/([^/]+)/logos/([A-Za-z0-9_-]{1,64})", self.path)
         asset = re.fullmatch(r"/workspace/brands/([^/]+)/assets/([a-f0-9]{32})", self.path)
+        preview_list = re.fullmatch(r"/workspace/previews(?:\?campaign=([a-z0-9-]{1,64}))?", self.path)
+        preview_version = re.fullmatch(r"/workspace/previews/([a-z0-9-]{1,64})/([a-z0-9-]{1,64})/([1-9][0-9]{0,5})", self.path)
+        preview_file = re.fullmatch(
+            r"/workspace/previews/([a-z0-9-]{1,64})/([a-z0-9-]{1,64})/([1-9][0-9]{0,5})/files/([^?#]{1,1600})", self.path)
         profile = re.fullmatch(r"/workspace/agents/([^/]+)/profile", self.path)
         kanban = re.fullmatch(r"/workspace/campaigns/([^/]+)/kanban", self.path)
         tool_connections = re.fullmatch(r"/workspace/campaigns/([^/]+)/tool-connections", self.path)
@@ -2642,6 +2722,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         monitoring = re.fullmatch(r"/workspace/campaigns/([a-z0-9]+(?:-[a-z0-9]+)*)/monitoring", self.path)
         task = re.fullmatch(r"/workspace/campaigns/([^/]+)/tasks/([^/]+)", self.path)
         workspace_task = self.task_path.fullmatch(self.path)
+        task_runs_path = re.fullmatch(
+            r"/workspace/tasks/([a-z0-9][a-z0-9_-]{0,63})/([a-z0-9][a-z0-9_-]{0,63})/runs(?:/([1-9][0-9]{0,11}))?", self.path)
         try:
             if self.path == "/workspace":
                 result = records(self.server.root)
@@ -2665,6 +2747,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = self.profile_routes[self.path](self.server.root.parent)
             elif post_media := self.post_media_path.fullmatch(self.path):
                 result = onboarding_post_media(self.server.root.parent, *post_media.groups())
+            elif task_runs_path:
+                board, task_id, run_id = task_runs_path.groups()
+                result = workspace_task_trace(self.server.root.parent, board, task_id, int(run_id) if run_id else None)
             elif workspace_task:
                 result = workspace_task_detail(self.server.root.parent, *workspace_task.groups())
             elif publication_list:
@@ -2691,6 +2776,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = brand_logo(self.server.root, *logo.groups())
             elif asset:
                 result = brand_asset(self.server.root, *asset.groups())
+            elif preview_list:
+                result = {"previews": previews.list_previews(self.server.root, preview_list[1])}
+            elif preview_version:
+                result = preview_call(previews.version_detail, self.server.root, preview_version[1], preview_version[2],
+                                      int(preview_version[3]))
+            elif preview_file:
+                result = preview_file_response(self.server.root, *preview_file.groups())
             elif profile:
                 result = agent_profile(self.server.root, profile[1])
             else:
@@ -2816,6 +2908,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 self.reply(202, result)
             return
         approval = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/(approve|schedule|post-now)", self.path)
+        preview_asset = re.fullmatch(r"/workspace/previews/([a-z0-9-]{1,64})/([a-z0-9-]{1,64})", self.path)
         connection = re.fullmatch(r"/workspace/campaigns/([^/]+)/integration-connection", self.path)
         integrations = re.fullmatch(r"/workspace/campaigns/([^/]+)/integrations", self.path)
         activity = re.fullmatch(r"/workspace/campaigns/([^/]+)/activity", self.path)
@@ -2825,7 +2918,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         selection_import = self.path == "/workspace/tool-selections/import"
         task = self.task_path.fullmatch(self.path)
         if not (shared_model or campaign_suggestion or selection_import or approval or connection or integrations
-                or task or activity) and (
+                or task or activity or preview_asset) and (
             not path or (path[1] == "agents" and path[3] != "sync")
         ):
             self.reply(404, {"message": "Unknown workspace request."})
@@ -2835,7 +2928,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             if (approval or connection or integrations or connection_refresh or campaign_suggestion) \
                     and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "This update requires a JSON request.")
-            if task and self.headers.get_content_type() != "application/json":
+            if (task or preview_asset) and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "Task updates require a JSON request.")
             request = self.read_update(1024 if approval or connection_refresh or campaign_suggestion
                                        else 4096 if connection or integrations else 32 * 1024 if task else MAX_FILE_SIZE)
@@ -2855,6 +2948,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = campaign_agent_activity(self.server.root, activity[1], request)
             elif task:
                 result = update_workspace_task(*task.groups(), request)
+            elif preview_asset:
+                with self.server.edit_lock:
+                    result = update_preview(self.server.root, *preview_asset.groups(), request)
             elif approval:
                 with self.server.edit_lock:
                     campaign_id, publication_id, operation = approval.groups()

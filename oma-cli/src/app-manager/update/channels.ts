@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Context } from '../core/context';
 import { OmaError, assert } from '../core/errors';
 import { hash } from '../core/fs';
+import { appReleaseUrl } from '../core/release-base';
 declare const OMA_RELEASE_KEYS: string[];
 export const PUBLIC_KEYS: string[] =
   typeof OMA_RELEASE_KEYS === 'undefined' ? [] : OMA_RELEASE_KEYS;
@@ -46,9 +47,10 @@ export async function fetchChannel(ctx: Context, options: { channel?: string; to
     'PINNED_CHANNEL',
     'Pinned instances require --to <version>',
   );
+  const base = appReleaseUrl(config.release_url);
   const url = options.to
-    ? `${config.release_url}/versions/${encodeURIComponent(options.to)}.json`
-    : `${config.release_url}/channels/${channel}.json`;
+    ? `${base}/versions/${encodeURIComponent(options.to)}.json`
+    : `${base}/channels/${channel}.json`;
   const [bytes, sig] = await Promise.all([
     download(url, ctx.timeout),
     download(url + '.sig', ctx.timeout),

@@ -13,9 +13,10 @@ import { nativeDeploymentSettings } from './native-compose';
 import { incidentHistory } from './incidents';
 import { ingressHelp, readIngressSetup, runDirectIngress } from './ingress-command';
 import { parseTunnelCommand, tunnelHelp } from './managed-tunnel-command';
-import { cliHostingSettings, hostingHelp, ownerHelp, runCliHostingChange, runHostedConsoleProvision, runHostedTunnelStart, runHostingEnrollment, runOwnerRegistration } from './hosting-command';
+import { cliHostingSettings, hostingHelp, ownerHelp, passwordResetHelp, runCliHostingChange, runHostedConsoleProvision, runHostedTunnelStart, runHostingEnrollment, runOwnerPasswordReset, runOwnerRegistration } from './hosting-command';
 import { stackProjectDirectory } from './installation-directory';
 import { withProgressOutput } from './progress';
+import { run } from './docker';
 import { printStartupBanner } from './startup-banner';
 
 const help = `OMA CLI
@@ -28,7 +29,9 @@ const help = `OMA CLI
   oma start|stop|restart [target]       Control agent, console, or camofox
   oma start --foreground               Run a stopped stack; Ctrl+C waits for shutdown
   oma register --help                   Create the first Console owner privately
+  oma reset-password [--password-stdin] Set a new Console owner password from the host
   oma status|doctor                    Inspect the installed stack
+  oma service enable|disable|status    Start this stack automatically at boot
   oma incidents list [CURSOR]          Read host incident history, even if Agent is down
   oma logs <target> [--follow]         Service logs (agent, gateway, kanban, workspace, console, camofox)
   oma camofox enable|disable|status    Manage the optional browser
@@ -235,6 +238,12 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     await runOwnerRegistration(positional);
     return emit(output, { registered: true }, 'The Console owner is registered.');
   }
+  if (command === 'reset-password') {
+    if (args.length === 1 && ['--help', '-h'].includes(args[0])) return console.log(passwordResetHelp);
+    const { positional, output } = outputOptions(args);
+    await runOwnerPasswordReset(positional);
+    return emit(output, { passwordReset: true }, 'The Console owner password was changed. Existing sessions were signed out.');
+  }
   if (command === 'ingress') {
     const [action, ...options] = args;
     const helpArgs = ['--help', '-h'];
@@ -383,6 +392,34 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
         return lifecycle(command, target);
       };
       return command === 'start' ? run() : withGracefulInterrupt([command, ...positional], run);
+    }
+    case 'service': {
+      const [verb] = positional;
+      const usage = 'Usage: oma service enable|disable|status [--output text|json]\n\nStart this installed stack at boot (systemd on Linux, launchd on macOS). Enabling does not start or stop OMA now.';
+      if (positional.length === 1 && ['--help', '-h'].includes(verb)) return console.log(usage);
+      if (positional.length !== 1 || !['enable', 'disable', 'status'].includes(verb)) throw new Error(usage);
+      const dir = projectDirectory();
+      if (isCheckout(dir)) throw new Error('Boot startup is for installed stacks. In a checkout, use make dev or make dev-background.');
+      if (!hasRuntime(dir)) throw new Error('OMA is not installed. Run oma install.');
+      const boot = await import('./boot-service');
+      const result: ReturnType<typeof boot.bootServiceStatus> & { notes?: string[] } =
+        verb === 'enable' ? boot.enableBootService(dir) : verb === 'disable' ? boot.disableBootService(dir) : boot.bootServiceStatus(dir);
+      const lines = [`Boot startup: ${result.enabled ? 'enabled' : 'disabled'} (${result.kind}, ${result.file})`,
+        ...(result.startsBeforeLogin === false && result.enabled ? ['Starts at your first login until lingering is enabled.'] : []),
+        ...(result.notes ?? [])];
+      return emit(output, result, lines.join('\n'));
+    }
+    case '_boot-start': {
+      if (output || positional.length) return invalid();
+      const dir = projectDirectory();
+      const docker = installedCatalogDocker(dir);
+      if (!docker) throw new Error('OMA is not installed. Run oma install.');
+      const { waitForDocker } = await import('./boot-service');
+      await waitForDocker(() => {
+        try { run(docker.dockerBinary, ['version', '--format', '{{.Server.Version}}'], true, docker.dockerEnv, 10_000); return true; }
+        catch { return false; }
+      });
+      return lifecycle('start', undefined, dir);
     }
     case 'status': case 'doctor': {
       if (positional.length) return invalid();

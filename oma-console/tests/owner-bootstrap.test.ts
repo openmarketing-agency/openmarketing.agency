@@ -13,7 +13,7 @@ import { controlPlane } from "../lib/server/control-plane";
 
 const cwd = join(import.meta.dirname, "..");
 const argv = ["--import", "tsx", "scripts/owner-bootstrap.ts"];
-const password = "test-only\nowner\"password";
+const password = "Test-only\nowner\"Passw0rd";
 const login = { email: " Owner@Example.Test ", password };
 
 function dataDirectory(t: TestContext) {
@@ -74,8 +74,19 @@ test("private bootstrap creates the Console login while HTTPS web signup stays c
   reply(run(directory, "register", JSON.stringify({ email: "other@example.test", password })), "already-registered");
   const response = await request("jwt/login", { username: "owner@example.test", password });
   assert.equal(response.status, 200);
-  assert.deepEqual(Object.keys(await response.json()).sort(), ["access_token", "expires_in", "token_type"]);
+  const session = await response.json();
+  assert.deepEqual(Object.keys(session).sort(), ["access_token", "expires_in", "token_type"]);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM users").get()?.count, 1);
+
+  // A host-side password reset ends sessions issued before it, and the new password works.
+  const me = (token: string) => controlPlane(new Request("https://console.example.test/api/v1/users/me", {
+    headers: { authorization: `Bearer ${token}` },
+  }), ["users", "me"]);
+  assert.equal((await me(session.access_token)).status, 200);
+  reply(run(directory, "reset-password", JSON.stringify({ password: "Replacement-Passw0rd" })), "password-reset");
+  assert.equal((await me(session.access_token)).status, 401);
+  assert.equal((await request("jwt/login", { username: "owner@example.test", password })).status, 400);
+  assert.equal((await request("jwt/login", { username: "owner@example.test", password: "Replacement-Passw0rd" })).status, 200);
 });
 
 test("invalid and oversized input never creates an owner or gets echoed", t => {
@@ -115,4 +126,31 @@ test("concurrent private subprocesses can only create one owner", async t => {
   const results = await Promise.all(["one@example.test", "two@example.test"].map(email => registerConcurrently(directory, email)));
   assert.deepEqual(results.sort(), ["oma-owner-bootstrap-v1:already-registered\n", "oma-owner-bootstrap-v1:registered\n"]);
   reply(run(directory, "status"), "ready");
+});
+
+test("private password reset replaces the owner's password and ends existing sessions", async t => {
+  const directory = dataDirectory(t);
+  const reset = (input: string) => run(directory, "reset-password", input);
+  reply(reset(JSON.stringify({ password: "Replacement-Passw0rd" })), "no-owner");
+  reply(run(directory, "register", JSON.stringify(login)), "registered");
+  const owner = () => {
+    const db = new DatabaseSync(join(directory, "oma.sqlite"), { readOnly: true });
+    try { return db.prepare("SELECT hashed_password, session_version FROM users WHERE slot = 1").get() as { hashed_password: string; session_version: number }; }
+    finally { db.close(); }
+  };
+  const before = owner();
+  for (const input of [JSON.stringify({ password: "short" }), JSON.stringify({ password: "Replacement-Passw0rd", email: "x@example.test" }),
+    JSON.stringify({}), `"${password}`]) {
+    const result = reset(input);
+    reply(result, "invalid-input");
+    assert.equal(result.stderr.includes(password), false);
+  }
+  assert.deepEqual(owner(), before);
+  reply(reset(JSON.stringify({ password: "Replacement-Passw0rd" })), "password-reset");
+  const after = owner();
+  assert.equal(after.session_version, before.session_version + 1);
+  const bcrypt = await import("bcryptjs");
+  assert.match(after.hashed_password, /^\$2[aby]\$12\$/);
+  assert.equal(await bcrypt.compare("Replacement-Passw0rd", after.hashed_password), true);
+  assert.equal(await bcrypt.compare(password, after.hashed_password), false);
 });

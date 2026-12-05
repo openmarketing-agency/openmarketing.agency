@@ -38,6 +38,11 @@ def task_path(board: str, task_id: str) -> str:
     return "/tasks?" + urlencode({"task": f"{board}/{task_id}"}) + "#task-detail"
 
 
+def task_run_path(board: str, task_id: str, run_id: int | str) -> str:
+    """One run of a Kanban card: what the agent thought and did."""
+    return f"/tasks/{_part(board)}/{_part(task_id)}/runs/{_part(str(run_id))}"
+
+
 def campaign_path(campaign_id: str, view: str | None = None) -> str:
     """A campaign, on one of its tabs: progress, overview (its plan), analytics, agents, tools or settings."""
     return f"/campaigns/{_part(campaign_id)}" + ("?" + urlencode({"view": view}) if view else "")
@@ -46,6 +51,11 @@ def campaign_path(campaign_id: str, view: str | None = None) -> str:
 def chat_path(chat_id: str) -> str:
     """One chat conversation."""
     return "/chat?" + urlencode({"chat": chat_id})
+
+
+def preview_path(campaign_id: str, name: str, version: int | str | None = None) -> str:
+    """A published preview, such as a newsletter template, at its newest version or the one given."""
+    return f"/previews/{_part(campaign_id)}/{_part(name)}" + ("?" + urlencode({"version": version}) if version else "")
 
 
 def valid_console_url(value: object) -> str:
@@ -87,8 +97,10 @@ _KINDS = {
     "approval": (approval_path, ("campaign", "publication")),
     "approvals": (approvals_path, ("campaign",)),
     "task": (task_path, ("board", "task")),
+    "run": (task_run_path, ("board", "task", "run")),
     "campaign": (campaign_path, ("campaign", "view")),
     "chat": (chat_path, ("chat",)),
+    "preview": (preview_path, ("campaign", "name", "version")),
 }
 
 
@@ -98,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     for kind, (build, names) in _KINDS.items():
         sub = kinds.add_parser(kind, help=(build.__doc__ or "").strip())
         for name in names:
-            optional = kind == "approvals" or name == "view"
+            optional = kind == "approvals" or name in {"view", "version"}
             sub.add_argument(name, nargs="?" if optional else None)
     args = parser.parse_args(argv)
     build, names = _KINDS[args.kind]

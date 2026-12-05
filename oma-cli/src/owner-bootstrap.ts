@@ -8,6 +8,7 @@ import { composeFileName, composeProject } from './checkout-runtime';
 type Docker = { binary: string; env: NodeJS.ProcessEnv };
 const script = '/app/.owner-bootstrap/scripts/owner-bootstrap.js';
 const prefix = 'oma-owner-bootstrap-v1:';
+const passwordRule = 'a password of at least 10 characters and no more than 72 bytes, with an uppercase letter, a lowercase letter, a number and a symbol.';
 
 // Docker exec uses a pipe, never a TTY. Retain only the private protocol reply,
 // and discard Docker/Node diagnostics rather than risking a credential in an error.
@@ -28,7 +29,7 @@ export function consoleOwnerBootstrap(dir: string, docker: Docker, kind: 'instal
   const id = createHash('sha256').update(dir).digest('hex').slice(0, 16);
   const project = composeProject(`oma-${id}`, kind === 'dev');
   const compose = composeFileName(kind === 'dev');
-  async function execute(action: 'status' | 'register', input?: string) {
+  async function execute(action: 'status' | 'register' | 'reset-password', input?: string) {
     // Filter on Compose ownership, not a mutable container name or an HTTP port.
     // Use the full immutable container ID for exec, so replacement fails closed.
     const id = (await dockerCommand(docker, ['ps', '--quiet', '--no-trunc',
@@ -37,7 +38,7 @@ export function consoleOwnerBootstrap(dir: string, docker: Docker, kind: 'instal
       '--filter', `label=com.docker.compose.project.config_files=${join(dir, '.oma', compose)}`,
     ])).trim();
     if (!/^[0-9a-f]{64}$/.test(id)) throw new Error('Private owner bootstrap requires exactly one running Console for this installation.');
-    return dockerCommand(docker, ['exec', ...(action === 'register' ? ['-i'] : []), id, 'node', script, action], input);
+    return dockerCommand(docker, ['exec', ...(action === 'status' ? [] : ['-i']), id, 'node', script, action], input);
   }
   return {
     async registerOwner(email: string, password: string): Promise<void> {
@@ -46,8 +47,18 @@ export function consoleOwnerBootstrap(dir: string, docker: Docker, kind: 'instal
       switch (await execute('register', input)) {
         case `${prefix}registered\n`: return;
         case `${prefix}already-registered\n`: throw new Error('This Console installation already has an owner.');
-        case `${prefix}invalid-input\n`: throw new Error('Enter a valid email and a password of 8 to 128 characters.');
+        case `${prefix}invalid-input\n`: throw new Error(`Enter a valid email and ${passwordRule}`);
         default: throw new Error('Private Console owner bootstrap returned an unexpected reply.');
+      }
+    },
+    async resetOwnerPassword(password: string): Promise<void> {
+      const input = JSON.stringify({ password });
+      if (Buffer.byteLength(input) > 4096) throw new Error('Owner password input is too large.');
+      switch (await execute('reset-password', input)) {
+        case `${prefix}password-reset\n`: return;
+        case `${prefix}no-owner\n`: throw new Error('This Console installation has no owner yet. Use oma register.');
+        case `${prefix}invalid-input\n`: throw new Error(`Enter ${passwordRule}`);
+        default: throw new Error('Private Console owner bootstrap returned an unexpected reply. The Console image may predate password reset; upgrade OMA first.');
       }
     },
     async hasInstallationOwner(): Promise<boolean> {
@@ -85,6 +96,10 @@ async function installation(directory: string) {
 
 export async function registerOwner(email: string, password: string, directory = process.cwd()): Promise<void> {
   await (await installation(directory)).registerOwner(email, password);
+}
+
+export async function resetOwnerPassword(password: string, directory = process.cwd()): Promise<void> {
+  await (await installation(directory)).resetOwnerPassword(password);
 }
 
 export async function hasInstallationOwner(directory = process.cwd()): Promise<boolean> {

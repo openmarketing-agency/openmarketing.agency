@@ -135,13 +135,18 @@ def _render_relay_context(context: Any) -> Optional[str]:
     return "[Recent channel messages]\n" + "\n".join(lines)
 
 
-def _normalize_slack_parent_command(text: str, message_type: MessageType) -> tuple[str, MessageType]:
-    """Mirror native Slack ``/hermes`` routing for authenticated relay text."""
+def _normalize_slack_command(text: str, message_type: MessageType) -> tuple[str, MessageType]:
+    """Mirror Slack's native typed and legacy slash commands for authenticated relay text."""
+    from hermes_cli.commands_platforms import rewrite_slack_bang_command, slack_subcommand_map
+
+    typed_text = text.lstrip()
+    normalized = rewrite_slack_bang_command(typed_text)
+    if normalized != typed_text:
+        return normalized, MessageType.COMMAND
+
     parent_parts = text.strip().split(maxsplit=1)
     if not parent_parts or parent_parts[0] != "/hermes":
         return text, message_type
-
-    from hermes_cli.commands_platforms import slack_subcommand_map
 
     payload = parent_parts[1].strip() if len(parent_parts) > 1 else ""
     subcommand_map = slack_subcommand_map()
@@ -244,10 +249,8 @@ def _event_from_wire(raw: dict[str, Any]) -> MessageEvent:
 
     text = raw.get("text", "")
     if platform_enum == Platform.SLACK:
-        # Slack slash text arrives over the relay bypassing the native command
-        # callback; normalize at the wire boundary so adapter gates see the real
-        # gateway command rather than the legacy `hermes` parent name.
-        text, msg_type = _normalize_slack_parent_command(text, msg_type)
+        # Slack relay text bypasses the native adapter's command normalization.
+        text, msg_type = _normalize_slack_command(text, msg_type)
 
     reply_to = raw.get("reply_to") or {}
     prompt_response = raw.get("prompt_response")

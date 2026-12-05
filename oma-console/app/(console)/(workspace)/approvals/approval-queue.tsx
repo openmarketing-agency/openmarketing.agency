@@ -40,7 +40,8 @@ type Entry = { campaignId: string; publication: CampaignPublication };
 type Filter = "pending" | "all";
 
 const entryKey = ({ campaignId, publication }: Entry) => campaignId + "/" + publication.id;
-function statusLabel({ status, awaitingPublisher, scheduledHold, directoryState, platform }: CampaignPublication) {
+function statusLabel({ status, awaitingPublisher, scheduledHold, directoryState, platform, platformWait }: CampaignPublication) {
+  if (scheduledHold && platformWait) return "Waiting for a platform limit";
   if (directoryState === "awaiting-verification" && platform === "nowfound") return "Waiting for maker confirmation";
   if (directoryState === "queued" && platform === "feedmystartup") return "Submitted for editorial review";
   if (directoryState) return directoryStatusLabels[directoryState];
@@ -49,10 +50,21 @@ function statusLabel({ status, awaitingPublisher, scheduledHold, directoryState,
   return statusLabels[status] ?? status.replaceAll("_", " ");
 }
 
+const accountChoiceLabels: Record<string, string> = {
+  only: "Only connected account", brand: "Matches the brand", chosen: "Chosen in Approvals",
+};
+const nextStepLabels: Record<string, string> = {
+  manual: "A person can still send this from the platform’s app.",
+  wait_for_message: "It can go out after the person sends a new message.",
+  revise: "The platform refused the content or media; the campaign should revise it.",
+  reconnect: "The account, permission or app access needs fixing in Campaign → Tools.",
+};
+
 function describe(publication: CampaignPublication) {
   const { account, platform, kind } = publication;
   const managedCms = platform === "wordpress" || platform === "ghost";
-  const accountName = account.displayName || account.handle || (managedCms ? platformLabels[platform] : account.id);
+  const accountName = publication.accountChoice === "choose" ? "Choose an account"
+    : account.displayName || account.handle || (managedCms ? platformLabels[platform] : account.id);
   const platformName = platformLabels[platform] ?? platform.replaceAll("-", " ");
   return { accountName, meta: `${platformName} · ${kindLabels[kind] ?? kind}` };
 }
@@ -141,6 +153,17 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
         {publication.kind === "directory-listing" && publication.platform === "feedmystartup" &&
           <p>Recipient contact@feedmystartup.com</p>}
         {publication.directoryIssue && <p role="status">{publication.directoryIssue}</p>}
+        {publication.accountChoice && publication.accountChoice !== "choose" && <p className="publication-account-choice">
+          Posting from {account.handle ? `@${account.handle.replace(/^@/, "")}` : account.displayName || account.id} ·{" "}
+          {accountChoiceLabels[publication.accountChoice]}
+        </p>}
+        {publication.platformWait && <p role="status">
+          Waiting for the platform ({publication.platformWait.waits} of 3): {publication.platformWait.reason}
+        </p>}
+        {publication.deliveryIssue && <p role="status">
+          {publication.deliveryIssue.error}
+          {publication.deliveryIssue.nextStep && ` ${nextStepLabels[publication.deliveryIssue.nextStep]}`}
+        </p>}
         {content.text && <section className="publication-copy-section" aria-label="Post copy">
           <div className="publication-copy-toolbar">
             <span>{numberFormat.format(characters)} {characters === 1 ? "character" : "characters"}</span>
@@ -171,7 +194,7 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
       </div>
 
       <footer className="publication-review-footer">
-        <span>Account ID {account.id}</span>
+        {account.id && <span>Account ID {account.id}</span>}
         <span>Revision {revision}</span>
         {result?.url && <a href={result.url} target="_blank" rel="noreferrer">View published item <ArrowUpRight size={13} aria-hidden="true" /></a>}
         {result?.providerId && <span>Published ID {result.providerId}</span>}

@@ -166,3 +166,10 @@
 .workbench-chat-toast > svg { margin-top: 2px; color: var(--negative); }
 .workbench-chat-toast p { margin-top: 3px; font-size: 0.875rem; line-height: 1.45; }
 .workbench-chat-toast [data-slot="button"] { width: 28px; height: 28px; }
+/* The asset a new chat is editing, above the composer. */
+.workbench-chat .chat-editing-asset {
+  display: flex; align-items: center; gap: 6px; margin: 0 0 6px; padding: 5px 8px; border: 1px solid var(--border);
+  border-radius: 7px; background: var(--raised); color: var(--muted); font-size: 12px;
+}
+.workbench-chat .chat-editing-asset strong { overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.workbench-chat .chat-editing-asset button { display: inline-flex; margin-left: auto; padding: 2px; border: 0; background: none; color: var(--muted); cursor: pointer; }

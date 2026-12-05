@@ -1,0 +1,70 @@
+/* Styles the sandboxed preview frame shared by the previews page and the preview modal. */
+
+.previews-versions a,
+.previews-versions button,
+.preview-widths button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.previews-versions a[aria-current="page"],
+.previews-versions button[aria-current="page"],
+.preview-widths button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--active);
+}
+
+.preview-viewer {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--raised);
+  overflow: hidden;
+}
+
+.preview-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.preview-widths { display: flex; gap: 6px; }
+
+.preview-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.preview-open:hover { color: var(--text); }
+
+.preview-stage {
+  display: flex;
+  justify-content: center;
+  padding: 16px;
+}
+
+.preview-stage iframe {
+  max-width: 100%;
+  height: min(78vh, 1100px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+}

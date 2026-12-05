@@ -80,3 +80,13 @@ test.each([
   const { client } = dockerFixture(`oma-owner-bootstrap-v1:${status}\n`);
   await expect(client.registerOwner(email, password)).rejects.toThrow(error);
 });
+
+test('password reset sends only the new password on exec stdin and maps each reply', async () => {
+  const { client, calls } = dockerFixture('oma-owner-bootstrap-v1:password-reset\n');
+  await expect(client.resetOwnerPassword(password)).resolves.toBeUndefined();
+  expect(calls().at(-1)).toEqual({ args: ['exec', '-i', id, 'node', '/app/.owner-bootstrap/scripts/owner-bootstrap.js', 'reset-password'],
+    input: JSON.stringify({ password }), containsSecretInEnv: false });
+  await expect(dockerFixture('oma-owner-bootstrap-v1:no-owner\n').client.resetOwnerPassword(password)).rejects.toThrow('oma register');
+  await expect(dockerFixture('oma-owner-bootstrap-v1:invalid-input\n').client.resetOwnerPassword(password)).rejects.toThrow('no more than 72 bytes');
+  await expect(dockerFixture('oma-owner-bootstrap-v1:registered\n').client.resetOwnerPassword(password)).rejects.toThrow('unexpected reply');
+});

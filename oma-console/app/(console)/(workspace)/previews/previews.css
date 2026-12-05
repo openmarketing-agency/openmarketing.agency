@@ -1,0 +1,89 @@
+/* Styles the previews list and the sandboxed preview viewer. */
+
+.previews-page {
+  max-width: 1320px;
+  margin-inline: auto;
+}
+
+.previews-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin-bottom: 22px;
+}
+
+.previews-heading h1 {
+  margin: 0;
+  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+
+.previews-heading p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.previews-back {
+  display: inline-block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.previews-back:hover { color: var(--text); }
+
+.previews-empty {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.previews-group { margin-bottom: 28px; }
+
+.previews-group h2 {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.previews-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.previews-card {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.previews-card:hover { border-color: var(--accent); }
+.previews-card span { color: var(--muted); font-size: 13px; }
+
+.previews-versions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Edit and delete controls under an asset's title. */
+.asset-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+.asset-controls .form-error { flex-basis: 100%; margin: 4px 0 0; }

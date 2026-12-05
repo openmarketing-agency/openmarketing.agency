@@ -14,7 +14,7 @@ For a public Console address, see [hosting modes](docs/hosting-modes.md). For ca
 
 ### Released stack
 
-Use a standalone [OMA CLI release](oma-cli/README.md#install-and-manage) that supports user-owned stack installs. Install Docker Engine and Compose v2 separately. OMA needs a local rootful Docker engine that your account can access without `sudo`; check with `docker info` and `docker compose version`. **Access to a rootful Docker daemon is effectively root access on the Docker host.** Run only trusted Agent workloads. On macOS, use a release with a native macOS artifact and a local Docker VM with Engine 28 or later, project directory sharing, and `host.docker.internal` access to the host Agent. See the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
+Use a standalone [OMA CLI release](oma-cli/README.md#install-and-manage) that supports user-owned stack installs. Install Docker Engine and Compose v2 separately. OMA needs a local rootful Docker engine that your account can access without `sudo`; check with `docker info` and `docker compose version`. **Access to a rootful Docker daemon is effectively root access on the Docker host.** Run only trusted Agent workloads, and install OMA under a [dedicated non-admin account](oma-cli/README.md#run-oma-under-a-dedicated-account) rather than your everyday login. On macOS, use a release with a native macOS artifact and a local Docker VM with Engine 28 or later, project directory sharing, and `host.docker.internal` access to the host Agent. See the [host requirements](oma-cli/README.md#host-requirements-and-lifecycle).
 
 ```sh
 ./oma cli install       # From the verified CLI archive; installs ~/.local/bin/oma
@@ -31,6 +31,15 @@ Run stack commands from the same project directory as its owner, without `sudo`.
 The installer uses `https://release.openmarketing.agency` for online installs, update checks (`oma updates`), and upgrades (`oma upgrade`). For a bundle-format release, OMA downloads one matching stack archive and loads the Console image from it; it does not pull OMA Console from GHCR. Pass `X.Y.Z` to select a specific release. For offline use, keep the stack archive and its `.sha256` sidecar together and pass `--bundle /path/to/archive.tar.gz`. The bundle includes the native Agent and Console image, not the CLI or third-party images. See the [bundle instructions](oma-cli/README.md#offline-bundles).
 
 **Administrator-managed stacks:** Existing `/opt/oma` installations still use `sudo /usr/local/bin/oma` for stack commands. To install the system CLI from the verified archive, run `sudo ./oma cli install`. See [administrator-managed installs](oma-cli/README.md#administrator-managed-installs) for directory selection and permissions. Do not run the user-owned stack with `sudo`.
+
+### Start automatically after a reboot
+
+From the installation directory, run `oma service enable` to opt in. Enabling does not start or stop the stack immediately; run `oma start` if you want it running now. Without the service, Docker may restart the Console on its own, but the Agent, Workspace, Kanban, and any enabled tunnel connector will stay down until you start OMA.
+
+- **Linux (systemd):** A user-owned stack starts at boot if lingering is enabled, or at first login otherwise. If OMA cannot enable lingering, it prints the command to run. Administrator-managed stacks start at boot.
+- **macOS (launchd):** A user-owned stack starts at login. Configure Docker Desktop or your Docker VM to start at login too. Administrator-managed stacks start at boot and require Docker to be available without a user login.
+
+Use `oma service status` to check the setting and `oma service disable` to remove automatic startup. For administrator-managed stacks, use `sudo /usr/local/bin/oma` in place of `oma`. The service is not available for source checkouts. See the [CLI lifecycle guide](oma-cli/README.md#host-requirements-and-lifecycle) for details.
 
 ### Build from source
 
@@ -59,7 +68,7 @@ oma-dev status --output json
 
 Use `oma-dev` from the repository root. `make oma-alias` only prints the alias; it does not build the CLI, edit shell startup files, or replace an installed `oma` command.
 
-On both macOS and Linux, checkout and release installations use the same native supervisor, readiness checks, incident monitoring, and service commands. The checkout builds its artifacts locally and adds Console source Watch. Both use local Docker. On macOS, Docker reaches the host Agent through `host.docker.internal`; on Linux, the Console uses host networking. Use separate directories, ports, and credentials for concurrent installations. See the [checkout Docker and migration requirements](oma-cli/README.md#development-and-publishing).
+On both macOS and Linux, checkout and release installations use the same native supervisor, readiness checks, incident monitoring, and manual start and stop commands. The checkout builds its artifacts locally and adds Console source Watch. Both use local Docker. On macOS, Docker reaches the host Agent through `host.docker.internal`; on Linux, the Console uses host networking. Use separate directories, ports, and credentials for concurrent installations. See the [checkout Docker and migration requirements](oma-cli/README.md#development-and-publishing).
 
 On a Mac the Agent is a macOS process; only Docker's Linux containers run in the Docker VM. Agent profiles are not OS sandboxes.
 
@@ -79,7 +88,7 @@ CLI installations store the versioned agent runtime in `./.oma/agent-runtime/rel
 
 Full-stack startup prepares the bundled Traefik and catalog if they have not been initialized. Install optional apps from the Console or with `oma apps install`. A full `oma stop` (or Ctrl+C in `make dev`) stops this installation's Traefik and catalog apps without deleting their data. Startup restores apps marked to run; apps explicitly stopped with `oma apps stop` stay off. The Console does not mount the Docker socket; the native Agent has its OS account's permissions, including any Docker access.
 
-Create the installation's single account at [http://localhost:3000/register](http://localhost:3000/register). On the first sign-in after setup is enabled, enter the provider, model, HTTPS base URL, and API key, and choose a shared reasoning effort. After both agents sync, enter a website or GitHub repository link. The console saves it in SQLite and starts the onboarding Kanban board. Follow brand, market, and social research on the progress page, then review the playbook and draft campaigns. Select **Confirm plan** to finish setup. Campaigns are installed paused so you can connect any needed tools before choosing **Resume campaign**. If the agent connection is unavailable, retry with the saved link. You can skip setup and go straight to Campaigns. The signed-in [agent onboarding backup](http://localhost:3000/onboarding-backup) retains the previous conversation flow.
+Create the installation's single account at [http://localhost:3000/register](http://localhost:3000/register). If you forget its password, run `oma reset-password` on the host. On the first sign-in after setup is enabled, enter the provider, model, HTTPS base URL, and API key, and choose a shared reasoning effort. After both agents sync, enter a website or GitHub repository link. The console saves it in SQLite and starts the onboarding Kanban board. Follow brand, market, and social research on the progress page, then review the playbook and draft campaigns. Select **Confirm plan** to finish setup. Campaigns are installed paused so you can connect any needed tools before choosing **Resume campaign**. If the agent connection is unavailable, retry with the saved link. You can skip setup and go straight to Campaigns. The signed-in [agent onboarding backup](http://localhost:3000/onboarding-backup) retains the previous conversation flow.
 
 Run `oma apps doctor` to check the optional catalog and `oma logs agent --follow` to inspect agent activity.
 
@@ -89,7 +98,7 @@ The panel uses oma-agent’s default profile. The full stack supplies its gatewa
 
 Open **Settings → Default and maintenance agents** to change the model or provider base URL, rotate the API key, or set the shared reasoning effort. The console writes `agent.reasoning_effort` to both saved records and syncs it to their Hermes profiles. **Provider default** leaves effort selection to Hermes and the model, while **None** asks Hermes to disable reasoning. The console forwards a submitted API key to both profiles through the authenticated internal workspace API. Hermes stores it in each profile’s credential file. The YAML uses a `model.api_key` reference such as `${OPENROUTER_API_KEY}`. The console needs no key in its `.env`. Start a new chat after changing the model or reasoning effort.
 
-Open **Settings → Channels** to link your personal WhatsApp account or connect Telegram, Discord, Signal, or Slack for direct chats. Each connection has a setup guide. [Channel setup instructions](oma-console/README.md#messaging-channels)
+Open **Settings → Channels** to link your personal WhatsApp account or connect Telegram, Discord, or Slack for direct chats. Each connection has a setup guide. [Channel setup instructions](oma-console/README.md#messaging-channels)
 
 Use [Campaigns](http://localhost:3000/dashboard) to open a campaign. Its **Progress** tab shows Kanban tasks by status, with assignees, blockers, run attempts, and results. It also shows scheduled jobs with their latest and next runs, plus recent publication statuses. Expand a task to see recorded events. Progress refreshes about every 12 seconds while the tab is visible. The campaign list shows the saved lifecycle and Kanban counts on page load.
 

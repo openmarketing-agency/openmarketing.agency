@@ -587,3 +587,29 @@ test('cancelling catalog startup does not record an app failure or proceed to an
   expect((await calls()).filter(({ args }) => args.includes('up'))).toHaveLength(1);
   expect(failures).toEqual([]);
 }), 10_000);
+
+test('every non-local ingress mode closes web registration, even when a hand-edited config leaves it open', () => {
+  expect(resolveNativeSettings({}).console.OMA_REGISTRATION_ENABLED).toBe('true');
+  expect(resolveNativeSettings({ console: { registrationEnabled: false } }).console.OMA_REGISTRATION_ENABLED).toBe('false');
+  const https = 'https://console.example.test';
+  for (const config of [
+    { console: { url: https }, ingress: { mode: 'direct' as const, acmeEmail: 'ops@example.test' } },
+    { console: { url: https, registrationEnabled: true }, ingress: { mode: 'external' as const, trustedProxyIps: ['192.0.2.10'] } },
+    { console: { url: 'http://console.example.test:8080' }, ingress: { mode: 'external' as const } },
+    { console: { url: https }, ingress: { mode: 'tunnel' as const } },
+    { console: { url: https, registrationEnabled: true }, ingress: { mode: 'direct' as const, acmeEmail: 'ops@example.test' } },
+    { console: { url: 'http://console.example.test:8080', registrationEnabled: true }, ingress: { mode: 'external' as const } },
+    { console: { url: https, registrationEnabled: true }, ingress: { mode: 'tunnel' as const } },
+    { console: { url: 'http://203.0.113.10:8080', registrationEnabled: true }, ingress: { mode: 'public-http' as const } },
+  ]) expect(resolveNativeSettings(config).console.OMA_REGISTRATION_ENABLED).toBe('false');
+});
+
+test('API docs default off in public modes but follow an explicit setting', () => {
+  const https = 'https://console.example.test';
+  const direct = { mode: 'direct' as const, acmeEmail: 'ops@example.test' };
+  expect(resolveNativeSettings({}).console.OMA_DOCS_ENABLED).toBe('true');
+  expect(resolveNativeSettings({ console: { docsEnabled: false } }).console.OMA_DOCS_ENABLED).toBe('false');
+  expect(resolveNativeSettings({ console: { url: https }, ingress: direct }).console.OMA_DOCS_ENABLED).toBe('false');
+  expect(resolveNativeSettings({ console: { url: https }, ingress: { mode: 'tunnel' } }).console.OMA_DOCS_ENABLED).toBe('false');
+  expect(resolveNativeSettings({ console: { url: https, docsEnabled: true }, ingress: direct }).console.OMA_DOCS_ENABLED).toBe('true');
+});
