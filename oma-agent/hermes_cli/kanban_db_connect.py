@@ -19,6 +19,7 @@ import time
 from dataclasses import dataclass
 from dataclasses import field
 from agent.deadline import poll_until
+from agent.redact import redact_for_egress
 from hermes_cli.sqlite_util import add_column_if_missing as _add_column_if_missing
 from pathlib import Path
 from typing import Any
@@ -56,13 +57,11 @@ def _lossy_text(value: Any) -> Any:
 
 def _board_user_summary(value: Optional[str], fallback: str, label: str) -> str:
     """Keep explicit summaries; derive a short one for automated and legacy records."""
-    from agent.redact import redact_derived_text
-
     summary = (_lossy_text(value) or "").strip()
     if summary:
-        return redact_derived_text(summary)
+        return redact_for_egress(summary, urls=True)
     # Redact before excerpting so redaction can match across line boundaries.
-    redacted = redact_derived_text(_lossy_text(fallback))
+    redacted = redact_for_egress(_lossy_text(fallback), urls=True)
     text = next((line.strip() for line in redacted.splitlines() if line.strip()), label)
     return text[:239].rstrip() + "…" if len(text) > 240 else text
 

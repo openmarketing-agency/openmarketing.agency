@@ -292,6 +292,31 @@ def test_board_summary_stores_redacted_url_credentials(worker_env, monkeypatch, 
         assert kb.list_comments(conn, worker_env)[0].user_summary == expected
 
 
+@pytest.mark.parametrize("authored", [False, True])
+def test_board_summary_scrubs_opaque_bearer_before_storage_and_readback(worker_env, monkeypatch, authored):
+    from hermes_cli import kanban_db as kb
+    from hermes_cli.kanban_db_connect import connect_closing
+
+    monkeypatch.setenv("HERMES_REDACT_SECRETS", "false")
+    text = "Check bearer fixtureOnlyOpaqueValue2026"
+    expected = "Check Bearer [redacted]"
+    with connect_closing() as conn:
+        task_id = kb.create_task(conn, title="Check access" if authored else text,
+                                 user_summary=text if authored else None)
+        comment_id = kb.add_comment(conn, task_id, "operator", "Check access" if authored else text,
+                                    user_summary=text if authored else None)
+        assert conn.execute("SELECT user_summary FROM tasks WHERE id = ?", (task_id,)).fetchone()[0] == (
+            expected if authored else None
+        )
+        assert conn.execute("SELECT user_summary FROM task_comments WHERE id = ?", (comment_id,)).fetchone()[0] == expected
+        task = kb.get_task(conn, task_id)
+        assert task is not None and task.user_summary == expected
+        # A comment saved before the summary column existed still needs safe readback.
+        with kb.write_txn(conn):
+            conn.execute("UPDATE task_comments SET body = ?, user_summary = NULL WHERE id = ?", (text, comment_id))
+        assert kb.list_comments(conn, task_id)[0].user_summary == expected
+
+
 def test_workspace_reads_model_written_summaries(worker_env, monkeypatch):
     from pathlib import Path
     from urllib.parse import parse_qs, urlsplit
@@ -322,8 +347,10 @@ def test_workspace_reads_model_written_summaries(worker_env, monkeypatch):
     def dashboard(_home, route):
         parsed = urlsplit(route)
         assert parsed.path == f"/tasks/{task_id}"
-        board, = parse_qs(parsed.query)["board"]
-        return 200, plugin_api.get_task(task_id, board, None, None)
+        query = parse_qs(parsed.query)
+        board, = query["board"]
+        assert query["compact"] == ["true"]
+        return 200, plugin_api.get_task(task_id, board, None, None, compact=True)
 
     # Only the dashboard transport is substituted; the endpoint serializer reads the actual board.
     monkeypatch.setattr(workspace, "read_kanban_dashboard", dashboard)

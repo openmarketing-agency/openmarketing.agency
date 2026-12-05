@@ -28,6 +28,7 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from agent.redact import redact_sensitive_text
 from hermes_cli import kanban_db
 from hermes_cli import kanban_workflow
 from hermes_cli.web_read_coalescing import coalesced_read
@@ -378,18 +379,87 @@ async def get_board_endpoint(
 
 # --- GET /tasks/:id ---------------------------------------------------------
 
+# Bound the compact view below Workspace's 2 MiB read limit, even with
+# six-byte JSON escapes. The full dashboard drawer still sees every comment.
+_COMPACT_COMMENT_LIMIT = 25
+
+
+def _compact_text(value: Any, limit: int) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    # Scrub before clipping so a credential crossing the cutoff can still match.
+    return redact_sensitive_text(value, force=True, redact_url_credentials=True)[:limit]
+
+
+def _compact_comments(conn: sqlite3.Connection, task_id: str) -> tuple[list[dict], int]:
+    rows = conn.execute(
+        "SELECT c.*, (SELECT COUNT(*) FROM task_comments WHERE task_id = :id) AS total "
+        "FROM task_comments c WHERE c.task_id = :id ORDER BY c.created_at DESC, c.id DESC LIMIT :limit",
+        {"id": task_id, "limit": _COMPACT_COMMENT_LIMIT},
+    ).fetchall()
+    comments = []
+    for row in reversed(rows):
+        comment = kanban_db.Comment.from_row(row)
+        comments.append({"id": comment.id, "author": _compact_text(comment.author, 254),
+                         "body": _compact_text(comment.body, 4000), "created_at": comment.created_at,
+                         "user_summary": _compact_text(comment.user_summary, 4000)})
+    return comments, rows[0]["total"] - len(comments) if rows else 0
+
+
+def _compact_task_detail(conn: sqlite3.Connection, task: kanban_db.Task) -> dict:
+    task_id = task.id
+    task_fields: dict[str, Any] = {name: _compact_text(getattr(task, name), limit) for name, limit in (
+        ("title", 240), ("assignee", 100), ("status", 40), ("body", 6000), ("user_summary", 6000),
+        ("result", 6000), ("last_failure_error", 500),
+    )}
+    task_fields.update(id=task_id, created_at=task.created_at, started_at=task.started_at,
+                       completed_at=task.completed_at,
+                       current_run_started_at=kanban_db.current_run_started_ats(conn, [task_id]).get(task_id),
+                       latest_summary=_compact_text(kanban_db.latest_summary(conn, task_id), 6000))
+    events = conn.execute(
+        "SELECT id, kind, created_at FROM task_events WHERE task_id = ? ORDER BY created_at DESC, id DESC LIMIT 20",
+        (task_id,),
+    ).fetchall()
+    runs = conn.execute(
+        "SELECT id, profile, status, outcome, summary, error, started_at, ended_at FROM task_runs "
+        "WHERE task_id = ? ORDER BY started_at DESC, id DESC LIMIT 10", (task_id,),
+    ).fetchall()
+    run_limits = {"profile": 100, "status": 40, "outcome": 40, "summary": 2000, "error": 1000}
+    reason = None
+    if task.status == "blocked":
+        blocked = conn.execute(
+            "SELECT * FROM task_events WHERE task_id = ? AND kind = 'blocked' ORDER BY created_at DESC, id DESC LIMIT 1",
+            (task_id,),
+        ).fetchone()
+        if blocked:
+            reason = _compact_text((kanban_db.Event.from_row(blocked).payload or {}).get("reason"), 1000)
+    comments, omitted = _compact_comments(conn, task_id)
+    return {
+        "task": task_fields, "comments": comments, "comments_omitted": omitted, "block_reason": reason,
+        "events": [{**dict(row), "kind": _compact_text(row["kind"], 40)} for row in reversed(events)],
+        "runs": [{key: _compact_text(row[key], run_limits[key]) if key in run_limits else row[key]
+                  for key in row.keys()} for row in reversed(runs)],
+    }
+
+
 @router.get("/tasks/{task_id}")
 def get_task(
     task_id: str,
     board: Optional[str] = Query(None),
     run_state_type: Optional[str] = Query(None, description="With run_state_name: filter runs by column 'status' or 'outcome'"),
-    run_state_name: Optional[str] = Query(None, description="With run_state_type: exact value for that run column")):
+    run_state_name: Optional[str] = Query(None, description="With run_state_type: exact value for that run column"),
+    compact: bool = False,
+):
     with _board_conn(board) as (board, conn):
         if (run_state_type is None) ^ (run_state_name is None):
             raise HTTPException(status_code=400, detail="run_state_type and run_state_name must be passed together or omitted")
         if run_state_type not in (None, "status", "outcome"):
             raise HTTPException(status_code=400, detail="run_state_type must be 'status' or 'outcome'")
+        if compact and run_state_type is not None:
+            raise HTTPException(status_code=400, detail="The compact view does not support run filters")
         task = _require_task(conn, task_id)
+        if compact:
+            return _compact_task_detail(conn, task)
         # Drawer returns the FULL summary (cards on /board carry a 200-char preview).
         task_d = _task_dict(
             task, latest_summary=kanban_db.latest_summary(conn, task_id),

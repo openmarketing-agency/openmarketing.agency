@@ -141,7 +141,7 @@ async function TaskPanel({ board, id, filter, boardName }: { board: string; id: 
     return <header className="task-detail-heading"><div><h2 id="task-detail-title">Task unavailable</h2>
       <p role="alert">{detail.missing ? "Task not found on this board." : "Couldn’t load this task. Refresh and try again."}</p></div>{close}</header>;
   }
-  const { task, body, userSummary, blockReason, comments } = detail.value;
+  const { task, body, userSummary, blockReason, comments, commentsOmitted } = detail.value;
   const blocker = task.status === "blocked" ? blockReason || task.failure : "";
   return (
     <>
@@ -167,8 +167,9 @@ async function TaskPanel({ board, id, filter, boardName }: { board: string; id: 
           </div>
         </details>
         <details className="task-detail-section" open>
-          <summary><h3>Comments <small>{comments.length}</small></h3><ChevronRight className="task-chevron" size={16} aria-hidden="true" /></summary>
+          <summary><h3>Comments <small>{comments.length + commentsOmitted}</small></h3><ChevronRight className="task-chevron" size={16} aria-hidden="true" /></summary>
           <div className="task-detail-section-body">
+            {commentsOmitted > 0 && <p className="task-feedback">Showing the latest {comments.length} comments. The full history is available on the Kanban dashboard.</p>}
             {comments.length ? <ol className="task-comments">
               {comments.map((comment) => {
                 const author = comment.author ? agentDisplayName({ id: comment.author, name: comment.author }) : "Unknown author";
