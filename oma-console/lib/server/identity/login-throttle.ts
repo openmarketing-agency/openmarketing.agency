@@ -6,7 +6,10 @@
  * hashing and rejects excess work with 429. Failed sign-ins are also counted per client
  * address and, as a backstop against distributed guessing, across every non-loopback
  * client. Loopback callers (SSH forwarding, the private recovery URL) keep their own
- * budget, so a public attack cannot lock the operator out of private recovery.
+ * failure budget, and their password work goes ahead of queued public work and is never
+ * refused, so a public attack cannot lock the operator out of private recovery.
+ * Attempts still in progress count toward both limits, so concurrent requests cannot
+ * slip past them.
  *
  * State is in memory: the Console is a single process, and a restart clears it.
  */
@@ -23,13 +26,23 @@ export const MAX_FAILURES_PUBLIC = 100;
 const MAX_TRACKED_CLIENTS = 10_000;
 
 let active = 0;
-const waiting: Array<() => void> = [];
+const waiting: Array<{ resume: () => void; trusted: boolean }> = [];
 
-/** Run password hashing or verification within the concurrency budget. */
-export async function withPasswordWork<T>(work: () => Promise<T>): Promise<T> {
+/**
+ * Run password hashing or verification within the concurrency budget. Trusted
+ * (loopback) work queues ahead of public work and is never rejected; public work
+ * beyond the queue limit gets 429 SERVER_BUSY.
+ */
+export async function withPasswordWork<T>(work: () => Promise<T>, trusted = false): Promise<T> {
   if (active >= MAX_CONCURRENT_HASHES) {
-    if (waiting.length >= MAX_QUEUED_HASHES) throw apiError(429, ErrorCode.SERVER_BUSY);
-    await new Promise<void>((resolve) => waiting.push(resolve));
+    if (!trusted && waiting.filter((w) => !w.trusted).length >= MAX_QUEUED_HASHES) throw apiError(429, ErrorCode.SERVER_BUSY);
+    await new Promise<void>((resume) => {
+      const entry = { resume, trusted };
+      if (trusted) {
+        const firstPublic = waiting.findIndex((w) => !w.trusted);
+        waiting.splice(firstPublic === -1 ? waiting.length : firstPublic, 0, entry);
+      } else waiting.push(entry);
+    });
   } else {
     active++;
   }
@@ -38,7 +51,7 @@ export async function withPasswordWork<T>(work: () => Promise<T>): Promise<T> {
   } finally {
     // Hand the slot straight to the next waiter, or release it.
     const next = waiting.shift();
-    if (next) next();
+    if (next) next.resume();
     else active--;
   }
 }
@@ -54,12 +67,14 @@ export function clientAddress(forwardedFor: string | null | undefined): string {
   return last && isIP(last.replace(/^::ffff:/, "")) ? last.replace(/^::ffff:/, "") : "local";
 }
 
-function isLoopback(address: string): boolean {
+export function isLoopback(address: string): boolean {
   return address === "local" || address === "::1" || (isIP(address) === 4 && address.startsWith("127."));
 }
 
 const failures = new Map<string, number[]>();
 let publicFailures: number[] = [];
+const inFlight = new Map<string, number>();
+let publicInFlight = 0;
 
 function recent(times: number[] | undefined, now: number): number[] {
   return (times ?? []).filter((time) => now - time < FAILURE_WINDOW_MS);
@@ -69,16 +84,32 @@ function rateLimited(): never {
   throw apiError(429, ErrorCode.LOGIN_RATE_LIMITED);
 }
 
-/** Reject a sign-in attempt before any password work when its budget is spent. */
-export function assertLoginAllowed(address: string, now = Date.now()): void {
+/**
+ * Admit a sign-in attempt before any password work, or reject it when recent failures
+ * plus attempts still in progress would exceed its budget. Call the returned function
+ * once the attempt has finished and any failure has been recorded.
+ */
+export function admitLogin(address: string, now = Date.now()): () => void {
   const own = recent(failures.get(address), now);
   if (own.length) failures.set(address, own);
   else failures.delete(address);
-  if (own.length >= MAX_FAILURES_PER_CLIENT) rateLimited();
-  if (!isLoopback(address)) {
+  if (own.length + (inFlight.get(address) ?? 0) >= MAX_FAILURES_PER_CLIENT) rateLimited();
+  const pub = !isLoopback(address);
+  if (pub) {
     publicFailures = recent(publicFailures, now);
-    if (publicFailures.length >= MAX_FAILURES_PUBLIC) rateLimited();
+    if (publicFailures.length + publicInFlight >= MAX_FAILURES_PUBLIC) rateLimited();
+    publicInFlight++;
   }
+  inFlight.set(address, (inFlight.get(address) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = (inFlight.get(address) ?? 1) - 1;
+    if (left > 0) inFlight.set(address, left);
+    else inFlight.delete(address);
+    if (pub) publicInFlight--;
+  };
 }
 
 export function recordLoginFailure(address: string, now = Date.now()): void {
@@ -98,4 +129,6 @@ export function recordLoginSuccess(address: string): void {
 export function resetLoginThrottle(): void {
   failures.clear();
   publicFailures = [];
+  inFlight.clear();
+  publicInFlight = 0;
 }

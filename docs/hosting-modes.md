@@ -162,13 +162,13 @@ For HTTPS, the verifier checks the certificate for the configured name. It reque
 
 Every public mode exposes the Console sign-in page. OMA limits it in three ways:
 
-- Each client address gets 10 failed sign-ins per 15 minutes. After that, sign-in returns `429` until the window passes, even with the right password.
+- Each client address gets 10 failed sign-ins per 15 minutes. After that, sign-in returns `429` until the window passes, even with the right password. Attempts still in progress count toward the limit, so a burst of parallel requests can't get past it.
 - Failed sign-ins from all non-loopback addresses together are capped at 100 per 15 minutes.
 - At most two password checks run at once. Each check deliberately uses 64 MiB (Argon2id), so excess requests get `429` instead of queuing memory.
 
-The client address is the socket peer that Traefik saw. Behind **External reverse proxy** or a **Tunnel**, that is the proxy or connector, so all public sign-ins share one budget. Loopback sign-ins, such as the private recovery URL through SSH forwarding, always keep their own budget, so a public attack can't lock you out of private recovery. Counters live in the Console process and reset when it restarts.
+The client address is the socket peer that Traefik saw. Behind **External reverse proxy** or a **Tunnel**, that is the proxy or connector, so all public sign-ins share one budget. Loopback sign-ins, such as the private recovery URL through SSH forwarding, keep their own failure budget, and their password checks go ahead of queued public checks and are never refused as busy, so a public attack can't lock you out of private recovery. Counters live in the Console process and reset when it restarts.
 
-If you lose the owner password, run `oma reset-password` on the host (`sudo /usr/local/bin/oma reset-password` for an administrator-managed stack). It signs out every existing session.
+If you lose the owner password, run `oma reset-password` from the installation directory while the Console is running (`sudo /usr/local/bin/oma reset-password` from `/opt/oma` or your custom directory for an administrator-managed stack). It finds that installation's Console container, sets the new password, and signs out every existing session.
 
 ## Switching safely
 

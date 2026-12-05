@@ -5,7 +5,7 @@ import { getDb, writeTransaction } from "@/lib/db";
 import { ApiError, ErrorCode, apiError } from "../common/api-error";
 import { tokenBody } from "../common/serialize";
 import { loadSettings } from "../settings";
-import { assertLoginAllowed, recordLoginFailure, recordLoginSuccess } from "./login-throttle";
+import { admitLogin, isLoopback, recordLoginFailure, recordLoginSuccess } from "./login-throttle";
 import { hashPassword, PASSWORD_MAX_LENGTH, verifyPassword } from "./password";
 import { signAccessToken } from "./tokens";
 import { findUser, userColumns, type User } from "./users";
@@ -16,18 +16,20 @@ function badCredentials() {
 
 /** `client` is the caller's address from `clientAddress`; failures are throttled per address. */
 export async function login(username: string, password: string, client = "local") {
-  assertLoginAllowed(client);
+  const release = admitLogin(client);
   try {
-    const token = await verifiedLogin(username, password);
+    const token = await verifiedLogin(username, password, isLoopback(client));
     recordLoginSuccess(client);
     return token;
   } catch (error) {
     if (error instanceof ApiError && error.detail === ErrorCode.LOGIN_BAD_CREDENTIALS) recordLoginFailure(client);
     throw error;
+  } finally {
+    release();
   }
 }
 
-async function verifiedLogin(username: string, password: string) {
+async function verifiedLogin(username: string, password: string, trusted: boolean) {
   if (password.length > PASSWORD_MAX_LENGTH) throw badCredentials();
   const settings = loadSettings();
   const db = getDb();
@@ -35,11 +37,11 @@ async function verifiedLogin(username: string, password: string) {
     .get(username.trim().toLowerCase()) as User | undefined;
   if (!user) {
     // Match the password verification cost even for an unknown email.
-    await hashPassword(password);
+    await hashPassword(password, trusted);
     throw badCredentials();
   }
 
-  const { verified, updatedHash } = await verifyPassword(password, user.hashed_password);
+  const { verified, updatedHash } = await verifyPassword(password, user.hashed_password, trusted);
   if (!verified) throw badCredentials();
   return writeTransaction(db, () => {
     const current = findUser(user.id);

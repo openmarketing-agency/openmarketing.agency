@@ -32,26 +32,26 @@ export function validatePassword(password: string): string | null {
  * The memory cost is what makes a stolen hash expensive to crack on GPUs, so it stays;
  * `withPasswordWork` bounds how many run at once instead.
  */
-export function hashPassword(password: string): Promise<string> {
-  return withPasswordWork(() => argon2.hash(password, ARGON2_OPTIONS));
+export function hashPassword(password: string, trusted = false): Promise<string> {
+  return withPasswordWork(() => argon2.hash(password, ARGON2_OPTIONS), trusted);
 }
 
+/**
+ * A malformed stored hash counts as a mismatch, but that is decided inside the queued
+ * work: a 429 from the work queue must reach the caller rather than look like a wrong
+ * password and charge the failed-sign-in budget.
+ */
 export async function verifyPassword(
   password: string,
   hash: string,
+  trusted = false,
 ): Promise<{ verified: boolean; updatedHash: string | null }> {
   if (hash.startsWith("$2")) {
-    const verified = await withPasswordWork(() => bcrypt.compare(password, hash));
-    return { verified, updatedHash: verified ? await hashPassword(password) : null };
+    const verified = await withPasswordWork(() => bcrypt.compare(password, hash).catch(() => false), trusted);
+    return { verified, updatedHash: verified ? await hashPassword(password, trusted) : null };
   }
 
-  let verified: boolean;
-  try {
-    verified = await withPasswordWork(() => argon2.verify(hash, password));
-  } catch {
-    return { verified: false, updatedHash: null };
-  }
-
+  const verified = await withPasswordWork(() => argon2.verify(hash, password).catch(() => false), trusted);
   const update = verified && !hash.startsWith(CURRENT_HASH_PREFIX);
-  return { verified, updatedHash: update ? await hashPassword(password) : null };
+  return { verified, updatedHash: update ? await hashPassword(password, trusted) : null };
 }
