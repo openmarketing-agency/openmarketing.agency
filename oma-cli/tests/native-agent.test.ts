@@ -3,8 +3,9 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, chownSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { nativeAgent, resolveNativeAgentUser, resolveNativeInstallUser, validateNativeAgentProject, verifyInstallDockerAccess, type NativeAgentIdentity, type NativeAgentOptions, type NativeAgentRunner, type NativeAgentService } from '../src/native-agent';
+import { nativeAgent, nativeCallerIdentity, resolveNativeAgentUser, resolveNativeInstallUser, validateNativeAgentProject, verifyInstallDockerAccess, type NativeAgentIdentity, type NativeAgentOptions, type NativeAgentRunner, type NativeAgentService } from '../src/native-agent';
 import type { ForegroundCommand } from '../src/foreground-supervisor';
+import type { Incident } from '../src/incidents';
 
 const uid = 7711;
 const gid = 7712;
@@ -178,6 +179,44 @@ function fixture(agentIdentity?: NativeAgentIdentity) {
   return { root, options, agentHome, administrator, keys, paths, manifest, calls, run, gateway, workspace, dashboard,
     setOriginal: (value: typeof original) => { original = value; } };
 }
+
+test.skipIf(process.geteuid?.() === 0)('recovery dispatch requires a ready broker and runs before releasing its pipe', async () => {
+  const f = fixture();
+  try {
+    chmodSync(f.options.omaDir, 0o700);
+    const executable = join(f.options.releaseDir, f.paths.commands.hermes);
+    writeFileSync(executable, `#!/bin/sh
+case "$*" in '--run-module hermes_cli.oma_maintenance gate-recovery') ;; *) exit 2 ;; esac
+[ "$HERMES_KANBAN_HOME" = "$PWD" ] || exit 2
+IFS= read -r grant || exit 2
+printf '%s' "$grant" > gate-input
+[ -f gate-open ] || exit 1
+printf 'ready\n'
+IFS= read -r expected_eof && exit 2
+touch gate-closed
+`);
+    const identity = nativeCallerIdentity();
+    const agent = nativeAgent({ ...f.options, identity, consoleIdentity: identity }, { callerOwned: true });
+    const incident: Incident = { id: 'cdc5d2c4-8261-4614-9d1e-cb0375dc0a03', task_id: 't_original',
+      source: 'catalog', target: 'wordpress', app_id: 'wordpress', instance_id: 'local', deployment_id: null,
+      first_seen: 1, last_seen: 1, occurrences: 1, state: 'open', delivery: 'delivered', evidence: { reason: 'exited' } };
+    const grant = 'a'.repeat(64);
+    const admit = agent.authorizeRecovery(grant);
+    let dispatched = 0;
+    const dispatch = async () => {
+      expect(existsSync(join(f.agentHome, 'gate-closed'))).toBe(false);
+      dispatched++;
+      return 'started' as const;
+    };
+    expect(await admit(incident, dispatch)).toBe('refused');
+    expect(dispatched).toBe(0);
+    writeFileSync(join(f.agentHome, 'gate-open'), '');
+    expect(await admit(incident, dispatch)).toBe('started');
+    expect(dispatched).toBe(1);
+    expect(existsSync(join(f.agentHome, 'gate-closed'))).toBe(true);
+    expect(JSON.parse(readFileSync(join(f.agentHome, 'gate-input'), 'utf8'))).toEqual({ incident_id: incident.id, task_id: incident.task_id, ticket: grant });
+  } finally { rmSync(f.root, { recursive: true, force: true }); }
+});
 
 describe('native setup', () => {
   test('runs the embedded bootstrap and seed as the pinned UID, then mirrors exact bytes without rewriting identical copies', async () => {
@@ -407,8 +446,17 @@ describe('native lifecycle', () => {
       expect(lstatSync(inventoryKey).mode & 0o777).toBe(0o400);
       expect(lstatSync(operatorPath).mode & 0o777).toBe(0o400);
 
+      const recoveryPath = join(readerDir, 'recovery.key');
+      const recoveryValue = readFileSync(recoveryPath, 'utf8');
+      expect(lstatSync(recoveryPath).mode & 0o777).toBe(0o400);
+      expect(lstatSync(recoveryPath).uid).toBe(f.options.identity.uid);
+      expect(recoveryValue).toBe(credentials.recoveryKey);
+      expect(new Set(Object.values(credentials).filter(value => typeof value === 'string')).size).toBe(6);
+      expect(JSON.stringify(f.launches)).not.toContain(recoveryValue);
+      expect(workspace.env.OMA_APP_MANAGER_RECOVERY_KEY_FILE).toBeUndefined();
       for (const worker of f.launches.slice(0, 2)) {
-        expect(Object.keys(worker.env).some(key => /^OMA_(CONNECTOR|APP_MANAGER|EXTERNAL_MCP_ADMIN)/.test(key))).toBe(false);
+        expect(Object.entries(worker.env).filter(([key]) => /^OMA_(CONNECTOR|APP_MANAGER|EXTERNAL_MCP_ADMIN)/.test(key)))
+          .toEqual([['OMA_APP_MANAGER_URL', 'http://127.0.0.1:8644'], ['OMA_APP_MANAGER_RECOVERY_KEY_FILE', recoveryPath]]);
         expect(worker).not.toHaveProperty('privateInput');
       }
       const launcher = join(f.options.releaseDir, f.paths.commands.hermes);

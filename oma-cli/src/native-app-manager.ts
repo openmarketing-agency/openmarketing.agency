@@ -133,20 +133,22 @@ export function createNativeAppBackend(home: string, guard: (target: DeploymentT
   };
 }
 
-export function startNativeAppManager({ oma, ports, credentials, camofox, consoleDomain, hosting, docker, incidents }: {
+export function startNativeAppManager({ oma, ports, credentials, camofox, consoleDomain, hosting, docker, incidents, recoverIncident }: {
   oma: string; ports: { appManager: number; workspace: number };
-  credentials: { operatorKey: string; inventoryKey: string; workspaceKey: string; provisionKey?: string; incidentKey?: string };
+  credentials: { operatorKey: string; inventoryKey: string; workspaceKey: string; provisionKey?: string; incidentKey?: string; recoveryKey?: string };
   camofox?: CamofoxControl;
   consoleDomain?: ConsoleDomainControl;
   hosting?: Parameters<typeof serveHostAppManager>[0]['hosting'];
   docker?: DockerOptions;
   incidents?: IncidentReader;
+  recoverIncident?: NonNullable<Parameters<typeof serveHostAppManager>[0]['incidentRecovery']>['recover'];
 }) {
-  const { operatorKey, inventoryKey, workspaceKey, provisionKey, incidentKey } = credentials;
-  if (provisionKey === workspaceKey) throw new Error('App-manager credential audiences must use different keys.');
+  const { operatorKey, inventoryKey, workspaceKey, provisionKey, incidentKey, recoveryKey } = credentials;
+  if (provisionKey === workspaceKey || recoveryKey === workspaceKey) throw new Error('App-manager credential audiences must use different keys.');
   const adapter = createNativeAppBackend(join(oma, 'catalog-apps'), workspaceRemovalGuard(ports.workspace, workspaceKey), docker);
   try { return serveHostAppManager({ port: ports.appManager, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain, hosting,
     consolePolicy: () => readConsoleEditPolicy(oma),
-    incidentReader: incidents && incidentKey ? { key: incidentKey, journal: incidents } : undefined }); }
+    incidentReader: incidents && incidentKey ? { key: incidentKey, journal: incidents } : undefined,
+    incidentRecovery: recoverIncident && recoveryKey ? { key: recoveryKey, recover: recoverIncident } : undefined }); }
   catch { throw new Error(`Could not start the host app manager on loopback port ${ports.appManager}.`); }
 }

@@ -3596,13 +3596,13 @@ def unblock_task(
     """``blocked``/``scheduled`` -> its resumable phase (parent re-gated; ``review``
     when that is where it left off), closing any leaked run first.
 
-    An alert may require its original block event to still identify the current blocker.
-    Event ID 0 represents a blocked task without a recorded transition.
+    A retry note can share this transaction. The alert's original block event must
+    still match when supplied (0 represents a block without a recorded transition).
     """
     from hermes_cli.oma_campaigns.admission import board_work_paused
 
     now = int(time.time())
-    with write_txn(conn):
+    with write_txn(conn, allow_nested=True):
         status = _task_status(conn, task_id)
         if expected_block_event_id is not None:
             event = latest_block_event(conn, task_id)

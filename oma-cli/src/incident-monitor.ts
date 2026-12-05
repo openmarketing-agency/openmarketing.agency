@@ -74,11 +74,12 @@ export function incidentMonitor(journal: Journal, warn: (message: string) => voi
     if (instance !== sample.instanceId) { previous.clear(); instance = sample.instanceId; }
     const next = new Map<string, Observed>();
     for (const app of sample.observations) {
-      if (app.state === 'unknown' || app.state === 'inactive' || app.reason === 'dependency') continue;
+      const subject = catalogSubject(sample.instanceId, app.appId, app.deploymentId);
+      if (app.state === 'inactive') { journal.recover(subject, at); continue; }
+      if (app.state === 'unknown' || app.reason === 'dependency') continue;
       const current = previous.get(app.deploymentId) ?? fresh();
       next.set(app.deploymentId, current);
       const loop = trackRestarts(current, app.services, at);
-      const subject = catalogSubject(sample.instanceId, app.appId, app.deploymentId);
       if (app.state === 'healthy' && !loop) {
         current.bad = 0;
         if (++current.good >= 2) journal.recover(subject, at);
@@ -123,6 +124,7 @@ export function incidentMonitor(journal: Journal, warn: (message: string) => voi
               else unavailable(at);
             } else { observe(null); observeCore(null); }
           }
+          if (signal.aborted) break;
           if (!blocked()) await deliver(publish);
           if (at >= nextPrune) { journal.prune(at); nextPrune = at + 60 * 60_000; }
         } else { observe(null); observeCore(null); }
