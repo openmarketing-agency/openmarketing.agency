@@ -597,6 +597,10 @@ test('every non-local ingress mode closes web registration, even when a hand-edi
     { console: { url: https, registrationEnabled: true }, ingress: { mode: 'external' as const, trustedProxyIps: ['192.0.2.10'] } },
     { console: { url: 'http://console.example.test:8080' }, ingress: { mode: 'external' as const } },
     { console: { url: https }, ingress: { mode: 'tunnel' as const } },
+    { console: { url: https, registrationEnabled: true }, ingress: { mode: 'direct' as const, acmeEmail: 'ops@example.test' } },
+    { console: { url: 'http://console.example.test:8080', registrationEnabled: true }, ingress: { mode: 'external' as const } },
+    { console: { url: https, registrationEnabled: true }, ingress: { mode: 'tunnel' as const } },
+    { console: { url: 'http://203.0.113.10:8080', registrationEnabled: true }, ingress: { mode: 'public-http' as const } },
   ]) expect(resolveNativeSettings(config).console.OMA_REGISTRATION_ENABLED).toBe('false');
 });
 
