@@ -74,8 +74,19 @@ test("private bootstrap creates the Console login while HTTPS web signup stays c
   reply(run(directory, "register", JSON.stringify({ email: "other@example.test", password })), "already-registered");
   const response = await request("jwt/login", { username: "owner@example.test", password });
   assert.equal(response.status, 200);
-  assert.deepEqual(Object.keys(await response.json()).sort(), ["access_token", "expires_in", "token_type"]);
+  const session = await response.json();
+  assert.deepEqual(Object.keys(session).sort(), ["access_token", "expires_in", "token_type"]);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM users").get()?.count, 1);
+
+  // A host-side password reset ends sessions issued before it, and the new password works.
+  const me = (token: string) => controlPlane(new Request("https://console.example.test/api/v1/users/me", {
+    headers: { authorization: `Bearer ${token}` },
+  }), ["users", "me"]);
+  assert.equal((await me(session.access_token)).status, 200);
+  reply(run(directory, "reset-password", JSON.stringify({ password: "Replacement-Passw0rd" })), "password-reset");
+  assert.equal((await me(session.access_token)).status, 401);
+  assert.equal((await request("jwt/login", { username: "owner@example.test", password })).status, 400);
+  assert.equal((await request("jwt/login", { username: "owner@example.test", password: "Replacement-Passw0rd" })).status, 200);
 });
 
 test("invalid and oversized input never creates an owner or gets echoed", t => {

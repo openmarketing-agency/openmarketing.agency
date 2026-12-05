@@ -192,7 +192,9 @@ describe('unsupported Linux Docker setups get a specific diagnosis', () => {
   });
   test.each([
     [['/snap/bin/docker'], {}, 'Snap-packaged Docker', 'sudo snap remove docker'],
-    [['/var/snap/docker'], {}, 'Snap-packaged Docker', 'sudo snap remove docker'],
+    [['/var/snap/docker'], {}, 'Found /var/snap/docker', 'snap list docker'],
+    [['/var/snap/docker', '/run/user/1000/docker.sock'], {}, 'Rootless Docker', '/var/run/docker.sock'],
+    [['/var/snap/docker', '/home/owner/.docker/desktop/docker.sock'], {}, 'Docker Desktop for Linux', 'docker context use default'],
     [['/home/owner/.docker/desktop/docker.sock'], {}, 'Docker Desktop for Linux', 'docker context use default'],
     [[], { '/home/owner/.docker/config.json': '{"auths":{},"currentContext": "desktop-linux"}' }, 'Docker Desktop for Linux', 'docker context use default'],
     [['/run/user/1000/docker.sock'], {}, 'Rootless Docker', '/var/run/docker.sock'],

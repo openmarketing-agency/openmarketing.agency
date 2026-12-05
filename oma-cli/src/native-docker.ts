@@ -73,7 +73,8 @@ const rootlessHelp = 'Rootless Docker is not supported: OMA needs the rootful en
 export function unsupportedLinuxDocker(host = linuxDockerHost()): string | undefined {
   const home = host.env.HOME;
   const runtime = host.env.XDG_RUNTIME_DIR || `/run/user/${host.uid}`;
-  if (host.exists('/snap/bin/docker') || host.exists('/var/snap/docker')) {
+  // The snap's command proves an active install; its data directory alone may be left over.
+  if (host.exists('/snap/bin/docker')) {
     return 'Snap-packaged Docker is not supported: its confinement blocks the bind mounts OMA needs outside your home directory. Remove it with `sudo snap remove docker`.';
   }
   const context = home ? host.read(`${home}/.docker/config.json`) : undefined;
@@ -82,6 +83,9 @@ export function unsupportedLinuxDocker(host = linuxDockerHost()): string | undef
   }
   if (host.exists(`${runtime}/docker.sock`)) return rootlessHelp;
   if (host.exists('/usr/bin/podman')) return 'Podman is not supported, including its Docker-compatible socket.';
+  if (host.exists('/var/snap/docker')) {
+    return 'Found /var/snap/docker, which a current or earlier snap-packaged Docker leaves behind. Snap Docker is not supported; if `snap list docker` shows it installed, remove it with `sudo snap remove docker`.';
+  }
 }
 
 export const linuxDockerHelp = (host = linuxDockerHost()) => [unsupportedLinuxDocker(host), installEngine].filter(Boolean).join(' ');
