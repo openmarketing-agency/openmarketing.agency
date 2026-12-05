@@ -32,6 +32,15 @@ The installer uses `https://release.openmarketing.agency` for online installs, u
 
 **Administrator-managed stacks:** Existing `/opt/oma` installations still use `sudo /usr/local/bin/oma` for stack commands. To install the system CLI from the verified archive, run `sudo ./oma cli install`. See [administrator-managed installs](oma-cli/README.md#administrator-managed-installs) for directory selection and permissions. Do not run the user-owned stack with `sudo`.
 
+### Start automatically after a reboot
+
+From the installation directory, run `oma service enable` to opt in. Enabling does not start or stop the stack immediately; run `oma start` if you want it running now. Without the service, Docker may restart the Console on its own, but the Agent, Workspace, Kanban, and any enabled tunnel connector will stay down until you start OMA.
+
+- **Linux (systemd):** A user-owned stack starts at boot if lingering is enabled, or at first login otherwise. If OMA cannot enable lingering, it prints the command to run. Administrator-managed stacks start at boot.
+- **macOS (launchd):** A user-owned stack starts at login. Configure Docker Desktop or your Docker VM to start at login too. Administrator-managed stacks start at boot and require Docker to be available without a user login.
+
+Use `oma service status` to check the setting and `oma service disable` to remove automatic startup. For administrator-managed stacks, use `sudo /usr/local/bin/oma` in place of `oma`. The service is not available for source checkouts. See the [CLI lifecycle guide](oma-cli/README.md#host-requirements-and-lifecycle) for details.
+
 ### Build from source
 
 For full-stack checkout development on macOS or Linux, use Bun, uv, Git, and local Docker with Compose and Buildx. uv selects Python 3.14 for the dev build independently of the system `python3`. Run these from the repository root as your normal user, not with `sudo`. Build a production Agent archive on the target OS and architecture.
@@ -59,7 +68,7 @@ oma-dev status --output json
 
 Use `oma-dev` from the repository root. `make oma-alias` only prints the alias; it does not build the CLI, edit shell startup files, or replace an installed `oma` command.
 
-On both macOS and Linux, checkout and release installations use the same native supervisor, readiness checks, incident monitoring, and service commands. The checkout builds its artifacts locally and adds Console source Watch. Both use local Docker. On macOS, Docker reaches the host Agent through `host.docker.internal`; on Linux, the Console uses host networking. Use separate directories, ports, and credentials for concurrent installations. See the [checkout Docker and migration requirements](oma-cli/README.md#development-and-publishing).
+On both macOS and Linux, checkout and release installations use the same native supervisor, readiness checks, incident monitoring, and manual start and stop commands. The checkout builds its artifacts locally and adds Console source Watch. Both use local Docker. On macOS, Docker reaches the host Agent through `host.docker.internal`; on Linux, the Console uses host networking. Use separate directories, ports, and credentials for concurrent installations. See the [checkout Docker and migration requirements](oma-cli/README.md#development-and-publishing).
 
 On a Mac the Agent is a macOS process; only Docker's Linux containers run in the Docker VM. Agent profiles are not OS sandboxes.
 
