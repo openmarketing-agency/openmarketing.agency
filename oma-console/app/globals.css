@@ -532,6 +532,23 @@ input::placeholder, textarea::placeholder {
   font-size: 12px;
   color: var(--muted);
 }
+.password-rules {
+  display: grid;
+  gap: 3px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+.password-rules li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.password-rules li.met {
+  color: var(--positive);
+}
 .auth-submit {
   width: 100%;
   min-height: 44px;

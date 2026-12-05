@@ -8,6 +8,7 @@ import { composeFileName, composeProject } from './checkout-runtime';
 type Docker = { binary: string; env: NodeJS.ProcessEnv };
 const script = '/app/.owner-bootstrap/scripts/owner-bootstrap.js';
 const prefix = 'oma-owner-bootstrap-v1:';
+const passwordRule = 'a password of 10 to 72 characters with an uppercase letter, a lowercase letter, a number and a symbol.';
 
 // Docker exec uses a pipe, never a TTY. Retain only the private protocol reply,
 // and discard Docker/Node diagnostics rather than risking a credential in an error.
@@ -46,7 +47,7 @@ export function consoleOwnerBootstrap(dir: string, docker: Docker, kind: 'instal
       switch (await execute('register', input)) {
         case `${prefix}registered\n`: return;
         case `${prefix}already-registered\n`: throw new Error('This Console installation already has an owner.');
-        case `${prefix}invalid-input\n`: throw new Error('Enter a valid email and a password of 8 to 128 characters.');
+        case `${prefix}invalid-input\n`: throw new Error(`Enter a valid email and ${passwordRule}`);
         default: throw new Error('Private Console owner bootstrap returned an unexpected reply.');
       }
     },
@@ -56,7 +57,7 @@ export function consoleOwnerBootstrap(dir: string, docker: Docker, kind: 'instal
       switch (await execute('reset-password', input)) {
         case `${prefix}password-reset\n`: return;
         case `${prefix}no-owner\n`: throw new Error('This Console installation has no owner yet. Use oma register.');
-        case `${prefix}invalid-input\n`: throw new Error('Enter a password of 8 to 128 characters.');
+        case `${prefix}invalid-input\n`: throw new Error(`Enter ${passwordRule}`);
         default: throw new Error('Private Console owner bootstrap returned an unexpected reply. The Console image may predate password reset; upgrade OMA first.');
       }
     },

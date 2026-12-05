@@ -87,6 +87,6 @@ test('password reset sends only the new password on exec stdin and maps each rep
   expect(calls().at(-1)).toEqual({ args: ['exec', '-i', id, 'node', '/app/.owner-bootstrap/scripts/owner-bootstrap.js', 'reset-password'],
     input: JSON.stringify({ password }), containsSecretInEnv: false });
   await expect(dockerFixture('oma-owner-bootstrap-v1:no-owner\n').client.resetOwnerPassword(password)).rejects.toThrow('oma register');
-  await expect(dockerFixture('oma-owner-bootstrap-v1:invalid-input\n').client.resetOwnerPassword(password)).rejects.toThrow('8 to 128');
+  await expect(dockerFixture('oma-owner-bootstrap-v1:invalid-input\n').client.resetOwnerPassword(password)).rejects.toThrow('10 to 72 characters');
   await expect(dockerFixture('oma-owner-bootstrap-v1:registered\n').client.resetOwnerPassword(password)).rejects.toThrow('unexpected reply');
 });

@@ -6,7 +6,7 @@ import { ApiError, ErrorCode, apiError } from "../common/api-error";
 import { tokenBody } from "../common/serialize";
 import { loadSettings } from "../settings";
 import { admitLogin, isLoopback, recordLoginFailure, recordLoginSuccess } from "./login-throttle";
-import { hashPassword, PASSWORD_MAX_LENGTH, verifyPassword } from "./password";
+import { equalizeVerificationTime, PASSWORD_MAX_LENGTH, verifyPassword } from "./password";
 import { signAccessToken } from "./tokens";
 import { findUser, userColumns, type User } from "./users";
 
@@ -37,7 +37,7 @@ async function verifiedLogin(username: string, password: string, trusted: boolea
     .get(username.trim().toLowerCase()) as User | undefined;
   if (!user) {
     // Match the password verification cost even for an unknown email.
-    await hashPassword(password, trusted);
+    await equalizeVerificationTime(password, trusted);
     throw badCredentials();
   }
 
