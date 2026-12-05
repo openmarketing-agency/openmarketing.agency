@@ -418,9 +418,32 @@ def post_publication_now(home: Path, campaign_id: str, publication_id: str, revi
     return _edit_schedule(home, campaign_id, publication_id, revision, schedule_version, status, None)
 
 
-def _task_body(publication_id: str, revision: int, *, directory_listing: bool = False) -> str:
+def _routed_listing(draft: dict) -> bool:
+    """Directory listings with a dedicated adapter run through directory-submit; the rest use the browser."""
+    return draft.get("kind") == "directory-listing" and draft.get("platform") in DIRECTORY_ROUTES
+
+
+def _web_listing_body(publication_id: str, revision: int) -> str:
+    command = "hermes --run-module hermes_cli.oma_campaigns.publications"
+    tools = "hermes --run-module hermes_cli.oma_campaigns"
+    return (f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
+            f"This directory has no dedicated route, so deliver it with the browser. Claim it with "
+            f"`{command} claim {publication_id} {revision}`, then follow the browser workflow in "
+            "references/directory-listings.md: get the account with "
+            f"`{tools} directory-account <directory-id> <email>`, sign up or sign in, read confirmation links "
+            f"and codes with `{tools} directory-inbox <directory-id> <email> --since <unix-time>`, submit the approved "
+            "copy on the free tier, and record the listing or submission URL with "
+            f"`{command} finish {publication_id} {revision}`. For a CAPTCHA or bot check, never solve it yourself: "
+            f"keep the page open, hold this task with `{command} retry {publication_id} {revision}` and ask a person "
+            "on the board to solve it in the same browser, then continue. Skip paid-only listings: finish with "
+            "`error` asking whether to pay or skip, and `next_step` `manual`.")
+
+
+def _task_body(publication_id: str, revision: int, *, directory_listing: bool = False, web_listing: bool = False) -> str:
     command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     intro = f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
+    if web_listing:
+        return _web_listing_body(publication_id, revision)
     if directory_listing:
         return (f"{intro}Run `hermes --run-module hermes_cli.oma_campaigns directory-submit {publication_id} {revision}`. "
                 "Record the returned status in this task. OMA follows verification and launch in the background. "
@@ -459,12 +482,14 @@ def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, rev
                 or (config.get("mode", DEFAULT_CAMPAIGN_MODE) != "yolo" and not row["approved_by"])):
             return _view(row)
         publisher, board = _publisher(home, config)
-        directory_listing = _view(row)["kind"] == "directory-listing"
+        view = _view(row)
+        directory_listing = view["kind"] == "directory-listing"
+        web_listing = directory_listing and not _routed_listing(view)
         with bind_profile_scope(home, hydrate_secrets=False), connect_closing(board=board) as board_conn:
             task_id = kanban_db.create_task(
                 board_conn, board=board, assignee=publisher, created_by="oma-publications",
                 title=f"Submit directory listing {publication_id}" if directory_listing else f"Publish publication {publication_id}",
-                body=_task_body(publication_id, revision, directory_listing=directory_listing),
+                body=_task_body(publication_id, revision, directory_listing=directory_listing, web_listing=web_listing),
                 idempotency_key=f"oma-publication:{publication_id}:{revision}",
                 publication_hold=_waiting(_schedule(row)),
             )
@@ -509,7 +534,7 @@ def claim_publication(home: Path, campaign_id: str, agent_id: str, publication_i
         row = _row(conn, publication_id)
         _check_revision(row, revision)
         _validate_publish_authority(config, row)
-        is_listing = _view(row)["kind"] == "directory-listing"
+        is_listing = _routed_listing(_view(row))
         if is_listing != directory_listing:
             raise PublicationError(409, "Use the assigned publication command for this kind of delivery.")
         if is_listing and row["status"] == "publishing":

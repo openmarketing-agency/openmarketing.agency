@@ -5,6 +5,7 @@ from datetime import date
 from urllib.parse import urlsplit
 from importlib.resources import files
 import json
+import re
 
 from hermes_cli.oma_campaigns.directory_catalog import get_directory, load_catalog, match_directories
 from hermes_cli.oma_campaigns.directory_routes import DIRECTORY_ROUTES
@@ -58,8 +59,12 @@ def test_automation_metadata_identifies_the_adapter_and_verification_path():
     platforms = {row["automation"]["platform"] for row in match_directories(automated_only=True)}
     schema = files("hermes_cli.oma_campaigns").joinpath("schemas", "publication.schema.json")
     listing = next(rule for rule in json.loads(schema.read_text())["allOf"]
-                   if rule["if"]["properties"]["kind"]["const"] == "directory-listing")
-    assert platforms == DIRECTORY_ROUTES.keys() == set(listing["then"]["properties"]["platform"]["enum"])
+                   if rule["if"]["properties"].get("kind", {}).get("const") == "directory-listing")
+    assert platforms == DIRECTORY_ROUTES.keys()
+    # Any catalog ID is a valid platform: adapter routes and browser-delivered directories alike.
+    pattern = re.compile(listing["then"]["properties"]["platform"]["pattern"])
+    assert all(pattern.fullmatch(row["id"]) for row in load_catalog()["directories"])
+    assert all(pattern.fullmatch(platform) for platform in DIRECTORY_ROUTES)
     assert get_directory("toolfound-com")["automation"] == {
         "platform": "toolfound-mcp", "verification": "product-domain-email",
     }

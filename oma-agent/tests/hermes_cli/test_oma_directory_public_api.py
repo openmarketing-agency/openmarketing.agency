@@ -110,3 +110,30 @@ def test_nowfound_checks_only_a_provider_owned_listing(setup):
     provider = setup(api.NowFoundProvider, "nowfound.app", handle)
     with pytest.raises(DirectoryProviderError, match="valid public listing address"):
         provider.submit(_URL, _EMAIL, _NAME, _DESCRIPTION, tagline=_TAGLINE)
+
+
+def test_nowfound_opens_the_mailed_confirmation_link(setup, monkeypatch):
+    provider = setup(api.NowFoundProvider, "nowfound.app", lambda _: _json(500, {}))
+    found = []
+
+    def find(account_id, address, started_at, *, venue, correlation):
+        found.append((account_id, address, started_at, venue, correlation))
+        return "https://nowfound.app/confirm?token=abc123def456"
+
+    opened = []
+
+    def transport(request):
+        opened.append(str(request.url))
+        if request.url.path == "/confirm":
+            return httpx2.Response(302, headers={"location": "/launch/example-tools"})
+        return httpx2.Response(200, text="Live")
+
+    real = httpx2.Client
+    monkeypatch.setattr(api.httpx2, "Client", lambda **kw: real(**kw, transport=httpx2.MockTransport(transport)))
+    monkeypatch.setattr(provider, "find_confirmation_url", find)
+    assert provider.verify_from_inbox("ca_work", _EMAIL, _URL, 100, "example-tools") is True
+    assert found == [("ca_work", _EMAIL, 100, "nowfound.app", ("example.org", "example-tools"))]
+    assert opened == ["https://nowfound.app/confirm?token=abc123def456", "https://nowfound.app/launch/example-tools"]
+
+    monkeypatch.setattr(provider, "find_confirmation_url", lambda *a, **k: None)
+    assert provider.verify_from_inbox("ca_work", _EMAIL, _URL, 100, "example-tools") is False
