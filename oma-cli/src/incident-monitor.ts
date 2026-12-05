@@ -5,7 +5,6 @@ import type { NativeAgentService } from './native-agent';
 
 type Journal = ReturnType<typeof incidentJournal>;
 type CoreHealthSample = Readonly<Record<NativeAgentService, boolean>>;
-type RecoverCatalog = (candidates: Incident[], claim: (incident: Incident) => boolean) => Promise<CatalogHealthSample | null>;
 type Service = CatalogObservation['services'][number];
 type Observed = { bad: number; good: number; services: Map<string, number>;
   restarts: { at: number; count: number }[]; };
@@ -69,8 +68,7 @@ export function incidentMonitor(journal: Journal, warn: (message: string) => voi
     if (++dockerMisses >= 2) journal.record(dockerFailure, at);
   }
   function observe(sample: CatalogHealthSample | null, at = Date.now()) {
-    const candidates: Incident[] = [];
-    if (!sample) { previous.clear(); dockerHits = dockerMisses = 0; return candidates; }
+    if (!sample) { previous.clear(); dockerHits = dockerMisses = 0; return; }
     dockerMisses = 0;
     if (++dockerHits >= 2) journal.recover(dockerFailure, at);
     if (instance !== sample.instanceId) { previous.clear(); instance = sample.instanceId; }
@@ -90,26 +88,11 @@ export function incidentMonitor(journal: Journal, warn: (message: string) => voi
         if (++current.bad >= 2 || loop) {
           const reason = loop ? 'restart_loop' : app.reason;
           if (reason === 'healthy' || reason === 'inactive') continue;
-          const incident = journal.record({ ...subject, evidence: { reason, services: app.services.slice(0, 32).map(safeService) } }, at);
-          if (reason === 'exited' && app.services.some(service => service.state === 'exited') &&
-            !journal.catalogRecoveryAttempted(incident.id)) candidates.push(incident);
+          journal.record({ ...subject, evidence: { reason, services: app.services.slice(0, 32).map(safeService) } }, at);
         }
       }
     }
     previous = next;
-    return candidates;
-  }
-  async function reconcile(sample: CatalogHealthSample | null, restore?: RecoverCatalog, at = Date.now(), canStart = () => true) {
-    const candidates = observe(sample, at);
-    if (!restore || !candidates.length) return;
-    try {
-      const fresh = await restore(candidates, incident => canStart() && journal.claimCatalogRecovery(incident.id, at));
-      // Retire incidents stopped between the samples before the outbox can dispatch them.
-      if (!fresh) return;
-      for (const app of fresh.observations) {
-        if (app.state === 'inactive') journal.recover(catalogSubject(fresh.instanceId, app.appId, app.deploymentId), at);
-      }
-    } catch { warn('Automatic catalog recovery could not be completed. Check the incident and app logs.'); }
   }
   async function deliver(publish: (incident: Incident) => Promise<string | null>, at = Date.now()) {
     if (publishing) return;
@@ -122,9 +105,9 @@ export function incidentMonitor(journal: Journal, warn: (message: string) => voi
       warn('Maintenance board delivery is pending. Check the Maintenance profile and board, then run oma doctor.');
     } finally { publishing = false; }
   }
-  async function run({ signal, blocked, probe, probeCore, publish, restore }: { signal: AbortSignal; blocked(): boolean;
+  async function run({ signal, blocked, probe, probeCore, publish }: { signal: AbortSignal; blocked(): boolean;
     probe(): Promise<CatalogHealthSample | null>; probeCore(): Promise<CoreHealthSample>;
-    publish(incident: Incident): Promise<string | null>; restore?: RecoverCatalog }) {
+    publish(incident: Incident): Promise<string | null> }) {
     let nextSample = 0, nextPrune = 0;
     while (!signal.aborted) {
       try {
@@ -137,7 +120,7 @@ export function incidentMonitor(journal: Journal, warn: (message: string) => voi
             if (!blocked()) {
               observeCore(native.status === 'fulfilled' ? native.value : null, at);
               if (native.status === 'rejected') warn('OMA could not check native Agent API health. Run oma doctor.');
-              if (catalog.status === 'fulfilled') await reconcile(catalog.value, restore, at, () => !signal.aborted && !blocked());
+              if (catalog.status === 'fulfilled') observe(catalog.value, at);
               else unavailable(at);
             } else { observe(null); observeCore(null); }
           }
@@ -149,5 +132,5 @@ export function incidentMonitor(journal: Journal, warn: (message: string) => voi
       await delay(5_000, undefined, { signal }).catch(() => {});
     }
   }
-  return { observe, observeCore, unavailable, deliver, reconcile, run };
+  return { observe, observeCore, unavailable, deliver, run };
 }

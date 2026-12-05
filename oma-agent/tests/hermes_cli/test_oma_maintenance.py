@@ -2,13 +2,18 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import argparse
-from threading import Barrier
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from threading import Barrier, Thread
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
 from hermes_cli import kanban_db as kb
 from hermes_cli.kanban_db_connect import connect_closing
+from tests.tools._child_env_fixtures import observe_terminal
 
 
 @pytest.fixture
@@ -64,8 +69,9 @@ def test_racing_replay_updates_an_archived_card_without_reopening_it(installatio
         task = kb.get_task(conn, task_id)
         assert task and task.status == "archived"
         assert "recovered" in (task.body or "")
-        assert "recovery and no operator action is needed, complete the card" in (task.body or "")
-        assert "the specific request in `user_summary`" in (task.body or "")
+        assert "`kanban_complete`" in (task.body or "")
+        assert "`user_summary`" in (task.body or "")
+        assert "hermes_cli.oma_maintenance recover" not in (task.body or "")
         assert conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0] == 1
 
 
@@ -112,8 +118,39 @@ def test_recovery_without_a_card_skips_catalog_but_queues_core_diagnostics(insta
         assert [(t.id, t.status) for t in kb.list_tasks(conn)] == [(receipt["task_id"], "ready")]
 
 
-def test_alert_feed_reports_one_entry_per_open_host_incident(installation):
-    from hermes_cli.oma_maintenance import IncidentAlert, ensure, publish, read_open_incident_alerts
+def test_persistent_catalog_exit_card_directs_recovery_and_verification(installation):
+    from hermes_cli.oma_maintenance import ensure, publish
+
+    ensure()
+    record = incident(evidence={"reason": "exited", "services": [{"service": "app", "state": "exited", "exit_code": 0}]})
+    task_id = publish(record)["task_id"]
+    command = f"hermes --run-module hermes_cli.oma_maintenance recover {record['id']}"
+    with connect_closing(board="maintenance") as conn:
+        task = kb.get_task(conn, task_id)
+    assert task and (body := task.body)
+    assert command in body
+    assert "without per-incident approval" in body
+    assert "persistent exits, including exit code 0" in body
+    assert "`started`" in body and "run the same command again" in body
+    assert "`healthy`" in body and "current Docker probe" in body
+    assert "intended to be stopped" in body
+    assert "`kanban_complete`" in body and "`kanban_block`" in body and "`user_summary`" in body
+
+
+@pytest.mark.parametrize("overrides", [{"source": "core"}, {"source": "infrastructure"},
+                                      {"app_id": None}, {"instance_id": None}, {"deployment_id": None}])
+def test_cards_without_catalog_deployment_identity_have_no_recover_command(installation, overrides):
+    from hermes_cli.oma_maintenance import ensure, publish
+
+    ensure()
+    task_id = publish(incident(**overrides))["task_id"]
+    with connect_closing(board="maintenance") as conn:
+        task = kb.get_task(conn, task_id)
+    assert task and task.body and "hermes_cli.oma_maintenance recover" not in task.body
+
+
+def test_alert_feed_reports_only_open_blocked_host_incidents(installation):
+    from hermes_cli.oma_maintenance import IncidentAlert, ensure, publish, read_open_incident_alerts, request_fix
 
     assert read_open_incident_alerts() == ()
     assert not kb.board_exists("maintenance")
@@ -121,13 +158,22 @@ def test_alert_feed_reports_one_entry_per_open_host_incident(installation):
     assert read_open_incident_alerts() == ()
     record = incident()
     receipt = publish(record)
+    task_id = receipt["task_id"]
+    assert read_open_incident_alerts() == ()  # Queued work is not an escalation.
     with connect_closing(board="maintenance") as conn:
-        conn.execute("UPDATE tasks SET body = ? WHERE id = ?", ("Operator's private diagnostic notes", receipt["task_id"]))
+        assert kb.claim_task(conn, task_id)
+        conn.execute("UPDATE tasks SET body = ? WHERE id = ?", ("Operator's private diagnostic notes", task_id))
         conn.commit()
+        assert read_open_incident_alerts() == ()  # Nor is running work.
+        assert kb.block_task(conn, task_id, reason="Host access is unavailable.")
     assert read_open_incident_alerts() == (IncidentAlert(record["id"], "wordpress-demo", "unhealthy"),)
 
     publish({**record, "occurrences": 3, "last_seen": 1700000060000, "evidence": {"reason": "restarting"}})
     assert read_open_incident_alerts() == (IncidentAlert(record["id"], "wordpress-demo", "restarting"),)
+    assert request_fix(record["id"], "Ana") == "queued"
+    assert read_open_incident_alerts() == ()
+    with connect_closing(board="maintenance") as conn:
+        assert kb.block_task(conn, task_id, reason="Host access is still unavailable.")
     publish({**record, "state": "recovered", "last_seen": 1700000090000})
     publish(record)  # An old outbox retry must not revive the recovered episode.
     assert read_open_incident_alerts() == ()
@@ -140,6 +186,7 @@ def test_alert_feed_requires_a_matching_managed_incident_card(installation):
     record = incident()
     receipt = publish(record)
     with connect_closing(board="maintenance") as conn:
+        assert kb.block_task(conn, receipt["task_id"], reason="Needs operator input.")
         conn.execute("UPDATE tasks SET created_by = ? WHERE id = ?", ("other-agent", receipt["task_id"]))
         conn.commit()
     assert read_open_incident_alerts() == ()
@@ -171,7 +218,7 @@ def test_native_operator_can_broker_legacy_default_board_maintenance_request(ins
         assert not kb.list_tasks(conn)
 
 
-def test_fix_request_authorizes_and_requeues_the_incident_card(installation):
+def test_fix_request_records_the_retry_without_authorizing_disruptive_changes(installation):
     from hermes_cli.oma_maintenance import MaintenanceError, ensure, publish, request_fix
 
     ensure()
@@ -180,28 +227,215 @@ def test_fix_request_authorizes_and_requeues_the_incident_card(installation):
     with pytest.raises(MaintenanceError, match="no longer on the Maintenance board"):
         request_fix(str(uuid4()), "Ana (telegram)")
 
-    # Still queued or running: the authorization goes on the card for the current run.
+    # Still queued or running: the retry request goes on the card for the current run.
     assert request_fix(record["id"], "Ana (telegram)") == "working"
     with connect_closing(board="maintenance") as conn:
         [comment] = kb.list_comments(conn, task_id)
         assert comment.author == "Ana (telegram)" and "smallest fix" in comment.body
+        assert comment.user_summary == "Ana (telegram) asked Maintenance to try the smallest safe fix for this incident."
         assert "does not authorize destructive" in comment.body
-        assert kb.block_task(conn, task_id, reason="Needs approval to restart wordpress-demo.")
+        assert "restarting healthy or unknown services" in comment.body
+        assert kb.block_task(conn, task_id, reason="Needs host diagnostics for wordpress-demo.")
 
-    # Blocked for approval: the request unblocks it.
+    # The operator can retry a genuinely blocked card.
     assert request_fix(record["id"], "Ana (telegram)") == "queued"
     with connect_closing(board="maintenance") as conn:
         assert kb.get_task(conn, task_id).status != "blocked"
         conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", (task_id,))
         conn.commit()
 
-    # Assessed and closed while still open: one fix card carries the authorization, once per episode.
+    # An old assessed-and-closed card can still get one legacy retry card per observation.
     assert request_fix(record["id"], "Ana (telegram)") == "queued"
     assert request_fix(record["id"], "Ana (telegram)") == "queued"
     with connect_closing(board="maintenance") as conn:
         fixes = [task for task in kb.list_tasks(conn) if task.idempotency_key == f"{record['id']}:fix:{record['last_seen']}"]
         assert len(fixes) == 1 and fixes[0].assignee == "maintenance" and "smallest fix" in fixes[0].body
+        assert fixes[0].user_summary == "Recheck the reported incident and try the smallest safe fix."
         assert not fixes[0].skills
 
     publish({**record, "state": "recovered", "last_seen": record["last_seen"] + 1})
     assert request_fix(record["id"], "Ana (telegram)") == "recovered"
+
+
+def _pin_card_worker(env, task, workspace):
+    env.update(HERMES_KANBAN_TASK=task.id, HERMES_KANBAN_RUN_ID=str(task.current_run_id),
+               HERMES_KANBAN_CLAIM_LOCK=task.claim_lock, HERMES_KANBAN_BOARD="maintenance",
+               HERMES_KANBAN_DB=str(kb.kanban_db_path("maintenance")), HERMES_KANBAN_WORKSPACE=str(workspace))
+
+
+@pytest.fixture
+def running_case(installation):
+    from hermes_cli.kanban_db_workspace import resolve_workspace, set_workspace_path
+    from hermes_cli.oma_maintenance import ensure, publish
+
+    ensure()
+    record = incident(evidence={"reason": "exited", "services": [{"service": "app", "state": "exited", "exit_code": 0}]})
+    task_id = publish(record)["task_id"]
+    with connect_closing(board="maintenance") as conn:
+        task = kb.claim_task(conn, task_id)
+        assert task is not None
+        workspace = resolve_workspace(task, board="maintenance")
+        set_workspace_path(conn, task.id, workspace)
+    return record, task, workspace
+
+
+@pytest.fixture
+def recovery_terminal(installation, running_case, monkeypatch):
+    from gateway.session_managed_worker import _worker_env
+    from tools.environments import local
+
+    profile = installation / "profiles" / "maintenance"
+    monkeypatch.setenv("HOME", str(installation))
+    monkeypatch.setenv("OMA_APP_MANAGER_URL", "http://127.0.0.1:8644")
+    monkeypatch.setenv("OMA_APP_MANAGER_RECOVERY_KEY_FILE", str(installation / "fixture.key"))
+    worker_env = _worker_env(SimpleNamespace(profile_id=str(profile)))
+    assert worker_env is not None
+    _, task, workspace = running_case
+    _pin_card_worker(worker_env, task, workspace)
+    for name in os.environ.keys() - worker_env.keys():
+        monkeypatch.delenv(name)
+    for name, value in worker_env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(local, "_read_terminal_shell_init_config", lambda: ([], False))
+    terminal = local.LocalEnvironment(cwd=str(workspace), timeout=45)
+    try:
+        yield terminal
+    finally:
+        terminal.cleanup()
+
+
+def test_routed_worker_recovery_env_survives_the_real_local_terminal(installation, running_case, recovery_terminal):
+    _, _, workspace = running_case
+    expected = {"OMA_APP_MANAGER_URL": "http://127.0.0.1:8644",
+                "OMA_APP_MANAGER_RECOVERY_KEY_FILE": str(installation / "fixture.key"),
+                "HERMES_HOME": str(installation / "profiles" / "maintenance"),
+                "HERMES_KANBAN_BOARD": "maintenance", "HERMES_KANBAN_DB": str(kb.kanban_db_path("maintenance")),
+                "HERMES_KANBAN_WORKSPACE": str(workspace), "HERMES_KANBAN_TASK": None,
+                "HERMES_KANBAN_RUN_ID": None, "HERMES_KANBAN_CLAIM_LOCK": None}
+    assert observe_terminal(recovery_terminal, expected) == expected
+
+
+@pytest.fixture
+def recovery_shell(installation, running_case, monkeypatch):
+    from agent.delegation_context import delegated_child_subprocess_env
+
+    record, task, workspace = running_case
+    worker_env = dict(os.environ, HERMES_HOME=str(installation / "profiles" / "maintenance"))
+    _pin_card_worker(worker_env, task, workspace)
+    shell_env = delegated_child_subprocess_env(worker_env)
+    for name, value in shell_env.items():
+        monkeypatch.setenv(name, value)
+    return record, task
+
+
+def test_recover_post_returns_started_then_healthy_even_after_recovered_publication(
+        installation, recovery_shell, monkeypatch, capsys):
+    from agent.delegation_context import DELEGATED_CHILD_ENV_MARKER
+    from hermes_cli.oma_maintenance import main, publish
+
+    record, task = recovery_shell
+    key = "ab" * 32
+    key_file = installation / "recovery.key"
+    key_file.write_text(key)
+    key_file.chmod(0o600)
+    monkeypatch.setenv("OMA_APP_MANAGER_RECOVERY_KEY_FILE", str(key_file))
+    statuses = iter(("started", "healthy"))
+    requests = []
+
+    class Bridge(BaseHTTPRequestHandler):
+        def do_POST(self):
+            requests.append((self.path, self.headers.get("Authorization"), self.headers.get("Content-Length")))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": next(statuses)}).encode())
+
+        def log_message(self, format, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Bridge) as bridge:
+        monkeypatch.setenv("OMA_APP_MANAGER_URL", f"http://127.0.0.1:{bridge.server_port}")
+        serving = Thread(target=bridge.serve_forever)
+        serving.start()
+        try:
+            for status in ("started", "healthy"):
+                assert main(["recover", record["id"]]) == 0
+                output = capsys.readouterr()
+                assert not output.err and json.loads(output.out) == {"status": status}
+                if status == "started":
+                    with monkeypatch.context() as publisher:
+                        publisher.delenv(DELEGATED_CHILD_ENV_MARKER)
+                        publish({**record, "state": "recovered", "last_seen": record["last_seen"] + 1})
+        finally:
+            bridge.shutdown()
+            serving.join(timeout=5)
+    assert requests == [(f"/incidents/{record['id']}/recover", f"Bearer {key}", "0")] * 2
+    with connect_closing(board="maintenance") as conn:
+        stored = kb.get_task(conn, task.id)
+    assert stored and stored.status == "running"  # The agent, not the helper, settles the card.
+
+
+@pytest.mark.parametrize("args", [[], ["extra"]])
+def test_recover_requires_exactly_one_incident_id(args):
+    from hermes_cli.oma_maintenance import main
+
+    if args:
+        args = [str(uuid4()), *args]
+    with pytest.raises(SystemExit, match="2"):
+        main(["recover", *args])
+
+
+@pytest.mark.parametrize("case,diagnostic", [("bad-id", "UUID"), ("off-board", "Maintenance card"),
+                                            ("outside-worker", "Maintenance card"), ("wrong-task", "Maintenance card"),
+                                            ("blocked", "Maintenance card"), ("unmanaged", "not managed")])
+def test_recover_refuses_outside_its_managed_running_card(recovery_shell, monkeypatch, capsys, case, diagnostic):
+    from hermes_cli.oma_maintenance import main
+    from hermes_cli.oma_workspace import integration_bindings
+
+    record, task = recovery_shell
+    if case == "off-board":
+        monkeypatch.setenv("HERMES_KANBAN_BOARD", "default")
+    if case == "outside-worker":
+        monkeypatch.delenv("HERMES_KANBAN_WORKSPACE")
+    if case == "wrong-task":
+        monkeypatch.setenv("HERMES_KANBAN_WORKSPACE", str(kb.workspaces_root("maintenance") / "t_unrelated"))
+    if case == "blocked":
+        from agent.delegation_context import DELEGATED_CHILD_ENV_MARKER
+        with monkeypatch.context() as unpinned:
+            unpinned.delenv(DELEGATED_CHILD_ENV_MARKER)
+            with connect_closing(board="maintenance") as conn:
+                assert kb.block_task(conn, task.id, reason="Blocked on host access.")
+    if case == "unmanaged":
+        kb.board_metadata_path("maintenance").write_text("{}")
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("refused input must not call the recovery bridge")
+
+    monkeypatch.setattr(integration_bindings, "_bridge_json", unexpected)
+    assert main(["recover", "not/a-uuid" if case == "bad-id" else record["id"]]) == 1
+    output = capsys.readouterr()
+    assert not output.out and diagnostic in output.err
+
+
+@pytest.mark.parametrize("response", ["inactive", "busy", "unsafe", "stale", "attempted", "failed",
+                                      "untrusted secret", TimeoutError("untrusted secret"), PermissionError("untrusted secret")])
+def test_recover_discloses_only_bounded_status_or_actionable_error(recovery_shell, monkeypatch, capsys, response):
+    from hermes_cli.oma_maintenance import main
+    from hermes_cli.oma_workspace import integration_bindings
+
+    record, _ = recovery_shell
+
+    def bridge(method, path, key_env, *, limit, timeout, provision):
+        assert (method, path, key_env) == ("POST", f"/incidents/{record['id']}/recover", "OMA_APP_MANAGER_RECOVERY_KEY_FILE")
+        assert 0 < limit <= 4096 and 30 <= timeout <= 40 and provision
+        if isinstance(response, Exception):
+            raise response
+        return {"status": response, "extra": "untrusted secret"}
+
+    monkeypatch.setattr(integration_bindings, "_bridge_json", bridge)
+    code = main(["recover", record["id"]])
+    output = capsys.readouterr()
+    assert "untrusted secret" not in output.out + output.err
+    if response in ("inactive", "busy", "unsafe", "stale", "attempted", "failed"):
+        assert code == 0 and json.loads(output.out) == {"status": response}
+    else:
+        assert code == 1 and not output.out and "operator" in output.err

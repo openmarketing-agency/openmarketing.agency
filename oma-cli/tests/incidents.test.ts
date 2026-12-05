@@ -8,6 +8,7 @@ import { serveHostAppManager } from '../src/host-app-manager';
 const crash: IncidentInput = { source: 'catalog', target: 'wordpress', app_id: 'wordpress', instance_id: 'instance',
   deployment_id: 'cdc5d2c4-8261-4614-9d1e-cb0375dc0a03', evidence: { reason: 'exited', services: [{ service: 'wordpress', state: 'exited', exit_code: 1 }] } };
 const operator = 'a'.repeat(64), inventory = 'b'.repeat(64), incidents = 'c'.repeat(64);
+const recoveryKey = 'd'.repeat(64);
 
 async function fixture(use: (path: string) => void | Promise<void>) {
   const dir = mkdtempSync(join(tmpdir(), 'oma-incidents-'));
@@ -107,5 +108,30 @@ test('private incident bridge scopes GETs to its own audience and validates quer
     expect(result.headers.get('cache-control')).toBe('no-store');
     expect(await result.json()).toEqual({ incidents: [first], next_cursor: null });
     expect(await (await request('/incidents/' + first.id, incidents)).json()).toEqual({ incident: first });
+  } finally { await server.close(); store.close(); }
+}));
+
+test('only the Maintenance recovery audience can request recovery of an exact incident', () => fixture(async dir => {
+  const store = incidentJournal(dir);
+  const row = store.record(crash);
+  const requests: string[] = [];
+  const server = serveHostAppManager({ port: 0, operatorKey: operator, inventoryKey: inventory,
+    incidentReader: { key: incidents, journal: store },
+    incidentRecovery: { key: recoveryKey, recover: async id => { requests.push(id); return 'started'; } }, adapter: {
+      inventory: async () => ({ instance_id: null, initialized: false, apps: [] }),
+      preview: async () => ({ revision: '', steps: [] }), execute: async () => {},
+    } });
+  const route = `/incidents/${row.id}/recover`;
+  const request = (path: string, key: string, method = 'POST') => fetch(`http://127.0.0.1:${server.port}${path}`, {
+    method, headers: { authorization: 'Bearer ' + key },
+  });
+  try {
+    for (const other of [operator, inventory, incidents]) expect((await request(route, other)).status).toBe(403);
+    expect((await request('/apps', recoveryKey, 'GET')).status).toBe(403);
+    expect((await request(route, recoveryKey, 'GET')).status).toBe(403);
+    expect((await request('/incidents/not-a-uuid/recover', recoveryKey)).status).toBe(403);
+    expect(requests).toEqual([]);
+    expect(await (await request(route, recoveryKey)).json()).toEqual({ status: 'started' });
+    expect(requests).toEqual([row.id]);
   } finally { await server.close(); store.close(); }
 }));

@@ -407,8 +407,17 @@ describe('native lifecycle', () => {
       expect(lstatSync(inventoryKey).mode & 0o777).toBe(0o400);
       expect(lstatSync(operatorPath).mode & 0o777).toBe(0o400);
 
+      const recoveryPath = join(readerDir, 'recovery.key');
+      const recoveryValue = readFileSync(recoveryPath, 'utf8');
+      expect(lstatSync(recoveryPath).mode & 0o777).toBe(0o400);
+      expect(lstatSync(recoveryPath).uid).toBe(f.options.identity.uid);
+      expect(recoveryValue).toBe(credentials.recoveryKey);
+      expect(new Set(Object.values(credentials).filter(value => typeof value === 'string')).size).toBe(6);
+      expect(JSON.stringify(f.launches)).not.toContain(recoveryValue);
+      expect(workspace.env.OMA_APP_MANAGER_RECOVERY_KEY_FILE).toBeUndefined();
       for (const worker of f.launches.slice(0, 2)) {
-        expect(Object.keys(worker.env).some(key => /^OMA_(CONNECTOR|APP_MANAGER|EXTERNAL_MCP_ADMIN)/.test(key))).toBe(false);
+        expect(Object.entries(worker.env).filter(([key]) => /^OMA_(CONNECTOR|APP_MANAGER|EXTERNAL_MCP_ADMIN)/.test(key)))
+          .toEqual([['OMA_APP_MANAGER_URL', 'http://127.0.0.1:8644'], ['OMA_APP_MANAGER_RECOVERY_KEY_FILE', recoveryPath]]);
         expect(worker).not.toHaveProperty('privateInput');
       }
       const launcher = join(f.options.releaseDir, f.paths.commands.hermes);

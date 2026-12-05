@@ -35,8 +35,6 @@ const decode = (row: Row) => recordSchema.parse({ ...row, evidence: JSON.parse(r
 const keyFor = (incident: Pick<IncidentInput, 'source' | 'target' | 'instance_id' | 'deployment_id'>) =>
   JSON.stringify([incident.source, incident.instance_id, incident.deployment_id ?? incident.target]);
 const retention = 90 * 24 * 60 * 60_000;
-// Allow a startup sample and two healthy samples before escalating an open incident.
-const catalogVerificationWindow = 105_000;
 
 export function incidentQuery(query: IncidentQuery) {
   const limit = query.limit ?? 25;
@@ -134,17 +132,14 @@ export function incidentJournal(oma: string) {
       delivery = CASE WHEN NOT attempted AND source != 'core' THEN 'skipped' ELSE delivery END,
       retry_at = 0 WHERE subject = ? AND state = 'open'`, [now, keyFor(subject)]);
   }
-  const recoveryExists = db.query<{ incident_id: string }, [string]>('SELECT incident_id FROM catalog_recovery WHERE incident_id = ?');
-  const catalogRecoveryAttempted = (id: string) => recoveryExists.get(id) !== null;
-  function claimCatalogRecovery(id: string, now: number) {
+  function claimCatalogRecovery(id: string) {
+    // Keep the legacy column neutral on rollback; recovery never delays delivery.
     return db.run(`INSERT OR IGNORE INTO catalog_recovery (incident_id, verify_until)
-      SELECT id, ? FROM incident WHERE id = ? AND state = 'open' AND source = 'catalog'`, [now + catalogVerificationWindow, id]).changes === 1;
+      SELECT id, 0 FROM incident WHERE id = ? AND state = 'open' AND source = 'catalog' AND task_id IS NOT NULL`, [id]).changes === 1;
   }
   const due = db.transaction((now = Date.now()): Pending | null => {
-    const row = db.query<Row & { revision: number; failures: number }, [number, number]>(`SELECT ${fields}, revision, failures
-      FROM incident WHERE revision > sent AND retry_at <= ? AND (state != 'open' OR NOT EXISTS (
-        SELECT 1 FROM catalog_recovery WHERE incident_id = incident.id AND verify_until > ?
-      )) ORDER BY retry_at, first_seen, id LIMIT 1`).get(now, now);
+    const row = db.query<Row & { revision: number; failures: number }, [number]>(`SELECT ${fields}, revision, failures
+      FROM incident WHERE revision > sent AND retry_at <= ? ORDER BY retry_at, first_seen, id LIMIT 1`).get(now);
     if (!row) return null;
     const { revision, failures, ...incident } = row;
     db.run('UPDATE incident SET attempted = 1 WHERE id = ?', [incident.id]);
@@ -165,7 +160,7 @@ export function incidentJournal(oma: string) {
     db.run('UPDATE incident SET retry_at = ?, failures = ? WHERE id = ?', [now + delay, failures + 1, incident.id]);
   }
   const prune = (now = Date.now()) => db.run("DELETE FROM incident WHERE state = 'recovered' AND sent = revision AND last_seen < ?", [now - retention]);
-  return { get, list, record, recover, catalogRecoveryAttempted, claimCatalogRecovery, due, delivered, retry, prune,
+  return { get, list, record, recover, claimCatalogRecovery, due, delivered, retry, prune,
     summary: () => summary(db), close: () => db.close() };
 }
 export type IncidentReader = Pick<ReturnType<typeof incidentJournal>, 'get' | 'list'>;

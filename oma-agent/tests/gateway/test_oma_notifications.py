@@ -157,7 +157,7 @@ def _incident(state="open", last_seen=200):
 
 
 def _attention_sources(home, monkeypatch, prompts):
-    """An open incident, an onboarding plan ready for review, and Console prompts."""
+    """A blocked incident, an onboarding plan ready for review, and Console prompts."""
     from gateway.platforms import api_server_authority_runs
     from hermes_cli import oma_maintenance
     from hermes_cli.oma_workspace.onboarding import BOARD, RESEARCH
@@ -167,6 +167,8 @@ def _attention_sources(home, monkeypatch, prompts):
     (profile / "config.yaml").write_text("{}\n")
     oma_maintenance.ensure()
     task_id = oma_maintenance.publish(_incident())["task_id"]
+    with connect_closing(board="maintenance") as conn:
+        assert kanban_db.block_task(conn, task_id, reason="Docker access requires the host operator.")
     kanban_db.create_board(BOARD)
     with connect_closing(board=BOARD) as conn:
         for index, card in enumerate(RESEARCH):
@@ -201,7 +203,8 @@ async def test_incident_onboarding_and_console_alerts_carry_their_actions(worksp
 
     incident = alerts["incident"].button_text
     assert f"{CONSOLE}/incidents?incident={INCIDENT_ID}#incident-detail" in incident
-    assert "docker" in incident and "Docker unavailable" in incident and "smallest fix" in incident
+    assert "docker" in incident and "Docker unavailable" in incident and "Check the Maintenance card" in incident
+    assert alerts["incident"].buttons[0].label == "Retry Maintenance"
     assert f"{CONSOLE}/onboarding/progress" in alerts["input"].button_text
     assert "Reply to this message with the changes you want." in alerts["input"].button_text
     question = alerts["console_input"].button_text
@@ -212,7 +215,7 @@ async def test_incident_onboarding_and_console_alerts_carry_their_actions(worksp
     assert "send: allow " in alerts["tool_approval"].plain_text and "send: fix " in alerts["incident"].plain_text
     send.assert_not_awaited()
     await OmaNotifications(home).tick(runner)
-    assert buttons.await_count == 6
+    assert buttons.await_count == 7
 
     oma_maintenance.publish(_incident("recovered", 300))
     (source / "brand").mkdir()
@@ -220,7 +223,7 @@ async def test_incident_onboarding_and_console_alerts_carry_their_actions(worksp
     prompts.clear()
     assert read_attention(home, "incident") == read_attention(home, "input") == ([], False)
     await service.tick(runner)
-    assert buttons.await_count == 6
+    assert buttons.await_count == 7
 
 
 @pytest.mark.asyncio
@@ -268,9 +271,9 @@ async def test_alert_chat_answers_console_prompts_fixes_incidents_and_confirms_o
     assert not late.ok and late.final and "already answered" in late.message
     assert "approve" in await intercept(chat_event("maybe", reply_to=sent[group + "🔔 An OMA Console action needs approval"]))
 
-    # An incident reply asks Maintenance to fix it and puts the authorization on its card.
-    fixed = await intercept(chat_event("fix", reply_to=sent[group + "⚠️ An OMA incident opened"]))
-    assert fixed.startswith("🛠️ Ana (telegram) asked Maintenance to fix this incident.")
+    # An incident reply retries the blocked work, not authorizes a disruptive restart.
+    fixed = await intercept(chat_event("fix", reply_to=sent[group + "⚠️ Maintenance needs help with an OMA incident"]))
+    assert fixed.startswith("🛠️ Ana (telegram) asked Maintenance to retry this incident.")
     with connect_closing(board="maintenance") as conn:
         [note] = kanban_db.list_comments(conn, incident_task)
     assert note.author == "Ana (telegram)" and "smallest fix" in note.body

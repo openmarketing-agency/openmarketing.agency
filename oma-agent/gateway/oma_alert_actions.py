@@ -121,11 +121,10 @@ def build_alert(kind: AlertKind, item: AttentionItem, url: str, *, details_above
     code = item_code(kind, item)
     link = url + item.path if url else ""
     if kind == "incident":
-        lines = ["⚠️ An OMA incident opened", item.label, item.reason, "Open in OMA: " + link if link else "",
-                 "Ask Maintenance to fix it: this authorizes the smallest fix for this incident, including "
-                 "restarting the affected services. Destructive or credential changes still need your approval."]
+        lines = ["⚠️ Maintenance needs help with an OMA incident", item.label, item.reason,
+                 "Open in OMA: " + link if link else "", "Check the Maintenance card for what is blocked and how to help."]
         return OmaAlert(kind, code, "\n\n".join(filter(None, lines)),
-                        (AlertButton("Ask Maintenance to fix", "fix", code, "primary"),), "",
+                        (AlertButton("Retry Maintenance", "fix", code, "primary"),), "",
                         f'Reply "fix" to this message, or send: fix {code}')
     if kind == "input":
         lines = ["📋 Your onboarding plan is ready for review", item.label, item.reason,
@@ -347,8 +346,8 @@ def _fix(home: Path, record: dict, actor: str) -> ActionResult:
         return ActionResult(False, "Your request is on the incident card, but the Maintenance board is paused. "
                                    "Resume it in OMA.")
     detail = ("It is queued." if outcome == "queued"
-              else "Maintenance is already on it; your authorization is on its card.")
-    return ActionResult(True, f"🛠️ {actor} asked Maintenance to fix this incident. {detail}", final=True)
+              else "Maintenance is already on it; your request is on its card.")
+    return ActionResult(True, f"🛠️ {actor} asked Maintenance to retry this incident. {detail}", final=True)
 
 
 def _onboarding(home: Path, record: dict, actor: str, action: str, body: str) -> ActionResult:
@@ -617,7 +616,7 @@ def _reply_action(kind: str, text: str) -> str:
 _HINTS = {
     "approval": 'Reply "approve" to approve this publication (code {code}).',
     "tool_approval": 'Reply "approve" to run it once, or "deny" (code {code}).',
-    "incident": 'Reply "fix" to ask Maintenance to fix this incident (code {code}).',
+    "incident": 'Reply "fix" to ask Maintenance to retry this incident (code {code}).',
 }
 
 

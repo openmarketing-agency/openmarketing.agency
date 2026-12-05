@@ -6,7 +6,7 @@ import { now } from './app-manager/core/fs';
 import { acquireLock } from './app-manager/core/lock';
 import type { InstalledApp } from './app-manager/schemas';
 import { catalogComposeArgs, catalogConfigured, catalogDependencies, catalogStartOrder, checkCatalogLock, readCatalogApps, runCatalogDocker } from './catalog-runtime';
-import type { Incident } from './incidents';
+import type { incidentJournal } from './incidents';
 
 type ServiceObservation = {
   service: string; state: string; health?: string; exit_code?: number;
@@ -19,6 +19,8 @@ export type CatalogObservation = {
   services: ServiceObservation[];
 };
 export type CatalogHealthSample = { instanceId: string; observations: CatalogObservation[] };
+export type CatalogRecoveryStatus = 'started' | 'healthy' | 'inactive' | 'busy' | 'unsafe' | 'stale' | 'attempted' | 'failed';
+type RecoveryJournal = Pick<ReturnType<typeof incidentJournal>, 'get' | 'claimCatalogRecovery'>;
 
 const listFormat = '{"container_id":{{json .ID}},"service":{{json (.Label "com.docker.compose.service")}}}';
 // Never request the inspect environment, mounts, health log, or error text.
@@ -134,7 +136,7 @@ async function withCatalogHealth<T>(oma: string, docker: DockerOptions | undefin
       observations.set(id, observation);
     }
     scan.throwIfAborted();
-    return await use(ctx, { instanceId, observations: [...observations.values()] }, byId);
+    return await release.run(() => use(ctx, { instanceId, observations: [...observations.values()] }, byId));
   } finally { await release(); }
 }
 
@@ -142,29 +144,35 @@ export function readCatalogHealth(oma: string, docker?: DockerOptions, signal?: 
   return withCatalogHealth(oma, docker, signal, (_ctx, sample) => sample);
 }
 
-export async function recoverCatalogContainers(oma: string, candidates: Incident[], claim: (incident: Incident) => boolean,
-  docker?: DockerOptions, signal?: AbortSignal) {
-  // Re-read under the same mutex as lifecycle mutations. The first sample can
-  // have been superseded by an operator stop, update, or Docker recovery.
-  return withCatalogHealth(oma, docker, signal, async (ctx, sample, apps) => {
+/** Called only by the incident recovery bridge, never by a monitoring tick. */
+export async function recoverCatalogContainers(oma: string, id: string, journal: RecoveryJournal,
+  { docker, signal, blocked = () => false }: { docker?: DockerOptions; signal?: AbortSignal; blocked?: () => boolean } = {}): Promise<CatalogRecoveryStatus> {
+  if (blocked()) return 'busy';
+  const incident = journal.get(id);
+  if (!incident?.app_id || incident.source !== 'catalog' || !incident.deployment_id) return 'stale';
+  const appId = incident.app_id;
+  // Revalidate the target under the lifecycle lock; the alert is not current state.
+  return await withCatalogHealth<CatalogRecoveryStatus>(oma, docker, signal, async (ctx, sample, apps) => {
     const observed = new Map(sample.observations.map(app => [app.appId, app]));
+    const app = observed.get(appId);
+    if (!app || incident.instance_id !== sample.instanceId || app.deploymentId !== incident.deployment_id) return 'stale';
+    if (app.state === 'inactive') return 'inactive';
+    if (app.state === 'healthy') return 'healthy';
+    if (app.reason === 'starting') return 'busy';
+    if (app.reason !== 'exited' || incident.evidence.reason === 'restart_loop' ||
+        [...catalogDependencies(apps.get(app.appId)!)].some(dep => observed.get(dep)?.state !== 'healthy')) return 'unsafe';
+    const exited = app.services.flatMap(service => service.state === 'exited' && service.container_id ? [service.container_id] : []);
+    if (!exited.length) return 'unsafe';
+    if (blocked()) return 'busy';
     const deadline = AbortSignal.timeout(12_000);
     const recovery = signal ? AbortSignal.any([signal, deadline]) : deadline;
-    let failed = false;
-    for (const candidate of candidates) {
-      recovery.throwIfAborted();
-      if (!candidate.app_id || candidate.instance_id !== sample.instanceId) continue;
-      const app = observed.get(candidate.app_id);
-      if (app?.reason !== 'exited' || app.deploymentId !== candidate.deployment_id) continue;
-      if ([...catalogDependencies(apps.get(app.appId)!)].some(id => observed.get(id)?.state !== 'healthy')) continue;
-      const exited = app.services.flatMap(service => service.state === 'exited' && service.container_id ? [service.container_id] : []);
-      if (!exited.length || !claim(candidate)) continue;
-      // IDs are full-length and came from the pinned project's managed, non-one-off services.
-      // `start` preserves the existing container and does not cycle the rest of the project.
-      const { code } = await runCatalogDocker(ctx, ['start', ...exited], { signal: recovery, capture: 'stderr' });
-      if (code !== 0) failed = true;
-    }
-    if (failed) throw new Error('Could not start one or more exited catalog containers.');
-    return sample;
-  });
+    recovery.throwIfAborted();
+    const current = journal.get(id);
+    if (current?.state !== 'open' || current.evidence.reason === 'restart_loop') return 'stale';
+    if (!current.task_id) return 'busy'; // The Kanban worker may start just before its receipt arrives.
+    if (!journal.claimCatalogRecovery(id)) return 'attempted';
+    // IDs came from the pinned project's managed, non-one-off containers. Do not cycle the project.
+    const { code } = await runCatalogDocker(ctx, ['start', ...exited], { signal: recovery, capture: 'stderr' });
+    return code === 0 ? 'started' : 'failed';
+  }) ?? 'busy';
 }

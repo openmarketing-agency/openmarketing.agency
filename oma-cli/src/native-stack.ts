@@ -507,8 +507,12 @@ export function nativeStack(dir: string, project: string, checkout = false) {
         hasOwner: async () => (await import('./owner-bootstrap')).consoleOwnerBootstrap(dir, hostDocker(), checkout ? 'dev' : 'installed').hasInstallationOwner(),
         activate: async transition => (await import('./hosting-settings-apply')).queueHostingApply(dir, transition),
       });
+      const catalogBlocked = () => Boolean(browserWork) || stackOperationRunning(oma);
+      const recoveryJournal = journal;
       bridge = startNativeAppManager({ oma, ports: pin.settings.ports, credentials: await agent.appManagerCredentials(), docker: catalogDocker(),
         incidents: journal ?? { list() { throw new AppBridgeError('unavailable'); }, get() { throw new AppBridgeError('unavailable'); } },
+        recoverIncident: recoveryJournal ? id => recoverCatalogContainers(oma, id, recoveryJournal,
+          { docker: catalogDocker(), signal: abort.signal, blocked: catalogBlocked }) : undefined,
         consoleDomain: createConsoleDomainControl(dir, {
           running: pin.settings, browser, ready: () => phase === 'ready',
           isCurrent,
@@ -550,10 +554,9 @@ export function nativeStack(dir: string, project: string, checkout = false) {
         return core ? [core, ...apps] : apps;
       } });
       if (journal && monitoring) monitorWork = incidentMonitor(journal, warn).run({ signal: abort.signal,
-        blocked: () => Boolean(browserWork) || stackOperationRunning(oma),
+        blocked: catalogBlocked,
         probeCore: async () => (await agent.readiness()).services,
         probe: () => readCatalogHealth(oma, catalogDocker(), abort.signal),
-        restore: (candidates, claim) => recoverCatalogContainers(oma, candidates, claim, catalogDocker(), abort.signal),
         publish: incident => agent.maintenance(incident) });
       await ended;
       abort.signal.throwIfAborted();

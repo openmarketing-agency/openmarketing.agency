@@ -129,15 +129,21 @@ for (const exit_code of [0, 137]) {
       const monitor = incidentMonitor(journal);
       const sample = await readCatalogHealth(oma, docker);
       monitor.observe(sample, 1);
-      await monitor.reconcile(sample, (candidates, claim) => recoverCatalogContainers(oma, candidates, claim, docker), 30_000);
-      expect(journal.due(30_000)).toBeNull();
+      monitor.observe(sample, 30_000);
+      const [incident] = journal.list().incidents;
+      expect(incident?.state).toBe('open');
+      const recover = () => recoverCatalogContainers(oma, incident!.id, journal, { docker });
+      expect(await recover()).toBe('busy'); // no Maintenance receipt yet
+      await monitor.deliver(async received => { expect(received.id).toBe(incident!.id); return 't_maintenance'; }, 30_000);
+      expect((await calls()).some(({ args }) => args[0] === 'start')).toBe(false);
+      expect(await recover()).toBe('started');
+      expect(await recover()).toBe('healthy');
       expect((await calls()).filter(({ args }) => args[0] === 'start').map(({ args }) => args)).toEqual([['start', containerId(1)]]);
       const healthy = await readCatalogHealth(oma, docker);
       monitor.observe(healthy, 60_000);
       expect(journal.summary().open).toBe(1);
       monitor.observe(healthy, 90_000);
-      expect(journal.list().incidents).toEqual([expect.objectContaining({ target: 'wordpress', state: 'recovered', delivery: 'skipped' })]);
-      expect(journal.due(150_000)).toBeNull();
+      expect(journal.due(90_000)?.incident).toMatchObject({ target: 'wordpress', state: 'recovered', task_id: 't_maintenance' });
     } finally { journal.close(); }
   }));
 }
@@ -152,36 +158,25 @@ for (const result of ['failed start', 'operator stop', 'replacement deployment']
       { app: 'wordpress', project, service: 'wordpress', container_id: containerId(1), state: 'exited' },
       { app: 'traefik', project: ingress, service: 'traefik', container_id: containerId(2), state: 'running', health: 'healthy' },
     ] });
-    const warnings: string[] = [];
     const down = await readCatalogHealth(oma, docker);
-    const restore: Parameters<ReturnType<typeof incidentMonitor>['reconcile']>[1] =
-      (candidates, claim) => recoverCatalogContainers(oma, candidates, claim, docker);
     const firstJournal = incidentJournal(oma);
+    let id: string;
     try {
-      const monitor = incidentMonitor(firstJournal, message => warnings.push(message));
+      const monitor = incidentMonitor(firstJournal);
       monitor.observe(down, 1);
+      monitor.observe(down, 30_000);
+      await monitor.deliver(async () => 't_maintenance', 30_000);
+      id = firstJournal.list().incidents[0]!.id;
       if (result === 'operator stop') await ctx.saveApp({ ...await ctx.app('wordpress'), desired_state: 'stopped' });
       if (result === 'replacement deployment') await install('wordpress');
-      await monitor.reconcile(down, restore, 30_000);
-      if (result === 'operator stop') {
-        expect(firstJournal.summary()).toEqual({ pending: 0, open: 0 });
-      }
-      if (result === 'failed start') {
-        expect(warnings).toEqual(['Automatic catalog recovery could not be completed. Check the incident and app logs.']);
-        expect(firstJournal.due(90_000)).toBeNull();
-      }
+      expect(await recoverCatalogContainers(oma, id, firstJournal, { docker })).toBe(
+        result === 'operator stop' ? 'inactive' : result === 'replacement deployment' ? 'stale' : 'failed');
     } finally { firstJournal.close(); }
     if (result === 'failed start') {
       const reopened = incidentJournal(oma);
       try {
-        const monitor = incidentMonitor(reopened);
-        monitor.observe(down, 120_000);
-        await monitor.reconcile(down, restore, 150_000);
-        await monitor.deliver(async incident => {
-          expect(incident).toMatchObject({ target: 'wordpress', state: 'open', evidence: { reason: 'exited' } });
-          return 't_needs_triage';
-        }, 150_000);
-        expect(reopened.list().incidents[0]?.task_id).toBe('t_needs_triage');
+        expect(await recoverCatalogContainers(oma, id!, reopened, { docker })).toBe('attempted');
+        expect(reopened.get(id!)).toMatchObject({ target: 'wordpress', state: 'open', task_id: 't_maintenance' });
       } finally { reopened.close(); }
     }
     expect((await calls()).filter(({ args }) => args[0] === 'start').map(({ args }) => args))

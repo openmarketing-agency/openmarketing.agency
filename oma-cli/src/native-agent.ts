@@ -409,6 +409,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   const inventoryPath = join(inventoryPrivate, 'inventory.key');
   const provisionPrivate = join(omaDir, 'app-provision-private');
   const provisionPath = join(provisionPrivate, 'provision.key');
+  const recoveryPath = join(inventoryPrivate, 'recovery.key');
   const logs = join(omaDir, 'logs');
   const dashboardKey = join(home, '.oma-dashboard-token');
   const agentPorts = { gateway: ports.gateway, kanban: ports.dashboard, workspace: ports.workspace };
@@ -512,6 +513,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     const incidentKey = key(join(keys, 'incidents.key'), consoleIdentity);
     const inventoryKey = key(inventoryPath, identity);
     const provisionKey = key(provisionPath, identity);
+    const recoveryKey = key(recoveryPath, identity);
     const consoleAdminPath = join(keys, 'external-mcp-admin.key');
     const consoleAdmin = readKey(consoleAdminPath, consoleIdentity);
     const agentAdmin = readKey(externalAdminPath, identity);
@@ -519,7 +521,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
       throw new Error('The protected External MCP administration credentials do not match.');
     }
     const externalKey = consoleAdmin ?? agentAdmin ?? randomBytes(32).toString('hex');
-    const audiences = [operatorKey, incidentKey, inventoryKey, provisionKey, externalKey, originals.gateway, originals.workspace];
+    const audiences = [operatorKey, incidentKey, inventoryKey, provisionKey, recoveryKey, externalKey, originals.gateway, originals.workspace];
     if (new Set(audiences).size !== audiences.length) {
       throw new Error('OMA credential audiences must use different keys.');
     }
@@ -531,7 +533,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
       chmodSync(provisionPrivate, 0o710);
       credentialsChanged = true;
     }
-    return { operatorKey, incidentKey, inventoryKey, provisionKey, credentialsChanged };
+    return { operatorKey, incidentKey, inventoryKey, provisionKey, recoveryKey, credentialsChanged };
   }
 
   async function prepare(release: ReturnType<typeof runtime>, provisionMissing = false, signal?: AbortSignal) {
@@ -699,6 +701,10 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
           settings.OMA_EXTERNAL_MCP_ENDPOINTS_FILE = join(omaDir, 'external-mcp-endpoints.json');
           if (service === 'gateway') Object.assign(settings, { API_SERVER_ENABLED: 'true', API_SERVER_HOST: '127.0.0.1', API_SERVER_PORT: String(ports.gateway) });
           if (service === 'kanban') settings.HERMES_DASHBOARD_SESSION_TOKEN = `file:${dashboardKey}`;
+          if (service !== 'workspace' && ports.appManager !== undefined) Object.assign(settings, {
+            OMA_APP_MANAGER_URL: `http://127.0.0.1:${ports.appManager}`,
+            OMA_APP_MANAGER_RECOVERY_KEY_FILE: recoveryPath,
+          });
           if (service === 'workspace') Object.assign(settings, { OMA_WORKSPACE_HOST: '127.0.0.1', OMA_WORKSPACE_PORT: String(ports.workspace),
             OMA_WORKSPACE_API_KEY_FILE: join(home, '.oma', 'workspace.key'), HERMES_DASHBOARD_PORT: String(ports.dashboard) });
           if (service === 'workspace' && ports.appManager !== undefined) Object.assign(settings, {
