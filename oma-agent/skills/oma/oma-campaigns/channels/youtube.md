@@ -37,6 +37,9 @@ Kinds are explained in `references/social-publishing.md`.
 - Questions about price, stock, sizing, an order, a discount or a complaint get a short public reply that invites the person to message the brand. Don't answer them in full in public. YouTube has no direct messages: point to the help or product page, or the brand's contact address.
 - Don't paste the same reply under many videos.
 
+## What the review shows
+Every review or approval request shows the video or Short itself (or its storyboard), with the title, description, thumbnail and chapters. Publish it as one asset and attach the thumbnail. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - YouTube, disclosing altered or synthetic content: https://support.google.com/youtube/answer/14328491
 - YouTube spam, deceptive practices and scams policies: https://support.google.com/youtube/answer/2801973

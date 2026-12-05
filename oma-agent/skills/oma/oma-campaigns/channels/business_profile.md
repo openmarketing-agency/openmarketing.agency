@@ -36,6 +36,9 @@ Kinds are explained in `references/social-publishing.md`.
 ## Public questions
 - Reply to questions on reviews in general terms and invite the person to call or message the business. Never confirm personal details in public.
 
+## What the review shows
+Every review or approval request shows the post or profile change as it will appear on the listing, with its image and call-to-action button. Publish it as one asset and attach the screenshot. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - Google Business Profile, prohibited and restricted content in reviews: https://support.google.com/business/answer/3474122
 - HHS, settlement with a dental practice over review replies: https://www.hhs.gov/about/news/2022/12/14/hhs-civil-rights-office-enters-settlement-with-dental-practice-over-disclosures-of-patients-protected-health-information.html

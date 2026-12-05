@@ -33,6 +33,9 @@ Kinds are explained in `references/social-publishing.md`.
 - At most 1 company post a day.
 - Automated messages: 0.
 
+## What the review shows
+Every review or approval request shows the post as it will appear on LinkedIn: the account name and avatar, the exact caption, and every image or video in order, the document pages for a document post, and the link card when the post has a link. Render it as a mock of the LinkedIn post, publish it as one asset, and attach the screenshot. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - LinkedIn Marketing API, posts: https://learn.microsoft.com/linkedin/marketing/community-management/shares/posts-api
 - LinkedIn Professional Community Policies: https://www.linkedin.com/legal/professional-community-policies

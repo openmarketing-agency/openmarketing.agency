@@ -48,6 +48,9 @@ Kinds are explained in `references/social-publishing.md`.
 - Say "we've sent you a DM" only after the private reply went out.
 - Answer general questions, such as care or materials, in public: they help the post.
 
+## What the review shows
+Every review or approval request shows the post as it will appear on Instagram: the account name and avatar, the exact caption, and every image or video in order, the first comment when there is one, and for a carousel every slide. Render it as a mock of the Instagram post, publish it as one asset, and attach the screenshot. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - Instagram private replies: https://developers.facebook.com/docs/messenger-platform/instagram/features/private-replies/
 - Messenger Platform and IG Messaging API policy: https://developers.facebook.com/documentation/business-messaging/messenger-platform/policy

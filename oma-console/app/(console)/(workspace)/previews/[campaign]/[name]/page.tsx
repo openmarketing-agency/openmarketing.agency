@@ -12,6 +12,7 @@ import { AssetControls } from "@/components/asset-controls";
 
 import { PreviewFrame } from "@/components/preview-frame";
 import "../../previews.css";
+import "@/components/preview-frame.css";
 
 export const metadata = { title: "Generated asset" };
 type Props = {

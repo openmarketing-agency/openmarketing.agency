@@ -24,8 +24,7 @@ const fileResponse = z.object({ mediaType: z.string().max(200), content: z.base6
 export type Preview = z.infer<typeof preview>;
 export type PreviewVersion = z.infer<typeof version>;
 
-/** The sandbox shared by the file responses and the Console's iframe: scripts yes, the Console's origin no. */
-export const previewSandbox = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
+export { previewSandbox } from "../preview-links";
 
 const tokenLifetimeSeconds = 12 * 60 * 60;
 

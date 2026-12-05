@@ -242,3 +242,20 @@ def test_saving_from_an_agent_profile_returns_the_approval_link(bundle, clock, m
     assert publications.main(["save"]) == 0
     saved = json.loads(capsys.readouterr().out)
     assert saved["approval_url"] == f"https://oma.example.test/approvals/demo/{saved['id']}"
+
+
+def test_a_draft_names_the_published_asset_that_shows_it(bundle, clock, tmp_path, monkeypatch):
+    from hermes_cli.oma_workspace import previews
+
+    home = setup_campaign(bundle, "approve")
+    monkeypatch.setattr(previews, "get_default_hermes_root", lambda home=None: home_root)
+    home_root = home
+    page = tmp_path / "issue.html"
+    page.write_text("<h1>Issue</h1>")
+    with pytest.raises(publications.PublicationError) as missing:
+        publications.save_publication(home, "demo", AUTHOR, {**POST, "preview": {"name": "issue-1", "version": 1}})
+    assert missing.value.status == 422 and "not published" in str(missing.value)
+    previews.publish("demo", "issue-1", page)
+    saved = publications.save_publication(home, "demo", AUTHOR, {**POST, "preview": {"name": "issue-1", "version": 1}})
+    [listed] = publications.list_publications(home, "demo")["publications"]
+    assert saved["preview"] == listed["preview"] == {"name": "issue-1", "version": 1}

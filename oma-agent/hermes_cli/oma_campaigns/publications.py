@@ -233,6 +233,20 @@ def _prepare_draft(draft: dict) -> tuple[str, bool, list[str]]:
     return payload, "platform" in draft and has_account and (draft["kind"] == "post" or "target" in draft), warnings
 
 
+def _check_preview(home: Path, campaign_id: str, draft: dict) -> None:
+    """A draft's ``preview`` must name a published version of one of this campaign's generated assets."""
+    preview = draft.get("preview") if isinstance(draft, dict) else None
+    if not preview:
+        return
+    from hermes_cli.oma_workspace import previews
+
+    try:
+        previews.version_detail(home / "oma", campaign_id, preview["name"], preview["version"])
+    except previews.PreviewError:
+        raise PublicationError(422, f"Preview {preview['name']} v{preview['version']} is not published for this campaign. "
+                               "Publish it with hermes_cli.oma_workspace.previews first.") from None
+
+
 def _agent_campaign() -> tuple[Path, str, str]:
     profile = get_hermes_home().resolve()
     if profile.parent.name != "profiles" or "__" not in profile.name:
@@ -272,6 +286,7 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
         draft = {key: value for key, value in draft.items() if key != "scheduled_at"}
     draft = account_choice.resolve(home, draft)
     payload, ready, warnings = _prepare_draft(draft)
+    _check_preview(home, campaign_id, draft)
     yolo = config.get("mode", DEFAULT_CAMPAIGN_MODE) == "yolo"
     item_id = publication_id if publication_id is not None else uuid4().hex
     at = _now()

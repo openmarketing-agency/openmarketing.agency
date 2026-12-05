@@ -28,6 +28,9 @@ Kinds are explained in `references/social-publishing.md`.
 ## Limits
 - Marketing templates: at most 1 per person a week.
 
+## What the review shows
+Every review or approval request shows the message as it will appear in the chat, with its template header, body, buttons and any image. Publish it as one asset and attach the screenshot. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - WhatsApp Business messaging policy: https://business.whatsapp.com/policy
 - WhatsApp Cloud API, templates: https://developers.facebook.com/docs/whatsapp/business-management-api/message-templates

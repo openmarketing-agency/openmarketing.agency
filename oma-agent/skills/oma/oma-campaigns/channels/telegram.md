@@ -28,6 +28,9 @@ Kinds are explained in `references/social-publishing.md`.
 ## Limits
 - At most 3 channel posts a day.
 
+## What the review shows
+Every review or approval request shows the message as it will appear in the chat, with any image, link preview or button. Publish it as one asset and attach the screenshot. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - Telegram Bot API: https://core.telegram.org/bots/api
 - Telegram bot FAQ on limits: https://core.telegram.org/bots/faq

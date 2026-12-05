@@ -34,6 +34,9 @@ Kinds are explained in `references/social-publishing.md`.
 - At most 2 Page posts a day.
 - 1 private reply per comment.
 
+## What the review shows
+Every review or approval request shows the post as it will appear on Facebook: the account name and avatar, the exact caption, and every image or video in order and the link card when the post has a link. Render it as a mock of the Facebook post, publish it as one asset, and attach the screenshot. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - Meta Pages API: https://developers.facebook.com/docs/pages-api
 - Messenger Platform policy: https://developers.facebook.com/documentation/business-messaging/messenger-platform/policy

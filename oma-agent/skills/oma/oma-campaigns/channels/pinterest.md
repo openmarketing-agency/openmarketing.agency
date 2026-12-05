@@ -29,6 +29,9 @@ Kinds are explained in `references/social-publishing.md`.
 ## Limits
 - At most 5 pins a day.
 
+## What the review shows
+Every review or approval request shows the post as it will appear on Pinterest: the account name and avatar, the exact caption, and every image or video in order, the pin title and destination link. Render it as a mock of the Pinterest post, publish it as one asset, and attach the screenshot. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - Pinterest API, pins: https://developers.pinterest.com/docs/api/v5/pins-create
 - Pinterest community guidelines: https://policy.pinterest.com/en/community-guidelines

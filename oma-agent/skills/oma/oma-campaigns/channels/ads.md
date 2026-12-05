@@ -16,6 +16,9 @@ The publisher, through the ad platform's official API, after approval. Every cha
 - Budget changes without approval: 0.
 - At most 1 new campaign a week.
 
+## What the review shows
+Every review or approval request shows each creative at its placement size (for example 1080x1080 feed, 1080x1920 story, or the search ad layout), with its headline, body copy, call to action and landing page URL. Publish all creatives as one asset and attach the images. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - Google Ads, government documents and services: https://support.google.com/adspolicy/answer/13156083
 - Google Ads, update to the government documents and services policy (October 2026): https://support.google.com/adspolicy/answer/17260489

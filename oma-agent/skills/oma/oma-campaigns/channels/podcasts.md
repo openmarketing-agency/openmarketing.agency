@@ -16,5 +16,8 @@ OMA finds shows, researches each host and episode, and drafts the pitch and a on
 - At most 1 follow-up per pitch, at least a week later.
 - At most 10 new pitches a week.
 
+## What the review shows
+Every review or approval request shows the pitch email as the host will receive it, and for an episode the title, description and cover art as they will appear in the podcast app. Publish them as one asset and attach the screenshots. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - FTC CAN-SPAM compliance guide: https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business

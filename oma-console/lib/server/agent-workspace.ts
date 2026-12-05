@@ -32,6 +32,7 @@ export const nativeCampaignPublication = z.object({
   content: z.object({ text: z.string(), title: z.string().optional(), media: z.array(z.object({
     asset_id: z.string(), kind: z.enum(["image", "video", "document"]), url: z.string().optional(), alt_text: z.string().optional(),
   })).optional() }),
+  preview: z.object({ name: z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/), version: z.number().int().positive() }).optional(),
   target: z.object({ id: z.string(), url: z.string().optional(), name: z.string().optional(), author_name: z.string().optional(),
     author_handle: z.string().optional(), author_avatar_url: z.string().optional(), text: z.string().optional() }).optional(),
   approval: z.object({ revision: publicationRevision, source: z.enum(["human", "automatic"]), by: z.string().nullable(), at: z.string() }).nullable(),

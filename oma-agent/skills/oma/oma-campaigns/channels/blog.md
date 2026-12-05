@@ -17,6 +17,9 @@ The publisher uses the authorized CMS integration (for example WordPress or Ghos
 - New pages and refreshes stay within the campaign's weekly caps.
 - Programmatic pages go out only when each page has unique, useful content.
 
+## What the review shows
+Every review or approval request shows the rendered post as a reader will see it on the site, at desktop and mobile width, with its title, featured image, headings, images and links. Publish the render as one asset and attach screenshots of the top of the post at both widths. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - Google Search spam policies: https://developers.google.com/search/docs/essentials/spam-policies
 - Creating helpful, reliable, people-first content: https://developers.google.com/search/docs/fundamentals/creating-helpful-content

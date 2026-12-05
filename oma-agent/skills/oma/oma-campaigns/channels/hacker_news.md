@@ -16,6 +16,9 @@ A real person, the maker, from their own account. OMA never writes posts or comm
 - No vote requests: 0.
 - OMA-written text posted to HN: 0.
 
+## What the review shows
+Every review or approval request shows the submission as it will appear: the title, URL, and the first comment from the maker. Publish it as one asset and attach the screenshot. Name it in the draft's `preview`.
+
 ## Sources to re-check
 - Show HN guidelines: https://news.ycombinator.com/showhn.html
 - Hacker News guidelines: https://news.ycombinator.com/newsguidelines.html

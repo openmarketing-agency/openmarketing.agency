@@ -311,6 +311,20 @@ CONSOLE_LINK_GUIDANCE = (
     "`hermes --run-module hermes_cli.oma_workspace.previews publish <campaign> <name> <folder or file>` and send the "
     "`url` it returns. A folder opens at its `index.html`; scripts work. Each publish is a new version, so publish "
     "again after a change and send the new link.\n\n"
+    "## Show the work itself for review\n\n"
+    "Every review or approval request shows the thing itself, rendered the way its reader will see it, never only a "
+    "description, a summary or a file path. For a newsletter or email, that is the rendered issue at desktop and mobile "
+    "width; for a social post, the post as it will appear, with its image or video and the exact caption; for a page, "
+    "the rendered page; for an ad, each creative at its placement size with its copy. Your channel's rules say exactly "
+    "what to render.\n\n"
+    "1. Render it and publish it as one generated asset per deliverable, under a fixed name such as `issue-2026-12-05` "
+    "or `templates`. A change is a new version of the same name, never a new name.\n"
+    "2. Put an image of it in the request too (attach the screenshot to the card, or add it to the message), so it can "
+    "be judged without opening anything.\n"
+    "3. Link the exact version (`links preview <campaign> <name> <version>`), not just the asset.\n"
+    "4. When the work is a publication, save the draft with `\"preview\": {\"name\": ..., \"version\": ...}` naming "
+    "that version; Approvals shows it beside the copy. Publish a new version and update the draft whenever the "
+    "content changes, so what is approved is what was shown.\n\n"
 )
 
 

@@ -11,6 +11,8 @@ import type { CampaignPublication, CampaignPublicationGroup } from "@/lib/server
 import { markdownText } from "@/lib/workspace-document";
 import { MarkdownContent } from "@/components/workspace-document";
 import { PublicationApproval } from "./publication-approval";
+import { PreviewFrame } from "@/components/preview-frame";
+import { previewSandbox } from "@/lib/preview-links";
 import { Button } from "@/components/ui/button";
 
 const platformLabels: Record<string, string> = {
@@ -138,6 +140,13 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
       </header>
 
       <div className="publication-review-body" role="region" aria-label="Publication content" tabIndex={0}>
+        {publication.preview ? <section className="publication-preview" aria-label="How it will look">
+          <h4>How it will look <small>{publication.preview.name} · v{publication.preview.version}</small></h4>
+          <PreviewFrame key={publication.preview.src} src={publication.preview.src} sandbox={previewSandbox}
+            title={`${content.title || accountName} preview`} />
+        </section> : status === "pending_approval" && !content.media.length && <p className="publication-no-preview">
+          No rendered preview attached. Ask the agent to publish how this will look before approving.
+        </p>}
         {target && ((publication.platform === "wordpress" && publication.kind === "post") || publication.kind === "directory-listing"
           ? <figure className="publication-target"><figcaption>
             {publication.kind === "directory-listing" ? "Product website" : "Destination"}{target.author ? `: ${target.author}` : ""}

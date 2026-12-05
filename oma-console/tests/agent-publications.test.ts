@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { approveCampaignPublication, changeCampaignPublicationSchedule, listCampaignPublications, postCampaignPublicationNow } from "../lib/server/agent-publications";
+import { readPreviewToken } from "../lib/server/previews";
 
 test("projects native drafts and submits the displayed revision with the operator ID", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "oma-publication-"));
@@ -22,7 +23,7 @@ test("projects native drafts and submits the displayed revision with the operato
     scheduled_at: "2035-01-01T09:30:00+00:00", schedule_version: 3, schedule_editable: true, can_post_now: true,
   };
   const wordpress = { ...draft, id: "b".repeat(32), kind: "post", platform: "wordpress", status: "published",
-    content: { title: "Launch day", text: "Exact WordPress body" },
+    content: { title: "Launch day", text: "Exact WordPress body" }, preview: { name: "launch-post", version: 2 },
     target: { id: "site", url: "http://blog.local", author_name: "Company Blog" },
     result: { provider_id: "42", url: "http://blog.local/?p=42", published_at: "test" },
     scheduled_at: undefined, schedule_version: undefined, schedule_editable: undefined, can_post_now: undefined,
@@ -63,7 +64,12 @@ test("projects native drafts and submits the displayed revision with the operato
   const page = await listCampaignPublications("demo", 5);
   assert.equal(page.skipped, 0);
   assert.equal(page.nextCursor, 1);
-  const [preview] = page.publications;
+  const [preview, rendered] = page.publications;
+  assert.equal(preview.preview, null, "a draft without an asset shows none");
+  assert.equal(rendered.preview?.name, "launch-post");
+  assert.equal(rendered.preview?.version, 2);
+  const token = rendered.preview?.src.match(/^\/preview-files\/([^/]+)\/$/)?.[1] ?? "";
+  assert.deepEqual(readPreviewToken(token), { campaign: "demo", name: "launch-post", version: 2 }, "the frame opens exactly the named version");
   assert.equal(preview.scheduledAt, draft.scheduled_at);
   assert.equal(preview.scheduleEditable, true);
   assert.equal(preview.canPostNow, true);
