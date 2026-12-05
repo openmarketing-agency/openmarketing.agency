@@ -19,7 +19,7 @@ import { HELPER_IMAGE, TRAEFIK_IMAGE } from './app-manager/docker/images';
 import { Context } from './app-manager/core/context';
 import { publicAppAccessTargets } from './app-manager/apps/domains';
 import { runPublicAccessVerification } from './public-access-check';
-import { readCatalogHealth } from './catalog-health';
+import { readCatalogHealth, recoverCatalogContainers } from './catalog-health';
 import { incidentJournal, incidentSummary, type IncidentInput } from './incidents';
 import { catalogSubject, coreSubject, dockerFailure, incidentMonitor } from './incident-monitor';
 import { dockerImagePlatform, installedBaseEnv, installedDocker, type NativeDockerPin } from './native-docker';
@@ -552,7 +552,9 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       if (journal && monitoring) monitorWork = incidentMonitor(journal, warn).run({ signal: abort.signal,
         blocked: () => Boolean(browserWork) || stackOperationRunning(oma),
         probeCore: async () => (await agent.readiness()).services,
-        probe: async () => readCatalogHealth(oma, catalogDocker(), abort.signal), publish: incident => agent.maintenance(incident) });
+        probe: () => readCatalogHealth(oma, catalogDocker(), abort.signal),
+        restore: (candidates, claim) => recoverCatalogContainers(oma, candidates, claim, catalogDocker(), abort.signal),
+        publish: incident => agent.maintenance(incident) });
       await ended;
       abort.signal.throwIfAborted();
     } catch (error) {

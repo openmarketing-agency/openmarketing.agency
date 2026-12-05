@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { incidentJournal } from '../src/incidents';
 import { incidentMonitor } from '../src/incident-monitor';
+import { readCatalogHealth, recoverCatalogContainers } from '../src/catalog-health';
+import { catalogFixture, containerId } from './fixtures/catalog-runtime';
 
 const app = { appId: 'wordpress', deploymentId: 'cdc5d2c4-8261-4614-9d1e-cb0375dc0a03', services: [] };
 const healthyCore = { gateway: true, kanban: true, workspace: true };
@@ -108,3 +110,81 @@ test('the scheduled scan can record and deliver a native API outage even when th
   expect(calls.sort()).toEqual(['catalog', 'core']);
   expect(journal.list().incidents).toEqual([expect.objectContaining({ target: 'gateway', state: 'open', task_id: 't_gateway' })]);
 }));
+
+for (const exit_code of [0, 137]) {
+  test(`restores WordPress after exit ${exit_code} without touching the healthy database or ingress`, () => catalogFixture(async ({ oma, ctx, docker, configure, install, setScenario, calls }) => {
+    await configure();
+    await install('wordpress');
+    await install('traefik');
+    const project = ctx.appProject('wordpress'), ingress = ctx.appProject('traefik');
+    const wordpress = { app: 'wordpress', project, service: 'wordpress', container_id: containerId(1) };
+    await setScenario({ services: { [project]: ['wordpress', 'db'], [ingress]: ['traefik'] }, containers: [
+      { ...wordpress, state: 'exited', exit_code },
+      { ...wordpress, service: 'db', container_id: containerId(2), state: 'running', health: 'healthy' },
+      { app: 'traefik', project: ingress, service: 'traefik', container_id: containerId(3), state: 'running', health: 'healthy' },
+      { ...wordpress, container_id: containerId(4), oneOff: true, state: 'exited' },
+    ] });
+    const journal = incidentJournal(oma);
+    try {
+      const monitor = incidentMonitor(journal);
+      const sample = await readCatalogHealth(oma, docker);
+      monitor.observe(sample, 1);
+      await monitor.reconcile(sample, (candidates, claim) => recoverCatalogContainers(oma, candidates, claim, docker), 30_000);
+      expect(journal.due(30_000)).toBeNull();
+      expect((await calls()).filter(({ args }) => args[0] === 'start').map(({ args }) => args)).toEqual([['start', containerId(1)]]);
+      const healthy = await readCatalogHealth(oma, docker);
+      monitor.observe(healthy, 60_000);
+      expect(journal.summary().open).toBe(1);
+      monitor.observe(healthy, 90_000);
+      expect(journal.list().incidents).toEqual([expect.objectContaining({ target: 'wordpress', state: 'recovered', delivery: 'skipped' })]);
+      expect(journal.due(150_000)).toBeNull();
+    } finally { journal.close(); }
+  }));
+}
+
+for (const result of ['failed start', 'operator stop', 'replacement deployment'] as const) {
+  test(`automatic recovery respects a ${result}`, () => catalogFixture(async ({ oma, ctx, docker, configure, install, setScenario, calls }) => {
+    await configure();
+    await install('wordpress');
+    await install('traefik');
+    const project = ctx.appProject('wordpress'), ingress = ctx.appProject('traefik');
+    await setScenario({ startError: true, services: { [project]: ['wordpress'], [ingress]: ['traefik'] }, containers: [
+      { app: 'wordpress', project, service: 'wordpress', container_id: containerId(1), state: 'exited' },
+      { app: 'traefik', project: ingress, service: 'traefik', container_id: containerId(2), state: 'running', health: 'healthy' },
+    ] });
+    const warnings: string[] = [];
+    const down = await readCatalogHealth(oma, docker);
+    const restore: Parameters<ReturnType<typeof incidentMonitor>['reconcile']>[1] =
+      (candidates, claim) => recoverCatalogContainers(oma, candidates, claim, docker);
+    const firstJournal = incidentJournal(oma);
+    try {
+      const monitor = incidentMonitor(firstJournal, message => warnings.push(message));
+      monitor.observe(down, 1);
+      if (result === 'operator stop') await ctx.saveApp({ ...await ctx.app('wordpress'), desired_state: 'stopped' });
+      if (result === 'replacement deployment') await install('wordpress');
+      await monitor.reconcile(down, restore, 30_000);
+      if (result === 'operator stop') {
+        expect(firstJournal.summary()).toEqual({ pending: 0, open: 0 });
+      }
+      if (result === 'failed start') {
+        expect(warnings).toEqual(['Automatic catalog recovery could not be completed. Check the incident and app logs.']);
+        expect(firstJournal.due(90_000)).toBeNull();
+      }
+    } finally { firstJournal.close(); }
+    if (result === 'failed start') {
+      const reopened = incidentJournal(oma);
+      try {
+        const monitor = incidentMonitor(reopened);
+        monitor.observe(down, 120_000);
+        await monitor.reconcile(down, restore, 150_000);
+        await monitor.deliver(async incident => {
+          expect(incident).toMatchObject({ target: 'wordpress', state: 'open', evidence: { reason: 'exited' } });
+          return 't_needs_triage';
+        }, 150_000);
+        expect(reopened.list().incidents[0]?.task_id).toBe('t_needs_triage');
+      } finally { reopened.close(); }
+    }
+    expect((await calls()).filter(({ args }) => args[0] === 'start').map(({ args }) => args))
+      .toEqual(result === 'failed start' ? [['start', containerId(1)]] : []);
+  }));
+}

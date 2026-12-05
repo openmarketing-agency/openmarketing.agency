@@ -6,6 +6,7 @@ import { now } from './app-manager/core/fs';
 import { acquireLock } from './app-manager/core/lock';
 import type { InstalledApp } from './app-manager/schemas';
 import { catalogComposeArgs, catalogConfigured, catalogDependencies, catalogStartOrder, checkCatalogLock, readCatalogApps, runCatalogDocker } from './catalog-runtime';
+import type { Incident } from './incidents';
 
 type ServiceObservation = {
   service: string; state: string; health?: string; exit_code?: number;
@@ -92,7 +93,8 @@ async function observe(ctx: Context, app: InstalledApp & { deployment_id: string
   return { ...result, state: 'healthy', reason: 'healthy' };
 }
 
-export async function readCatalogHealth(oma: string, docker?: DockerOptions, signal?: AbortSignal): Promise<CatalogHealthSample | null> {
+async function withCatalogHealth<T>(oma: string, docker: DockerOptions | undefined, signal: AbortSignal | undefined,
+  use: (ctx: Context, sample: CatalogHealthSample, apps: Map<string, InstalledApp>) => Promise<T> | T): Promise<T | null> {
   signal?.throwIfAborted();
   if (!await catalogConfigured(oma)) return null;
   const ctx = new Context({ ...docker, home: join(oma, 'catalog-apps'), quiet: true });
@@ -132,6 +134,37 @@ export async function readCatalogHealth(oma: string, docker?: DockerOptions, sig
       observations.set(id, observation);
     }
     scan.throwIfAborted();
-    return { instanceId, observations: [...observations.values()] };
+    return await use(ctx, { instanceId, observations: [...observations.values()] }, byId);
   } finally { await release(); }
+}
+
+export function readCatalogHealth(oma: string, docker?: DockerOptions, signal?: AbortSignal) {
+  return withCatalogHealth(oma, docker, signal, (_ctx, sample) => sample);
+}
+
+export async function recoverCatalogContainers(oma: string, candidates: Incident[], claim: (incident: Incident) => boolean,
+  docker?: DockerOptions, signal?: AbortSignal) {
+  // Re-read under the same mutex as lifecycle mutations. The first sample can
+  // have been superseded by an operator stop, update, or Docker recovery.
+  return withCatalogHealth(oma, docker, signal, async (ctx, sample, apps) => {
+    const observed = new Map(sample.observations.map(app => [app.appId, app]));
+    const deadline = AbortSignal.timeout(12_000);
+    const recovery = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    let failed = false;
+    for (const candidate of candidates) {
+      recovery.throwIfAborted();
+      if (!candidate.app_id || candidate.instance_id !== sample.instanceId) continue;
+      const app = observed.get(candidate.app_id);
+      if (app?.reason !== 'exited' || app.deploymentId !== candidate.deployment_id) continue;
+      if ([...catalogDependencies(apps.get(app.appId)!)].some(id => observed.get(id)?.state !== 'healthy')) continue;
+      const exited = app.services.flatMap(service => service.state === 'exited' && service.container_id ? [service.container_id] : []);
+      if (!exited.length || !claim(candidate)) continue;
+      // IDs are full-length and came from the pinned project's managed, non-one-off services.
+      // `start` preserves the existing container and does not cycle the rest of the project.
+      const { code } = await runCatalogDocker(ctx, ['start', ...exited], { signal: recovery, capture: 'stderr' });
+      if (code !== 0) failed = true;
+    }
+    if (failed) throw new Error('Could not start one or more exited catalog containers.');
+    return sample;
+  });
 }
