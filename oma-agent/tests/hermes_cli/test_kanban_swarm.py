@@ -42,6 +42,11 @@ def test_create_swarm_builds_parallel_workers_verifier_and_synthesizer(tmp_path)
         assert [task.assignee for task in workers] == ["researcher-a", "researcher-b"]
         assert verifier.status == "todo"
         assert synthesizer.status == "todo"
+        assert root.user_summary == "Coordinate the parallel work and keep its shared notes in one place."
+        assert verifier.user_summary == "Check the workers' results and flag anything missing before the final handoff."
+        assert synthesizer.user_summary == "Combine the verified results into the final deliverable."
+        [setup_comment] = kb.list_comments(conn, created.root_id)
+        assert setup_comment.user_summary == "Set up the parallel tasks, review, and final handoff."
         assert set(kb.parent_ids(conn, created.verifier_id)) == set(created.worker_ids)
         assert kb.parent_ids(conn, created.synthesizer_id) == [created.verifier_id]
         assert all(created.root_id in (task.body or "") for task in workers)

@@ -503,7 +503,7 @@ def _cmd_show(args: argparse.Namespace) -> int:
     if want_json:
         _print_json({
             "task": _task_to_dict(task), "latest_summary": latest_summary, "parents": parents, "children": children,
-            "comments": [_obj_dict(c, ("author", "body", "created_at")) for c in comments],
+            "comments": [_obj_dict(c, ("author", "body", "created_at", "user_summary")) for c in comments],
             "events": [_obj_dict(e, ("kind", "payload", "created_at", "run_id")) for e in events],
             "runs": [_obj_dict(r, _SHOW_RUN_FIELDS) for r in runs],
         })
@@ -513,6 +513,8 @@ def _cmd_show(args: argparse.Namespace) -> int:
         print(f"  {label + ':':<11}{value}")
 
     print(f"Task {task.id}: {task.title}")
+    if task.user_summary:
+        print(f"  Card summary: {task.user_summary}")
     field("status", task.status)
     field("assignee", task.assignee or "-")
     if task.tenant:
@@ -557,8 +559,11 @@ def _cmd_show(args: argparse.Namespace) -> int:
     elif latest_summary:
         _print_section("Latest summary:", [latest_summary])
     if comments:
-        _print_section(f"Comments ({len(comments)}):",
-                       (f"  [{_fmt_ts(c.created_at)}] {c.author}: {c.body}" for c in comments))
+        print(f"\nComments ({len(comments)}):")
+        for c in comments:
+            print(f"  [{_fmt_ts(c.created_at)}] {c.author}: {c.body}")
+            if c.user_summary:
+                print(f"    Summary: {c.user_summary}")
     if events:
         _print_section(f"Events ({len(events)}):", (
             f"  [{_fmt_ts(e.created_at)}]{f' [run {e.run_id}]' if e.run_id else ''} {e.kind}"
@@ -766,7 +771,7 @@ def _cmd_comment(args: argparse.Namespace) -> int:
             body = body[: max(0, args.max_len - len(suffix))].rstrip() + suffix
     author = args.author or _profile_author()
     with kbc.connect_closing() as conn:
-        kb.add_comment(conn, args.task_id, author, body)
+        kb.add_comment(conn, args.task_id, author, body, user_summary=getattr(args, "user_summary", None))
     print(f"Comment added to {args.task_id}")
     return 0
 

@@ -309,10 +309,12 @@ def queue_task(home: Path, campaign_id: str, plan: dict) -> str:
     with bind_profile_scope(home, hydrate_secrets=False), connect_closing(board=board) as conn:
         write = kanban_db.create_task(
             conn, board=board, assignee=analyst, created_by="oma-monitoring",
-            title="Write the campaign's data collectors", body=_task_body(plan, campaign_id), idempotency_key=key)
+            title="Write the campaign's data collectors", body=_task_body(plan, campaign_id),
+            user_summary="Set up automatic data collection for the campaign's planned metrics.", idempotency_key=key)
         kanban_db.create_task(
             conn, board=board, assignee=analyst, created_by="oma-monitoring",
             title="Test the campaign's data collectors", body=_test_body(plan, campaign_id), parents=(write,),
+            user_summary="Check the collected numbers against their sources and save the first results.",
             idempotency_key=f"{key}:test")
         return write
 
@@ -336,4 +338,5 @@ def queue_repair(home: Path, campaign_id: str, failures: list[dict]) -> str:
         return kanban_db.create_task(
             conn, board=board, assignee=analyst, created_by="oma-monitoring",
             title="Repair the campaign's data collectors", body=body,
+            user_summary="Fix the missing or failing data collectors so campaign metrics update again.",
             idempotency_key=f"oma-collector-repair:{campaign_id}:{day}:{','.join(names)}")

@@ -5,6 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from agent.runtime_scope import bind_profile_scope
+from hermes_cli import kanban_db as kb
+from hermes_cli.kanban_db_connect import connect_closing
 from hermes_cli.oma_campaigns import monitoring
 from hermes_cli.oma_campaigns.analytics_cron import PROMPT, _PREVIOUS_PROMPT, is_managed_job
 from hermes_cli.oma_workspace import monitoring_plan
@@ -136,6 +139,25 @@ def test_analyst_task_names_each_measure_and_how_to_save_it(home):
     assert "hermes --run-module hermes_cli.oma_campaigns analytics-collector-save news" in body
     assert "LinkedIn followers from the issue: LinkedIn isn't connected." in body
     assert "analytics-plan news" in body
+
+
+def test_automatic_monitoring_cards_store_user_facing_summaries(home, monkeypatch):
+    board = "campaign-news"
+    monkeypatch.setattr(monitoring, "_analyst_board", lambda home, campaign_id: ("news__analyst", board))
+    plan = monitoring.save_plan(home, "news", monitoring.validate(PLAN, monitoring.context(home, "news")), "abc")
+    with bind_profile_scope(home, hydrate_secrets=False):
+        kb.create_board(board)
+        write = monitoring.queue_task(home, "news", plan)
+        assert monitoring.queue_task(home, "news", plan) == write
+        repair = monitoring.queue_repair(home, "news", [{"measure": "open-rate", "error": "No collector"}])
+        with connect_closing(board=board) as conn:
+            tasks = {task.id: task for task in kb.list_tasks(conn)}
+            test_ids = kb.child_ids(conn, write)
+            assert set(tasks) == {write, repair, *test_ids}
+            [test] = test_ids
+            assert tasks[write].user_summary == "Set up automatic data collection for the campaign's planned metrics."
+            assert tasks[test].user_summary == "Check the collected numbers against their sources and save the first results."
+            assert tasks[repair].user_summary == "Fix the missing or failing data collectors so campaign metrics update again."
 
 
 def test_recurring_collection_follows_the_plan_and_keeps_older_jobs_managed(tmp_path, monkeypatch):

@@ -490,6 +490,8 @@ def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, rev
                 board_conn, board=board, assignee=publisher, created_by="oma-publications",
                 title=f"Submit directory listing {publication_id}" if directory_listing else f"Publish publication {publication_id}",
                 body=_task_body(publication_id, revision, directory_listing=directory_listing, web_listing=web_listing),
+                user_summary=("Submit the approved directory listing and record the result." if directory_listing
+                              else "Publish the approved revision to its saved destination and verify delivery."),
                 idempotency_key=f"oma-publication:{publication_id}:{revision}",
                 publication_hold=_waiting(_schedule(row)),
             )

@@ -100,11 +100,12 @@ def test_cron_run_may_still_touch_other_cards(worker_board):
 
     _, other_tid = worker_board
     with non_dispatcher_owned_context():
-        out = json.loads(kt._handle_comment({"task_id": other_tid, "body": "finding"}))
+        out = json.loads(kt._handle_comment({"task_id": other_tid, "body": "finding", "user_summary": "Finding."}))
     assert out.get("ok") is True, out
     assert len(_comments(other_tid)) == 1
     with non_dispatcher_owned_context():
-        out = json.loads(kt._handle_block({"task_id": other_tid, "reason": "cron found a blocker"}))
+        out = json.loads(kt._handle_block({"task_id": other_tid, "reason": "cron found a blocker",
+                                          "user_summary": "Scheduled check found a blocker."}))
     assert out.get("ok") is True, out
     assert _status(other_tid) == "blocked"
 

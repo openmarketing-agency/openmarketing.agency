@@ -193,7 +193,7 @@ KANBAN_BLOCK_SCHEMA = _schema(
                 "two sentences. Don't paste the whole conversation; the "
                 "human has the board and can ask follow-ups via comments."
         )),
-        "user_summary": _prop("string", _DESC_USER_SUMMARY + " Saved on the blocker comment; defaults to reason."),
+        "user_summary": _prop("string", _DESC_USER_SUMMARY + " Saved on the blocker comment for every block kind."),
         "kind": {
             "type": "string",
             "enum": ["dependency", "needs_input", "capability", "transient"],
@@ -205,7 +205,7 @@ KANBAN_BLOCK_SCHEMA = _schema(
             ),
         },
     },
-    ["reason"],
+    ["reason", "user_summary"],
 )
 
 KANBAN_SCHEDULE_SCHEMA = _schema(
@@ -331,7 +331,7 @@ KANBAN_COMMENT_SCHEMA = _schema(
         "body": _prop("string", "Markdown-supported comment body."),
         "user_summary": _prop("string", _DESC_USER_SUMMARY),
     },
-    ["task_id", "body"],
+    ["task_id", "body", "user_summary"],
 )
 
 KANBAN_ATTACH_SCHEMA = _schema(
@@ -528,7 +528,7 @@ KANBAN_CREATE_SCHEMA = _schema(
                 "to a different one. Requires 'model'."
         )),
     },
-    ["title", "assignee"],
+    ["title", "assignee", "user_summary"],
 )
 
 KANBAN_UNBLOCK_SCHEMA = _schema(

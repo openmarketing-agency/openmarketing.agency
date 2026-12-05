@@ -44,8 +44,9 @@ from .channels import ChannelSettingsError, read_channel_settings, update_channe
 from .custom_mcp import MCPCheckError, check_tools, toolkit_connections
 from . import integration_bindings as bindings
 from . import external_mcp, managed_mcp
-from .errors import WorkspaceError
 from . import previews, task_trace
+from .errors import WorkspaceError
+from .kanban_projection import progress_content, progress_task, progress_text, progress_timestamp
 from .monitoring_plan import plan_in_background, read_campaign_plan
 from .onboarding import (
     confirm_onboarding, onboarding_activity, onboarding_post_media, onboarding_posts, onboarding_progress, start_onboarding,
@@ -1943,8 +1944,9 @@ def resolve_campaign_board(home, data):
     return slug, "ready"
 
 
-def read_campaign_board(home, slug, path):
-    status, result = read_kanban_dashboard(home, path + "?" + urlencode({"board": slug}))
+def read_campaign_board(home, slug, path, *, compact=False):
+    query = {"board": slug, "compact": "true"} if compact else {"board": slug}
+    status, result = read_kanban_dashboard(home, path + "?" + urlencode(query))
     if status == 404 and result.get("detail") in (
         f"board {slug!r} does not exist", f"board {slug!r} is archived",
     ):
@@ -2336,34 +2338,6 @@ def campaign_kanban_status(root, campaign_id):
 
 
 
-def progress_text(value, limit):
-    return string(value).strip()[:limit]
-
-
-def progress_content(value, limit):
-    if not value or not isinstance(value, str):
-        return ""
-    from agent.redact import redact_credential_shapes
-
-    return redact_credential_shapes(value, force=True, redact_url_credentials=True).strip()[:limit]
-
-
-def progress_timestamp(value):
-    return value if type(value) is int and 0 < value < 253402300800 else None
-
-
-def progress_task(task):
-    return {
-        "id": task["id"], "title": progress_content(task.get("title"), 240),
-        "status": progress_text(task.get("status"), 40), "assignee": progress_text(task.get("assignee"), 100),
-        "createdAt": progress_timestamp(task.get("created_at")),
-        "startedAt": progress_timestamp(task.get("current_run_started_at")) or progress_timestamp(task.get("started_at")),
-        "completedAt": progress_timestamp(task.get("completed_at")),
-        "summary": progress_content(task.get("latest_summary"), 400),
-        "failure": progress_content(task.get("last_failure_error"), 500),
-    }
-
-
 def board_tasks(result):
     columns = result.get("columns")
     if not isinstance(columns, list) or any(
@@ -2456,7 +2430,7 @@ def campaign_task_activity(root, campaign_id, task_id):
     if not KANBAN_SLUG.fullmatch(task_id):
         raise WorkspaceError(404, "This task was not found on the campaign board.")
     slug, _ = resolve_campaign_board(root.parent, read_saved_campaign(root, campaign_id))
-    result = read_campaign_board(root.parent, slug, "/tasks/" + task_id) if slug else None
+    result = read_campaign_board(root.parent, slug, "/tasks/" + task_id, compact=True) if slug else None
     if result is None or mapping(result.get("task")).get("id") != task_id:
         raise WorkspaceError(404, "This task was not found on the campaign board.")
     task = result["task"]
@@ -2480,6 +2454,8 @@ def campaign_task_activity(root, campaign_id, task_id):
 def task_block_reason(task, result):
     if task.get("status") != "blocked":
         return ""
+    if "block_reason" in result:
+        return progress_content(result["block_reason"], 1000)
     return next((progress_content(mapping(event.get("payload")).get("reason"), 1000)
                  for event in reversed(objects(result.get("events"))) if event.get("kind") == "blocked"), "")
 
@@ -2499,7 +2475,7 @@ def workspace_task_trace(home, slug, task_id, run_id=None):
 
 
 def workspace_task_detail(home, slug, task_id):
-    path = "/tasks/" + task_id + "?" + urlencode({"board": slug})
+    path = "/tasks/" + task_id + "?" + urlencode({"board": slug, "compact": "true"})
     status, result = read_kanban_dashboard(home, path)
     task = mapping(result.get("task"))
     if status == 404 or task.get("status") == "archived":
@@ -2510,6 +2486,7 @@ def workspace_task_detail(home, slug, task_id):
         "task": progress_task(task), "body": progress_content(task.get("body"), 6000),
         "userSummary": progress_content(task.get("user_summary"), 6000) or None,
         "blockReason": task_block_reason(task, result),
+        "commentsOmitted": result.get("comments_omitted", 0),
         "comments": [
             {"id": item["id"], "author": progress_content(item.get("author"), 254),
              "userSummary": progress_content(item.get("user_summary"), 4000) or None,

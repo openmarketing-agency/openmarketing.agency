@@ -38,20 +38,6 @@ _log = logging.getLogger(__name__)
 
 # --- Shared micro-helpers (row access, JSON, env, git) ---
 
-def _lossy_text(value: Any) -> Any:
-    """``bytes`` -> ``str`` with U+FFFD for undecodable sequences; anything else passes through.
-
-    Installed as every board connection's ``text_factory`` (a TEXT cell holding
-    invalid UTF-8 otherwise aborts the whole ``fetchall`` with "Could not decode
-    to UTF-8") and applied to BLOB-typed cells in the ``from_row`` constructors
-    (task, comment, event, run), so one
-    corrupt row degrades to replacement characters instead of taking the board
-    listing down."""
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
-    return value
-
-
 def _row_get(row: Any, col: str, default: Any = None) -> Any:
     """``row[col]`` tolerant of the column being absent from the SELECT / schema."""
     if row is None or col not in row.keys():
@@ -650,6 +636,7 @@ class Task:
             **{col: _to_epoch(g(col)) for col in _TASK_EPOCH_COLUMNS},  # outside writers may store text: epoch or None
             **{col: g(col) for col in _TASK_OPTIONAL_COLUMNS},
             **{col: g(col) or None for col in _TASK_EMPTY_IS_NULL_COLUMNS},
+            user_summary=_board_user_summary(g("user_summary"), g("title"), "Kanban task"),
             # Pre-migration fallbacks (spawn_failures / last_spawn_error) are only
             # reachable on a DB never opened since the rename migration landed.
             consecutive_failures=g("consecutive_failures", g("spawn_failures", 0)),
@@ -675,7 +662,6 @@ _TASK_OPTIONAL_COLUMNS = (
 # Text columns where "" is stored/read as "not set".
 _TASK_EMPTY_IS_NULL_COLUMNS = (
     "model_override", "provider_override", "reasoning_effort", "goal_max_turns", "block_kind",
-    "user_summary",
 )
 
 
@@ -730,7 +716,7 @@ class Comment:
         return cls(
             id=r["id"], task_id=r["task_id"], author=_lossy_text(r["author"]),
             body=_lossy_text(r["body"]), created_at=_to_epoch(r["created_at"]) or 0,
-            user_summary=_lossy_text(_row_get(r, "user_summary")) or None,
+            user_summary=_board_user_summary(_row_get(r, "user_summary"), r["body"], "Kanban comment"),
         )
 
 
@@ -1201,6 +1187,9 @@ def create_task(
     assignee = _canonical_assignee(assignee)
     if not title or not title.strip():
         raise ValueError("title is required")
+    # Persist only authored summaries. Task.from_row derives the fallback from
+    # the current title, so every title update is reflected without a rewrite.
+    user_summary = _board_user_summary(user_summary, title, "Kanban task") if (user_summary or "").strip() else None
     if initial_status not in VALID_INITIAL_STATUSES:
         raise ValueError(f"initial_status must be one of {sorted(VALID_INITIAL_STATUSES)}")
     # A project-scoped board anchors every new task to its project's repo
@@ -1695,7 +1684,8 @@ def add_comment(
         _require_task(conn, task_id)
         cur = conn.execute(
             "INSERT INTO task_comments (task_id, author, body, created_at, user_summary) "
-            "VALUES (?, ?, ?, ?, ?)", (task_id, author.strip(), body.strip(), now, user_summary),
+            "VALUES (?, ?, ?, ?, ?)", (task_id, author.strip(), body.strip(), now,
+                                       _board_user_summary(user_summary, body, "Kanban comment")),
         )
         _append_event(conn, task_id, "commented", {"author": author, "len": len(body)})
         return int(cur.lastrowid or 0)
@@ -1853,8 +1843,9 @@ def _insert_comment(
     """Raw comment INSERT for callers already inside a write txn (``add_comment``
     opens its own txn and emits ``commented``)."""
     conn.execute(
-        "INSERT INTO task_comments (task_id, author, body, created_at) "
-        "VALUES (?, ?, ?, ?)", (task_id, author, body, created_at),
+        "INSERT INTO task_comments (task_id, author, body, created_at, user_summary) "
+        "VALUES (?, ?, ?, ?, ?)", (task_id, author, body, created_at,
+                                    _board_user_summary(None, body, "Kanban comment")),
     )
 
 
@@ -4292,6 +4283,8 @@ from hermes_cli.kanban_db_boards import (
 )
 from hermes_cli.kanban_db_connect import (
     _INITIALIZED_PATHS,
+    _board_user_summary,
+    _lossy_text,
     init_db,
     write_txn,
 )

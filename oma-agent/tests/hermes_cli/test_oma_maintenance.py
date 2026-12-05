@@ -57,6 +57,7 @@ def test_racing_replay_updates_an_archived_card_without_reopening_it(installatio
         assert not tasks[0].skills
         assert "wordpress-demo" in (tasks[0].body or "")
         assert "app.frontend" in (tasks[0].body or "")
+        assert tasks[0].user_summary == "Check the health of wordpress-demo and report what still needs attention."
         assert kb.archive_task(conn, task_id)
     assert publish({**record, "state": "recovered", "last_seen": 1700000060000}) == receipts[0]
     assert publish(record) == receipts[0]  # older retry cannot undo recovery
@@ -185,6 +186,7 @@ def test_fix_request_authorizes_and_requeues_the_incident_card(installation):
     with connect_closing(board="maintenance") as conn:
         [comment] = kb.list_comments(conn, task_id)
         assert comment.author == "Ana (telegram)" and "smallest fix" in comment.body
+        assert comment.user_summary == "Ana (telegram) authorized Maintenance to apply the smallest fix for this incident."
         assert "does not authorize destructive" in comment.body
         assert kb.block_task(conn, task_id, reason="Needs approval to restart wordpress-demo.")
 
@@ -201,6 +203,7 @@ def test_fix_request_authorizes_and_requeues_the_incident_card(installation):
     with connect_closing(board="maintenance") as conn:
         fixes = [task for task in kb.list_tasks(conn) if task.idempotency_key == f"{record['id']}:fix:{record['last_seen']}"]
         assert len(fixes) == 1 and fixes[0].assignee == "maintenance" and "smallest fix" in fixes[0].body
+        assert fixes[0].user_summary == "Investigate the reported incident and apply the smallest authorized fix."
         assert not fixes[0].skills
 
     publish({**record, "state": "recovered", "last_seen": record["last_seen"] + 1})

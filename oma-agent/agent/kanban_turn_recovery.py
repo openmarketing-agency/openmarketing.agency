@@ -316,7 +316,7 @@ def build_recovery_nudge(result: Any, *, attempt: int, max_attempts: int,
         "whatever it was writing before continuing (the action may not have executed).\n"
         "2. Continue the task from where it stopped and finish any remaining deliverable.\n"
         "3. End with a terminal `kanban_complete(summary=..., artifacts=[...])` if the work "
-        "is done, or `kanban_block(reason=...)` if you are blocked.]"
+        "is done, or `kanban_block(reason=..., user_summary=...)` if you are blocked.]"
     )
 
 

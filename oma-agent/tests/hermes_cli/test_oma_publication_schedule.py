@@ -58,6 +58,7 @@ def test_writer_approval_reschedule_and_due_dispatch(bundle, clock, mode):
     with connect_closing(board="campaign-demo") as conn:
         card = kanban_db.get_task(conn, task)
         assert card and card.status == "scheduled"
+        assert card.user_summary == "Publish the approved revision to its saved destination and verify delivery."
         assert not kanban_db.unblock_task(conn, task)
         assert kanban_db.claim_task(conn, task) is None
         spawned_early = []
