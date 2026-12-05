@@ -68,6 +68,7 @@ def test_racing_replay_updates_an_archived_card_without_reopening_it(installatio
         assert not tasks[0].skills
         assert "wordpress-demo" in (tasks[0].body or "")
         assert "app.frontend" in (tasks[0].body or "")
+        assert tasks[0].user_summary == "Check the health of wordpress-demo and report what still needs attention."
         assert kb.archive_task(conn, task_id)
     assert publish({**record, "state": "recovered", "last_seen": 1700000060000}) == receipts[0]
     assert publish(record) == receipts[0]  # older retry cannot undo recovery

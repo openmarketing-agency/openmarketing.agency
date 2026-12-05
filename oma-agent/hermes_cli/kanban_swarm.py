@@ -191,6 +191,7 @@ def _create_swarm_uncommitted(
         body="Kanban Swarm v1 planning/root card. This card is completed "
              "immediately so parallel workers can start while it remains the "
              f"shared blackboard and audit anchor.\n\nGoal:\n{goal}",
+        user_summary="Coordinate the parallel work and keep its shared notes in one place.",
         assignee=created_by,
         priority=priority,
         idempotency_key=idempotency_key,
@@ -232,6 +233,7 @@ def _create_swarm_uncommitted(
             "sufficient; otherwise block with exact missing work."
             + context_suffix
         ),
+        user_summary="Check the workers' results and flag anything missing before the final handoff.",
         assignee=verifier_assignee,
         parents=worker_ids,
         priority=priority,
@@ -246,6 +248,7 @@ def _create_swarm_uncommitted(
             "Do not start until the verifier has passed the gate."
             + context_suffix
         ),
+        user_summary="Combine the verified results into the final deliverable.",
         assignee=synthesizer_assignee,
         parents=[verifier],
         priority=priority,
@@ -254,17 +257,23 @@ def _create_swarm_uncommitted(
     )
 
     created = SwarmCreated(root, worker_ids, verifier, synthesizer)
-    post_blackboard_update(conn, root, author=created_by, key="topology", value=created.as_dict() | {"goal": goal})
+    post_blackboard_update(
+        conn, root, author=created_by, key="topology", value=created.as_dict() | {"goal": goal},
+        user_summary="Set up the parallel tasks, review, and final handoff.",
+    )
     return created
 
 
-def post_blackboard_update(conn: sqlite3.Connection, root_id: str, *, author: str, key: str, value: Any) -> int:
+def post_blackboard_update(
+    conn: sqlite3.Connection, root_id: str, *, author: str, key: str, value: Any,
+    user_summary: str = "Updated the swarm's shared notes.",
+) -> int:
     """Append one structured update to the swarm root blackboard."""
     _require_text(root_id, "root_id")
     author = _require_text(author, "author")
     key = _require_text(key, "key")
     payload = json.dumps({"key": key, "value": value}, ensure_ascii=False, sort_keys=True)
-    return kb.add_comment(conn, root_id, author=author, body=BLACKBOARD_PREFIX + payload)
+    return kb.add_comment(conn, root_id, author=author, body=BLACKBOARD_PREFIX + payload, user_summary=user_summary)
 
 
 def latest_blackboard(conn: sqlite3.Connection, root_id: str) -> dict[str, Any]:

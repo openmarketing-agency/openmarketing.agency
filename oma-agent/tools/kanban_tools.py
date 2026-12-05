@@ -389,11 +389,11 @@ def _redact_opt(value: Any) -> Any:
     return _redact(value) if value else value
 
 
-def _user_summary(args: dict) -> Optional[str]:
-    value = args.get("user_summary", "")
-    if not isinstance(value, str):
-        raise _Reject("user_summary must be a string")
-    return _redact(value.strip()) or None
+def _user_summary(args: dict) -> str:
+    value = args.get("user_summary")
+    if not isinstance(value, str) or not value.strip():
+        raise _Reject("user_summary must be a nonblank string")
+    return _redact(value.strip())
 
 
 def _redact_metadata(metadata: dict) -> dict:
@@ -858,7 +858,7 @@ def _handle_block(args: dict, **kw) -> str:
     tid = _worker_guard("kanban_block", args)
     reason = _redact(
         _require_text(args, "reason", "reason is required — explain what input you need"))
-    user_summary = _user_summary(args) or reason
+    user_summary = _user_summary(args)
     kind = args.get("kind")
     with _board(args.get("board")) as (kb, conn):
         _check(kind is None or kind in kb.VALID_BLOCK_KINDS,

@@ -431,21 +431,28 @@ def test_block_posts_one_comment(worker_env, include_summary):
     args = {"reason": reason, "kind": "needs_input"}
     if include_summary:
         args["user_summary"] = f"{summary} Token: {secret}"
-    assert json.loads(kt._handle_block(args))["ok"] is True
-    assert "error" in json.loads(kt._handle_block(args))  # the run already ended
+    from tools.registry import registry
+    reply = registry.dispatch(kt.KANBAN_BLOCK_SCHEMA["name"], args)
+    assert isinstance(reply, str)
+    result = json.loads(reply)
     conn = kbc.connect()
     try:
+        if not include_summary:
+            assert "user_summary" in result["error"]
+            task = kb.get_task(conn, worker_env)
+            assert task is not None and task.status == "running"
+            assert not kb.list_comments(conn, worker_env)
+            return
+        assert result["ok"] is True
+        assert "error" in json.loads(kt._handle_block(args))  # the run already ended
         assert kb.get_task(conn, worker_env).status == "blocked"
         run = kb.latest_run(conn, worker_env)
         assert run is not None and run.summary == reason
         comment, = kb.list_comments(conn, worker_env)
         assert comment.body == reason
         assert comment.author == "test-worker"
-        if include_summary:
-            assert comment.user_summary is not None and comment.user_summary.startswith(summary)
-            assert secret not in comment.user_summary
-        else:
-            assert comment.user_summary == reason
+        assert comment.user_summary is not None and comment.user_summary.startswith(summary)
+        assert secret not in comment.user_summary
     finally:
         conn.close()
 
@@ -539,7 +546,7 @@ def test_block_goal_mode_rejects_missing_kind(monkeypatch, tmp_path):
     from hermes_cli import kanban_db_connect as kbc
 
     tid = _make_goal_mode_worker_env(monkeypatch, tmp_path)
-    out = kt._handle_block({"reason": "giving up"})
+    out = kt._handle_block({"reason": "giving up", "user_summary": "Work did not finish."})
     d = json.loads(out)
     assert "error" in d
     assert "goal_mode" in d["error"]
@@ -560,7 +567,7 @@ def test_block_goal_mode_rejects_disallowed_kind(monkeypatch, tmp_path):
 
     tid = _make_goal_mode_worker_env(monkeypatch, tmp_path)
     for kind in ("capability", "transient"):
-        out = kt._handle_block({"reason": "blocked", "kind": kind})
+        out = kt._handle_block({"reason": "blocked", "kind": kind, "user_summary": "Work is blocked."})
         d = json.loads(out)
         assert "error" in d, f"kind={kind} should be rejected for goal_mode"
 
@@ -601,7 +608,8 @@ def test_block_dependency_without_open_parent_is_rekinded(worker_env):
     tool reports the landed kind and tells the worker why."""
     from tools import kanban_tools as kt
 
-    d = json.loads(kt._handle_block({"reason": "upstream input is missing", "kind": "dependency"}))
+    d = json.loads(kt._handle_block({"reason": "upstream input is missing", "kind": "dependency",
+                                     "user_summary": "Provide the missing input."}))
     assert (d["ok"], d["status"], d["block_kind"]) == (True, "blocked", "needs_input")
     assert d["requested_kind"] == "dependency"
     assert "no parent is open" in d["note"]
@@ -730,7 +738,7 @@ def test_comment_rejects_caller_supplied_author(worker_env):
     conn = kbc.connect()
     try:
         assert kb.list_comments(conn, worker_env) == []
-        out = kt._handle_comment({"task_id": worker_env, "body": "hi"})
+        out = kt._handle_comment({"task_id": worker_env, "body": "hi", "user_summary": "Greeting."})
         assert json.loads(out)["ok"]
         assert kb.list_comments(conn, worker_env)[0].author == "test-worker"
     finally:
@@ -741,6 +749,7 @@ def test_create_happy_path(worker_env):
     from tools import kanban_tools as kt
     out = kt._handle_create({
         "title": "child task",
+        "user_summary": "Work the follow-up task.",
         "assignee": "peer",
         "parents": [worker_env],
     })
@@ -781,7 +790,7 @@ def test_create_explicit_scratch_ignores_ambient_board_project(
 
     def create(**extra):
         result = json.loads(kt._handle_create(
-            {"board": "target", "title": "card", "assignee": "peer", **extra}))
+            {"board": "target", "title": "card", "assignee": "peer", "user_summary": "Work the card.", **extra}))
         assert result["ok"] is True
         return result["workspace_kind"], result["project_id"]
 
@@ -890,11 +899,13 @@ def test_worker_lifecycle_through_tools(worker_env):
     assert json.loads(kt._handle_comment({
         "task_id": worker_env,
         "body": "note: using stdlib sqlite3 bindings",
+        "user_summary": "The implementation uses Python's built-in SQLite library.",
     }))["ok"]
 
     # 4. spawn a child task for follow-up
     child_out = json.loads(kt._handle_create({
         "title": "write integration test",
+        "user_summary": "Add an integration test.",
         "assignee": "qa",
         "parents": [worker_env],
     }))
@@ -1002,6 +1013,7 @@ def test_worker_can_comment_on_foreign_task(worker_env):
     out = kt._handle_comment({
         "task_id": other,
         "body": "handoff: see prior findings before starting",
+        "user_summary": "Read the prior findings before starting.",
     })
     d = json.loads(out)
     assert d.get("ok") is True, f"cross-task comment must succeed: {d}"
@@ -1136,6 +1148,7 @@ def test_create_subscribes_gateway_session(monkeypatch, worker_env):
 
     out = kt._handle_create({
         "title": "auto-sub gateway",
+        "user_summary": "Check automatic subscription in the gateway.",
         "assignee": "peer",
     })
     d = json.loads(out)
@@ -1170,6 +1183,7 @@ def test_create_subscribes_tui_session_via_session_key(monkeypatch, worker_env):
 
     out = kt._handle_create({
         "title": "auto-sub tui",
+        "user_summary": "Check automatic subscription in the terminal UI.",
         "assignee": "peer",
     })
     d = json.loads(out)
@@ -1196,6 +1210,7 @@ def test_create_does_not_subscribe_in_cli_session(monkeypatch, worker_env):
 
     out = kt._handle_create({
         "title": "no sub cli",
+        "user_summary": "Check that the CLI does not subscribe.",
         "assignee": "peer",
     })
     d = json.loads(out)
@@ -1229,6 +1244,7 @@ def test_create_tui_subscription_binds_to_live_session_after_compaction_fork(mon
 
     out = kt._handle_create({
         "title": "auto-sub tui post-fork",
+        "user_summary": "Check terminal UI subscription after a fork.",
         "assignee": "peer",
     })
     d = json.loads(out)
@@ -1301,6 +1317,7 @@ def test_create_respects_auto_subscribe_on_create_false(monkeypatch, worker_env,
     from tools import kanban_tools as kt
     out = kt._handle_create({
         "title": "no sub gated",
+        "user_summary": "Check that the gated run does not subscribe.",
         "assignee": "peer",
     })
     d = json.loads(out)
@@ -1328,6 +1345,7 @@ def test_maybe_auto_subscribe_swallows_add_notify_sub_failure(monkeypatch, worke
 
     out = kt._handle_create({
         "title": "auto-sub tolerates add_notify_sub failure",
+        "user_summary": "Check that task creation survives a subscription failure.",
         "assignee": "peer",
     })
     d = json.loads(out)

@@ -41,8 +41,16 @@ def _provider(home: Path, platform: str):
 
 
 def _listing_copy(draft: dict) -> tuple[str, str, dict]:
-    title, text = draft["content"]["title"], draft["content"]["text"]
-    route = DIRECTORY_ROUTES[draft["platform"]]
+    title, text = draft["content"]["title"], draft["content"].get("text", "")
+    route = DIRECTORY_ROUTES.get(draft["platform"])
+    if route is None:
+        from .directory_web import web_directory
+
+        if web_directory(draft["platform"]) is None:
+            raise ValueError("Use a directory ID from the bundled catalog or a supported automatic route.")
+        if not text.strip():
+            raise ValueError("Add the approved listing copy in content.text.")
+        return title, text, {}
     if route.copy == "structured":
         route.provider_module().validate_details(text, draft["target"]["url"])
     if route.copy != "tagline":
@@ -113,6 +121,9 @@ def start_submission(home: Path, campaign_id: str, agent_id: str, publication_id
     if draft["kind"] != "directory-listing" or draft["revision"] != revision:
         raise ValueError("Use the approved directory listing revision.")
     platform = draft["platform"]
+    if platform not in DIRECTORY_ROUTES:
+        raise ValueError("This directory is delivered through the browser. Follow the steps in this task "
+                         "with publications claim and finish.")
     attempt = ledger.get(home, publication_id, campaign_id=campaign_id)
     if attempt is not None:
         return _public(attempt)
@@ -248,9 +259,7 @@ def _initial_submit(home: Path, attempt: dict, publisher: str, draft: dict, prov
         "submitted", "awaiting_email", "awaiting_badge",
     }:
         values = {"provider_id": receipt["submission_id"]} if receipt.get("submission_id") else {}
-        if verification == "maker-email":
-            _advance(home, attempt, "awaiting-verification", now + 300, detail="maker-confirmation-required", **values)
-        elif verification in {"account-email", "domain-email"}:
+        if verification in {"account-email", "domain-email", "maker-email"}:
             _advance(home, attempt, "awaiting-verification", now + 20, **values)
         else:
             _advance(home, attempt, "queued", now + 3600, **values)
@@ -386,17 +395,15 @@ def reconcile_attempt(home: Path, attempt: dict, *, provider=None, now: int) -> 
         return
     elapsed = now - attempt["submission_started_at"]
     pending = receipt["status"] in {"submitted", "awaiting_email"}
-    if route.verification == "maker-email" and pending:
-        _advance(home, attempt, "awaiting-verification", now + 300, detail="maker-confirmation-required")
-        return
     if (state in {"submitting", "unknown", "publishing-listing"} and elapsed >= _SEND_CONFIRMATION_WINDOW
-            and (not pending or route.verification != "domain-email")):
+            and (not pending or route.verification not in {"domain-email", "maker-email"})):
         _block_delivery(home, attempt, publisher, "submission-outcome-uncertain",
                         f"{route.name} did not confirm the submission. Check the directory before sending again.")
     elif state in {"submitting", "unknown", "awaiting-verification", "verifying"} and elapsed >= _EMAIL_WINDOW:
         _block_delivery(home, attempt, publisher, "email-verification-expired",
                         f"{route.name} did not confirm email verification. Check the listing in the directory.")
-    elif route.verification == "domain-email" and state in {"submitting", "awaiting-verification", "unknown"} and pending:
+    elif (route.verification in {"domain-email", "maker-email"} and state in {"submitting", "awaiting-verification", "unknown"}
+          and pending):
         _check_email(home, attempt, publisher, provider, now)
     elif state == "verifying":
         _advance(home, attempt, "verifying", now + 300, detail="waiting-for-provider-verification")

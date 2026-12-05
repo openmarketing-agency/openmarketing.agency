@@ -15,6 +15,7 @@ const board = z.object({
 export const workspaceTasks = z.object({ boards: z.array(board) });
 export const taskDetail = z.object({
   task, body: z.string(), userSummary: z.string().nullish(), blockReason: z.string(),
+  commentsOmitted: z.number().int().nonnegative().default(0),
   comments: z.array(z.object({ id: z.number().int(), author: z.string(), body: z.string(), userSummary: z.string().nullish(), at: timestamp })),
 });
 export type TaskBoard = z.infer<typeof board>;

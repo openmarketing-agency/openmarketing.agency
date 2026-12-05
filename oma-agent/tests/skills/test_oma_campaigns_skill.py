@@ -2054,7 +2054,7 @@ def test_campaign_agents_share_their_own_kanban_board(bundle, capsys):
             assert "error" in json.loads(_handle_list({"board": "unrelated"}))
             if agent_id == receipt["orchestrator"]:
                 assert raw["kanban"]["orchestrator_profile"] == agent_id
-                result = json.loads(_handle_create({"title": "Plan work", "assignee": "demo__worker"}))
+                result = json.loads(_handle_create(dict(title="Plan work", assignee="demo__worker", user_summary="Plan next steps.")))
                 assert result["ok"], result
                 task_id = result["task_id"]
     assert task_id

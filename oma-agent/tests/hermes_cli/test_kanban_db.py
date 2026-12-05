@@ -190,6 +190,21 @@ def test_connect_migrates_legacy_db_before_optional_column_indexes(tmp_path):
 
 
 
+@pytest.mark.parametrize("summary", [None, " \t ", "Original title", "Authored summary."])
+def test_task_summary_follows_title_changes_only_without_authored_summary(kanban_home, summary):
+    with kbc.connect_closing() as conn:
+        task_id = kb.create_task(conn, title="Original title", triage=True, user_summary=summary)
+        authored = (summary or "").strip() or None
+        assert kb.get_task(conn, task_id).user_summary == (authored or "Original title")
+
+        assert kb.specify_triage_task(conn, task_id, title="Specified title")
+        assert kb.get_task(conn, task_id).user_summary == (authored or "Specified title")
+
+        assert kb.edit_task(conn, task_id, title="Renamed title")
+        assert kb.get_task(conn, task_id).user_summary == (authored or "Renamed title")
+        assert conn.execute("SELECT user_summary FROM tasks WHERE id = ?", (task_id,)).fetchone()[0] == authored
+
+
 def test_schedule_task_parks_time_delay_without_dispatching(kanban_home):
     with kbc.connect() as conn:
         t = kb.create_task(conn, title="delayed recheck", assignee="ops")

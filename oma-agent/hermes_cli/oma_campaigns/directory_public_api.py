@@ -1,7 +1,8 @@
 """Submit free listings through CurlShip and NowFound's first-party agent APIs.
 
 CurlShip lists the product's current public website metadata. NowFound sends the
-maker a confirmation email and exposes a read-only status check.
+maker a confirmation email, which OMA opens from the connected inbox, and exposes a
+read-only status check.
 """
 
 import json
@@ -120,8 +121,44 @@ def _nowfound_receipt(page, status: str) -> dict:
     return {"status": status, "submission_id": slug}
 
 
+def _open_confirmation(link: str) -> bool:
+    """Open a NowFound confirmation link, following redirects only on nowfound.app."""
+    with httpx2.Client(timeout=10, follow_redirects=False, trust_env=False,
+                       headers={"Accept": "text/html,application/json", "Accept-Encoding": "identity",
+                                "User-Agent": "OpenMarketingAgency/1.0"}) as client:
+        for _ in range(5):
+            try:
+                response = client.get(link)
+            except httpx2.HTTPError:
+                raise DirectoryProviderError("NowFound confirmation returned an uncertain result.",
+                                             may_have_written=True) from None
+            if not response.is_redirect:
+                return response.status_code < 400
+            location = response.headers.get("location", "")
+            link = str(response.url.join(location))
+            if urlsplit(link).scheme != "https" or urlsplit(link).hostname not in {"nowfound.app", "www.nowfound.app"}:
+                # The confirmation has been accepted; the venue sends the browser elsewhere.
+                return True
+    return True
+
+
 class NowFoundProvider(DirectoryGmail):
-    """Auto-submit a free listing with the pinned inbox as the maker's address."""
+    """Auto-submit a free listing with the pinned inbox as the maker's address and confirm it."""
+
+    def verify_from_inbox(self, account_id: str, address: str, url: str, started_at: int,
+                          submission_id: str | None = None) -> bool:
+        """Open the single confirmation link NowFound mailed to the pinned inbox for this product."""
+        host = _product_host(url)
+        if not host:
+            raise DirectoryProviderError("NowFound requires the approved product's website.", needs_action=True)
+        link = self.find_confirmation_url(account_id, address, started_at, venue="nowfound.app",
+                                          correlation=(host, submission_id))
+        if link is None:
+            return False
+        if not _open_confirmation(link):
+            raise DirectoryProviderError("NowFound did not accept the confirmation. Check the listing status.",
+                                         may_have_written=True)
+        return True
 
     def status(self, url: str, submission_id: str | None = None, *, email: str) -> dict:
         # The public tool list documents check_listing as a read-only operation.

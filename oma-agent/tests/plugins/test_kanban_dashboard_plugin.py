@@ -7,10 +7,12 @@ REST surface without spinning up the whole dashboard.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import importlib.util
 import json
 import os
+import socket
 import subprocess
 import shutil
 import sys
@@ -18,11 +20,14 @@ import time
 from pathlib import Path
 
 import pytest
+import uvicorn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from hermes_cli import kanban_db as kb
 from hermes_cli import kanban_db_connect as kbc
+from hermes_cli.oma_workspace import server as workspace
+from tests.waiting import async_wait_until
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -89,6 +94,7 @@ def test_create_task_appears_on_board(client):
         "/api/plugins/kanban/tasks",
         json={
             "title": "Research LLM caching",
+            "user_summary": "Compare ways to reduce repeated inference work.",
             "assignee": "researcher",
             "priority": 3,
             "tenant": "acme",
@@ -102,6 +108,9 @@ def test_create_task_appears_on_board(client):
     assert task["priority"] == 3
     assert task["tenant"] == "acme"
     task_id = task["id"]
+    detail = client.get(f"/api/plugins/kanban/tasks/{task_id}")
+    assert detail.status_code == 200
+    assert detail.json()["task"]["user_summary"] == "Compare ways to reduce repeated inference work."
 
     # Board now lists it under 'ready'.
     r = client.get("/api/plugins/kanban/board")
@@ -198,6 +207,50 @@ def test_task_detail_includes_links_and_events(client):
 
     # Events exist from creation.
     assert len(data["events"]) >= 1
+
+
+@pytest.mark.asyncio
+async def test_workspace_reads_comment_heavy_task_within_dashboard_budget(client, kanban_home, monkeypatch):
+    task = client.post("/api/plugins/kanban/tasks", json={
+        "title": "Collect reports", "body": "Review the full evidence.", "user_summary": "Summarize the reports.",
+    }).json()["task"]
+    body = "Detailed findings: " + "x" * 3880
+    with kbc.connect_closing() as conn:
+        assert kb.block_task(conn, task["id"], reason="Waiting for the report owner.")
+        for _ in range(499):
+            kb.add_comment(conn, task["id"], "operator", body)
+        newest = kb.add_comment(conn, task["id"], "operator", body, user_summary="The latest report arrived.")
+
+    # Without generated summaries the same card fitted under the old limit.
+    full = client.get(f"/api/plugins/kanban/tasks/{task['id']}")
+    budget = 2 * 1024 * 1024
+    assert budget < len(full.content)
+    legacy = full.json()
+    for comment in legacy["comments"]:
+        comment.pop("user_summary")
+    assert len(json.dumps(legacy, separators=(",", ":"), ensure_ascii=False).encode()) < budget
+
+    (kanban_home / ".oma-dashboard-token").write_text("fixture-token", encoding="utf-8")
+    server = uvicorn.Server(uvicorn.Config(client.app, lifespan="off", log_level="error", ws="none"))
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        monkeypatch.setenv("HERMES_DASHBOARD_PORT", str(listener.getsockname()[1]))
+        serving = asyncio.create_task(server.serve(sockets=[listener]))
+        try:
+            await async_wait_until(lambda: server.started, timeout=5)
+            detail = await asyncio.to_thread(workspace.workspace_task_detail, kanban_home, "default", task["id"])
+            monkeypatch.setattr(workspace, "read_saved_campaign", lambda *_: {"kanban_board": "default"})
+            activity = await asyncio.to_thread(workspace.campaign_task_activity, kanban_home / "workspace", "fixture", task["id"])
+        finally:
+            server.should_exit = True
+            await asyncio.wait_for(serving, 5)
+    assert detail["body"] == activity["body"] == "Review the full evidence."
+    assert detail["userSummary"] == activity["userSummary"] == "Summarize the reports."
+    assert detail["blockReason"] == activity["blockReason"] == "Waiting for the report owner."
+    assert detail["comments"][-1]["id"] == newest
+    assert detail["comments"][-1]["userSummary"] == "The latest report arrived."
+    assert detail["commentsOmitted"] + len(detail["comments"]) == len(full.json()["comments"])
+    assert detail["commentsOmitted"] > 0
 
 # ---------------------------------------------------------------------------
 # PATCH /tasks/:id — status transitions

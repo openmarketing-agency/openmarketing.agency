@@ -72,11 +72,11 @@ def test_a_served_profiles_tick_authors_board_records_as_that_profile(board_env,
     for name in ("alpha", "beta", "alpha"):
         token = set_hermes_home_override(root / "profiles" / name)
         try:
-            out = json.loads(kt._handle_comment({"task_id": tid, "body": f"from {name}"}))
+            out = json.loads(kt._handle_comment({"task_id": tid, "body": f"from {name}", "user_summary": "Note."}))
             assert out["ok"], out
             assert _last_comment_author(tid) == name
             child = json.loads(kt._handle_create(
-                {"title": f"{name} child", "assignee": "peer", "parents": [tid]}))
+                {"title": f"{name} child", "assignee": "peer", "parents": [tid], "user_summary": "Follow up."}))
             assert child["ok"], child
             assert _created_by(child["task_id"]) == name
         finally:
@@ -91,11 +91,11 @@ def test_a_dispatched_worker_keeps_its_pinned_identity_and_an_unnamed_caller_sta
     _root, tid = board_env
 
     monkeypatch.setenv("HERMES_PROFILE", "pinned-bot")
-    assert json.loads(kt._handle_comment({"task_id": tid, "body": "from env"}))["ok"]
+    assert json.loads(kt._handle_comment({"task_id": tid, "body": "from env", "user_summary": "Note."}))["ok"]
     assert _last_comment_author(tid) == "pinned-bot"
 
     monkeypatch.delenv("HERMES_PROFILE")
     from hermes_cli import profiles
     monkeypatch.setattr(profiles, "get_active_profile_name", lambda: "")
-    assert json.loads(kt._handle_comment({"task_id": tid, "body": "anon"}))["ok"]
+    assert json.loads(kt._handle_comment({"task_id": tid, "body": "anon", "user_summary": "Note."}))["ok"]
     assert _last_comment_author(tid) == "worker"

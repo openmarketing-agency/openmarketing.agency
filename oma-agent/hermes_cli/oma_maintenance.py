@@ -209,6 +209,7 @@ def _write_incident(conn, incident):
             return None
         task_id = kb.create_task(conn, board=BOARD, assignee=PROFILE, created_by=OWNER,
                                  title=f"OMA incident: {incident.target}", body=body, workspace_kind="scratch",
+                                 user_summary=f"Check the health of {incident.target} and report what still needs attention.",
                                  idempotency_key=incident.id)
     else:
         task_id = row["id"]

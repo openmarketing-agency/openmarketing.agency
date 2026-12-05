@@ -218,7 +218,8 @@ def _trusted_verification(message, address, venue, started_at):
     # Match Gmail's authentication result before trusting a message's From address.
     authenticated = auth.startswith("mx.google.com;") and re.search(
         rf"\bdmarc=pass\b[^;]*\bheader\.from={re.escape(venue)}(?=[\s;]|$)", auth)
-    verification_subject = re.search(r"\bverif(?:y|ication)\b", headers.get("subject", ""), re.IGNORECASE)
+    verification_subject = re.search(r"\b(?:verif(?:y|ication)|confirm(?:ation)?|activat(?:e|ion))\b",
+                                     headers.get("subject", ""), re.IGNORECASE)
     return bool(authenticated and len(sender) == 1 and sender[0][1].lower().endswith("@" + venue)
                 and address in recipient and verification_subject and _message_time(message, headers) >= started_at)
 
@@ -288,7 +289,8 @@ class DirectoryGmail:
         if not isinstance(account_id, str) or not _ACCOUNT.fullmatch(account_id):
             raise DirectoryProviderError("The directory submission has no valid pinned mailbox.")
         self.mailbox(address, account_id)
-        query = f'from:{venue} to:"{address}" after:{int(started_at)} {{subject:verify subject:verification}}'
+        query = (f'from:{venue} to:"{address}" after:{int(started_at)} '
+                 '{subject:verify subject:verification subject:confirm subject:confirmation subject:activate}')
         data = self._execute("GMAIL_FETCH_EMAILS", {"user_id": address, "query": query, "max_results": 10,
                                                      "verbose": True, "include_payload": True}, account=account_id)
         messages = data.get("messages")
@@ -314,6 +316,35 @@ class DirectoryGmail:
                 tokens = parse_qs(parsed.query).get("token", [])
                 if len(tokens) == 1 and re.fullmatch(r"[A-Za-z0-9_.-]{8,2048}", tokens[0]):
                     matches.add("https://" + venue + parsed.path + "?" + urlencode({"token": tokens[0]}))
+        return next(iter(matches)) if len(matches) == 1 else None
+
+
+    def find_confirmation_url(self, account_id, address, started_at, *, venue, correlation) -> str | None:
+        """Return the single confirmation link a venue mailed for this submission.
+
+        The message must pass Gmail's DMARC check for the venue and mention one of the
+        correlation values (product host or submission ID). Only links on the venue's own
+        host whose path or query names a confirmation step are considered.
+        """
+        address = address.lower()
+        needles = [value for value in correlation if isinstance(value, str) and len(value) >= 3]
+        matches = set()
+        for message in self._verification_messages(account_id, address, started_at, venue):
+            if not _trusted_verification(message, address, venue, started_at):
+                continue
+            body = _message_body(message)
+            if needles and not any(re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", body, re.IGNORECASE)
+                                   for value in needles):
+                continue
+            for link in re.findall(r"https://[^\s<>\"']+", body):
+                parsed = _public_url(link.rstrip(".,)"))
+                if not parsed or parsed.hostname not in {venue, "www." + venue} or parsed.fragment:
+                    continue
+                step = re.search(r"(?:^|[/_-])(?:confirm|confirmation|verify|verification|activate)(?:[/_?-]|$)",
+                                 parsed.path, re.IGNORECASE)
+                keys = {key.lower() for key in parse_qs(parsed.query)}
+                if step or keys & {"token", "confirm", "confirmation", "code", "verify_token", "confirmation_token"}:
+                    matches.add(parsed.geturl())
         return next(iter(matches)) if len(matches) == 1 else None
 
 

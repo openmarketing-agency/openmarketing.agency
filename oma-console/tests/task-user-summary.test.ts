@@ -24,6 +24,7 @@ test("task APIs carry both texts and accept responses from older Workspace versi
       const { userSummary: summary, ...originalComment } = comment;
       return response.end(JSON.stringify({ ...content, blockReason: "",
         task: { id: "t_fixture", title: "Check draft", status: "ready", assignee: "writer", createdAt: null, summary: "Latest update", failure: "" },
+        ...(includeSummaries ? { commentsOmitted: 42 } : {}),
         comments: [includeSummaries ? { ...originalComment, userSummary: summary } : originalComment],
       }));
     }
@@ -48,12 +49,15 @@ test("task APIs carry both texts and accept responses from older Workspace versi
   assert.equal(detail.userSummary, userSummary);
   assert.equal(detail.body, body);
   assert.equal(detail.task.summary, "Latest update");
+  assert.equal(detail.commentsOmitted, 42);
   assert.deepEqual(detail.comments, [comment]);
   const activity = await readCampaignTaskActivity("example", "t_fixture");
   assert.equal(activity.userSummary, userSummary);
   assert.equal(activity.body, body);
   includeSummaries = false;
-  assert.equal((await readWorkspaceTask("default", "t_fixture")).userSummary, undefined);
+  const legacyDetail = await readWorkspaceTask("default", "t_fixture");
+  assert.equal(legacyDetail.userSummary, undefined);
+  assert.equal(legacyDetail.commentsOmitted, 0);
   assert.equal((await readCampaignTaskActivity("example", "t_fixture")).userSummary, undefined);
 });
 

@@ -19,6 +19,7 @@ import time
 from dataclasses import dataclass
 from dataclasses import field
 from agent.deadline import poll_until
+from agent.redact import redact_for_egress
 from hermes_cli.sqlite_util import add_column_if_missing as _add_column_if_missing
 from pathlib import Path
 from typing import Any
@@ -45,6 +46,24 @@ _CORRUPT_BACKUP_RETENTION = 10
 # then proceed without the lock (in-process _INIT_LOCK + idempotent init backstop).
 _INIT_LOCK_TIMEOUT_SECONDS = 10.0
 _INIT_LOCK_POLL_SECONDS = 0.05
+
+
+def _lossy_text(value: Any) -> Any:
+    """Decode TEXT and BLOB bytes without letting one corrupt row break board reads."""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value
+
+
+def _board_user_summary(value: Optional[str], fallback: str, label: str) -> str:
+    """Keep explicit summaries; derive a short one for automated and legacy records."""
+    summary = (_lossy_text(value) or "").strip()
+    if summary:
+        return redact_for_egress(summary, urls=True)
+    # Redact before excerpting so redaction can match across line boundaries.
+    redacted = redact_for_egress(_lossy_text(fallback), urls=True)
+    text = next((line.strip() for line in redacted.splitlines() if line.strip()), label)
+    return text[:239].rstrip() + "…" if len(text) > 240 else text
 
 
 def _resolve_busy_timeout_ms() -> int:
@@ -638,7 +657,7 @@ def _open_configured(path: Path, under_lock) -> tuple[sqlite3.Connection, Any]:
     conn = _sqlite_connect(path)
     try:
         conn.row_factory = sqlite3.Row
-        conn.text_factory = _kb._lossy_text
+        conn.text_factory = _lossy_text
         with _INIT_LOCK:
             # WAL doesn't work on network filesystems; the helper falls back to
             # DELETE with one ERROR log (see sqlite_support._WAL_INCOMPAT_MARKERS).
@@ -726,7 +745,7 @@ def connect(db_path: Optional[Path] = None, *, board: Optional[str] = None) -> s
         # missing board or migrate on a descendant's behalf; the owner initializes it.
         conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row
-        conn.text_factory = _kb._lossy_text
+        conn.text_factory = _lossy_text
         if not _schema_is_present(conn):
             conn.close()
             raise PermissionError("Kanban descendants require an initialized board; ask its owner to initialize it")
