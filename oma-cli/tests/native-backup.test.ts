@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { run } from '../src/docker';
@@ -81,4 +81,32 @@ test('pruning keeps the newest snapshots and failed candidate and removes interr
   expect(pruneNativeSnapshots(home).sort()).toEqual(['.restore-q', '.staging-1.3.0-z', 'failed-x', 'pre-1.0.0-a']);
   expect(readdirSync(root).sort()).toEqual(['failed-y', 'notes.txt', 'pre-1.1.0-b', 'pre-1.2.0-c']);
   expect(pruneNativeSnapshots(join(home, 'missing'))).toEqual([]);
+}));
+
+test('snapshots keep hard links, timestamps and modes inside the Agent home while leaving out the uv cache', () => fixture(home => {
+  mkdirSync(join(home, 'agent/a'), { recursive: true }); mkdirSync(join(home, 'agent/b')); mkdirSync(join(home, 'agent/cache/uv'), { recursive: true });
+  writeFileSync(join(home, 'agent/a/model.bin'), 'shared bytes'); linkSync(join(home, 'agent/a/model.bin'), join(home, 'agent/b/model.bin'));
+  writeFileSync(join(home, 'agent/cache/uv/wheel'), 'cache');
+  chmodSync(join(home, 'agent/b'), 0o750);
+  utimesSync(join(home, 'agent/cache'), 1_000_000, 1_000_000); utimesSync(join(home, 'agent/a'), 2_000_000, 2_000_000);
+  const snapshot = snapshotNativeState(home, '1.0.0');
+  const a = statSync(join(snapshot, 'agent/a/model.bin')), b = statSync(join(snapshot, 'agent/b/model.bin'));
+  expect(a.ino).toBe(b.ino);
+  expect(statSync(join(snapshot, 'agent/a')).mtimeMs).toBe(2_000_000_000);
+  expect(statSync(join(snapshot, 'agent/b')).mode & 0o777).toBe(0o750);
+  expect(existsSync(join(snapshot, 'agent/cache'))).toBe(true);
+  expect(existsSync(join(snapshot, 'agent/cache/uv'))).toBe(false);
+  expect(readFileSync(join(home, 'agent/cache/uv/wheel'), 'utf8')).toBe('cache');
+  expect(readdirSync(join(home, 'backups')).filter(n => n.startsWith('.'))).toEqual([]);
+}));
+
+test('a cache left parked by an interrupted snapshot goes back before the next one', () => fixture(home => {
+  mkdirSync(join(home, 'agent/cache'), { recursive: true });
+  mkdirSync(join(home, 'backups/.parked-agent-cache-uv'), { recursive: true, mode: 0o700 });
+  chmodSync(join(home, 'backups'), 0o700);
+  writeFileSync(join(home, 'backups/.parked-agent-cache-uv/wheel'), 'stranded cache');
+  const snapshot = snapshotNativeState(home, '1.0.0');
+  expect(readFileSync(join(home, 'agent/cache/uv/wheel'), 'utf8')).toBe('stranded cache');
+  expect(existsSync(join(snapshot, 'agent/cache/uv'))).toBe(false);
+  expect(existsSync(join(home, 'backups/.parked-agent-cache-uv'))).toBe(false);
 }));

@@ -1,4 +1,4 @@
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { run } from './docker';
 import { operatorConfigName } from './operator-config';
@@ -24,19 +24,37 @@ const copy = (source: string, dest: string) => run('/bin/cp', [process.platform 
  */
 const snapshotExclusions: Record<string, string[][]> = { agent: [['cache', 'uv']] };
 
-/** Copy a tree like `cp -a`, except for the excluded relative paths. */
-function copyExcluding(source: string, dest: string, excluded: string[][]) {
-  if (!excluded.length) return copy(source, dest);
-  if (excluded.some(path => !path.length)) return;
-  const info = lstatSync(source);
-  mkdirSync(dest, { mode: 0o700 });
-  for (const name of readdirSync(source)) {
-    const nested = excluded.filter(path => path[0] === name).map(path => path.slice(1));
-    const entry = join(source, name);
-    if (nested.length && lstatSync(entry).isDirectory()) copyExcluding(entry, join(dest, name), nested);
-    else if (!nested.some(path => !path.length)) copy(entry, join(dest, name));
+const parkedName = (name: string, path: string[]) => `.parked-${[name, ...path].join('-')}`;
+
+/**
+ * Move excluded caches into the private backups directory for the length of the copy,
+ * so each state entry can be copied with one `cp -a` that keeps ownership, timestamps,
+ * extended attributes and hard links. A rename within one filesystem is instant; if it
+ * can't be done (another filesystem), the cache is simply included in the snapshot.
+ */
+function parkExcluded(home: string, root: string) {
+  const parked: { from: string; to: string }[] = [];
+  for (const [name, paths] of Object.entries(snapshotExclusions)) {
+    for (const path of paths) {
+      const from = join(home, name, ...path), to = join(root, parkedName(name, path));
+      if (!regular(from, true) || lstatSync(to, { throwIfNoEntry: false })) continue;
+      try { renameSync(from, to); parked.push({ from, to }); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error; }
+    }
   }
-  chmodSync(dest, info.mode & 0o7777);
+  return parked;
+}
+
+/** Put caches back, including any left parked by an interrupted earlier snapshot. */
+function unparkExcluded(home: string, root: string) {
+  for (const [name, paths] of Object.entries(snapshotExclusions)) {
+    for (const path of paths) {
+      const from = join(home, name, ...path), to = join(root, parkedName(name, path));
+      if (!regular(to, true)) continue;
+      if (!lstatSync(from, { throwIfNoEntry: false }) && regular(dirname(from), true)) renameSync(to, from);
+      else removeTree(to);
+    }
+  }
 }
 
 /** Remove a tree even when it holds read-only directories, as package caches can. */
@@ -57,9 +75,12 @@ export function snapshotNativeState(home: string, prior: string) {
   if (!regular(root, true)) mkdirSync(root, { mode: 0o700 });
   const mode = lstatSync(root);
   if ((mode.mode & 0o077) !== 0 || mode.uid !== process.getuid?.()) throw new Error('OMA backups must be in a private directory owned by the installer.');
+  unparkExcluded(home, root);
   const staged = mkdtempSync(join(root, `.staging-${prior}-`));
   try {
-    for (const name of present) copyExcluding(join(home, name), join(staged, name), snapshotExclusions[name] ?? []);
+    parkExcluded(home, root);
+    try { for (const name of present) copy(join(home, name), join(staged, name)); }
+    finally { unparkExcluded(home, root); }
     const snapshot = join(root, basename(staged).replace('.staging-', 'pre-'));
     renameSync(staged, snapshot);
     return snapshot;
