@@ -1,8 +1,10 @@
 """Publish native incidents, surface Maintenance escalations, and request guarded recovery."""
 
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
+import hashlib
+import hmac
 from http.client import HTTPException
 import json
 import os
@@ -10,8 +12,9 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
+import time
 
-from agent.delegation_context import kanban_path_is_fenced
+from agent.delegation_context import RECOVERY_TICKET_ENV, kanban_path_is_fenced
 from hermes_constants import get_default_hermes_root, get_hermes_home, named_profile_is_live
 from hermes_cli import kanban_db as kb
 from hermes_cli.kanban_db_connect import connect_closing, write_txn
@@ -24,6 +27,7 @@ _IDENTITY = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _SERVICE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I | re.ASCII)
 _TASK = re.compile(r"t_[A-Za-z0-9_-]{1,60}")
+_TICKET = re.compile(r"[a-f0-9]{64}")
 _FIELDS = set("id source target app_id instance_id deployment_id first_seen last_seen occurrences state evidence delivery task_id".split())
 _REASONS = set("unhealthy exited missing restarting dependency starting startup restart_loop restart_limit docker_unavailable".split())
 _SERVICE_STATES = set("running exited dead created restarting paused removing missing unknown".split())
@@ -37,7 +41,7 @@ _DEPLOYMENT_HEADER = re.compile(
     rf"App: `{_IDENTITY.pattern}`; instance: `{_IDENTITY.pattern}`; deployment: `{_UUID.pattern}`\.\n",
     _UUID.flags,
 )
-_RECOVERY_STATUSES = {"started", "healthy", "inactive", "busy", "unsafe", "stale", "attempted", "failed"}
+_RECOVERY_STATUSES = {"started", "healthy", "inactive", "busy", "unsafe", "stale", "refused", "attempted", "failed"}
 _RECOVERY_SCOPE = "Run recovery from the local terminal of the active managed Maintenance card for this incident."
 
 
@@ -50,6 +54,7 @@ class IncidentAlert:
     id: str
     target: str
     reason: str
+    block_event_id: int
 
 
 def _token(value, rule):
@@ -151,7 +156,8 @@ class Incident:
             "startup interval run the same command again to verify. `healthy` means a current Docker probe "
             "verified recovery. `inactive` means leave it stopped; `stale` means do not touch a replacement; "
             "confirm no action is needed before closing. If `busy`, wait briefly and recheck; do not loop indefinitely. "
-            "If `unsafe`, `attempted`, `failed`, or the command cannot reach the host, diagnose with read-only checks; "
+            "If `refused`, the host did not verify this card run. If `unsafe`, `attempted`, `failed`, `refused`, "
+            "or the command cannot reach the host, diagnose with read-only checks; "
             "do not bypass the guard or claim recovery.\n"
         )
 
@@ -248,18 +254,23 @@ def read_open_incident_alerts() -> tuple[IncidentAlert, ...]:
         # The host projection body starts with validated tokens from Incident.body().
         # Read just that header for compatibility with existing boards, never task text or logs.
         rows = conn.execute("""
-            SELECT i.incident_id, substr(i.body, 1, 320)
+            SELECT i.incident_id, substr(i.body, 1, 320), e.id
             FROM oma_incidents AS i JOIN tasks AS t ON t.id = i.task_id
+            JOIN task_events AS e ON e.id = (
+                SELECT id FROM task_events WHERE task_id = t.id
+                AND kind IN ('blocked', 'gave_up', 'unblocked') ORDER BY id DESC LIMIT 1
+            )
             WHERE i.state = 'open' AND t.status = 'blocked'
               AND t.created_by = ? AND t.idempotency_key = i.incident_id
+              AND e.kind IN ('blocked', 'gave_up')
             ORDER BY i.last_seen, i.incident_id
         """, (OWNER,))
         alerts = []
-        for incident_id, header in rows:
+        for incident_id, header, event_id in rows:
             match = _INCIDENT_HEADER.match(header) if isinstance(header, str) else None
             if (match and match["state"] == "open" and _token(incident_id, _UUID)
                     and match["id"] == incident_id and match["reason"] in _REASONS):
-                alerts.append(IncidentAlert(incident_id, match["target"], match["reason"]))
+                alerts.append(IncidentAlert(incident_id, match["target"], match["reason"], event_id))
         return tuple(alerts)
 
 
@@ -306,16 +317,89 @@ def _check_recovery_scope(incident_id):
         raise MaintenanceError(_RECOVERY_SCOPE)
 
 
+def _live_recovery_worker(pid, fingerprint):
+    from hermes_cli.kanban_db_dispatch import _process_fingerprint
+
+    return (type(pid) is int and pid > 0 and isinstance(fingerprint, str) and "|" in fingerprint
+            and _process_fingerprint(pid) == fingerprint and kb._pid_alive(pid))
+
+
+def _matches_recovery_worker(row, digest, legacy_key):
+    if not row["original"] and not re.fullmatch(legacy_key + r"[0-9]+", row["idempotency_key"] or ""):
+        return False
+    bound = json.loads(row["payload"] or "{}")
+    expected = bound.get("recovery_digest") if isinstance(bound, dict) else None
+    return (isinstance(expected, str) and _TICKET.fullmatch(expected) and hmac.compare_digest(digest, expected)
+            and bound.get("claim_lock") == row["claim_lock"]
+            and _live_recovery_worker(row["worker_pid"], row["worker_started_at"])
+            and _live_recovery_worker(bound.get("pid"), bound.get("started_at")))
+
+
+@contextmanager
+def recovery_gate(value):
+    """Validate a live worker grant from the supervisor-pinned installation, not a request path."""
+    if (not isinstance(value, dict) or value.keys() != {"incident_id", "task_id", "ticket"}
+            or not _token(value["incident_id"], _UUID) or not _token(value["task_id"], _TASK)
+            or not _token(value["ticket"], _TICKET)):
+        raise MaintenanceError(_RECOVERY_SCOPE)
+    incident_id, task_id = value["incident_id"], value["task_id"]
+    digest = hashlib.sha256(value["ticket"].encode()).hexdigest()
+    board = kb.board_dir(BOARD)
+    path = board / "kanban.db"
+    if any(candidate.is_symlink() for candidate in (board, kb.board_metadata_path(BOARD), path)) or not path.is_file():
+        raise MaintenanceError(_RECOVERY_SCOPE)
+    profile_ready()
+    with closing(connect_tracked(path.as_uri() + "?mode=rw", uri=True, timeout=0.25, tracking_path=path)) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA trusted_schema = OFF")
+        # Block Kanban writers only through the host's synchronous claim + Docker dispatch.
+        # The supervisor releases the pipe before awaiting Docker's result.
+        with write_txn(conn):
+            board_ready()
+            rows = conn.execute("""
+                SELECT t.id = original.id AS original, t.idempotency_key, r.claim_lock,
+                       r.worker_pid, r.worker_started_at, e.payload
+                FROM oma_incidents i JOIN tasks original ON original.id = i.task_id
+                JOIN tasks t ON t.id = original.id OR t.idempotency_key GLOB i.incident_id || ':fix:[0-9]*'
+                JOIN task_runs r ON r.id = t.current_run_id AND r.task_id = t.id
+                JOIN task_events e ON e.id = (SELECT id FROM task_events
+                    WHERE task_id = t.id AND run_id = r.id AND kind = 'worker_bound' ORDER BY id DESC LIMIT 1)
+                WHERE i.incident_id = ? AND original.id = ? AND original.created_by = ?
+                  AND original.idempotency_key = i.incident_id AND t.created_by = ?
+                  AND t.status = 'running' AND t.assignee = ? AND r.profile = ? AND r.status = 'running'
+                  AND r.ended_at IS NULL AND t.claim_lock = r.claim_lock AND r.claim_expires > ?
+            """, (incident_id, task_id, OWNER, OWNER, PROFILE, PROFILE, int(time.time())))
+            legacy_key = re.escape(incident_id + ":fix:")
+            if not any(_matches_recovery_worker(row, digest, legacy_key) for row in rows):
+                raise MaintenanceError(_RECOVERY_SCOPE)
+            yield
+
+
+def _serve_recovery_gate():
+    line = sys.stdin.buffer.readline(4097)
+    if not line.endswith(b"\n") or len(line) > 4096:
+        raise MaintenanceError(_RECOVERY_SCOPE)
+    try:
+        with recovery_gate(json.loads(line)):
+            print("ready", flush=True)
+            sys.stdin.buffer.read(1)  # EOF releases the lock; no command is accepted here.
+    except (ValueError, RecursionError):
+        raise MaintenanceError(_RECOVERY_SCOPE) from None
+
+
 def recover(incident_id):
     """Ask the loopback app manager to check or safely start this case's deployment."""
     if not _token(incident_id, _UUID):
         raise MaintenanceError("Pass the incident UUID exactly as shown on the Maintenance card.")
     _check_recovery_scope(incident_id)
+    ticket = os.environ.get(RECOVERY_TICKET_ENV)
+    if not _token(ticket, _TICKET):
+        raise MaintenanceError(_RECOVERY_SCOPE)
     from hermes_cli.oma_workspace.integration_bindings import _bridge_json
 
     try:
         result = _bridge_json("POST", f"/incidents/{incident_id}/recover", "OMA_APP_MANAGER_RECOVERY_KEY_FILE",
-                              limit=4096, timeout=35, provision=True)
+                              limit=4096, timeout=35, provision=True, body=json.dumps({"ticket": ticket}).encode())
     except TimeoutError:
         raise MaintenanceError("Recovery timed out; the result is unknown. Recheck live state with this command. "
                                "If it still times out, ask the operator to check the host app manager and Docker.") from None
@@ -336,21 +420,22 @@ def _fix_note(actor):
             "apps stopped. If still blocked, record the checks and the specific next step for the operator.")
 
 
-def request_fix(incident_id, actor):
-    """Ask Maintenance to retry an open incident and queue its work.
-
-    Returns ``queued`` (the card will run), ``working`` (it is already queued or running; the
-    retry request is on the card), ``paused`` (the board holds the card), or ``recovered``."""
+def request_fix(incident_id, actor, *, expected_block_event_id):
+    """Retry only the block that generated the alert, recording the request atomically."""
     if not _token(incident_id, _UUID):
         raise MaintenanceError("Unknown incident.")
+    stale = "This alert no longer matches the current blocker. Use the latest alert or open OMA."
+    if not _number(expected_block_event_id, 1):
+        raise MaintenanceError(stale)
     actor = " ".join(str(actor or "").split())[:128] or "someone"
     profile_ready()
     board_ready()
-    with connect_closing(board=BOARD) as conn:
+    with connect_closing(board=BOARD) as conn, write_txn(conn):
+        board_ready()
         row = None
         if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'oma_incidents'").fetchone():
             row = conn.execute("""
-                SELECT i.task_id, i.state, i.last_seen, i.body, t.title
+                SELECT i.task_id, i.state, t.status
                 FROM oma_incidents AS i JOIN tasks AS t ON t.id = i.task_id
                 WHERE i.incident_id = ? AND t.created_by = ? AND t.idempotency_key = i.incident_id
             """, (incident_id, OWNER)).fetchone()
@@ -358,24 +443,16 @@ def request_fix(incident_id, actor):
             raise MaintenanceError("This incident is no longer on the Maintenance board.")
         if row["state"] != "open":
             return "recovered"
-        task = kb.get_task(conn, row["task_id"])
-        if task is None or task.status == "archived":
-            raise MaintenanceError("This incident's card is no longer on the Maintenance board.")
-        note = _fix_note(actor)
-        if task.status == "done":
-            # Legacy assessments could close while the incident remained open.
-            kb.create_task(conn, board=BOARD, assignee=PROFILE, created_by=OWNER, title=f"Fix {row['title']}",
-                           body=f"{row['body']}\n\n{note}", workspace_kind="scratch",
-                           user_summary="Recheck the reported incident and try the smallest safe fix.",
-                           idempotency_key=f"{incident_id}:fix:{row['last_seen']}")
-            return "queued"
-        kb.add_comment(conn, task.id, actor, note,
+        task_id = row["task_id"]
+        event = kb.latest_block_event(conn, task_id)
+        if (row["status"] != "blocked" or event is None or event["kind"] == "unblocked"
+                or event["id"] != expected_block_event_id):
+            raise MaintenanceError(stale)
+        if not kb.unblock_task(conn, task_id, expected_block_event_id=expected_block_event_id):
+            return "paused"
+        kb.add_comment(conn, task_id, actor, _fix_note(actor),
                        user_summary=f"{actor} asked Maintenance to try the smallest safe fix for this incident.")
-        if task.status in ("blocked", "scheduled"):
-            return "queued" if kb.unblock_task(conn, task.id) else "paused"
-        if task.status == "review":
-            return "queued" if kb.reopen_review_task(conn, task.id) else "working"
-        return "working"
+        return "queued"
 
 
 def _read_incident():
@@ -393,6 +470,7 @@ def main(argv=None):
     verbs = parser.add_subparsers(required=True)
     verbs.add_parser("ensure").set_defaults(run=lambda _: ensure())
     verbs.add_parser("publish").set_defaults(run=lambda _: publish(_read_incident()))
+    verbs.add_parser("gate-recovery").set_defaults(run=lambda _: _serve_recovery_gate())
     recovery = verbs.add_parser("recover")
     recovery.add_argument("incident_id", metavar="INCIDENT_UUID")
     recovery.set_defaults(run=lambda args: recover(args.incident_id))
@@ -405,7 +483,8 @@ def main(argv=None):
     except (OSError, sqlite3.Error):
         print("Maintenance board storage is unavailable; check the pinned Agent installation.", file=sys.stderr)
         return 1
-    print(json.dumps(result, separators=(",", ":")))
+    if result is not None:
+        print(json.dumps(result, separators=(",", ":")))
     return 0
 
 

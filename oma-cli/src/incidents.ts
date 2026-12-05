@@ -35,6 +35,7 @@ const decode = (row: Row) => recordSchema.parse({ ...row, evidence: JSON.parse(r
 const keyFor = (incident: Pick<IncidentInput, 'source' | 'target' | 'instance_id' | 'deployment_id'>) =>
   JSON.stringify([incident.source, incident.instance_id, incident.deployment_id ?? incident.target]);
 const retention = 90 * 24 * 60 * 60_000;
+const projectionVersion = 1; // Agent-owned diagnosis and guarded catalog recovery guidance.
 
 export function incidentQuery(query: IncidentQuery) {
   const limit = query.limit ?? 25;
@@ -80,6 +81,13 @@ function openJournal(oma: string, readonly: boolean) {
       db.exec(`CREATE TABLE IF NOT EXISTS catalog_recovery (
         incident_id TEXT PRIMARY KEY REFERENCES incident(id) ON DELETE CASCADE, verify_until INTEGER NOT NULL
       )`);
+      db.exec('CREATE TABLE IF NOT EXISTS incident_projection (version INTEGER PRIMARY KEY)');
+      if (db.run('INSERT OR IGNORE INTO incident_projection VALUES (?)', [projectionVersion]).changes) {
+        // Existing pending revisions already deliver the new projection. Enqueue settled open cards
+        // without changing their receipts, so the Agent updates the existing card in place.
+        db.run(`UPDATE incident SET revision = revision + 1, retry_at = 0
+          WHERE state = 'open' AND delivery = 'delivered' AND revision = sent`);
+      }
     }).immediate();
     return db;
   } catch (error) { db.close(); throw error; }

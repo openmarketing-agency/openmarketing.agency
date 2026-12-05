@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { incidentJournal } from '../src/incidents';
 import { incidentMonitor } from '../src/incident-monitor';
-import { readCatalogHealth, recoverCatalogContainers } from '../src/catalog-health';
+import { readCatalogHealth, recoverCatalogContainers, type RecoveryAuthorization } from '../src/catalog-health';
 import { catalogFixture, containerId } from './fixtures/catalog-runtime';
 
 const app = { appId: 'wordpress', deploymentId: 'cdc5d2c4-8261-4614-9d1e-cb0375dc0a03', services: [] };
 const healthyCore = { gateway: true, kanban: true, workspace: true };
+const authorize: RecoveryAuthorization = async (_incident, dispatch) => dispatch();
 async function fixture(use: (journal: ReturnType<typeof incidentJournal>) => void | Promise<void>) {
   const dir = mkdtempSync(join(tmpdir(), 'oma-monitor-'));
   const journal = incidentJournal(dir);
@@ -132,10 +133,15 @@ for (const exit_code of [0, 137]) {
       monitor.observe(sample, 30_000);
       const [incident] = journal.list().incidents;
       expect(incident?.state).toBe('open');
-      const recover = () => recoverCatalogContainers(oma, incident!.id, journal, { docker });
+      let runCurrent = true;
+      const recover = () => recoverCatalogContainers(oma, incident!.id, journal, { docker,
+        authorize: async (_incident, attempt) => runCurrent ? attempt() : 'refused' });
       expect(await recover()).toBe('busy'); // no Maintenance receipt yet
       await monitor.deliver(async received => { expect(received.id).toBe(incident!.id); return 't_maintenance'; }, 30_000);
+      runCurrent = false;
+      expect(await recover()).toBe('refused');
       expect((await calls()).some(({ args }) => args[0] === 'start')).toBe(false);
+      runCurrent = true;
       expect(await recover()).toBe('started');
       expect(await recover()).toBe('healthy');
       expect((await calls()).filter(({ args }) => args[0] === 'start').map(({ args }) => args)).toEqual([['start', containerId(1)]]);
@@ -169,13 +175,13 @@ for (const result of ['failed start', 'operator stop', 'replacement deployment']
       id = firstJournal.list().incidents[0]!.id;
       if (result === 'operator stop') await ctx.saveApp({ ...await ctx.app('wordpress'), desired_state: 'stopped' });
       if (result === 'replacement deployment') await install('wordpress');
-      expect(await recoverCatalogContainers(oma, id, firstJournal, { docker })).toBe(
+      expect(await recoverCatalogContainers(oma, id, firstJournal, { docker, authorize })).toBe(
         result === 'operator stop' ? 'inactive' : result === 'replacement deployment' ? 'stale' : 'failed');
     } finally { firstJournal.close(); }
     if (result === 'failed start') {
       const reopened = incidentJournal(oma);
       try {
-        expect(await recoverCatalogContainers(oma, id!, reopened, { docker })).toBe('attempted');
+        expect(await recoverCatalogContainers(oma, id!, reopened, { docker, authorize })).toBe('attempted');
         expect(reopened.get(id!)).toMatchObject({ target: 'wordpress', state: 'open', task_id: 't_maintenance' });
       } finally { reopened.close(); }
     }

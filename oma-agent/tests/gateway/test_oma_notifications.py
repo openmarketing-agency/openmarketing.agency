@@ -24,7 +24,7 @@ from hermes_cli.kanban_db_connect import connect_closing
 from hermes_cli.oma_campaigns import publications
 from hermes_cli.oma_campaigns.source import read_mapping
 from hermes_cli.oma_campaigns.storage import connect_campaign_data
-from hermes_cli.oma_workspace.attention import read_attention
+from hermes_cli.oma_workspace.attention import AttentionItem, read_attention
 from tests import oma_campaign_fixtures
 
 bundle = oma_campaign_fixtures.bundle
@@ -224,6 +224,61 @@ async def test_incident_onboarding_and_console_alerts_carry_their_actions(worksp
     assert read_attention(home, "incident") == read_attention(home, "input") == ([], False)
     await service.tick(runner)
     assert buttons.await_count == 7
+
+
+@pytest.mark.asyncio
+async def test_incident_escalation_receipts_and_fix_follow_the_current_block(workspace, monkeypatch):
+    from gateway.oma_alert_actions import remember_alert
+
+    home, _, _ = workspace
+    task_id = _attention_sources(home, monkeypatch, [])
+    atomic_config_replace(home / "config.yaml", {"gateway": {"oma_notifications": {
+        "destinations": [{"platform": "telegram", "chat_id": USER}],
+    }}})
+    send = AsyncMock(return_value=SendResult(success=True, message_id="fixture"))
+    runner = SimpleNamespace(config=GatewayConfig(), adapters={Platform.TELEGRAM: SimpleNamespace(send_oma_alert=send)},
+                             _thread_metadata_for_target=lambda *_args, **_kwargs: None)
+    service = OmaNotifications(home)
+    old_item = AttentionItem(("host", INCIDENT_ID, 0), "docker", "")
+    old_code = item_code("incident", old_item)
+    path, _ = service._receipts()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    receipt = service.settings().destinations[0].receipt("incident", old_item)
+    path.write_text(json.dumps([receipt]))
+    remember_alert(home, "incident", old_item, "telegram", USER, "legacy")
+
+    def incident_alerts():
+        return [call.args[1] for call in send.await_args_list if call.args[1].kind == "incident"]
+
+    await service.tick(runner)
+    [first] = incident_alerts()
+    assert first.code != old_code
+    await OmaNotifications(home).tick(runner)
+    assert incident_alerts() == [first]
+    with connect_closing(board="maintenance") as conn:
+        assert kanban_db.unblock_task(conn, task_id)
+        assert kanban_db.block_task(conn, task_id, kind="needs_input", reason="A second blocker needs help.")
+    await OmaNotifications(home).tick(runner)
+    _, second = incident_alerts()
+    assert second.code not in (old_code, first.code)
+    await OmaNotifications(home).tick(runner)
+    assert incident_alerts() == [first, second]
+
+    for code in (old_code, first.code):
+        stale = await act("telegram", USER, "Ana", "fix", code)
+        assert not stale.ok and stale.final and "latest" in stale.message
+    with connect_closing(board="maintenance") as conn:
+        task = kanban_db.get_task(conn, task_id)
+        assert task and task.status == "blocked"
+        assert kanban_db.list_comments(conn, task_id) == []
+    valid = await act("telegram", USER, "Ana", "fix", second.code)
+    assert valid.ok
+    replay = await act("telegram", USER, "Ana", "fix", second.code)
+    assert not replay.ok and replay.final
+    with connect_closing(board="maintenance") as conn:
+        task = kanban_db.get_task(conn, task_id)
+        assert task and task.status == "ready"
+        assert len(kanban_db.list_comments(conn, task_id)) == 1
 
 
 @pytest.mark.asyncio

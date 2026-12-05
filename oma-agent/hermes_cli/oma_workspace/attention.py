@@ -256,7 +256,7 @@ def read_attention(home: Path, kind: WorkspaceAlertKind) -> tuple[list[Attention
             from hermes_cli.oma_maintenance import read_open_incident_alerts
 
             return [
-                AttentionItem(("host", incident.id, 0), _chat_text(incident.target, 100),
+                AttentionItem(("host", incident.id, incident.block_event_id), _chat_text(incident.target, 100),
                               "/incidents?" + urlencode({"incident": incident.id}) + "#incident-detail",
                               _chat_text(incident.reason.replace("_", " ").capitalize(), 120))
                 for incident in read_open_incident_alerts()

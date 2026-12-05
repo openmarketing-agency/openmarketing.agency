@@ -6,7 +6,7 @@ import { now } from './app-manager/core/fs';
 import { acquireLock } from './app-manager/core/lock';
 import type { InstalledApp } from './app-manager/schemas';
 import { catalogComposeArgs, catalogConfigured, catalogDependencies, catalogStartOrder, checkCatalogLock, readCatalogApps, runCatalogDocker } from './catalog-runtime';
-import type { incidentJournal } from './incidents';
+import type { Incident, incidentJournal } from './incidents';
 
 type ServiceObservation = {
   service: string; state: string; health?: string; exit_code?: number;
@@ -19,7 +19,8 @@ export type CatalogObservation = {
   services: ServiceObservation[];
 };
 export type CatalogHealthSample = { instanceId: string; observations: CatalogObservation[] };
-export type CatalogRecoveryStatus = 'started' | 'healthy' | 'inactive' | 'busy' | 'unsafe' | 'stale' | 'attempted' | 'failed';
+export type CatalogRecoveryStatus = 'started' | 'healthy' | 'inactive' | 'busy' | 'unsafe' | 'stale' | 'refused' | 'attempted' | 'failed';
+export type RecoveryAuthorization = (incident: Incident, dispatch: () => Promise<CatalogRecoveryStatus>) => Promise<CatalogRecoveryStatus>;
 type RecoveryJournal = Pick<ReturnType<typeof incidentJournal>, 'get' | 'claimCatalogRecovery'>;
 
 const listFormat = '{"container_id":{{json .ID}},"service":{{json (.Label "com.docker.compose.service")}}}';
@@ -146,7 +147,8 @@ export function readCatalogHealth(oma: string, docker?: DockerOptions, signal?: 
 
 /** Called only by the incident recovery bridge, never by a monitoring tick. */
 export async function recoverCatalogContainers(oma: string, id: string, journal: RecoveryJournal,
-  { docker, signal, blocked = () => false }: { docker?: DockerOptions; signal?: AbortSignal; blocked?: () => boolean } = {}): Promise<CatalogRecoveryStatus> {
+  { docker, signal, blocked = () => false, authorize }: { docker?: DockerOptions; signal?: AbortSignal; blocked?: () => boolean;
+    authorize: RecoveryAuthorization }): Promise<CatalogRecoveryStatus> {
   if (blocked()) return 'busy';
   const incident = journal.get(id);
   if (!incident?.app_id || incident.source !== 'catalog' || !incident.deployment_id) return 'stale';
@@ -156,23 +158,26 @@ export async function recoverCatalogContainers(oma: string, id: string, journal:
     const observed = new Map(sample.observations.map(app => [app.appId, app]));
     const app = observed.get(appId);
     if (!app || incident.instance_id !== sample.instanceId || app.deploymentId !== incident.deployment_id) return 'stale';
-    if (app.state === 'inactive') return 'inactive';
-    if (app.state === 'healthy') return 'healthy';
-    if (app.reason === 'starting') return 'busy';
-    if (app.reason !== 'exited' || incident.evidence.reason === 'restart_loop' ||
-        [...catalogDependencies(apps.get(app.appId)!)].some(dep => observed.get(dep)?.state !== 'healthy')) return 'unsafe';
-    const exited = app.services.flatMap(service => service.state === 'exited' && service.container_id ? [service.container_id] : []);
-    if (!exited.length) return 'unsafe';
-    if (blocked()) return 'busy';
-    const deadline = AbortSignal.timeout(12_000);
-    const recovery = signal ? AbortSignal.any([signal, deadline]) : deadline;
-    recovery.throwIfAborted();
-    const current = journal.get(id);
-    if (current?.state !== 'open' || current.evidence.reason === 'restart_loop') return 'stale';
-    if (!current.task_id) return 'busy'; // The Kanban worker may start just before its receipt arrives.
-    if (!journal.claimCatalogRecovery(id)) return 'attempted';
-    // IDs came from the pinned project's managed, non-one-off containers. Do not cycle the project.
-    const { code } = await runCatalogDocker(ctx, ['start', ...exited], { signal: recovery, capture: 'stderr' });
-    return code === 0 ? 'started' : 'failed';
+    const receipt = journal.get(id);
+    if (!receipt?.task_id) return 'busy'; // The worker may start just before its receipt arrives.
+    return authorize(receipt, async () => {
+      if (blocked()) return 'busy';
+      if (app.state === 'inactive') return 'inactive';
+      if (app.state === 'healthy') return 'healthy';
+      if (app.reason === 'starting') return 'busy';
+      if (app.reason !== 'exited' || incident.evidence.reason === 'restart_loop' ||
+          [...catalogDependencies(apps.get(app.appId)!)].some(dep => observed.get(dep)?.state !== 'healthy')) return 'unsafe';
+      const exited = app.services.flatMap(service => service.state === 'exited' && service.container_id ? [service.container_id] : []);
+      if (!exited.length) return 'unsafe';
+      const deadline = AbortSignal.timeout(12_000);
+      const recovery = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      recovery.throwIfAborted();
+      const current = journal.get(id);
+      if (current?.state !== 'open' || current.task_id !== receipt.task_id || current.evidence.reason === 'restart_loop') return 'stale';
+      if (!journal.claimCatalogRecovery(id)) return 'attempted';
+      // IDs came from the pinned project's managed, non-one-off containers. Do not cycle the project.
+      const { code } = await runCatalogDocker(ctx, ['start', ...exited], { signal: recovery, capture: 'stderr' });
+      return code === 0 ? 'started' : 'failed';
+    });
   }) ?? 'busy';
 }

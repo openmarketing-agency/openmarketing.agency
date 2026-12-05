@@ -337,17 +337,15 @@ def _fix(home: Path, record: dict, actor: str) -> ActionResult:
 
     try:
         with bind_profile_scope(home, hydrate_secrets=False):
-            outcome = request_fix(record["key"][1], actor)
+            _, incident_id, block_event_id = record["key"]
+            outcome = request_fix(incident_id, actor, expected_block_event_id=block_event_id)
     except MaintenanceError as exc:
         return ActionResult(False, str(exc), final=True)
     if outcome == "recovered":
         return ActionResult(False, "This incident has already recovered.", final=True)
     if outcome == "paused":
-        return ActionResult(False, "Your request is on the incident card, but the Maintenance board is paused. "
-                                   "Resume it in OMA.")
-    detail = ("It is queued." if outcome == "queued"
-              else "Maintenance is already on it; your request is on its card.")
-    return ActionResult(True, f"🛠️ {actor} asked Maintenance to retry this incident. {detail}", final=True)
+        return ActionResult(False, "The Maintenance board is paused. Resume it in OMA, then retry.")
+    return ActionResult(True, f"🛠️ {actor} asked Maintenance to retry this incident. It is queued.", final=True)
 
 
 def _onboarding(home: Path, record: dict, actor: str, action: str, body: str) -> ActionResult:

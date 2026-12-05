@@ -894,6 +894,12 @@ def _make_run_env(env: dict) -> dict:
         frozenset(),
         lambda p: _user_tools_first(_append_missing_sane_path_entries(p)),
     )
+    from agent.delegation_context import RECOVERY_TICKET_ENV, owned_kanban_task
+    # Only the bound worker's local terminal gets the recovery grant, not its general
+    # subprocesses or delegates. The terminal remains fenced from Kanban writes.
+    run_env.pop(RECOVERY_TICKET_ENV, None)
+    if owned_kanban_task() and (ticket := os.environ.get(RECOVERY_TICKET_ENV)):
+        run_env[RECOVERY_TICKET_ENV] = ticket
     # While this profile's Bot Desktop is running, its DISPLAY/XAUTHORITY/DBUS ride along so GUI
     # apps the agent launches from the terminal open on the Bot Screen the user is watching, not
     # on the user's own seat (#125830). host_published_env() is the pure read (no activity stamp — a

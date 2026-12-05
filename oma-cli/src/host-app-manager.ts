@@ -186,7 +186,7 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
   hosting?: import('./hosting-settings').HostingSettingsControl;
   consolePolicy?: () => ConsoleEditPolicy;
   incidentReader?: { key: string; journal: IncidentReader };
-  incidentRecovery?: { key: string; recover(id: string): Promise<CatalogRecoveryStatus> };
+  incidentRecovery?: { key: string; recover(id: string, ticket: string): Promise<CatalogRecoveryStatus> };
 }) {
   const keys = [operatorKey, inventoryKey, ...(provisionKey === undefined ? [] : [provisionKey]),
     ...(incidentReader ? [incidentReader.key] : []), ...(incidentRecovery ? [incidentRecovery.key] : [])];
@@ -309,12 +309,15 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
     if (canRecover) {
       const id = /^\/incidents\/([^/]+)\/recover$/.exec(pathname)?.[1];
       const parsed = incidentId.safeParse(id);
-      if (!parsed.success || search || request.method !== 'POST' || request.body !== null) return errorReply(new AppBridgeError('provisionForbidden'));
+      if (!parsed.success || search || request.method !== 'POST' || !request.body) return errorReply(new AppBridgeError('provisionForbidden'));
+      const proof = await parseJson(request, 256).catch(() => null);
+      const scope = z.strictObject({ ticket: z.string().regex(/^[a-f0-9]{64}$/) }).safeParse(proof);
+      if (!scope.success) return errorReply(new AppBridgeError('provisionForbidden'));
       if (closing) return errorReply(new AppBridgeError('unavailable'));
       if (recovering) return reply({ status: 'busy' });
       server.timeout(request, 30);
       try {
-        recovering = incidentRecovery!.recover(parsed.data);
+        recovering = incidentRecovery!.recover(parsed.data, scope.data.ticket);
         return reply({ status: await recovering });
       } catch { return errorReply(new AppBridgeError('unavailable')); }
       finally { recovering = undefined; }

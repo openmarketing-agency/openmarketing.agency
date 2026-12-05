@@ -511,8 +511,8 @@ export function nativeStack(dir: string, project: string, checkout = false) {
       const recoveryJournal = journal;
       bridge = startNativeAppManager({ oma, ports: pin.settings.ports, credentials: await agent.appManagerCredentials(), docker: catalogDocker(),
         incidents: journal ?? { list() { throw new AppBridgeError('unavailable'); }, get() { throw new AppBridgeError('unavailable'); } },
-        recoverIncident: recoveryJournal ? id => recoverCatalogContainers(oma, id, recoveryJournal,
-          { docker: catalogDocker(), signal: abort.signal, blocked: catalogBlocked }) : undefined,
+        recoverIncident: recoveryJournal ? (id, ticket) => recoverCatalogContainers(oma, id, recoveryJournal,
+          { docker: catalogDocker(), signal: abort.signal, blocked: catalogBlocked, authorize: agent.authorizeRecovery(ticket) }) : undefined,
         consoleDomain: createConsoleDomainControl(dir, {
           running: pin.settings, browser, ready: () => phase === 'ready',
           isCurrent,
