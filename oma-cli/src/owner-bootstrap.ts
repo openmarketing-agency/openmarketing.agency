@@ -8,7 +8,7 @@ import { composeFileName, composeProject } from './checkout-runtime';
 type Docker = { binary: string; env: NodeJS.ProcessEnv };
 const script = '/app/.owner-bootstrap/scripts/owner-bootstrap.js';
 const prefix = 'oma-owner-bootstrap-v1:';
-const passwordRule = 'a password of 10 to 72 characters with an uppercase letter, a lowercase letter, a number and a symbol.';
+const passwordRule = 'a password of at least 10 characters and no more than 72 bytes, with an uppercase letter, a lowercase letter, a number and a symbol.';
 
 // Docker exec uses a pipe, never a TTY. Retain only the private protocol reply,
 // and discard Docker/Node diagnostics rather than risking a credential in an error.

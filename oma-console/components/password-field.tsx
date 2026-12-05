@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Check, Circle, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { PASSWORD_MAX_BYTES, PASSWORD_MIN_LENGTH, passwordRequirements } from "@/lib/password-policy";
+import { PASSWORD_MIN_LENGTH, passwordRequirements } from "@/lib/password-policy";
 export function PasswordField({
   confirm = false,
   register = false,
@@ -30,7 +30,7 @@ export function PasswordField({
           aria-describedby={hintId}
           required
           minLength={register ? PASSWORD_MIN_LENGTH : undefined}
-          maxLength={register ? PASSWORD_MAX_BYTES : 128}
+          maxLength={register ? undefined : 128}
           placeholder={
             confirm
               ? "Enter your password again"

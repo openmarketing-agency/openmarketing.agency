@@ -19,6 +19,8 @@ export const passwordRequirements: readonly PasswordRequirement[] = [
   { id: "lower", label: "A lowercase letter", phrase: "a lowercase letter", met: (value) => /\p{Ll}/u.test(value) },
   { id: "number", label: "A number", phrase: "a number", met: (value) => /\p{Nd}/u.test(value) },
   { id: "symbol", label: "A symbol, such as ! ? # or a space", phrase: "a symbol", met: (value) => /[^\p{L}\p{N}]/u.test(value) },
+  { id: "bytes", label: `No more than ${PASSWORD_MAX_BYTES} bytes (accented letters and emoji count as 2 to 4)`,
+    phrase: `no more than ${PASSWORD_MAX_BYTES} bytes`, met: (value) => byteLength(value) <= PASSWORD_MAX_BYTES },
 ];
 
 /** The first reason a new password is rejected, or null when it meets the policy. */

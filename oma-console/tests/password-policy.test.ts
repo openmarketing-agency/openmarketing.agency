@@ -19,7 +19,11 @@ test("new passwords need 10 characters with upper, lower, number and symbol, up 
   assert.match(passwordPolicyError(`Aa1!${"x".repeat(69)}`) ?? "", /at most 72 bytes/);
   assert.match(passwordPolicyError(`Aa1!${"é".repeat(35)}`) ?? "", /at most 72 bytes/);
   assert.equal(validatePassword("Correct-H0rse"), null);
-  assert.deepEqual(passwordRequirements.map((rule) => rule.met("")), [false, false, false, false, false]);
+  assert.deepEqual(passwordRequirements.map((rule) => rule.met("")), [false, false, false, false, false, true]);
+  const bytesRule = passwordRequirements.find((rule) => rule.id === "bytes")!;
+  // 36 characters but 72 bytes passes; one more two-byte letter fails, even though it is far below 72 characters.
+  assert.equal(bytesRule.met("é".repeat(36)), true);
+  assert.equal(bytesRule.met("é".repeat(37)), false);
 });
 
 test("passwords hash with bcrypt cost 12 and verify without an upgrade", async () => {
