@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createForegroundSupervisor } from '../src/foreground-supervisor';
-import { queryAgentSupervisor, serveAgentSupervisor } from '../src/native-supervisor';
+import { queryAgentSupervisor, serveAgentSupervisor, supervisorEnv } from '../src/native-supervisor';
 
 const empty = { gateway: 'inactive', kanban: 'inactive', workspace: 'inactive' } as const;
 
@@ -94,3 +94,9 @@ with socket.socket(socket.AF_UNIX) as listener:
     rmSync(dir, { recursive: true, force: true });
   }
 }, 10_000);
+
+test('only the development supervisor lets single-arch apps run under emulation', () => {
+  expect(supervisorEnv('dev').OMA_APPS_ALLOW_EMULATION).toBe('1');
+  expect(supervisorEnv('1.4.0').OMA_APPS_ALLOW_EMULATION).toBeUndefined();
+  expect(Object.keys(supervisorEnv('1.4.0')).sort()).toEqual(['HOME', 'LC_ALL', 'PATH']);
+});
