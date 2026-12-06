@@ -3,6 +3,8 @@ import asyncio
 import contextlib
 from contextlib import closing
 from dataclasses import asdict, replace
+import hashlib
+import secrets
 import threading
 import json
 from pathlib import Path
@@ -215,8 +217,13 @@ def bind_worker_context(frame):
             # interpreter is recorded beside it so a sweep can tell when the attempt is truly gone.
             from hermes_cli.kanban_db_dispatch import UNVERIFIED_WORKER_FINGERPRINT, _process_fingerprint
             fingerprint = _process_fingerprint(os.getpid()) or UNVERIFIED_WORKER_FINGERPRINT
-            kb._append_event(conn, task.id, 'worker_bound', {'pid': os.getpid(), 'claim_lock': context['claim_lock'],
-                             'started_at': fingerprint}, run_id=context['run_id'])
+            binding = {'pid': os.getpid(), 'claim_lock': context['claim_lock'], 'started_at': fingerprint}
+            if context.get('maintenance_slot') and context.get('oma_monitor_incident'):
+                from agent.delegation_context import RECOVERY_TICKET_ENV
+                ticket = secrets.token_hex(32)
+                env[RECOVERY_TICKET_ENV] = ticket
+                binding['recovery_digest'] = hashlib.sha256(ticket.encode()).hexdigest()
+            kb._append_event(conn, task.id, 'worker_bound', binding, run_id=context['run_id'])
             claimed = conn.execute("SELECT payload, created_at FROM task_events WHERE task_id=? AND run_id=? AND kind='claimed' ORDER BY id DESC LIMIT 1",
                                    (task.id, context['run_id'])).fetchone()
     # Heartbeats extend the claim by the TTL the dispatcher claimed it with (a spawned worker

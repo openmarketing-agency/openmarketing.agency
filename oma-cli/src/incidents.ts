@@ -35,6 +35,7 @@ const decode = (row: Row) => recordSchema.parse({ ...row, evidence: JSON.parse(r
 const keyFor = (incident: Pick<IncidentInput, 'source' | 'target' | 'instance_id' | 'deployment_id'>) =>
   JSON.stringify([incident.source, incident.instance_id, incident.deployment_id ?? incident.target]);
 const retention = 90 * 24 * 60 * 60_000;
+const projectionVersion = 1; // Agent-owned diagnosis and guarded catalog recovery guidance.
 
 export function incidentQuery(query: IncidentQuery) {
   const limit = query.limit ?? 25;
@@ -61,12 +62,11 @@ function openJournal(oma: string, readonly: boolean) {
   if (!entry.isFile() || entry.nlink !== 1 || entry.uid !== uid || (entry.mode & 0o7777) !== 0o600) throw new Error('Unsafe OMA incident journal.');
   const db = new Database(path, { readonly, strict: true });
   try {
-    db.exec('PRAGMA busy_timeout = 1000; PRAGMA trusted_schema = OFF');
+    db.exec('PRAGMA busy_timeout = 1000; PRAGMA trusted_schema = OFF; PRAGMA foreign_keys = ON');
     if (!readonly) db.transaction(() => {
       const schema = db.query<{ user_version: number }, []>('PRAGMA user_version').get()!.user_version;
       if (schema > 1) throw new Error('Unsupported OMA incident journal format.');
-      if (schema === 1) return;
-      db.exec(`CREATE TABLE incident (
+      if (schema === 0) db.exec(`CREATE TABLE incident (
         id TEXT PRIMARY KEY, subject TEXT NOT NULL, source TEXT NOT NULL, target TEXT NOT NULL,
         app_id TEXT, instance_id TEXT, deployment_id TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
         occurrences INTEGER NOT NULL, state TEXT NOT NULL, evidence TEXT NOT NULL, delivery TEXT NOT NULL, task_id TEXT,
@@ -77,6 +77,17 @@ function openJournal(oma: string, readonly: boolean) {
       CREATE INDEX incident_list ON incident(first_seen DESC, id DESC);
       CREATE INDEX incident_outbox ON incident(retry_at, first_seen) WHERE revision > sent;
       PRAGMA user_version = 1;`);
+      // Additive so an older supervisor can still read the journal after rollback.
+      db.exec(`CREATE TABLE IF NOT EXISTS catalog_recovery (
+        incident_id TEXT PRIMARY KEY REFERENCES incident(id) ON DELETE CASCADE, verify_until INTEGER NOT NULL
+      )`);
+      db.exec('CREATE TABLE IF NOT EXISTS incident_projection (version INTEGER PRIMARY KEY)');
+      if (db.run('INSERT OR IGNORE INTO incident_projection VALUES (?)', [projectionVersion]).changes) {
+        // Existing pending revisions already deliver the new projection. Enqueue settled open cards
+        // without changing their receipts, so the Agent updates the existing card in place.
+        db.run(`UPDATE incident SET revision = revision + 1, retry_at = 0
+          WHERE state = 'open' AND delivery = 'delivered' AND revision = sent`);
+      }
     }).immediate();
     return db;
   } catch (error) { db.close(); throw error; }
@@ -129,6 +140,11 @@ export function incidentJournal(oma: string) {
       delivery = CASE WHEN NOT attempted AND source != 'core' THEN 'skipped' ELSE delivery END,
       retry_at = 0 WHERE subject = ? AND state = 'open'`, [now, keyFor(subject)]);
   }
+  function claimCatalogRecovery(id: string) {
+    // Keep the legacy column neutral on rollback; recovery never delays delivery.
+    return db.run(`INSERT OR IGNORE INTO catalog_recovery (incident_id, verify_until)
+      SELECT id, 0 FROM incident WHERE id = ? AND state = 'open' AND source = 'catalog' AND task_id IS NOT NULL`, [id]).changes === 1;
+  }
   const due = db.transaction((now = Date.now()): Pending | null => {
     const row = db.query<Row & { revision: number; failures: number }, [number]>(`SELECT ${fields}, revision, failures
       FROM incident WHERE revision > sent AND retry_at <= ? ORDER BY retry_at, first_seen, id LIMIT 1`).get(now);
@@ -152,6 +168,7 @@ export function incidentJournal(oma: string) {
     db.run('UPDATE incident SET retry_at = ?, failures = ? WHERE id = ?', [now + delay, failures + 1, incident.id]);
   }
   const prune = (now = Date.now()) => db.run("DELETE FROM incident WHERE state = 'recovered' AND sent = revision AND last_seen < ?", [now - retention]);
-  return { get, list, record, recover, due, delivered, retry, prune, summary: () => summary(db), close: () => db.close() };
+  return { get, list, record, recover, claimCatalogRecovery, due, delivered, retry, prune,
+    summary: () => summary(db), close: () => db.close() };
 }
 export type IncidentReader = Pick<ReturnType<typeof incidentJournal>, 'get' | 'list'>;

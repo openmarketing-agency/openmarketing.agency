@@ -16,7 +16,7 @@ type Container = {
 };
 type Scenario = {
   containers?: Container[]; services?: Record<string, string[]>;
-  startupErrors?: Record<string, string>; unavailable?: boolean; versionError?: string; hang?: string; pluginHang?: string;
+  startupErrors?: Record<string, string>; startError?: boolean; unavailable?: boolean; versionError?: string; hang?: string; pluginHang?: string;
 };
 
 export async function catalogFixture(run: (fixture: Awaited<ReturnType<typeof setup>>) => Promise<void>) {
@@ -38,7 +38,7 @@ async function setup(root: string) {
   await writeFile(log, '');
   await writeFile(state, '{}');
   await writeFile(script, `
-    import { appendFileSync, readFileSync } from 'node:fs';
+    import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
     const args = process.argv.slice(2), env = process.env;
     if (env.DOCKER_HOST !== 'unix:///pinned-fixture.sock' || env.DOCKER_CONTEXT) process.exit(99);
     const scenario = JSON.parse(readFileSync(env.FIXTURE_STATE, 'utf8'));
@@ -55,6 +55,15 @@ async function setup(root: string) {
     } else if (command === 'up') {
       if (scenario.unavailable) fail('private connection diagnostics');
       if (scenario.startupErrors?.[project]) fail(scenario.startupErrors[project]);
+    } else if (command === 'start') {
+      if (scenario.startError) fail('private start failure');
+      for (const id of args.slice(1)) {
+        const target = scenario.containers?.find(c => c.container_id === id && c.state === 'exited');
+        if (!target) fail('expected an exited container');
+        target.state = 'running';
+        target.health = 'healthy';
+      }
+      writeFileSync(env.FIXTURE_STATE, JSON.stringify(scenario));
     } else if (command === 'ps') {
       if (scenario.unavailable) fail('fixture private daemon error');
       for (const c of scenario.containers ?? []) {

@@ -6,6 +6,7 @@ import type { AppDomains, DomainChange } from './app-manager/apps/domains';
 import type { ConfigChange, ConfigSnapshot } from './app-manager/apps/config';
 import { incidentId, InvalidIncidentQuery, type IncidentReader } from './incidents';
 import type { ConsoleEditPolicy } from './console-edit-policy';
+import type { CatalogRecoveryStatus } from './catalog-health';
 
 export type AppAction = 'init' | 'install' | 'start' | 'stop' | 'restart' | 'remove';
 export type AppRequest = { action: 'init' }
@@ -178,27 +179,31 @@ const opaqueId = () => randomBytes(16).toString('hex');
 
 /** Capabilities are process-local and belong to this listener's single configured backend. */
 export function serveHostAppManager({ port, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain, hosting,
-  consolePolicy, incidentReader, now = () => performance.now() }: {
+  consolePolicy, incidentReader, incidentRecovery, now = () => performance.now() }: {
   port: number; operatorKey: string; inventoryKey: string; provisionKey?: string; adapter: AppManagerBackend; now?: () => number;
   camofox?: CamofoxControl;
   consoleDomain?: ConsoleDomainControl;
   hosting?: import('./hosting-settings').HostingSettingsControl;
   consolePolicy?: () => ConsoleEditPolicy;
   incidentReader?: { key: string; journal: IncidentReader };
+  incidentRecovery?: { key: string; recover(id: string, ticket: string): Promise<CatalogRecoveryStatus> };
 }) {
-  const keys = [operatorKey, inventoryKey, ...(provisionKey === undefined ? [] : [provisionKey]), ...(incidentReader ? [incidentReader.key] : [])];
+  const keys = [operatorKey, inventoryKey, ...(provisionKey === undefined ? [] : [provisionKey]),
+    ...(incidentReader ? [incidentReader.key] : []), ...(incidentRecovery ? [incidentRecovery.key] : [])];
   if (keys.some(key => !tokenPattern.test(key)) || new Set(keys).size !== keys.length) {
     throw new Error('Invalid app-manager bridge credentials.');
   }
   const operator = Buffer.from(operatorKey), inventory = Buffer.from(inventoryKey);
   const provisioner = provisionKey === undefined ? undefined : Buffer.from(provisionKey);
   const incidentKey = incidentReader ? Buffer.from(incidentReader.key) : undefined;
+  const recoveryKey = incidentRecovery ? Buffer.from(incidentRecovery.key) : undefined;
   const plans = new Map<string, Plan>(), operations = new Map<string, Operation>();
   const queue: Plan[] = [];
   let active: Promise<void> | undefined, scheduled = false, closing = false, reads = 0;
   const provisioning = new Set<Promise<Response>>();
   const domainWrites = new Set<Promise<Response>>();
   const configWrites = new Set<Promise<Response>>();
+  let recovering: Promise<CatalogRecoveryStatus> | undefined;
   let consoleDomainWrite: Promise<Response> | undefined;
   const readOnly = (key: keyof ConsoleEditPolicy) => consolePolicy?.()[key] === false;
   const withEditPolicy = <T extends object>(status: T, key: keyof ConsoleEditPolicy) =>
@@ -297,9 +302,26 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
     const canWrite = timingSafeEqual(supplied, operator);
     const canProvision = !!provisioner && timingSafeEqual(supplied, provisioner);
     const canReadIncidents = !!incidentKey && timingSafeEqual(supplied, incidentKey);
-    if (!canWrite && !canProvision && !canReadIncidents && !timingSafeEqual(supplied, inventory)) return errorReply(new AppBridgeError('unauthorized'));
+    const canRecover = !!recoveryKey && timingSafeEqual(supplied, recoveryKey);
+    if (!canWrite && !canProvision && !canReadIncidents && !canRecover && !timingSafeEqual(supplied, inventory)) return errorReply(new AppBridgeError('unauthorized'));
     const url = new URL(request.url);
     const { pathname, search } = url;
+    if (canRecover) {
+      const id = /^\/incidents\/([^/]+)\/recover$/.exec(pathname)?.[1];
+      const parsed = incidentId.safeParse(id);
+      if (!parsed.success || search || request.method !== 'POST' || !request.body) return errorReply(new AppBridgeError('provisionForbidden'));
+      const proof = await parseJson(request, 256).catch(() => null);
+      const scope = z.strictObject({ ticket: z.string().regex(/^[a-f0-9]{64}$/) }).safeParse(proof);
+      if (!scope.success) return errorReply(new AppBridgeError('provisionForbidden'));
+      if (closing) return errorReply(new AppBridgeError('unavailable'));
+      if (recovering) return reply({ status: 'busy' });
+      server.timeout(request, 30);
+      try {
+        recovering = incidentRecovery!.recover(parsed.data, scope.data.ticket);
+        return reply({ status: await recovering });
+      } catch { return errorReply(new AppBridgeError('unavailable')); }
+      finally { recovering = undefined; }
+    }
     const incidentPath = pathname === '/incidents' || pathname.startsWith('/incidents/');
     if (canReadIncidents || incidentPath) {
       if (!canReadIncidents || !incidentPath || request.method !== 'GET') return errorReply(new AppBridgeError('provisionForbidden'));
@@ -461,6 +483,7 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
     queue.length = 0;
     await server.stop(true);
     await active;
+    await recovering?.catch(() => {});
     await Promise.allSettled(provisioning);
     await Promise.allSettled(domainWrites);
     await consoleDomainWrite?.catch(() => {});

@@ -43,6 +43,7 @@ class AttentionItem:
     list_reason: str = ""
     needs_input: bool = False
     choices: tuple[str, ...] = ()
+    operator_handoff: bool = False
 
 
 def _chat_text(value: object, limit: int) -> str:
@@ -126,14 +127,22 @@ def _pending_approvals(home: Path, directory: Path) -> list[AttentionItem]:
     return [_publication_item(directory.name, name, row) for row in pending]
 
 
-def _blocked_tasks(board: dict) -> list[AttentionItem]:
+def _blocked_tasks(board: dict, *, for_notification: bool) -> list[AttentionItem]:
     path = Path(board["db_path"])
     if not path.is_file():
         return []
     with closing(connect_tracked(path.as_uri() + "?mode=ro", uri=True, timeout=0.25, tracking_path=path)) as conn:
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN")  # Read task state and its transition in the same snapshot.
-        return [_task_item(conn, board, task) for task in kanban_db.list_tasks(conn, status="blocked")]
+        excluded = set()
+        if for_notification:
+            from hermes_cli import oma_maintenance
+
+            if board["slug"] == oma_maintenance.BOARD and path == oma_maintenance.incident_alert_board_path():
+                # Managed incident cards keep their single incident notification path.
+                excluded = oma_maintenance.blocked_incident_task_ids(conn)
+        return [_task_item(conn, board, task) for task in kanban_db.list_tasks(conn, status="blocked")
+                if task.id not in excluded]
 
 
 def _block_reason(event: sqlite3.Row | None, task: kanban_db.Task) -> str:
@@ -247,7 +256,7 @@ def _onboarding_attention(home: Path) -> list[AttentionItem]:
     )]
 
 
-def read_attention(home: Path, kind: WorkspaceAlertKind) -> tuple[list[AttentionItem], bool]:
+def read_attention(home: Path, kind: WorkspaceAlertKind, *, for_notification: bool = False) -> tuple[list[AttentionItem], bool]:
     """Return open items and whether any backing campaign or board was unavailable."""
     items = []
     partial = False
@@ -256,9 +265,10 @@ def read_attention(home: Path, kind: WorkspaceAlertKind) -> tuple[list[Attention
             from hermes_cli.oma_maintenance import read_open_incident_alerts
 
             return [
-                AttentionItem(("host", incident.id, 0), _chat_text(incident.target, 100),
+                AttentionItem(("host", incident.id, incident.block_event_id), _chat_text(incident.target, 100),
                               "/incidents?" + urlencode({"incident": incident.id}) + "#incident-detail",
-                              _chat_text(incident.reason.replace("_", " ").capitalize(), 120))
+                              _chat_text(incident.reason.replace("_", " ").capitalize(), 120),
+                              operator_handoff=incident.operator_handoff)
                 for incident in read_open_incident_alerts()
             ], False
         if kind == "input":
@@ -272,7 +282,7 @@ def read_attention(home: Path, kind: WorkspaceAlertKind) -> tuple[list[Attention
             read = lambda directory: _pending_approvals(home, directory)
         else:
             sources = kanban_db.list_boards(include_archived=False)
-            read = _blocked_tasks
+            read = lambda board: _blocked_tasks(board, for_notification=for_notification)
         for source in sources:
             try:
                 items.extend(read(source))

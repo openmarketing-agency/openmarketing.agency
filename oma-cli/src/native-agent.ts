@@ -5,6 +5,7 @@ import { chmodSync, chownSync, closeSync, constants, fchmodSync, fchownSync, fst
 import { createConnection, createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import type { createForegroundSupervisor } from './foreground-supervisor';
+import type { RecoveryAuthorization } from './catalog-health';
 import { incidentTaskId, type Incident } from './incidents';
 import type { AgentWorkerState } from './native-supervisor';
 import type { NativeDockerPin } from './native-docker';
@@ -16,7 +17,9 @@ import bootstrapSource from '../runtime/bootstrap.py' with { type: 'text' };
 
 export interface NativeAgentIdentity { uid: number; gid: number }
 interface CommandBudget { timeout?: number; signal?: AbortSignal }
-interface CommandOptions extends CommandBudget { cwd?: string; env?: Record<string, string>; stdin?: string; lockFd?: number }
+interface CommandOptions extends CommandBudget {
+  cwd?: string; env?: Record<string, string>; stdin?: string; lockFd?: number; onReady?: () => void;
+}
 interface CommandResult { code: number; stdout: string; stderr?: string }
 export type NativeAgentRunner = (argv: readonly [string, ...string[]], options?: CommandOptions) => Promise<CommandResult>;
 
@@ -33,6 +36,7 @@ const run: NativeAgentRunner = async (argv, options = {}) => {
   });
   const output = { stdout: '', stderr: '' };
   let overflow = false;
+  let onReady = options.onReady;
   for (const channel of ['stdout', 'stderr'] as const) {
     child[channel]?.setEncoding('utf8').on('data', (chunk: string) => {
       if (overflow) return;
@@ -40,10 +44,18 @@ const run: NativeAgentRunner = async (argv, options = {}) => {
         overflow = true;
         child.kill('SIGKILL');
       } else output[channel] += chunk;
+      if (onReady && channel === 'stdout' && output.stdout.includes('\n')) {
+        const ready = onReady;
+        onReady = undefined;
+        try {
+          if (output.stdout === 'ready\n' && !overflow && !options.signal?.aborted && child.exitCode === null && child.signalCode === null) ready();
+        } finally { child.stdin?.end(); }
+      }
     });
   }
   child.stdin?.on('error', () => { /* early helper exit is reported by its status */ });
-  child.stdin?.end(options.stdin);
+  if (onReady) child.stdin?.write(options.stdin ?? ''); // EOF releases the broker's board lock.
+  else child.stdin?.end(options.stdin);
   const stop = () => { signalOwnedGroup(child, 'SIGTERM'); };
   stopGroup?.addEventListener('abort', stop, { once: true });
   try {
@@ -409,6 +421,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
   const inventoryPath = join(inventoryPrivate, 'inventory.key');
   const provisionPrivate = join(omaDir, 'app-provision-private');
   const provisionPath = join(provisionPrivate, 'provision.key');
+  const recoveryPath = join(inventoryPrivate, 'recovery.key');
   const logs = join(omaDir, 'logs');
   const dashboardKey = join(home, '.oma-dashboard-token');
   const agentPorts = { gateway: ports.gateway, kanban: ports.dashboard, workspace: ports.workspace };
@@ -512,6 +525,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     const incidentKey = key(join(keys, 'incidents.key'), consoleIdentity);
     const inventoryKey = key(inventoryPath, identity);
     const provisionKey = key(provisionPath, identity);
+    const recoveryKey = key(recoveryPath, identity);
     const consoleAdminPath = join(keys, 'external-mcp-admin.key');
     const consoleAdmin = readKey(consoleAdminPath, consoleIdentity);
     const agentAdmin = readKey(externalAdminPath, identity);
@@ -519,7 +533,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
       throw new Error('The protected External MCP administration credentials do not match.');
     }
     const externalKey = consoleAdmin ?? agentAdmin ?? randomBytes(32).toString('hex');
-    const audiences = [operatorKey, incidentKey, inventoryKey, provisionKey, externalKey, originals.gateway, originals.workspace];
+    const audiences = [operatorKey, incidentKey, inventoryKey, provisionKey, recoveryKey, externalKey, originals.gateway, originals.workspace];
     if (new Set(audiences).size !== audiences.length) {
       throw new Error('OMA credential audiences must use different keys.');
     }
@@ -531,7 +545,7 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
       chmodSync(provisionPrivate, 0o710);
       credentialsChanged = true;
     }
-    return { operatorKey, incidentKey, inventoryKey, provisionKey, credentialsChanged };
+    return { operatorKey, incidentKey, inventoryKey, provisionKey, recoveryKey, credentialsChanged };
   }
 
   async function prepare(release: ReturnType<typeof runtime>, provisionMissing = false, signal?: AbortSignal) {
@@ -699,6 +713,10 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
           settings.OMA_EXTERNAL_MCP_ENDPOINTS_FILE = join(omaDir, 'external-mcp-endpoints.json');
           if (service === 'gateway') Object.assign(settings, { API_SERVER_ENABLED: 'true', API_SERVER_HOST: '127.0.0.1', API_SERVER_PORT: String(ports.gateway) });
           if (service === 'kanban') settings.HERMES_DASHBOARD_SESSION_TOKEN = `file:${dashboardKey}`;
+          if (service !== 'workspace' && ports.appManager !== undefined) Object.assign(settings, {
+            OMA_APP_MANAGER_URL: `http://127.0.0.1:${ports.appManager}`,
+            OMA_APP_MANAGER_RECOVERY_KEY_FILE: recoveryPath,
+          });
           if (service === 'workspace') Object.assign(settings, { OMA_WORKSPACE_HOST: '127.0.0.1', OMA_WORKSPACE_PORT: String(ports.workspace),
             OMA_WORKSPACE_API_KEY_FILE: join(home, '.oma', 'workspace.key'), HERMES_DASHBOARD_PORT: String(ports.dashboard) });
           if (service === 'workspace' && ports.appManager !== undefined) Object.assign(settings, {
@@ -756,5 +774,19 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
     throw new Error('The Maintenance board could not accept the incident.');
   }
 
-  return { setup, start, status, readiness, logPath, credentialDiagnostics, configureCamofox, appManagerCredentials, maintenance };
+  const authorizeRecovery = (ticket: string): RecoveryAuthorization => async (incident, dispatch) => {
+    const release = runtime();
+    let dispatched: ReturnType<typeof dispatch> | undefined;
+    await asAgent([release.hermes, '--run-module', 'hermes_cli.oma_maintenance', 'gate-recovery'], {
+      env: { ...env(release), HERMES_KANBAN_HOME: home }, timeout: 4_000, signal: dependencies.signal,
+      stdin: JSON.stringify({ incident_id: incident.id, task_id: incident.task_id, ticket }) + '\n',
+      onReady() {
+        // dispatch synchronously spends the journal attempt and starts the CLI before its first await.
+        dispatched = dispatch().catch(() => 'failed' as const);
+      },
+    });
+    return dispatched ?? 'refused';
+  };
+
+  return { setup, start, status, readiness, logPath, credentialDiagnostics, configureCamofox, appManagerCredentials, maintenance, authorizeRecovery };
 }
