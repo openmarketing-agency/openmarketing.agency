@@ -1,4 +1,4 @@
-"""Turn a campaign member's completed task into an internal orchestrator handoff."""
+"""Continue a campaign after a member hands off completed work."""
 
 from pathlib import Path
 import sqlite3
@@ -8,11 +8,12 @@ from hermes_cli import kanban_db
 from hermes_cli.kanban_db_connect import _main_db_file
 from hermes_cli.oma_campaigns.source import campaign_role_id, checked_id, read_mapping
 
-_REVIEW_AUTHOR = "oma-completion-review"
+_FOLLOW_UP_AUTHOR = "oma-completion-follow-up"
+_HANDOFF_AUTHORS = {_FOLLOW_UP_AUTHOR, "oma-completion-review"}
 
 
-def queue_completion_review(conn: sqlite3.Connection, task_id: str) -> None:
-    """Called inside the completion transaction; the result and review commit together."""
+def queue_completion_follow_up(conn: sqlite3.Connection, task_id: str) -> None:
+    """Commit the follow-up together with the completed result."""
     filename = _main_db_file(conn)
     if not filename:
         return
@@ -23,7 +24,7 @@ def queue_completion_review(conn: sqlite3.Connection, task_id: str) -> None:
         return
 
     task = kanban_db.get_task(conn, task_id)
-    if not task or not task.assignee or task.created_by == _REVIEW_AUTHOR:
+    if not task or not task.assignee or task.created_by in _HANDOFF_AUTHORS:
         return
     try:
         campaign_id = checked_id(board.removeprefix("campaign-"))
@@ -42,11 +43,16 @@ def queue_completion_review(conn: sqlite3.Connection, task_id: str) -> None:
         return
 
     kanban_db.create_task(
-        conn, title=f"Review completed task {task_id}",
-        user_summary="Check the campaign agent’s completed work and record the outcome.",
-        body=(f"Review the result on {task_id}. Check the original requirements against the handoff and available "
-              "evidence. Record what you verified, any gaps, and the next action if needed. Do not repeat the work, "
-              "approve a publication, or make live changes as part of this review."),
-        assignee=orchestrator, created_by=_REVIEW_AUTHOR, workspace_kind="scratch",
+        conn, title=f"Follow up on completed task {task_id}",
+        user_summary="Use the completed work to move the campaign forward or ask for a decision it needs.",
+        body=(f"Use the result on {task_id}, the saved campaign goals and plan, and existing work to decide what "
+              "is due next. Queue the next bounded work that is not already covered; do not repeat completed work. "
+              "Use connected destinations that fit the plan and the user's instructions. If only a human can resolve "
+              "a missing prerequisite, keep independent work moving and put the exact human input or access needed "
+              "on a Blocked card. Use `kanban_block` with `needs_input` if this card owns the decision; otherwise "
+              "reuse the affected card or create one linked Blocked card. Do not leave a human decision only in a summary. "
+              "If nothing is due or existing work covers it, say why. Do not approve or send a publication here; "
+              "use the normal OMA publication workflow."),
+        assignee=orchestrator, created_by=_FOLLOW_UP_AUTHOR, workspace_kind="scratch",
         parents=(task_id,), inherit_parent_notifications=False,
     )

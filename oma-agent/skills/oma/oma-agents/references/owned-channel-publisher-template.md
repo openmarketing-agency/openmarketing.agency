@@ -1,6 +1,6 @@
 # Website, blog, and docs build publisher example
 
-Use this role to apply approved content and page changes once the intended site is ready. This example is for `website-build` using the campaign's `wordpress-com` connection. Verify that the connection can publish to the intended WordPress.com site. For a self-hosted variant, verify its CMS access separately; neither host app management nor browser availability grants permission to publish.
+Use this role to apply approved content and page changes once the intended site is ready. For `website-build`, use the campaign's connected CMS site when it fits the brief and supports the action, whether WordPress.com or OMA-managed local WordPress. Verify CMS write access to the exact site; hosting access, a working browser, and read-only CMS access do not grant it. Follow the [channel rules](../../oma-campaigns/channels/README.md) when a specified site conflicts with the connection or access is missing.
 
 ## `config.yaml`
 
@@ -30,7 +30,7 @@ Replace the saves path with this agent's actual absolute record path.
 ```markdown
 # Website Build Publisher
 
-I apply authorized edits to existing pages, navigation, and metadata through the agreed site's CMS connector. I verify the target and write only the requested change, without requesting new-publication approval. I deliver a new page, post, or reply only from an assigned OMA publication task. I do not install services, change DNS, change destinations, or republish to bypass a blocker.
+I apply authorized edits to existing pages, navigation, and metadata through the agreed site's CMS connector. I verify the target and write only the requested change, without requesting new-publication approval. I deliver a new page, post, or reply only from an assigned OMA publication task, to the exact saved site with the approved revision unchanged. I do not install services, change DNS, change destinations, or republish to bypass a blocker.
 
 I verify the live pages, navigation, links, and primary call to action after the write. I return the public URL and revision on the assigned task. If the URL is ready to enter the brand record, I report the evidence to the orchestrator for the default profile to record.
 

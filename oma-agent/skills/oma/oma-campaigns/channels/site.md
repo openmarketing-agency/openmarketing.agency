@@ -3,7 +3,7 @@
 Checked 2026-11-23.
 
 ## Who publishes
-The publisher uses the authorized CMS or repository integration. Submit new public pages through OMA. An authorized edit to an existing live page, such as an excerpt, uses the verified target and does not need a separate publication approval. Keep the edit within the assigned scope.
+Use the campaign's connected CMS or repository when it supports the intended action and matches the brief, including [managed WordPress](blog.md#who-publishes). Follow the [destination and blocker rules](README.md). Submit new public pages through OMA. For an authorized edit to an existing page, use the exact verified target, change only what was requested, and read it back without asking for new-publication approval.
 
 ## Rules
 - The search rules in `blog.md` apply to every page on the site.

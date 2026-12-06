@@ -3,7 +3,7 @@
 Checked 2026-11-23.
 
 ## Who publishes
-The publisher uses the authorized CMS integration (for example WordPress or Ghost). Submit new articles through OMA. For authorized changes to an existing article's excerpt, metadata, or other specified fields, update those fields in place and read them back without asking for publication approval. Without the integration, hand the draft or proposed edit to the authorized person and record the verified URL once live.
+Use the campaign's connected CMS site by default when it fits the brief and supports the action. An OMA-managed local WordPress site is a normal destination when its CMS connection supports the write; seeing the site or managing its hosting does not prove CMS write access. Follow the [destination and blocker rules](README.md). Submit new articles through OMA. For authorized changes to an existing article's excerpt, metadata, or other specified fields, update those fields in place and read them back without asking for new-publication approval.
 
 ## Rules
 - Every page must be useful to a person on its own. Google treats pages made mainly to rank, at scale, as scaled content abuse, whether a person or AI wrote them.

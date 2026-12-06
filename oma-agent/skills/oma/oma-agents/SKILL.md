@@ -54,6 +54,14 @@ The campaign agent examples request `camofox` in `agent.enabled_toolsets` and le
 
 **Only the campaign orchestrator gets standing Kanban access.** Include `kanban` in the orchestrator's `agent.enabled_toolsets` only. Omit it from other campaign roles without explicitly disabling it: Hermes supplies task tools when it dispatches an assigned task.
 
+## Completion Follow-ups
+
+Include this workflow in each campaign orchestrator's `SOUL.md`. When another campaign member completes a task, OMA creates a linked follow-up for the orchestrator. This is a work handoff, not a review-only assignment or a recurring review.
+
+1. Read the linked task's result and artifacts. Check what they satisfy in the saved campaign goals and plan, what is now due, and what open Kanban work already covers it.
+2. Queue or update the next bounded task for the right campaign member. Link the result, state the expected output, and set dependencies and a stable idempotency key where applicable. Let the result and plan determine the next action; don't repeat completed work or add a fixed pipeline or review-only card.
+3. If only a person can unblock due work, use the [blocked-work handoff](../oma-campaigns/channels/README.md#when-only-a-person-can-unblock-the-work). When the follow-up itself owns the decision, record it with `kanban_block` and `kind: needs_input` after queuing any due independent work. End with no new cards only when nothing is due or the due action or blocker is already covered. Record the action taken or why no new card was needed on the follow-up.
+
 ## Record Format
 
 ```text
@@ -71,7 +79,7 @@ The owning campaign's `config.yaml` keeps its roster under `agents`, a YAML list
 
 `SOUL.md` defines the agent's role, voice, and operating boundaries. Keep tools, skills, and schedules in `config.yaml`. Use `saves/` for the working context the agent needs to remember, not for settings or persona instructions.
 
-In campaign personas, follow the [channel rules](../oma-campaigns/channels/README.md). Submit new publications through OMA and let it route delivery. Route authorized edits to the publisher without new-publication approval. Declare recurring work in the record; OMA controls when it runs.
+In campaign personas, follow the [channel rules](../oma-campaigns/channels/README.md). Use a suitable connected destination by default, honor explicit restrictions, and choose the exact destination before saving for delivery. Submit new publications through OMA; the publisher delivers the assigned, approved revision unchanged. Route authorized edits to the publisher without new-publication approval. Declare recurring work in the record; OMA controls when it runs.
 
 Keep toolset selection under `agent.enabled_toolsets`, tool behavior under `tools`, skill policy under `skills`, and scheduler settings under `cron`. Use `skills_search` to find relevant `oma-bundle` packages; under `oma_skills`, save their exact `SKILL.md` names, not category-qualified paths. The analytics skills `ga4-analytics`, `google-search-analytics`, `social-media-analytics` and `composio-analytics` belong to the campaign analyst that OMA adds; give an orchestrator that reviews performance `analytics` instead. Declare genuinely recurring work in `jobs` with a unique `id`, native `schedule`, and bounded `prompt` per job. Use `jobs: []` when no work is scheduled. For an existing record preserve unrelated settings and selection policies. Do not store credentials here.
 

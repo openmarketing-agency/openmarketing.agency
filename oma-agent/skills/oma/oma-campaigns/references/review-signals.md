@@ -2,6 +2,8 @@
 
 A recurring review is only useful if it reads new activity or data since its last checkpoint. Verifying that access works, or reading follower and engagement totals, is not the same as checking activity. Read only sources the campaign is verified to access; when a source can't be read, record what wasn't checked and don't advance that source's checkpoint.
 
+A linked completion follow-up is separate from a recurring review. Use the [completion follow-up instructions](../../oma-agents/SKILL.md#completion-follow-ups) to act on the result without waiting for the next review or creating another review card.
+
 | Source | Read each run | Notes |
 |---|---|---|
 | Social channels (X, LinkedIn, Threads, Instagram, TikTok, YouTube, Facebook, Pinterest) | New comments and replies on the brand's posts, @mentions, posts that tag the brand, and per-post results for recent posts where the integration exposes them | Direct messages only where the campaign covers them and read access is authorized. Replies and engagement go through a person unless the platform's rules allow automation for that action. |
