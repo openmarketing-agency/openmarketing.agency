@@ -3,7 +3,8 @@
 The publisher drives its own browser through the directory's sign-up, sign-in and
 submission forms. This module gives it the two things a browser cannot: a
 per-directory account kept private in the Workspace, and the confirmation link or
-one-time code the directory mailed to the connected Gmail inbox.
+one-time code the directory mailed to the listing inbox (Gmail through Composio, or
+any IMAP inbox saved with ``directory-imap``).
 """
 
 from contextlib import contextmanager
@@ -19,7 +20,9 @@ from time import time
 from urllib.parse import urlsplit
 
 from .directory_catalog import get_directory, load_catalog
-from .directory_provider import DirectoryGmail, DirectoryProviderError, _headers, _message_body, _message_time, _public_url
+from .directory_imap import ImapMailbox, check_settings
+from .directory_provider import (DirectoryGmail, DirectoryProviderError, _headers, _message_body, _message_time,
+                                 _public_url, resolve_tracking_link)
 from .directory_routes import DIRECTORY_ROUTES
 from .source import _member
 
@@ -123,7 +126,8 @@ def directory_account(home: Path, directory_id: str, email: str, *, gmail: Direc
     if entry is None:
         raise ValueError("Choose a catalog directory without a dedicated route. Adapter routes manage their own accounts.")
     email = email.strip().lower()
-    (gmail or DirectoryGmail(home)).mailbox(email)
+    if imap_settings(home, email) is None:
+        (gmail or DirectoryGmail(home)).mailbox(email)
     key = f"{directory_id}:{email}"
     with _locked_accounts(home) as accounts:
         account = accounts.get(key)
@@ -152,15 +156,59 @@ def record_account(home: Path, directory_id: str, email: str, state: str) -> dic
 
 # Inbox ------------------------------------------------------------------------------------------
 
-def _trusted(message: dict, address: str, domains: set[str], since: int) -> bool:
+# Form builders and sending services that mail on a directory's behalf from their own domain.
+# Their mail is trusted only when it passes DMARC for that service and names the directory.
+SENDING_SERVICES = {
+    "google.com", "typeform.com", "tally.so", "jotform.com", "paperform.co", "airtable.com", "notion.so",
+    "formspree.io", "getform.io", "fillout.com", "sendgrid.net", "mailgun.org", "amazonses.com", "resend.dev",
+    "postmarkapp.com", "mandrillapp.com", "mailchimpapp.net", "sparkpostmail.com", "brevo.com", "sendinblue.com",
+    "customeriomail.com", "mailerlite.com", "convertkit.com", "beehiiv.com", "substack.com", "loops.so",
+}
+_IMAGE_LIMIT = 5
+
+
+def save_imap(home: Path, email: str, settings: dict) -> dict:
+    """Keep IMAP access for a listing inbox that is not on Gmail, private to the Workspace."""
+    email = email.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[a-z]{2,63}", email):
+        raise ValueError("Enter the listing email address.")
+    settings = check_settings(settings)
+    ImapMailbox(settings).fetch(int(time()) - 3600, limit=1)
+    with _locked_accounts(home) as accounts:
+        accounts["imap:" + email] = settings
+    return {"email": email, "imap": settings["host"], "configured": True}
+
+
+def imap_settings(home: Path, email: str) -> dict | None:
+    with _locked_accounts(home) as accounts:
+        value = accounts.get("imap:" + email.strip().lower())
+    return dict(value) if isinstance(value, dict) else None
+
+
+def _auth_domains(message: dict) -> tuple[set[str], str]:
+    """Domains that passed DMARC (or aligned DKIM) for this message, from the receiving server's own header."""
     headers = _headers(message)
     auth = headers.get("authentication-results", "").lower()
-    from_domain = re.search(r"\bdmarc=pass\b[^;]*\bheader\.from=([a-z0-9.-]+)", auth)
-    sender = headers.get("from", "").lower()
-    sender_domain = re.search(r"@([a-z0-9.-]+)>?\s*$", sender)
-    return bool(auth.startswith("mx.google.com;") and from_domain and _on_domain(from_domain.group(1), domains)
-                and sender_domain and _on_domain(sender_domain.group(1), domains)
-                and address in headers.get("to", "").lower() and _message_time(message, headers) >= since)
+    if not message.get("_imap") and not auth.startswith("mx.google.com;"):
+        return set(), ""
+    passed = set(re.findall(r"\bdmarc=pass\b[^;]*?\bheader\.from=([a-z0-9.-]+)", auth))
+    sender = re.search(r"@([a-z0-9.-]+)>?\s*$", headers.get("from", "").lower())
+    return passed, sender.group(1) if sender else ""
+
+
+def _trusted(message: dict, address: str, entry: dict, domains: set[str], since: int) -> bool:
+    headers = _headers(message)
+    if address not in headers.get("to", "").lower() or _message_time(message, headers) < since:
+        return False
+    passed, sender = _auth_domains(message)
+    if any(_on_domain(domain, domains) for domain in passed) and _on_domain(sender, domains):
+        return True
+    # A sending service: DMARC passes for the service itself and the message names the directory.
+    if any(_on_domain(domain, SENDING_SERVICES) for domain in passed) and _on_domain(sender, SENDING_SERVICES):
+        body = (headers.get("subject", "") + "\n" + _message_body(message)).lower()
+        names = {entry["name"].lower()} | domains
+        return any(name and name in body for name in names)
+    return False
 
 
 def _code(text: str) -> str | None:
@@ -175,47 +223,129 @@ def _code(text: str) -> str | None:
     return None
 
 
-def _links(body: str, domains: set[str]) -> list[str]:
-    links = []
-    for raw in re.findall(r"https://[^\s<>\"']+", body):
-        parsed = _public_url(raw.rstrip(".,)"))
-        if not parsed or not _on_domain(parsed.hostname, domains) or _LINK_SKIP.search(parsed.geturl()):
+_ANCHOR = re.compile(r"<a\b[^>]*\bhref=[\"'](https://[^\"']+)[\"'][^>]*>(.*?)</a>", re.IGNORECASE | re.DOTALL)
+_ANCHOR_STEP = re.compile(r"confirm|verif|activat|sign ?in|log ?in|get started|continue|complete|publish|approve",
+                          re.IGNORECASE)
+
+
+def _links(body: str, domains: set[str], *, resolve=resolve_tracking_link) -> list[str]:
+    candidates = [(url, "") for url in re.findall(r"https://[^\s<>\"']+", body)]
+    candidates += [(url, re.sub(r"<[^>]*>", " ", text)) for url, text in _ANCHOR.findall(body)]
+    links, resolved = [], 0
+    for raw, label in candidates:
+        parsed = _public_url(raw.replace("&amp;", "&").rstrip(".,)"))
+        if not parsed or _LINK_SKIP.search(parsed.geturl()):
             continue
-        if _LINK_STEP.search(parsed.path) or _LINK_STEP.search(parsed.query):
-            url = parsed.geturl()
-            if url not in links:
-                links.append(url)
+        url = parsed.geturl()
+        if not _on_domain(parsed.hostname, domains):
+            # Click-tracking links hide the destination; follow labelled ones to the directory.
+            if not _ANCHOR_STEP.search(label) or resolved >= 6:
+                continue
+            resolved += 1
+            url = resolve(url, domains)
+            parsed = _public_url(url) if url else None
+            if not parsed:
+                continue
+        if (_LINK_STEP.search(parsed.path) or _LINK_STEP.search(parsed.query) or _ANCHOR_STEP.search(label)) \
+                and url not in links:
+            links.append(url)
     return links
 
 
-def directory_inbox(home: Path, directory_id: str, email: str, since: int, *, gmail: DirectoryGmail | None = None) -> dict:
-    """Read the newest authenticated email from the directory and return its confirmation link or code."""
+def _image_dir(home: Path) -> Path:
+    directory = _member(_member(_member(home, "oma"), "directory-submissions"), "inbox-images")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return directory
+
+
+def _save_image(home: Path, data: bytes, kind: str) -> str:
+    suffix = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}.get(kind, ".img")
+    path = _image_dir(home) / (secrets.token_hex(8) + suffix)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(data)
+    return str(path)
+
+
+def _images(home: Path, message: dict, gmail, account_id: str | None) -> list[str]:
+    """Images that may carry a code: remote images in the body and image attachments saved privately."""
+    from base64 import urlsafe_b64decode
+
+    found = []
+    body = _message_body(message)
+    for tag in re.findall(r"<img\b[^>]*>", body, re.IGNORECASE):
+        if re.search(r"\b(?:width|height)=[\"']?1[\"'\s>]", tag):
+            continue  # tracking pixel
+        src = re.search(r"\bsrc=[\"'](https://[^\"']+)[\"']", tag)
+        if src and _public_url(src.group(1)):
+            found.append(src.group(1))
+    for image in message.get("_images", []):
+        found.append(_save_image(home, image["data"], image["mimeType"]))
+    parts = [message.get("payload")]
+    while parts and len(found) < _IMAGE_LIMIT:
+        part = parts.pop()
+        if not isinstance(part, dict):
+            continue
+        parts.extend(part.get("parts") or [])
+        kind, data = part.get("mimeType", ""), part.get("body") or {}
+        if not kind.startswith("image/"):
+            continue
+        try:
+            if isinstance(data.get("data"), str):
+                found.append(_save_image(home, urlsafe_b64decode(data["data"] + "=" * (-len(data["data"]) % 4)), kind))
+            elif isinstance(data.get("attachmentId"), str) and gmail is not None and message.get("messageId"):
+                result = gmail._execute("GMAIL_GET_ATTACHMENT", {
+                    "user_id": "me", "message_id": message["messageId"], "attachment_id": data["attachmentId"],
+                    "file_name": part.get("filename") or "image"}, account=account_id)
+                file = result.get("file") if isinstance(result.get("file"), dict) else result
+                url = file.get("s3url") or file.get("url")
+                if isinstance(file.get("data"), str):
+                    found.append(_save_image(home, urlsafe_b64decode(file["data"] + "=" * (-len(file["data"]) % 4)), kind))
+                elif isinstance(url, str) and _public_url(url):
+                    found.append(url)
+        except (ValueError, DirectoryProviderError, OSError):
+            continue
+    return found[:_IMAGE_LIMIT]
+
+
+def directory_inbox(home: Path, directory_id: str, email: str, since: int, *, gmail: DirectoryGmail | None = None,
+                    imap: ImapMailbox | None = None, resolve=resolve_tracking_link) -> dict:
+    """Read the newest trusted email from the directory and return its confirmation link, code, or code images."""
     entry = web_directory(directory_id)
     if entry is None:
         raise ValueError("Choose a catalog directory without a dedicated route.")
     if type(since) is not int or not time() - _MAX_LOOKBACK <= since <= time() + 60:
         raise ValueError("Pass --since as the Unix time the directory step started, within the last 7 days.")
     email = email.strip().lower()
-    gmail = gmail or DirectoryGmail(home)
-    account_id = gmail.mailbox(email)
     domains = venue_domains(entry)
-    query = " OR ".join(f"from:{domain}" for domain in sorted(domains))
-    data = gmail._execute("GMAIL_FETCH_EMAILS", {
-        "user_id": email, "query": f'({query}) to:"{email}" after:{since}', "max_results": 10,
-        "verbose": True, "include_payload": True,
-    }, account=account_id)
-    messages = data.get("messages")
-    if not isinstance(messages, list):
-        raise DirectoryProviderError("Gmail returned an unexpected directory message list.")
-    trusted = [message for message in messages if isinstance(message, dict) and _trusted(message, email, domains, since)]
+    account_id = None
+    settings = imap_settings(home, email) if imap is None and gmail is None else None
+    if imap is not None or settings is not None:
+        imap = imap or ImapMailbox(settings)
+        messages = imap.fetch(since)
+        gmail = None
+    else:
+        gmail = gmail or DirectoryGmail(home)
+        account_id = gmail.mailbox(email)
+        senders = sorted(domains | SENDING_SERVICES)
+        query = "{" + " ".join(f"from:{domain}" for domain in senders) + "}"
+        messages = gmail.fetch_messages(account_id, email, f'{query} to:"{email}" after:{since}')
+    trusted = [message for message in messages if isinstance(message, dict) and _trusted(message, email, entry, domains, since)]
     trusted.sort(key=lambda message: _message_time(message, _headers(message)), reverse=True)
     for message in trusted:
         headers = _headers(message)
         body = _message_body(message)
-        links = _links(body, domains)
+        links = _links(body, domains, resolve=resolve)
         code = _code(headers.get("subject", "") + "\n" + body)
         if links or code:
             return {"directory": directory_id, "found": True, "subject": headers.get("subject", "")[:200],
                     "received_at": int(_message_time(message, headers)), "links": links[:3], "code": code}
+    for message in trusted:
+        images = _images(home, message, gmail, account_id)
+        if images:
+            headers = _headers(message)
+            return {"directory": directory_id, "found": True, "subject": headers.get("subject", "")[:200],
+                    "received_at": int(_message_time(message, headers)), "links": [], "code": None, "images": images,
+                    "hint": "The email shows its code only as an image. Read it with vision_analyze, then type it."}
     return {"directory": directory_id, "found": False, "checked": len(messages),
             "hint": "Nothing yet. Wait 20–60 seconds and check again, or resend the email from the directory."}

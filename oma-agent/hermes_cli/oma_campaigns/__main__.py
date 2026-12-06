@@ -75,6 +75,9 @@ def main(argv=None) -> int:
     web_account.add_argument("email", help="The connected Gmail address used for the listing")
     web_account.add_argument("--mark", choices=("registered", "confirmed"),
                              help="Record that the account was registered or its email confirmed")
+    imap = commands.add_parser("directory-imap",
+                               help="Save IMAP access for a listing inbox that is not on Gmail (JSON on stdin)")
+    imap.add_argument("email")
     web_inbox = commands.add_parser("directory-inbox",
                                     help="Read a catalog directory's confirmation link or one-time code from Gmail")
     web_inbox.add_argument("directory_id")
@@ -163,6 +166,15 @@ def main(argv=None) -> int:
             DirectoryGmail(home).mailbox(email)
             save_api_key(home, sys.stdin.read(513).strip(), email)
             print(json.dumps({"platform": "saas-page", "configured": True}))
+            return 0
+        if args.command == "directory-imap":
+            from .directory_web import save_imap
+
+            try:
+                settings = json.loads(sys.stdin.read(4096))
+            except ValueError:
+                raise ValueError("Supply JSON with host, optional port, username and password on stdin.") from None
+            print(json.dumps(save_imap(default_home(), args.email, settings)))
             return 0
         if args.command in {"directory-account", "directory-inbox"}:
             from .directory_web import directory_account, directory_inbox, record_account

@@ -21,9 +21,9 @@ def _response(data):
 
 def _message(*, sender="Toolfound <workflows@toolfound.com>", recipient=EMAIL, timestamp=STARTED + 60,
              destination="toolfound.com", correlation="www.example.com", auth=True, token=TOKEN,
-             verification_path="/submit/verify", token_parameter="token", sender_domain="toolfound.com"):
-    body = (f'<p>Verify {correlation}.</p>'
-            f'<a href="https://{destination}{verification_path}?{token_parameter}={token}">Confirm</a>')
+             verification_path="/submit/verify", token_parameter="token", sender_domain="toolfound.com", link=None):
+    link = link or f"https://{destination}{verification_path}?{token_parameter}={token}"
+    body = f'<p>Verify {correlation}.</p><a href="{link}">Confirm</a>'
     return {
         "internalDate": str(timestamp * 1000),
         "payload": {
@@ -112,10 +112,46 @@ def test_confirmation_link_requires_the_venue_sender_and_this_product(tmp_path, 
     gmail = provider.DirectoryGmail(tmp_path)
     assert gmail.find_confirmation_url("ca_work", EMAIL, STARTED, venue="nowfound.app",
                                        correlation=("example.com", "demo")) == "https://nowfound.app/confirm?token=abc123def456"
-    # Two different live links for the same product are ambiguous, so nothing is opened.
-    results["GMAIL_FETCH_EMAILS"]["messages"].append(_message(**{**options, "token": "second0000000"}))
+    # A resend replaces the earlier token, so the newest trusted message wins.
+    results["GMAIL_FETCH_EMAILS"]["messages"].append(_message(**{**options, "token": "second0000000",
+                                                                 "timestamp": STARTED + 120}))
     assert gmail.find_confirmation_url("ca_work", EMAIL, STARTED, venue="nowfound.app",
-                                       correlation=("example.com", "demo")) is None
+                                       correlation=("example.com", "demo")) == "https://nowfound.app/confirm?token=second0000000"
+
+
+def test_nowfound_publish_email_matches_its_real_shape(tmp_path, router):
+    _, results = router
+    message = _message(sender="NowFound <hello@nowfound.app>", sender_domain="nowfound.app",
+                       link="https://nowfound.app/confirm/gEQiJRK7k4SuczYugNe0", correlation="example.com")
+    # The real message has no "verify" in its subject and keeps the token in the path.
+    for header in message["payload"]["headers"]:
+        if header["name"] == "Subject":
+            header["value"] = "Publish Example on NowFound"
+    results["GMAIL_FETCH_EMAILS"]["messages"] = [message]
+    gmail = provider.DirectoryGmail(tmp_path)
+    link = gmail.find_confirmation_url("ca_work", EMAIL, STARTED, venue="nowfound.app", correlation=("example.com", None))
+    assert link == "https://nowfound.app/confirm/gEQiJRK7k4SuczYugNe0"
+
+
+def test_search_summaries_are_read_again_with_full_headers(tmp_path, router):
+    calls, results = router
+    full = _message()
+    results["GMAIL_FETCH_EMAILS"]["messages"] = [{"messageId": "18c0ffee", "subject": "Verify", "messageText": "x"}]
+    results["GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID"] = full
+    gmail = provider.DirectoryGmail(tmp_path)
+    assert gmail.fetch_messages("ca_work", EMAIL, "from:toolfound.com") == [full]
+    search, read = (arguments["tools"][0] for _, _, arguments in calls[-2:])
+    assert search["arguments"]["query"] == "in:anywhere from:toolfound.com"
+    assert read["arguments"] == {"user_id": "me", "message_id": "18c0ffee", "format": "full"}
+
+
+def test_two_connections_to_the_same_inbox_are_accepted(tmp_path, router, monkeypatch):
+    calls, results = router
+    gmail = provider.DirectoryGmail(tmp_path)
+    original = gmail._execute
+    monkeypatch.setattr(gmail, "_execute", lambda slug, arguments, account=None: {"emailAddress": EMAIL}
+                        if slug == "GMAIL_GET_PROFILE" else original(slug, arguments, account=account))
+    assert gmail.mailbox(EMAIL) == "ca_personal"
 
 
 def test_toolfound_submits_and_reads_only_public_receipt_data(tmp_path, router):
@@ -151,7 +187,7 @@ def test_verification_uses_one_pinned_mailbox_then_exact_toolfound_token(tmp_pat
     assert profile["account"] == fetch["account"] == "ca_work"
     assert fetch["arguments"]["user_id"] == EMAIL
     assert fetch["arguments"]["query"] == (
-        f'from:toolfound.com to:"{EMAIL}" after:{STARTED} {{subject:verify subject:verification subject:confirm subject:confirmation subject:activate}}')
+        f'in:anywhere from:toolfound.com to:"{EMAIL}" after:{STARTED} {{subject:verify subject:verification subject:confirm subject:confirmation subject:activate}}')
     assert verify == {"tool_slug": "TOOLFOUND_MCP_TOOLFOUND_VERIFY_SUBMISSION", "arguments": {"token": TOKEN}}
 
 

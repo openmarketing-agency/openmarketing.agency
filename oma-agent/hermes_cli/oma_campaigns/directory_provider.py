@@ -210,7 +210,7 @@ def _message_body(message):
     return unescape("\n".join(part[:100_000] for part in parts if isinstance(part, str)))
 
 
-def _trusted_verification(message, address, venue, started_at):
+def _trusted_verification(message, address, venue, started_at, *, subject=True):
     headers = _headers(message)
     sender = getaddresses([headers.get("from", "")])
     recipient = {email.lower() for _, email in getaddresses([headers.get("to", "")])}
@@ -221,7 +221,8 @@ def _trusted_verification(message, address, venue, started_at):
     verification_subject = re.search(r"\b(?:verif(?:y|ication)|confirm(?:ation)?|activat(?:e|ion))\b",
                                      headers.get("subject", ""), re.IGNORECASE)
     return bool(authenticated and len(sender) == 1 and sender[0][1].lower().endswith("@" + venue)
-                and address in recipient and verification_subject and _message_time(message, headers) >= started_at)
+                and address in recipient and (verification_subject or not subject)
+                and _message_time(message, headers) >= started_at)
 
 
 def _verification_token(message, address, target_host, started_at, submission_id):
@@ -240,6 +241,49 @@ def _verification_token(message, address, target_host, started_at, submission_id
             for key in ("token", "verify_token", "verification_token"):
                 matches.update(token for token in query.get(key, []) if _TOKEN.fullmatch(token))
     return next(iter(matches)) if len(matches) == 1 else None
+
+
+_TRACKING_HOPS = 5
+
+
+def _on_domain(host, domains) -> bool:
+    host = (host or "").lower().rstrip(".")
+    return any(host == domain or host.endswith("." + domain) for domain in domains)
+
+
+def resolve_tracking_link(url: str, domains, *, client=None) -> str | None:
+    """Follow an email click-tracking redirect without opening the destination.
+
+    Each hop must be a public HTTPS host. The first Location on one of ``domains`` is
+    returned unopened, so a confirmation is only ever opened by the caller.
+    """
+    import httpx2
+    from .directory_another import _public_ipv4
+
+    own = client is None
+    client = client or httpx2.Client(timeout=8, follow_redirects=False, trust_env=False,
+                                     headers={"User-Agent": "OpenMarketingAgency/1.0", "Accept-Encoding": "identity"})
+    try:
+        for _ in range(_TRACKING_HOPS):
+            parsed = _public_url(url)
+            if parsed is None:
+                return None
+            if _on_domain(parsed.hostname, domains):
+                return url
+            try:
+                if own:
+                    _public_ipv4(parsed.hostname)
+                with client.stream("GET", url) as response:
+                    location = response.headers.get("location") if response.is_redirect else None
+            except (httpx2.HTTPError, OSError, ValueError):
+                return None
+            if not location:
+                return None
+            url = str(httpx2.URL(url).join(location))
+        return None
+    finally:
+        if own:
+            client.close()
 
 
 class DirectoryGmail:
@@ -281,29 +325,53 @@ class DirectoryGmail:
             email = profile.get("emailAddress", profile.get("email_address"))
             if isinstance(email, str) and email.lower() == address:
                 matching.add(key)
-        if len(matching) != 1:
+        if not matching:
             raise DirectoryProviderError("Connect or select one active Gmail account that matches the submission address.")
-        return next(iter(matching))
+        # Several Composio connections can reach the same mailbox; any of them reads the same messages.
+        return sorted(matching)[0]
 
-    def _verification_messages(self, account_id, address, started_at, venue) -> list[dict]:
+    def fetch_messages(self, account_id, address, query, *, limit=10) -> list[dict]:
+        """Search every folder, Spam included, and read each match with its full headers.
+
+        The search action returns summaries without Authentication-Results, so each message
+        is read again by ID before any sender check.
+        """
+        data = self._execute("GMAIL_FETCH_EMAILS", {"user_id": address, "query": f"in:anywhere {query}",
+                                                     "max_results": limit}, account=account_id)
+        summaries = data.get("messages")
+        if not isinstance(summaries, list):
+            raise DirectoryProviderError("Gmail returned an unexpected directory receipt.")
+        messages = []
+        for summary in summaries[:limit]:
+            if not isinstance(summary, dict):
+                continue
+            if isinstance(summary.get("payload"), dict) and summary["payload"].get("headers"):
+                messages.append(summary)
+                continue
+            message_id = summary.get("messageId") or summary.get("id")
+            if not isinstance(message_id, str) or not _RECEIPT_ID.fullmatch(message_id):
+                continue
+            full = self._execute("GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID", {"user_id": "me", "message_id": message_id,
+                                                                       "format": "full"}, account=account_id)
+            if isinstance(full, dict):
+                messages.append(full)
+        return messages
+
+    def _verification_messages(self, account_id, address, started_at, venue, *, subject=True) -> list[dict]:
         if not isinstance(account_id, str) or not _ACCOUNT.fullmatch(account_id):
             raise DirectoryProviderError("The directory submission has no valid pinned mailbox.")
         self.mailbox(address, account_id)
-        query = (f'from:{venue} to:"{address}" after:{int(started_at)} '
-                 '{subject:verify subject:verification subject:confirm subject:confirmation subject:activate}')
-        data = self._execute("GMAIL_FETCH_EMAILS", {"user_id": address, "query": query, "max_results": 10,
-                                                     "verbose": True, "include_payload": True}, account=account_id)
-        messages = data.get("messages")
-        if not isinstance(messages, list):
-            raise DirectoryProviderError("Gmail returned an unexpected directory receipt.")
-        return [message for message in messages if isinstance(message, dict)]
+        query = f'from:{venue} to:"{address}" after:{int(started_at)}'
+        if subject:
+            query += " {subject:verify subject:verification subject:confirm subject:confirmation subject:activate}"
+        return self.fetch_messages(account_id, address, query)
 
     def find_verification_url(self, account_id, address, started_at, *, venue, paths,
                               product_url=None, submission_id=None) -> str | None:
         """Extract an exact provider-owned link and discard redirects supplied in the email."""
         address = address.lower()
-        matches = set()
-        for message in self._verification_messages(account_id, address, started_at, venue):
+        for message in self._newest_first(self._verification_messages(account_id, address, started_at, venue)):
+            matches = set()
             if not _trusted_verification(message, address, venue, started_at):
                 continue
             body = _message_body(message)
@@ -316,7 +384,16 @@ class DirectoryGmail:
                 tokens = parse_qs(parsed.query).get("token", [])
                 if len(tokens) == 1 and re.fullmatch(r"[A-Za-z0-9_.-]{8,2048}", tokens[0]):
                     matches.add("https://" + venue + parsed.path + "?" + urlencode({"token": tokens[0]}))
-        return next(iter(matches)) if len(matches) == 1 else None
+            # A resend replaces earlier tokens, so the newest trusted message decides.
+            if len(matches) == 1:
+                return matches.pop()
+            if matches:
+                return None
+        return None
+
+    @staticmethod
+    def _newest_first(messages: list[dict]) -> list[dict]:
+        return sorted(messages, key=lambda message: _message_time(message, _headers(message)), reverse=True)
 
 
     def find_confirmation_url(self, account_id, address, started_at, *, venue, correlation) -> str | None:
@@ -328,9 +405,10 @@ class DirectoryGmail:
         """
         address = address.lower()
         needles = [value for value in correlation if isinstance(value, str) and len(value) >= 3]
-        matches = set()
-        for message in self._verification_messages(account_id, address, started_at, venue):
-            if not _trusted_verification(message, address, venue, started_at):
+        for message in self._newest_first(self._verification_messages(account_id, address, started_at, venue,
+                                                                      subject=False)):
+            matches = set()
+            if not _trusted_verification(message, address, venue, started_at, subject=False):
                 continue
             body = _message_body(message)
             if needles and not any(re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", body, re.IGNORECASE)
@@ -338,6 +416,10 @@ class DirectoryGmail:
                 continue
             for link in re.findall(r"https://[^\s<>\"']+", body):
                 parsed = _public_url(link.rstrip(".,)"))
+                if parsed and parsed.hostname not in {venue, "www." + venue}:
+                    # Email services wrap links in click-tracking redirects; follow them to the venue.
+                    resolved = resolve_tracking_link(parsed.geturl(), {venue})
+                    parsed = _public_url(resolved) if resolved else None
                 if not parsed or parsed.hostname not in {venue, "www." + venue} or parsed.fragment:
                     continue
                 step = re.search(r"(?:^|[/_-])(?:confirm|confirmation|verify|verification|activate)(?:[/_?-]|$)",
@@ -345,7 +427,11 @@ class DirectoryGmail:
                 keys = {key.lower() for key in parse_qs(parsed.query)}
                 if step or keys & {"token", "confirm", "confirmation", "code", "verify_token", "confirmation_token"}:
                     matches.add(parsed.geturl())
-        return next(iter(matches)) if len(matches) == 1 else None
+            if len(matches) == 1:
+                return matches.pop()
+            if matches:
+                return None
+        return None
 
 
 class ToolfoundProvider(DirectoryGmail):
