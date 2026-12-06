@@ -51,6 +51,14 @@ def _save_analytics(home: Path, campaign_id: str) -> dict:
     return {"campaign_id": campaign_id, "saved": save_observations(home, campaign_id, rows)}
 
 
+def _directory_browser(home, args):
+    from .directory_live import real_browser, set_real_browser
+
+    if args.state == "status":
+        return {"campaign_id": args.id, "real_browser": real_browser(home, args.id)}
+    return set_real_browser(home, args.id, args.state == "on")
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -64,6 +72,8 @@ def main(argv=None) -> int:
     directories.add_argument("query", nargs="?", default="")
     directories.add_argument("--niche")
     directories.add_argument("--automated", action="store_true", help="Show directories with supported automatic submission")
+    directories.add_argument("--no-captcha", action="store_true",
+                             help="Leave out directories where a person may have to solve a CAPTCHA")
     directories.add_argument("--limit", type=int, default=20)
     submit = commands.add_parser("directory-submit", help="Queue an approved directory listing from the publisher task")
     submit.add_argument("publication_id")
@@ -83,6 +93,10 @@ def main(argv=None) -> int:
     web_inbox.add_argument("directory_id")
     web_inbox.add_argument("email")
     web_inbox.add_argument("--since", type=int, required=True, help="Unix time the sign-up or submission started")
+    chrome = commands.add_parser("directory-browser",
+                                 help="Let the campaign's publisher browse with your Chrome sign-ins (on), or not (off)")
+    chrome.add_argument("id")
+    chrome.add_argument("state", choices=("on", "off", "status"))
     saas_page_key = commands.add_parser("directory-saas-page-key", help="Store the operator-created SaaS Page API key from standard input")
     saas_page_key.add_argument("email", help="The connected Gmail address used to create the SaaS Page key")
     commands.add_parser("analytics-status", help="Read campaign analytics refresh status").add_argument("id")
@@ -142,6 +156,7 @@ def main(argv=None) -> int:
             "campaign_id": args.id, "plan": None, "note": "No monitoring plan is saved yet; collect what the goals ask for."},
         "lifecycle": lambda home, args: set_lifecycle(home, args.id, args.state),
         "mode": lambda home, args: set_mode(home, args.id, args.mode),
+        "directory-browser": _directory_browser,
     }
     args = parser.parse_args(argv)
     try:
@@ -154,7 +169,8 @@ def main(argv=None) -> int:
         if args.command == "directories":
             from .directory_catalog import match_directories
 
-            matches = match_directories(args.query, niche=args.niche, limit=args.limit, automated_only=args.automated)
+            matches = match_directories(args.query, niche=args.niche, limit=args.limit, automated_only=args.automated,
+                                        no_captcha=args.no_captcha)
             print(json.dumps({"directories": matches}, indent=2))
             return 0
         if args.command == "directory-saas-page-key":

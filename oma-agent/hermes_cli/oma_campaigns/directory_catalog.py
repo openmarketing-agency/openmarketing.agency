@@ -29,16 +29,23 @@ def get_directory(directory_id: str) -> dict | None:
     return None
 
 
+def has_captcha(directory: dict) -> bool:
+    """Whether the research saw a CAPTCHA or bot check, or could not rule one out, on the way to submitting."""
+    return str(directory.get("captcha") or "None seen").strip().casefold() not in ("none seen", "none", "")
+
+
 def _words(value: str) -> list[str]:
     return re.findall(r"[^\W_]+", value.casefold())
 
 
 def match_directories(query: str = "", *, niche: str | None = None, limit: int = 20,
-                      automated_only: bool = False) -> list[dict]:
+                      automated_only: bool = False, no_captcha: bool = False) -> list[dict]:
     """Find candidates by name or audience, optionally scoped to an exact niche.
 
     All query words must occur in the name, niche, or accepted audience. Name
-    matches come first; remaining ties follow the order of the bundled catalog.
+    matches come first, then directories with an automatic route or no CAPTCHA,
+    so a campaign plans the listings that need no person first; remaining ties
+    follow the order of the bundled catalog.
     """
     limit = max(0, min(limit, 100))
     query_words = set(_words(query))
@@ -47,12 +54,15 @@ def match_directories(query: str = "", *, niche: str | None = None, limit: int =
     for directory in _catalog()["directories"]:
         if automated_only and not directory.get("automation"):
             continue
+        if no_captcha and not directory.get("automation") and has_captcha(directory):
+            continue
         candidate_niche = _words(directory["niche"])
         if niche_words is not None and niche_words != candidate_niche:
             continue
         name = set(_words(directory["name"]))
         audience = set(candidate_niche + _words(directory.get("accepts") or ""))
         if query_words <= name | audience:
-            matches.append((len(query_words & name), directory))
+            needs_person = not directory.get("automation") and has_captcha(directory)
+            matches.append(((len(query_words & name), not needs_person), directory))
     matches.sort(key=lambda match: match[0], reverse=True)
     return deepcopy([directory for _, directory in matches[:limit]])

@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/dal";
-import { approveCampaignPublication, changeCampaignPublicationSchedule, postCampaignPublicationNow } from "@/lib/server/agent-publications";
+import { answerCampaignPublication, approveCampaignPublication, finishCampaignPersonStep, changeCampaignPublicationSchedule, postCampaignPublicationNow } from "@/lib/server/agent-publications";
 import { completeAgentSetup, needsAgentSetup, requireAgentSetup } from "@/lib/server/agent-setup";
 import { saveCampaignIntegrationConnection, updateCampaignIntegrations, type IntegrationBinding } from "@/lib/server/agent-workspace";
 import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-setup";
@@ -138,6 +138,21 @@ export async function updateCampaignPublicationAction(
     if (operation === "schedule") {
       await changeCampaignPublicationSchedule(campaignId, publicationId, { ...reviewed, scheduled_at: form.get("scheduled_at") });
       return { message: "Release time saved." };
+    }
+    if (operation === "person-done") {
+      await finishCampaignPersonStep(campaignId, publicationId, { revision: reviewed.revision, approver: user.id });
+      return { message: "Thanks. The publisher is carrying on." };
+    }
+    if (operation === "answer") {
+      const questions = form.getAll("question");
+      const replies = form.getAll("answer");
+      if (questions.length !== replies.length || [...questions, ...replies].some((value) => typeof value !== "string")) {
+        return { error: "Answer every question." };
+      }
+      const answers = Object.fromEntries(questions.map((question, index) => [question, String(replies[index]).trim()]));
+      const answered = await answerCampaignPublication(campaignId, publicationId,
+        { revision: reviewed.revision, approver: user.id, answers });
+      return { message: answered.task_id ? "Thanks. The listing is queued again." : "Saved · waiting for publisher" };
     }
     const approval = { ...reviewed, approver: user.id };
     const publication = operation === "post-now" ? await postCampaignPublicationNow(campaignId, publicationId, approval)

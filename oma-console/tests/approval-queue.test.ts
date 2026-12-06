@@ -107,6 +107,48 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.doesNotMatch(held, /Approve and queue/);
 });
 
+test("asks for missing listing details and shows the publisher's tab when a CAPTCHA needs a person", (t) => {
+  const require = createRequire(import.meta.url);
+  const actionsPath = require.resolve("../app/actions/workspace.ts");
+  const queuePath = require.resolve("../app/(console)/(workspace)/approvals/approval-queue.tsx");
+  const original = require.cache[actionsPath];
+  const actions = new Module(actionsPath);
+  actions.exports = { updateCampaignPublicationAction: async () => ({}) };
+  actions.loaded = true;
+  require.cache[actionsPath] = actions;
+  t.after(() => {
+    if (original) require.cache[actionsPath] = original;
+    else delete require.cache[actionsPath];
+    delete require.cache[queuePath];
+  });
+  const { ApprovalQueue, PublicationReview } = require(queuePath) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
+  const listing = { ...publication("listing", "failed", "Approved copy"), platform: "tracxn-com", kind: "directory-listing" as const,
+    account: { id: "listings@product.example", displayName: "", handle: "", avatar: "" } };
+  const asking = { ...listing, needsInput: { message: "Tracxn needs the founding date.", questions: ["Founding date (month and year)"] } };
+  const questions = renderToStaticMarkup(createElement(PublicationReview, { campaignId: "seo", publication: asking }));
+  assert.match(questions, /Needs your input/);
+  assert.match(questions, /Tracxn needs the founding date\./);
+  assert.match(questions, /<label[^>]*>Founding date \(month and year\)<\/label>/);
+  assert.match(questions, /name="operation" value="answer"/);
+  assert.match(questions, /Save answers and retry/);
+
+  const solving = { ...listing, status: "publishing" as const, directoryCaptcha: "reCAPTCHA",
+    personStep: { url: "https://tracxn.com/submit", reason: "Solve the CAPTCHA on Tracxn, then press Done", askedAt: "now" } };
+  const browser = renderToStaticMarkup(createElement(PublicationReview, { campaignId: "seo", publication: solving }));
+  assert.match(browser, /Needs you in the browser/);
+  assert.match(browser, /Solve the CAPTCHA on Tracxn, then press Done/);
+  assert.match(browser, /name="operation" value="person-done"/);
+  assert.doesNotMatch(browser, /This directory shows a bot check/);
+
+  const ahead = renderToStaticMarkup(createElement(PublicationReview, {
+    campaignId: "seo", publication: { ...listing, status: "pending_approval", directoryCaptcha: "Cloudflare Turnstile" } }));
+  assert.match(ahead, /This directory shows a bot check \(Cloudflare Turnstile\)/);
+
+  const queue = renderToStaticMarkup(createElement(ApprovalQueue, {
+    selected: false, groups: [{ id: "seo", name: "Listings", skipped: 0, items: [asking, solving] }] }));
+  assert.match(queue, /aria-pressed="true">Needs approval <span>2<\/span>/);
+});
+
 test("asks the reviewer to choose a connected account when none matches the brand", (t) => {
   const require = createRequire(import.meta.url);
   const actionsPath = require.resolve("../app/actions/workspace.ts");

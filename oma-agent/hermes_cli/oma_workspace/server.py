@@ -1795,7 +1795,8 @@ def campaign_publications(root, campaign_id, query="", *, publication_id=None, r
     if not available:
         raise WorkspaceError(503, "Campaign publications are unavailable in this agent image.")
     from hermes_cli.oma_campaigns.publications import (
-        PublicationError, approve_publication, change_publication_schedule, list_publications, post_publication_now,
+        PublicationError, answer_publication, approve_publication, change_publication_schedule, finish_person_step,
+        list_publications, post_publication_now,
     )
 
     try:
@@ -1811,6 +1812,10 @@ def campaign_publications(root, campaign_id, query="", *, publication_id=None, r
                 return post_publication_now(*scope, **request)
             if operation == "approve" and fields - {"schedule_version", "account_id"} == {"revision", "approver"}:
                 return approve_publication(*scope, **request)
+            if operation == "answer" and fields == {"revision", "approver", "answers"}:
+                return answer_publication(*scope, **request)
+            if operation == "person-done" and fields == {"revision", "approver"}:
+                return finish_person_step(*scope, **request)
             raise WorkspaceError(422, "Invalid publication update request.")
         params = parse_qs(query, keep_blank_values=True, max_num_fields=3)
         if set(params) - {"before", "limit", "id"} or any(len(values) != 1 for values in params.values()) or any(
@@ -1830,6 +1835,44 @@ def campaign_publications(root, campaign_id, query="", *, publication_id=None, r
 
 def approve_campaign_publication(root, campaign_id, publication_id, request):
     return campaign_publications(root, campaign_id, publication_id=publication_id, request=request, operation="approve")
+
+
+def _live_browser_call(campaign_id, call, *args):
+    if not valid_id(campaign_id) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", campaign_id):
+        raise WorkspaceError(404, "This campaign was not found.")
+    from hermes_cli.oma_campaigns.directory_live import LiveBrowserError
+    from hermes_cli.oma_campaigns.publications import PublicationError
+
+    try:
+        return call(*args)
+    except (LiveBrowserError, PublicationError) as exc:
+        raise WorkspaceError(exc.status, str(exc)) from None
+    except ValueError:
+        raise WorkspaceError(422, "Invalid browser request.") from None
+
+
+def campaign_live_browser(root, campaign_id, publication_id, action=None):
+    """Show, or act in, the publisher's tab that waits for a person's step."""
+    from hermes_cli.oma_campaigns import directory_live
+
+    if not re.fullmatch(r"[a-f0-9]{32}", publication_id):
+        raise WorkspaceError(404, "Publication not found.")
+    if action is None:
+        return _live_browser_call(campaign_id, directory_live.view, root.parent, campaign_id, publication_id)
+    return _live_browser_call(campaign_id, directory_live.act, root.parent, campaign_id, publication_id, action)
+
+
+def campaign_directory_browser(root, campaign_id, request=None):
+    """Read or switch whether the campaign's publisher browses with the user's Chrome sign-ins."""
+    from hermes_cli.oma_campaigns import directory_live
+
+    if request is None:
+        return _live_browser_call(campaign_id, lambda: {"campaign_id": campaign_id,
+                                                        "real_browser": directory_live.real_browser(root.parent, campaign_id)})
+    if not isinstance(request, dict) or set(request) != {"real_browser"}:
+        raise WorkspaceError(422, "Choose on or off.")
+    return _live_browser_call(campaign_id, directory_live.set_real_browser, root.parent, campaign_id,
+                              request["real_browser"])
 
 
 def request_local_dashboard(home, path, method="GET", body=None, *, timeout=2):
@@ -2703,6 +2746,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if self.path == external_mcp.ADMIN_PATH:
             return external_mcp.serve_admin(self)
         publication_list = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications(?:\?(.*))?", self.path)
+        live_browser = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/browser", self.path)
+        directory_browser = re.fullmatch(r"/workspace/campaigns/([^/]+)/directory-browser", self.path)
         document = re.fullmatch(r"/workspace/brands/([^/]+)/documents/([a-f0-9]{16})", self.path)
         logo = re.fullmatch(r"/workspace/brands/([^/]+)/logos/([A-Za-z0-9_-]{1,64})", self.path)
         asset = re.fullmatch(r"/workspace/brands/([^/]+)/assets/([a-f0-9]{32})", self.path)
@@ -2754,6 +2799,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = workspace_task_detail(self.server.root.parent, *workspace_task.groups())
             elif publication_list:
                 result = campaign_publications(self.server.root, publication_list[1], publication_list[2] or "")
+            elif live_browser:
+                result = campaign_live_browser(self.server.root, *live_browser.groups())
+            elif directory_browser:
+                result = campaign_directory_browser(self.server.root, directory_browser[1])
             elif kanban:
                 result = campaign_kanban_status(self.server.root, kanban[1])
             elif tool_connections:
@@ -2907,8 +2956,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             else:
                 self.reply(202, result)
             return
-        approval = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/(approve|schedule|post-now)", self.path)
+        approval = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/(approve|schedule|post-now|answer|person-done)", self.path)
         preview_asset = re.fullmatch(r"/workspace/previews/([a-z0-9-]{1,64})/([a-z0-9-]{1,64})", self.path)
+        live_browser = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/browser", self.path)
+        directory_browser = re.fullmatch(r"/workspace/campaigns/([^/]+)/directory-browser", self.path)
         connection = re.fullmatch(r"/workspace/campaigns/([^/]+)/integration-connection", self.path)
         integrations = re.fullmatch(r"/workspace/campaigns/([^/]+)/integrations", self.path)
         activity = re.fullmatch(r"/workspace/campaigns/([^/]+)/activity", self.path)
@@ -2918,19 +2969,21 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         selection_import = self.path == "/workspace/tool-selections/import"
         task = self.task_path.fullmatch(self.path)
         if not (shared_model or campaign_suggestion or selection_import or approval or connection or integrations
-                or task or activity or preview_asset) and (
+                or task or activity or preview_asset or live_browser or directory_browser) and (
             not path or (path[1] == "agents" and path[3] != "sync")
         ):
             self.reply(404, {"message": "Unknown workspace request."})
             return
         try:
             connection_refresh = path and path[3] == "tool-connections"
-            if (approval or connection or integrations or connection_refresh or campaign_suggestion) \
-                    and self.headers.get_content_type() != "application/json":
+            if (approval or connection or integrations or connection_refresh or campaign_suggestion or live_browser
+                    or directory_browser) and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "This update requires a JSON request.")
             if (task or preview_asset) and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "Task updates require a JSON request.")
-            request = self.read_update(1024 if approval or connection_refresh or campaign_suggestion
+            request = self.read_update(16 * 1024 if approval and approval[3] == "answer"
+                                       else 2048 if live_browser or directory_browser
+                                       else 1024 if approval or connection_refresh or campaign_suggestion
                                        else 4096 if connection or integrations else 32 * 1024 if task else MAX_FILE_SIZE)
             if integrations:
                 result = update_campaign_integrations(self.server.root, integrations[1], request, self.server.edit_lock)
@@ -2951,6 +3004,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             elif preview_asset:
                 with self.server.edit_lock:
                     result = update_preview(self.server.root, *preview_asset.groups(), request)
+            elif live_browser:
+                result = campaign_live_browser(self.server.root, *live_browser.groups(), request)
+            elif directory_browser:
+                with self.server.edit_lock:
+                    result = campaign_directory_browser(self.server.root, directory_browser[1], request)
             elif approval:
                 with self.server.edit_lock:
                     campaign_id, publication_id, operation = approval.groups()

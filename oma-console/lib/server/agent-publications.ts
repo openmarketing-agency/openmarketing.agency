@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import {
-  approveWorkspacePublication, campaignMode, mutateWorkspacePublication, nativeCampaignPublication, publicationId, publicationRevision,
+  answerWorkspacePublication, approveWorkspacePublication, campaignMode, mutateWorkspacePublication, nativeCampaignPublication, publicationId, publicationRevision,
   publicationScheduleTimestamp, publicationScheduleVersion,
   workspaceId, workspaceRequest, WorkspaceRequestError,
 } from "./agent-workspace";
@@ -28,7 +28,20 @@ const publication = nativeCampaignPublication
     id: value.id, revision: value.revision, status: value.status, platform: value.platform, kind: value.kind,
     ...(value.directory_state && { directoryState: value.directory_state }),
     ...(value.directory_terms_url && { directoryTermsUrl: value.directory_terms_url }),
-    ...(value.kind === "directory-listing" && result && "error" in result && { directoryIssue: result.error }),
+    ...(value.kind === "directory-listing" && result && "error" in result
+      && !["already_listed", "needs_input"].includes(result.next_step ?? "") && { directoryIssue: result.error }),
+    // The listing form asks for brand details nobody has given yet: the reviewer answers and OMA queues it again.
+    ...(value.kind === "directory-listing" && value.status === "failed" && result && "error" in result
+      && result.next_step === "needs_input" && result.questions?.length && {
+      needsInput: { message: result.error, questions: result.questions } }),
+    // The directory already holds this product: OMA skipped it, so show where instead of a failure.
+    ...(value.kind === "directory-listing" && result && "error" in result && result.next_step === "already_listed" && {
+      alreadyListed: { message: result.error, url: httpsLink(result.error.match(/https:\/\/\S+?(?=\.?(?:\s|$))/)?.[0]) } }),
+    ...(value.directory_captcha && { directoryCaptcha: value.directory_captcha }),
+    // The publisher keeps a tab open and waits for a person to solve a CAPTCHA in it.
+    ...(value.status === "publishing" && value.person_step && !value.person_step.done_at && {
+      personStep: { url: httpsLink(value.person_step.url) || value.person_step.url, reason: value.person_step.reason,
+        askedAt: value.person_step.asked_at } }),
     awaitingPublisher: value.status === "approved" && value.task_id === null,
     scheduledAt: value.scheduled_at ?? null, scheduleVersion: value.schedule_version ?? 0,
     scheduleEditable: value.schedule_editable ?? false, scheduledHold: value.scheduled_hold ?? false,
@@ -115,6 +128,27 @@ export async function approveCampaignPublication(campaignId: string, id: string,
   if (!reviewed.success) throw new WorkspaceRequestError(422, "Review the current publication before approving.");
   return approveWorkspacePublication(campaignId, id, reviewed.data.revision, reviewed.data.approver,
     reviewed.data.schedule_version, reviewed.data.account_id);
+}
+
+export async function answerCampaignPublication(campaignId: string, id: string, input: unknown) {
+  if (!workspaceId.safeParse(campaignId).success || !publicationId.safeParse(id).success) {
+    throw new WorkspaceRequestError(404, "Publication not found.");
+  }
+  const answered = z.object({ revision: publicationRevision, approver: z.string().min(1).max(128),
+    answers: z.record(z.string().min(1).max(160), z.string().trim().min(1).max(1000)) }).safeParse(input);
+  if (!answered.success || !Object.keys(answered.data.answers).length) {
+    throw new WorkspaceRequestError(422, "Answer every question, in at most 1000 characters each.");
+  }
+  return answerWorkspacePublication(campaignId, id, answered.data);
+}
+
+export async function finishCampaignPersonStep(campaignId: string, id: string, input: unknown) {
+  if (!workspaceId.safeParse(campaignId).success || !publicationId.safeParse(id).success) {
+    throw new WorkspaceRequestError(404, "Publication not found.");
+  }
+  const done = z.object({ revision: publicationRevision, approver: z.string().min(1).max(128) }).safeParse(input);
+  if (!done.success) throw new WorkspaceRequestError(422, "Refresh and try again.");
+  return mutateWorkspacePublication(campaignId, id, "person-done", done.data);
 }
 
 const reviewedSchedule = z.object({ revision: publicationRevision, schedule_version: publicationScheduleVersion,

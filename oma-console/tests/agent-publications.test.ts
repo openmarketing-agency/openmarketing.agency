@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { approveCampaignPublication, changeCampaignPublicationSchedule, listCampaignPublications, postCampaignPublicationNow } from "../lib/server/agent-publications";
+import { answerCampaignPublication, approveCampaignPublication, changeCampaignPublicationSchedule, listCampaignPublications, postCampaignPublicationNow } from "../lib/server/agent-publications";
 
 test("projects native drafts and submits the displayed revision with the operator ID", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "oma-publication-"));
@@ -34,6 +34,21 @@ test("projects native drafts and submits the displayed revision with the operato
       response.end(JSON.stringify({ campaign_id: "demo", mode: "approve", publications: [draft, wordpress, {
         ...wordpress, id: "c".repeat(32), target: { id: "site", url: "http://user:secret@blog.local" },
         result: { ...wordpress.result, url: "javascript:alert(0)" },
+      }, {
+        ...draft, id: "d".repeat(32), kind: "directory-listing", platform: "curlship", status: "failed",
+        content: { title: "Demo", text: "Listing copy" }, target: { id: "demo.example", url: "https://demo.example/" },
+        result: { error: "Already listed on CurlShip: https://curlship.com/l/7. OMA skipped this directory and did not submit again.",
+          next_step: "already_listed" },
+      }, {
+        ...draft, id: "e".repeat(32), kind: "directory-listing", platform: "tracxn-com", status: "failed",
+        content: { title: "Demo", text: "Listing copy" }, target: { id: "demo.example", url: "https://demo.example/" },
+        result: { error: "Tracxn needs the founding date.", next_step: "needs_input", questions: ["Founding date (month and year)"] },
+      }, {
+        ...draft, id: "f".repeat(32), kind: "directory-listing", platform: "aidirectori-es", status: "publishing",
+        content: { title: "Demo", text: "Listing copy" }, target: { id: "demo.example", url: "https://demo.example/" },
+        result: null, directory_captcha: "reCAPTCHA",
+        person_step: { kind: "captcha", url: "https://aidirectori.es/submit", reason: "Solve the CAPTCHA, then press Done",
+          asked_at: "2035-01-01T00:00:00+00:00" },
       }], next_cursor: 1 }));
       return;
     }
@@ -45,6 +60,12 @@ test("projects native drafts and submits the displayed revision with the operato
       return;
     }
     const payload = JSON.parse(body);
+    if (request.url?.endsWith("/answer")) {
+      response.end(JSON.stringify({ ...draft, id: "e".repeat(32), kind: "directory-listing", platform: "tracxn-com",
+        content: { title: "Demo", text: "Listing copy" }, target: { id: "demo.example", url: "https://demo.example/" },
+        revision: payload.revision + 1, status: "approved", task_id: "fixture-task" }));
+      return;
+    }
     const schedule = request.url?.endsWith("/schedule");
     const immediate = request.url?.endsWith("/post-now");
     response.end(JSON.stringify({ ...draft, status: schedule ? draft.status : "approved", task_id: schedule ? null : "fixture-task",
@@ -71,7 +92,26 @@ test("projects native drafts and submits the displayed revision with the operato
   assert.deepEqual(preview.content.media, [{ assetId: "asset", kind: "image", url: "", alt: "Dark clouds" }]);
   assert.equal(preview.target?.providerId, "response-to");
   assert.equal(preview.target?.author, "@reader");
-  const [, article, unsafe] = page.publications;
+  const [, article, unsafe, duplicate, waiting] = page.publications;
+  assert.equal(waiting.directoryIssue, undefined);
+  assert.deepEqual(waiting.needsInput, { message: "Tracxn needs the founding date.", questions: ["Founding date (month and year)"] });
+  await assert.rejects(answerCampaignPublication("demo", waiting.id, { revision: 1, approver: "operator", answers: {} }),
+    /Answer every question/);
+  const answered = await answerCampaignPublication("demo", waiting.id, { revision: waiting.revision, approver: "operator",
+    answers: { "Founding date (month and year)": " March 2026 " } });
+  assert.equal(answered.revision, waiting.revision + 1);
+  assert.deepEqual(calls.at(-1), { method: "POST", path: `/workspace/campaigns/demo/publications/${waiting.id}/answer`,
+    body: { revision: waiting.revision, approver: "operator", answers: { "Founding date (month and year)": "March 2026" } } });
+  calls.pop();
+  const captcha = page.publications[5];
+  assert.equal(captcha.directoryCaptcha, "reCAPTCHA");
+  assert.deepEqual(captcha.personStep, { url: "https://aidirectori.es/submit", reason: "Solve the CAPTCHA, then press Done",
+    askedAt: "2035-01-01T00:00:00+00:00" });
+  assert.equal(duplicate.directoryIssue, undefined);
+  assert.deepEqual(duplicate.alreadyListed, {
+    message: "Already listed on CurlShip: https://curlship.com/l/7. OMA skipped this directory and did not submit again.",
+    url: "https://curlship.com/l/7",
+  });
   assert.equal(article.scheduledAt, null);
   assert.equal(article.canPostNow, false);
   assert.equal(article.content.title, "Launch day");

@@ -147,8 +147,28 @@ def test_existing_listing_is_not_attributed_to_the_current_revision(directory_ca
     directory_listings.start_submission(home, "demo", PUBLISHER, publication_id, 1, provider=provider, now=100)
     _tick(home, provider, 100)
     assert not provider.submissions and not provider.verifications
-    assert directory_listings.submission_status(home, "demo", publication_id)["detail"] == "existing-provider-record"
-    assert publications.get_publication(home, "demo", PUBLISHER, publication_id)["status"] == "failed"
+    status = directory_listings.submission_status(home, "demo", publication_id)
+    assert status["detail"] == "existing-provider-record"
+    assert status["listing_url"] == "https://toolfound.com/tool/demo"
+    publication = publications.get_publication(home, "demo", PUBLISHER, publication_id)
+    assert publication["status"] == "failed"
+    assert publication["result"] == {
+        "error": "Already listed on Toolfound: https://toolfound.com/tool/demo. "
+                 "OMA skipped this directory and did not submit again.",
+        "next_step": "already_listed",
+    }
+
+
+def test_existing_listing_without_a_link_is_still_skipped(directory_campaign):
+    home, _ = directory_campaign
+    publication_id = _prepare(home)
+    provider = FixtureProvider()
+    provider.receipt = {"status": "existing"}
+    directory_listings.start_submission(home, "demo", PUBLISHER, publication_id, 1, provider=provider, now=100)
+    _tick(home, provider, 100)
+    assert not provider.submissions
+    result = publications.get_publication(home, "demo", PUBLISHER, publication_id)["result"]
+    assert result["next_step"] == "already_listed" and result["error"].startswith("Already listed on Toolfound.")
 
 
 def test_disconnect_after_reservation_prevents_delivery(directory_campaign):
@@ -303,6 +323,53 @@ def test_catalog_directory_without_a_route_is_delivered_by_the_publisher_browser
     assert done["status"] == "published"
 
 
+def _browser_listing_needs(home, platform, questions):
+    payload = {**DRAFT, "platform": platform,
+               "content": {"title": "Demo", "text": "Approved software listing for the directory form."}}
+    publication_id = _prepare(home, payload)
+    claim = publications.claim_publication(home, "demo", PUBLISHER, publication_id, 1)
+    result = {"error": f"{platform} needs more brand details.", "next_step": "needs_input"}
+    return publications.finish_publication(home, "demo", PUBLISHER, publication_id, 1, claim["claim_token"],
+                                           {**result, "questions": questions} if questions else result)
+
+
+def test_missing_form_details_are_asked_once_and_requeue_every_listing_they_unblock(directory_campaign):
+    home, _ = directory_campaign
+    founded, city = "Founding date (month and year)", "Company city and country"
+    with pytest.raises(publications.PublicationError, match="needs_input with a questions list"):
+        _browser_listing_needs(home, "dodopayments-com", None)
+    first = _browser_listing_needs(home, "tracxn-com", [founded])
+    second = _browser_listing_needs(home, "feedough-com", [founded, city])
+    assert first["status"] == "failed" and first["result"]["questions"] == [founded]
+    assert "publications facts" in _task_body(first) and "needs_input" in _task_body(first)
+    with pytest.raises(publications.PublicationError, match="Answer every question"):
+        publications.answer_publication(home, "demo", first["id"], 1, "operator", {founded: " "})
+    answered = publications.answer_publication(home, "demo", first["id"], 1, "operator", {founded: "March 2026"})
+    assert answered["status"] == "approved" and answered["revision"] == 2 and answered["result"] is None
+    assert answered["task_id"] and answered["task_id"] != first["task_id"]
+    assert answered["content"] == first["content"] and answered["approval"]["by"] == "operator"
+    assert publications.listing_facts(home, "demo") == {founded: "March 2026"}
+    # The city is still unknown, so the second listing keeps waiting for its own answer.
+    assert publications.get_publication(home, "demo", PUBLISHER, second["id"])["status"] == "failed"
+    with pytest.raises(publications.PublicationError, match="not waiting"):
+        publications.answer_publication(home, "demo", first["id"], 2, "operator", {founded: "x"})
+    from hermes_cli.oma_workspace.server import WorkspaceError, campaign_publications
+
+    answers = {founded: "April 2026", city: "Kathmandu, Nepal"}
+    with pytest.raises(WorkspaceError, match="Invalid publication update"):
+        campaign_publications(home / "oma", "demo", publication_id=second["id"], operation="answer",
+                              request={"revision": 1, "answers": answers})
+    reopened = campaign_publications(home / "oma", "demo", publication_id=second["id"], operation="answer",
+                                     request={"revision": 1, "approver": "operator", "answers": answers})
+    assert reopened["status"] == "approved" and reopened["task_id"]
+    assert publications.listing_facts(home, "demo") == {founded: "April 2026", city: "Kathmandu, Nepal"}
+
+
+def _task_body(publication):
+    with connect_closing(board="campaign-demo") as conn:
+        return conn.execute("SELECT body FROM tasks WHERE id = ?", (publication["task_id"],)).fetchone()[0]
+
+
 @pytest.mark.parametrize("platform", ["not-in-catalog", "f6s-com"])
 def test_unknown_or_excluded_directories_cannot_be_drafted(directory_campaign, platform):
     home, _ = directory_campaign
@@ -339,3 +406,126 @@ def test_long_directory_review_links_to_the_full_approval(directory_campaign):
 
     assert f"https://console.example/approvals/demo/{publication_id}" in message
     assert "/approval confirm" not in message
+
+
+def _claimed_browser_listing(home, platform="tracxn-com"):
+    payload = {**DRAFT, "platform": platform,
+               "content": {"title": "Demo", "text": "Approved software listing for the directory form."}}
+    publication_id = _prepare(home, payload)
+    return publication_id, publications.claim_publication(home, "demo", PUBLISHER, publication_id, 1)["claim_token"]
+
+
+def test_a_captcha_waits_in_the_open_tab_until_a_person_presses_done(directory_campaign):
+    from hermes_cli.oma_workspace.server import WorkspaceError, campaign_publications
+
+    home, _ = directory_campaign
+    publication_id, token = _claimed_browser_listing(home)
+    page = "https://tracxn.com/submit"
+    with pytest.raises(publications.PublicationError, match="does not own"):
+        publications.ask_person(home, "demo", PUBLISHER, publication_id, 1, "0" * 32, page, "Solve it.", wait=0)
+    with pytest.raises(publications.PublicationError, match="http"):
+        publications.ask_person(home, "demo", PUBLISHER, publication_id, 1, token, "file:///etc", "Solve it.", wait=0)
+    with pytest.raises(WorkspaceError, match="not waiting for you"):
+        campaign_publications(home / "oma", "demo", publication_id=publication_id, operation="person-done",
+                              request={"revision": 1, "approver": "operator"})
+    reason = "Solve the CAPTCHA on Tracxn, then press Done"
+    waiting = publications.ask_person(home, "demo", PUBLISHER, publication_id, 1, token, page, reason, wait=0)
+    assert waiting["status"] == "waiting"
+    shown = publications.get_publication(home, "demo", PUBLISHER, publication_id)
+    assert shown["person_step"]["url"] == page and shown["person_step"]["reason"] == reason
+    assert publications.active_person_step(home, "demo", publication_id)["url"] == page
+    done = campaign_publications(home / "oma", "demo", publication_id=publication_id, operation="person-done",
+                                 request={"revision": 1, "approver": "operator"})
+    assert done["person_step"]["done_by"] == "operator"
+    assert publications.active_person_step(home, "demo", publication_id) is None
+    sleeps = []
+    assert publications.ask_person(home, "demo", PUBLISHER, publication_id, 1, token, page, reason,
+                                   sleep=sleeps.append) == {"status": "done", "done_by": "operator"}
+    assert sleeps == [] and "person_step" not in publications.get_publication(home, "demo", PUBLISHER, publication_id)
+    publications.ask_person(home, "demo", PUBLISHER, publication_id, 1, token, page, reason, wait=0)
+    finished = publications.finish_publication(home, "demo", PUBLISHER, publication_id, 1, token,
+                                               {"provider_id": "tracxn-com:demo"})
+    assert finished["status"] == "published" and "person_step" not in finished
+
+
+def test_the_live_tab_takes_clicks_text_and_keys_only_while_a_person_is_asked(directory_campaign, monkeypatch):
+    from hermes_cli.oma_campaigns import directory_live
+    from hermes_cli.oma_workspace.server import WorkspaceError, campaign_live_browser
+
+    home, _ = directory_campaign
+    publication_id, token = _claimed_browser_listing(home)
+    with pytest.raises(WorkspaceError, match="not waiting for you"):
+        campaign_live_browser(home / "oma", "demo", publication_id)
+    publications.ask_person(home, "demo", PUBLISHER, publication_id, 1, token, "https://tracxn.com/submit",
+                            "Solve the CAPTCHA on Tracxn, then press Done", wait=0)
+    with pytest.raises(WorkspaceError, match="Chrome window isn't open"):
+        campaign_live_browser(home / "oma", "demo", publication_id)
+    calls = []
+
+    class FakePage:
+        def __init__(self, socket_url):
+            assert socket_url == "ws://127.0.0.1:9/devtools/page/1"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def call(self, method, params=None):
+            calls.append((method, params))
+            if method == "Page.getLayoutMetrics":
+                return {"cssVisualViewport": {"clientWidth": 800, "clientHeight": 600}}
+            if method == "Page.captureScreenshot":
+                return {"data": "AAAA"}
+            if method == "Runtime.evaluate":
+                return {"result": {"value": "https://tracxn.com/submit"}}
+            return {}
+
+    monkeypatch.setattr(directory_live, "_page_socket", lambda *_: "ws://127.0.0.1:9/devtools/page/1")
+    monkeypatch.setattr(directory_live, "_Page", FakePage)
+    seen = campaign_live_browser(home / "oma", "demo", publication_id)
+    assert seen["image"] == "data:image/jpeg;base64,AAAA" and (seen["width"], seen["height"]) == (800, 600)
+    campaign_live_browser(home / "oma", "demo", publication_id, {"type": "click", "x": 40, "y": 50.5})
+    assert [params["type"] for method, params in calls if method == "Input.dispatchMouseEvent"] == [
+        "mouseMoved", "mousePressed", "mouseReleased"]
+    campaign_live_browser(home / "oma", "demo", publication_id, {"type": "text", "text": "hello"})
+    campaign_live_browser(home / "oma", "demo", publication_id, {"type": "key", "key": "Enter"})
+    assert ("Input.insertText", {"text": "hello"}) in calls
+    assert [params["type"] for method, params in calls if method == "Input.dispatchKeyEvent"] == ["keyDown", "keyUp"]
+    for bad in ({"type": "click", "x": 900, "y": 1}, {"type": "key", "key": "F12"}, {"type": "eval", "code": "1"},
+                {"type": "text", "text": "x" * 501}):
+        with pytest.raises(WorkspaceError):
+            campaign_live_browser(home / "oma", "demo", publication_id, bad)
+    assert directory_live._same_site("www.tracxn.com", "tracxn.com")
+    assert not directory_live._same_site("tracxn.com.evil.example", "tracxn.com")
+
+
+def test_the_publisher_can_switch_to_the_users_chrome_sign_ins_and_back(directory_campaign):
+    from hermes_cli.oma_workspace.server import WorkspaceError, campaign_directory_browser
+
+    home, _ = directory_campaign
+    profile = home / "profiles" / PUBLISHER
+    assert campaign_directory_browser(home / "oma", "demo") == {"campaign_id": "demo", "real_browser": False}
+    with pytest.raises(WorkspaceError, match="on or off"):
+        campaign_directory_browser(home / "oma", "demo", {"real_browser": "yes"})
+    assert campaign_directory_browser(home / "oma", "demo", {"real_browser": True})["real_browser"] is True
+    config = read_mapping(profile / "config.yaml")
+    assert config["browser"]["use_real_profile"] is True and config["browser"]["headed"] is True
+    assert "browser" in config["agent"]["enabled_toolsets"] and "camofox" not in config["agent"]["enabled_toolsets"]
+    copies = profile / "browser-profile" / "chrome"
+    copies.mkdir(parents=True)
+    assert campaign_directory_browser(home / "oma", "demo", {"real_browser": False})["real_browser"] is False
+    assert read_mapping(profile / "config.yaml")["browser"]["use_real_profile"] is False
+    assert not copies.exists()
+    with pytest.raises(WorkspaceError):
+        campaign_directory_browser(home / "oma", "other-campaign", {"real_browser": True})
+
+
+def test_directories_without_a_captcha_come_first_and_the_rest_can_be_left_out():
+    from hermes_cli.oma_campaigns.directory_catalog import has_captcha, match_directories
+
+    ranked = match_directories(limit=100)
+    needs_person = [not row.get("automation") and has_captcha(row) for row in ranked]
+    assert needs_person == sorted(needs_person)
+    assert not any(not row.get("automation") and has_captcha(row) for row in match_directories(limit=100, no_captcha=True))

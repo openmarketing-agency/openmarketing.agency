@@ -131,4 +131,7 @@ def connect_campaign_data(directory: Path, *, write: bool = False):
                     conn.execute("ALTER TABLE publications ADD COLUMN chosen_account TEXT")
                     conn.execute("ALTER TABLE publications ADD COLUMN delivery_attempts INTEGER NOT NULL DEFAULT 0")
                     conn.execute("ALTER TABLE publications ADD COLUMN retry_reason TEXT")
+                if "person_step" not in columns:
+                    # A step only a person can do (a CAPTCHA) on the publisher's open browser tab.
+                    conn.execute("ALTER TABLE publications ADD COLUMN person_step TEXT")
             yield conn

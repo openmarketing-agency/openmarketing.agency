@@ -7,10 +7,12 @@ from hashlib import sha256
 from hmac import compare_digest
 import json
 import logging
+import os
 from pathlib import Path
 import re
 import sqlite3
 import sys
+import time
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -19,6 +21,7 @@ from hermes_constants import get_hermes_home
 from hermes_cli import kanban_db
 from hermes_cli.kanban_db_connect import connect_closing, write_txn
 from hermes_cli.oma_campaigns import account_choice, directory_ledger, platform_rules
+from hermes_cli.oma_campaigns.directory_catalog import get_directory, has_captcha
 from hermes_cli.oma_campaigns.directory_routes import DIRECTORY_ROUTES
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _status
 from hermes_cli.oma_campaigns.schema import validate_record
@@ -33,7 +36,13 @@ _OFFSET_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?:
 _MAX_DRAFT_BYTES = 96 * 1024
 MAX_DELIVERY_WAITS = 3
 _MAX_WAIT = timedelta(days=7)
-NEXT_STEPS = ("manual", "wait_for_message", "revise", "reconnect")
+NEXT_STEPS = ("manual", "wait_for_message", "revise", "reconnect", "already_listed", "needs_input")
+# Brand facts a person supplied for listing forms, shared by every directory in the campaign.
+LISTING_FACTS = "listing-facts.json"
+_MAX_QUESTIONS = 8
+_MAX_ANSWER = 1000
+# One wait for a person's step, inside the terminal tool's default 180-second limit; the publisher repeats it.
+PERSON_WAIT_SECONDS = 150
 _SELECT = """SELECT p.*, r.draft FROM publications p JOIN publication_revisions r
     ON r.publication_id = p.id AND r.revision = p.revision"""
 _LOG = logging.getLogger(__name__)
@@ -143,8 +152,23 @@ def _view(row: sqlite3.Row) -> dict:
         "approval": approval if row["approved_at"] else None,
         "result": result,
         **({"directory_terms_url": _directory_terms(draft)} if _directory_terms(draft) else {}),
+        **({"directory_captcha": captcha} if (captcha := _directory_captcha(draft)) else {}),
+        **({"person_step": step} if (step := _person_step(row)) else {}),
         **({"schedule_editable": True} if row["status"] == "pending_approval" else {}),
     }
+
+
+def _directory_captcha(draft: dict) -> str:
+    """The bot check the research saw on a browser-delivered directory, so a reviewer knows a step may need them."""
+    if draft.get("kind") != "directory-listing" or draft.get("platform") in DIRECTORY_ROUTES:
+        return ""
+    entry = get_directory(str(draft.get("platform", "")))
+    return str(entry["captcha"]) if entry and has_captcha(entry) else ""
+
+
+def _person_step(row: sqlite3.Row) -> dict | None:
+    raw = _column(row, "person_step")
+    return json.loads(raw) if raw else None
 
 
 def _directory_terms(draft: dict) -> str:
@@ -433,10 +457,28 @@ def _web_listing_body(publication_id: str, revision: int) -> str:
             f"`{tools} directory-account <directory-id> <email>`, sign up or sign in, read confirmation links "
             f"and codes with `{tools} directory-inbox <directory-id> <email> --since <unix-time>`, submit the approved "
             "copy on the free tier, and record the listing or submission URL with "
-            f"`{command} finish {publication_id} {revision}`. For a CAPTCHA or bot check, never solve it yourself: "
-            f"keep the page open, hold this task with `{command} retry {publication_id} {revision}` and ask a person "
-            "on the board to solve it in the same browser, then continue. Skip paid-only listings: finish with "
-            "`error` asking whether to pay or skip, and `next_step` `manual`.")
+            f"`{command} finish {publication_id} {revision}`. Fill form fields from the approved copy, the brand "
+            f"record and the answers in `{command} facts`. For a name field (your name, founder, maker, submitter, "
+            "first and last name), use the name on the connected Gmail account, or else the brand name, with "
+            "\"Team\" as the last name. When another required field is still not covered, do not guess: finish "
+            "with `error` naming the directory and what it needs, `next_step` `needs_input`, and `questions`, one "
+            "short question per missing detail, worded for any directory (\"Founding date\", \"Company city and "
+            "country\"). The person answers in Approvals and OMA queues this listing again. When the free tier "
+            "needs a badge or backlink on the product site, open a pull request that adds it to the site's "
+            "repository through the connected GitHub tools, never a direct push, link the pull request on this "
+            f"task, and hold with `{command} retry` until the badge is live on the site. Without a GitHub "
+            "connection, finish with `error` giving the exact badge code and `next_step` `manual`. "
+            "For a CAPTCHA or bot check, never solve it yourself and never use a solving service. Keep the page open "
+            f"in the browser and run `{command} person-step {publication_id} {revision}` with JSON "
+            "`{claim_token, url, reason}` on stdin, where `url` is the page's address and `reason` says what to do "
+            "(\"Solve the CAPTCHA on <directory>, then press Done\"). Approvals shows the person your tab live. "
+            "The command returns `done` when they finish, or `waiting` after about two minutes: run it again, up "
+            "to 8 times. After `done`, look at the page again and continue from where it is. If it is still "
+            f"waiting, hold the task with `{command} retry` (`retry_at` an hour ahead, `reason` \"Solve the CAPTCHA "
+            "on <directory>\"). Skip paid-only listings: finish with "
+            "`error` asking whether to pay or skip, and `next_step` `manual`. If the directory already lists or "
+            "holds this product, do not submit again: finish with `error` \"Already listed on <directory>: "
+            "<listing URL>\" and `next_step` `already_listed`.")
 
 
 def _task_body(publication_id: str, revision: int, *, directory_listing: bool = False, web_listing: bool = False) -> str:
@@ -592,6 +634,7 @@ def retry_publication(home: Path, campaign_id: str, agent_id: str, publication_i
         conn.execute("UPDATE publications SET status = 'approved', claim_token = NULL, scheduled_at = ?, "
                      "schedule_version = schedule_version + 1, delivery_attempts = ?, retry_reason = ?, updated_at = ? "
                      "WHERE id = ?", (at, waits, reason.strip(), _now(), publication_id))
+        _clear_person_step(conn, publication_id)
         # The campaign row commits after the board; until then the held card cannot be released.
         with bind_profile_scope(home, hydrate_secrets=False), connect_closing(board=board) as board_conn:
             if not kanban_db.hold_publication_task(board_conn, row["task_id"], expected_run_id=run_id,
@@ -606,12 +649,18 @@ def finish_publication(home: Path, campaign_id: str, agent_id: str, publication_
     if agent_id != _publisher(home, config)[0]:
         raise PublicationError(403, "Only the campaign publisher can record a result.")
     if not isinstance(result, dict) or set(result) not in (
-            {"provider_id"}, {"provider_id", "url"}, {"error"}, {"error", "next_step"}):
+            {"provider_id"}, {"provider_id", "url"}, {"error"}, {"error", "next_step"},
+            {"error", "next_step", "questions"}):
         raise PublicationError(422, "Supply a provider receipt or a definitive error.")
-    if any(not isinstance(value, str) or not value.strip() or len(value) > 2048 for value in result.values()):
+    if any(not isinstance(value, str) or not value.strip() or len(value) > 2048
+           for key, value in result.items() if key != "questions"):
         raise PublicationError(422, "Invalid publication result.")
     if result.get("next_step", NEXT_STEPS[0]) not in NEXT_STEPS:
         raise PublicationError(422, f"next_step must be one of {', '.join(NEXT_STEPS)}.")
+    if (result.get("next_step") == "needs_input") != ("questions" in result):
+        raise PublicationError(422, "Use next_step needs_input with a questions list naming each missing detail.")
+    if "questions" in result:
+        result = {**result, "questions": _questions(result["questions"])}
     if "url" in result:
         url = urlsplit(result["url"])
         if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password:
@@ -635,13 +684,181 @@ def finish_publication(home: Path, campaign_id: str, agent_id: str, publication_
         # Keep only the digest on a settled claim so a receipt can be replayed, but the token cannot be read back.
         conn.execute("UPDATE publications SET status = ?, claim_token = ?, result = ?, updated_at = ? WHERE id = ?",
                      (status, receipt_key, json.dumps(result), at, publication_id))
+        _clear_person_step(conn, publication_id)
         return _view(_row(conn, publication_id))
+
+
+def _questions(value: object) -> list[str]:
+    if (not isinstance(value, list) or not 0 < len(value) <= _MAX_QUESTIONS
+            or any(not isinstance(item, str) or not item.strip() or len(item) > 160 or not item.isprintable()
+                   for item in value)):
+        raise PublicationError(422, f"questions must list 1 to {_MAX_QUESTIONS} short questions for the person.")
+    questions = list(dict.fromkeys(item.strip() for item in value))
+    return questions
+
+
+def _facts_path(directory: Path) -> Path:
+    return directory / LISTING_FACTS
+
+
+def listing_facts(home: Path, campaign_id: str) -> dict:
+    """Answers a person gave for listing forms, keyed by the question asked."""
+    directory, _config = _campaign(home, campaign_id)
+    try:
+        facts = json.loads(_facts_path(directory).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        raise PublicationError(503, "The saved listing answers could not be read.") from None
+    return {key: value for key, value in facts.items() if isinstance(key, str) and isinstance(value, str)} \
+        if isinstance(facts, dict) else {}
+
+
+def _save_facts(directory: Path, facts: dict) -> None:
+    path = _facts_path(directory)
+    temporary = path.with_name(f".{path.name}.{uuid4().hex}")
+    temporary.write_text(json.dumps(facts, indent=2, sort_keys=True), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _waiting_for_input(row: sqlite3.Row) -> list[str] | None:
+    result = json.loads(row["result"]) if row["result"] else None
+    if (row["status"] != "failed" or not isinstance(result, dict) or result.get("next_step") != "needs_input"
+            or _routed_listing(json.loads(row["draft"]))):
+        return None
+    return result.get("questions") or []
+
+
+def _reopen(conn: sqlite3.Connection, row: sqlite3.Row, approver: str) -> None:
+    """Queue the same approved copy again as a new revision, so the publisher gets a fresh task."""
+    at = _now()
+    revision = row["revision"] + 1
+    conn.execute("UPDATE publications SET revision = ?, status = 'approved', updated_at = ?, approved_at = ?, "
+                 "approved_by = ?, task_id = NULL, claim_token = NULL, result = NULL, delivery_attempts = 0, "
+                 "retry_reason = NULL, scheduled_at = NULL, schedule_version = 0 WHERE id = ?",
+                 (revision, at, at, approver, row["id"]))
+    conn.execute("INSERT INTO publication_revisions VALUES (?, ?, ?)", (row["id"], revision, row["draft"]))
+
+
+def answer_publication(home: Path, campaign_id: str, publication_id: str, revision: int, approver: str,
+                       answers: dict) -> dict:
+    """Save a person's answers to a listing's questions and queue every listing they now unblock."""
+    directory, config = _campaign(home, campaign_id)
+    if not isinstance(approver, str) or not 0 < len(approver) <= 128 or not approver.isprintable() or not approver.strip():
+        raise PublicationError(422, "A valid approver is required.")
+    if not campaign_data_exists(directory):
+        raise PublicationError(404, "Publication not found.")
+    _publisher(home, config)
+    with connect_campaign_data(directory, write=True) as conn:
+        row = _row(conn, publication_id)
+        _check_revision(row, revision)
+        questions = _waiting_for_input(row)
+        if questions is None:
+            raise PublicationError(409, "This listing is not waiting for your answers.")
+        if (not isinstance(answers, dict) or set(answers) != set(questions)
+                or any(not isinstance(value, str) or not value.strip() or len(value) > _MAX_ANSWER
+                       for value in answers.values())):
+            raise PublicationError(422, "Answer every question, in at most 1000 characters each.")
+        facts = {**listing_facts(home, campaign_id), **{key: value.strip() for key, value in answers.items()}}
+        _save_facts(directory, facts)
+        reopened = []
+        for waiting in conn.execute(_SELECT + " WHERE p.status = 'failed'").fetchall():
+            needed = _waiting_for_input(waiting)
+            if needed is not None and (waiting["id"] == publication_id or set(needed) <= set(facts)):
+                _reopen(conn, waiting, approver)
+                reopened.append(waiting["id"])
+        records = [_view(_row(conn, item)) for item in reopened]
+    queued = [_try_enqueue(home, directory, config, record) for record in records]
+    return next(record for record in queued if record["id"] == publication_id)
+
+
+def _clear_person_step(conn: sqlite3.Connection, publication_id: str) -> None:
+    if "person_step" in {entry[1] for entry in conn.execute("PRAGMA table_info(publications)")}:
+        conn.execute("UPDATE publications SET person_step = NULL WHERE id = ?", (publication_id,))
+
+
+def _owned_claim(conn: sqlite3.Connection, publication_id: str, revision: int, token: object) -> sqlite3.Row:
+    row = _row(conn, publication_id)
+    _check_revision(row, revision)
+    if (not isinstance(token, str) or not _ID.fullmatch(token) or row["status"] != "publishing"
+            or not compare_digest(row["claim_token"] or "", token)):
+        raise PublicationError(409, "The publisher does not own this claim.")
+    return row
+
+
+def ask_person(home: Path, campaign_id: str, agent_id: str, publication_id: str, revision: int, token: str,
+               url: str, reason: str, *, wait: float = PERSON_WAIT_SECONDS, sleep=time.sleep) -> dict:
+    """Ask a person to do one step (a CAPTCHA) in the publisher's open browser tab, and wait for them.
+
+    The tab stays open while this run waits. Approvals shows it live; the person works in it and presses
+    Done. Returns ``done`` once they have, or ``waiting`` after ``wait`` seconds so the publisher can ask again.
+    """
+    directory, config = _campaign(home, campaign_id)
+    if agent_id != _publisher(home, config)[0]:
+        raise PublicationError(403, "Only the campaign publisher can ask for a person's step.")
+    parts = urlsplit(url) if isinstance(url, str) else None
+    if not parts or parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+        raise PublicationError(422, "Give the http(s) address of the page the person should work on.")
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 300 or not reason.isprintable():
+        raise PublicationError(422, "Say what the person should do, in at most 300 characters.")
+    with connect_campaign_data(directory, write=True) as conn:
+        row = _owned_claim(conn, publication_id, revision, token)
+        step = _person_step(row)
+        if step and step.get("done_at"):
+            _clear_person_step(conn, publication_id)
+            return {"status": "done", "done_by": step.get("done_by")}
+        if not step or step.get("url") != url:
+            step = {"kind": "captcha", "url": url, "reason": reason.strip(), "asked_at": _now()}
+            conn.execute("UPDATE publications SET person_step = ?, updated_at = ? WHERE id = ?",
+                         (json.dumps(step), _now(), publication_id))
+    deadline = time.monotonic() + max(0.0, wait)
+    while True:
+        with connect_campaign_data(directory, write=True) as conn:
+            row = _owned_claim(conn, publication_id, revision, token)
+            step = _person_step(row)
+            if step and step.get("done_at"):
+                _clear_person_step(conn, publication_id)
+                return {"status": "done", "done_by": step.get("done_by")}
+        if time.monotonic() >= deadline:
+            return {"status": "waiting", "asked_at": step["asked_at"] if step else None,
+                    "message": "Nobody has finished the step yet. Keep the tab open and run person-step again."}
+        sleep(2)
+
+
+def finish_person_step(home: Path, campaign_id: str, publication_id: str, revision: int, approver: str) -> dict:
+    """A person says the step in the publisher's tab is done; the waiting publisher carries on."""
+    directory, _config = _campaign(home, campaign_id)
+    if not isinstance(approver, str) or not 0 < len(approver) <= 128 or not approver.isprintable() or not approver.strip():
+        raise PublicationError(422, "A valid approver is required.")
+    if not campaign_data_exists(directory):
+        raise PublicationError(404, "Publication not found.")
+    with connect_campaign_data(directory, write=True) as conn:
+        row = _row(conn, publication_id)
+        _check_revision(row, revision)
+        step = _person_step(row)
+        if row["status"] != "publishing" or not step or step.get("done_at"):
+            raise PublicationError(409, "This listing is not waiting for you in the browser.")
+        step = {**step, "done_at": _now(), "done_by": approver}
+        conn.execute("UPDATE publications SET person_step = ?, updated_at = ? WHERE id = ?",
+                     (json.dumps(step), _now(), publication_id))
+        return _view(_row(conn, publication_id))
+
+
+def active_person_step(home: Path, campaign_id: str, publication_id: str) -> dict | None:
+    """The open step a person may work on in the publisher's browser, read-only."""
+    directory, _config = _campaign(home, campaign_id)
+    with connect_campaign_data(directory) as conn:
+        row = _row(conn, publication_id) if conn else None
+        step = _person_step(row) if row is not None and row["status"] == "publishing" else None
+        return None if not step or step.get("done_at") else step
 
 
 def _input() -> dict:
     payload = sys.stdin.buffer.read(_MAX_DRAFT_BYTES + 1)
     if len(payload) > _MAX_DRAFT_BYTES:
         raise PublicationError(422, "Publication input is too large.")
+    if not payload.strip():
+        raise PublicationError(422, "Pass the JSON input on standard input.")
     return json.loads(payload)
 
 
@@ -654,9 +871,12 @@ def main(argv=None) -> int:
     save.add_argument("--id")
     save.add_argument("--revision", type=int)
     commands.add_parser("show", help="Read a saved publication or draft by ID").add_argument("id")
+    commands.add_parser("facts", help="Read the answers a person gave for listing forms")
     for name, help_text in (("claim", "Claim an approved revision (publisher only)"),
                             ("finish", "Record {claim_token, result} on stdin (publisher only)"),
-                            ("retry", "Wait for a platform limit: {claim_token, retry_at, reason} on stdin (publisher only)")):
+                            ("retry", "Wait for a platform limit: {claim_token, retry_at, reason} on stdin (publisher only)"),
+                            ("person-step", "Ask a person to solve a CAPTCHA in the open browser tab and wait: "
+                                            "{claim_token, url, reason} on stdin (publisher only)")):
         sub = commands.add_parser(name, help=help_text)
         sub.add_argument("id")
         sub.add_argument("revision", type=int)
@@ -671,8 +891,15 @@ def main(argv=None) -> int:
                 from hermes_cli.oma_workspace.links import approval_path, link
 
                 result = {**result, "approval_url": link(approval_path(scope[1], result["id"]), scope[0])}
+        elif args.command == "facts":
+            result = {"facts": listing_facts(scope[0], scope[1])}
         elif args.command == "claim":
             result = claim_publication(*scope, args.id, args.revision)
+        elif args.command == "person-step":
+            data = _input()
+            if not isinstance(data, dict) or set(data) != {"claim_token", "url", "reason"}:
+                raise PublicationError(422, "Supply {claim_token, url, reason} on stdin.")
+            result = ask_person(*scope, args.id, args.revision, data["claim_token"], data["url"], data["reason"])
         elif args.command == "retry":
             data = _input()
             if not isinstance(data, dict) or set(data) != {"claim_token", "retry_at", "reason"}:

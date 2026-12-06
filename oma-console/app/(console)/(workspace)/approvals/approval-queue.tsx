@@ -11,6 +11,8 @@ import type { CampaignPublication, CampaignPublicationGroup } from "@/lib/server
 import { markdownText } from "@/lib/workspace-document";
 import { MarkdownContent } from "@/components/workspace-document";
 import { PublicationApproval } from "./publication-approval";
+import { ListingQuestions } from "./listing-questions";
+import { ChromeSignIns, LiveBrowser } from "./live-browser";
 import { Button } from "@/components/ui/button";
 
 const platformLabels: Record<string, string> = {
@@ -40,7 +42,10 @@ type Entry = { campaignId: string; publication: CampaignPublication };
 type Filter = "pending" | "all";
 
 const entryKey = ({ campaignId, publication }: Entry) => campaignId + "/" + publication.id;
-function statusLabel({ status, awaitingPublisher, scheduledHold, directoryState, platform, platformWait }: CampaignPublication) {
+function statusLabel({ status, awaitingPublisher, scheduledHold, directoryState, platform, platformWait, alreadyListed, needsInput, personStep }: CampaignPublication) {
+  if (alreadyListed) return "Already listed · skipped";
+  if (needsInput) return "Needs your input";
+  if (personStep) return "Needs you in the browser";
   if (scheduledHold && platformWait) return "Waiting for a platform limit";
   if (directoryState === "awaiting-verification" && platform === "nowfound") return "Waiting for maker confirmation";
   if (directoryState === "queued" && platform === "feedmystartup") return "Submitted for editorial review";
@@ -49,6 +54,13 @@ function statusLabel({ status, awaitingPublisher, scheduledHold, directoryState,
   if (scheduledHold) return "Approved · scheduled";
   return statusLabels[status] ?? status.replaceAll("_", " ");
 }
+
+/** A skipped duplicate listing is not a delivery failure, so it gets a neutral pill. */
+const pillStatus = ({ status, alreadyListed, needsInput, personStep }: CampaignPublication) =>
+  alreadyListed ? "skipped" : needsInput || personStep ? "pending_approval" : status;
+/** Waiting on the reviewer: a draft to approve, a listing's questions to answer, or a CAPTCHA in the browser. */
+const awaitsReviewer = ({ status, needsInput, personStep }: CampaignPublication) =>
+  status === "pending_approval" || !!needsInput || !!personStep;
 
 const accountChoiceLabels: Record<string, string> = {
   only: "Only connected account", brand: "Matches the brand", chosen: "Chosen in Approvals",
@@ -118,7 +130,7 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
             <h3 id={`publication-${id}-title`}>{content.title || accountName}</h3>
             <p>{meta}{account.handle && account.handle !== accountName ? ` · ${account.handle}` : ""}</p>
           </div>
-          <span className="approval-status" data-status={status}>{statusLabel(publication)}</span>
+          <span className="approval-status" data-status={pillStatus(publication)}>{statusLabel(publication)}</span>
         </div>
         <div className="publication-review-actions">
           {position && onMove && position.total > 1 && <div className="publication-stepper">
@@ -153,6 +165,21 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
         {publication.kind === "directory-listing" && publication.platform === "feedmystartup" &&
           <p>Recipient contact@feedmystartup.com</p>}
         {publication.directoryIssue && <p role="status">{publication.directoryIssue}</p>}
+        {publication.personStep && <LiveBrowser key={publication.personStep.askedAt} campaignId={campaignId}
+          publicationId={publication.id} revision={revision} reason={publication.personStep.reason}
+          url={publication.personStep.url} />}
+        {publication.directoryCaptcha && !publication.personStep && ["pending_approval", "approved", "publishing"].includes(status) && <p>
+          This directory shows a bot check ({publication.directoryCaptcha}). If a puzzle appears, OMA asks you to solve
+          it here, in the publisher&rsquo;s browser.</p>}
+        {publication.kind === "directory-listing" && (publication.directoryCaptcha || publication.personStep)
+          && <ChromeSignIns campaignId={campaignId} />}
+        {publication.needsInput && <ListingQuestions key={revision} campaignId={campaignId} publicationId={publication.id}
+          revision={revision} message={publication.needsInput.message} questions={publication.needsInput.questions} />}
+        {publication.alreadyListed && <p role="status">
+          {publication.alreadyListed.message}
+          {publication.alreadyListed.url && <> <a href={publication.alreadyListed.url} target="_blank" rel="noreferrer">
+            View the listing <ArrowUpRight size={13} aria-hidden="true" /></a></>}
+        </p>}
         {publication.accountChoice && publication.accountChoice !== "choose" && <p className="publication-account-choice">
           Posting from {account.handle ? `@${account.handle.replace(/^@/, "")}` : account.displayName || account.id} ·{" "}
           {accountChoiceLabels[publication.accountChoice]}
@@ -217,12 +244,12 @@ export function ApprovalQueue({ groups, selected, error, initial }: {
 }) {
   const shown = groups.filter(({ items, error, skipped }) => items.length > 0 || error || skipped);
   const entries: Entry[] = shown.flatMap((group) => group.items.map((publication) => ({ campaignId: group.id, publication })));
-  const pending = entries.filter(({ publication }) => publication.status === "pending_approval").length;
+  const pending = entries.filter(({ publication }) => awaitsReviewer(publication)).length;
   const linked = initial && entries.find((entry) => entry.campaignId === initial.campaignId && entry.publication.id === initial.publicationId);
-  const [filter, setFilter] = useState<Filter>(pending && (!linked || linked.publication.status === "pending_approval") ? "pending" : "all");
+  const [filter, setFilter] = useState<Filter>(pending && (!linked || awaitsReviewer(linked.publication)) ? "pending" : "all");
   const [active, setActive] = useState<string | undefined>(linked && entryKey(linked));
   const [detail, setDetail] = useState(Boolean(linked));
-  const visible = entries.filter(({ publication }) => filter === "all" || publication.status === "pending_approval");
+  const visible = entries.filter(({ publication }) => filter === "all" || awaitsReviewer(publication));
   const current = visible.find((entry) => entryKey(entry) === active) ?? visible[0];
   const index = current ? visible.indexOf(current) : -1;
   const listPath = approvalsPath(selected ? initial?.campaignId ?? shown[0]?.id : undefined);
@@ -233,7 +260,7 @@ export function ApprovalQueue({ groups, selected, error, initial }: {
   }
 
   function open(entry: Entry) {
-    if (entry.publication.status !== "pending_approval") setFilter("all");
+    if (!awaitsReviewer(entry.publication)) setFilter("all");
     setActive(entryKey(entry));
     setDetail(true);
     show(entry);
@@ -289,7 +316,7 @@ export function ApprovalQueue({ groups, selected, error, initial }: {
                         <span className="approval-list-text">
                           <span className="approval-list-title">
                             <strong>{accountName}</strong>
-                            <span className="approval-status" data-status={publication.status}>{statusLabel(publication)}</span>
+                            <span className="approval-status" data-status={pillStatus(publication)}>{statusLabel(publication)}</span>
                           </span>
                           <span className="approval-list-meta">{meta}</span>
                           {preview && <span className="approval-list-preview">{preview}</span>}

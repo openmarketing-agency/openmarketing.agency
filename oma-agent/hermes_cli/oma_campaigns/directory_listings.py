@@ -215,22 +215,32 @@ def _record_receipt(home: Path, attempt: dict, publisher: str, receipt: dict, no
     return False
 
 
-def _block_delivery(home: Path, attempt: dict, publisher: str, reason: str, message: str) -> None:
+def _block_delivery(home: Path, attempt: dict, publisher: str, reason: str, message: str, *,
+                    next_step: str | None = None, **values) -> None:
+    result = {"error": message, "next_step": next_step} if next_step else {"error": message}
     publications.finish_publication(home, attempt["campaign_id"], publisher, attempt["publication_id"],
-                                    attempt["revision"], attempt["claim_token"], {"error": message})
-    _advance(home, attempt, "blocked", None, detail=reason, clear_claim=True)
+                                    attempt["revision"], attempt["claim_token"], result)
+    _advance(home, attempt, "blocked", None, detail=reason, clear_claim=True, **values)
 
 
-def _block_existing(home: Path, attempt: dict, publisher: str) -> None:
+def _block_existing(home: Path, attempt: dict, publisher: str, receipt: dict | None = None) -> None:
+    """Skip a directory that already lists or holds this product, and say where."""
     name = DIRECTORY_ROUTES[attempt["platform"]].name
+    try:
+        url = ledger._public_url((receipt or {}).get("listing_url"))
+    except ValueError:
+        url = None
+    where = f": {url}." if url else "."
+    values = {"listing_url": url} if url else {}
     _block_delivery(home, attempt, publisher, "existing-provider-record",
-                    f"{name} already has a listing or pending submission for this product.")
+                    f"Already listed on {name}{where} OMA skipped this directory and did not submit again.",
+                    next_step="already_listed", **values)
 
 
 def _initial_submit(home: Path, attempt: dict, publisher: str, draft: dict, provider, receipt: dict, now: int) -> None:
     if receipt["status"] != "missing":
         if receipt["status"] in {"submitted", "awaiting_email", "awaiting_badge", "queued", "live", "existing"}:
-            _block_existing(home, attempt, publisher)
+            _block_existing(home, attempt, publisher, receipt)
         else:
             _advance(home, attempt, "prepared", now + 300, detail="provider-status-uncertain")
         return
@@ -250,7 +260,7 @@ def _initial_submit(home: Path, attempt: dict, publisher: str, draft: dict, prov
         return
     verification = DIRECTORY_ROUTES[attempt["platform"]].verification
     if receipt["status"] == "existing":
-        _block_existing(home, attempt, publisher)
+        _block_existing(home, attempt, publisher, receipt)
         return
     if receipt["status"] == "ready" and verification == "account-email":
         _advance(home, attempt, "ready-to-publish", now)
@@ -288,7 +298,7 @@ def _check_email(home: Path, attempt: dict, publisher: str, provider, now: int) 
 def _publish_after_email(home: Path, attempt: dict, publisher: str, draft: dict, provider, receipt: dict, now: int) -> None:
     if receipt["status"] != "missing":
         if receipt["status"] in {"live", "queued", "existing"}:
-            _block_existing(home, attempt, publisher)
+            _block_existing(home, attempt, publisher, receipt)
         else:
             _advance(home, attempt, "ready-to-publish", now + 300, detail="provider-status-uncertain")
         return
@@ -305,7 +315,7 @@ def _publish_after_email(home: Path, attempt: dict, publisher: str, draft: dict,
         _block_delivery(home, attempt, publisher, "directory-requirement", str(error))
         return
     if result["status"] == "existing":
-        _block_existing(home, attempt, publisher)
+        _block_existing(home, attempt, publisher, result)
     else:
         _record_receipt(home, attempt, publisher, result, now)
 
@@ -382,7 +392,7 @@ def reconcile_attempt(home: Path, attempt: dict, *, provider=None, now: int) -> 
         return
     if route.verification == "account-email" and state in {"submitting", "awaiting-verification", "verifying"}:
         if receipt["status"] in {"live", "queued", "existing"}:
-            _block_existing(home, attempt, publisher)
+            _block_existing(home, attempt, publisher, receipt)
         elif now - attempt["submission_started_at"] >= _EMAIL_WINDOW:
             _block_delivery(home, attempt, publisher, "email-verification-expired", f"{route.name} did not confirm email verification.")
         else:

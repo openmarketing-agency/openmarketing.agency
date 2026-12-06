@@ -29,6 +29,9 @@ export const nativeCampaignPublication = z.object({
   account_options: z.array(publicationAccount).optional(),
   account_choice: z.enum(["only", "brand", "choose", "chosen"]).optional(),
   delivery_waits: z.number().int().positive().optional(), wait_reason: z.string().nullish(),
+  directory_captcha: z.string().optional(),
+  person_step: z.object({ kind: z.literal("captcha"), url: z.string(), reason: z.string(), asked_at: z.string(),
+    done_at: z.string().optional(), done_by: z.string().optional() }).optional(),
   content: z.object({ text: z.string(), title: z.string().optional(), media: z.array(z.object({
     asset_id: z.string(), kind: z.enum(["image", "video", "document"]), url: z.string().optional(), alt_text: z.string().optional(),
   })).optional() }),
@@ -36,7 +39,8 @@ export const nativeCampaignPublication = z.object({
     author_handle: z.string().optional(), author_avatar_url: z.string().optional(), text: z.string().optional() }).optional(),
   approval: z.object({ revision: publicationRevision, source: z.enum(["human", "automatic"]), by: z.string().nullable(), at: z.string() }).nullable(),
   result: z.object({ provider_id: z.string(), url: z.string().optional(), published_at: z.string() })
-    .or(z.object({ error: z.string(), next_step: z.enum(["manual", "wait_for_message", "revise", "reconnect"]).optional() }))
+    .or(z.object({ error: z.string(), next_step: z.enum(["manual", "wait_for_message", "revise", "reconnect", "already_listed",
+      "needs_input"]).optional(), questions: z.array(z.string()).optional() }))
     .nullable(),
   task_id: z.string().nullable(), created_at: z.string(), updated_at: z.string(),
   scheduled_at: publicationScheduleTimestamp.nullish(), schedule_version: publicationScheduleVersion.optional(),
@@ -1076,13 +1080,26 @@ export async function approveWorkspacePublication(id: string, item: string, revi
   return mutateWorkspacePublication(id, item, "approve", { revision, schedule_version, approver, ...(account_id && { account_id }) });
 }
 
-export async function mutateWorkspacePublication(id: string, item: string, operation: "approve" | "schedule" | "post-now",
+/** Answers a listing's questions; the agent queues the same copy again as the next revision. */
+export async function answerWorkspacePublication(id: string, item: string,
+  body: { revision: number; approver: string; answers: Record<string, string> }) {
+  if (!publicationId.safeParse(item).success) throw new WorkspaceRequestError(404, "Publication not found.");
+  const result = nativeCampaignPublication.safeParse(
+    await workspaceRequest(`${publicationsPath(id)}/${item}/answer`, body, "POST"));
+  if (!result.success || result.data.id !== item || result.data.revision !== body.revision + 1) {
+    throw new WorkspaceRequestError(502, "The agent workspace returned an invalid publication update.");
+  }
+  return result.data;
+}
+
+export async function mutateWorkspacePublication(id: string, item: string,
+  operation: "approve" | "schedule" | "post-now" | "person-done",
   body: { revision: number; schedule_version?: number; [key: string]: unknown }) {
   const path = publicationsPath(id);
   if (!publicationId.safeParse(item).success) throw new WorkspaceRequestError(404, "Publication not found.");
   const result = nativeCampaignPublication.safeParse(await workspaceRequest(`${path}/${item}/${operation}`, body, "POST"));
   if (!result.success || result.data.id !== item || result.data.revision !== body.revision ||
-    (operation !== "approve" && result.data.schedule_version !== (body.schedule_version ?? 0) + 1)) {
+    (["schedule", "post-now"].includes(operation) && result.data.schedule_version !== (body.schedule_version ?? 0) + 1)) {
     throw new WorkspaceRequestError(502, "The agent workspace returned an invalid publication update.");
   }
   return result.data;
