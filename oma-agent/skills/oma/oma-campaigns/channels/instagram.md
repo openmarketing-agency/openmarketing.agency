@@ -18,7 +18,7 @@ The publisher, through the official Instagram API on a professional (business or
 - Label realistic content made or meaningfully changed with AI where Meta requires it.
 
 ## Limits
-- At most 2 feed posts a day.
+- Suggested starting cadence: up to 2 feed posts a day; adjust for the campaign.
 - 1 private reply per comment.
 
 ## Formats and media

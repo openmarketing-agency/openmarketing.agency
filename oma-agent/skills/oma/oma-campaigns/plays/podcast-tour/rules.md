@@ -4,10 +4,10 @@
 A host gets an email that clearly comes from someone who listened: it names an episode, offers a topic that builds on it, and explains why their listeners would care. They say yes, the guest shows up prepared with three good stories, and the episode becomes a post on the guest's site.
 
 ## Rhythm
-1. Weekly: five shows researched, five pitches written, sent under the campaign's publication mode.
+1. Weekly: research five shows, write five pitches, and submit them through OMA for delivery.
 2. Follow up once after a week if there's no reply.
 3. Booking: the guest gets the prep brief at least two days before recording.
-4. Air date: a recap post and three snippets, published under the campaign's publication mode.
+4. Air date: submit a recap post and three snippets through OMA.
 
 ## Craft
 - Pitch shows small enough to say yes and close enough to the buyers to matter.

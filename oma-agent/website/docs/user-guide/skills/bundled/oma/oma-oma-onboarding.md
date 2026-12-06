@@ -1,14 +1,14 @@
 ---
-title: "Oma Onboarding — Set up a brand, campaigns, and agents from one URL"
+title: "Oma Onboarding — Set up a brand and paused campaign teams from one URL with a review step"
 sidebar_label: "Oma Onboarding"
-description: "Set up a brand, campaigns, and agents from one URL"
+description: "Set up a brand and paused campaign teams from one URL with a review step"
 ---
 
 {/* This page is auto-generated from the skill's SKILL.md by website/scripts/generate-skill-docs.py. Edit the source SKILL.md, not this page. */}
 
 # Oma Onboarding
 
-Set up a brand, campaigns, and agents from one URL.
+Set up a brand and paused campaign teams from one URL with a review step.
 
 ## Skill metadata
 
@@ -31,89 +31,45 @@ The following is the complete skill definition that Hermes loads when this skill
 
 # OMA Onboarding Skill
 
-Set up OMA from a website, public brand profile, or GitHub repository URL in stages on the `oma-onboarding` Kanban board, one stage per card, so each stage gets a fresh context and finishes only when its check passes. The first stage researches the brand, its market, and its own posts, saves the strategy, and creates its campaigns as drafts with their agents named, then waits for the user's confirmation. Once they confirm, it captures the brand's visuals, builds the design system, refreshes the strategy, writes each campaign's agents and plan, and installs and starts the campaigns. Competitor research and ads are separate stages that run only when the user asks for them. Repositories are never cloned or analysed. This session plans the board, extends it, and reports on it; it does not do the stages itself.
+Set up OMA from a website, public brand profile, or GitHub repository URL on the `oma-onboarding` Kanban board. Review the strategy and draft campaigns before confirming the remaining setup; confirmation installs new campaigns **paused**, not started. This session manages the board and reports progress; workers do the research and setup.
 
 ## When to Use
 
-- The user asks to get started, hands over a website, public social profile, or repository URL for setup, asks how onboarding is going, or confirms that onboarding should continue.
-- The user asks for competitor research, or a generation task needs competitor evidence that `research/competitors.md` does not have yet.
-- The user asks for ads (the brand's own, or competitors'), or a generation task needs ad evidence the creatives records do not have yet.
-- The user asks to add campaigns or agents to an existing verified setup. Start at the requested stage; do not repeat setup or ask for a URL you already have.
+- Start or inspect onboarding, revise its drafts, or continue after the user confirms.
+- Add competitor research or ads to an existing onboarding board only when the user asks for that stage. Missing evidence in a generation task is not a request to extend the board.
+- For standalone brand research, a new campaign in a verified workspace, or an agent record, use `oma-brand`, `oma-campaigns`, or `oma-agents` respectively. Do not restart onboarding.
 
 ## Prerequisites
 
-Work from the default OMA profile. The native gateway dispatches cards to workers on that profile. The Console starts and confirms the board through the private workspace API. In chat, use `terminal` with `hermes --run-module hermes_cli.oma_workspace.skill_script board status "<home>"` to check progress. In the commands below, replace `board.py` with `hermes --run-module hermes_cli.oma_workspace.skill_script board` and keep the remaining arguments. Use the parent directory of the file returned by `hermes -p default config path` for `<home>`. Card workers load the stage skills `oma-brand`, `oma-creatives`, `oma-competitors`, `oma-playbook`, `oma-campaigns`, and `oma-agents`.
+Use the default OMA profile and its bundled helper. The gateway dispatches the board's workers; the Console can start and confirm the board through the workspace API. In `terminal`, resolve `<home>` as the parent directory of the path returned by `hermes -p default config path`.
 
 ## How to Run
 
-If no URL was provided and none is saved for this setup, ask only: **“What's your website, public brand profile, or GitHub repository URL?”** If the user already supplied it, start immediately. This does not authorize starting campaigns or writing to external accounts. Don't ask the user to approve local steps, write a strategy, pick agents, or specify schedules. If supplied URLs identify unrelated brands and there is no unambiguous match to the saved brand, ask which one to onboard; do not merge them or replace an existing brand without confirmation.
+From the default OMA profile, run `hermes --run-module hermes_cli.oma_workspace.skill_script board status "<home>"` in `terminal`. Keep `--run-module` as the first launcher argument; do not prepend `-p default`. Use the same prefix through `board` for the subcommands below. Quote paths and URLs. Load [Onboarding stages](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-onboarding/references/stages.md) with `skill_view` when explaining stages or diagnosing card dependencies.
 
 ## Procedure
 
-1. **Check for a board in progress.** Run `board.py status <home>`. If onboarding cards exist, report progress (step 4) instead of starting over; if `awaiting_confirmation` is true, also say that the rest runs once they confirm.
-2. **Start the board.** Run `board.py start <home> --url <url>`. Add `--synthesis-model <model>` only when the user or operator asked for a different model for the strategy and campaign cards. The command is idempotent: on a rerun it returns the existing cards.
-3. **Report and end the turn.** Tell the user the board is running in the background, list its stages, and say that it ends with the strategy and the campaigns created as drafts, and that their agents are written and the campaigns started once they confirm. Do not do any card's work in this session, and do not wait in a loop.
-4. **On a status request,** run `board.py status <home>` and summarize: the stage, cards done, running, and waiting; for a `blocked` card, its failure reason and what would unblock it (a missing access, a source to retry later). Unblock a card with `hermes kanban --board oma-onboarding unblock <id>` only after the cause is fixed.
-5. **When the first stage is done,** report as in Verification, and say that onboarding is waiting for their confirmation.
-6. **On confirmation** (the user, or the app on their behalf, says to continue), run `board.py confirm <home>`. It adds the deferred cards, wired to the cards they need, and schedules the campaigns' installation and start; it is idempotent. Report the stages it added and end the turn.
-7. **When the deferred stage is done,** `status` shows `provisioned` with each campaign's install state; report as in Verification. If a campaign is not `installed`, or the campaign cards are done and nothing was provisioned (the gateway's cron scheduler is not running), run `board.py provision <home>` in this session and report its result.
-8. **On a request for competitor research,** run `board.py competitors <home>`. It adds discovery, profiles of the top five direct competitors, their posts, and the landscape. Never add it unasked.
-9. **On a request for ads,** run `board.py ads <home>`. It adds the brand's ads and, when competitor research is on the board, the five competitors' ads and a landscape update with them; asked again after competitor research, it adds just the competitors' ads. Competitor research never collects ads. Never add either unasked.
+Choose the action the user requested; an inspection does not authorize a repair or stage change.
 
-Both on-request commands are idempotent. Report the cards a command added and end the turn.
+| Request | Action |
+| --- | --- |
+| Check progress | Run `status "<home>"`. Report the stage, completed/running/waiting cards, and blocked cards with their failure reasons. Say when `awaiting_confirmation` is true. |
+| Start or repair a partially created first stage | Check `status` first. If `first_stage_created` is true, report progress. Otherwise run `start "<home>" --url "<url>"` with the same saved URL on a retry; it reuses existing cards. Add `--synthesis-model <model>` only if the operator requested that override. |
+| Revise the plan before confirmation | When the plan is ready for review, write a JSON file with `author` and `text` and run `revise "<home>" --request-file "<file>"`. The helper saves feedback and queues the revision card. Do not edit the plan in chat. |
+| Confirm the reviewed plan | When the user confirms and `awaiting_confirmation` is true, run `confirm "<home>"`. This adds the deferred setup cards and schedules paused provisioning. If confirmation failed partway through, the same command can safely be retried on request; it reuses existing cards. |
+| Recover provisioning | If confirmation is recorded and campaign cards are done but provisioning did not complete, report the blocker. Run `provision "<home>"` only when asked to recover setup and after resolving any reported failure. Never reinstall an incomplete campaign over its existing board or profiles. |
+| Add competitor research | Run `competitors "<home>"` on request. It adds research and posts for up to five direct competitors, not ads. |
+| Add ads | Run `ads "<home>"` on request. It adds own ads and, if competitor research is on the board, competitor ads and a landscape update. If own ads were already added, a retry after adding competitor research adds only the missing cards. |
 
-Card workers cannot change the board, so a card whose target comes from an earlier card is a fixed slot: the worker runs `board.py brief` to get its instructions, and an empty slot completes on its own. Installing a campaign creates its Kanban board, which a card cannot do either, so `confirm` registers a script-only cron job that runs `board.py provision` every ten minutes: once every campaign card is done, it replaces each draft with its staged definition, installs it, starts it, and removes itself.
-
-**First stage** (`start`):
-
-| Stage | Card | Waits for |
-| --- | --- | --- |
-| Brand | brand core (website, every platform's profile status, launches, integrations, technologies, docs) | — |
-| Brand | market research | brand core |
-| Creatives | the brand's own posts, labels, and summary; its ad libraries are recorded as deferred | brand core |
-| Strategy | playbook; it names the campaigns and their agents' roles and saves them as drafts with `board.py campaigns` | brand core, market, the brand's posts |
-
-**After confirmation** (`confirm`):
-
-| Stage | Card | Waits for |
-| --- | --- | --- |
-| Brand | screenshots and visual assets | brand core |
-| Brand | design system | visual assets, the brand's posts |
-| Strategy | playbook refresh | the playbook, design system |
-| Campaigns | one slot per draft campaign (up to five): its agents' configs and souls, goals, plans, and schedules; then the cron job installs and starts the campaigns | playbook refresh |
-
-**Competitor research, on request** (`competitors`):
-
-| Stage | Card | Waits for |
-| --- | --- | --- |
-| Competitors | discovery (every source, up to 30 candidates), with the top five direct competitors at `full` depth | brand core |
-| Competitors | five profile and teardown slots | discovery |
-| Creatives | posts, labels, and summary for each of the five; their ad libraries are recorded as deferred | that slot's profile |
-| Competitors | landscape, against the validator with `--full 5 --light 0` | every profile and posts card, the brand's posts |
-
-**Ads, on request** (`ads`):
-
-| Stage | Card | Waits for |
-| --- | --- | --- |
-| Creatives | the brand's ads and labels, replacing the deferred records | the brand's posts |
-| Creatives | each of the five competitors' ads and labels (when competitor research is on the board) | that competitor's posts, the landscape |
-| Competitors | landscape with ads (when competitor research is on the board) | every ads card |
-
-If cards stay `ready` for more than five minutes with none `running`, the dispatcher is not running: ask the user to start the gateway, or run one pass with `hermes kanban --board oma-onboarding dispatch`. Do not run the stages in this session instead.
-
-After onboarding, use `oma-brand` from the default profile to refresh resources when read-only data from a verified connected source (such as GA4 or Search Console) becomes available. Do not repeat onboarding, reconnect accounts, or rebuild campaigns to refresh the brand.
-
-## Add Agents to an Existing Campaign
-
-Verify the existing campaign and its installation status. Use `oma-agents` to save missing records for verified members, or draft a new agent only if the user requests one; a draft does not enter the roster or get cron. The `oma-campaigns` installer cannot extend a live roster. Do not rerun the install, hand-edit installation state, or create unrelated profiles to work around that limit.
+On start, ask for a URL only if none was supplied or saved. If inputs identify unrelated brands, ask which to onboard; do not merge them or replace a saved brand. After a write, read back board status, report what happened, and end the turn rather than polling or doing a card's work yourself.
 
 ## Pitfalls
 
-- The single brand and playbook are read directly at their fixed locations. Only the agent-to-campaign relationship uses `campaign_id`; multiple campaigns can still share the same brand and playbook.
-- Onboarding starts the campaigns only after the user confirms and their cards are done; until then they are drafts. Don't add credentials or connect external accounts from URL-based evidence: a started campaign reports the connections it still needs.
-- Cards write the config only through `board.py merge-config`; a card that edits `config.yaml` directly can overwrite a parallel card's keys.
-- A card that could not pass its check is blocked, and the cards after it wait. Report the blocker; do not complete the card by hand or redo its stage here.
+- Confirmation is not campaign activation, account connection, or permission to write externally. On a separate request to start a campaign, follow `oma-campaigns` and verify access first.
+- If cards remain `ready` with none `running`, check whether the gateway dispatcher is running; this is not proof it stopped. If authorized to recover the board, run one dispatch pass with `hermes -p default kanban --board oma-onboarding dispatch`, or unblock a card with `hermes -p default kanban --board oma-onboarding unblock <id>` only after its cause is fixed. Never complete a blocked card by hand.
 
 ## Verification
 
-After the first stage, report the source URL, the brand and playbook saved or reused, the brand's own posts coverage (including `limited` and `blocked` sources and why), and the draft campaigns with their named agents and prerequisites, and say what runs after confirmation. After the deferred stage, report the design system, the refreshed strategy, and each campaign installed and started with its team and board; report any failed installation as a blocker, and list the access or connections each campaign still needs. After competitor research, report the five competitors and their posts coverage per source; after the ads stage, the ads coverage per library for the brand and each competitor.
+- **Before confirmation:** Report the source, saved brand and playbook, search maturity and coverage gaps, own-posts coverage, and the draft campaigns with roles and prerequisites.
+- **After confirmation:** Report the design system, refreshed strategy, and each verified installation's team, board, and lifecycle. `provisioned` alone is not lifecycle evidence; check `oma-campaigns` status for each new campaign. Report `installed` and `paused` separately, and list any blockers or missing connections.
+- **Optional stages:** Report competitors actually profiled and their posts coverage by source, or ads coverage by library and target. Name the reasons for blocked or limited coverage.

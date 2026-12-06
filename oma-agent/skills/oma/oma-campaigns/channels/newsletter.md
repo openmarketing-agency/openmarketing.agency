@@ -3,7 +3,7 @@
 Checked 2026-12-04. Covers newsletter platforms, such as Listmonk or Ghost, for regular issues sent to a mailing list.
 
 ## Who sends
-The publisher uses the authorized newsletter platform. New issues follow the campaign's publication mode. Installing an approved template, or editing a draft campaign without sending or scheduling it, does not need publication approval.
+The publisher uses the authorized newsletter platform. Submit new issues through OMA. Installing an approved template, or editing a draft campaign without sending or scheduling it, does not need publication approval.
 
 ## Templates first
 Newsletter campaigns follow `plays/newsletter/rules.md` by default, including approved templates before the first issue. Skip the template step only when the brief or plans say so.

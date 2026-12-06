@@ -37,5 +37,5 @@ plans:
 
 ## First week
 - The cart flow's product rules and three emails.
-- The flow built in Klaviyo, tested and switched on under the campaign's publication mode.
+- The flow built and tested in Klaviyo, with activation recorded after delivery through the OMA workflow.
 - A baseline of carts, recoveries and revenue for the last 30 days.

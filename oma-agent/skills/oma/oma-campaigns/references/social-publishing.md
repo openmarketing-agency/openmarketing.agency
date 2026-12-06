@@ -4,32 +4,30 @@ How social and community campaigns pick the account, get media, wait out platfor
 
 ## Which account posts
 
-The account is decided when a post or reply is saved, never at planning time:
+The agent chooses the destination before saving. OMA delivers only to the account named in the publication:
 
-1. List every account connected to the campaign on that platform with the connector's read-only profile or account tool, and save them all as `account_options` (`id`, `name`, `handle`).
-2. OMA uses the only connected account, whatever its name.
-3. With several, OMA uses the one whose name or handle matches the brand's name or its verified profile on that platform.
-4. When none or more than one matches, the reviewer chooses in **Approvals**. This applies in every mode, Yolo included.
+1. **New post:** Use the connector's read-only account tool to find the campaign's connected accounts on the platform. Follow any destination the user named; otherwise choose which accounts fit the brief and audience. Don't match against brand handles or assume every connection should get the post. Adapt the copy for each audience when useful. Save a separate publication for each selected account, with one explicit `account` per save.
+2. **Reply or edit:** Use only the account associated with the original post or conversation. If you can't identify it, keep the reply as a draft and say what's missing rather than guessing or sending it from several accounts.
+3. **Read back:** Record each publication ID and destination. An options list by itself does not route or duplicate a draft. If one delivery needs a retry, use its own publication ID.
 
 Plans, jobs and personas name the platform ("the connected Instagram account"), not a handle from brand research. The publisher posts from the approved account and never compares it with the brand name.
 
 ## Media before words
 
-Check the platform's rules first. Instagram, TikTok, YouTube and Pinterest need an image or video in every post; OMA refuses a save without it.
+Check the channel's rules for compatible media. Instagram, TikTok and Pinterest require media in every post; YouTube requires a video, not a still image. If only stills are available for YouTube, turn them into a simple video or hand off a storyboard and copy.
 
-Get media in this order:
+Pick the media that serves the brief and works with the tools at hand. These are options, not a required sequence:
 
-| Step | Source | Rule |
+| Option | Source | How to use it |
 |---|---|---|
-| 1 | The brand's own files: `oma/brand/images`, `logos`, `icons`; `design/assets.md` says what may be reused; earlier campaign `saves/` | Screenshots are references only, never post them |
-| 2 | Edits of brand files: crops for the platform's ratio, text overlays, carousels | Built-in image tools, or Composio `canva`, `figma` or `html_to_image`, with the colours and fonts in `design/DESIGN.md` |
-| 3 | Generation, when nothing fits | The built-in image and video tools first; otherwise a Composio media tool that is connected or runs on Composio's balance without an account (Instant): `openai`, `gemini`, `fal_ai`, `replicate` for images, `runway`, `heygen` for video, `elevenlabs` for voice |
-| 4 | Hosting | A public https link (the brand's site or CDN, or `imagekit_io`), listed in `content.media` with `alt_text` |
+| Reuse | Cleared brand assets, earlier campaign files, or other licensed media | Check reuse rights. Swipe-library copies are research only; obtain a cleared original independently if you want to use it. |
+| Edit | Cleared media, including product photos, screenshots, and recordings where suitable | Crop, add captions, or make a carousel using an available layout or image tool and the brand's design guidance. |
+| Create | An available authorized image, video, audio, or layout tool | Make an original graphic, diagram, illustration, animation, or mockup. A simple asset that fits the post is useful even if the preferred tool is unavailable. |
 
-- Show the real product only from brand photos. Generate scenes, backgrounds and graphics, never the product itself.
+- Use verified photos, screenshots, or recordings to show how the product actually looks or works. Use generated mockups for illustration, clearly distinguished from real screenshots, demos, or evidence.
 - Use only audio the brand owns or licenses. The APIs can't add a platform's music library.
 - Label AI-made media where the platform requires it, and note each file's source in the task.
-- Write the caption for the media and the platform: each has its own length, hashtag and link rules.
+- For delivery, use an approved public HTTPS asset link in `content.media` with `alt_text`. If you can't make or host media, adapt to a text format where the channel allows it; otherwise save the copy and a specific media handoff so the work can continue. Write the caption for the chosen format and platform.
 
 ## When the platform says no
 

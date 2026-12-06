@@ -14,11 +14,11 @@
     "account": {"$ref": "#/$defs/account"},
     "account_options": {
       "type": "array", "minItems": 1, "maxItems": 20, "items": {"$ref": "#/$defs/account"},
-      "description": "Every account connected to the campaign on this platform. OMA picks the account from them."
+      "description": "Optional connector-reported accounts used to validate an explicit account at save time. Options alone do not select a destination. Also stored on older publications that await an account choice."
     },
     "account_choice": {
       "enum": ["only", "brand", "choose", "chosen"],
-      "description": "Set by OMA: the only connected account, the one matching the brand, or the reviewer's choice."
+      "description": "Account resolution metadata retained for older publications. New publications use one explicit account."
     },
     "content": {
       "type": "object", "additionalProperties": false, "required": ["text"],

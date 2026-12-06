@@ -3,7 +3,7 @@
 Checked 2026-11-23.
 
 ## Who publishes
-The publisher uses the official YouTube API. New uploads and comment replies follow the campaign's publication mode. Authorized edits to the title, description, or thumbnail of an existing video do not need publication approval.
+The publisher uses the official YouTube API. Submit new uploads and comment replies through OMA. Authorized edits to the title, description, or thumbnail of an existing video do not need publication approval.
 
 ## Rules
 - Disclose realistic content made or meaningfully changed with AI using YouTube's altered or synthetic content setting.
@@ -14,7 +14,7 @@ The publisher uses the official YouTube API. New uploads and comment replies fol
 - Never present actors, AI avatars or staff as real customers.
 
 ## Limits
-- At most 2 uploads a day.
+- Suggested starting cadence: up to 2 uploads a day, subject to the account's actual upload limits.
 - Reply to comments; don't post the same reply text on many videos.
 
 ## Formats and media

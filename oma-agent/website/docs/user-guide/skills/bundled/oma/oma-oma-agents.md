@@ -1,14 +1,14 @@
 ---
-title: "Oma Agents — Manage agent settings and context for future runs"
+title: "Oma Agents — Save and inspect agent records, personas, and notes without changing live profiles"
 sidebar_label: "Oma Agents"
-description: "Manage agent settings and context for future runs"
+description: "Save and inspect agent records, personas, and notes without changing live profiles"
 ---
 
 {/* This page is auto-generated from the skill's SKILL.md by website/scripts/generate-skill-docs.py. Edit the source SKILL.md, not this page. */}
 
 # Oma Agents
 
-Manage agent settings and context for future runs.
+Save and inspect agent records, personas, and notes without changing live profiles.
 
 ## Skill metadata
 
@@ -40,7 +40,15 @@ Create, list, inspect, and update local agent records. Save concise notes that h
 
 ## Prerequisites
 
-Use the default Hermes profile's home as the base for `oma/agents/`. From any profile, run `hermes -p default config path` with `terminal` and use the parent directory of the returned config file. Do not use the working directory or search other profiles' stores. Use `search_files`, `read_file`, `write_file`, and `patch` for records and text. Besides resolving the home, use `terminal` only if needed to create an empty `saves/` directory.
+In `terminal`, run `hermes -p default config path` and take the returned file's parent as `<home>`. Use `<home>/oma/agents/`, never the working directory or other profiles' stores. Use `search_files`, `read_file`, `write_file`, and `patch` for records and notes. Use `terminal` for the installed campaign status check or to create an empty `saves/` directory when needed.
+
+## How to Run
+
+| Request | Read or write |
+| --- | --- |
+| List, inspect, or recall | Resolve the agent and read existing files only. Missing context is a gap, not a reason to create a record. |
+| Save settings or notes | Edit only the selected agent record or its notes. Leave live profile settings and cron alone. |
+| Draft a new campaign role | Save its record and persona only. An installed roster is not extended by adding a directory or appending to YAML. |
 
 ## Agent Templates
 
@@ -81,9 +89,9 @@ The owning campaign's `config.yaml` keeps its roster under `agents`, a YAML list
 
 `SOUL.md` defines the agent's role, voice, and operating boundaries. Keep tools, skills, and schedules in `config.yaml`. Use `saves/` for the working context the agent needs to remember, not for settings or persona instructions.
 
-In campaign personas, apply the campaign approval rule only to new publications (posts and replies). In `approve` and `control`, save the exact revision for human approval; in `yolo`, do not ask. For an authorized edit to an existing live item, route it to the publisher to apply and verify without a separate publication approval. Don't register or run campaign cron in `control`.
+In campaign personas, follow the [channel rules](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-agents/../oma-campaigns/channels/README.md). Submit new publications through OMA and let it route delivery. Route authorized edits to the publisher without new-publication approval. Declare recurring work in the record; OMA controls when it runs.
 
-Keep toolset selection under `agent.enabled_toolsets`, tool behavior under `tools`, skill policy under `skills`, and scheduler settings under `cron`. Use `skills_search` to find relevant `oma-bundle` packages; under `oma_skills`, save their exact `SKILL.md` names, not category-qualified paths. Declare genuinely recurring work in `jobs` with a unique `id`, native `schedule`, and bounded `prompt` per job. Use `jobs: []` when no work is scheduled. For an existing record preserve unrelated settings and selection policies. Do not store credentials here.
+Keep toolset selection under `agent.enabled_toolsets`, tool behavior under `tools`, skill policy under `skills`, and scheduler settings under `cron`. Use `skills_search` to find relevant `oma-bundle` packages; under `oma_skills`, save their exact `SKILL.md` names, not category-qualified paths. The analytics skills `ga4-analytics`, `google-search-analytics`, `social-media-analytics` and `composio-analytics` belong to the campaign analyst that OMA adds; give an orchestrator that reviews performance `analytics` instead. Declare genuinely recurring work in `jobs` with a unique `id`, native `schedule`, and bounded `prompt` per job. Use `jobs: []` when no work is scheduled. For an existing record preserve unrelated settings and selection policies. Do not store credentials here.
 
 ## Procedure
 
@@ -100,4 +108,6 @@ Keep toolset selection under `agent.enabled_toolsets`, tool behavior under `tool
 
 ## Verification
 
-After a write, reopen the record. Check that `id` matches the directory and, for a campaign agent, begins with the resolved `campaign_id` followed by `__` exactly once. If campaign membership was recorded, confirm the ID appears once in the owning campaign's `agents` list. Verify that `name` and `description` are present and the requested settings are saved. Check that any new `SOUL.md` preserves the intended persona and points to the agent's actual `saves/` directory with Markdown save and recall instructions. Verify any new notes are Markdown (`.md`) inside that directory. Report the exact record and file paths, and distinguish saved job declarations from registered jobs.
+- **Record:** Reopen it. Check that `id` matches the directory, `name` and `description` are present, and the requested settings were saved. For a verified campaign member, check the campaign prefix and confirm the ID occurs once in the owning roster.
+- **Persona and notes:** Check that any new `SOUL.md` preserves the role and names the actual absolute `saves/` path with Markdown save and recall instructions. Reopen new `.md` notes in that directory.
+- **Report:** Give exact paths and distinguish a saved job declaration from a registered job.

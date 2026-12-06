@@ -1,14 +1,14 @@
 ---
-title: "Oma Creatives"
+title: "Oma Creatives — Collect and label public posts and ads for a brand, competitor, or reference swipe library"
 sidebar_label: "Oma Creatives"
-description: "Collect public organic posts and ads (media, captions, timing, metrics) for the brand, its competitors, and references, organized by platform"
+description: "Collect and label public posts and ads for a brand, competitor, or reference swipe library"
 ---
 
 {/* This page is auto-generated from the skill's SKILL.md by website/scripts/generate-skill-docs.py. Edit the source SKILL.md, not this page. */}
 
 # Oma Creatives
 
-Collect public organic posts and ads (media, captions, timing, metrics) for the brand, its competitors, and references, organized by platform.
+Collect and label public posts and ads for a brand, competitor, or reference swipe library.
 
 ## Skill metadata
 
@@ -38,12 +38,12 @@ The selection rules, caps, labels, and layout below are fixed so that runs and t
 ## When to Use
 
 - [OMA Brand](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/../oma-brand/SKILL.md) runs it for the brand itself (`own`) during brand setup, before competitor research.
-- [OMA Competitors](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/../oma-competitors/SKILL.md) runs it for each top-5 direct competitor and each reference. During onboarding each target is its own Kanban card (see [OMA Onboarding](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/../oma-onboarding/SKILL.md)).
+- [OMA Competitors](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/../oma-competitors/SKILL.md) runs it for its full-depth competitors and creative references. Onboarding uses separate posts and ads cards; follow the assigned card, not the entire workflow (see [OMA Onboarding](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/../oma-onboarding/SKILL.md)).
 - The user asks for a competitor's ads, posts, or creatives, or for a swipe file, or an authorized refresh is due (every 7 days for direct competitors and `own`, every 30 days for references).
 
 ## Prerequisites
 
-1. Use the default profile. Run `hermes -p default config path` and use the config file's parent as `<home>`. Work only in `<home>/oma/brand/`; every stored path is relative to it.
+1. In `terminal`, run `hermes -p default config path` and take the returned file's parent as `<home>`. Work only in `<home>/oma/brand/`; every stored path is relative to it.
 2. Load the references with `skill_view` (`name: oma-creatives`, `file_path` as linked). Keep the returned `skill_dir` for the browser fallback.
 3. Use `terminal` and the Hermes launcher commands below for the installed scripts. They browse through Camofox when the default profile has `CAMOFOX_URL`; without it, use the `browser_exec` fallback below. `ffmpeg` is optional; without it, videos up to 80MB are kept untranscoded.
 
@@ -68,14 +68,15 @@ Post and ad IDs are the platform's own IDs, case kept. Never renumber. `posts`/`
 
 ## How to Run
 
-1. **Plan.** For `own`, run `hermes --run-module hermes_cli.oma_workspace.skill_script collect sources "<home>/oma/brand" own`; it writes `sources.yaml` from the verified profiles in `config.yaml` and derives the ad identifiers. For a competitor or reference, write `sources.yaml` from its `profile.md` and `gtm.md` using the [sources template](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/references/sources.md). Only list verified first-party profiles. Verified profiles on platforms the scripts don't support go under `unsupported` and get a `creatives.md` Coverage row.
-2. **Organic.** `hermes --run-module hermes_cli.oma_workspace.skill_script collect organic "<home>/oma/brand" <target>`. Per platform it stores the latest 25 posts plus the top 10 by engagement from the last 90 days, without duplicates, as far as a logged-out visitor can see. See the [socials procedure](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/references/socials.md).
-3. **Ads.** `hermes --run-module hermes_cli.oma_workspace.skill_script collect ads "<home>/oma/brand" <target>`. Per library it stores up to 20 ad concepts (active first by days running, then the longest-running inactive ones), their media, and one capture per distinct landing page. See the [ads procedure](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/references/ads.md).
-4. **Label.** Use the same launcher and `collect` helper with `labels export "<home>/oma/brand" <target>`. For every listed record, view its media with `vision_analyze` where useful and set `format`, `hook_type`, and `angle` from the [taxonomy](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/references/taxonomy.md), a short `structure` note (hook, beats, CTA, length for video), and for ads a `landing_summary` from `landing_facts`. Save the list as JSON and use `labels apply "<home>/oma/brand" <target> "<file>"` with the same helper; values outside the taxonomy are rejected, so fix and reapply them.
-5. **Summarize.** Write `<target-root>/creatives.md` from the [summary template](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/references/summary-template.md), copying each source's coverage status and note.
-6. **Verify.** Run `hermes --run-module hermes_cli.oma_workspace.skill_script validate-creatives "<home>/oma/brand" <target>`. Fix every error and rerun until it passes. Winners, ad-to-post links (`promoted_from`), rerun merges, and pruning are applied by the scripts; do not hand-edit them.
+From the default OMA profile, use `hermes --run-module hermes_cli.oma_workspace.skill_script` in `terminal`, followed by the arguments below. Keep `--run-module` first; do not prepend `-p default`. Onboarding workers use the exact helper paths and Python from their cards. A posts-only request does not authorize ads collection.
 
-The scripts print one JSON result per source. Report them as they are: never upgrade a `limited`, `blocked`, or `not_checked` source to `checked`, and never write a summary for a source that was not collected.
+1. **Plan.** For `own`, use `collect sources "<home>/oma/brand" own` to derive profiles and ad identifiers from `config.yaml`. For a competitor, use its `profile.md` and `gtm.md`; for a reference brand, use verified first-party evidence directly. Follow the [sources template](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/references/sources.md). Use verified profiles only; list unsupported platforms in `unsupported` and in the summary's Coverage table.
+2. **Organic.** Use `collect organic "<home>/oma/brand" <target>` for posts. Per platform it stores the latest 25 plus the top 10 by engagement from the last 90 days, deduplicated and limited to what's publicly visible. See the [socials procedure](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/references/socials.md).
+3. **Ads.** Use `collect ads "<home>/oma/brand" <target>` when ads are in scope. Per library it stores up to 20 ad concepts (longest-running active ads first, then inactive), media, and one capture per distinct landing page. An onboarding posts card uses `--defer` to initialize missing ad coverage without opening libraries or changing prior results. See the [ads procedure](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/references/ads.md).
+4. **Label.** Run `collect labels export "<home>/oma/brand" <target>`. For each listed record, use `vision_analyze` if needed and set `format`, `hook_type`, and `angle` from the [taxonomy](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/references/taxonomy.md). Include a short `structure` note (hook, beats, CTA, video length) and, for ads, `landing_summary` from `landing_facts`. Save as JSON and run `collect labels apply "<home>/oma/brand" <target> "<file>"`. Correct any rejected labels and reapply.
+5. **Summarize.** Use the [summary template](https://github.com/openmarketing-agency/oma-agent/blob/main/skills/oma/oma-creatives/references/summary-template.md) to write `<target-root>/creatives.md`. Copy coverage status and notes accurately, including deferred or blocked sources; make findings only for records collected.
+
+The scripts print one JSON result per source. Never upgrade `limited`, `blocked`, or `not_checked` to `checked`, or hand-edit script-managed winners, ad-to-post links (`promoted_from`), history, or pruning.
 
 ### Without Camofox: the `browser_exec` fallback
 
@@ -125,4 +126,4 @@ Replace the uppercase values with the literal `skill_dir`, brand path and target
 
 ## Verification
 
-`validate_creatives.py` passes for the target, and the summary's Coverage table matches each source's `coverage` block. Report per source: status, records stored, and any blocked or limited sources with their reason.
+Run `validate-creatives "<home>/oma/brand" <target>` with the same launcher (or the card's validator). Add `--scope posts` or `--scope ads` for a one-sided collection; omit it for a complete collection. Fix errors within scope and rerun. Verify that the summary's Coverage table matches each source's `coverage` block. Report per source: status, records stored, and the reason for limited, blocked, or deferred coverage.

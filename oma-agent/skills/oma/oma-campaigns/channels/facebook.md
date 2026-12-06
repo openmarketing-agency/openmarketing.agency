@@ -3,7 +3,7 @@
 Checked 2026-12-04.
 
 ## Who publishes
-The publisher uses the campaign's authorized official connector and the account the user connected, whatever its name. New posts and replies follow the campaign's publication mode. Posts go to a Facebook Page; personal profiles and Groups can't be posted to through the API.
+The publisher uses the campaign's authorized official connector and the account the user connected, whatever its name. Posts go to a Facebook Page; personal profiles and Groups can't be posted to through the API.
 
 ## Rules
 - Disclose paid partnerships with Meta's branded content tool.
@@ -31,7 +31,7 @@ Kinds are explained in `references/social-publishing.md`.
 - Then send one private reply to that comment, within 7 days. Further messages only after the person answers.
 
 ## Limits
-- At most 2 Page posts a day.
+- Suggested starting cadence: up to 2 Page posts a day.
 - 1 private reply per comment.
 
 ## Sources to re-check

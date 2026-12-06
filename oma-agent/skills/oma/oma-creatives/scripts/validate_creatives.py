@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Validate an OMA creatives collection.
 
-Usage (with the Hermes environment's Python): validate_creatives.py <path-to-oma/brand> <target>
+Usage (with the Hermes environment's Python): validate_creatives.py <path-to-oma/brand> <target> [--scope all|posts|ads]
   target: "own" or a competitor/reference id
 
 Checks that every source planned in sources.yaml was collected or has honest coverage, then caps,
 labels, winner rules, file references, reuse flags, coverage proof and the 400MB storage cap.
 Exits 1 on any error.
 """
+import argparse
 import datetime as dt
 import statistics
 import sys
@@ -220,21 +221,23 @@ def check_library(root, ldir):
     check_history(root, idx.get("history"), where)
 
 
-def check_plan(root, base, target):
+def check_plan(root, base, target, scope="all"):
     """Every profile and library in sources.yaml needs an index; the brand's verified profiles must be planned."""
     plan = load(base / "sources.yaml") if (base / "sources.yaml").is_file() else None
     if plan is None:
         errors.append("sources.yaml is missing; list the target's profiles and ad identifiers first")
         return
-    for platform, url in (plan.get("socials") or {}).items():
-        if platform not in PLATFORMS:
-            errors.append(f"sources.yaml: unsupported platform '{platform}' (record it in creatives.md Coverage instead)")
-        elif url and not (base / "socials" / platform / "index.yaml").is_file():
-            errors.append(f"socials/{platform}: listed in sources.yaml but not collected")
-    for library in sorted(LIBRARIES):
-        if not (base / "ads" / library / "index.yaml").is_file():
-            errors.append(f"ads/{library}: no index.yaml; run the ads collector (a library without an identifier is recorded as not_checked)")
-    if target != "own":
+    if scope != "ads":
+        for platform, url in (plan.get("socials") or {}).items():
+            if platform not in PLATFORMS:
+                errors.append(f"sources.yaml: unsupported platform '{platform}' (record it in creatives.md Coverage instead)")
+            elif url and not (base / "socials" / platform / "index.yaml").is_file():
+                errors.append(f"socials/{platform}: listed in sources.yaml but not collected")
+    if scope != "posts":
+        for library in sorted(LIBRARIES):
+            if not (base / "ads" / library / "index.yaml").is_file():
+                errors.append(f"ads/{library}: no index.yaml; run the ads collector (a library without an identifier is recorded as not_checked)")
+    if target != "own" or scope == "ads":
         return
     config = load(root / "config.yaml") if (root / "config.yaml").is_file() else {}
     planned = set(plan.get("socials") or {})
@@ -244,18 +247,20 @@ def check_plan(root, base, target):
 
 
 def main(argv):
-    if len(argv) != 3:
-        print(__doc__)
-        return 2
-    root, target = Path(argv[1]), argv[2]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("target")
+    parser.add_argument("--scope", choices=("all", "posts", "ads"), default="all")
+    args = parser.parse_args(argv[1:])
+    root, target, scope = args.root, args.target, args.scope
     base = root / "research" / ("own" if target == "own" else f"competitors/{target}")
     if not base.is_dir():
         print(f"ERROR: target folder {base} not found")
         return 1
-    check_plan(root, base, target)
-    socials = sorted(d for d in (base / "socials").iterdir() if d.is_dir()) if (base / "socials").is_dir() else []
-    libraries = sorted(d for d in (base / "ads").iterdir() if d.is_dir()) if (base / "ads").is_dir() else []
-    if not socials and not libraries:
+    check_plan(root, base, target, scope)
+    socials = sorted(d for d in (base / "socials").glob("*") if d.is_dir()) if scope != "ads" else []
+    libraries = sorted(d for d in (base / "ads").glob("*") if d.is_dir()) if scope != "posts" else []
+    if scope == "all" and not socials and not libraries:
         errors.append("no socials/ or ads/ folders: creatives.md alone is not a collection")
     for pdir in socials:
         check_platform(root, pdir)

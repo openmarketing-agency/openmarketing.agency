@@ -3,7 +3,7 @@
 Checked 2026-12-04.
 
 ## Who publishes
-The publisher uses the campaign's authorized official connector and the account the user connected, whatever its name. New posts and replies follow the campaign's publication mode. Posting uses TikTok's Content Posting API; an app that TikTok hasn't audited can only post privately.
+The publisher uses the campaign's authorized official connector and the account the user connected, whatever its name. Posting uses TikTok's Content Posting API; an app that TikTok hasn't audited can only post privately.
 
 ## Rules
 - Turn on the branded content setting for paid or brand partnerships.
@@ -32,7 +32,7 @@ Kinds are explained in `references/social-publishing.md`.
 - Comment replies are made by a person in the app.
 
 ## Limits
-- At most 2 posts a day.
+- Suggested starting cadence: up to 2 posts a day.
 
 ## Sources to re-check
 - TikTok Content Posting API: https://developers.tiktok.com/doc/content-posting-api-get-started

@@ -1483,6 +1483,8 @@ def test_social_play_drafts_hourly_jobs_without_installing(bundle, run_campaign_
         assert job["schedule"].split()[1:] == ["*"] * 4
         assert "Verified Instagram comments" in job["prompt"]
         assert "Do not post or send messages" in job["prompt"]
+        assert "OMA publication workflow" in job["prompt"]
+        assert "publication mode" not in job["prompt"]
     assert jobs["performance-review"]["job"]["schedule"].split()[-1] != "*"
     assert campaign.read_bytes() == before
     assert not (home / "profiles").exists()

@@ -3,7 +3,7 @@
 Checked 2026-12-04.
 
 ## Who publishes
-The publisher uses the campaign's authorized official connector and the account the user connected, whatever its name. New posts and replies follow the campaign's publication mode. Messages go only to people who opted in to hear from the brand on WhatsApp.
+The publisher uses the campaign's authorized official connector and the account the user connected, whatever its name. Messages go only to people who opted in to hear from the brand on WhatsApp.
 
 ## Rules
 - Get opt-in before the first message and honour opt-outs at once.

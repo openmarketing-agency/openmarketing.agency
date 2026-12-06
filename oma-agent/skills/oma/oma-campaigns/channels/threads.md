@@ -3,7 +3,7 @@
 Checked 2026-12-04.
 
 ## Who publishes
-The publisher uses the campaign's authorized official connector and the account the user connected, whatever its name. New posts and replies follow the campaign's publication mode. Threads posts from the Instagram account linked to it.
+The publisher uses the campaign's authorized official connector and the account the user connected, whatever its name. Threads posts from the Instagram account linked to it.
 
 ## Rules
 - Disclose paid partnerships.
@@ -29,7 +29,7 @@ Kinds are explained in `references/social-publishing.md`.
 - Threads has no messages through the API; point to the linked Instagram account or the help page.
 
 ## Limits
-- At most 3 posts a day.
+- Suggested starting cadence: up to 3 posts a day.
 
 ## Sources to re-check
 - Threads API: https://developers.facebook.com/docs/threads

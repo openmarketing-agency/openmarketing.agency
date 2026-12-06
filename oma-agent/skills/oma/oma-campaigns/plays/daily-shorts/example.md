@@ -42,4 +42,4 @@ plans:
 
 ## First week
 - Seven ideas from comments and search suggestions, and seven scripts.
-- Three finished Shorts, published under the campaign's publication mode.
+- Three finished Shorts, delivered through OMA with live URLs recorded.

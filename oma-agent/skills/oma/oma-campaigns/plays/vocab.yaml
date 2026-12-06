@@ -26,7 +26,7 @@ fallbacks:
   none: The play cannot run without this access.
 
 write_policies:
-  api: Check the official integration, account permissions, and platform rules for the exact action. Campaign mode governs OMA publication approval.
+  api: Check the official integration, account permissions, and platform rules for the exact action. Submit new publications through OMA.
   api_posts_only: Legacy planning label. Check actual action support and platform rules.
   human_only: Legacy planning label. Check actual action support and platform rules.
   none: Legacy planning label. Check actual action support and platform rules.

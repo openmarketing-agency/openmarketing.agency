@@ -37,7 +37,7 @@ def _parser() -> argparse.ArgumentParser:
         if name == "ads":
             command.add_argument("--countries", type=lambda value: [code.strip().upper() for code in value.split(",") if code.strip()])
             command.add_argument("--defer", metavar="REASON",
-                                 help="record every library as not_checked with REASON without opening it")
+                                 help="record missing library coverage as not_checked with REASON without opening it")
     labels = sub.add_parser("labels")
     labels.add_argument("action", choices=["export", "apply"])
     labels.add_argument("brand", type=Path)

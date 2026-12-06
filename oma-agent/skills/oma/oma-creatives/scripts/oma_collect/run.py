@@ -312,7 +312,7 @@ def collect_library(ctx: Context, library: str, spec) -> dict:
 
 def run_ads(brand: Path, target: str, *, only: str | None = None, countries: list[str] | None = None,
             defer: str | None = None, harness_cdp=None) -> list[dict]:
-    """Collect each library in ``sources.yaml``; ``defer`` records them all as not checked, for a later run."""
+    """Collect each library; ``defer`` initializes missing coverage without replacing prior evidence."""
     ctx = Context(brand, target, harness_cdp=harness_cdp)
     sources = read_sources(ctx.root)
     specs = {library: {"skip": defer} if defer else (sources.get("ads") or {}).get(library) for library in LIBRARIES}
@@ -322,9 +322,17 @@ def run_ads(brand: Path, target: str, *, only: str | None = None, countries: lis
     try:
         for library, spec in specs.items():
             if not only or library == only:
+                if defer and (index := ctx.root / "ads" / library / "index.yaml").is_file():
+                    coverage = store.load(index).get("coverage") or {}
+                    if coverage.get("status"):
+                        results.append({"source": library, "status": coverage["status"],
+                                        "note": coverage.get("note", ""), "preserved": True})
+                        continue
                 results.append(collect_library(ctx, library, spec))
     finally:
         ctx.close()
+    if defer:
+        return results
     link_promotions(ctx.root)
     pruned = store.prune(brand, ctx.root)
     if pruned:
