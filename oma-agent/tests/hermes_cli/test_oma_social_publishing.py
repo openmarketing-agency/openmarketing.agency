@@ -14,7 +14,9 @@ from hermes_cli.kanban_db_connect import connect_closing
 from hermes_cli.kanban_db_dispatch import dispatch_once
 from hermes_cli.oma_campaigns import platform_rules, publications
 from hermes_cli.oma_campaigns.source import read_mapping
-from tests.oma_campaign_fixtures import bundle
+from tests import oma_campaign_fixtures
+
+bundle = oma_campaign_fixtures.bundle
 
 AUTHOR = "demo__worker"
 PUBLISHER = "demo__publisher"
