@@ -125,6 +125,13 @@ export async function stopAgentSupervisor(version: string) {
   await removeStaleSocket();
 }
 
+/**
+ * The supervisor starts from a fixed environment. The development stack also lets single-arch catalog apps
+ * (OpenScreen is amd64 only) run under Docker's emulation on an Apple Silicon host; installed stacks still refuse them.
+ */
+export const supervisorEnv = (version: string): NodeJS.ProcessEnv =>
+  version === 'dev' ? { ...installedBaseEnv, OMA_APPS_ALLOW_EMULATION: '1' } : installedBaseEnv;
+
 export async function startAgentSupervisor(version: string, cwd: string, logPath: string, operation: string, scope: StartupScope) {
   const entry = process.argv[1];
   const locks = operationLockDescriptors();
@@ -138,7 +145,7 @@ export async function startAgentSupervisor(version: string, cwd: string, logPath
       throw new Error('Unsafe OMA agent supervisor log.');
     }
     child = spawn(process.execPath, args, { cwd, detached: true, stdio: ['ignore', fd, fd, ...locks],
-      env: installedBaseEnv });
+      env: supervisorEnv(version) });
   } finally { closeSync(fd); }
   let failure: Error | undefined;
   child.once('error', error => { failure = error; });
