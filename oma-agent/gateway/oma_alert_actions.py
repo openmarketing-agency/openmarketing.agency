@@ -121,6 +121,11 @@ def build_alert(kind: AlertKind, item: AttentionItem, url: str, *, details_above
     code = item_code(kind, item)
     link = url + item.path if url else ""
     if kind == "incident":
+        if item.operator_handoff:
+            lines = ["⚠️ An OMA incident needs operator review", item.label, item.reason,
+                     "Open in OMA: " + link if link else "",
+                     "Maintenance hit the same blocker again. Review the Maintenance card in OMA before resuming."]
+            return OmaAlert(kind, code, "\n\n".join(filter(None, lines)), (), "", "")
         lines = ["⚠️ Maintenance needs help with an OMA incident", item.label, item.reason,
                  "Open in OMA: " + link if link else "", "Check the Maintenance card for what is blocked and how to help."]
         return OmaAlert(kind, code, "\n\n".join(filter(None, lines)),

@@ -182,9 +182,9 @@ def _attention_sources(home, monkeypatch, prompts):
 async def test_incident_onboarding_and_console_alerts_carry_their_actions(workspace, monkeypatch):
     from hermes_cli import oma_maintenance
 
-    home, source, _ = workspace
+    home, source, generic_task = workspace
     prompts = list(CONSOLE_PROMPTS)
-    _attention_sources(home, monkeypatch, prompts)
+    incident_task = _attention_sources(home, monkeypatch, prompts)
     atomic_config_replace(home / "config.yaml", {"gateway": {"oma_notifications": {
         "console_url": CONSOLE, "destinations": [{"platform": "telegram", "chat_id": USER}],
     }}})
@@ -195,8 +195,12 @@ async def test_incident_onboarding_and_console_alerts_carry_their_actions(worksp
                              _thread_metadata_for_target=lambda *_args, **_kwargs: None)
     service = OmaNotifications(home)
     await service.tick(runner)
-    alerts = {call.args[1].kind: call.args[1] for call in buttons.await_args_list}
-    assert list(alerts) == ["approval", "blocker", "incident", "input", "console_input", "tool_approval"]
+    delivered = [call.args[1] for call in buttons.await_args_list]
+    assert [alert.kind for alert in delivered] == ["approval", "blocker", "incident", "input", "console_input", "tool_approval"]
+    alerts = {alert.kind: alert for alert in delivered}
+    assert "Confirm account access" in alerts["blocker"].button_text
+    blockers, partial = read_attention(home, "blocker")
+    assert not partial and {item.key[1] for item in blockers} == {generic_task, incident_task}
     actions = {kind: [button.action for button in alert.buttons] for kind, alert in alerts.items()}
     assert actions["incident"] == ["fix"] and actions["input"] == ["confirm", "comment"]
     assert actions["tool_approval"] == ["allow", "deny"] and actions["console_input"] == ["comment"]
@@ -215,7 +219,7 @@ async def test_incident_onboarding_and_console_alerts_carry_their_actions(worksp
     assert "send: allow " in alerts["tool_approval"].plain_text and "send: fix " in alerts["incident"].plain_text
     send.assert_not_awaited()
     await OmaNotifications(home).tick(runner)
-    assert buttons.await_count == 7
+    assert buttons.await_count == len(delivered)
 
     oma_maintenance.publish(_incident("recovered", 300))
     (source / "brand").mkdir()
@@ -223,7 +227,7 @@ async def test_incident_onboarding_and_console_alerts_carry_their_actions(worksp
     prompts.clear()
     assert read_attention(home, "incident") == read_attention(home, "input") == ([], False)
     await service.tick(runner)
-    assert buttons.await_count == 7
+    assert buttons.await_count == len(delivered)
 
 
 @pytest.mark.asyncio
@@ -279,6 +283,40 @@ async def test_incident_escalation_receipts_and_fix_follow_the_current_block(wor
         task = kanban_db.get_task(conn, task_id)
         assert task and task.status == "ready"
         assert len(kanban_db.list_comments(conn, task_id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_incident_repeat_of_same_block_notifies_triage_without_a_retry(workspace, monkeypatch):
+    home, _, _ = workspace
+    task_id = _attention_sources(home, monkeypatch, [])
+    atomic_config_replace(home / "config.yaml", {"gateway": {"oma_notifications": {
+        "console_url": CONSOLE, "destinations": [{"platform": "telegram", "chat_id": USER}],
+    }}})
+    result = SendResult(success=True, message_id="fixture")
+    send = AsyncMock(return_value=result)
+    buttons = AsyncMock(return_value=result)
+    runner = SimpleNamespace(config=GatewayConfig(),
+                             adapters={Platform.TELEGRAM: SimpleNamespace(send=send, send_oma_alert=buttons)},
+                             _thread_metadata_for_target=lambda *_args, **_kwargs: None)
+    await OmaNotifications(home).tick(runner)
+    [retry] = [call.args[1] for call in buttons.await_args_list if call.args[1].kind == "incident"]
+    assert (await act("telegram", USER, "Ana", "fix", retry.code)).ok
+    with connect_closing(board="maintenance") as conn:
+        assert kanban_db.block_task(conn, task_id, reason="Still needs the host operator.")
+        task = kanban_db.get_task(conn, task_id)
+        assert task and task.status == "triage"
+    buttons.reset_mock()
+    await OmaNotifications(home).tick(runner)
+    await OmaNotifications(home).tick(runner)
+    send.assert_awaited_once()
+    [handoff] = send.await_args_list
+    text = handoff.args[1]
+    assert "needs operator review" in text
+    assert f"{CONSOLE}/incidents?incident={INCIDENT_ID}#incident-detail" in text
+    assert "Retry Maintenance" not in text and "send: fix" not in text
+    buttons.assert_not_awaited()
+    stale = await act("telegram", USER, "Ana", "fix", retry.code)
+    assert not stale.ok and stale.final
 
 
 @pytest.mark.asyncio

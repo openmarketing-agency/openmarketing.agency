@@ -306,7 +306,7 @@ class OmaNotifications:
                         console_items = _console_alerts(runner)
                     items = console_items[kind]
                 else:
-                    items, partial = await asyncio.to_thread(read_attention, self.home, kind)
+                    items, partial = await asyncio.to_thread(read_attention, self.home, kind, for_notification=True)
                     if partial:
                         logger.warning("OMA %s notification scan could not read every source.", kind)
                 if items and not resolved:
@@ -347,7 +347,7 @@ class OmaNotifications:
                     break
                 discord_dm = target.discord_dm_approval(kind)
                 personal = target.personal_actions(kind)
-                if target.actionable or discord_dm or personal:
+                if not item.operator_handoff and (target.actionable or discord_dm or personal):
                     await asyncio.to_thread(
                         remember_alert, self.home, kind, item, target.platform, target.chat_id, sent_id,
                         discord_dm_user=target.user_id if discord_dm else "",

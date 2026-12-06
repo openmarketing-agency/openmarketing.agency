@@ -91,7 +91,9 @@ For a catalog incident, Maintenance can start an existing exited container witho
 
 The supervisor checks the authenticated Hermes Gateway, dashboard (Kanban), and Workspace APIs, plus enabled catalog apps, about every 30 seconds. Two consecutive failed API checks open one incident for that service; two healthy checks in steady state mark it recovered. An API health failure alone does not restart services. The probes don't test public Console reachability or inference.
 
-**Delivered to Maintenance** means the board received the incident. The host keeps undelivered incidents and retries; a card can be ready while the Gateway is down and dispatch cannot run. The messaging gateway sends a separate alert to connected chats when Maintenance blocks an open incident that needs attention. [OMA alerts setup](../oma-console/README.md#get-oma-alerts)
+**Delivered to Maintenance** means the board received the incident. The host keeps undelivered incidents and retries; a card can be ready while the Gateway is down and dispatch cannot run. On upgrade from the approval-based workflow, an open incident whose assessment finished is queued again on the original card, unless a Fix card is already active. Card notes and history are kept.
+
+When Maintenance blocks an open incident, connected chats receive one incident alert, and the card remains visible in `/blockers`. If retrying hits the same blocker, the card moves to triage and chat receives an operator handoff without another retry button. [OMA alerts setup](../oma-console/README.md#get-oma-alerts)
 
 If the Agent or Console is unavailable, run `oma incidents list --output json` or `oma doctor --output json` from the installation directory. Use `oma apps status APP --output json` and `oma apps logs APP --tail 100 --since 30m --output json` for more detail. The host journal stores bounded health metadata, not container logs. To pause incident monitoring and delivery, set `maintenance.incidentMonitoring: false` in `.oma/config.yaml`, then stop, run `oma reconfigure`, and start the stack. Existing history and Kanban tasks are retained.
 

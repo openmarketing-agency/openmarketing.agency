@@ -125,23 +125,38 @@ def test_recovery_without_a_card_skips_catalog_but_queues_core_diagnostics(insta
         assert [(t.id, t.status) for t in kb.list_tasks(conn)] == [(receipt["task_id"], "ready")]
 
 
-def test_persistent_catalog_exit_card_refreshes_legacy_guidance_in_place(installation):
+@pytest.mark.parametrize("follow_up", [False, True])
+def test_persistent_catalog_exit_card_refreshes_legacy_guidance_in_place(installation, follow_up):
     from hermes_cli.oma_maintenance import ensure, publish
 
     ensure()
     record = incident(evidence={"reason": "exited", "services": [{"service": "app", "state": "exited", "exit_code": 0}]})
     task_id = publish(record)["task_id"]
-    legacy = "Previous incident projection: wait for approval before acting."
+    legacy = "This snapshot alone does not authorize remediation. Do not copy raw logs."
+    fix_id = None
     with connect_closing(board="maintenance") as conn:
+        assert kb.complete_task(conn, task_id, result="Diagnosed the outage; no fix applied.")
         conn.execute("UPDATE oma_incidents SET body = ? WHERE incident_id = ?", (legacy, record["id"]))
         conn.execute("UPDATE tasks SET body = ? WHERE id = ?", (legacy + "\n\nOperator note in the body.", task_id))
         conn.commit()
         kb.add_comment(conn, task_id, "operator", "Operator comment in the activity log.")
-    assert publish({**record, "task_id": task_id, "delivery": "delivered"}) == {"board": "maintenance", "task_id": task_id}
+        if follow_up:
+            fix_id = kb.create_task(conn, title="Fix WordPress", assignee="maintenance", created_by="oma-incident-monitor-v1",
+                                    idempotency_key=f"{record['id']}:fix:{record['last_seen']}")
+    delivered = {**record, "task_id": task_id, "delivery": "delivered"}
+    assert publish(delivered) == {"board": "maintenance", "task_id": task_id}
     command = f"hermes --run-module hermes_cli.oma_maintenance recover {record['id']}"
     with connect_closing(board="maintenance") as conn:
-        [task] = kb.list_tasks(conn)
+        task = kb.get_task(conn, task_id)
         [comment] = kb.list_comments(conn, task_id)
+        assert task and task.status == ("done" if follow_up else "ready")
+        assert task.result == "Diagnosed the outage; no fix applied."
+        if fix_id:
+            fix = kb.get_task(conn, fix_id)
+            assert fix and fix.status == "ready"
+        else:
+            assert task.completed_at is None
+            assert kb.complete_task(conn, task_id, result="Fresh assessment complete.")
     assert task.id == task_id and comment.body == "Operator comment in the activity log."
     assert task and (body := task.body)
     assert legacy not in body and "Operator note in the body." in body
@@ -152,6 +167,10 @@ def test_persistent_catalog_exit_card_refreshes_legacy_guidance_in_place(install
     assert "`healthy`" in body and "current Docker probe" in body
     assert "intended to be stopped" in body
     assert "`kanban_complete`" in body and "`kanban_block`" in body and "`user_summary`" in body
+    publish(delivered)
+    with connect_closing(board="maintenance") as conn:
+        settled = kb.get_task(conn, task_id)
+        assert settled and settled.status == "done"
 
 
 @pytest.mark.parametrize("overrides", [{"source": "core"}, {"source": "infrastructure"},

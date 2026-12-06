@@ -43,6 +43,7 @@ _DEPLOYMENT_HEADER = re.compile(
 )
 _RECOVERY_STATUSES = {"started", "healthy", "inactive", "busy", "unsafe", "stale", "refused", "attempted", "failed"}
 _RECOVERY_SCOPE = "Run recovery from the local terminal of the active managed Maintenance card for this incident."
+_LEGACY_ASSESSMENT_SUFFIX = "This snapshot alone does not authorize remediation. Do not copy raw logs."
 
 
 class MaintenanceError(ValueError):
@@ -55,6 +56,7 @@ class IncidentAlert:
     target: str
     reason: str
     block_event_id: int
+    operator_handoff: bool = False
 
 
 def _token(value, rule):
@@ -191,8 +193,20 @@ def ensure():
     return {"board": BOARD}
 
 
+def _requeue_legacy_assessment(conn, incident_id, task_id):
+    # The old chat action queued a separate, timestamp-suffixed Fix card.
+    if conn.execute(
+        "SELECT 1 FROM tasks WHERE created_by = ? AND idempotency_key GLOB ? "
+        "AND status NOT IN ('done', 'archived') LIMIT 1", (OWNER, f"{incident_id}:fix:[0-9]*"),
+    ).fetchone():
+        return
+    status = kb._landing_status_after_parents(conn, task_id)
+    conn.execute("UPDATE tasks SET status = ?, completed_at = NULL WHERE id = ?", (status, task_id))
+    kb._append_event(conn, task_id, "status", {"status": status, "reason": "maintenance incident upgrade"})
+
+
 def _write_incident(conn, incident):
-    matches = conn.execute("SELECT id, created_by, body FROM tasks WHERE idempotency_key = ? LIMIT 2", (incident.id,)).fetchall()
+    matches = conn.execute("SELECT id, created_by, body, status FROM tasks WHERE idempotency_key = ? LIMIT 2", (incident.id,)).fetchall()
     row = matches[0] if len(matches) == 1 else None
     if (matches and (row is None or row["created_by"] != OWNER)
             or incident.task_id is not None and (row is None or incident.task_id != row["id"])):
@@ -221,6 +235,9 @@ def _write_incident(conn, incident):
         updated = (current.replace(prior["body"], body, 1) if prior and prior["body"] in current
                    else "\n\n".join(filter(None, (current, body))))
         conn.execute("UPDATE tasks SET body = ? WHERE id = ?", (updated, task_id))
+        if (row["status"] == "done" and incident.state == "open" and prior and prior["state"] == "open"
+                and prior["body"].endswith(_LEGACY_ASSESSMENT_SUFFIX)):
+            _requeue_legacy_assessment(conn, incident.id, task_id)
     conn.execute("INSERT OR REPLACE INTO oma_incidents VALUES (?, ?, ?, ?, ?, ?)",
                  (incident.id, task_id, incident.last_seen, incident.occurrences, incident.state, body))
     return task_id
@@ -236,42 +253,62 @@ def publish(value):
     return {"board": BOARD, "task_id": task_id}
 
 
-def read_open_incident_alerts() -> tuple[IncidentAlert, ...]:
-    """Read open incidents that Maintenance has blocked and handed off to the operator."""
+def incident_alert_board_path() -> Path | None:
+    """Resolve the managed board used by both incident and generic blocker notifications."""
     board = kb.board_dir(BOARD)
     metadata = kb.board_metadata_path(BOARD)
     path = kb.kanban_db_path(BOARD)
     if path.parent != board or any(candidate.is_symlink() for candidate in (board, metadata, path)):
-        return ()
+        return None
     try:
         board_ready()
     except MaintenanceError:
-        return ()
-    if not path.is_file():
+        return None
+    return path if path.is_file() else None
+
+
+def _has_incident_projection(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'oma_incidents'").fetchone() is not None
+
+
+def blocked_incident_task_ids(conn: sqlite3.Connection) -> set[str]:
+    """Identify blocked incident cards inside the caller's verified board snapshot."""
+    if not _has_incident_projection(conn):
+        return set()
+    return {task_id for (task_id,) in conn.execute("""
+        SELECT t.id FROM oma_incidents AS i JOIN tasks AS t ON t.id = i.task_id
+        WHERE t.status = 'blocked' AND t.created_by = ? AND t.idempotency_key = i.incident_id
+    """, (OWNER,))}
+
+
+def read_open_incident_alerts() -> tuple[IncidentAlert, ...]:
+    """Read open incidents blocked by Maintenance or escalated to triage after a block loop."""
+    if (path := incident_alert_board_path()) is None:
         return ()
     with closing(connect_tracked(path.as_uri() + "?mode=ro", uri=True, timeout=0.25, tracking_path=path)) as conn:
-        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'oma_incidents'").fetchone() is None:
+        if not _has_incident_projection(conn):
             return ()
         # The host projection body starts with validated tokens from Incident.body().
         # Read just that header for compatibility with existing boards, never task text or logs.
         rows = conn.execute("""
-            SELECT i.incident_id, substr(i.body, 1, 320), e.id
+            SELECT i.incident_id, substr(i.body, 1, 320), e.id, e.kind
             FROM oma_incidents AS i JOIN tasks AS t ON t.id = i.task_id
             JOIN task_events AS e ON e.id = (
                 SELECT id FROM task_events WHERE task_id = t.id
-                AND kind IN ('blocked', 'gave_up', 'unblocked') ORDER BY id DESC LIMIT 1
+                AND kind IN ('blocked', 'gave_up', 'unblocked', 'block_loop_detected') ORDER BY id DESC LIMIT 1
             )
-            WHERE i.state = 'open' AND t.status = 'blocked'
-              AND t.created_by = ? AND t.idempotency_key = i.incident_id
-              AND e.kind IN ('blocked', 'gave_up')
+            WHERE i.state = 'open' AND t.created_by = ? AND t.idempotency_key = i.incident_id
+              AND ((t.status = 'blocked' AND e.kind IN ('blocked', 'gave_up'))
+                   OR (t.status = 'triage' AND e.kind = 'block_loop_detected'))
             ORDER BY i.last_seen, i.incident_id
         """, (OWNER,))
         alerts = []
-        for incident_id, header, event_id in rows:
+        for incident_id, header, event_id, event_kind in rows:
             match = _INCIDENT_HEADER.match(header) if isinstance(header, str) else None
             if (match and match["state"] == "open" and _token(incident_id, _UUID)
                     and match["id"] == incident_id and match["reason"] in _REASONS):
-                alerts.append(IncidentAlert(incident_id, match["target"], match["reason"], event_id))
+                alerts.append(IncidentAlert(incident_id, match["target"], match["reason"], event_id,
+                                            operator_handoff=event_kind == "block_loop_detected"))
         return tuple(alerts)
 
 
