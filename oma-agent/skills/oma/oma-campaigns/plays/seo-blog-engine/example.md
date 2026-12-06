@@ -42,5 +42,5 @@ plans:
 
 ## First week
 - Two briefs and two drafts: the first-payroll guide and the Gusto alternatives page.
-- Both published under the campaign's publication mode, with their live URLs and discovery paths recorded.
+- Both delivered through OMA, with their live URLs and discovery paths recorded.
 - A Search Console baseline for the last three months, attached to the first review.

@@ -54,7 +54,7 @@ roster:
     untrusted_input: true
     skills: [educational-content-and-how-to, copywriting, writing-style-and-tone, humanizer]
   - role: publisher
-    does: Publishes replies and answer pages through authorized connectors under the campaign mode. If a reply cannot go through the connector, hands off where permitted.
+    does: Delivers assigned OMA publications through authorized connectors. If a reply cannot go through the connector, hands off where permitted.
     per_run: Published replies and answer pages with verified URLs, plus a reason or permitted handoff for each blocked reply.
     toolsets: [file, web, skills, memory, kanban, integrations]
     writes: [reddit, x, blog]

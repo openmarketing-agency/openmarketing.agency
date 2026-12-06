@@ -1,6 +1,6 @@
 ---
 name: oma-playbook
-description: Manage the brand's playbook and strategy.
+description: Draft, inspect, or revise the brand's marketing strategy and campaign priorities.
 version: 0.6.0
 author: Open Marketing Agency (OMA)
 license: MIT
@@ -22,7 +22,7 @@ Create, inspect, and update the single marketing playbook for the saved brand. I
 
 ## Prerequisites
 
-Resolve the default Hermes home with `hermes -p default config path`. Read `oma/brand/config.yaml`, its knowledge base, and relevant research, including market and competitor evidence, conversion paths, documentation, channels, and launches. Read referenced files only within `oma/brand/`. Inspect existing `oma/campaigns/` records so the strategy can recommend extending useful work. If the brand is missing, use `oma-brand` first.
+In `terminal`, run `hermes -p default config path` and take the returned file's parent as `<home>`. For a strategy draft or revision, read the saved brand, its knowledge base and relevant research, plus existing campaigns so the strategy can recommend extending useful work. Read brand references only within `<home>/oma/brand/`. If the brand is missing, use `oma-brand` first. Inspection does not require compiling the brand again.
 
 ## Record Format
 
@@ -30,12 +30,12 @@ Save the singleton at `oma/playbook/config.yaml` using the existing `id`, `name`
 
 ## Procedure
 
-1. **Read before writing.** Reuse the saved strategy on onboarding reruns unless revision is in scope. If the user asks for a second playbook, explain the singleton limit and confirm whether they mean to replace the current strategy.
+1. **Read before writing.** For inspection, report the saved record or its absence and stop. Reuse saved strategy on onboarding reruns unless revision is in scope. If the user asks for a second playbook, explain the singleton limit and confirm whether they mean to replace the current strategy. Remove the record only on explicit request, and verify it is absent afterward.
 2. **Ground the strategy in the brand.** Briefly cover what the product is, its positioning, who it serves, and the outcome marketing can influence. Explain why buyers would choose it over alternatives without narrowing its audience or inventing evidence. Unchecked channels are unknown, not absent; detected instrumentation does not establish working reporting or access.
 3. **Choose priorities and channels.** Explain what to build on, why, what must happen first, and what to defer. Give each channel a job and each audience a useful message within the same brand story. Include durable content themes, voice, and evidence-backed claims. Put the weight on strategic choices rather than reciting research.
 4. **Define success.** Name a primary business outcome and supporting measures for each priority. Separate reach, adoption, and revenue where relevant. Identify tracking and proof gaps; set targets only when grounded in a baseline. Say what material changes would trigger a strategy review.
 5. **Recommend campaigns, not execution.** Name the smallest useful set of campaigns, the priority each serves, and its prerequisites. Extend an existing campaign where it fits. Hand off execution design to `oma-campaigns`, which uses the ideas catalog and plays as references. Do not create campaign records, agents, or jobs when only drafting a playbook.
-6. **Save and check.** Use `write_file` or `patch` on the fixed record. Preserve unrelated fields and do not migrate older records just to remove legacy metadata. Reopen with `read_file` and run the installed campaign helper's `validate playbook <path>` through `terminal`. Only remove the record on explicit request; don't follow paths outside `oma/playbook/`.
+6. **Save.** Use `write_file` or `patch` on the fixed record under `<home>/oma/playbook/`. Preserve unrelated fields and do not migrate older records just to remove legacy metadata. Do not follow paths outside that directory.
 
 ## Pitfalls
 
@@ -45,4 +45,4 @@ Save the singleton at `oma/playbook/config.yaml` using the existing `id`, `name`
 
 ## Verification
 
-Confirm the existing fields and requested inline text were saved. Report the strategic focus, priorities, recommended campaigns, and open prerequisites. Distinguish recommendations from provisioned work and do not reformat existing strategy just to match an example.
+After a save, reopen `oma/playbook/config.yaml` with `read_file` and confirm the requested inline text was saved. From the default profile, run `hermes --run-module hermes_cli.oma_campaigns validate playbook "<home>/oma/playbook/config.yaml"` in `terminal` (or use the command from the onboarding card). Report validation gaps rather than assuming success. Summarize the strategic focus, priorities, recommended campaigns, and open prerequisites. Distinguish recommendations from provisioned work.

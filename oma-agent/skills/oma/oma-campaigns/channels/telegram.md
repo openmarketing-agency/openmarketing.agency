@@ -3,7 +3,7 @@
 Checked 2026-12-04.
 
 ## Who publishes
-The publisher uses the campaign's authorized official connector and the account the user connected, whatever its name. New posts and replies follow the campaign's publication mode. Posts go to channels where the brand's bot is an admin.
+The publisher uses the campaign's authorized official connector and the account the user connected, whatever its name. Posts go to channels where the brand's bot is an admin.
 
 ## Rules
 - Never message people who didn't start the bot.
@@ -26,7 +26,7 @@ Kinds are explained in `references/social-publishing.md`.
 - Answer in the channel's discussion group where one exists; move to the bot chat only when the person starts it.
 
 ## Limits
-- At most 3 channel posts a day.
+- Suggested starting cadence: up to 3 channel posts a day.
 
 ## Sources to re-check
 - Telegram Bot API: https://core.telegram.org/bots/api

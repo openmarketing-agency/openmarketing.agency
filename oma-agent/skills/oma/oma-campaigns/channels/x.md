@@ -3,7 +3,7 @@
 Checked 2026-11-23.
 
 ## Who posts
-- The publisher uses the official API for original posts, threads, and supported replies or messages that satisfy X's automation rules. Follow the campaign mode for OMA approval.
+- The publisher uses the official API for original posts, threads, and supported replies or messages that satisfy X's automation rules.
 - Do not send automated replies or mentions to people who didn't ask to be contacted. DMs go only to people who asked, for example by replying to an offer. If an action is not permitted, skip it or hand it off only where permitted.
 
 ## Rules
@@ -13,7 +13,7 @@ Checked 2026-11-23.
 - Disclose paid partnerships.
 
 ## Limits
-- At most 5 original posts a day.
+- Suggested starting cadence: up to 5 original posts a day.
 - Automated replies to people who didn't ask: 0.
 
 ## Formats and media

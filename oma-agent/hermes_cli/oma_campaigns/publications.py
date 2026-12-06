@@ -264,6 +264,14 @@ def _agent_campaign() -> tuple[Path, str, str]:
     return profile.parent.parent, profile.name.split("__", 1)[0], profile.name
 
 
+def _with_approval_link(home: Path, campaign_id: str, record: dict) -> dict:
+    if record.get("status") != "pending_approval":
+        return record
+    from hermes_cli.oma_workspace.links import approval_path, link
+
+    return {**record, "approval_url": link(approval_path(campaign_id, record["id"]), home)}
+
+
 def get_publication(home: Path, campaign_id: str, agent_id: str, publication_id: str) -> dict:
     directory, config = _campaign(home, campaign_id)
     if agent_id not in config["agents"]:
@@ -294,7 +302,7 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
         scheduled_at = _canonical_schedule(draft["scheduled_at"])
         # Timing is mutable metadata, never part of the approved content/destination bytes.
         draft = {key: value for key, value in draft.items() if key != "scheduled_at"}
-    draft = account_choice.resolve(home, draft)
+    draft = account_choice.resolve(draft) if isinstance(draft, dict) else draft
     payload, ready, warnings = _prepare_draft(draft)
     yolo = config.get("mode", DEFAULT_CAMPAIGN_MODE) == "yolo"
     item_id = publication_id if publication_id is not None else uuid4().hex
@@ -305,8 +313,7 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
             _check_revision(row, revision)
             if row["status"] not in ("draft", "pending_approval"):
                 raise PublicationError(409, "Only drafts and publications awaiting approval can be edited.")
-        # A reviewer must pick among several connected accounts, even where approval is otherwise automatic.
-        automatic = ready and yolo and not _directory_terms(draft) and draft.get("account_choice") != "choose"
+        automatic = ready and yolo and not _directory_terms(draft)
         status = ("approved" if automatic else "pending_approval") if ready else "draft"
         if automatic:
             _publisher(home, config)
@@ -325,7 +332,8 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
                      (scheduled_at, int(scheduled_at is not None), item_id))
         conn.execute("INSERT INTO publication_revisions VALUES (?, ?, ?)", (item_id, revision, payload))
         record = _view(_row(conn, item_id))
-    record = _try_enqueue(home, directory, config, record) if automatic else record
+    if automatic:
+        record = _try_enqueue(home, directory, config, record)
     return {**record, "warnings": warnings} if warnings else record
 
 
@@ -867,7 +875,8 @@ def main(argv=None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     save = commands.add_parser("save", help="Submit a draft (JSON on stdin)",
         epilog="Optionally include scheduled_at as an ISO-8601 timestamp with an explicit UTC offset. "
-               "Every platform uses the same fields: platform, account, kind, content and, for a reply, target.")
+               "Choose one connected destination as account per save. Without an account, OMA saves a draft. "
+               "To publish to more than one account, submit a separate publication for each. Replies also require a target.")
     save.add_argument("--id")
     save.add_argument("--revision", type=int)
     commands.add_parser("show", help="Read a saved publication or draft by ID").add_argument("id")
@@ -886,11 +895,7 @@ def main(argv=None) -> int:
         if args.command in ("save", "show"):
             result = (save_publication(*scope, _input(), publication_id=args.id, revision=args.revision)
                       if args.command == "save" else get_publication(*scope, args.id))
-            if result.get("status") == "pending_approval":
-                # The exact review page, for a message that asks someone to approve it.
-                from hermes_cli.oma_workspace.links import approval_path, link
-
-                result = {**result, "approval_url": link(approval_path(scope[1], result["id"]), scope[0])}
+            result = _with_approval_link(*scope[:2], result)
         elif args.command == "facts":
             result = {"facts": listing_facts(scope[0], scope[1])}
         elif args.command == "claim":

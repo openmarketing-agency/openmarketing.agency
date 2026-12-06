@@ -1,6 +1,6 @@
 # Sources Template
 
-Save as `<target-root>/sources.yaml` before collecting. For `own`, use the [OMA Creatives](../SKILL.md#how-to-run) `collect sources` launcher command, then review the file and add verified profiles it could not know about. For a competitor or reference, write it from the target's `profile.md` and `gtm.md`.
+Save as `<target-root>/sources.yaml` before collecting. For `own`, use the [OMA Creatives](../SKILL.md#how-to-run) `collect sources` launcher command, then review the file and add verified profiles it could not know about. For a competitor, use its `profile.md` and `gtm.md`. For a reference brand, verify the profiles and advertiser identifiers from first-party public evidence instead; a reference has no profile or GTM report.
 
 ```yaml
 target: deckly                       # "own" or the competitor/reference id

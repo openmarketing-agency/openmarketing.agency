@@ -3,7 +3,7 @@
 Checked 2026-12-04.
 
 ## Who publishes
-The publisher uses the campaign's authorized official connector and the account the user connected, whatever its name. New posts and replies follow the campaign's publication mode. Every pin goes on one of the account's boards.
+The publisher uses the campaign's authorized official connector and the account the user connected, whatever its name. Every pin goes on one of the account's boards.
 
 ## Rules
 - Pins link to a page with the same product or idea the image shows.
@@ -27,7 +27,7 @@ Kinds are explained in `references/social-publishing.md`.
 - Pinterest has no comment replies or messages through the API; answer questions on the destination page.
 
 ## Limits
-- At most 5 pins a day.
+- Suggested starting cadence: up to 5 pins a day.
 
 ## Sources to re-check
 - Pinterest API, pins: https://developers.pinterest.com/docs/api/v5/pins-create

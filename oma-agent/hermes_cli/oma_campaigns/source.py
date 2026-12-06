@@ -18,7 +18,7 @@ PUBLICATION_APPROVAL_GUIDANCE = (
 )
 PUBLICATION_DELIVERY_GUIDANCE = (
     "After claiming the revision, verify only the exact saved destination: platform, account, and reply target if present. "
-    "The saved account is one the user connected to this campaign, picked by OMA or chosen in Approvals; its name or "
+    "Use the exact saved account connected to this campaign; its name or "
     "handle may differ from the brand's, so do not compare it with the brand or look for a better match. "
     "If the campaign's authorized connector matches that destination and permits the action, publish the saved content "
     "immediately and unchanged, with its media. Do not review, fact-check, or edit the content. Skip any editorial checks suggested by "

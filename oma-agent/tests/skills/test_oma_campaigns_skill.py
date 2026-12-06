@@ -1476,13 +1476,13 @@ def test_social_play_drafts_hourly_jobs_without_installing(bundle, run_campaign_
         assert all(entry["agent"] == f"demo__{owner}" for entry in entries)
         jobs.update((entry["job"]["id"], entry) for entry in entries)
     for job_id, owner in (("campaign-review", "orchestrator"), ("keyword-replies", "publisher")):
-        entry = jobs[job_id]
-        assert entry["agent"] == f"demo__{owner}"
-        job = entry["job"]
-        assert parse_schedule(job["schedule"])["kind"] == "cron"
-        assert job["schedule"].split()[1:] == ["*"] * 4
+        assert jobs[job_id]["agent"] == f"demo__{owner}"
+        job = jobs[job_id]["job"]
+        assert parse_schedule(job["schedule"])["kind"] == "cron" and job["schedule"].split()[1:] == ["*"] * 4
         assert "Verified Instagram comments" in job["prompt"]
         assert "Do not post or send messages" in job["prompt"]
+        assert "OMA publication workflow" in job["prompt"]
+        assert "publication mode" not in job["prompt"]
     assert jobs["performance-review"]["job"]["schedule"].split()[-1] != "*"
     assert campaign.read_bytes() == before
     assert not (home / "profiles").exists()

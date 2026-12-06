@@ -47,8 +47,8 @@ def check(draft: dict) -> tuple[list[str], list[str]]:
     if kind == "post":
         allowed = limits.get("media_kinds", [])
         if limits.get("media") == "required" and not media:
-            errors.append(f"{name} posts need {_either(allowed)} ({limits['formats']}). Use the brand's own assets "
-                          "first, or make the media, then save again with it in content.media "
+            errors.append(f"{name} posts need {_either(allowed)} ({limits['formats']}). Add a compatible cleared "
+                          "or original asset to content.media and save again "
                           f"(see {guide} and references/social-publishing.md).")
         wrong = sorted({item.get("kind") for item in media} - set(allowed))
         if wrong:

@@ -123,8 +123,8 @@ def _ctx(oc, brand, target, browser=None, fetcher=None):
     return oc.run.Context(brand, target, moment=NOW, fetcher=fetcher or FakeFetcher(), _browser=browser)
 
 
-def _validate(oc, brand, target):
-    done = subprocess.run([sys.executable, str(oc.scripts / "validate_creatives.py"), str(brand), target],
+def _validate(oc, brand, target, *flags):
+    done = subprocess.run([sys.executable, str(oc.scripts / "validate_creatives.py"), str(brand), target, *flags],
                           capture_output=True, text=True, check=False)
     return done.returncode, done.stdout
 
@@ -278,6 +278,20 @@ def test_deferred_ads_record_every_library_without_opening_a_browser(oc, monkeyp
     assert meta["coverage"]["note"] == "Ad libraries are collected after signup." and meta["ads"] == []
 
 
+def test_deferring_ads_preserves_existing_coverage_and_only_initializes_missing_libraries(oc, monkeypatch):
+    brand = _brand(oc.home)
+    root = brand / "research/own"
+    oc.store.dump(root / "sources.yaml", {"target": "own", "socials": {}})
+    index = root / "ads/meta/index.yaml"
+    oc.store.dump(index, {"coverage": oc.store.coverage("checked", "Prior check"), "ads": []})
+    before = index.read_bytes()
+    monkeypatch.setattr(oc.run, "open_browser", lambda *a, **k: pytest.fail("a deferred run opened a browser"))
+    results = {r["source"]: r for r in oc.run.run_ads(brand, "own", defer="Only posts were requested.")}
+    assert results["meta"]["preserved"] and results["meta"]["status"] == "checked"
+    assert index.read_bytes() == before
+    assert results["google"]["status"] == "not_checked"
+
+
 def test_unloaded_ad_results_are_not_recorded_as_no_ads(oc):
     brand = _brand(oc.home)
     for text, expected in (("Meta Ad Library  Search by keyword", "not_checked"), ("~0 results", "checked")):
@@ -391,6 +405,21 @@ def test_a_planned_and_collected_target_passes(oc):
     _collected(oc, brand)
     code, out = _validate(oc, brand, "own")
     assert code == 0, out
+
+
+@pytest.mark.parametrize(("scope", "other", "message"), [
+    ("posts", "ads", "ads/meta: no index.yaml"),
+    ("ads", "socials", "socials/pinterest: listed in sources.yaml but not collected"),
+])
+def test_fresh_scoped_collection_validates_without_unrelated_indexes(oc, scope, other, message):
+    brand = _brand(oc.home)
+    root = _collected(oc, brand)
+    for path in (root / other).glob("*/index.yaml"):
+        path.unlink()
+    code, out = _validate(oc, brand, "own", "--scope", scope)
+    assert code == 0, out
+    code, out = _validate(oc, brand, "own")
+    assert code == 1 and message in out
 
 
 def test_a_summary_without_collections_fails(oc):

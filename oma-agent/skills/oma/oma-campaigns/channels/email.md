@@ -3,7 +3,7 @@
 Checked 2026-11-23. Covers newsletters, lifecycle email (welcome, abandoned cart, win-back) and one-to-one outreach.
 
 ## Who sends
-The publisher uses the authorized sending service or mailbox. New outbound sends follow the campaign's publication mode; preparing a draft or editing an existing authorized sequence without sending or activating it does not need publication approval.
+The publisher uses the authorized sending service or mailbox. Submit new outbound sends through OMA; preparing a draft or editing an existing authorized sequence without sending or activating it does not need publication approval.
 
 Newsletters also follow `channels/newsletter.md`.
 

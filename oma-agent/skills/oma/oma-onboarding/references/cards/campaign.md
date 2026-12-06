@@ -13,7 +13,7 @@ Honor the reviewed evidence, first deliverable, and write scope where supplied. 
 
 Write the full definition to `oma/staging/{campaign}.yaml` using the existing campaign fields. Use `goals` for the target audience, outcome and how it will be measured. Order `plans` around work that can start now, prerequisites and approvals for later steps, how to verify the result, and what to repeat. Give each step a short label, a role, a concrete output, and a fallback when a dependency can block it. For a prelaunch or release campaign, use the capture, readiness, distribution, release and measurement stages in the tool guide. If the scope ends at prelaunch, include the handoff conditions for the release.
 
-For a broad social or community campaign, give every connected or verified social account its work in `plans`, following the social rules in the campaign **Procedure** step 3: use the connected account whatever its name, build an empty account from its first post, and work Reddit through the connected account in existing subreddits. Name accounts by platform, never by a handle from brand research. Give each platform a step that names the format its channel rules require and who makes the media (brand assets first), and give community roles the public-question rule from `references/social-publishing.md` in `oma-campaigns`.
+For a broad social or community campaign, cover the platforms that fit the objective in `plans`, including how to grow an empty account when it makes sense. For Reddit, work in relevant existing subreddits. Name platforms without assuming brand-research handles are connected. Give each platform a compatible format, a media owner, and a fallback asset or format. Use `references/social-publishing.md` in `oma-campaigns` for agent-selected destinations and the public-question rule.
 
 For an SEO campaign, follow **Plan an SEO campaign** in the SEO capabilities guide:
 
@@ -24,7 +24,7 @@ For an SEO campaign, follow **Plan an SEO campaign** in the SEO capabilities gui
 - Name the leading and lagging KPIs for each owned area, with targets only after the baseline.
 - Run the campaign review weekly. When a task finishes, the orchestrator may queue the next step of the roadmap at once instead of waiting for the review. No SEO check runs more often than daily.
 
-Write each agent’s `config.yaml` and brand-specific `SOUL.md` with the needed toolsets and exact bundled `oma_skills` and honor the role’s `skills.enabled` policy. Give the review role a bounded job that reads the saved campaign `plans`, existing evidence and the board. It should queue the next missing deliverable and avoid duplicating open work. Use the existing job fields and spread checks across different times from other campaigns' jobs. Respect the campaign mode's scheduling rules.
+Write each agent’s `config.yaml` and brand-specific `SOUL.md` with the needed toolsets and exact bundled `oma_skills` and honor the role’s `skills.enabled` policy. Give the review role a bounded job that reads the saved campaign `plans`, existing evidence and the board. It should queue the next missing deliverable and avoid duplicating open work. Use the existing job fields and spread checks across different times from other campaigns' jobs. Declare the jobs only; OMA controls scheduling.
 
 Do not edit the draft or provision: once every campaign card is done, the board replaces each draft with its staged definition and installs it paused.
 

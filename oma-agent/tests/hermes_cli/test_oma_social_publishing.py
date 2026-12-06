@@ -1,6 +1,7 @@
 """Social publications fit their platform, go out from the right connected account, and wait out platform limits."""
 
 from datetime import UTC, datetime, timedelta
+import json
 from pathlib import Path
 import re
 import sqlite3
@@ -11,9 +12,11 @@ from hermes_cli import kanban_db
 from hermes_cli.config import atomic_config_write
 from hermes_cli.kanban_db_connect import connect_closing
 from hermes_cli.kanban_db_dispatch import dispatch_once
-from hermes_cli.oma_campaigns import account_choice, platform_rules, publications
+from hermes_cli.oma_campaigns import platform_rules, publications
 from hermes_cli.oma_campaigns.source import read_mapping
-from tests.oma_campaign_fixtures import bundle
+from tests import oma_campaign_fixtures
+
+bundle = oma_campaign_fixtures.bundle
 
 AUTHOR = "demo__worker"
 PUBLISHER = "demo__publisher"
@@ -52,6 +55,7 @@ def _campaign(bundle, mode: str = "approve", brand: dict | None = None) -> Path:
      "not document"),
     (_post("instagram", " ".join(f"#tag{n}" for n in range(31)), media=[IMAGE]), "at most 30 hashtags"),
     (_post("youtube", media=[{"asset_id": "v", "kind": "video", "url": "https://cdn.example/v.mp4"}]), "need a title"),
+    (_post("youtube", title="Launch", media=[IMAGE]), "YouTube posts take a video, not image"),
     (_post("tiktok", media=[{"asset_id": "v", "kind": "video", "url": "https://cdn.example/v.mp4"}, IMAGE]),
      "exactly one video"),
     (_post("telegram", "x" * 1100, media=[IMAGE]), "captions with media are at most 1,024"),
@@ -78,63 +82,86 @@ def test_every_platform_has_a_channel_file_that_covers_formats_refusals_and_publ
         assert re.search(r"^Checked \d{4}-\d{2}-\d{2}\.$", text, re.MULTILINE), platform
 
 
-@pytest.mark.parametrize("options, expected, choice", [
-    (ACCOUNTS[:1], "1784", "only"),
-    ([*ACCOUNTS, {"id": "1786", "name": "CLOZVA", "handle": "clozva_shop"}], "1786", "brand"),
-    ([*ACCOUNTS, {"id": "1787", "name": "Studio", "handle": "clozvaa"}], "1787", "brand"),
-    ([*ACCOUNTS, {"id": "1788", "name": "Clozva", "handle": "clozva"}, {"id": "1789", "handle": "clozvaofficial"}], "1788", "brand"),
-    (ACCOUNTS, None, "choose"),
-    ([{"id": "1", "handle": "clozvashop"}, {"id": "2", "handle": "clozvastore"}], None, "choose"),
-])
-def test_the_account_is_the_only_connected_one_or_the_brand_match_or_the_reviewers_choice(options, expected, choice):
-    account, how = account_choice.pick(options, {"clozva"}, set())
-    assert (account and account["id"], how) == (expected, choice)
-
-
-def test_the_verified_profile_on_the_same_platform_counts_as_the_brand(tmp_path):
-    atomic_config_write(tmp_path / "oma/brand/config.yaml", {"name": "Retail Co", "social": [
-        {"platform": "instagram", "status": "verified", "url": "https://www.instagram.com/sneakerlab/"},
-        {"platform": "x", "status": "verified", "url": "https://x.com/shiva.r"}]})
-    names, handles = account_choice.brand_terms(tmp_path, "instagram")
-    assert (names, handles) == ({"retailco"}, {"sneakerlab"})
-    assert account_choice.pick(ACCOUNTS, names, handles)[0]["id"] == "1785"
-
-
 @pytest.mark.parametrize("mode", ["approve", "yolo"])
-def test_a_reviewer_chooses_the_account_when_none_matches_the_brand(bundle, clock, mode):
-    home = _campaign(bundle, mode, {"id": "brand", "name": "Clozva", "description": "Clogs."})
-    saved = publications.save_publication(home, "demo", AUTHOR, {
-        **_post("instagram", media=[IMAGE]), "account": {"id": "ignored"}, "account_options": ACCOUNTS})
-    assert saved["status"] == "pending_approval" and saved["task_id"] is None
-    assert saved["account_choice"] == "choose" and "account" not in saved and saved["account_options"] == ACCOUNTS
-    for wrong in (None, "9999"):
-        with pytest.raises(publications.PublicationError, match="Choose which connected account"):
-            publications.approve_publication(home, "demo", saved["id"], 1, "operator", account_id=wrong)
-    approved = publications.approve_publication(home, "demo", saved["id"], 1, "operator", account_id="1785")
-    assert approved["revision"] == 1 and approved["account"] == ACCOUNTS[1]
-    assert approved["account_choice"] == "chosen" and "account_options" not in approved and approved["task_id"]
-    claimed = publications.claim_publication(home, "demo", PUBLISHER, saved["id"], 1)
-    assert claimed["account"] == ACCOUNTS[1]
+def test_agent_can_submit_separate_publications_to_two_explicit_accounts(bundle, clock, mode):
+    home = _campaign(bundle, mode, {"id": "brand", "name": "Sneaker Lab", "description": "Clogs.",
+                                    "channels": {"social": [{"platform": "instagram", "status": "verified",
+                                                             "url": "https://www.instagram.com/sneakerlab/"}]}})
+    draft = {**_post("instagram", media=[IMAGE]), "account_options": [*ACCOUNTS, ACCOUNTS[0]],
+             "scheduled_at": "2035-01-01T01:00:00Z"}
+    first = publications.save_publication(home, "demo", AUTHOR, {**draft, "account": ACCOUNTS[0]})
+    assert [item["account"] for item in publications.list_publications(home, "demo")["publications"]] == ACCOUNTS[:1]
+    second = publications.save_publication(home, "demo", AUTHOR, {**draft, "account": ACCOUNTS[1]})
+    assert [first["account"], second["account"]] == ACCOUNTS
+    assert first["id"] != second["id"]
+    assert first["scheduled_at"] == second["scheduled_at"] == "2035-01-01T01:00:00+00:00"
+    listed = publications.list_publications(home, "demo")["publications"]
+    assert {item["id"]: item["account"] for item in listed} == {first["id"]: ACCOUNTS[0], second["id"]: ACCOUNTS[1]}
+    if mode == "approve":
+        assert first["status"] == second["status"] == "pending_approval"
+        assert not first["task_id"] and not second["task_id"]
+        first = publications.approve_publication(home, "demo", first["id"], 1, "operator", schedule_version=1)
+        still_pending = publications.get_publication(home, "demo", AUTHOR, second["id"])
+        assert still_pending["status"] == "pending_approval" and still_pending["task_id"] is None
+        second = publications.approve_publication(home, "demo", second["id"], 1, "operator", schedule_version=1)
+    assert first["task_id"] and second["task_id"] and first["task_id"] != second["task_id"]
 
 
-def test_a_brand_account_is_picked_and_a_named_account_needs_no_choice(bundle, clock):
+@pytest.mark.parametrize("options", [ACCOUNTS[:1], ACCOUNTS])
+@pytest.mark.parametrize("kind", ["post", "reply"])
+def test_options_without_an_explicit_account_remain_an_unqueued_draft(bundle, clock, options, kind):
+    home = _campaign(bundle, "yolo", {"id": "brand", "name": "Shiva", "description": "Clogs."})
+    draft = {"kind": kind, "platform": "x", "content": {"text": "Thanks!"}, "account_options": options}
+    if kind == "reply":
+        draft["target"] = {"id": "original-comment"}
+    saved = publications.save_publication(home, "demo", AUTHOR, draft)
+    assert saved["status"] == "draft" and saved["task_id"] is None
+    assert "account" not in saved and "account_choice" not in saved
+    assert publications.list_publications(home, "demo")["publications"] == []
+    selected = publications.save_publication(home, "demo", AUTHOR, {**draft, "account": options[-1]},
+                                             publication_id=saved["id"], revision=1)
+    assert selected["id"] == saved["id"] and selected["revision"] == 2
+    assert selected["account"] == options[-1] and selected["task_id"]
+    assert len(publications.list_publications(home, "demo")["publications"]) == 1
+
+
+def test_save_command_returns_only_the_explicit_accounts_approval_link(bundle, clock, monkeypatch, capsys):
+    home = _campaign(bundle)
+    draft = {**_post("x"), "account_options": ACCOUNTS, "account": ACCOUNTS[0]}
+    monkeypatch.setattr(publications, "_agent_campaign", lambda: (home, "demo", AUTHOR))
+    monkeypatch.setattr(publications, "_input", lambda: draft)
+    capsys.readouterr()
+    assert publications.main(["save"]) == 0
+    saved = json.loads(capsys.readouterr().out)
+    assert saved["account"] == ACCOUNTS[0] and saved["id"] in saved["approval_url"]
+    assert "publications" not in saved
+
+
+def test_an_explicit_account_is_checked_against_options_when_provided(bundle, clock):
     home = _campaign(bundle, "yolo", {"id": "brand", "name": "Clozva", "description": "Clogs."})
-    options = [*ACCOUNTS, {"id": "1790", "name": "Clozva Official", "handle": "clozva.official"}]
-    saved = publications.save_publication(home, "demo", AUTHOR, {**_post("instagram", media=[IMAGE]),
-                                                                  "account_options": options})
-    assert saved["account"]["id"] == "1790" and saved["account_choice"] == "brand" and saved["task_id"]
+    draft = {**_post("instagram", media=[IMAGE]), "account_options": ACCOUNTS}
+    explicit = publications.save_publication(home, "demo", AUTHOR, {**draft, "account": {"id": "1785"}})
+    assert explicit["account"] == ACCOUNTS[1] and explicit["task_id"] and "publications" not in explicit
+    with pytest.raises(ValueError, match="not in the campaign"):
+        publications.save_publication(home, "demo", AUTHOR, {**draft, "account": {"id": "9999"}})
     # Only OMA sets account_choice; an agent's value is dropped.
     single = publications.save_publication(home, "demo", AUTHOR, {**_post("x"), "account_choice": "choose",
                                                                    "account": {"id": "only"}})
     assert single["account"] == {"id": "only"} and "account_choice" not in single and single["task_id"]
+    assert len(publications.list_publications(home, "demo")["publications"]) == 2
 
 
 def test_a_text_only_instagram_post_is_refused_with_what_to_fix(bundle, clock):
     home = _campaign(bundle)
-    with pytest.raises(publications.PublicationError, match="Use the brand's own assets first") as refused:
+    with pytest.raises(publications.PublicationError, match="Add a compatible cleared or original asset") as refused:
         publications.save_publication(home, "demo", AUTHOR, {**_post("instagram"), "account": {"id": "1"}})
     assert refused.value.status == 422
     assert publications.list_publications(home, "demo")["publications"] == []
+    media = {**IMAGE, "url": "https://cdn.example/illustrated-hero.jpg", "alt_text": "Illustration of a lime clog."}
+    saved = publications.save_publication(home, "demo", AUTHOR, {
+        **_post("instagram", media=[media]), "account": {"id": "1"},
+    })
+    assert saved["id"]
     advised = publications.save_publication(home, "demo", AUTHOR, {**_post("x", "z" * 300), "account": {"id": "1"}})
     assert advised["warnings"] == ["Over 280 characters needs X Premium on the connected account."]
     with pytest.raises(publications.PublicationError, match="already names its account"):
@@ -148,6 +175,27 @@ def _running_claim(home: Path, publication: dict) -> tuple[str, str]:
         assert spawned == [publication["task_id"]]
     claim = publications.claim_publication(home, "demo", PUBLISHER, publication["id"], publication["revision"])
     return publication["task_id"], claim["claim_token"]
+
+
+def test_waiting_for_one_delivery_does_not_repeat_the_successful_account(bundle, clock):
+    home = _campaign(bundle)
+    first, second = [publications.save_publication(home, "demo", AUTHOR, {**_post("x"), "account": account})
+                     for account in ACCOUNTS]
+    first = publications.approve_publication(home, "demo", first["id"], 1, "operator")
+    _, first_token = _running_claim(home, first)
+    done = publications.finish_publication(home, "demo", PUBLISHER, first["id"], 1, first_token,
+                                           {"provider_id": "first-post-id"})
+    assert done["status"] == "published"
+    second = publications.approve_publication(home, "demo", second["id"], 1, "operator")
+    _, second_token = _running_claim(home, second)
+    waiting = publications.retry_publication(home, "demo", PUBLISHER, second["id"], 1, second_token,
+                                             "2035-01-01T01:00:00Z", "Rate limited")
+    assert waiting["delivery_waits"] == 1 and waiting["account"] == ACCOUNTS[1]
+    clock[0] += timedelta(hours=1, minutes=1)
+    _, token = _running_claim(home, waiting)
+    publications.finish_publication(home, "demo", PUBLISHER, second["id"], 1, token,
+                                    {"provider_id": "second-post-id"})
+    assert publications.get_publication(home, "demo", AUTHOR, first["id"]) == done
 
 
 def test_a_platform_limit_holds_the_card_until_its_reset_time_then_hands_it_back(bundle, clock):
@@ -193,8 +241,13 @@ def test_agents_are_told_how_to_pick_accounts_media_and_waits(bundle):
     home = _campaign(bundle)
     writer = (home / "profiles/demo__worker/SOUL.md").read_text(encoding="utf-8")
     publisher = (home / "profiles/demo__publisher/SOUL.md").read_text(encoding="utf-8")
-    assert "`account_options`" in writer and "Never take the account from a handle in brand research" in writer
-    assert str(home / "oma/brand") in writer and "Show the real product from brand photos" in writer
+    assert "Never take the account from a handle in brand research" in writer
+    assert "one explicit `account` per save" in writer
+    assert "save a separate publication for each account" in writer
+    assert str(home / "oma/brand") in writer
+    assert "Use what fits the brief" in writer
+    assert "Make illustrative mockups distinct from actual product evidence" in writer
+    assert "If media is missing, make a simpler compatible asset" in writer
     assert "invite the person to message the brand" in writer
     assert "do not compare it with the brand" in publisher and "Never drop media" in publisher
     body = publications._task_body("pub-example", 3)

@@ -3,7 +3,7 @@
 Checked 2026-12-04.
 
 ## Who publishes
-The publisher uses the campaign's authorized official connector and the account the user connected, whatever its name. New posts and replies follow the campaign's publication mode. A company page needs an admin on the connected member; posting as a member uses the member's own permission.
+The publisher uses the campaign's authorized official connector and the account the user connected, whatever its name. A company page needs an admin on the connected member; posting as a member uses the member's own permission.
 
 ## Rules
 - No scraping, automated connection requests, or automated messages.
@@ -30,7 +30,7 @@ Kinds are explained in `references/social-publishing.md`.
 - A person sends the message from LinkedIn; the API can't.
 
 ## Limits
-- At most 1 company post a day.
+- Suggested starting cadence: up to 1 company post a day.
 - Automated messages: 0.
 
 ## Sources to re-check
