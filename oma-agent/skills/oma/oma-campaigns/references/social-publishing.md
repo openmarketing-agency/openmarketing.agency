@@ -6,11 +6,11 @@ How social and community campaigns pick the account, get media, wait out platfor
 
 The agent chooses the destination before saving. OMA delivers only to the account named in the publication:
 
-1. **New post:** Use the connector's read-only account tool to find the campaign's connected accounts on the platform. Follow any destination the user named; otherwise choose which accounts fit the brief and audience. Don't match against brand handles or assume every connection should get the post. Adapt the copy for each audience when useful. Save a separate publication for each selected account, with one explicit `account` per save.
-2. **Reply or edit:** Use only the account associated with the original post or conversation. If you can't identify it, keep the reply as a draft and say what's missing rather than guessing or sending it from several accounts.
+1. **New post:** Use the connector's read-only account tool to identify the campaign's connected accounts on the platform, not to prove write capability. Honor any destination or restriction from the user. Otherwise use the campaign's connected account when it fits the brief and supports the intended action, even if the handle differs from brand research. Don't ask for confirmation just because of the handle or post to every account. Save a separate publication for each selected destination, with one explicit `account` per save.
+2. **Reply or edit:** Use only the account associated with the original post or conversation. Never substitute another account when a named or original destination is unavailable. Keep the draft and follow the [blocked-work handoff](../channels/README.md#when-only-a-person-can-unblock-the-work) if the team can't resolve the target or access.
 3. **Read back:** Record each publication ID and destination. An options list by itself does not route or duplicate a draft. If one delivery needs a retry, use its own publication ID.
 
-Plans, jobs and personas name the platform ("the connected Instagram account"), not a handle from brand research. The publisher posts from the approved account and never compares it with the brand name.
+Plans, jobs and personas name the platform ("the connected Instagram account") or a verified, specified target, not a handle copied from brand research. The publisher verifies write access to the exact approved account and sends only the approved revision unchanged.
 
 ## Media before words
 
@@ -43,7 +43,7 @@ Every refusal is one of five kinds:
 
 An unclear outcome, such as a timeout, is checked on the platform before anything else. Never send twice.
 
-When a person must act, the orchestrator puts a card on the campaign board with the original message, the approved reply and the link, so they can send it from the app.
+When a person must act, use the [blocked-work handoff](../channels/README.md#when-only-a-person-can-unblock-the-work). For a permitted manual reply, include the original message link and the approved reply; a handoff never bypasses a pending OMA decision.
 
 ## Public questions
 

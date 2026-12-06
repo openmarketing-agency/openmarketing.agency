@@ -15,6 +15,14 @@ BOARD = "campaign-demo"
 ORCHESTRATOR, WORKER, _ = oma_campaign_fixtures.DEMO_AGENTS
 
 
+def test_installed_orchestrator_can_use_the_connected_destination_without_reconfirmation(bundle):
+    home, _, main = bundle
+    assert main(["install", "demo"]) == 0
+    soul = (home / f"profiles/{ORCHESTRATOR}/SOUL.md").read_text(encoding="utf-8")
+    assert "use a suitable campaign-connected destination without asking again" in soul
+    assert "do not substitute another destination" in soul
+
+
 @pytest.fixture
 def campaign(bundle):
     _, source, main = bundle
@@ -24,7 +32,7 @@ def campaign(bundle):
     return main
 
 
-def test_worker_completion_queues_orchestrator_review(campaign):
+def test_worker_completion_dispatches_a_plan_advancing_follow_up(campaign):
     assert campaign(["lifecycle", "demo", "resumed"]) == 0
     with connect_closing(board=BOARD) as conn:
         task_id = kb.create_task(conn, title="Check indexing", assignee=WORKER, created_by=ORCHESTRATOR)
@@ -35,9 +43,10 @@ def test_worker_completion_queues_orchestrator_review(campaign):
         assert not kb.complete_task(conn, task_id, summary="Replay.", expected_run_id=claim.current_run_id)
 
     with connect_closing(board=BOARD) as conn:
-        review, = [task for task in kb.list_tasks(conn) if task.id != task_id]
-        assert review.assignee == ORCHESTRATOR and review.status == "ready"
-        assert list_notify_subs(conn, review.id) == []
+        follow_up, = [task for task in kb.list_tasks(conn) if task.id != task_id]
+        assert follow_up.title.startswith("Follow up")
+        assert follow_up.assignee == ORCHESTRATOR and follow_up.status == "ready"
+        assert list_notify_subs(conn, follow_up.id) == []
         assert len(list_notify_subs(conn, task_id)) == 1
         turns = []
 
@@ -46,39 +55,66 @@ def test_worker_completion_queues_orchestrator_review(campaign):
 
         dispatch_once(conn, board=BOARD, spawn_fn=spawn)
         (claimed, context), = turns
-        assert (claimed.id, claimed.assignee) == (review.id, ORCHESTRATOR)
+        assert (claimed.id, claimed.assignee) == (follow_up.id, ORCHESTRATOR)
         assert task_id in context and "The sitemap is indexed." in context
-        assert kb.complete_task(conn, review.id, summary="Evidence checked.", expected_run_id=claimed.current_run_id)
-        assert {task.id for task in kb.list_tasks(conn)} == {task_id, review.id}
+        assert "campaign goals and plan" in context and "Queue the next" in context
+        assert "Blocked" in context and "human input" in context
+        assert kb.complete_task(conn, follow_up.id, summary="No work is due.", expected_run_id=claimed.current_run_id)
+        assert {task.id for task in kb.list_tasks(conn)} == {task_id, follow_up.id}
 
 
-@pytest.mark.parametrize(("board", "assignee"), [("default", WORKER), (BOARD, ORCHESTRATOR), (BOARD, "outsider")])
-def test_unrelated_completions_do_not_queue_reviews(campaign, board, assignee):
+def test_follow_up_can_wait_for_human_input_without_holding_independent_work(campaign):
+    assert campaign(["lifecycle", "demo", "resumed"]) == 0
+    with connect_closing(board=BOARD) as conn:
+        task_id = kb.create_task(conn, title="Prepare a video draft", assignee=WORKER)
+        assert kb.complete_task(conn, task_id, summary="Video ready; no channel is connected.")
+        follow_up, = [task for task in kb.list_tasks(conn) if task.id != task_id]
+        claim = kb.claim_task(conn, follow_up.id, expect_assignee=ORCHESTRATOR)
+        assert claim is not None
+        assert kb.block_task(
+            conn, follow_up.id, kind="needs_input", reason="Connect the campaign's YouTube channel.",
+            expected_run_id=claim.current_run_id,
+        )
+        independent = kb.create_task(conn, title="Draft the next Instagram post", assignee=WORKER)
+        kb.recompute_ready(conn)
+        done = kb.get_task(conn, task_id)
+        blocked = kb.get_task(conn, follow_up.id)
+        assert done is not None and done.status == "done"
+        assert blocked is not None and (blocked.status, blocked.block_kind) == ("blocked", "needs_input")
+        assert kb.claim_task(conn, follow_up.id) is None
+        assert kb.claim_task(conn, independent, expect_assignee=WORKER) is not None
+
+
+@pytest.mark.parametrize(("board", "assignee", "author"), [
+    ("default", WORKER, None), (BOARD, ORCHESTRATOR, None), (BOARD, "outsider", None),
+    (BOARD, WORKER, "oma-completion-review"), (BOARD, WORKER, "oma-completion-follow-up"),
+])
+def test_unrelated_completions_do_not_queue_follow_ups(campaign, board, assignee, author):
     with connect_closing(board=board) as conn:
-        task_id = kb.create_task(conn, title="Unrelated task", assignee=assignee)
+        task_id = kb.create_task(conn, title="Unrelated task", assignee=assignee, created_by=author)
         assert kb.complete_task(conn, task_id, summary="Done.")
         assert [task.id for task in kb.list_tasks(conn)] == [task_id]
 
 
-def test_completion_while_paused_queues_review_without_starting_it(campaign):
+def test_completion_while_paused_queues_follow_up_without_starting_it(campaign):
     with connect_closing(board=BOARD) as conn:
         task_id = kb.create_task(conn, title="Check indexing", assignee=WORKER)
         assert kb.complete_task(conn, task_id, summary="Manually confirmed.")
-        review, = [task for task in kb.list_tasks(conn) if task.id != task_id]
-        assert kb.claim_task(conn, review.id) is None
+        follow_up, = [task for task in kb.list_tasks(conn) if task.id != task_id]
+        assert kb.claim_task(conn, follow_up.id) is None
     assert campaign(["lifecycle", "demo", "resumed"]) == 0
     with connect_closing(board=BOARD) as conn:
-        assert kb.claim_task(conn, review.id, expect_assignee=ORCHESTRATOR) is not None
+        assert kb.claim_task(conn, follow_up.id, expect_assignee=ORCHESTRATOR) is not None
 
 
-def test_control_mode_does_not_dispatch_the_automatic_review(campaign):
+def test_control_mode_does_not_dispatch_the_automatic_follow_up(campaign):
     assert campaign(["mode", "demo", "control"]) == 0
     assert campaign(["lifecycle", "demo", "resumed"]) == 0
     with connect_closing(board=BOARD) as conn:
         task_id = kb.create_task(conn, title="Check indexing", assignee=WORKER)
         assert kb.complete_task(conn, task_id, summary="Manually confirmed.")
-        review, = [task for task in kb.list_tasks(conn) if task.id != task_id]
-        assert kb.claim_task(conn, review.id) is None
+        follow_up, = [task for task in kb.list_tasks(conn) if task.id != task_id]
+        assert kb.claim_task(conn, follow_up.id) is None
         turns = []
         result = dispatch_once(conn, board=BOARD, spawn_fn=lambda task, _: turns.append(task.id))
         assert not turns and not result.spawned

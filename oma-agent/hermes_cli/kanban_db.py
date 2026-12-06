@@ -2660,7 +2660,7 @@ def complete_task(
     acceptance = prepare_acceptance(conn, task_id, expected_run_id, metadata)
     if acceptance is False:
         return False
-    from hermes_cli.oma_campaigns.completion import queue_completion_review
+    from hermes_cli.oma_campaigns.completion import queue_completion_follow_up
 
     with write_txn(conn):
         # Hard invariant even for human review approval: a parent may have
@@ -2721,7 +2721,7 @@ def complete_task(
             _completed_event_payload(result, event_summary, verified_cards, metadata),
             run_id=run_id,
         )
-        queue_completion_review(conn, task_id)
+        queue_completion_follow_up(conn, task_id)
     _flag_phantom_prose_refs(conn, task_id, run_id, summary, result, verified_cards)
     # Success wipes the breaker counter (history stays on the event log).
     _clear_failure_counter(conn, task_id)
