@@ -2,7 +2,7 @@
 
 Two complete threads showing architecture + post craft, in the blunt indie-founder voice from the
 earlier skills (short, dry, no exclamation marks, concrete). Plus a "should've been one post"
-contrast. Your output uses the loaded `voice.md`.
+contrast. Your output uses the loaded voice.
 
 ---
 

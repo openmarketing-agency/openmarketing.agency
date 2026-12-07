@@ -1,7 +1,7 @@
 # Examples — engagement in practice
 
 Worked replies/comments showing voice-consistency, the type playbook, and honest scope. Two voices in
-context (your output uses the loaded `voice.md`).
+context (your output uses the loaded voice).
 
 ---
 

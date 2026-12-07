@@ -1,6 +1,6 @@
 # Social Recipes
 
-Adaptable prompt patterns for the common social jobs. Fill the brackets from `brand-profile.md`
+Adaptable prompt patterns for the common social jobs. Fill the brackets from the brand profile
 (colours, style) and the post context. Set the aspect ratio for the platform; verify any text/data.
 
 > Patterns, not magic strings — adapt to the brand and re-verify model behavior quarterly.

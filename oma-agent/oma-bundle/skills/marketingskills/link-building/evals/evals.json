@@ -4,9 +4,9 @@
     {
       "id": 1,
       "prompt": "Our pricing page is stuck at position 9 for 'invoicing software for freelancers'. Help me build backlinks to it.",
-      "expected_output": "Should check for product-marketing.md first. Should confirm links are the bottleneck before outreach: check the page is indexed and matches intent, then run a page-level link gap against the pages that outrank it rather than comparing domain ratings. Should recommend internal links from strong pages to the pricing page. Should note that a pricing page rarely earns links directly, so link-earning assets need internal links to carry authority across. Should start with low-effort tactics (unlinked mentions, partner and integration pages, moved links, best-X lists) and give a tactic mix, a qualified prospect approach, outreach drafts for approval, and measurement for referring domains, rankings, and AI mentions.",
+      "expected_output": "Should read the OMA brand context first. Should confirm links are the bottleneck before outreach: check the page is indexed and matches intent, then run a page-level link gap against the pages that outrank it rather than comparing domain ratings. Should recommend internal links from strong pages to the pricing page. Should note that a pricing page rarely earns links directly, so link-earning assets need internal links to carry authority across. Should start with low-effort tactics (unlinked mentions, partner and integration pages, moved links, best-X lists) and give a tactic mix, a qualified prospect approach, outreach drafts for approval, and measurement for referring domains, rankings, and AI mentions.",
       "assertions": [
-        "Checks for product-marketing.md",
+        "Reads the OMA brand context",
         "Runs a page-level link gap before recommending outreach",
         "Checks the page itself (intent, indexing) before blaming links",
         "Recommends internal links to the target page",

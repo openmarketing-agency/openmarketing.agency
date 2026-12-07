@@ -36,8 +36,12 @@ Followers are the **business** asset (LIVE/Shop/owned audience), not the reach m
 model: `references/the-growth-engine.md`.)
 
 ## Step 0 — Read the foundation + the current state
+**OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
-Load `brand-profile.md`, `social-strategy.md`, `audience.md`. Get the **goal** and the **current
+In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+
+Load the brand profile, the social strategy, the audience profile. Get the **goal** and the **current
 state** from WoopSocial post analytics (views, likes, comments, shares, saves) plus native TikTok
 analytics for completion %, rewatches, traffic source, and follows-per-video — those are not stored
 in WoopSocial. Never fabricate.

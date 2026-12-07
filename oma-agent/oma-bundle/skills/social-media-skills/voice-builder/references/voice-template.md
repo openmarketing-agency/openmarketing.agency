@@ -1,10 +1,10 @@
-# voice.md Template
+# Voice Guide Template
 
 The output of this skill. It must be **operational** — rules a writer or another skill can
 follow — not a personality essay. Every rule should trace back to a sample. Keep it tight;
 downstream skills read it on every task.
 
-Copy everything below the line into `voice.md` and fill it in.
+Fill in everything below the line, then save it as the voice section of the brand knowledge base through `oma-brand`.
 
 ---
 

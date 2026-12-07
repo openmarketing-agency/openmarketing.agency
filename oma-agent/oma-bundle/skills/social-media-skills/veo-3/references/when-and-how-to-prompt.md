@@ -58,5 +58,5 @@ Avoid vague one-liners — Veo rewards specific direction.
 
 ## Brand-grounded
 
-Read `brand-profile.md` — bake the brand's **visual style, palette, tone, do/don't** into the prompt so
+Read the brand profile — bake the brand's **visual style, palette, tone, do/don't** into the prompt so
 the clip looks like the brand, not generic stock.

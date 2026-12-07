@@ -35,7 +35,7 @@ Four questions, answered before prompting:
    nothing. Name the one.
 3. **Format / aspect ratio** for the destination — 1:1, 4:5 (feed portrait/carousel), 9:16 (Stories/
    Reels/TikTok), 16:9 (thumbnail/landscape), 2:3/3:4 (Pinterest/poster). Decide up front.
-4. **Brand look.** Pull from `brand-profile.md` — palette, visual style, typographic feel, do/don't —
+4. **Brand look.** Pull from the brand profile — palette, visual style, typographic feel, do/don't —
    so the image looks like the brand, not generic. (Or capture it as a reference image / brand model in
    the tool.)
 

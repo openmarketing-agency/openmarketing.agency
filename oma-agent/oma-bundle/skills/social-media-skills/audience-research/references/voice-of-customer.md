@@ -52,7 +52,7 @@ brand talking to itself. The audience says "I'm drowning in receipts." Use *that
 
 ## The language bank (what to hand downstream)
 
-A section in `audience.md` like:
+A section in the audience profile like:
 
 ```
 LANGUAGE BANK

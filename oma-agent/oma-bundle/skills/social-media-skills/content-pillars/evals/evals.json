@@ -11,7 +11,7 @@
         "mines positioning, POV, audience pains, and proof for candidates",
         "selects 3-5 pillars that each pass the ownable/relevant/strategic/sustainable test",
         "identifies exactly one signature pillar",
-        "writes a content-pillars.md following the template"
+        "saves the content pillars to the playbook strategy through oma-playbook, following the template"
       ]
     },
     {
@@ -72,7 +72,7 @@
     {
       "name": "existing-pillars-loaded",
       "input": "Plan my month.",
-      "context": "A current content-pillars.md already exists.",
+      "context": "The playbook strategy already holds a current set of content pillars.",
       "expect": [
         "loads the existing pillars rather than re-deriving them",
         "summarizes them and proceeds (hands off to batch-content-plan)",

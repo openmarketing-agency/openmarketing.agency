@@ -74,7 +74,7 @@
     {
       "name": "reads-voice-thin-input",
       "input": "make a tiktok",
-      "context": "voice.md bans exclamation marks and 'hey guys'.",
+      "context": "The voice bans exclamation marks and 'hey guys'.",
       "expect": [
         "asks for or infers the one concept/goal rather than padding",
         "stays on-voice (no exclamation marks, no 'hey guys')",

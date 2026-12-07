@@ -2,7 +2,7 @@
 
 Worked posts formatted for dwell, with the "see more" hook and a comment-driven close — plus a
 cringe version for contrast. Voice is the blunt indie-founder voice from earlier skills (short,
-dry, no exclamation marks, concrete). Your output uses the loaded `voice.md` at a LinkedIn
+dry, no exclamation marks, concrete). Your output uses the loaded voice at a LinkedIn
 register.
 
 ---

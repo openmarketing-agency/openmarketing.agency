@@ -4,9 +4,9 @@
     {
       "id": 1,
       "prompt": "Reverse engineer how Lovable grew. We're an early-revenue AI app builder and want to copy what worked.",
-      "expected_output": "Should check for product-marketing.md first and confirm the window, country, data tools, connected data, and budget cap before paid calls. Should build the spine first: run the bundled script (site, stack, history, ads), build traffic.csv from one vendor and moves.csv, and mark the inflection. Should read the funnel stage by stage (acquisition channels, activation, revenue with pricing history, referral loops such as a 'made with' badge confirmed by anchor data, hiring). Should run the moves analysis, credit clusters, and say timing isn't proof. Should compare with the user's own data like with like. Should deliver ranked plays filtered for early revenue, each naming the skill that runs it and the loop that sustains it, with a paste-ready prompt, plus plays to skip and the one play to start this week.",
+      "expected_output": "Should read the OMA brand context first and confirm the window, country, data tools, connected data, and budget cap before paid calls. Should build the spine first: run the bundled script (site, stack, history, ads), build traffic.csv from one vendor and moves.csv, and mark the inflection. Should read the funnel stage by stage (acquisition channels, activation, revenue with pricing history, referral loops such as a 'made with' badge confirmed by anchor data, hiring). Should run the moves analysis, credit clusters, and say timing isn't proof. Should compare with the user's own data like with like. Should deliver ranked plays filtered for early revenue, each naming the skill that runs it and the loop that sustains it, with a paste-ready prompt, plus plays to skip and the one play to start this week.",
       "assertions": [
-        "Checks for product-marketing.md",
+        "Reads the OMA brand context",
         "Confirms window, data tools, and budget cap before paid calls",
         "Uses the bundled teardown script for free evidence",
         "Labels findings Observed, Inferred, or Not found with links",

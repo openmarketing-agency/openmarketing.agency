@@ -67,7 +67,7 @@
     {
       "name": "reads-voice",
       "input": "Write a carousel about our pricing change.",
-      "context": "voice.md bans exclamation marks and hype words.",
+      "context": "The voice bans exclamation marks and hype words.",
       "expect": [
         "every slide is on-voice with no exclamation marks or banned words",
         "the cover doesn't open with 'We're excited to announce'",

@@ -3,7 +3,7 @@
 Worked scripts as production docs (shot · on-screen text · spoken · sound · timing), with a
 1-second hook, a loop, and TikTok-search keywords — plus a "polished ad" version for contrast. Voice
 is the blunt indie-founder voice from earlier skills (short, dry, no exclamation marks, concrete).
-Your output uses the loaded `voice.md`.
+Your output uses the loaded voice.
 
 ---
 

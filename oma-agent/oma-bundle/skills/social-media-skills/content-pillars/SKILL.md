@@ -7,7 +7,7 @@ description: >-
   strategy," "pillars," or before planning a batch or calendar. Reads brand-profile first and derives pillars from
   positioning, point of view, audience, and proof — real ownable themes, never generic
   "educational / behind-the-scenes / promotional" buckets (those are intents and formats, not
-  pillars). Produces a content-pillars.md that batch-content-plan and the content skills read.
+  pillars). Produces content pillars, saved in the playbook strategy, that batch-content-plan and the content skills read.
   Works for any business: B2B, ecommerce, local, personal brand, nonprofit.
 metadata:
   version: 1.0.0
@@ -35,12 +35,16 @@ The single most important idea in this skill — and the thing almost everyone g
 - When the user doesn't know "what to post about," or their feed feels random.
 - When `batch-content-plan` needs pillars and none are defined.
 
-**When NOT to use this:** if a current `content-pillars.md` exists, load it, summarize it, and
+**When NOT to use this:** if a current set of content pillars is already in the playbook strategy, load it, summarize it, and
 move on unless the user wants to revisit it.
 
 ## Step 0 — Read the foundation first
+**OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
-Load `brand-profile.md` (and `voice.md`). Pillars are *derived from strategy* — positioning,
+In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+
+Load the brand profile (and the voice guide). Pillars are *derived from strategy* — positioning,
 point of view, audience, proof, offers — not brainstormed from thin air. If there's no brand
 profile, run `brand-profile` first; pillars built without it are guesses.
 
@@ -94,7 +98,8 @@ Spread the pillars across goals so the brand isn't all-teaching or all-selling.
 
 ## Step 6 — Write the artifact
 
-Produce `content-pillars.md` using `references/pillar-template.md`. Summarize it back to the
+Draft the content pillars using `references/pillar-template.md` and save them in the playbook `strategy`
+through `oma-playbook`. Summarize them back to the
 user, flag the signature pillar, and invite one round of edits. `batch-content-plan` and the
 content skills will read this on every task.
 
@@ -135,5 +140,5 @@ content skills will read this on every task.
 - `references/what-makes-a-pillar.md` — the definition, the pillars-vs-intents-vs-formats
   distinction, the pillar test, anti-patterns.
 - `references/deriving-pillars.md` — the method for mining the brand profile into pillars.
-- `references/pillar-template.md` — the content-pillars.md output schema.
+- `references/pillar-template.md` — the content pillars output schema.
 - `references/examples.md` — ownable pillar sets across six business types.

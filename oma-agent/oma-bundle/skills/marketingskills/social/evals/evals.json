@@ -4,9 +4,9 @@
     {
       "id": 1,
       "prompt": "Help me create a LinkedIn content strategy. I'm a SaaS founder building in public and want to grow my personal brand to drive awareness for my product. I currently have 500 followers and post maybe once a week.",
-      "expected_output": "Should check for product-marketing.md first. Should establish content pillars (3-5) appropriate for a SaaS founder building in public: industry insights, behind-the-scenes, educational content, personal stories, promotional (minimal). Should apply the platform quick reference for LinkedIn (3-5x/week recommended, carousels and stories perform well). Should provide hook formulas for LinkedIn posts. Should create a weekly content calendar. Should include engagement strategy (daily 30-min routine). Should address going from 1x/week to 3-5x/week with a batching strategy.",
+      "expected_output": "Should read the OMA brand context first. Should establish content pillars (3-5) appropriate for a SaaS founder building in public: industry insights, behind-the-scenes, educational content, personal stories, promotional (minimal). Should apply the platform quick reference for LinkedIn (3-5x/week recommended, carousels and stories perform well). Should provide hook formulas for LinkedIn posts. Should create a weekly content calendar. Should include engagement strategy (daily 30-min routine). Should address going from 1x/week to 3-5x/week with a batching strategy.",
       "assertions": [
-        "Checks for product-marketing.md",
+        "Reads the OMA brand context",
         "Establishes 3-5 content pillars",
         "Applies LinkedIn platform guidance",
         "Provides hook formulas",
@@ -149,7 +149,7 @@
     {
       "id": 11,
       "prompt": "turn my commits from this week into a tweet and a reddit post. here's the log:\n\na1b2c3d feat: add CSV export to invoices\ne4f5a6b fix: timezone offset on invoice due dates\n9c8d7e6 chore: bump eslint\n1f2e3d4 refactor: split invoice service",
-      "expected_output": "Should load references/ship-post.md. Should check for product-marketing.md. Should ask the developer one question (what was annoying or impossible for users before, and what's different now) and stop to wait for the answer, rather than writing the posts straight from the commit subjects. Should not draft either post in this turn.",
+      "expected_output": "Should load references/ship-post.md. Should read the OMA brand context. Should ask the developer one question (what was annoying or impossible for users before, and what's different now) and stop to wait for the answer, rather than writing the posts straight from the commit subjects. Should not draft either post in this turn.",
       "assertions": [
         "Loads the ship-post reference",
         "Asks one question about what changed for users",

@@ -2,7 +2,7 @@
 
 Worked prompts showing weak→strong, the text/consistency superpowers, and an edit — plus honest scope.
 Brand context: a SaaS social scheduler (blunt indie-founder brand — clean, mono, terminal-green
-accent). Your output pulls the real palette/style from `brand-profile.md`.
+accent). Your output pulls the real palette/style from the brand profile.
 
 ---
 

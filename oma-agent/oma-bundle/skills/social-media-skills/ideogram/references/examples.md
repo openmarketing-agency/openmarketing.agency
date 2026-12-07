@@ -2,7 +2,7 @@
 
 Worked Ideogram prompts showing weak→strong, structured JSON layout, a text-heavy card, and honest
 scope. Brand context: a calm SaaS social scheduler (clean, off-white, terminal-green accent). Your
-output pulls the real style from `brand-profile.md`.
+output pulls the real style from the brand profile.
 
 ---
 

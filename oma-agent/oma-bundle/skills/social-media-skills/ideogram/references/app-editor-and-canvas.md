@@ -20,7 +20,7 @@ Use these to **fix** rather than regenerate — faster and keeps the parts that 
 
 ## Social design recipes (adapt the brackets)
 
-Fill brackets from `brand-profile.md` (or a Style Reference). Lead with the text in **straight quotes**.
+Fill brackets from the brand profile (or a Style Reference). Lead with the text in **straight quotes**.
 Set the aspect ratio. Verify spelling; disclose AI; finish complex layouts in Canva.
 
 - **Typographic quote graphic:** "A clean [design-style] social graphic. The text "[exact quote]" in a

@@ -8,7 +8,7 @@ Foundation contributed by [@Adi29102000-s in #417](https://github.com/coreyhaine
 
 ## Establish the Task
 
-Read `.agents/product-marketing.md` (or `.claude/product-marketing.md` in older setups) when available. Use existing context and ask only for missing inputs:
+Read the OMA brand context described in this skill's `SKILL.md`. Use existing context and ask only for missing inputs:
 
 - Product, market, and intended review platform(s).
 - Mode: request program, individual response, reputation triage, or testimonial reuse.

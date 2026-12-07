@@ -52,5 +52,5 @@ text's home before you generate.
 morning light from the left, muted neutrals with one small green plant, clean editorial photography,
 shallow depth of field, generous empty wall space on the right for a headline. 16:9."
 
-Carry the brand in (`brand-profile.md`), set the aspect ratio, then route to a tool
+Carry the brand in (the brand profile), set the aspect ratio, then route to a tool
 (`choosing-the-tool.md`).

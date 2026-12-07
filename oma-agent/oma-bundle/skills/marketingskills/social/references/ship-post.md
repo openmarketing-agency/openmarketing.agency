@@ -29,7 +29,7 @@ If the user wants a content calendar, cadence or platform strategy, use the rest
 
 ## The Workflow
 
-1. **Read the context first.** If `.agents/product-marketing.md` exists, read it for the audience and voice, as the rest of the skill does.
+1. **Read the context first.** Read the OMA brand context described in this skill's `SKILL.md` for the audience and voice, as the rest of the skill does.
 2. **Read what shipped.** The git log since a ref the user gives, or the last 7 days by default: commit subjects, bodies, and the files that changed. Open the diff for anything whose message is unclear.
 3. **Ask one question and wait for the answer:** *"In one sentence, what was annoying or impossible for the people who use this before, and what's different now?"* This sentence is the source of truth for the post. Never skip it and never answer it yourself.
 4. **Pick one change.** The one a user would notice. A post about five things is a changelog, and nobody reads changelogs they didn't ask for. Mention the others only if the user asks.

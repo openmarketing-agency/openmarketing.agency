@@ -1,31 +1,33 @@
 ---
 name: product-marketing
-description: "When the user wants to create or update the product marketing context doc (.agents/product-marketing.md), or asks what belongs in it or whether positioning or ICP is clear enough: product, ICP, positioning, competitors, customer language, brand voice. Use it before other marketing skills on a new project, when the audience or positioning changes, and to log learnings."
+description: "When the user wants to create or update the brand's product marketing context in the saved OMA brand knowledge base, or asks what belongs in it or whether positioning or ICP is clear enough: product, ICP, positioning, competitors, customer language, brand voice. Use it before other marketing skills on a new brand, when the audience or positioning changes, and to log learnings."
 metadata:
   version: 2.2.3
 ---
 
 # Product Marketing Context
 
-You help users create and maintain a product marketing context document. This captures foundational positioning and messaging information that other marketing skills reference, so users don't repeat themselves.
+You help users create and maintain the product marketing context in the saved OMA brand. This captures foundational positioning and messaging information that other marketing skills reference, so users don't repeat themselves.
 
-The document is stored at `.agents/product-marketing.md`.
+In OMA, this context lives in the brand knowledge base: the file named by `knowledge_base_file` in `<home>/oma/brand/config.yaml` (normally `<home>/oma/brand/knowledge-base.md`). Save it through `oma-brand`, and save goals through `oma-playbook`. Never create `.agents/product-marketing.md` or another parallel context file.
+
+**OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 ## Workflow
 
 ### Step 1: Check for Existing Context
 
-First, check if `.agents/product-marketing.md` already exists. Also check `.claude/product-marketing.md` and the legacy filename `product-marketing-context.md` (in either `.agents/` or `.claude/`) for older setups — if found anywhere other than `.agents/product-marketing.md`, offer to move it to the canonical location.
+First, read the OMA brand context above. If no brand is saved, load `oma-brand` with `skill_view` and create the brand first. If the user's project also has an older `.agents/product-marketing.md`, `.claude/product-marketing.md`, or `product-marketing-context.md`, treat it as source material: offer to merge what it adds into the knowledge base, and don't keep it as a second source.
 
-**If it exists:**
+**If the knowledge base already covers these sections:**
 - Read it and summarize what's captured — note its current **Document version** and the last few **Changelog** entries so the user sees where the doc stands and what's changed recently
 - Ask which sections they want to update
 - Only gather info for those sections
 - On any substantive save, bump the version and add a changelog entry (see Step 4). This doc is the shared context every other marketing skill reads, so a dated paper trail of *what changed and why* is worth keeping.
 
-**If it doesn't exist, offer two options:**
+**If the sections are missing or thin, offer two options:**
 
-1. **Auto-draft from codebase** (recommended): You'll study the repo—README, landing pages, marketing copy, package.json, etc.—and draft a V1 of the context document. The user then reviews, corrects, and fills gaps. This is faster than starting from scratch.
+1. **Auto-draft from saved research and the codebase** (recommended): You'll study the brand research under `<home>/oma/brand/research/`, the website, and any repo—README, landing pages, marketing copy, package.json, etc.—and draft a V1 of the context sections. The user then reviews, corrects, and fills gaps. This is faster than starting from scratch.
 
 2. **Start from scratch**: Walk through each section conversationally, gathering info one section at a time.
 
@@ -123,6 +125,7 @@ Build this from copy that already performed and from the founder's own writing, 
 - Main value themes and supporting evidence
 
 ### 12. Goals
+Goals belong to the playbook strategy. Read them from the `strategy` field; if they change, save them with `oma-playbook` rather than in the knowledge base.
 - Primary business goal
 - Key conversion action (what you want people to do)
 - Current metrics (if known)
@@ -140,12 +143,12 @@ Start this empty. It fills up as work ships (see "Maintaining Learnings" below).
 
 ---
 
-## Step 3: Create the Document
+## Step 3: Draft the Knowledge Base Sections
 
-After gathering information, create `.agents/product-marketing.md` with this structure:
+After gathering information, draft the product marketing sections of the brand knowledge base with this structure. Keep the knowledge base's existing title, cited findings, and unrelated sections; cite public sources next to claims as `oma-brand` does:
 
 ```markdown
-# Product Marketing Context
+# [Brand] brand knowledge
 
 **Document version:** v1
 **Last updated:** [date]
@@ -240,9 +243,7 @@ After gathering information, create `.agents/product-marketing.md` with this str
 | | |
 
 ## Goals
-**Business goal:**
-**Conversion action:**
-**Current metrics:**
+*Kept in the playbook `strategy`; update them with `oma-playbook`.*
 
 ## Paid Ads (optional)
 **Target CPA / ROAS:**
@@ -283,8 +284,8 @@ After gathering information, create `.agents/product-marketing.md` with this str
     - `- v2 (2026-06-02) — Rewrote value prop and objections after 5 customer interviews; added competitor Acme.`
   - Use today's date in ISO form (YYYY-MM-DD) for the entry and `Last updated`.
   - **Pure typo-only fix:** don't bump the version or add a changelog entry — just save the correction. Every other change bumps the version and gets an entry. When the change is a real repositioning, say so plainly — downstream skills will now generate against the new context.
-- Save to `.agents/product-marketing.md`
-- Tell them: "Other marketing skills will now use this context automatically. The Changelog at the bottom tracks every revision — check it to see how your positioning has evolved. Run `/product-marketing` anytime to update it."
+- Save through `oma-brand`: load it with `skill_view`, merge the approved sections into the knowledge base file it names (create `knowledge-base.md` only if the brand has none), and run its validation. Save goal changes with `oma-playbook`. Don't write the sections anywhere else.
+- Tell them: "Other marketing skills read the saved OMA brand knowledge base automatically. The Changelog at the bottom tracks every revision — check it to see how your positioning has evolved. Run `/product-marketing` anytime to update it."
 
 ---
 

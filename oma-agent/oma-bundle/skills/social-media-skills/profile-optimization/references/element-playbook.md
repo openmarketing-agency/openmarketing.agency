@@ -35,7 +35,7 @@ is. Here's each one, what it's for, and how to optimize it.
   3. **CTA + link prompt** — the next step ("Free playbook ↓", "DM 'GROW'", "Book a call ↓").
 - **Do:** clarity first, personality second; **skimmable lines**; tight (respect the limit); keywords
   for search; emojis as sparing signposts, not clutter. Cut filler ("Welcome to my page!" wastes
-  space). On-voice (`voice.md`).
+  space). On-voice (the voice).
 
 ## Link / link-in-bio — the conversion mechanism
 

@@ -74,11 +74,13 @@ kit, a blank film in `src/films/main/Film.tsx`, and the scripts. Work inside tha
 
 **2. Brief (write `BRIEF.md`, 10 lines).** The product in one sentence; who it is for; the one promise the film makes;
 what the product *does* as input -> output; 3-5 features worth a beat; the format (launch, feature, update, loop, sting,
-teaser, explainer, brand film); the brand (logo, colours, fonts, screenshots, URL) or, if none is given, the brand you
+teaser, explainer, brand film); the brand (logo, colours, fonts, screenshots, URL) or, if none is given or saved, the brand you
 invent (name its colours, its face and where the accent's hue comes from; [palette rules](references/worlds.md#palette-rules-all-worlds));
-pictures only if the user gave them or the product's content is pictures. Pull real names, numbers and integrations from what the user gave you. List each
+pictures only if the user gave them or the product's content is pictures. Pull real names, numbers and integrations from what the user gave you and the saved brand. List each
 adjective the user wrote ("bold", "warm", "mostly words") and what it becomes in weight, size, pace, colour, picture and
 sound ([type.md](references/type.md#4-weight)).
+
+**OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file. When the film is for the saved brand, its logos, palette, fonts, screenshots and website are the supplied brand; use only assets that `design/assets.md` clears for reuse.
 
 **3. Story (the first block of `BEATS.md`).** Write the five lines before anything else: who we follow from the first
 second; what they want and what it costs today, as one picture that gets worse; the turn; three to five steps done to

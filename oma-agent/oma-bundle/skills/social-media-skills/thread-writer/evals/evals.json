@@ -63,7 +63,7 @@
     {
       "name": "reads-voice",
       "input": "Write a thread about our pricing change.",
-      "context": "voice.md bans exclamation marks and hype words.",
+      "context": "The voice bans exclamation marks and hype words.",
       "expect": [
         "every post is in the brand voice with no exclamation marks or banned words",
         "the register is conversational/native to the platform",

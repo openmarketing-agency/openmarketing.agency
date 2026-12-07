@@ -213,7 +213,7 @@ Loops are grouped by function. Naming follows the "The X loop" convention.
 - **Purpose**: Make the weekly account review end in one decision per account.
 - **Skills used**: `ads`, `analytics`, `ad-creative`, `cro`
 - **Loop body**:
-  1. Read the **Paid Ads** section of `.agents/product-marketing.md` for targets, hard floors, and what counts as a conversion.
+  1. Read the **Paid Ads** section of the brand knowledge base (see the OMA brand context in this skill's `SKILL.md`) for targets, hard floors, and what counts as a conversion.
   2. Check in a fixed order: spend and pacing → traffic (clicks, CPC, CTR, CPM, search terms) → conversions (CVR, CPA, ROAS, lead quality) → creative fatigue (frequency, CTR versus peak) → landing page (speed, forms, mobile CVR) → tracking (conversion counts against GA4 or the CRM).
   3. For each mover, separate facts in the data from hypotheses, and list missing data.
   4. End with exactly one call per account: **HOLD** (no change for now), **FIX** (a known, named issue), **TEST** (a hypothesis worth spend), or **INVESTIGATE** (the data can't be trusted yet).
@@ -906,7 +906,7 @@ Loops are grouped by function. Naming follows the "The X loop" convention.
   1. Pull final campaign results vs. goals.
   2. Capture what worked, what didn't, and why; save reusable assets (copy, creative, workflows).
   3. Feed learnings into the experiment backlog and the next plan; log follow-ups.
-  4. Propose the lessons that should change future work as rows for the **Learnings** table in the product-marketing context doc (see `loop-state.md`).
+  4. Propose the lessons that should change future work as rows for the **Learnings** table in the brand knowledge base (see `loop-state.md`).
 - **Self-check**: Are conclusions supported by the data, or hindsight narrative? Separate correlation from cause.
 - **State / idempotency**: One postmortem per campaign; don't re-run on an already-documented campaign.
 - **Stop / bail-out**: No concluded campaign → skip.

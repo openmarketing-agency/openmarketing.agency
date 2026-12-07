@@ -13,7 +13,7 @@ Score each candidate platform on all four. A channel earns a place only if it's 
 them — especially the first two.
 
 1. **Audience presence** — Is the target audience actually active and reachable here? Pull this
-   straight from `audience.md` ("where they are"). If they're not here, nothing else matters.
+   straight from the audience profile ("where they are"). If they're not here, nothing else matters.
 2. **Format fit** — Does the brand's natural content strength suit the platform? A team that
    won't or can't make video shouldn't lead with TikTok; a visual product shines on
    Instagram/Pinterest; a written-insight brand shines on LinkedIn/X. Strategy must match the

@@ -2,8 +2,8 @@
 
 Worked TikTok diagnoses showing the test-and-expand loop, the broken-phase call, and the routing —
 plus honest expectations. Subject: a solo founder building a SaaS social scheduler. Voice context is
-the blunt indie-founder voice; your output uses the loaded `voice.md`, `social-strategy.md`,
-`audience.md`.
+the blunt indie-founder voice; your output uses the loaded voice, the social strategy,
+the audience profile.
 
 ---
 

@@ -2,7 +2,7 @@
 
 Worked Veo prompts showing weak→strong, audio, image-to-video, and a vertical hook — plus honest
 scope. Brand context: a SaaS social scheduler (clean, calm, terminal-green accent). Your output pulls
-the real style from `brand-profile.md`.
+the real style from the brand profile.
 
 ---
 

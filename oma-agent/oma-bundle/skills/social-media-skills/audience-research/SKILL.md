@@ -8,7 +8,7 @@ description: >-
   before content work that needs more audience depth than the
   brand-profile sketch. Reads brand-profile first and goes deeper: jobs-to-be-done, pains,
   objections, and the audience's ACTUAL language (voice-of-customer), grounded in real sources
-  where possible — never demographic theater. Produces an audience.md that content-pillars,
+  where possible — never demographic theater. Produces an audience profile, saved in the brand knowledge base, that content-pillars,
   batch-content-plan, and the content skills read. Works for any business.
 metadata:
   version: 1.0.0
@@ -37,12 +37,16 @@ It goes deeper than the audience sketch in `brand-profile`. Two ideas drive it:
 - Before `content-pillars` or a big `batch-content-plan` (audience pains feed both).
 - When the user isn't sure who they're really talking to, or content keeps missing.
 
-**When NOT to use it:** if a current `audience.md` exists, load it, summarize it, and move on
+**When NOT to use it:** if the knowledge base already holds a current audience profile, load it, summarize it, and move on
 unless the user wants to revisit.
 
 ## Step 0 — Read the foundation first
+**OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
-Load `brand-profile.md`. It has the positioning, the audience sketch, and the POV. This skill
+In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+
+Load the brand profile. It has the positioning, the audience sketch, and the POV. This skill
 expands that sketch into something operational. If there's no brand profile, run it first.
 
 ## Step 1 — Gather evidence (don't invent)
@@ -92,7 +96,8 @@ This bank is what makes copy feel like it gets them. See `references/voice-of-cu
 
 ## Step 5 — Write the artifact
 
-Produce `audience.md` using `references/audience-template.md`. Flag the primary segment and the
+Draft the audience profile using `references/audience-template.md` and save it as the audience section of the
+brand knowledge base through `oma-brand`; save audience priorities for the strategy through `oma-playbook`. Flag the primary segment and the
 core **transformation** (before → after). Summarize back and invite edits. Content skills read
 this on every task.
 
@@ -134,5 +139,5 @@ If a field wouldn't change a single post, cut it. If you couldn't source a claim
 
 - `references/jobs-to-be-done.md` — the JTBD lens, pains/desires/objections, why it beats personas.
 - `references/voice-of-customer.md` — mining real sources for the audience's language (the core).
-- `references/audience-template.md` — the audience.md output schema.
+- `references/audience-template.md` — the audience profile output schema.
 - `references/examples.md` — audience profiles across business types vs the useless generic persona.

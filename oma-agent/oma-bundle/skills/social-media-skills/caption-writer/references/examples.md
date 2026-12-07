@@ -3,7 +3,7 @@
 These show the method in action: same brand, adapted properly per platform and goal — never
 copy-pasted. Voice here is the blunt indie-founder voice from the voice-builder examples
 (short sentences, no exclamation marks, self-deprecating, lands on an imperative). Your output
-uses the actual brand's `voice.md`.
+uses the actual brand's voice.
 
 Asset for examples 1–3: a screenshot of a feature being deleted from the product.
 

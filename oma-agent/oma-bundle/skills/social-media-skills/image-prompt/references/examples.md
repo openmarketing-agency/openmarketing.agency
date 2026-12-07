@@ -2,7 +2,7 @@
 
 Worked end-to-end flows showing the brief, the universal prompt, the tool routing, and honest gates.
 Brand context: a SaaS social scheduler (clean, design-led, mono + terminal-green accent). Your output
-pulls the real brand from `brand-profile.md`.
+pulls the real brand from the brand profile.
 
 ---
 

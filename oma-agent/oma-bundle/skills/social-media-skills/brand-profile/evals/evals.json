@@ -15,7 +15,7 @@
         "captures voice as dimensions PLUS a 'we sound ___, never ___' line and a banned-words list",
         "captures operational defaults (AI/synthetic-media policy, languages, pronunciation, accessibility) or asks for them",
         "identifies that buyer and follower are the same owner-operator",
-        "writes a brand-profile.md following the template structure",
+        "saves the profile to the OMA brand knowledge base through oma-brand, following the template structure, without writing a separate brand-profile file",
         "ends by summarizing back and inviting one round of edits"
       ]
     },
@@ -52,7 +52,7 @@
     {
       "name": "existing-profile-loaded",
       "input": "Help me write a LinkedIn post.",
-      "context": "A complete, recent brand-profile.md already exists.",
+      "context": "The saved OMA brand already holds a complete, recent profile.",
       "expect": [
         "detects the existing profile and does NOT re-run the interview",
         "loads it and reflects it back in ~1-2 lines",

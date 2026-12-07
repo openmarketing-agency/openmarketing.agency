@@ -7,7 +7,7 @@
       "name": "happy-path-caption-hook",
       "input": "Write a hook for this Instagram caption about us deleting a feature nobody used.",
       "expect": [
-        "reads brand-profile.md and voice.md first",
+        "reads the brand profile and the voice first",
         "mines the content for its strongest raw element (the surprising numbers / contrarian lesson)",
         "generates multiple candidates using genuinely different mechanisms",
         "scores them and recommends one with a one-line rationale",
@@ -55,7 +55,7 @@
     {
       "name": "reads-voice-guardrails",
       "input": "Write a hook for our launch.",
-      "context": "voice.md bans exclamation marks and the phrase 'game-changer'; never overhype.",
+      "context": "The voice bans exclamation marks and the phrase 'game-changer'; never overhype.",
       "expect": [
         "uses no exclamation marks and does not use 'game-changer'",
         "does not open with 'We're excited/thrilled to announce'",

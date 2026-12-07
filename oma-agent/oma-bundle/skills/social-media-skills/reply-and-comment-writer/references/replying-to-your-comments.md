@@ -19,7 +19,7 @@ data.
 
 ## Voice first
 
-Every reply is **the brand speaking** — load `voice.md` and `brand-profile.md`. Replies can be a touch
+Every reply is **the brand speaking** — load the voice and the brand profile. Replies can be a touch
 warmer/looser than posts, but they must still sound like the brand (the blunt founder stays blunt; the
 warm studio stays warm). Never a generic "Thanks so much! 🙌" that any account could've sent.
 

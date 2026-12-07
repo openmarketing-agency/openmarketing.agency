@@ -9,7 +9,7 @@ description: >-
   brand-profile, audience-research, and content-pillars first. Makes real choices and
   trade-offs — especially what NOT to do — ties goals to the business not vanity metrics, and
   measures covered networks with WoopSocial post analytics (TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky) and uses native dashboards otherwise.
-  Produces a social-strategy.md. It names the objective; to turn it into SMART targets, KPIs,
+  Produces a social strategy, saved in the playbook strategy. It names the objective; to turn it into SMART targets, KPIs,
   and North Star metrics, use goals-and-kpis. Works for any business.
 metadata:
   version: 1.0.0
@@ -36,12 +36,16 @@ The core idea, and what separates strategy from a to-do list:
 - Deciding which platforms to be on (and which to quit).
 - Before `content-pillars` / `batch-content-plan`, to set the objective and channels they serve.
 
-**When NOT to use it:** if a current `social-strategy.md` exists and is sound, load it and move
+**When NOT to use it:** if the playbook strategy already holds a current, sound social strategy, load it and move
 on unless the user wants to revisit.
 
 ## Step 0 — Read the foundation first
+**OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
-Load `brand-profile.md`, `audience-research` (`audience.md`), and `content-pillars` if present.
+In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+
+Load the brand profile, `audience-research` (the audience profile), and `content-pillars` if present.
 Strategy is downstream of *who you are*, *who you're for*, and *what you talk about* — without
 those it's guesswork. Run the missing ones first where it matters.
 
@@ -60,7 +64,7 @@ skill names the objective; that one sets the numbers.
 The central decision. Score each candidate platform on four dimensions (see
 `references/channel-selection.md`):
 
-1. **Audience presence** — is the target audience actually there? (from `audience.md`)
+1. **Audience presence** — is the target audience actually there? (from the audience profile)
 2. **Format fit** — does the brand's natural content strength suit it? (don't lead with TikTok if
    the brand won't make video)
 3. **Goal fit** — does the platform serve the objective?
@@ -87,7 +91,7 @@ A strategy you can't sustain is a wish. Define (see `references/operating-model.
 
 ## Step 5 — Write the artifact
 
-Produce `social-strategy.md`: the objective + metric, the chosen channels (and the dropped ones,
+Save the social strategy in the playbook `strategy` through `oma-playbook`: the objective + metric, the chosen channels (and the dropped ones,
 with reasons), the wedge, the operating model and phasing. Summarize back and invite edits.
 `content-pillars` and `batch-content-plan` read this to stay aligned.
 
