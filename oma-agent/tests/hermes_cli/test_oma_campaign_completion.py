@@ -58,6 +58,7 @@ def test_worker_completion_dispatches_a_plan_advancing_follow_up(campaign):
         assert (claimed.id, claimed.assignee) == (follow_up.id, ORCHESTRATOR)
         assert task_id in context and "The sitemap is indexed." in context
         assert "campaign goals and plan" in context and "Queue the next" in context
+        assert "today's local date" in context and "whose amount is met" in context
         assert "Blocked" in context and "human input" in context
         assert kb.complete_task(conn, follow_up.id, summary="No work is due.", expected_run_id=claimed.current_run_id)
         assert {task.id for task in kb.list_tasks(conn)} == {task_id, follow_up.id}
