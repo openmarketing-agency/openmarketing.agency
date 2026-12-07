@@ -9,7 +9,7 @@ from ipaddress import IPv4Address
 import json
 import re
 import socket
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import anyio
 import httpx
@@ -27,6 +27,15 @@ _MAX_BODY = 1024 * 1024
 
 def _host(url: str) -> str:
     return (urlsplit(url).hostname or "").removeprefix("www.")
+
+
+def on_product_host(page: str, url: str) -> str:
+    """The badge page on the product URL's exact host.
+
+    A draft can name ``precertly.site`` while the site answers on ``www.precertly.site``, or the reverse. The other
+    form only redirects, and badge checks follow no redirects, so they would fail on every follow-up.
+    """
+    return urlunsplit(urlsplit(page)._replace(netloc=urlsplit(url).netloc))
 
 
 def _listing_fields(pairs):
@@ -65,7 +74,7 @@ def validate_details(description: str, url: str) -> dict:
     badge_url = fields.get("badge_url", url)
     if not approved_https_url(badge_url, (badge_url,)) or _host(badge_url) != _host(url):
         raise ValueError("Another Directory needs a public HTTPS badge URL on the verified product host.")
-    return {**fields, "badge_url": badge_url}
+    return {**fields, "badge_url": on_product_host(badge_url, url)}
 
 
 def _listing_slug(url: object) -> str | None:

@@ -20,7 +20,7 @@ from tools.mcp_approved_http import ApprovedEndpoint, approved_http_client, appr
 from tools.skill_usage import skill_file_lock
 from utils import atomic_write_text
 
-from .directory_another import _host, _listing_fields, _public_ipv4
+from .directory_another import _host, _listing_fields, _public_ipv4, on_product_host
 from .directory_provider import DirectoryGmail, DirectoryProviderError
 
 _ORIGIN = "https://awesome.tools"
@@ -52,7 +52,7 @@ def validate_details(description: str, url: str) -> dict:
     badge = fields.get("backlink_url", url)
     if not approved_https_url(badge, (badge,)) or _host(badge) != _host(url):
         raise ValueError("Awesome Tools needs a public badge URL on the verified product host.")
-    return {**fields, "backlink_url": badge, "categories": categories}
+    return {**fields, "backlink_url": on_product_host(badge, url), "categories": categories}
 
 
 def _absolute(url: str) -> str:

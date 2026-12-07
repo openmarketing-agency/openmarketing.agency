@@ -101,6 +101,13 @@ def test_details_reject_badge_pages_outside_the_exact_approved_scope(badge):
         validate_details(json.dumps({**_DETAILS, "badge_url": badge}), _URL)
 
 
+
+def test_details_check_the_badge_page_on_the_product_urls_exact_host():
+    # The bare domain only redirects to www, and badge checks follow no redirects.
+    details = validate_details(json.dumps({**_DETAILS, "badge_url": "https://product.example/credits"}),
+                               "https://www.product.example/")
+    assert details["badge_url"] == "https://www.product.example/credits"
+
 def test_badge_anchor_requires_the_expected_public_listing_and_eligible_relationship():
     parser = _BadgeLink(_PAGE)
     parser.feed(f'<a href="{_PAGE}" rel="ugc nofollow">Badge</a>')
