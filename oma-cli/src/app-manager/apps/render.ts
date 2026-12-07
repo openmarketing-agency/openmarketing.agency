@@ -1,11 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { parse, stringify } from 'yaml';
 import { Context } from '../core/context';
-import { fs, path, readEnv, saveEnv, write, safePath, now, exists } from '../core/fs';
+import { fs, path, readEnv, saveEnv, write, safePath, now, exists, walk } from '../core/fs';
 import { appPath, fingerprint } from '../catalog';
 import { render } from '../catalog/templates';
 import { templateContext, renderRoutes, configureTraefik, PRIVATE_ENTRYPOINT_PORT, RECOVERY_ENTRYPOINT_PORT, PUBLIC_CONSOLE_ENTRYPOINT_PORT, consoleNetwork } from '../routing';
-import { writeVolume } from '../docker/volumes';
+import { replaceSharedVolume, writeVolume } from '../docker/volumes';
 import { containers, ensureVolume } from '../docker';
 import type { AppManifest, InstalledApp, InstanceConfig } from '../schemas';
 import { OmaError } from '../core/errors';
@@ -210,4 +210,23 @@ export async function renderApp(
     await writeVolume(ctx, ctx.volume(m.id, file.volume), { [file.path]: content });
   }
   return app;
+}
+
+/**
+ * Replace each asset volume with the catalog's files. Install and update run it after rendering and
+ * before the app's hooks, which read the files; the volumes are not backed up, so restore installs refill them.
+ */
+export async function syncAssets(ctx: Context, m: AppManifest) {
+  const source = await appPath(ctx.p('catalog'), m.id);
+  for (const asset of m.assets) await replaceSharedVolume(ctx, ctx.volume(m.id, asset.volume), await assetFiles(source, asset.source));
+}
+
+/** Every file under a catalog asset folder, byte for byte. walk refuses symlinks. */
+export async function assetFiles(source: string, folder: string) {
+  const root = safePath(source, folder);
+  const names = await walk(root);
+  if (!names.length) throw new OmaError('INVALID_CATALOG', `Asset folder ${folder} is missing or empty`, 3);
+  const files: Record<string, Uint8Array> = {};
+  for (const name of names.sort()) files[name.split(path.sep).join('/')] = await fs.readFile(path.join(root, name));
+  return files;
 }

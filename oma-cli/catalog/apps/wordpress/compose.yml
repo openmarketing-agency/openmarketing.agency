@@ -89,6 +89,8 @@ services:
         condition: service_healthy
     volumes:
       - html:/var/www/html
+      - theme:/oma/theme:ro
+      - brand:/oma/brand:ro
 volumes:
   html:
     name: oma_wordpress_html
@@ -96,3 +98,7 @@ volumes:
     name: oma_wordpress_dbdata
   dump:
     name: oma_wordpress_dump
+  theme:
+    name: oma_wordpress_theme
+  brand:
+    name: oma_wordpress_brand

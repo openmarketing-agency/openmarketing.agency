@@ -74,6 +74,8 @@ export interface AppManagerBackend {
     change(appId: string, input: ConfigChange): Promise<ConfigSnapshot>;
   };
   credentialAdapters?: AppCredentialAdapters;
+  // Workspace applies the saved brand to the installed WordPress site. The backend validates the bundle.
+  wordpressBrand?: { apply(input: Record<string, unknown>): Promise<{ status: 'applied' }> };
 }
 
 const errors = {
@@ -97,6 +99,10 @@ const errors = {
   failed: [500, 'The app operation failed. Check the host app-manager history.'],
   configInvalid: [422, 'Check the settings: a value is missing, too long, or not the expected type.'],
   configRejected: [422, 'The app did not accept these settings, so it keeps its previous ones. Check the values and try again.'],
+  brandInvalid: [400, 'The brand design is invalid.'],
+  brandUnsupported: [409, 'Update the WordPress app to apply a brand design.'],
+  appNotRunning: [409, 'Start WordPress and wait until it is healthy, then try again.'],
+  brandRejected: [422, 'WordPress did not accept the brand design, so the site keeps its previous design. Check the host app manager history.'],
 } as const;
 export class AppBridgeError extends Error {
   // A detail replaces the fixed message only where a caller passes a checked, operator-safe sentence.
@@ -109,6 +115,8 @@ const idPattern = /^[a-f0-9]{32}$/;
 const appPattern = /^[a-z][a-z0-9-]{1,30}$/;
 const deploymentPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const bodyLimit = 16 * 1024;
+// A brand bundle carries its logo, icon and fonts: at most 3 MiB of files, base64-encoded.
+const brandBodyLimit = 4608 * 1024;
 const record = (data: unknown): data is Record<string, unknown> => !!data && typeof data === 'object' && !Array.isArray(data);
 const matches = (data: unknown, pattern: RegExp): data is string => typeof data === 'string' && pattern.test(data);
 const only = (data: Record<string, unknown>, names: string[]) => Object.keys(data).every(key => names.includes(key));
@@ -204,6 +212,7 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
   const domainWrites = new Set<Promise<Response>>();
   const configWrites = new Set<Promise<Response>>();
   let recovering: Promise<CatalogRecoveryStatus> | undefined;
+  let brandWrite: Promise<Response> | undefined;
   let consoleDomainWrite: Promise<Response> | undefined;
   const readOnly = (key: keyof ConsoleEditPolicy) => consolePolicy?.()[key] === false;
   const withEditPolicy = <T extends object>(status: T, key: keyof ConsoleEditPolicy) =>
@@ -330,9 +339,10 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
       catch (error) { return errorReply(error instanceof AppBridgeError ? error : new AppBridgeError('unavailable')); }
     }
     const wordpressAlias = pathname === '/apps/wordpress/credentials';
+    const brandPath = pathname === '/apps/wordpress/brand';
     const configApp = /^\/apps\/([a-z][a-z0-9-]{1,30})\/config$/.exec(pathname)?.[1];
     // Workspace may also read and change app settings for a campaign agent, through the same configurator.
-    const provisioningPath = wordpressAlias || pathname === '/apps/credentials' || (canProvision && !!configApp);
+    const provisioningPath = wordpressAlias || brandPath || pathname === '/apps/credentials' || (canProvision && !!configApp);
     if (provisioningPath !== canProvision) return errorReply(new AppBridgeError('provisionForbidden'));
     const isInventory = request.method === 'GET' && pathname === '/apps' && !search;
     if (!canWrite && !canProvision && !isInventory) return errorReply(new AppBridgeError('forbidden'));
@@ -357,6 +367,19 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
           try { return await work; } finally { configWrites.delete(work); }
         }
         throw new AppBridgeError('missing');
+      }
+      if (brandPath) {
+        const brand = adapter.wordpressBrand;
+        if (request.method !== 'POST' || !brand) throw new AppBridgeError('missing');
+        if (brandWrite) throw new AppBridgeError('busy');
+        brandWrite = (async () => {
+          const input = await parseJson(request, brandBodyLimit);
+          if (closing) throw new AppBridgeError('unavailable');
+          // Building the theme and importing the logo runs WordPress's own tools; allow them to finish.
+          server.timeout(request, 300);
+          return reply(await brand.apply(input));
+        })();
+        try { return await brandWrite; } finally { brandWrite = undefined; }
       }
       if (canProvision) {
         if (request.method !== 'POST') throw new AppBridgeError('missing');
@@ -477,7 +500,7 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
     } catch (error) { return errorReply(error instanceof AppBridgeError ? error : new AppBridgeError('unavailable')); }
   }
 
-  const server = Bun.serve({ hostname: '127.0.0.1', port, development: false, reusePort: false, maxRequestBodySize: 64 * 1024, idleTimeout: 10, fetch });
+  const server = Bun.serve({ hostname: '127.0.0.1', port, development: false, reusePort: false, maxRequestBodySize: brandBodyLimit + 64 * 1024, idleTimeout: 10, fetch });
   return { hostname: server.hostname, port: server.port!, async close() {
     closing = true;
     queue.length = 0;
@@ -487,6 +510,7 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
     await Promise.allSettled(provisioning);
     await Promise.allSettled(domainWrites);
     await consoleDomainWrite?.catch(() => {});
+    await brandWrite?.catch(() => {});
     plans.clear();
     operations.clear();
   } };

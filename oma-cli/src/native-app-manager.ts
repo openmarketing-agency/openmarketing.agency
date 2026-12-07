@@ -9,6 +9,7 @@ import { catalogMetadata } from './app-manager/catalog';
 import { DeploymentId } from './app-manager/schemas';
 import { OmaError } from './app-manager/core/errors';
 import { provisionWordPress } from './app-manager/wordpress-provision';
+import { applyWordPressBrand } from './app-manager/wordpress-brand';
 import { ghostCredentialSchema, provisionGhost } from './app-manager/ghost-provision';
 import { provisionListmonk } from './app-manager/listmonk-provision';
 import { openScreenEndpointSchema, provisionOpenScreen } from './app-manager/openscreen-provision';
@@ -41,6 +42,22 @@ export function workspaceRemovalGuard(port: number, workspaceKey: string) {
   };
 }
 
+/** Only fixed, operator-safe sentences reach the Console; the operation history keeps the details. */
+function brandError(error: unknown) {
+  if (error instanceof AppBridgeError) return error;
+  if (error instanceof OmaError) {
+    switch (error.code) {
+      case 'WORDPRESS_BRAND_INVALID': return new AppBridgeError('brandInvalid', `The brand design is invalid. ${error.message}`);
+      case 'WORDPRESS_BRAND_UNSUPPORTED': case 'APP_NOT_FOUND': return new AppBridgeError('brandUnsupported');
+      case 'WORDPRESS_TARGET_CHANGED': return new AppBridgeError('stale');
+      case 'WORDPRESS_PROVISION_UNAVAILABLE': case 'HOOK_SERVICE_NOT_RUNNING': return new AppBridgeError('appNotRunning');
+      case 'HOOK_FAILED': return new AppBridgeError('brandRejected');
+      case 'LOCK_HELD': return new AppBridgeError('busy');
+    }
+  }
+  return new AppBridgeError('unavailable');
+}
+
 export function createNativeAppBackend(home: string, guard: (target: DeploymentTarget) => Promise<void>, docker?: DockerOptions): AppManagerBackend {
   const context = () => new Context({
     ...docker, home, quiet: true, lockTimeout: '5', timeout: '45', imagePullTimeoutMs: 10 * 60_000,
@@ -71,6 +88,15 @@ export function createNativeAppBackend(home: string, guard: (target: DeploymentT
     domains: {
       async list(id) { await ensureReady(); return ops.listDomains(id); },
       async change(id, input) { await ensureReady(); return ops.changeDomains(id, input); },
+    },
+    wordpressBrand: {
+      async apply(input) {
+        await ensureReady();
+        const ctx = context();
+        checkManagerHome(ctx);
+        try { return await applyWordPressBrand(ctx, input); }
+        catch (error) { throw brandError(error); }
+      },
     },
     credentialAdapters: {
       ghost: defineCredentialAdapter('ghost', ghostCredentialSchema, async target => {

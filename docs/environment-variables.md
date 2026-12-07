@@ -53,7 +53,7 @@ oma-agent-workspace:
   OMA_WORKSPACE_API_KEY_FILE:     # Host path to ./.oma/agent/.oma/workspace.key, the original bearer key.
   OMA_APP_MANAGER_URL:           # oma sets http://127.0.0.1:<OMA_APP_MANAGER_PORT> for inventory and trusted app credential provisioning.
   OMA_APP_MANAGER_INVENTORY_KEY_FILE: # Read-only audience; oma supplies ./.oma/app-inventory-private/inventory.key.
-  OMA_APP_MANAGER_PROVISION_KEY_FILE: # Supervisor-managed key file for Workspace app credential provisioning; not passed to general workers or Console.
+  OMA_APP_MANAGER_PROVISION_KEY_FILE: # Supervisor-managed key file for Workspace app credential provisioning, app settings and the WordPress brand design; not passed to general workers or Console.
   OMA_CONNECTOR_PRIVATE_DIR:     # Owner-only connector state at ./.oma/connector-private, outside HERMES_HOME.
   OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: # Supervisor-provisioned Console administration proof, under ./.oma/connector-private.
   OMA_EXTERNAL_MCP_ENDPOINTS_FILE: # Optional absolute path to the operator-owned external MCP registry, also readable by MCP runtimes.

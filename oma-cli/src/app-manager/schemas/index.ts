@@ -78,6 +78,19 @@ export const Manifest = z
         z.object({ template: z.string().regex(/^files\//), volume: z.string(), path: z.string() }),
       )
       .default([]),
+    // Catalog folders copied verbatim, without templating, into a volume each time the app is
+    // rendered. Services mount the volume read-only; for example, a theme the app installs.
+    assets: z
+      .array(
+        z
+          .object({
+            source: z.string().regex(/^(?!hooks$|files$)[a-z][a-z0-9-]{0,30}$/),
+            volume: z.string().regex(/^[a-z][a-z0-9_-]*$/),
+          })
+          .strict(),
+      )
+      .max(8)
+      .default([]),
     provides: z
       .array(
         z.object({
@@ -105,6 +118,8 @@ export const Manifest = z
       on_link: Hook.nullable().optional(),
       on_public_url: Hook.nullable().optional(),
       configure: Hook.nullable().optional(),
+      // Applies the brand bundle the host wrote to the app's brand volume.
+      apply_brand: Hook.nullable().optional(),
     }),
     ready_timeout: z.number().int().positive().default(180),
     platforms: z.array(Platform).min(1).default([...ALL_PLATFORMS]),
@@ -125,6 +140,16 @@ export const Manifest = z
     for (const [index, field] of m.config.entries())
       if ((field.type === 'select') !== !!field.options)
         c.addIssue({ code: 'custom', message: 'Only a select config field has options', path: ['config', index] });
+    for (const [index, asset] of m.assets.entries()) {
+      const volume = m.volumes.find((v) => v.key === asset.volume);
+      if (!volume)
+        c.addIssue({ code: 'custom', message: 'Asset volume must be declared', path: ['assets', index, 'volume'] });
+      // Rendering replaces the whole volume, so it can hold nothing else and needs no backup.
+      else if (volume.backup !== 'skip' || m.config_files.some((file) => file.volume === asset.volume))
+        c.addIssue({ code: 'custom', message: 'An asset volume is rebuilt on render: back it up with skip and share it with nothing', path: ['assets', index, 'volume'] });
+    }
+    if (new Set(m.assets.map((a) => a.volume)).size !== m.assets.length)
+      c.addIssue({ code: 'custom', message: 'Duplicate asset volume', path: ['assets'] });
     for (const field of ['env', 'routes', 'volumes', 'config'] as const) {
       const keys = m[field].map((v: any) => v.name ?? v.key);
       if (new Set(keys).size !== keys.length)
