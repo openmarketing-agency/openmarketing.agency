@@ -8,6 +8,7 @@ and the assignee-fallback logic.
 from __future__ import annotations
 
 import json as jsonlib
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -309,6 +310,7 @@ def test_decompose_campaign_does_not_route_to_publisher(campaign_board, fanout):
     assert publisher not in messages[-1]["content"]
     assert "other__writer" not in messages[-1]["content"]
     assert "save" in messages[0]["content"].lower() and "publication" in messages[0]["content"].lower()
+    assert "go-live time" in messages[0]["content"]
 
 
 def test_campaign_decompose_leaves_task_in_triage_without_orchestrator(campaign_board):
@@ -347,15 +349,16 @@ def test_campaign_reply_from_decomposition_queues_only_through_publications(camp
         assert not kb.list_tasks(conn, assignee=publisher)
 
     draft = {"kind": "reply", "platform": "instagram", "account": {"id": "account"},
-             "target": {"id": "comment"}, "content": {"text": "Thanks for the feedback."}}
+             "target": {"id": "comment"}, "content": {"text": "Thanks for the feedback."},
+             "scheduled_at": datetime.now(UTC).isoformat()}
     saved = save_publication(campaign_board, "demo", author, draft)
     if mode != "yolo":
         assert saved["status"] == "pending_approval" and saved["task_id"] is None
         with kbc.connect_closing() as conn:
             assert not kb.list_tasks(conn, assignee=publisher)
         approval = (campaign_board, "demo", saved["id"], saved["revision"], "owner")
-        saved = approve_publication(*approval)
-        assert approve_publication(*approval)["task_id"] == saved["task_id"]
+        saved = approve_publication(*approval, schedule_version=saved["schedule_version"])
+        assert approve_publication(*approval, schedule_version=saved["schedule_version"])["task_id"] == saved["task_id"]
 
     with kbc.connect_closing() as conn:
         tasks = kb.list_tasks(conn, assignee=publisher)

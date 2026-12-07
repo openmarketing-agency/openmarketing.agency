@@ -372,7 +372,13 @@ def campaign_soul(soul: str, agent_id: str, orchestrator: str, agents: tuple[str
     publisher_id = campaign_role_id(campaign_id, "publisher")
     if agent_id == orchestrator:
         roster = ", ".join(f"`{name}`" for name in agents)
-        board_role = f"Coordinate the team's work here. Assign tasks only within your campaign roster: {roster}."
+        board_role = (f"Coordinate the team's work here. Assign tasks only within your campaign roster: {roster}. "
+                      "Every task that produces a publication states its exact go-live time as an ISO-8601 timestamp "
+                      "with a UTC offset (for example `2035-01-01T09:30:00+05:45`), taken from the campaign plan or "
+                      "chosen for the platform and audience in the brand's time zone. Space posts on the same account: "
+                      "read the times already taken with `hermes --run-module hermes_cli.oma_campaigns.publications "
+                      "calendar` first. For a reply or anything urgent, say "
+                      "to post as soon as approved. The writer saves that time as the publication's `scheduled_at`.")
     else:
         board_role = f"Your orchestrator is `{orchestrator}`. Return handoffs on your assigned task."
     blocker_guidance = (
@@ -465,8 +471,14 @@ def campaign_soul(soul: str, agent_id: str, orchestrator: str, agents: tuple[str
         "keep the reply short and invite the person to message the brand; give the details in a private message only "
         "where the platform allows it.\n\n"
         "Submit the kind, content and known destination fields as JSON on stdin to "
-        "`hermes --run-module hermes_cli.oma_campaigns.publications save`. If a release time is requested, include `scheduled_at` "
-        "as an ISO-8601 timestamp with an explicit offset (for example `2035-01-01T09:30:00+05:45`); otherwise omit it. "
+        "`hermes --run-module hermes_cli.oma_campaigns.publications save`. Every save needs `scheduled_at`, drafts too: "
+        "the exact time the publication should go live, as an ISO-8601 timestamp with an explicit offset (for example "
+        "`2035-01-01T09:30:00+05:45`); OMA refuses a save without it. Use the go-live time on your task. If the task has "
+        "none, choose the next good time for the platform and audience in the brand's time zone, away from the "
+        "account's other scheduled posts, and note the time you chose on the task. For a reply or anything urgent, use "
+        "the current time. OMA holds delivery until then and shows it on the campaign calendar; anything approved "
+        "after its time goes out once approved. When you update a publication, keep the `scheduled_at` that `show` "
+        "returns unless your task moves it: a reviewer may have changed it. "
         "Name every destination the same way: `platform` is the platform ID (for example `wordpress`, `ghost` or `listmonk`) "
         "and `account` is the site, publication or mailing list it goes to. For a newsletter, use kind `post` with the "
         "subject as title and the body as text. "

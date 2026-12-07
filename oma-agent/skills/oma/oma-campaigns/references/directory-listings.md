@@ -104,9 +104,12 @@ From a campaign profile, pass this JSON shape on standard input to `hermes --run
   "platform": "toolfound-mcp",
   "account": {"id": "listings@example.com"},
   "content": {"title": "Example Product", "text": "Describe the product and its intended users."},
-  "target": {"id": "example.com", "url": "https://example.com/"}
+  "target": {"id": "example.com", "url": "https://example.com/"},
+  "scheduled_at": "2035-01-01T09:30:00+05:45"
 }
 ```
+
+`scheduled_at` is when OMA submits the listing once it is approved: an ISO-8601 timestamp with an explicit offset, required on every save. Use the time on the task, or the current time to submit as soon as it is approved. See [When it goes live](social-publishing.md#when-it-goes-live).
 
 | Platform | Listing copy and verification |
 | --- | --- |

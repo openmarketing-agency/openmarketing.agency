@@ -27,7 +27,8 @@ ACCOUNTS = [{"id": "1784", "name": "Shiva", "handle": "shiva.r"},
 
 
 def _post(platform: str, text: str = "New colours.", **content) -> dict:
-    return {"kind": "post", "platform": platform, "content": {"text": text, **content}}
+    return {"kind": "post", "platform": platform, "content": {"text": text, **content},
+            "scheduled_at": publications._now()}
 
 
 @pytest.fixture
@@ -111,7 +112,8 @@ def test_agent_can_submit_separate_publications_to_two_explicit_accounts(bundle,
 @pytest.mark.parametrize("kind", ["post", "reply"])
 def test_options_without_an_explicit_account_remain_an_unqueued_draft(bundle, clock, options, kind):
     home = _campaign(bundle, "yolo", {"id": "brand", "name": "Shiva", "description": "Clogs."})
-    draft = {"kind": kind, "platform": "x", "content": {"text": "Thanks!"}, "account_options": options}
+    draft = {"kind": kind, "platform": "x", "content": {"text": "Thanks!"}, "account_options": options,
+             "scheduled_at": publications._now()}
     if kind == "reply":
         draft["target"] = {"id": "original-comment"}
     saved = publications.save_publication(home, "demo", AUTHOR, draft)
@@ -165,7 +167,8 @@ def test_a_text_only_instagram_post_is_refused_with_what_to_fix(bundle, clock):
     advised = publications.save_publication(home, "demo", AUTHOR, {**_post("x", "z" * 300), "account": {"id": "1"}})
     assert advised["warnings"] == ["Over 280 characters needs X Premium on the connected account."]
     with pytest.raises(publications.PublicationError, match="already names its account"):
-        publications.approve_publication(home, "demo", advised["id"], 1, "operator", account_id="1")
+        publications.approve_publication(home, "demo", advised["id"], 1, "operator", account_id="1",
+                                         schedule_version=advised["schedule_version"])
 
 
 def _running_claim(home: Path, publication: dict) -> tuple[str, str]:
@@ -181,12 +184,12 @@ def test_waiting_for_one_delivery_does_not_repeat_the_successful_account(bundle,
     home = _campaign(bundle)
     first, second = [publications.save_publication(home, "demo", AUTHOR, {**_post("x"), "account": account})
                      for account in ACCOUNTS]
-    first = publications.approve_publication(home, "demo", first["id"], 1, "operator")
+    first = publications.approve_publication(home, "demo", first["id"], 1, "operator", schedule_version=1)
     _, first_token = _running_claim(home, first)
     done = publications.finish_publication(home, "demo", PUBLISHER, first["id"], 1, first_token,
                                            {"provider_id": "first-post-id"})
     assert done["status"] == "published"
-    second = publications.approve_publication(home, "demo", second["id"], 1, "operator")
+    second = publications.approve_publication(home, "demo", second["id"], 1, "operator", schedule_version=1)
     _, second_token = _running_claim(home, second)
     waiting = publications.retry_publication(home, "demo", PUBLISHER, second["id"], 1, second_token,
                                              "2035-01-01T01:00:00Z", "Rate limited")
@@ -201,7 +204,8 @@ def test_waiting_for_one_delivery_does_not_repeat_the_successful_account(bundle,
 def test_a_platform_limit_holds_the_card_until_its_reset_time_then_hands_it_back(bundle, clock):
     home = _campaign(bundle)
     saved = publications.save_publication(home, "demo", AUTHOR, {**_post("x"), "account": {"id": "1"}})
-    approved = publications.approve_publication(home, "demo", saved["id"], 1, "operator")
+    approved = publications.approve_publication(home, "demo", saved["id"], 1, "operator",
+                                                schedule_version=saved["schedule_version"])
     task, token = _running_claim(home, approved)
     for bad in ("2034-12-31T23:00:00Z", "2035-01-09T00:00:00Z"):
         with pytest.raises(publications.PublicationError, match="within 7 days"):

@@ -36,7 +36,7 @@ HUNT = {"tagline": "Release notes your users read", "description": "Demo turns c
 def _launch(platform="tinylaunch", details=TINY):
     return {"kind": "product-launch", "platform": platform, "account": {"id": MAILBOX},
             "content": {"title": "Demo", "text": json.dumps(details)},
-            "target": {"id": "demo.example", "url": PRODUCT}}
+            "target": {"id": "demo.example", "url": PRODUCT}, "scheduled_at": publications._now()}
 
 
 @pytest.fixture
@@ -58,7 +58,8 @@ def launch_campaign(bundle):
 
 def _approve(home, payload):
     saved = publications.save_publication(home, "demo", AUTHOR, payload)
-    approved = publications.approve_publication(home, "demo", saved["id"], 1, "operator")
+    approved = publications.approve_publication(home, "demo", saved["id"], 1, "operator",
+                                                schedule_version=saved["schedule_version"])
     with connect_closing(board="campaign-demo") as conn:
         dispatch_once(conn, board="campaign-demo", spawn_fn=lambda *_: None)
         body = conn.execute("SELECT body FROM tasks WHERE id = ?", (approved["task_id"],)).fetchone()[0]

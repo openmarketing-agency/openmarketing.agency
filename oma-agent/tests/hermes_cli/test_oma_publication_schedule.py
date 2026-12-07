@@ -18,7 +18,8 @@ from tests.oma_campaign_fixtures import bundle
 
 AUTHOR = "demo__worker"
 PUBLISHER = "demo__publisher"
-POST = {"kind": "post", "platform": "x", "account": {"id": "fixture"}, "content": {"text": "Exact copy"}}
+POST = {"kind": "post", "platform": "x", "account": {"id": "fixture"}, "content": {"text": "Exact copy"},
+        "scheduled_at": "2035-01-01T00:00:00Z"}
 
 
 @pytest.fixture
@@ -171,7 +172,8 @@ def test_recovery_relinks_a_held_card_after_commit_before_link(bundle, clock, mo
 
 def test_post_now_cannot_approve_an_incomplete_draft(bundle, clock):
     home = setup_campaign(bundle, "control")
-    draft = publications.save_publication(home, "demo", AUTHOR, {"kind": "post", "content": {"text": "No destination"}})
+    draft = publications.save_publication(home, "demo", AUTHOR, {"kind": "post", "content": {"text": "No destination"},
+                                                                 "scheduled_at": POST["scheduled_at"]})
     assert not publications.list_publications(home, "demo")["publications"]
     with pytest.raises(publications.PublicationError, match="exact destination"):
         publications.post_publication_now(home, "demo", draft["id"], 1, 0, "pending_approval", "operator")
@@ -181,7 +183,7 @@ def test_post_now_cannot_approve_an_incomplete_draft(bundle, clock):
 
 @pytest.mark.parametrize("mode, scheduled_at, expected", [
     ("yolo", "2035-01-02T00:00:00Z", "scheduled"), ("yolo", None, "ready"),
-    ("approve", "2034-12-31T00:00:00Z", "ready"), ("control", None, "ready"),
+    ("approve", "2035-01-01T06:00:00Z", "ready"), ("control", None, "ready"),
 ])
 def test_automatic_and_overdue_publications_follow_existing_approval_rules(bundle, clock, mode, scheduled_at, expected):
     home = setup_campaign(bundle, mode)
@@ -189,6 +191,7 @@ def test_automatic_and_overdue_publications_follow_existing_approval_rules(bundl
     if mode != "yolo":
         with connect_closing(board="campaign-demo") as conn:
             assert not kanban_db.list_tasks(conn)
+        clock[0] += timedelta(days=1)  # approved after its release time: it goes out at once
         item = publications.approve_publication(home, "demo", item["id"], 1, "operator",
                                                 schedule_version=item.get("schedule_version"))
     else:
@@ -205,6 +208,24 @@ def test_writer_rejects_invalid_schedule(bundle, invalid):
     home = setup_campaign(bundle, "approve")
     with pytest.raises(publications.PublicationError, match="scheduled_at"):
         publications.save_publication(home, "demo", AUTHOR, {**POST, "scheduled_at": invalid})
+
+
+def test_every_save_needs_a_release_time_that_has_not_passed(bundle, clock):
+    home = setup_campaign(bundle, "approve")
+    unrouted = {"kind": "post", "content": {"text": "No destination"}}
+    without = {key: value for key, value in POST.items() if key != "scheduled_at"}
+    for draft in (without, unrouted):
+        with pytest.raises(publications.PublicationError, match="Add scheduled_at"):
+            publications.save_publication(home, "demo", AUTHOR, draft)
+    with pytest.raises(publications.PublicationError, match="in the past"):
+        publications.save_publication(home, "demo", AUTHOR, {**POST, "scheduled_at": "2034-12-31T23:00:00Z"})
+    # A few minutes late (the writer read the clock, then saved) still means "as soon as approved".
+    late = publications.save_publication(home, "demo", AUTHOR, {**POST, "scheduled_at": "2034-12-31T23:50:00Z"})
+    assert late["scheduled_at"] == "2034-12-31T23:50:00+00:00"
+    with pytest.raises(publications.PublicationError, match="Add scheduled_at"):
+        publications.save_publication(home, "demo", AUTHOR, without, publication_id=late["id"], revision=1)
+    with connect_closing(board="campaign-demo") as conn:
+        assert not kanban_db.list_tasks(conn)
 
 
 def test_one_publication_can_be_read_by_its_id_for_its_own_link(bundle, clock):

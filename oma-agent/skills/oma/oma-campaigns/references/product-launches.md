@@ -37,9 +37,12 @@ From a campaign profile, pass the JSON on standard input to `hermes --run-module
   "platform": "product-hunt",
   "account": {"id": "founder@example.com"},
   "content": {"title": "Example", "text": "{\"tagline\": \"Ship docs your users read\", \"description\": \"Example turns your changelog into release notes and in-app updates.\", \"first_comment\": \"Hi Product Hunt! We built Example because...\", \"pricing\": \"free_options\", \"topics\": [\"Developer Tools\", \"Productivity\"], \"thumbnail_url\": \"https://example.com/brand/logo-240.png\", \"gallery_urls\": [\"https://example.com/brand/screen-1.png\"], \"launch_date\": \"next-open\"}"},
-  "target": {"id": "example.com", "url": "https://example.com/"}
+  "target": {"id": "example.com", "url": "https://example.com/"},
+  "scheduled_at": "2035-01-01T09:30:00+05:45"
 }
 ```
+
+`scheduled_at` is required on every save: the time OMA submits the launch once it is approved, as an ISO-8601 timestamp with an explicit offset. Use the time on the task, or the current time to submit as soon as it is approved; see [When it goes live](social-publishing.md#when-it-goes-live). It is not the launch day: the board's launch day comes from `launch_date` in `content.text`.
 
 | Board | `content.text` fields |
 | --- | --- |

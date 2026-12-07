@@ -40,6 +40,7 @@ from hermes_cli.oma_campaigns.integrations import canonical_integration_id, comp
 from tools.mcp_approved_http import DIRECT_MCP_ENV_PREFIX, POLICY_KEY, load_endpoints
 
 from . import DEFAULT_WORKSPACE_PORT
+from .calendar import publication_calendar
 from .channels import ChannelSettingsError, read_channel_settings, update_channel_settings
 from .custom_mcp import MCPCheckError, check_tools, toolkit_connections
 from . import integration_bindings as bindings
@@ -1832,11 +1833,6 @@ def campaign_publications(root, campaign_id, query="", *, publication_id=None, r
         raise WorkspaceError(503, "Could not access campaign publications. Retry to finish queuing an approval.") from None
 
 
-
-def approve_campaign_publication(root, campaign_id, publication_id, request):
-    return campaign_publications(root, campaign_id, publication_id=publication_id, request=request, operation="approve")
-
-
 def _live_browser_call(campaign_id, call, *args):
     if not valid_id(campaign_id) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", campaign_id):
         raise WorkspaceError(404, "This campaign was not found.")
@@ -2763,6 +2759,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if self.path == external_mcp.ADMIN_PATH:
             return external_mcp.serve_admin(self)
         publication_list = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications(?:\?(.*))?", self.path)
+        publication_calendar_query = re.fullmatch(r"/workspace/calendar\?(.*)", self.path)
         live_browser = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/browser", self.path)
         listing_account = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/account", self.path)
         directory_browser = re.fullmatch(r"/workspace/campaigns/([^/]+)/directory-browser", self.path)
@@ -2819,6 +2816,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = workspace_task_detail(self.server.root.parent, *workspace_task.groups())
             elif publication_list:
                 result = campaign_publications(self.server.root, publication_list[1], publication_list[2] or "")
+            elif publication_calendar_query:
+                result = publication_calendar(self.server.root, publication_calendar_query[1])
             elif live_browser:
                 result = campaign_live_browser(self.server.root, *live_browser.groups())
             elif listing_account:

@@ -21,6 +21,8 @@ DRAFT = {
     "kind": "directory-listing", "platform": "toolfound-mcp", "account": {"id": MAILBOX},
     "content": {"title": "Demo", "text": "Approved software listing."},
     "target": {"id": "demo.example", "url": PRODUCT},
+    # Read once at import: a release time this fresh means "submit as soon as approved".
+    "scheduled_at": publications._now(),
 }
 
 
@@ -79,7 +81,8 @@ def _prepare(home, payload=DRAFT):
     assert draft["status"] == "pending_approval"
     with pytest.raises(ValueError, match="must be approved|delivered through the browser"):
         directory_listings.start_submission(home, "demo", PUBLISHER, publication_id, 1, provider=FixtureProvider())
-    approved = publications.approve_publication(home, "demo", publication_id, 1, "operator")
+    approved = publications.approve_publication(home, "demo", publication_id, 1, "operator",
+                                                schedule_version=draft["schedule_version"])
     with connect_closing(board="campaign-demo") as conn:
         result = dispatch_once(conn, board="campaign-demo", spawn_fn=lambda *_: None)
         assert result.spawned[0][0] == approved["task_id"]
@@ -534,7 +537,8 @@ def test_shapeless_terms_are_reviewed_even_in_yolo_mode(directory_campaign):
     assert saved["status"] == "pending_approval"
     assert saved["task_id"] is None
     assert saved["directory_terms_url"] == "https://shapelessai.com/ai-tools/terms"
-    approved = publications.approve_publication(home, "demo", saved["id"], 1, "operator")
+    approved = publications.approve_publication(home, "demo", saved["id"], 1, "operator",
+                                                schedule_version=saved["schedule_version"])
     assert approved["approval"]["source"] == "human" and approved["task_id"]
 
 
