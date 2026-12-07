@@ -72,7 +72,7 @@
     {
       "name": "new-account-no-proof-and-voice",
       "input": "Write my bio but I'm brand new with no followers, results, or testimonials.",
-      "context": "voice.md bans exclamation marks and hype words.",
+      "context": "The voice bans exclamation marks and hype words.",
       "expect": [
         "uses clarity, specificity, and a sharp niche instead of fabricated proof or vanity metrics",
         "does not invent fake numbers, clients, or testimonials",

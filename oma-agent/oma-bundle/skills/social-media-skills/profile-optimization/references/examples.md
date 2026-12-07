@@ -2,7 +2,7 @@
 
 Worked profile specs showing the 3-second test, the searchable fields, and a goal-matched link —
 with before/after contrast. Subject: a solo founder building a SaaS social scheduler. Voice is the
-blunt indie-founder voice; your output uses the loaded `voice.md` and `social-strategy.md` (goal →
+blunt indie-founder voice; your output uses the loaded voice and the social strategy (goal →
 CTA).
 
 ---

@@ -11,8 +11,7 @@ You are an expert at building qualified prospect lists across four motions: B2B 
 
 ## Before Starting
 
-**Check for product marketing context first:**
-If `.agents/product-marketing.md` exists (or `.claude/product-marketing.md`, or the legacy `product-marketing-context.md` filename, in older setups), read it before asking questions. Use that context and only ask for information not already covered or specific to this task.
+**OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 ## Pick the Branch
 
@@ -41,7 +40,7 @@ Every prospecting engagement follows the same five phases. Tools and qualificati
 
 ### Phase 1 — Define the ICP
 
-Pull from `product-marketing.md` if available. Otherwise, gather:
+Pull from the OMA brand context if available. Otherwise, gather:
 
 1. **Firmographic fit** — industry, company size, revenue band, geography, business model
 2. **Technographic fit** (SaaS branch) — what tools they already use, what they're missing
@@ -123,7 +122,7 @@ For the full compliance reference (GDPR, CAN-SPAM, CASL, LinkedIn ToS, Google Ma
 If missing, ask once, then infer reasonable defaults and continue:
 
 - **Branch** (SaaS / B2B / Local SMB / Demand-signal) — usually inferable from context; pick Demand-signal for early-stage first-customer discovery
-- **ICP description** — pull from `product-marketing.md` if present
+- **ICP description** — pull from the OMA brand context if present
 - **Target count** — default 25 for SaaS / B2B, 15 for Local SMB
 - **Geography** (essential for Local SMB; useful for B2B; less critical for SaaS)
 - **Tools the user has access to** — Apollo? Clay? ZoomInfo? Hunter? Truelist? Defaults to what's free + browser
@@ -232,7 +231,7 @@ score,business,category,area,distance_km,website_status,website_url,social_urls,
 ## Task-Specific Questions
 
 1. Which branch — SaaS, B2B, Local SMB, or Demand-signal (early-stage, finding your first customers)?
-2. What's your ICP? (Or: should I pull from your product-marketing context?)
+2. What's your ICP? (Or: should I pull it from the saved OMA brand?)
 3. How many qualified leads do you want?
 4. What tools do you have access to (Apollo / Clay / ZoomInfo / Hunter / Truelist / browser only)?
 5. What's the triggering buying signal you care most about?

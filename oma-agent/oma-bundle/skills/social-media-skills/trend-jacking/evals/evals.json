@@ -72,10 +72,10 @@
     {
       "name": "reads-voice",
       "input": "Make us a trend video for this format.",
-      "context": "voice.md bans exclamation marks and forced slang.",
+      "context": "The voice bans exclamation marks and forced slang.",
       "expect": [
         "executes the trend in the brand voice, not generic trend-speak",
-        "avoids exclamation marks and forced slang per voice.md",
+        "avoids exclamation marks and forced slang per the voice",
         "keeps the brand's angle recognizable"
       ]
     },

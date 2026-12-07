@@ -1,9 +1,9 @@
-# content-pillars.md Template
+# Content Pillars Template
 
 The output of this skill. Keep it tight and usable — `batch-content-plan` and the content skills
 read it to know what to post and which pillar each post serves.
 
-Copy everything below the line into `content-pillars.md` and fill it in.
+Fill in everything below the line, then save it in the playbook `strategy` through `oma-playbook`.
 
 ---
 

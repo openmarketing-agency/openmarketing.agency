@@ -16,7 +16,7 @@ Fill as much as you can from what already exists, then ask the user only for wha
 - The homepage `<title>`, meta description, and Open Graph tags
 - The pricing, privacy, terms, and contact pages
 - Logo, favicon, and screenshot files in the repo's public or assets folder
-- `.agents/product-marketing.md`, if it exists, for audience, competitors, and positioning
+- The OMA brand context described in this skill's `SKILL.md`, for audience, competitors, and positioning
 
 Flag anything that doesn't match across sources (two different taglines, an old price on the pricing page) and ask which is current before using it.
 

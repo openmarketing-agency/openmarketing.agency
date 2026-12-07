@@ -109,7 +109,7 @@ Google documents three subtypes with their own rules, validate per-subtype:
 ## Mode 2: Generate New Sitemap
 
 ### Process
-1. Ask for business type (or auto-detect from existing site)
+1. Take the business type from the saved OMA brand (`<home>/oma/brand/config.yaml` and its knowledge base, where `<home>` is the parent of the file `hermes -p default config path` prints); otherwise auto-detect it from the existing site, and ask only if both fail
 2. Read `skill_view("seo/seo", "references/site-architecture.md")` for relevant page groups and sitemap examples.
 3. Use the documented campaign scope or the user's requested site structure to decide which canonical URLs belong in the sitemap.
 4. Apply quality gates:

@@ -2,7 +2,7 @@
 
 Worked carousels showing the spine, the slide text, and the design/image direction — plus a
 text-dump version for contrast. Voice is the blunt indie-founder voice from earlier skills (short,
-dry, no exclamation marks, concrete). Your output uses the loaded `voice.md`.
+dry, no exclamation marks, concrete). Your output uses the loaded voice.
 
 ---
 

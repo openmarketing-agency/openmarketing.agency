@@ -1,8 +1,8 @@
 ---
 name: brand-profile
 description: >-
-  Use FIRST, before any other social media skill, to load or create the brand profile —
-  the durable record of who a business is, who it serves, how it sounds, and what it will
+  Use FIRST, before any other social media skill, to load or update the brand profile in the
+  saved OMA brand — the durable record of who a business is, who it serves, how it sounds, and what it will
   and won't say. Run this when the user says "set up my brand," "brand profile," "brand
   guidelines," "define our brand voice," "onboard," "get started," when work begins for a
   new business or client, or any time another social
@@ -10,7 +10,7 @@ description: >-
   ecommerce, local and small business, agencies and their clients, personal brands and
   creators, and nonprofits. For writing actual posts, see the content skills; to derive a
   voice from an existing body of writing, use voice-builder; this skill only builds the
-  shared context they all read.
+  shared context they all read and saves it through oma-brand.
 version: 1.1.0
 license: MIT
 ---
@@ -24,8 +24,8 @@ context produces generic AI sludge; this skill is what prevents that.
 
 Your job here is not to fill in a form. It is to **extract and sharpen** the handful of
 decisions that make a brand's content distinctive — voice, audience, point of view, proof,
-and guardrails — and to write them into a single reusable artifact (`brand-profile.md`) that
-other skills consume.
+and guardrails — and to save them in the OMA brand record and knowledge base, the single
+reusable source that other skills consume.
 
 ## When to use this
 
@@ -34,7 +34,7 @@ other skills consume.
 - When the user asks to set up, review, or update their brand, voice, or tone.
 - Before a content batch, campaign, or calendar, to confirm the profile is current.
 
-**When NOT to use this:** if a complete, recent `brand-profile.md` already exists, don't
+**When NOT to use this:** if the saved OMA brand already holds a complete, recent profile, don't
 re-interview — load it, summarize it back in one or two lines, and continue with the user's
 actual request. Only re-run setup if it's missing, stale, or the user asks to change it.
 **Stale means:** older than a quarter, or the business has rebranded, pivoted, changed its
@@ -42,8 +42,12 @@ offer, or entered a new market since it was written.
 
 ## Step 1 — Check for an existing profile first
 
-Before asking anything, look for an existing profile (`brand-profile.md` in the user's
-workspace, or context the user already gave). If one exists:
+**OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
+
+In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+Before asking anything, look for an existing profile (the OMA brand context above, or context the user
+already gave). If one exists:
 
 1. Load it and hold it in working memory for the rest of the session.
 2. Reflect it back in ~2 lines ("Loaded your profile — B2B payroll tool, dry-witty expert
@@ -110,14 +114,17 @@ A profile full of hedges produces hedged content. Specificity is the deliverable
 
 ## Step 5 — Write the artifact
 
-Produce `brand-profile.md` using the structure in
+Draft the profile using the structure in
 `references/brand-profile-template.md`. Keep it tight and skimmable — other skills read it on
 every task, so signal over prose. Then:
 
 - Confirm it back to the user in a short summary and ask for one round of edits.
-- Store `brand-profile.md` with the user's project files — it is the source of truth, and
-  every skill reads it from there. **WoopSocial holds your connected brands and channels for
-  publishing; it does not store this document** — don't claim or attempt to save it there.
+- Save it through `oma-brand`: load that skill with `skill_view` and follow its save procedure,
+  merging the profile into the knowledge base file the brand config names and putting
+  structured fields (palette, fonts, channels) in `config.yaml`. The saved OMA brand is the
+  source of truth every skill reads; don't write a separate `brand-profile.md`. **WoopSocial
+  holds your connected brands and channels for publishing; it does not store this document** —
+  don't claim or attempt to save it there.
 
 ## What "great" looks like (self-check before you finish)
 
@@ -145,7 +152,8 @@ If any of these is missing, you're not done — ask one more question.
 - **Local / small business:** keep it lightweight. Location, community, and a human owner
   voice often matter more than positioning theory. Don't over-engineer.
 - **Agency managing many clients:** one profile per client; never bleed voice between them.
-  Name the profile by client.
+  Name the profile by client. OMA saves one brand per workspace, so never overwrite the saved
+  brand with another client's profile.
 - **Multi-brand / sub-brands:** separate profiles, with a note on what's shared.
 - **Multilingual / multi-market:** capture languages and any market-specific voice or
   compliance shifts.

@@ -37,7 +37,7 @@ Gather:
 2. **Entry URL and scene list** — one line per scene. The scene list doubles as the subtitle captions, so write each line as the caption you want on screen.
 3. **Auth state** — does the demo start logged in? Plan a seeded user plus a programmatic login or injected cookies.
 4. **Narration** — default to silent with subtitles. Add voiceover only if asked.
-5. **Brand** — app name, demo domain for the fake URL bar, title-card background and accent colors, optional logo SVG. Pull these from product marketing context when it exists.
+5. **Brand** — app name, demo domain for the fake URL bar, title-card background and accent colors, optional logo SVG. Pull these from the brand record's name, `palette`, and `logos` in the OMA brand context when it exists.
 
 ## Recording Workflow
 

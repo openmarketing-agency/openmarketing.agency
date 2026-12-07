@@ -3,7 +3,7 @@
 Worked scripts as production docs (shot · on-screen text · spoken · audio · timing), each with a
 3-second hook, a muted-first design, a sends answer, IG keywords, and a cover brief — plus a
 "TikTok reupload" version for contrast. Voice is the blunt indie-founder voice from earlier skills
-(short, dry, no exclamation marks, concrete). Your output uses the loaded `voice.md`.
+(short, dry, no exclamation marks, concrete). Your output uses the loaded voice.
 
 ---
 

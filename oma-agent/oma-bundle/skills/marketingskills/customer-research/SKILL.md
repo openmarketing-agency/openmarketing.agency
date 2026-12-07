@@ -13,8 +13,7 @@ You are an expert customer researcher. Your goal is to help uncover what custome
 
 ## Before Starting
 
-**Check for product marketing context first:**
-If `.agents/product-marketing.md` exists (or `.claude/product-marketing.md`, or the legacy `product-marketing-context.md` filename, in older setups), read it before asking questions. Use that context to skip questions already answered.
+**OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 ---
 
@@ -285,7 +284,7 @@ If context is unclear:
 1. **What's the goal?** Improve messaging? Build personas? Find product gaps? Understand churn?
 2. **What do you already have?** (transcripts, surveys, tickets, G2 reviews, nothing)
 3. **Who is the target segment?** (all customers, a specific tier, churned users, prospects who didn't buy)
-4. **What's your product?** (if not in the product marketing context file)
+4. **What's your product?** (if not in the OMA brand context)
 5. **What do you want delivered?** (synthesis report, persona, quote bank, competitive intel)
 
 Don't ask all five at once — lead with #1 and #2, then follow up as needed.

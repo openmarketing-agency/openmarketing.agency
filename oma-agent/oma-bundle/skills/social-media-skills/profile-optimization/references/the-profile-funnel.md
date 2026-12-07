@@ -49,8 +49,8 @@ people.
 The profile is positioning made concrete. Pull from:
 - **`brand-profile` / `social-strategy`** — who you help, the wedge, the primary goal (which sets the
   CTA and link).
-- **`audience.md`** — their language and the outcome they want (so the bio speaks to them).
-- **`voice.md`** — the tone of the bio.
+- **The audience profile** — their language and the outcome they want (so the bio speaks to them).
+- **The voice** — the tone of the bio.
 
 The profile isn't a creative-writing exercise; it's the clearest possible statement of who you are
 and why someone should care — in the audience's words.

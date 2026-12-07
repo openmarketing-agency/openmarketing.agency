@@ -44,7 +44,7 @@ Turn the mechanism into a usable instruction:
 2. **Translate it to your world** — what's *your* niche's version of that hook/trigger? Not the same
    topic; the same *mechanism* on your subject.
 3. **Hand it to the content skills** to execute (`hook-writer`, `tiktok-script`, `reels-script`,
-   `caption-writer`, `carousel-writer`), in your `voice.md`.
+   `caption-writer`, `carousel-writer`), in your voice.
 
 The output is never "copy this." It's "the lever here is X; here's X applied to you."
 

@@ -19,7 +19,7 @@ joke. The trend is the vehicle; your perspective is the payload.
 
 ## Keep the brand voice
 
-A trend-jack still sounds like you. Don't abandon `voice.md` to chase trend-speak — forced slang and
+A trend-jack still sounds like you. Don't abandon the voice to chase trend-speak — forced slang and
 out-of-character energy read as a brand trying too hard. The best version feels like *your brand
 noticed the trend and had something to say*, not like you hired a teenager for one post. Translate
 the trend into your voice, don't translate your voice into the trend.

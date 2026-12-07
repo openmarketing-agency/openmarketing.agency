@@ -2,7 +2,7 @@
 
 Worked examples showing the audit → levers → measurement flow, plus honest scope. Subject: a solo
 founder building a SaaS social scheduler. Voice context is the blunt indie-founder voice; your output
-uses the loaded `voice.md`, `brand-profile.md`, `audience.md`.
+uses the loaded voice, the brand profile, the audience profile.
 
 ---
 

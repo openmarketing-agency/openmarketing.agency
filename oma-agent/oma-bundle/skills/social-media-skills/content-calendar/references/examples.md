@@ -2,7 +2,7 @@
 
 Two worked calendars showing cadence, the recurring skeleton, series, and a sample week — plus an
 over-ambitious version for contrast. Voice in the sample posts is the blunt indie-founder voice from
-earlier skills. Your output uses the loaded `voice.md`, `content-pillars.md`, and `social-strategy.md`.
+earlier skills. Your output uses the loaded voice, the content pillars, and the social strategy.
 
 ---
 

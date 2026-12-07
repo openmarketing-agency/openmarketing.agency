@@ -2,7 +2,7 @@
 
 Two worked flows: one atom fanned out to five native versions, and a long-form piece atomized.
 Voice is the blunt indie-founder voice from earlier skills (short, dry, no exclamation marks,
-concrete). Your output uses the loaded `voice.md`.
+concrete). Your output uses the loaded voice.
 
 ---
 

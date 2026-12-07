@@ -1,10 +1,10 @@
-# audience.md Template
+# Audience Profile Template
 
 The output of this skill. Every field must be something that **changes how content gets made** —
 if it wouldn't change a post, it doesn't belong. Keep it tight; the content skills read it
 constantly.
 
-Copy everything below the line into `audience.md` and fill it in.
+Fill in everything below the line, then save it as the audience section of the brand knowledge base through `oma-brand`.
 
 ---
 

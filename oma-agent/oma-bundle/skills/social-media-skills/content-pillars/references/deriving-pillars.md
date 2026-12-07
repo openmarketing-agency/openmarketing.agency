@@ -5,7 +5,7 @@ and selected. This is the method.
 
 ## The five sources (mine each for candidates)
 
-Read `brand-profile.md` and pull candidate themes from each source. Aim wide first — 8–12
+Read the brand profile and pull candidate themes from each source. Aim wide first — 8–12
 candidates — then cut.
 
 ### 1. Positioning + point of view → the signature pillar

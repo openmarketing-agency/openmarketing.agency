@@ -2,7 +2,7 @@
 
 Worked diagnoses showing the loop, the broken-stage call, and the routing — plus honest
 expectations. Subject: a solo founder building a SaaS social scheduler. Voice context is the blunt
-indie-founder voice; your output uses the loaded `voice.md`, `social-strategy.md`, `audience.md`.
+indie-founder voice; your output uses the loaded voice, the social strategy, the audience profile.
 
 ---
 

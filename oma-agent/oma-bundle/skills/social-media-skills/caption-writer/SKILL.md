@@ -30,8 +30,12 @@ Two principles run through everything here:
    engagement" is a caption with no goal.
 
 ## Step 0 — Read the foundation first (required)
+**OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
-Load `brand-profile.md` and `voice.md` before writing a word. The voice fingerprint, the
+In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+
+Load the brand profile and the voice before writing a word. The voice fingerprint, the
 "never" list, and the brand guardrails are non-negotiable. A caption that doesn't sound like
 them is a failure even if it's clever. If neither exists, run `brand-profile` (and
 `voice-builder` if samples exist) first.

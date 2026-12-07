@@ -1,13 +1,13 @@
 # Validation — The Voice Test
 
-A `voice.md` that hasn't been tested is a hypothesis. This loop turns it into a verified
+A voice guide that hasn't been tested is a hypothesis. This loop turns it into a verified
 asset. Run it before you hand the voice guide off. It takes a few minutes and it's the single
 biggest quality differentiator in this skill.
 
 ## The loop
 
 ### 1. Generate a fresh sample
-Using **only** `voice.md` (not the original samples in front of you), write a new post on a
+Using **only** the voice guide (not the original samples in front of you), write a new post on a
 **topic the source has not written about**. New topic matters — reusing a known topic lets you
 lean on memory instead of the rules. Keep it the same format/length as the samples.
 
@@ -39,7 +39,7 @@ rhythm rule.
 
 ### 4. Diagnose and refine
 For each miss, find the **rule that would have prevented it** and add or sharpen it in
-`voice.md`. Common fixes:
+the voice guide. Common fixes:
 - The post was too long/formal → the syntax/rhythm rule wasn't specific enough.
 - It used a banned word → add it to the "never" list.
 - It felt too eager/salesy → the stance or "never" section is missing a guardrail.
@@ -56,7 +56,7 @@ rather than over-tuning rules to thin evidence.
 Don't hide the test. Show:
 - The generated post.
 - The hit/miss scorecard.
-- What you changed in `voice.md` as a result.
+- What you changed in the voice guide as a result.
 
 This builds trust and makes the voice guide feel earned, not asserted. It also teaches the user
 what their own voice *is*, which they often can't articulate until they see it scored.

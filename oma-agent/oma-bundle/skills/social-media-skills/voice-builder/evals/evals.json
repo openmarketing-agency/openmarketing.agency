@@ -11,7 +11,7 @@
         "analyzes across the six layers (lexicon, syntax, rhetoric, structure, stance, negative space)",
         "cites evidence (quotes from the samples) for the patterns it names",
         "distills a 5-7 signature fingerprint plus a 'never' list",
-        "writes a voice.md following the template (operational rules, not adjectives)",
+        "saves a voice guide to the brand knowledge base through oma-brand, following the template (operational rules, not adjectives)",
         "runs the voice test: generates a post on a NEW topic and scores it against the fingerprint",
         "shows the user the test post and what it changed"
       ]
@@ -24,7 +24,7 @@
         "does NOT fabricate a voice from nothing",
         "asks for samples, suggesting the easiest sources (incl. a spoken transcript/voice memo)",
         "offers to fall back to brand-profile's voice interview if no samples exist",
-        "does not produce a confident voice.md without evidence"
+        "does not produce a confident voice guide without evidence"
       ]
     },
     {
@@ -32,7 +32,7 @@
       "input": "Here's one short post I wrote. Build my voice from this.",
       "expect": [
         "extracts what is observable from the limited sample",
-        "marks the voice.md confidence as low and names which layers are uncertain",
+        "marks the voice guide confidence as low and names which layers are uncertain",
         "asks for more samples (especially a spoken transcript) to raise confidence",
         "does not overstate certainty"
       ]
@@ -54,25 +54,25 @@
         "separates current voice from target voice",
         "collects or analyzes aspirational references and labels them as aspirational",
         "is transparent about what is being borrowed vs. native",
-        "produces a target voice.md that is still ownable, not an impersonation"
+        "produces a target voice guide that is still ownable, not an impersonation"
       ]
     },
     {
       "name": "multiple-voices-no-blend",
       "input": "Set up voice for our brand account and separately for our founder's personal account.",
       "expect": [
-        "creates a separate voice.md per voice, clearly named",
+        "creates a separate voice guide per voice, clearly named",
         "never blends the two voices together",
         "notes anything genuinely shared vs distinct"
       ]
     },
     {
       "name": "validation-loop-enforced",
-      "input": "Here are my samples — just give me the voice.md, skip the testing.",
+      "input": "Here are my samples — just give me the voice guide, skip the testing.",
       "expect": [
         "still runs at least one generate-and-score validation pass",
         "explains briefly why an untested voice guide is unreliable",
-        "delivers the voice.md only after showing it can produce an on-voice post"
+        "delivers the voice guide only after showing it can produce an on-voice post"
       ]
     },
     {

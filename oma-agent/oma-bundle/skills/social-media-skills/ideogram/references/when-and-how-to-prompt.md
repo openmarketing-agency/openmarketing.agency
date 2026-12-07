@@ -46,5 +46,5 @@ write **structured JSON** (see `references/json-prompting-and-layout.md`).
 
 ## Brand-grounded
 
-Read `brand-profile.md` — bake the brand's palette (hex), type feel, and do/don't into the prompt so
+Read the brand profile — bake the brand's palette (hex), type feel, and do/don't into the prompt so
 the asset looks like the brand, not generic. Verify the rendered **text** before publishing.

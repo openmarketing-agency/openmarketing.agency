@@ -58,5 +58,5 @@ A workable shape: *"[Subject + adjectives] [action] in [context]. [Composition].
 
 ## Brand-grounded
 
-Read `brand-profile.md` and bake the brand into the prompt — **brand colours, visual style, do/don't**
+Read the brand profile and bake the brand into the prompt — **brand colours, visual style, do/don't**
 — so the output looks like the brand, not generic stock. The image is the brand speaking visually.

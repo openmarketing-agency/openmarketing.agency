@@ -54,5 +54,6 @@ but the preset has bright lighting, follow the user's instruction.
 
 ## Managing Presets
 
-Load presets through the connected image tool when available. Use the brand
-details from the user's brief when the connection has no preset support.
+Load presets through the connected image tool when available. When the connection has no
+preset support, use the brand's palette, fonts, and design system from the OMA brand context
+described in this skill's `SKILL.md`, then the details in the user's brief.

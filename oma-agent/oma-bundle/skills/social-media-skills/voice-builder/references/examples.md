@@ -81,5 +81,5 @@ works across very different voices. Samples are illustrative.
 
 Two opposite voices, same method: observe with evidence, distill a falsifiable fingerprint,
 nail the negative space, then prove it by generating on a new topic. If your generated post on
-a fresh topic reads like the source, the `voice.md` is doing its job. If it doesn't, the rules
+a fresh topic reads like the source, the voice guide is doing its job. If it doesn't, the rules
 aren't specific enough yet — go back to the layers.

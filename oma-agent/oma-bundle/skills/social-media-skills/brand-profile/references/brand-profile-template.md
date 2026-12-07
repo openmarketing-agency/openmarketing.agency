@@ -1,10 +1,10 @@
 # Brand Profile Template
 
-This is the exact structure to write to `brand-profile.md`. Keep it **tight and skimmable** —
+This is the exact structure for the brand profile in the OMA brand knowledge base. Keep it **tight and skimmable** —
 other skills read it on every task, so favor specifics over prose. Delete sections that
 genuinely don't apply (e.g., compliance for an unregulated business), but keep the order.
 
-Copy everything below the line into `brand-profile.md` and fill it in.
+Fill in everything below the line, then save it into the knowledge base through `oma-brand`; structured fields such as palette, fonts, and channels belong in the brand's `config.yaml`.
 
 ---
 

@@ -1,14 +1,14 @@
 ---
 name: voice-builder
 description: >-
-  Use to build a reusable voice guide (voice.md) by analyzing a person's or brand's ACTUAL
+  Use to build a reusable voice guide, saved in the brand knowledge base, by analyzing a person's or brand's ACTUAL
   writing samples — so every other social skill can write in their exact voice instead of
   generic AI prose. Run this when the user says "build my voice," "sound like me," "capture my
   tone," "analyze my writing," "train on my posts," "ghostwrite in my voice," or when content
   keeps coming out off-voice or generic. Requires real writing samples; if there are none,
   use brand-profile's voice interview instead. Works for anyone: founders, creators, executives
   who are ghostwritten, and brands. Read brand-profile first; this skill produces the deeper
-  voice.md that complements it. This skill DEFINES the voice; to apply it per piece — tone
+  voice guide that complements it. This skill DEFINES the voice; to apply it per piece — tone
   shifts, style edits, de-AI-ing a draft — use writing-style-and-tone.
 metadata:
   version: 1.0.0
@@ -17,7 +17,7 @@ license: MIT
 
 # Voice Builder
 
-This skill turns real writing into a **reproducible voice** — a `voice.md` that any
+This skill turns real writing into a **reproducible voice** — a voice guide that any
 downstream skill (or human) can write from and produce posts indistinguishable from the
 source.
 
@@ -38,9 +38,13 @@ writing into rules that specific.
 and come back when samples exist. A fabricated voice is worse than an honest interview.
 
 ## Step 0 — Read `brand-profile` first
+**OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
-Load `brand-profile.md` for identity, audience, and guardrails. `voice-builder` produces the
-`voice.md` that sits alongside it. If a `voice.md` already exists and is current, load it,
+In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+
+Load the brand profile for identity, audience, and guardrails. `voice-builder` produces the
+voice guide that sits alongside it. If a voice guide already exists and is current, load it,
 summarize it back, and skip to whatever the user actually needs.
 
 ## Step 1 — Gather the right samples
@@ -73,10 +77,10 @@ assertions drifts; one built on quotes holds.
 
 From the analysis, extract the **5–7 most distinctive, reproducible signatures** — the few
 things that, done right, make the writing recognizable as theirs. This is the heart of
-`voice.md`. Pair it with the **negative space** (the hard "never"s). If you nailed only the
+the voice guide. Pair it with the **negative space** (the hard "never"s). If you nailed only the
 fingerprint, a reader should already believe it's them.
 
-## Step 4 — Write `voice.md`
+## Step 4 — Write the voice guide
 
 Use `references/voice-template.md`. Make it **operational**, not a personality essay: rules a
 writer can follow, a tone map for how the voice flexes by context, and 3–5 **do/don't
@@ -85,19 +89,21 @@ as calibration anchors.
 
 ## Step 5 — Validate with the voice test (do not skip)
 
-A `voice.md` that hasn't been tested is a hypothesis. Run the loop in
+A voice guide that hasn't been tested is a hypothesis. Run the loop in
 `references/validation.md`:
 
-1. Generate a fresh post on a *new* topic using only `voice.md`.
+1. Generate a fresh post on a *new* topic using only the voice guide.
 2. Place it beside a real sample. Could the user tell which is which?
 3. Score it against the fingerprint signatures — which did it hit, which did it miss?
-4. Fix the misses, refine `voice.md`, and repeat once or twice.
+4. Fix the misses, refine the voice guide, and repeat once or twice.
 
-Show the user the test post and the result. The voice isn't done until it passes.
+Show the user the test post and the result. The voice isn't done until it passes. Once it
+passes, save it as the voice section of the brand knowledge base through `oma-brand`; don't
+write a separate voice file.
 
 ## What "great" looks like (self-check before finishing)
 
-- A writer who has never met this person could write an on-voice post from `voice.md` alone.
+- A writer who has never met this person could write an on-voice post from the voice guide alone.
 - **Every claim cites a sample** — no unsupported adjectives.
 - The fingerprint is specific enough to be *falsifiable* (you could point to a post and say
   "that's not them, because…").
@@ -116,7 +122,7 @@ If any of these is missing, you're not done.
 - **Aspirational voice** (they want to sound different than they currently do): separate
   **current** from **target**. Collect samples of who they want to sound like, label them
   aspirational, and blend transparently so the user knows what's being borrowed.
-- **Multiple voices** (company vs founder; several creators): one `voice.md` per voice, named.
+- **Multiple voices** (company vs founder; several creators): one named voice guide per voice, each its own knowledge base section.
   **Never blend voices** — it produces a person who exists nowhere.
 - **Heavily edited / ghostwritten / AI-generated samples:** exclude them; they aren't the
   person's voice. Say why.
@@ -127,16 +133,16 @@ If any of these is missing, you're not done.
 ## Related skills
 
 - `brand-profile` — read first; provides identity, audience, guardrails.
-- `writing-style-and-tone` — applies the `voice.md` per piece and per moment (tone map, edit
+- `writing-style-and-tone` — applies the voice guide per piece and per moment (tone map, edit
   passes, AI-tell sweep). This skill writes the constitution; that one governs by it.
 - Every content skill (`caption-writer`, `reels-script`, `thread-writer`, `linkedin-post-writer`, …)
-  reads the resulting `voice.md`.
+  reads the resulting voice guide.
 - `audience-research`, `content-pillars` — complementary foundation skills.
 
 ## References
 
 - `references/samples-guide.md` — how to source and vet the right writing samples.
 - `references/analysis-framework.md` — the six-layer framework for deconstructing voice.
-- `references/voice-template.md` — the exact `voice.md` structure to produce.
+- `references/voice-template.md` — the exact voice guide structure to produce.
 - `references/validation.md` — the voice test: generate, compare, score, refine.
 - `references/examples.md` — two contrasting worked examples, end to end.

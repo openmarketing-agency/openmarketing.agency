@@ -2,7 +2,7 @@
 
 Worked optimizations showing keyword research → placement across the surface → cluster thinking, plus
 honest scope. Subject: a solo founder building a SaaS social scheduler. Voice context is the blunt
-indie-founder voice; your output uses the loaded `voice.md`, `audience.md`.
+indie-founder voice; your output uses the loaded voice, the audience profile.
 
 ---
 

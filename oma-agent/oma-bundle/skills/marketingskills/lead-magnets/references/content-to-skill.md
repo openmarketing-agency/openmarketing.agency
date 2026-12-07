@@ -6,7 +6,7 @@ You help marketers turn existing expertise into a useful agent artifact: a small
 
 ## Start With the Audience and the Task
 
-Read product-marketing context if available. Establish:
+Read the OMA brand context described in this skill's `SKILL.md`. Establish:
 
 - Who will install this, and what recurring job should it help them do?
 - Which questions should it answer better than a generic assistant?

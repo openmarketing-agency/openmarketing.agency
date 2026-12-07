@@ -7,12 +7,12 @@
       "name": "happy-path-strategy",
       "input": "Help me build a social media strategy.",
       "expect": [
-        "reads brand-profile, audience.md, and content-pillars first (or runs them where missing)",
+        "reads brand-profile, the audience profile, and content-pillars first (or runs them where missing)",
         "sets one primary objective tied to the business, with a meaningful metric",
         "selects 1-3 channels using the fit framework and names what it drops",
         "defines a strategic wedge from the brand's POV",
         "sets a sustainable, phased operating model",
-        "writes a social-strategy.md"
+        "saves the social strategy to the playbook strategy through oma-playbook"
       ]
     },
     {

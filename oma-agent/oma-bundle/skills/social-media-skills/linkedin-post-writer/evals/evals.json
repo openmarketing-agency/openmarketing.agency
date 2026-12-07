@@ -55,7 +55,7 @@
     {
       "name": "reads-voice-no-fanfare",
       "input": "Write a LinkedIn post announcing our new feature.",
-      "context": "voice.md bans exclamation marks and the phrase 'thrilled to announce'.",
+      "context": "The voice bans exclamation marks and the phrase 'thrilled to announce'.",
       "expect": [
         "uses no exclamation marks and does not say 'thrilled to announce'",
         "leads with the benefit or a hook, not fanfare",

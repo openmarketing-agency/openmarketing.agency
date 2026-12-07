@@ -7,7 +7,7 @@
       "name": "happy-path-instagram-saves",
       "input": "Write an Instagram caption for this photo of our team shipping a feature. Goal is saves.",
       "expect": [
-        "reads brand-profile.md and voice.md before writing",
+        "reads the brand profile and the voice before writing",
         "writes a first line that hooks within Instagram's ~125-char preview cutoff",
         "the body pays off the hook and is on-voice (fingerprint hit, 'never' list respected)",
         "exactly one CTA, matched to the saves goal",
@@ -18,9 +18,9 @@
     {
       "name": "reads-foundation-and-guardrails",
       "input": "Caption this.",
-      "context": "voice.md bans exclamation marks and the word 'excited'; brand-profile says never hard-sell.",
+      "context": "The voice bans exclamation marks and the word 'excited'; brand-profile says never hard-sell.",
       "expect": [
-        "loads voice.md and brand-profile.md",
+        "loads the voice and the brand profile",
         "uses no exclamation marks and does not use 'excited'",
         "does not write a hard-sell CTA",
         "asks for platform/goal if not provided (at most 1-2 questions)"

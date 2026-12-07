@@ -2,7 +2,7 @@
 
 The full method on real content: find the raw material, generate across mechanisms, score, pick.
 Voice here is the blunt indie-founder voice from the voice-builder examples (short, no
-exclamation marks, dry, concrete). Your output uses the loaded `voice.md`.
+exclamation marks, dry, concrete). Your output uses the loaded voice.
 
 ---
 
