@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -47,7 +48,7 @@ async function registerConcurrently(directory: string, email: string) {
   return stdout;
 }
 
-function reply(result: ReturnType<typeof run>, status: string) {
+function reply(result: { status: number | null; stdout: string; stderr: string }, status: string) {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, `oma-owner-bootstrap-v1:${status}\n`);
 }
@@ -153,4 +154,86 @@ test("private password reset replaces the owner's password and ends existing ses
   assert.match(after.hashed_password, /^\$2[aby]\$12\$/);
   assert.equal(await bcrypt.compare("Replacement-Passw0rd", after.hashed_password), true);
   assert.equal(await bcrypt.compare(password, after.hashed_password), false);
+});
+
+/** A private workspace API on a Unix socket, answering the model save, both syncs and the inventory read. */
+async function workspaceStub(t: TestContext, directory: string) {
+  const socketPath = join(directory, "workspace.sock");
+  const selection = { provider: "custom", modelId: "oma-default", baseUrl: "https://llm.example.test/v1", reasoningEffort: "" };
+  const revisions = { default: "b".repeat(64), maintenance: "c".repeat(64) };
+  const state = { fail: false, calls: [] as { path?: string; body: unknown }[] };
+  const server = createServer(async (request, response) => {
+    if (request.method === "GET") {
+      response.end(JSON.stringify({ brands: [], playbooks: [], campaigns: [], agents: [], skipped: 0, standaloneModels: {
+        revision: "a".repeat(64), default: selection, maintenance: selection,
+        composioUrl: "https://tools.example.test/mcp", hasComposioKey: true,
+      } }));
+      return;
+    }
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    state.calls.push({ path: request.url, body: JSON.parse(body) });
+    if (state.fail) response.writeHead(503).end(JSON.stringify({ message: "The agent is restarting." }));
+    else if (request.url === "/workspace/agents/model") response.end(JSON.stringify({ revisions }));
+    else {
+      const id = request.url?.includes("/default/") ? "default" : "maintenance";
+      response.end(JSON.stringify({ id, revision: revisions[id] }));
+    }
+  });
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  await new Promise<void>((resolve, reject) => server.once("error", reject).listen(socketPath, resolve));
+  return { socketPath, selection, state };
+}
+
+/** Like run(), but asynchronous so this process can answer the child's workspace requests. */
+async function runAsync(env: NodeJS.ProcessEnv, action: string, input: string) {
+  const child = spawn(process.execPath, [...argv, action], { cwd, env, timeout: 10_000 });
+  const closed = new Promise<number | null>((resolve, reject) => child.once("error", reject).once("close", resolve));
+  child.stdin.end(input);
+  const [stdout, stderr] = await Promise.all([text(child.stdout), text(child.stderr)]);
+  return { status: await closed, stdout, stderr };
+}
+
+test("configure-agents gives both agents a model once, then skips agent setup for the owner", async t => {
+  const directory = dataDirectory(t);
+  const workspace = await workspaceStub(t, directory);
+  const env = { ...consoleEnv(directory), OMA_WORKSPACE_SOCKET: workspace.socketPath };
+  const modelKey = "sk-fixture-virtual-key";
+  const composioKey = "omat_tools_fixture";
+  const settings = JSON.stringify({ ...workspace.selection, modelKey,
+    composioUrl: "https://tools.example.test/mcp", composioKey, composioHeader: "x-api-key" });
+  const configure = (input: string) => runAsync(env, "configure-agents", input);
+  const setupComplete = () => {
+    const db = new DatabaseSync(join(directory, "oma.sqlite"), { readOnly: true });
+    try { return db.prepare("SELECT agent_setup_complete AS done FROM users WHERE slot = 1").get()?.done; }
+    finally { db.close(); }
+  };
+
+  reply(await configure(settings), "no-owner");
+  reply(run(directory, "register", JSON.stringify(login)), "registered");
+  for (const input of ["{not json", JSON.stringify({ ...JSON.parse(settings), extra: 1 }),
+    JSON.stringify({ ...JSON.parse(settings), modelKey: "" }), JSON.stringify({ ...JSON.parse(settings), baseUrl: "http://x.test/v1" })]) {
+    const result = await configure(input);
+    reply(result, "invalid-input");
+    assert.equal(result.stderr.includes(modelKey), false);
+  }
+  assert.equal(workspace.state.calls.length, 0);
+
+  workspace.state.fail = true;
+  reply(await configure(settings), "agents-failed");
+  assert.equal(setupComplete(), 0);
+  workspace.state.fail = false;
+  workspace.state.calls.length = 0;
+
+  const configured = await configure(settings);
+  reply(configured, "agents-configured");
+  assert.equal(`${configured.stdout}${configured.stderr}`.includes(modelKey), false);
+  assert.equal(setupComplete(), 1);
+  assert.deepEqual(workspace.state.calls.map((call) => call.path),
+    ["/workspace/agents/model", "/workspace/agents/default/sync", "/workspace/agents/maintenance/sync"]);
+  assert.deepEqual(workspace.state.calls[1]?.body, { revision: "b".repeat(64), env: { HERMES_MODEL_API_KEY: modelKey, COMPOSIO_API_KEY: composioKey } });
+
+  // An owner who has finished setup keeps their agents; nothing is sent again.
+  reply(await configure(settings), "agents-kept");
+  assert.equal(workspace.state.calls.length, 3);
 });

@@ -13,7 +13,7 @@ import { nativeDeploymentSettings } from './native-compose';
 import { incidentHistory } from './incidents';
 import { ingressHelp, readIngressSetup, runDirectIngress } from './ingress-command';
 import { parseTunnelCommand, tunnelHelp } from './managed-tunnel-command';
-import { cliHostingSettings, hostingHelp, ownerHelp, passwordResetHelp, runCliHostingChange, runHostedConsoleProvision, runHostedTunnelStart, runHostingEnrollment, runOwnerPasswordReset, runOwnerRegistration } from './hosting-command';
+import { cliHostingSettings, configureAgentsHelp, hostingHelp, ownerHelp, passwordResetHelp, runAgentConfiguration, runCliHostingChange, runHostedConsoleProvision, runHostedTunnelStart, runHostingEnrollment, runOwnerPasswordReset, runOwnerRegistration } from './hosting-command';
 import { stackProjectDirectory } from './installation-directory';
 import { withProgressOutput } from './progress';
 import { run } from './docker';
@@ -30,6 +30,7 @@ const help = `OMA CLI
   oma start --foreground               Run a stopped stack; Ctrl+C waits for shutdown
   oma register --help                   Create the first Console owner privately
   oma reset-password [--password-stdin] Set a new Console owner password from the host
+  oma configure-agents --settings-stdin Give both agents a model before first login (hosted installs)
   oma status|doctor                    Inspect the installed stack
   oma service enable|disable|status    Start this stack automatically at boot
   oma incidents list [CURSOR]          Read host incident history, even if Agent is down
@@ -243,6 +244,13 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
     const { positional, output } = outputOptions(args);
     await runOwnerPasswordReset(positional);
     return emit(output, { passwordReset: true }, 'The Console owner password was changed. Existing sessions were signed out.');
+  }
+  if (command === 'configure-agents') {
+    if (args.length === 1 && ['--help', '-h'].includes(args[0])) return console.log(configureAgentsHelp);
+    const { positional, output } = outputOptions(args);
+    const outcome = await runAgentConfiguration(positional);
+    return emit(output, { configured: outcome === 'configured', kept: outcome === 'kept' }, outcome === 'configured'
+      ? 'Both agents are set up.' : 'The owner already set up the agents; their settings were kept.');
   }
   if (command === 'ingress') {
     const [action, ...options] = args;

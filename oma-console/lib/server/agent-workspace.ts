@@ -436,6 +436,8 @@ const standaloneModelUpdate = z.object({
   reasoningEffort,
   composioUrl: modelBaseUrl.default(""),
   composioKey: keyValue.transform((value) => value.trim()).default(""),
+  /** Hosted installs whose gateway keys have no Composio prefix name the header; the setup form never sends it. */
+  composioHeader: z.enum(["x-api-key", "x-consumer-api-key"]).optional(),
 });
 const standaloneIds = ["default", "maintenance"] as const;
 /** Composio project keys (ak_) authenticate with x-api-key and consumer keys (ck_) with x-consumer-api-key. */
@@ -445,8 +447,9 @@ function composioHeader(key: string) {
 const standaloneRevisions = z.object({ revisions: z.object({ default: revision, maintenance: revision }) });
 const agentSync = z.object({ id: z.enum(standaloneIds), revision });
 
-/** Save the shared model, pass the key only to the two sync calls, and confirm both profiles. */
-export async function saveStandaloneModel(input: unknown, { requireKey = false } = {}): Promise<StandaloneModelResult> {
+/** Validate a model update without touching the agents; an error is always the owner's input to fix. */
+export function checkStandaloneModel(input: unknown, { requireKey = false } = {}):
+  { update: z.infer<typeof standaloneModelUpdate>; error?: undefined } | { update?: undefined; error: string } {
   const parsed = standaloneModelUpdate.safeParse(input);
   if (!parsed.success) {
     const field = parsed.error.issues[0]?.path[0];
@@ -454,11 +457,19 @@ export async function saveStandaloneModel(input: unknown, { requireKey = false }
       : field === "composioUrl" ? "Enter your Composio MCP URL. Use HTTPS without a query string."
       : "Check the provider, model ID, reasoning effort, and API keys." };
   }
-  const { modelKey, composioKey, composioUrl, ...settings } = parsed.data;
-  if (requireKey && !modelKey) return { error: "Enter your provider API key to set up both agents." };
-  if (composioKey && !composioUrl) return { error: "Enter the Composio MCP URL with its API key." };
-  const header = composioKey ? composioHeader(composioKey) : undefined;
-  if (composioKey && !header) return { error: "Enter a Composio API key that starts with ak_ or ck_." };
+  const { composioHeader: namedHeader, ...update } = parsed.data;
+  if (requireKey && !update.modelKey) return { error: "Enter your provider API key to set up both agents." };
+  if (update.composioKey && !update.composioUrl) return { error: "Enter the Composio MCP URL with its API key." };
+  const header = update.composioKey ? namedHeader ?? composioHeader(update.composioKey) : undefined;
+  if (update.composioKey && !header) return { error: "Enter a Composio API key that starts with ak_ or ck_." };
+  return { update: { ...update, ...(header ? { composioHeader: header } : {}) } };
+}
+
+/** Save the shared model, pass the key only to the two sync calls, and confirm both profiles. */
+export async function saveStandaloneModel(input: unknown, options: { requireKey?: boolean } = {}): Promise<StandaloneModelResult> {
+  const checked = checkStandaloneModel(input, options);
+  if (!checked.update) return { error: checked.error };
+  const { modelKey, composioKey, composioUrl, composioHeader: header, ...settings } = checked.update;
   try {
     const { revisions } = standaloneRevisions.parse(await workspaceRequest("/workspace/agents/model", {
       ...settings, ...(composioUrl ? { composioUrl } : {}),
