@@ -226,11 +226,15 @@ def _with_kanban(config: dict, board: str, orchestrator: str, agent_id: str) -> 
     return {**config, "kanban": {**kanban, "profile_board": board, "orchestrator_profile": orchestrator}}
 
 
-def _camofox_requested(config: dict) -> bool:
+def _camofox_requested(config: dict, agent_id: str = "") -> bool:
+    """Whether a role uses OMA's Camofox browser. The publisher does by default, unless it turned Camofox off:
+    it is the role that asks a person to finish a step, which Approvals shows from Camofox's open tab."""
     agent = config.get("agent", {})
     if "camofox" in parse_config_string_list(agent.get("disabled_toolsets")):
         return False
-    return "camofox" in agent["enabled_toolsets"]
+    campaign_id = agent_id.split("__", 1)[0]
+    publisher = "__" in agent_id and agent_id == campaign_role_id(campaign_id, "publisher")
+    return "camofox" in agent["enabled_toolsets"] or (publisher and "browser" in agent["enabled_toolsets"])
 
 
 def _without_camofox(config: dict) -> dict:
@@ -253,8 +257,18 @@ def _camofox_credentials(home: Path) -> dict[str, str]:
     return pair
 
 
+def _with_camofox_identity(config: dict, agent_id: str) -> dict:
+    """One fixed Camofox profile per campaign role: its cookies and history persist across runs, and Approvals
+    can find the publisher's open tab by it when a person is asked to finish a step."""
+    browser = config.get("browser") or {}
+    camofox = browser.get("camofox") or {}
+    if camofox.get("user_id"):
+        return config
+    return {**config, "browser": {**browser, "camofox": {**camofox, "user_id": f"oma-{agent_id}"}}}
+
+
 def _configure_camofox(home: Path, configs: dict[str, dict]) -> tuple[dict[str, dict[str, str]], set[str]]:
-    requested = {agent_id for agent_id, config in configs.items() if _camofox_requested(config)}
+    requested = {agent_id for agent_id, config in configs.items() if _camofox_requested(config, agent_id)}
     pair = _camofox_credentials(home) if requested else {}
     skipped = set()
     if not pair:
@@ -262,6 +276,13 @@ def _configure_camofox(home: Path, configs: dict[str, dict]) -> tuple[dict[str, 
             if "camofox" in config["agent"]["enabled_toolsets"]:
                 configs[agent_id] = _without_camofox(config)
                 skipped.add(agent_id)
+    else:
+        for agent_id in requested:
+            config = configs[agent_id]
+            if "camofox" not in config["agent"]["enabled_toolsets"]:
+                config = {**config, "agent": {**config["agent"],
+                                              "enabled_toolsets": [*config["agent"]["enabled_toolsets"], "camofox"]}}
+            configs[agent_id] = _with_camofox_identity(config, agent_id)
     return ({agent_id: pair for agent_id in requested} if pair else {}), skipped
 
 

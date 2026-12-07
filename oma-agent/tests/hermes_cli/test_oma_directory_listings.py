@@ -557,6 +557,8 @@ def test_the_live_tab_takes_clicks_text_and_keys_only_while_a_person_is_asked(di
         campaign_live_browser(home / "oma", "demo", publication_id)
     publications.ask_person(home, "demo", PUBLISHER, publication_id, 1, token, "https://tracxn.com/submit",
                             "Solve the CAPTCHA on Tracxn, then press Done", wait=0)
+    # This test drives the user's-Chrome path; OMA's own Camofox is the default (next test).
+    monkeypatch.setattr(directory_live, "real_browser", lambda *_: True)
     with pytest.raises(WorkspaceError, match="Chrome window isn't open"):
         campaign_live_browser(home / "oma", "demo", publication_id)
     calls = []
@@ -722,3 +724,85 @@ def test_directory_search_leaves_out_social_sign_in_only_directories_unless_aske
     found = {item["id"] for item in match_directories(limit=100, skip_social_sign_in=True)}
     everything = {item["id"] for item in match_directories(limit=100)}
     assert "weliketools-com" in everything and "weliketools-com" not in found
+
+
+def test_the_live_tab_uses_omas_own_camofox_browser_by_default(directory_campaign, monkeypatch):
+    import base64
+    import requests
+
+    from hermes_cli.config import atomic_config_replace
+    from hermes_cli.oma_workspace.server import WorkspaceError, campaign_live_browser
+
+    home, _ = directory_campaign
+    publication_id, token = _claimed_browser_listing(home)
+    publications.ask_person(home, "demo", PUBLISHER, publication_id, 1, token, "https://tracxn.com/submit",
+                            "Solve the CAPTCHA on Tracxn, then press Done", wait=0)
+    profile = home / "profiles" / PUBLISHER
+    with pytest.raises(WorkspaceError, match="OMA's browser isn't set up"):
+        campaign_live_browser(home / "oma", "demo", publication_id)
+    config = read_mapping(profile / "config.yaml")
+    atomic_config_replace(profile / "config.yaml", {**config, "browser": {"camofox": {"user_id": "oma-demo__publisher"}}})
+    with (profile / ".env").open("a", encoding="utf-8") as env:
+        env.write("CAMOFOX_URL=http://127.0.0.1:9377\nCAMOFOX_API_KEY=fixture-camofox-key\n")
+
+    png = b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + (1280).to_bytes(4, "big") + (720).to_bytes(4, "big") + b"rest"
+    sent = []
+
+    class Reply:
+        def __init__(self, status=200, body=None, content=b""):
+            self.status_code, self.ok, self._body, self.content = status, status < 400, body, content
+
+        def json(self):
+            return self._body
+
+    tabs = [{"tabId": "t-other", "url": "https://example.org/"}, {"tabId": "t-1", "url": "https://www.tracxn.com/submit"}]
+
+    def fake(method, url, *, headers, timeout, **kwargs):
+        assert headers == {"Authorization": "Bearer fixture-camofox-key"} and url.startswith("http://127.0.0.1:9377/")
+        path = url.removeprefix("http://127.0.0.1:9377")
+        sent.append((method, path, kwargs.get("json"), kwargs.get("params")))
+        if path == "/tabs":
+            assert kwargs["params"] == {"userId": "oma-demo__publisher"}
+            return Reply(body={"tabs": tabs})
+        if path == "/tabs/t-1/screenshot":
+            return Reply(content=png)
+        return Reply(body={"ok": True})
+
+    monkeypatch.setattr(requests, "request", fake)
+    seen = campaign_live_browser(home / "oma", "demo", publication_id)
+    assert (seen["width"], seen["height"], seen["url"]) == (1280, 720, "https://www.tracxn.com/submit")
+    assert seen["image"] == "data:image/png;base64," + base64.b64encode(png).decode()
+    campaign_live_browser(home / "oma", "demo", publication_id, {"type": "click", "x": 40, "y": 50.5})
+    campaign_live_browser(home / "oma", "demo", publication_id, {"type": "text", "text": "hello"})
+    campaign_live_browser(home / "oma", "demo", publication_id, {"type": "key", "key": "Enter"})
+    campaign_live_browser(home / "oma", "demo", publication_id, {"type": "scroll", "dy": 300})
+    posts = [(path, body) for method, path, body, _ in sent if method == "POST"]
+    assert posts == [
+        ("/tabs/t-1/click", {"userId": "oma-demo__publisher", "coordinates": {"x": 40.0, "y": 50.5}}),
+        ("/tabs/t-1/type", {"userId": "oma-demo__publisher", "text": "hello", "mode": "keyboard"}),
+        ("/tabs/t-1/press", {"userId": "oma-demo__publisher", "key": "Enter"}),
+        ("/tabs/t-1/mouse-wheel", {"userId": "oma-demo__publisher", "deltaY": 300}),
+    ]
+    with pytest.raises(WorkspaceError, match="Click inside the page"):
+        campaign_live_browser(home / "oma", "demo", publication_id, {"type": "click", "x": 1300, "y": 1})
+    tabs[:] = [{"tabId": "t-other", "url": "https://example.org/"}]
+    with pytest.raises(WorkspaceError, match="tab on tracxn.com is no longer open"):
+        campaign_live_browser(home / "oma", "demo", publication_id)
+
+
+def test_the_campaign_publisher_browses_with_its_own_camofox_profile_by_default(tmp_path):
+    from hermes_cli.oma_campaigns.install import _configure_camofox
+
+    (tmp_path / ".env").write_text("CAMOFOX_URL=http://127.0.0.1:9377\nCAMOFOX_API_KEY=fixture-key\n", encoding="utf-8")
+    browsing = {"agent": {"enabled_toolsets": ["file", "browser"]}}
+    configs = {"demo__publisher": browsing, "demo__worker": browsing,
+               "demo__analyst": {"agent": {"enabled_toolsets": ["file", "camofox"]}},
+               "other__publisher": {"agent": {"enabled_toolsets": ["browser"], "disabled_toolsets": ["camofox"]}}}
+    credentials, skipped = _configure_camofox(tmp_path, configs)
+    assert set(credentials) == {"demo__publisher", "demo__analyst"} and not skipped
+    assert configs["demo__publisher"]["agent"]["enabled_toolsets"] == ["file", "browser", "camofox"]
+    assert configs["demo__publisher"]["browser"]["camofox"]["user_id"] == "oma-demo__publisher"
+    assert configs["demo__analyst"]["browser"]["camofox"]["user_id"] == "oma-demo__analyst"
+    assert "browser" not in configs["demo__worker"] and "camofox" not in configs["demo__worker"]["agent"]["enabled_toolsets"]
+    assert "camofox" not in configs["other__publisher"]["agent"]["enabled_toolsets"]
+
