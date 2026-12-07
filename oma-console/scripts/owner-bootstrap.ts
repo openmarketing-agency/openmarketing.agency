@@ -1,13 +1,16 @@
 /** Local administrator entry point, invoked by Docker exec. This is not an HTTP handler. */
 import { DatabaseSync } from "node:sqlite";
-import { consoleDatabasePath } from "../lib/db";
+import { consoleDatabasePath, getDb } from "../lib/db";
+import { checkStandaloneModel, loadAgentWorkspace, saveStandaloneModel } from "../lib/server/agent-workspace";
 import { ApiError, ErrorCode } from "../lib/server/common/api-error";
 import { isPlainObject } from "../lib/server/common/validation";
 import { parseUserCreate } from "../lib/server/identity/user-input";
 import { registerUser, resetOwnerPassword } from "../lib/server/identity/users";
 
 const maxInputBytes = 4096;
-type Reply = "ready" | "empty" | "registered" | "invalid-input" | "already-registered" | "password-reset" | "no-owner";
+type Reply = "ready" | "empty" | "registered" | "invalid-input" | "already-registered" | "password-reset" | "no-owner"
+  | "agents-configured" | "agents-kept" | "agents-failed";
+const agentSettings = new Set(["provider", "modelId", "baseUrl", "modelKey", "reasoningEffort", "composioUrl", "composioKey", "composioHeader"]);
 
 function ownerStatus(): Reply {
   // A missing or broken database isn't proof that registration is still vacant.
@@ -66,12 +69,34 @@ async function resetPassword(): Promise<Reply> {
   }
 }
 
+/**
+ * Hosted installs: give both built-in agents a model (and the default agent Composio) before the owner's first
+ * visit, and skip the setup screen. An owner who already finished setup keeps their own settings.
+ */
+async function configureAgents(): Promise<Reply> {
+  const input = await readInput();
+  if (!isPlainObject(input) || Object.keys(input).some((key) => !agentSettings.has(key))) return "invalid-input";
+  const settings = { reasoningEffort: "", ...input };
+  if (checkStandaloneModel({ ...settings, revision: "0".repeat(64) }, { requireKey: true }).error) return "invalid-input";
+  const owner = getDb().prepare("SELECT id, agent_setup_complete AS done FROM users WHERE slot = 1").get();
+  if (!owner) return "no-owner";
+  if (owner.done === 1) return "agents-kept";
+  const revision = (await loadAgentWorkspace()).records?.standaloneModels?.revision;
+  if (!revision || (await saveStandaloneModel({ ...settings, revision }, { requireKey: true })).error) return "agents-failed";
+  getDb().prepare("UPDATE users SET agent_setup_complete = 1 WHERE id = ?").run(owner.id);
+  return "agents-configured";
+}
+
+const actions: Record<string, () => Reply | Promise<Reply>> = {
+  status: ownerStatus, register, "reset-password": resetPassword, "configure-agents": configureAgents,
+};
+
 async function main() {
   const [action, ...extra] = process.argv.slice(2);
-  if (extra.length || (action !== "status" && action !== "register" && action !== "reset-password")) {
+  if (extra.length || !action || !Object.hasOwn(actions, action)) {
     throw new Error("Invalid bootstrap invocation.");
   }
-  const result = action === "status" ? ownerStatus() : action === "register" ? await register() : await resetPassword();
+  const result = await actions[action]!();
   process.stdout.write(`oma-owner-bootstrap-v1:${result}\n`);
 }
 

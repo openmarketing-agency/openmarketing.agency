@@ -47,11 +47,12 @@ COPY --from=oma-build --chown=node:node /app/.next/standalone ./
 COPY --from=oma-build --chown=node:node /app/.next/static ./.next/static
 COPY --from=oma-build --chown=node:node /app/scripts/compose-startup.cjs ./compose-startup.cjs
 COPY --from=oma-tooling --chown=node:node /app/.owner-bootstrap ./.owner-bootstrap
-# Next bundles bcryptjs but the host-only process also needs it as a module.
+# Next bundles bcryptjs and zod but the host-only process also needs them as modules.
 COPY --from=oma-tooling --chown=node:node /app/node_modules/bcryptjs ./node_modules/bcryptjs
+COPY --from=oma-tooling --chown=node:node /app/node_modules/zod ./node_modules/zod
 
 USER node
-RUN node -e 'require("argon2"); require("bcryptjs");'
+RUN node -e 'require("argon2"); require("bcryptjs"); require("zod");'
 EXPOSE 3000
 
 CMD ["node", "--require", "./compose-startup.cjs", "server.js"]
