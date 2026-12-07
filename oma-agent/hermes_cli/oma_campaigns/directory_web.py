@@ -142,6 +142,10 @@ def directory_account(home: Path, directory_id: str, email: str, *, gmail: Direc
         "directory": directory_id, "name": entry["name"], "email": email, "password": account["password"],
         "created": created, "submission_url": entry.get("submission_url") or entry.get("website"),
         "sign_in": entry.get("sign_in", []), "captcha": entry.get("captcha"), "cost": entry.get("cost"),
+        # OMA made this password for this directory alone, so the vault's rule against typing passwords does not
+        # cover it. The person sees it in Approvals.
+        "use": f"Type this email and password yourself into {entry['name']}'s own sign-up, sign-in or reset form "
+               "only. It is OMA's account for this directory, not a saved login: do not use browser_vault for it.",
     }
     if account.get("reset_requested_at") and not account.get("reset_at"):
         # The person chose a reset: use the directory's "Forgot password" link with the inbox command, set exactly

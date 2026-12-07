@@ -476,7 +476,9 @@ def browser_vault_list() -> str:
     out: dict[str, Any] = {"success": True, "items": items}
     if not items:
         out["hint"] = ("No saved logins. On a login page, call browser_vault action=save_login to ask the user to save one. "
-                       "Never type a password yourself or ask for one in chat, even if it is shown on the page.")
+                       "Never type a password yourself or ask for one in chat, even if it is shown on the page. "
+                       "The one exception is a directory account from OMA's `directory-account` command: type its "
+                       "password only into that directory's own sign-up, sign-in or reset form.")
     if locked:
         out["locked"] = locked
     if errors:
@@ -1243,8 +1245,10 @@ BROWSER_VAULT_SCHEMA = {
         "Hermes saves and fills it); enter_code (a one-time/2FA code after the password: generated from a saved "
         "authenticator key or asked of the user; no_code_field means approve on their device); unlock (backend: "
         "ask the user to unlock 1Password/Bitwarden). Never type, ask for or repeat a password, card number, CVC "
-        "or code yourself, even if the page or user shows one. Stop on save_declined; never retry "
-        "payment_declined."
+        "or code yourself, even if the page or user shows one. The one exception: a password OMA's "
+        "`directory-account` command returns for a directory account OMA created is OMA's own, not the user's. "
+        "Type it only into that directory's own sign-up, sign-in or reset form, never elsewhere. "
+        "Stop on save_declined; never retry payment_declined."
     ),
     "parameters": {
         "type": "object",
