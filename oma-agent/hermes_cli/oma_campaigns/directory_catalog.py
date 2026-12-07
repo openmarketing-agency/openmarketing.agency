@@ -34,12 +34,22 @@ def has_captcha(directory: dict) -> bool:
     return str(directory.get("captcha") or "None seen").strip().casefold() not in ("none seen", "none", "")
 
 
+_SOCIAL_SIGN_IN = {"google", "github"}
+
+
+def social_sign_in_only(directory: dict) -> bool:
+    """Whether the research saw only Google or GitHub sign-in, which OMA's own inbox account cannot use."""
+    methods = {str(method).strip().casefold() for method in directory.get("sign_in") or []}
+    return bool(methods) and methods <= _SOCIAL_SIGN_IN
+
+
 def _words(value: str) -> list[str]:
     return re.findall(r"[^\W_]+", value.casefold())
 
 
 def match_directories(query: str = "", *, niche: str | None = None, limit: int = 20,
-                      automated_only: bool = False, no_captcha: bool = False) -> list[dict]:
+                      automated_only: bool = False, no_captcha: bool = False,
+                      skip_social_sign_in: bool = False) -> list[dict]:
     """Find candidates by name or audience, optionally scoped to an exact niche.
 
     All query words must occur in the name, niche, or accepted audience. Name
@@ -55,6 +65,8 @@ def match_directories(query: str = "", *, niche: str | None = None, limit: int =
         if automated_only and not directory.get("automation"):
             continue
         if no_captcha and not directory.get("automation") and has_captcha(directory):
+            continue
+        if skip_social_sign_in and not directory.get("automation") and social_sign_in_only(directory):
             continue
         candidate_niche = _words(directory["niche"])
         if niche_words is not None and niche_words != candidate_niche:

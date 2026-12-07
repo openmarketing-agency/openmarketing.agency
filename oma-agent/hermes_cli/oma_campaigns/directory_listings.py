@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from . import connection_state, directory_ledger as ledger, publications
 from .directory_provider import DirectoryProviderError
 from .directory_routes import DIRECTORY_ROUTES
+from .launch_catalog import SUBMISSION_KINDS, check_platform, submission_label
 from .source import _member, read_mapping
 from .storage import connect_campaign_data
 
@@ -25,6 +26,8 @@ _EMAIL_WINDOW = 24 * 60 * 60
 # A free badge listing goes live when the directory's own crawler finds the badge: up to 21 days after the form.
 _BADGE_REVIEW_WINDOW = 21 * _EMAIL_WINDOW
 _MAX_FOLLOWUP = 60 * _EMAIL_WINDOW
+# A launch step that wrote nothing (a sign-in code not yet in the inbox, an image still processing) runs again.
+_LAUNCH_RETRY = 15 * 60
 _MAILBOX = re.compile(r"[a-zA-Z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[a-zA-Z0-9.-]+")
 _HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+")
 
@@ -74,6 +77,7 @@ def _listing_copy(draft: dict) -> tuple[str, str, dict]:
 
 def listing_destination(draft: dict) -> tuple[str, str, str]:
     """Validate the exact listing copy, product URL and inbox shown in approval."""
+    check_platform(draft)
     url = draft["target"]["url"]
     host = _product_host(url)
     mailbox = draft["account"]["id"].lower()
@@ -103,13 +107,19 @@ def _check_tools(home: Path, config: dict, publisher: str, platform: str) -> Non
     record = read_mapping(path)
     effective = connection_state.effective_sources(connection_state._role_connections(config, record))
     required = (_PLATFORM, "gmail") if platform == _PLATFORM else ("gmail",)
+    if DIRECTORY_ROUTES[platform].toolkits is not None:
+        required = DIRECTORY_ROUTES[platform].toolkits
+        if not required:
+            # The route confirms its own connection, such as Product Hunt's OAuth sign-in.
+            return
     if not connection_state.routing_applied(config) or any(effective.get(toolkit) != "composio" for toolkit in required):
         names = "Toolfound MCP and Gmail" if platform == _PLATFORM else "Gmail"
         raise ValueError(f"Connect and sync {names} through Composio for the publisher.")
 
 
 def _public(attempt: dict) -> dict:
-    keys = ("publication_id", "platform", "state", "product_url", "provider_id", "listing_url", "detail", "next_check_at")
+    keys = ("publication_id", "platform", "state", "product_url", "provider_id", "listing_url", "launch_date", "detail",
+            "next_check_at")
     return {key: attempt[key] for key in keys if attempt.get(key) is not None}
 
 
@@ -120,17 +130,17 @@ def start_submission(home: Path, campaign_id: str, agent_id: str, publication_id
     if agent_id != publications._publisher(home, config)[0]:
         raise ValueError("Run listing delivery from the campaign publisher.")
     draft = publications.get_publication(home, campaign_id, agent_id, publication_id)
-    if draft["kind"] != "directory-listing" or draft["revision"] != revision:
-        raise ValueError("Use the approved directory listing revision.")
+    if draft["kind"] not in SUBMISSION_KINDS or draft["revision"] != revision:
+        raise ValueError("Use the approved directory listing or product launch revision.")
     platform = draft["platform"]
     if platform not in DIRECTORY_ROUTES:
-        raise ValueError("This directory is delivered through the browser. Follow the steps in this task "
-                         "with publications claim and finish.")
+        raise ValueError(f"This {submission_label(draft['kind'])} is delivered through the browser. Follow the steps "
+                         "in this task with publications claim and finish.")
     attempt = ledger.get(home, publication_id, campaign_id=campaign_id)
     if attempt is not None:
         return _public(attempt)
     if draft["status"] not in {"approved", "publishing"}:
-        raise ValueError("The listing must be approved before it can be delivered.")
+        raise ValueError(f"The {submission_label(draft['kind'])} must be approved before it can be delivered.")
     url, host, mailbox = listing_destination(draft)
     _check_brand(home, host)
     _check_tools(home, config, agent_id, platform)
@@ -146,7 +156,8 @@ def start_submission(home: Path, campaign_id: str, agent_id: str, publication_id
     except ledger.DirectoryConflict:
         attempt = ledger.get(home, publication_id, campaign_id=campaign_id)
         if attempt is None:
-            message = f"OMA already has a {DIRECTORY_ROUTES[platform].name} listing attempt for this product."
+            message = (f"OMA already sent this product to {DIRECTORY_ROUTES[platform].name}, as a directory listing or "
+                       "a launch. It is not sent twice.")
             publications.finish_publication(home, campaign_id, agent_id, publication_id, revision, claim["claim_token"],
                                             {"error": message})
             raise ValueError(message) from None
@@ -172,7 +183,7 @@ def _approved_claim(home: Path, attempt: dict) -> tuple[str, dict]:
         row = publications._row(conn, attempt["publication_id"])
         publications._check_revision(row, attempt["revision"])
         draft = publications._view(row)
-        if draft["kind"] != "directory-listing" or draft["platform"] != attempt["platform"]:
+        if draft["kind"] not in SUBMISSION_KINDS or draft["platform"] != attempt["platform"]:
             raise ValueError("The directory on the saved publication changed.")
         if row["status"] in {"published", "failed"}:
             return publisher, draft
@@ -212,6 +223,13 @@ def _record_receipt(home: Path, attempt: dict, publisher: str, receipt: dict, no
             launch_day = date.fromisoformat(receipt["launch_date"])
             launch_at = int(datetime(launch_day.year, launch_day.month, launch_day.day, tzinfo=UTC).timestamp())
             check_at = min(max(check_at, launch_at), now + 7 * _EMAIL_WINDOW)
+            values["launch_date"] = launch_day.isoformat()
+        if receipt.get("listing_url"):
+            # A scheduled launch already has its page; keep it so the person gets the link.
+            try:
+                values["listing_url"] = ledger._public_url(receipt["listing_url"])
+            except ValueError:
+                pass
         _advance(home, attempt, "queued", check_at, detail=None, **values)
         return True
     return False
@@ -251,11 +269,18 @@ def _initial_submit(home: Path, attempt: dict, publisher: str, draft: dict, prov
     if attempt is None:
         return
     title, text, options = _listing_copy(draft)
-    if DIRECTORY_ROUTES[attempt["platform"]].status_scope == "pinned-content":
+    scope = DIRECTORY_ROUTES[attempt["platform"]].status_scope
+    if scope == "pinned-content":
         options["account_id"] = attempt["connected_account_id"]
+    if scope == "launch":
+        options["key"] = attempt["publication_id"]
     try:
         receipt = provider.submit(attempt["product_url"], attempt["mailbox"], title, text, **options)
     except DirectoryProviderError as error:
+        if scope == "launch" and not error.needs_action and not error.may_have_written:
+            # Nothing public was written: run the launch again later instead of guessing at its outcome.
+            _advance(home, attempt, "prepared", now + _LAUNCH_RETRY, detail="launch-retry", restart=True)
+            return
         if not error.needs_action:
             raise
         _block_delivery(home, attempt, publisher, "directory-requirement", str(error), next_step=error.next_step)
@@ -328,10 +353,12 @@ def _read_status(attempt: dict, draft: dict, provider) -> dict:
     options = {}
     if scope == "contact" or (scope == "account" and state in {"publishing-listing", "queued"}):
         options = {"email": attempt["mailbox"]}
-    elif scope in {"content", "pinned-content"}:
+    elif scope in {"content", "pinned-content", "launch"}:
         options = {"email": attempt["mailbox"], "name": draft["content"]["title"], "description": draft["content"]["text"]}
         if scope == "pinned-content":
             options["account_id"] = attempt["connected_account_id"]
+        if scope == "launch":
+            options["launch_date"] = attempt.get("launch_date")
     return provider.status(attempt["product_url"], attempt["provider_id"], **options)
 
 

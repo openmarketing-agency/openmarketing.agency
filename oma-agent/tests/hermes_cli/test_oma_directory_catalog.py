@@ -9,15 +9,17 @@ import re
 
 from hermes_cli.oma_campaigns.directory_catalog import get_directory, load_catalog, match_directories
 from hermes_cli.oma_campaigns.directory_routes import DIRECTORY_ROUTES
+from hermes_cli.oma_campaigns.launch_catalog import get_launch, launches
 
 
 def test_catalog_preserves_imported_tiers_and_only_excluded_ids():
     catalog = load_catalog()
-    imported = [row for row in catalog["directories"] if row["id"] != "toolfound-com"]
+    imported = catalog["directories"]
 
     assert catalog["version"] == 1
-    assert Counter(row["access_tier"] for row in imported) == {"public": 30, "account": 132, "manual": 46}
-    assert len(catalog["excluded"]) == 320
+    # Six launch boards moved to the launch catalog: launches are not directory listings.
+    assert Counter(row["access_tier"] for row in imported) == {"public": 30, "account": 128, "manual": 45}
+    assert len(catalog["excluded"]) == 326
     ids = [row["id"] for row in catalog["directories"] + catalog["excluded"]]
     assert len(ids) == len(set(ids))
     assert all(row.keys() == {"id"} for row in catalog["excluded"])
@@ -47,16 +49,20 @@ def test_lookup_and_matching_exclude_rejected_venues():
     assert match_directories("not-a-directory-name") == []
 
 
-def test_toolfound_is_an_additive_first_party_entry():
-    toolfound = get_directory("toolfound-com")
-    assert match_directories("Toolfound") == [toolfound]
-    assert toolfound["agent_api"] is True
-    assert toolfound["submission_url"] == "https://toolfound.com/submit"
-    assert toolfound["evidence"]["source"] == "Toolfound submission guide"
+def test_launch_boards_live_in_the_launch_catalog_not_the_directory_catalog():
+    for moved in ("toolfound-com", "saaspa-ge", "tinylaunch-com", "fazier-com", "devhunt-org", "launchon-it"):
+        assert get_directory(moved) is None
+    assert match_directories("Toolfound") == [] and match_directories("Fazier") == []
+    ids = [entry["id"] for entry in launches()]
+    assert ids == ["product-hunt", "tinylaunch", "toolfound-mcp", "saas-page", "launchonit", "devhunt", "fazier",
+                   "peerlist"]
+    assert all(entry["cost"] in {"free", "free_with_badge"} for entry in launches())
+    assert get_launch("toolfound-mcp")["submission_url"] == "https://toolfound.com/submit"
 
 
 def test_automation_metadata_identifies_the_adapter_and_verification_path():
     platforms = {row["automation"]["platform"] for row in match_directories(automated_only=True)}
+    platforms |= {entry["id"] for entry in launches() if entry["route"] == "api"}
     schema = files("hermes_cli.oma_campaigns").joinpath("schemas", "publication.schema.json")
     listing = next(rule for rule in json.loads(schema.read_text())["allOf"]
                    if rule["if"]["properties"].get("kind", {}).get("const") == "directory-listing")
@@ -65,9 +71,6 @@ def test_automation_metadata_identifies_the_adapter_and_verification_path():
     pattern = re.compile(listing["then"]["properties"]["platform"]["pattern"])
     assert all(pattern.fullmatch(row["id"]) for row in load_catalog()["directories"])
     assert all(pattern.fullmatch(platform) for platform in DIRECTORY_ROUTES)
-    assert get_directory("toolfound-com")["automation"] == {
-        "platform": "toolfound-mcp", "verification": "product-domain-email",
-    }
     assert get_directory("azn8-com")["automation"] == {"platform": "azn8", "verification": "email"}
     assert get_directory("another-directory")["automation"] == {
         "platform": "another-directory", "verification": "website-badge",

@@ -39,7 +39,9 @@ _PLATFORMS = frozenset(("telegram", "slack", "whatsapp_cloud", "whatsapp", "disc
 _PERSONAL_BOTS = ("telegram", "discord", "slack", "signal")
 _ACTION_KINDS = frozenset(("approval", "blocker"))
 _CONSOLE_KINDS = ("console_input", "tool_approval")
-_KINDS: tuple[AlertKind, ...] = ("approval", "blocker", "incident", "input", *_CONSOLE_KINDS)
+_KINDS: tuple[AlertKind, ...] = ("approval", "blocker", "incident", "input", "launch", *_CONSOLE_KINDS)
+# Informational alerts: nothing to act on, so no alert code is kept for replies.
+_INFO_KINDS = frozenset(("launch",))
 _ACTION_DM_REQUIRED = "Use an OMA-authorized direct chat for this action."
 _INTERVAL = 15
 _SEND_TIMEOUT = 12
@@ -347,7 +349,7 @@ class OmaNotifications:
                     break
                 discord_dm = target.discord_dm_approval(kind)
                 personal = target.personal_actions(kind)
-                if not item.operator_handoff and (target.actionable or discord_dm or personal):
+                if kind not in _INFO_KINDS and not item.operator_handoff and (target.actionable or discord_dm or personal):
                     await asyncio.to_thread(
                         remember_alert, self.home, kind, item, target.platform, target.chat_id, sent_id,
                         discord_dm_user=target.user_id if discord_dm else "",
@@ -459,7 +461,8 @@ class OmaNotifications:
             lines = [f"{item.label} · revision {revision}",
                      f"Destination: {platform} · {destination}", f"Release time: {release}"]
             if target:
-                label = "Product website" if review.get("kind") == "directory-listing" else "Reply target"
+                label = ("Product website" if review.get("kind") in ("directory-listing", "product-launch")
+                         else "Reply target")
                 lines.append(f"{label}: " + detail_text(target.get("url") or target.get("id") or ""))
             if terms := review.get("directory_terms_url"):
                 lines.append("Approving accepts the directory terms at " + detail_text(terms))

@@ -72,6 +72,8 @@ def main(argv=None) -> int:
     directories.add_argument("query", nargs="?", default="")
     directories.add_argument("--niche")
     directories.add_argument("--automated", action="store_true", help="Show directories with supported automatic submission")
+    directories.add_argument("--include-social-sign-in", action="store_true",
+                             help="Also show directories that sign in only with Google or GitHub (skipped by default)")
     directories.add_argument("--no-captcha", action="store_true",
                              help="Leave out directories where a person may have to solve a CAPTCHA")
     directories.add_argument("--limit", type=int, default=20)
@@ -79,21 +81,34 @@ def main(argv=None) -> int:
     submit.add_argument("publication_id")
     submit.add_argument("revision", type=int)
     commands.add_parser("directory-status", help="Read a listing attempt from its campaign profile").add_argument("publication_id")
+    launch_boards = commands.add_parser("launches", help="List the free product launch boards OMA launches on")
+    launch_boards.add_argument("--no-person", action="store_true",
+                               help="Leave out boards where a person has a one-time step")
+    launch_submit = commands.add_parser("launch-submit", help="Book an approved product launch from the publisher task")
+    launch_submit.add_argument("publication_id")
+    launch_submit.add_argument("revision", type=int)
+    commands.add_parser("launch-status", help="Read a product launch from its campaign profile").add_argument("publication_id")
+    commands.add_parser("launch-list", help="List a campaign's launches and their launch pages").add_argument(
+        "id", nargs="?", help="Campaign ID; from a campaign profile, its own campaign")
     web_account = commands.add_parser("directory-account",
-                                      help="Get the publisher's account for a catalog directory, creating its password once")
+                                      help="Get the publisher's account for a catalog directory or browser launch board, "
+                                           "creating its password once")
     web_account.add_argument("directory_id")
     web_account.add_argument("email", help="The connected Gmail address used for the listing")
     web_account.add_argument("--mark", choices=("registered", "confirmed", "reset"),
                              help="Record that the account was registered, its email confirmed, or its password reset")
     existing = commands.add_parser("directory-existing",
                                    help="Check where the product is already listed, before drafting any directory")
-    existing.add_argument("action", choices=("check", "record", "reviewed", "list"))
+    existing.add_argument("action", choices=("check", "record", "skip", "reviewed", "list"))
     existing.add_argument("directory_ids", nargs="*", help="Catalog directory IDs")
     existing.add_argument("--listed", choices=("yes", "no"), help="record: whether the directory lists the product")
     existing.add_argument("--url", help="record: the existing listing's public link")
     existing.add_argument("--inbox", help="check: the listing inbox, for directories that look up by maker email")
     existing.add_argument("--outcome", choices=("accurate", "updated", "needs_person"),
                           help="reviewed: what the check of an existing listing found")
+    existing.add_argument("--reason", choices=("paid", "sign_in"),
+                          help="skip: paid-only listing, or sign-in only with Google or GitHub; list: only these skips")
+    existing.add_argument("--detail", help="skip: what the directory showed, such as its price")
     imap = commands.add_parser("directory-imap",
                                help="Save IMAP access for a listing inbox that is not on Gmail (JSON on stdin)")
     imap.add_argument("email")
@@ -106,6 +121,10 @@ def main(argv=None) -> int:
                                  help="Let the campaign's publisher browse with your Chrome sign-ins (on), or not (off)")
     chrome.add_argument("id")
     chrome.add_argument("state", choices=("on", "off", "status"))
+    launch_key = commands.add_parser("launch-saas-page-key",
+                                     help="Publisher: save the SaaS Page Agent API key it created, from standard input")
+    launch_key.add_argument("email", help="The connected Gmail address the key was created with")
+    launch_key.add_argument("--check", action="store_true", help="Only say whether a key is saved for this address")
     saas_page_key = commands.add_parser("directory-saas-page-key", help="Store the operator-created SaaS Page API key from standard input")
     saas_page_key.add_argument("email", help="The connected Gmail address used to create the SaaS Page key")
     commands.add_parser("analytics-status", help="Read campaign analytics refresh status").add_argument("id")
@@ -179,8 +198,24 @@ def main(argv=None) -> int:
             from .directory_catalog import match_directories
 
             matches = match_directories(args.query, niche=args.niche, limit=args.limit, automated_only=args.automated,
-                                        no_captcha=args.no_captcha)
+                                        no_captcha=args.no_captcha,
+                                        skip_social_sign_in=not args.include_social_sign_in)
             print(json.dumps({"directories": matches}, indent=2))
+            return 0
+        if args.command == "launches":
+            from .launch_catalog import match_launches
+
+            print(json.dumps({"launches": match_launches(no_person=args.no_person)}, indent=2))
+            return 0
+        if args.command == "launch-list":
+            from .launches import campaign_launches
+            from .publications import _agent_campaign
+
+            if args.id is None:
+                home, campaign_id, _agent = _agent_campaign()
+            else:
+                home, campaign_id = default_home(), args.id
+            print(json.dumps({"campaign_id": campaign_id, "launches": campaign_launches(home, campaign_id)}, indent=2))
             return 0
         if args.command == "directory-saas-page-key":
             from .directory_provider import DirectoryGmail
@@ -191,6 +226,28 @@ def main(argv=None) -> int:
             DirectoryGmail(home).mailbox(email)
             save_api_key(home, sys.stdin.read(513).strip(), email)
             print(json.dumps({"platform": "saas-page", "configured": True}))
+            return 0
+        if args.command == "launch-saas-page-key":
+            from .directory_provider import DirectoryGmail, DirectoryProviderError
+            from .directory_saaspage import SaasPageProvider, save_api_key
+            from .publications import _agent_campaign, _campaign, _publisher
+
+            home, campaign_id, agent_id = _agent_campaign()
+            _, config = _campaign(home, campaign_id)
+            if agent_id != _publisher(home, config)[0]:
+                raise ValueError("Only the campaign publisher saves the SaaS Page key.")
+            email = args.email.lower()
+            if args.check:
+                try:
+                    SaasPageProvider(home)._headers(email)
+                    saved = True
+                except DirectoryProviderError:
+                    saved = False
+                print(json.dumps({"platform": "saas-page", "email": email, "configured": saved}))
+                return 0
+            DirectoryGmail(home).mailbox(email)
+            save_api_key(home, sys.stdin.read(513).strip(), email)
+            print(json.dumps({"platform": "saas-page", "email": email, "configured": True}))
             return 0
         if args.command == "directory-imap":
             from .directory_web import save_imap
@@ -209,7 +266,10 @@ def main(argv=None) -> int:
             if args.action == "check":
                 result = directory_existing.check(home, campaign_id, args.directory_ids, inbox=args.inbox)
             elif args.action == "list":
-                result = sorted(directory_existing.load(home, campaign_id).values(), key=lambda item: item["directory"])
+                directory_existing.sync_submitted(home, campaign_id)
+                result = sorted((item for item in directory_existing.load(home, campaign_id).values()
+                                 if args.reason is None or item.get("skipped") == args.reason),
+                                key=lambda item: item["directory"])
             elif len(args.directory_ids) != 1:
                 raise ValueError("Name one directory.")
             elif args.action == "record":
@@ -217,6 +277,11 @@ def main(argv=None) -> int:
                     raise ValueError("Add --listed yes or --listed no.")
                 result = directory_existing.record(home, campaign_id, args.directory_ids[0], listed=args.listed == "yes",
                                                    url=args.url)
+            elif args.action == "skip":
+                if args.reason is None:
+                    raise ValueError("Add --reason paid or --reason sign_in.")
+                result = directory_existing.skip(home, campaign_id, args.directory_ids[0], args.reason,
+                                                 detail=args.detail)
             else:
                 if args.outcome is None:
                     raise ValueError("Add --outcome accurate, updated or needs_person.")
@@ -239,7 +304,7 @@ def main(argv=None) -> int:
                 result = directory_account(home, args.directory_id, args.email)
             print(json.dumps(result, indent=2))
             return 0
-        if args.command in {"directory-submit", "directory-status"}:
+        if args.command in {"directory-submit", "directory-status", "launch-submit", "launch-status"}:
             from .directory_listings import start_submission, submission_status
             from .publications import _agent_campaign, _campaign
 
@@ -247,8 +312,9 @@ def main(argv=None) -> int:
             _, config = _campaign(home, campaign_id)
             if agent_id not in config["agents"]:
                 raise ValueError("This profile does not belong to the campaign.")
+            # A launch with an API runs the same reserved, followed delivery as a routed directory listing.
             result = (start_submission(home, campaign_id, agent_id, args.publication_id, args.revision)
-                      if args.command == "directory-submit" else submission_status(home, campaign_id, args.publication_id))
+                      if args.command.endswith("-submit") else submission_status(home, campaign_id, args.publication_id))
             print(json.dumps(result, indent=2))
             return 0
         writes = ("analytics-save", "analytics-collector-save", "analytics-collector-test", "analytics-collect")

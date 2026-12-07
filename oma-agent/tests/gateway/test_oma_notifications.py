@@ -1106,3 +1106,13 @@ async def test_channel_blocker_reply_preserves_message_and_does_not_resume(works
     assert "no longer blocked" in await runner._handle_blockers_command(event)
     with connect_closing(board="default") as conn:
         assert len(kanban_db.list_comments(conn, task_id)) == 1
+
+
+def test_a_launch_alert_carries_only_the_launch_page():
+    from gateway.oma_alert_actions import build_alert
+
+    item = AttentionItem(("demo", "a" * 32, 1), "Demo · Demo is live on Product Hunt", "/approvals/demo/x",
+                         "https://www.producthunt.com/posts/demo")
+    alert = build_alert("launch", item, "https://console.example")
+    assert alert.buttons == () and not alert.reply_hint and not alert.typed_hint
+    assert "https://www.producthunt.com/posts/demo" in alert.text and "Product Hunt" in alert.text

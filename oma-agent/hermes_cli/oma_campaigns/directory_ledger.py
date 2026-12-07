@@ -6,6 +6,7 @@ sanitized receipts.
 """
 
 from contextlib import closing, contextmanager
+from datetime import date
 import os
 from pathlib import Path
 import re
@@ -24,7 +25,8 @@ _HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a
 _EMAIL = re.compile(r"[^\s@<>]+@[^\s@<>]+")
 _DETAIL = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 _DEFAULT_PLATFORM = "toolfound-mcp"
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
+_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _STATES = {
     "prepared", "submitting", "awaiting-verification", "verifying", "ready-to-publish", "publishing-listing",
     "queued", "live", "blocked", "failed", "unknown",
@@ -49,6 +51,7 @@ CREATE TABLE attempts (
     listing_url TEXT,
     message_id TEXT,
     detail TEXT,
+    launch_date TEXT,
     UNIQUE (platform, product_key)
 )
 """
@@ -97,7 +100,13 @@ def _initialize(path: Path) -> None:
 
 
 def _upgrade_ledger(conn: sqlite3.Connection) -> None:
-    if conn.execute("PRAGMA user_version").fetchone()[0] >= _SCHEMA_VERSION:
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version >= _SCHEMA_VERSION:
+        return
+    if version == 1:
+        # A product launch keeps its launch day next to the listing receipt.
+        conn.execute("ALTER TABLE attempts ADD COLUMN launch_date TEXT")
+        conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
         return
     has_platform = any(column[1] == "platform" for column in conn.execute("PRAGMA table_info(attempts)"))
     # Keep first-generation Toolfound reservations and three-provider reservations in place.
@@ -150,6 +159,7 @@ def _tick(value: int | None) -> None:
 def _attempt(row: sqlite3.Row) -> dict:
     attempt = dict(row)
     attempt.setdefault("platform", _DEFAULT_PLATFORM)
+    attempt.setdefault("launch_date", None)
     return attempt
 
 
@@ -212,6 +222,18 @@ def get(home: Path, publication_id: str, *, campaign_id: str | None = None) -> d
         return _row(conn, publication_id, campaign_id) if conn is not None else None
 
 
+def for_publications(home: Path, publication_ids: list[str], *, campaign_id: str) -> dict[str, dict]:
+    """Read the saved attempts of several publications at once. Callers exclude private columns."""
+    ids = [value for value in publication_ids if isinstance(value, str) and _ID.fullmatch(value)][:500]
+    with _connect(home) as conn:
+        if conn is None or not ids:
+            return {}
+        slots = ",".join("?" for _ in ids)
+        return {row["publication_id"]: _attempt(row) for row in conn.execute(
+            f"SELECT * FROM attempts WHERE campaign_id = ? AND publication_id IN ({slots})", (campaign_id, *ids),
+        )}
+
+
 def due(home: Path, now: int, limit: int = 25, *, campaign_id: str | None = None) -> list[dict]:
     """Read due attempts in order. A worker still has to acquire each row via update."""
     _tick(now)
@@ -228,7 +250,7 @@ def due(home: Path, now: int, limit: int = 25, *, campaign_id: str | None = None
 
 def update(home: Path, publication_id: str, *, expected_state: str, state: str, next_check_at: int | None,
            expected_version: int | None = None, clear_claim: bool = False,
-           submission_started_at: int | None = None, **values) -> dict | None:
+           submission_started_at: int | None = None, restart: bool = False, **values) -> dict | None:
     """Advance a saved attempt once, returning None when another worker won the compare-and-swap."""
     if expected_state not in _STATES or state not in _STATES:
         raise ValueError("Unknown directory submission state.")
@@ -240,19 +262,25 @@ def update(home: Path, publication_id: str, *, expected_state: str, state: str, 
     )
     if submission_started_at is not None and not (initial_write or listing_write):
         raise ValueError("The submission start time belongs to an initial provider write or a verified listing write.")
-    validators = {"provider_id": _ACCOUNT, "message_id": _ACCOUNT, "detail": _DETAIL}
+    if restart and ((expected_state, state) != ("submitting", "prepared") or submission_started_at is not None):
+        raise ValueError("Only a send that wrote nothing returns to prepared.")
+    validators = {"provider_id": _ACCOUNT, "message_id": _ACCOUNT, "detail": _DETAIL, "launch_date": _DAY}
     if values.keys() - (*validators, "listing_url"):
         raise ValueError("Unexpected directory receipt fields.")
     for key, pattern in validators.items():
         value = values.get(key)
         if value is not None and (not isinstance(value, str) or not pattern.fullmatch(value)):
             raise ValueError("Invalid directory receipt.")
+    if values.get("launch_date") is not None:
+        date.fromisoformat(values["launch_date"])
     if values.get("listing_url") is not None:
         values["listing_url"] = _public_url(values["listing_url"])
     if clear_claim:
         values["claim_token"] = None
     if submission_started_at is not None:
         values["submission_started_at"] = submission_started_at
+    if restart:
+        values["submission_started_at"] = None
     fields = {"state": state, "next_check_at": next_check_at, **values}
     assignments = ", ".join(f"{name} = ?" for name in fields)
     with _connect(home, write=True) as conn:

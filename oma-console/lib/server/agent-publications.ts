@@ -17,6 +17,9 @@ function cmsLink(value: string | undefined) {
   return url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url.href : "";
 }
 
+/** Directory listings and product launches share the directory delivery path and its Approvals states. */
+export const submissionKinds = new Set(["directory-listing", "product-launch"]);
+
 function reviewAccount(account: { id: string; name?: string; handle?: string; avatar_url?: string }) {
   return { id: account.id, displayName: account.name ?? "", handle: account.handle ?? "", avatar: httpsLink(account.avatar_url) };
 }
@@ -31,17 +34,25 @@ const publication = nativeCampaignPublication
     ...(value.directory_sent_at && { directorySentAt: value.directory_sent_at }),
     ...(value.directory_next_check_at && { directoryNextCheckAt: value.directory_next_check_at }),
     ...(value.directory_terms_url && { directoryTermsUrl: value.directory_terms_url }),
-    ...(value.kind === "directory-listing" && result && "error" in result
-      && !["already_listed", "needs_input", "account_password"].includes(result.next_step ?? "") && { directoryIssue: result.error }),
+    ...(value.kind === "product-launch" && httpsLink(value.launch_url ?? (result && "url" in result ? result.url : undefined))
+      && { launchUrl: httpsLink(value.launch_url ?? (result && "url" in result ? result.url : undefined)) }),
+    ...(value.kind === "product-launch" && value.launch_date && { launchDate: value.launch_date }),
+    ...(submissionKinds.has(value.kind) && result && "error" in result
+      && !["already_listed", "needs_input", "account_password", "paid_only", "sign_in_only"].includes(result.next_step ?? "")
+      && { directoryIssue: result.error }),
+    // OMA does not list here: a paid-only listing (asked about once the free ones are done) or Google/GitHub sign-in only.
+    ...(submissionKinds.has(value.kind) && result && "error" in result
+      && (result.next_step === "paid_only" || result.next_step === "sign_in_only") && {
+      skipped: { reason: result.next_step === "paid_only" ? "paid" as const : "sign_in" as const, message: result.error } }),
     // The directory has an account OMA can't open: the reviewer enters its password or lets OMA reset it.
-    ...(value.kind === "directory-listing" && value.status === "failed" && result && "error" in result
+    ...(submissionKinds.has(value.kind) && value.status === "failed" && result && "error" in result
       && result.next_step === "account_password" && { needsPassword: { message: result.error } }),
     // The listing form asks for brand details nobody has given yet: the reviewer answers and OMA queues it again.
-    ...(value.kind === "directory-listing" && value.status === "failed" && result && "error" in result
+    ...(submissionKinds.has(value.kind) && value.status === "failed" && result && "error" in result
       && result.next_step === "needs_input" && result.questions?.length && {
       needsInput: { message: result.error, questions: result.questions } }),
     // The directory already holds this product: OMA skipped it, so show where instead of a failure.
-    ...(value.kind === "directory-listing" && result && "error" in result && result.next_step === "already_listed" && {
+    ...(submissionKinds.has(value.kind) && result && "error" in result && result.next_step === "already_listed" && {
       alreadyListed: { message: result.error, url: httpsLink(result.error.match(/https:\/\/\S+?(?=\.?(?:\s|$))/)?.[0]) } }),
     ...(value.directory_captcha && { directoryCaptcha: value.directory_captcha }),
     // The publisher keeps a tab open and waits for a person to solve a CAPTCHA in it.
@@ -56,7 +67,7 @@ const publication = nativeCampaignPublication
     accountChoice: account_choice ?? null,
     accountOptions: (account_options ?? []).map(reviewAccount),
     ...(value.delivery_waits && { platformWait: { waits: value.delivery_waits, reason: value.wait_reason ?? "" } }),
-    ...(value.kind !== "directory-listing" && result && "error" in result && {
+    ...(!submissionKinds.has(value.kind) && result && "error" in result && {
       deliveryIssue: { error: result.error, nextStep: result.next_step ?? null } }),
     content: { text: content.text, ...(content.title && { title: content.title }), media: (content.media ?? []).map(({ asset_id, kind, url, alt_text }) => ({
       assetId: asset_id, kind, url: httpsLink(url), alt: alt_text ?? "",

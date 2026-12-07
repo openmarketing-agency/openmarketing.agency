@@ -22,7 +22,7 @@ from hermes_cli.oma_workspace.links import approval_path, task_path
 from hermes_cli.sqlite_safe_read import connect_tracked
 
 AttentionKind = Literal["approval", "blocker"]
-WorkspaceAlertKind = Literal[AttentionKind, "incident", "input"]
+WorkspaceAlertKind = Literal[AttentionKind, "incident", "input", "launch"]
 AlertKind = Literal[WorkspaceAlertKind, "console_input", "tool_approval"]
 _PUBLICATION_TITLE = re.compile(r"Publish publication ([a-f0-9]{32})")
 _WORKER_EXIT = re.compile(r"^pid [0-9]+ exited with code (-?[0-9]+)")
@@ -88,7 +88,8 @@ def _publication_item(campaign_id: str, campaign: str, row: sqlite3.Row) -> Atte
     account = draft.get("account") if isinstance(draft.get("account"), dict) else {}
     title = _chat_text(content.get("title"), 160)
     platform = _chat_text(draft.get("platform"), 64).replace("_", " ").replace("-", " ").title()
-    kind = {"post": "Post", "reply": "Reply", "directory-listing": "Directory listing"}.get(draft.get("kind"), "")
+    kind = {"post": "Post", "reply": "Reply", "directory-listing": "Directory listing",
+            "product-launch": "Product launch"}.get(draft.get("kind"), "")
     handle = _chat_text(account.get("handle") or account.get("name"), 80)
     meta = " · ".join(part for part in (platform, kind, handle) if part)
     media = [item for item in content.get("media") or [] if isinstance(item, dict)]
@@ -125,6 +126,27 @@ def _pending_approvals(home: Path, directory: Path) -> list[AttentionItem]:
     _, config = _campaign(home, directory.name)
     name = _chat_text(config["name"], 100) or directory.name
     return [_publication_item(directory.name, name, row) for row in pending]
+
+
+def _launch_pages(home: Path, directory: Path) -> list[AttentionItem]:
+    """Launches with a launch page: the one link the person gets for each launch, sent once."""
+    from hermes_cli.oma_campaigns.launches import live_launches
+
+    if not directory.is_dir() or directory.is_symlink() or not campaign_data_exists(directory):
+        return []
+    _, config = _campaign(home, directory.name)
+    name = _chat_text(config["name"], 100) or directory.name
+    items = []
+    for launch in live_launches(home, directory.name):
+        url = _https_url(launch["launch_url"])
+        if not url:
+            continue
+        product = _chat_text(launch.get("product"), 80) or "Your product"
+        board = _chat_text(launch.get("board"), 60)
+        verb = "is live on" if launch["state"] == "live" else "is launched on"
+        items.append(AttentionItem((directory.name, launch["publication_id"], 1), f"{name} · {product} {verb} {board}",
+                                   approval_path(directory.name, launch["publication_id"]), url))
+    return items
 
 
 def _blocked_tasks(board: dict, *, for_notification: bool) -> list[AttentionItem]:
@@ -276,10 +298,11 @@ def read_attention(home: Path, kind: WorkspaceAlertKind, *, for_notification: bo
                 return _onboarding_attention(home), False
             except WorkspaceError:
                 return [], True
-        if kind == "approval":
+        if kind in ("approval", "launch"):
             campaigns = _campaigns_dir(home)
             sources = sorted(campaigns.iterdir()) if campaigns.is_dir() else []
-            read = lambda directory: _pending_approvals(home, directory)
+            reader = _pending_approvals if kind == "approval" else _launch_pages
+            read = lambda directory: reader(home, directory)
         else:
             sources = kanban_db.list_boards(include_archived=False)
             read = lambda board: _blocked_tasks(board, for_notification=for_notification)

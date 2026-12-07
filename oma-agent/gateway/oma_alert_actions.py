@@ -155,6 +155,9 @@ def build_alert(kind: AlertKind, item: AttentionItem, url: str, *, details_above
                         (AlertButton("Answer", "comment", code, "primary"),),
                         f"Reply to this message with {answer}.",
                         f"Reply to this message with {answer}, or send: comment {code} <answer>")
+    if kind == "launch":
+        lines = ["🚀 " + item.label, "", item.reason, "", "OMA keeps this launch page with the campaign's launches."]
+        return OmaAlert(kind, code, "\n".join(lines), (), "", "")
     if kind == "approval":
         lines = ["📝 A publication needs approval", "", item.label]
         if details_above:

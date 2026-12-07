@@ -354,7 +354,6 @@ ideas:
   what: Finds relevant directories and submits eligible listings through supported routes with shared Gmail verification.
   integrations:
   - Hermes web
-  - Toolfound MCP
   - Gmail for email verification
   for:
   - SaaS
@@ -1086,9 +1085,9 @@ ideas:
   example: show-hn-launch
 - id: 109
   name: Product Hunt launch week
-  what: Builds assets, warms up supporters, coordinates the day and tracks rank.
+  what: Builds assets, warms up supporters, launches through the Product Hunt MCP after approval, and tracks rank.
   integrations:
-  - Product Hunt
+  - Product Hunt MCP
   - X
   - LinkedIn
   - Listmonk
@@ -1144,6 +1143,21 @@ ideas:
   section: Launches
   example: show-hn-launch
   note: Each site's rules apply; Hacker News posts are written by a person.
+- id: 152
+  name: Free launch boards
+  what: Launches on Product Hunt, TinyLaunch, Toolfound, SaaS Page, LaunchOnIt, DevHunt, Fazier and Peerlist, free tiers only, and sends you each launch page.
+  integrations:
+  - Product Hunt MCP
+  - Toolfound MCP
+  - Gmail for email verification
+  - GitHub for badges
+  - Camofox browser
+  for:
+  - SaaS
+  - OSS
+  section: Launches
+  example: show-hn-launch
+  note: You approve each launch. Never ask for upvotes, and never pay for placement.
 - id: 114
   name: Countdown teaser page
   what: Unlocks a new teaser each day before launch.
