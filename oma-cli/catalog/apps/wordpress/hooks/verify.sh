@@ -27,9 +27,18 @@ try {
     if (is_wp_error($http) || wp_remote_retrieve_response_code($http) !== 200) { throw new Exception("Apache REST endpoint unavailable"); }
     $index = json_decode(wp_remote_retrieve_body($http), true);
     if (!isset($index["routes"]["/wp/v2/posts"])) { throw new Exception("Unexpected HTTP REST response"); }
+    if (get_stylesheet() === "oma-site") {
+        // Ask for the landing page as Traefik does, so WordPress does not redirect to its canonical address.
+        $site = wp_parse_url(home_url());
+        $host = $site["host"] . (isset($site["port"]) ? ":" . $site["port"] : "");
+        $proto = $site["scheme"] === "https" ? array("X-Forwarded-Proto" => "https") : array();
+        $home = wp_remote_get("http://wordpress/", array("timeout" => 20, "redirection" => 0, "headers" => array("Host" => $host) + $proto));
+        if (is_wp_error($home) || wp_remote_retrieve_response_code($home) !== 200 ||
+            strpos(wp_remote_retrieve_body($home), "oma-hero") === false) { throw new Exception("OMA Site landing page unavailable"); }
+    }
 } finally {
     if ($post) { wp_delete_post($post, true); }
     if ($file && !$file["error"]) { wp_delete_file($file["file"]); }
 }
-echo "WordPress REST, database, uploads and HTTP checks passed.\n";
+echo "WordPress REST, database, uploads, HTTP and theme checks passed.\n";
 '

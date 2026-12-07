@@ -402,3 +402,44 @@ test('app settings: the Console changes them as the operator, Workspace only on 
     { deployment_id: 'd', values: { SMTP_HOST: 'smtp.example.com' }, by: 'agent:demo__publisher' },
   ]);
 });
+
+test('only the Workspace provisioning key applies a WordPress brand, one bundle at a time', async () => {
+  const path = '/apps/wordpress/brand';
+  const body = { instance_id: 'inst', app_id: 'wordpress', deployment_id: '0320f4fb-312a-4103-a736-1117e3c338e9', brand: { version: 1, name: 'Acme' }, files: {} };
+  const received: unknown[] = [];
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await withBridge(async request => {
+    expect((await request(path, undefined, body)).status).toBe(401);
+    expect((await request(path, reader, body)).status).toBe(403);
+    expect((await request(path, operator, body)).status).toBe(403);
+    expect((await request(path, provisioner)).status).toBe(404);
+    const first = request(path, provisioner, body);
+    while (!received.length) await Bun.sleep(5);
+    expect((await request(path, provisioner, body)).status).toBe(429);
+    release();
+    const reply = await first;
+    expect(reply.status).toBe(200);
+    expect(await reply.json()).toEqual({ status: 'applied' });
+    expect(received).toEqual([body]);
+    // A bundle carries fonts and a logo, well past the 16 KiB default, but stays bounded.
+    const large = { ...body, files: { 'logo.png': 'A'.repeat(3 * 1024 * 1024) } };
+    expect((await request(path, provisioner, large)).status).toBe(200);
+    const tooLarge = { ...body, files: { 'logo.png': 'A'.repeat(5 * 1024 * 1024) } };
+    expect((await request(path, provisioner, tooLarge)).status).toBe(413);
+  }, backend({
+    wordpressBrand: {
+      async apply(input) {
+        received.push(input);
+        if (received.length === 1) await held;
+        return { status: 'applied' };
+      },
+    },
+  }), undefined, provisioner);
+});
+
+test('the WordPress brand route is missing on a backend without brand support', async () => {
+  await withBridge(async request => {
+    expect((await request('/apps/wordpress/brand', provisioner, { brand: {} })).status).toBe(404);
+  }, backend(), undefined, provisioner);
+});

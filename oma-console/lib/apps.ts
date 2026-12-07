@@ -132,3 +132,26 @@ export type AppPlanRequest = z.infer<typeof appPlanRequest>;
 export type AppAction = AppPlanRequest["action"];
 export type AppOperation = z.infer<typeof appOperation>;
 export type AppProgress = z.infer<typeof appProgress>;
+
+const brandColorRole = z.enum(["base", "contrast", "highlight", "primary_tint", "primary", "muted", "surface", "border"]);
+const hexColor = z.string().regex(/^#[0-9A-F]{6}$/);
+const brandFont = z.object({ name: z.string().max(64), generic: z.string().max(16) });
+/** What applying the workspace brand would set on the OMA-managed WordPress site. */
+export const wordpressBrandPreview = z.object({
+  brand: z.object({
+    name: z.string().max(80),
+    tagline: z.string().max(160).optional(),
+    summary: z.string().max(400).optional(),
+    website_url: z.string().max(2048).optional(),
+    newsletter_url: z.string().max(2048).optional(),
+    colors: z.record(brandColorRole, hexColor).optional(),
+    fonts: z.object({ body: brandFont.optional(), heading: brandFont.optional() }).optional(),
+  }),
+  logo: z.string().max(3 * 1024 * 1024).regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/).nullable(),
+  icon: z.boolean(),
+  warnings: z.array(z.string().max(300)).max(20),
+  deployment: z.object({ deploymentId: z.string().max(128), state: z.string().max(32), url: z.string().max(2048).nullable() }).nullable(),
+});
+export type WordPressBrandPreview = z.infer<typeof wordpressBrandPreview>;
+export const wordpressBrandApply = z.strictObject({ deploymentId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) });
+export const wordpressBrandApplied = z.object({ status: z.literal("applied"), url: z.string().max(2048).nullable() });

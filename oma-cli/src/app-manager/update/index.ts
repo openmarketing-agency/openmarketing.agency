@@ -10,7 +10,7 @@ import {
   compareVersions,
 } from '../catalog';
 import { lintCatalog } from '../catalog/lint';
-import { renderApp } from '../apps/render';
+import { renderApp, syncAssets } from '../apps/render';
 import { ensureDeploymentId } from '../apps/deployments';
 import { compose, pull, up } from '../docker';
 import { hook, verifyApp } from '../apps/hooks';
@@ -80,6 +80,7 @@ export async function updateOne(ctx: Context, id: string, op: Operation) {
   try {
     const m = await loadManifest(ctx.p('catalog'), id);
     await op.step(`Render updated ${id}`, () => renderApp(ctx, m));
+    if (m.assets.length) await op.step(`Copy ${id} catalog assets`, () => syncAssets(ctx, m));
     await compose(ctx, id, ['config', '--format', 'json']);
     await pull(ctx, id);
     await up(ctx, id);

@@ -109,6 +109,10 @@ export async function lintCatalog(ctx: Context, root: string, allowLocal = false
           safePath(dir, file.path);
           templates.push(await fs.readFile(safePath(dir, file.template), 'utf8'));
         }
+        for (const asset of m.assets) {
+          const { assetFiles } = await import('../apps/render');
+          await assetFiles(dir, asset.source).catch((e) => errors.push(`${id}: asset ${asset.source}: ${e.message}`));
+        }
         for (const text of templates)
           for (const v of templateVariables(text)) {
             const [kind, ...parts] = v.split(':');

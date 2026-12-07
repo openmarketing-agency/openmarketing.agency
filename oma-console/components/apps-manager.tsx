@@ -11,6 +11,7 @@ import { AppsApiError, appsClient, appsError, type AppPreview } from "@/lib/apps
 import { appCardActions, appState, type AppsSelection } from "@/lib/apps-view";
 import { appActionName, appActionTitle, appProgressTitle, type AppChoice, useAppOperation } from "@/lib/use-app-operation";
 import { OperationProgress, RuntimeSetup } from "./apps-runtime";
+import { AppBrandDialog } from "./app-brand";
 import { AppConfigDialog } from "./app-config";
 import { AppDomainsDialog } from "./app-domains";
 import { InstallConfirm } from "./install-confirm";
@@ -27,6 +28,8 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
   const [domainApp, setDomainApp] = useState<LocalApp>();
   const domainsTrigger = useRef<HTMLButtonElement>(null);
   const [configApp, setConfigApp] = useState<LocalApp>();
+  const [brandOpen, setBrandOpen] = useState(false);
+  const brandTrigger = useRef<HTMLButtonElement | null>(null);
   const configTrigger = useRef<HTMLButtonElement>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -51,7 +54,7 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [load]);
 
-  const { operation, tracking, pollError, accept, dismiss, retry } = useAppOperation(() => void load());
+  const { operation, tracking, pollError, brand, accept, dismiss, retry } = useAppOperation(() => void load());
 
   function accepted(current: AppOperation, selectedAction: AppChoice) {
     setChoice(undefined);
@@ -78,7 +81,7 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
       {selection.invalid && <p className="local-apps-note" role="status">Some details in the Apps link are invalid. You can still manage local apps here.</p>}
       {selection.backHref && <p className="local-apps-note">Installing or starting an app here does not connect it to your campaign. Return to campaign tools to connect it.</p>}
       {operation && <OperationProgress operation={operation.receipt} title={appProgressTitle(operation.choice, operation.receipt.status)} names={names}
-        pollError={pollError} onRetry={retry} onDismiss={() => {
+        pollError={pollError} brand={brand} onRetry={retry} onDismiss={() => {
           dismiss();
           if (tracking) void load();
         }} />}
@@ -116,6 +119,10 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
                     configTrigger.current = event.currentTarget;
                     setConfigApp(app);
                   }}>Settings</Button>}
+                  {app.app_id === "wordpress" && deployment.state === "running" && <Button type="button" variant="outline" disabled={busy} onClick={(event) => {
+                    brandTrigger.current = event.currentTarget;
+                    setBrandOpen(true);
+                  }}>Brand design</Button>}
                   {appCardActions(deployment.state).map((action) => action !== "init" && <Button key={action} type="button"
                     variant={highlighted && selection.intent === action ? "default" : action === "remove" ? "ghost" : "outline"}
                     disabled={busy} onClick={() => choose({ action, app })}>{appActionName[action]}</Button>)}
@@ -145,6 +152,11 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
         : choice && <AppReview choice={choice} onClose={() => setChoice(undefined)} onAccepted={accepted} />}
       {configApp && <AppConfigDialog app={configApp} onClose={() => setConfigApp(undefined)} restoreFocus={() => {
         const trigger = configTrigger.current;
+        if (trigger?.isConnected && !trigger.disabled) trigger.focus();
+        else focusAppsHeading();
+      }} />}
+      {brandOpen && <AppBrandDialog onClose={() => setBrandOpen(false)} restoreFocus={() => {
+        const trigger = brandTrigger.current;
         if (trigger?.isConnected && !trigger.disabled) trigger.focus();
         else focusAppsHeading();
       }} />}

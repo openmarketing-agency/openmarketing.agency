@@ -289,7 +289,9 @@ export async function workspaceRequest(
 ): Promise<unknown> {
   const { send, address, authorization } = workspaceTransport();
   const payload = body ? JSON.stringify(body) : undefined;
-  const timeout = path.endsWith("/deploy") ? 130_000 : method === "POST" || path.endsWith("/lifecycle") ? 70_000
+  // Applying a brand rebuilds the WordPress theme and imports its logo through the host app manager.
+  const timeout = path === "/workspace/apps/wordpress/brand" && method === "POST" ? 320_000
+    : path.endsWith("/deploy") ? 130_000 : method === "POST" || path.endsWith("/lifecycle") ? 70_000
     : path.endsWith("/tool-connections") ? 25_000 : 6_000;
   return new Promise((resolve, reject) => {
     const req = send({

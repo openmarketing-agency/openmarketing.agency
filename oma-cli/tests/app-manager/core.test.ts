@@ -49,6 +49,20 @@ test('manifest rejects wrong main service, duplicate volumes and malformed app I
   ])
     expect(Manifest.safeParse({ ...input, ...change }).success).toBe(false);
 });
+test('manifest assets copy into their own skip-backup volume only', async () => {
+  const input = parse(await Bun.file('tests/fixtures/catalog/apps/testapp/manifest.yml').text());
+  const volumes = [...(input.volumes ?? []), { key: 'theme', backup: 'skip' }, { key: 'kept', backup: 'files' }];
+  expect(Manifest.safeParse({ ...input, volumes, assets: [{ source: 'theme', volume: 'theme' }] }).success).toBe(true);
+  for (const assets of [
+    [{ source: 'theme', volume: 'missing' }],
+    [{ source: 'theme', volume: 'kept' }],
+    [{ source: 'hooks', volume: 'theme' }],
+    [{ source: '../theme', volume: 'theme' }],
+    [{ source: 'theme', volume: 'theme' }, { source: 'other', volume: 'theme' }],
+    [{ source: 'theme', volume: 'theme', path: 'x' }],
+  ])
+    expect(Manifest.safeParse({ ...input, volumes, assets }).success).toBe(false);
+});
 test('template rendering resolves all namespaces and refuses unknown values', () => {
   const ctx = {
     appId: 'testapp',

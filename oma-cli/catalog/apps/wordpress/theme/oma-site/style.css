@@ -1,0 +1,103 @@
+/*
+Theme Name: OMA Site
+Template: twentytwentyfive
+Description: OpenMarketing's landing page and blog theme. OMA rebuilds it from the brand design system, so change colors, fonts and layout in the Site Editor rather than in these files.
+Version: 1.0.0
+Requires at least: 6.7
+Requires PHP: 7.4
+Text Domain: oma-site
+*/
+
+/* Header: a quiet, sticky bar that keeps the brand and navigation in reach. */
+.oma-header {
+	position: sticky;
+	top: 0;
+	z-index: 20;
+	background: color-mix(in srgb, var(--wp--preset--color--base) 86%, transparent);
+	-webkit-backdrop-filter: saturate(160%) blur(12px);
+	backdrop-filter: saturate(160%) blur(12px);
+	border-bottom: 1px solid var(--wp--preset--color--accent-6);
+}
+/* Logos keep their shape: sized by height, so a wide wordmark is not squeezed into a square. */
+:is(.oma-header, .oma-footer) .wp-block-site-logo img { width: auto !important; height: 36px !important; max-width: 220px; object-fit: contain; border-radius: 6px; }
+.oma-footer .wp-block-site-logo img { height: 32px !important; }
+/* On a phone the menu button replaces the header's website link, so the bar never outgrows the screen. */
+@media (max-width: 600px) {
+	.oma-header .wp-block-buttons { display: none; }
+	:is(.oma-header, .oma-footer) .wp-block-site-logo img { max-width: 160px; }
+}
+.oma-has-wordmark :is(.oma-header, .oma-footer) .wp-block-site-title {
+	position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+.admin-bar .oma-header { top: var(--wp-admin--admin-bar--height, 0); }
+
+/* Hero: a soft glow built only from palette colors, so any brand palette works. */
+.oma-hero {
+	position: relative;
+	overflow: hidden;
+	isolation: isolate;
+}
+.oma-hero::before {
+	content: "";
+	position: absolute;
+	inset: -30% -10% auto -10%;
+	height: 130%;
+	z-index: -1;
+	background:
+		radial-gradient(46% 58% at 12% 38%, color-mix(in srgb, var(--wp--preset--color--accent-3) 16%, var(--wp--preset--color--accent-2)) 0%, transparent 70%),
+		radial-gradient(42% 56% at 86% 18%, color-mix(in srgb, var(--wp--preset--color--accent-3) 8%, var(--wp--preset--color--accent-1)) 0%, transparent 72%);
+}
+.oma-hero h1 { text-wrap: balance; max-width: 18ch; }
+.oma-hero .oma-hero-summary { text-wrap: pretty; max-width: 60ch; }
+.oma-eyebrow {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	border: 1px solid var(--wp--preset--color--accent-6);
+	background: color-mix(in srgb, var(--wp--preset--color--base) 70%, transparent);
+	border-radius: var(--wp--custom--radius--pill);
+	padding: 0.35rem 0.9rem;
+}
+.oma-eyebrow::before {
+	content: "";
+	width: 0.5rem;
+	height: 0.5rem;
+	border-radius: 50%;
+	background: var(--wp--preset--color--accent-3);
+}
+
+/* Post cards. */
+.oma-card {
+	height: 100%;
+	box-sizing: border-box;
+	border: 1px solid var(--wp--preset--color--accent-6);
+	border-radius: var(--wp--custom--radius--medium);
+	background: var(--wp--preset--color--base);
+	box-shadow: var(--wp--custom--shadow--card);
+	transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+.oma-card:hover {
+	transform: translateY(-3px);
+	border-color: color-mix(in srgb, var(--wp--preset--color--accent-3) 35%, var(--wp--preset--color--accent-6));
+}
+.oma-card .wp-block-post-featured-image { margin: 0; }
+.oma-card .wp-block-post-featured-image img { border-radius: calc(var(--wp--custom--radius--medium) - 6px); }
+.oma-card .wp-block-post-title { text-wrap: balance; }
+.oma-card .wp-block-post-excerpt__excerpt { margin: 0; }
+.oma-posts .wp-block-post-template { align-items: stretch; }
+.oma-posts .wp-block-post-template > li { display: flex; }
+.oma-posts .wp-block-post-template > li > .oma-card { flex: 1; }
+
+/* Call to action band. */
+.oma-cta { border-radius: var(--wp--custom--radius--large); }
+.oma-cta h2 { text-wrap: balance; }
+.oma-cta .wp-block-button__link { background: var(--wp--preset--color--base); color: var(--wp--preset--color--accent-3); }
+.oma-cta .wp-block-button__link:hover { background: color-mix(in srgb, var(--wp--preset--color--base) 88%, var(--wp--preset--color--accent-3)); }
+
+.oma-footer { border-top: 1px solid var(--wp--preset--color--accent-6); }
+
+@media (prefers-reduced-motion: reduce) {
+	.oma-card { transition: none; }
+	.oma-card:hover { transform: none; }
+}

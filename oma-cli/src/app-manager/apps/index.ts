@@ -2,7 +2,7 @@ import { removeTunnel } from '../tunnel';
 import { Context } from '../core/context';
 import { fs, path, exists, readEnv, saveEnv, now, write } from '../core/fs';
 import { resolveOrder, fingerprint } from '../catalog';
-import { renderApp, linkedEnv } from './render';
+import { renderApp, linkedEnv, syncAssets } from './render';
 import { docker, compose, pull, up, containers, parseDockerJson } from '../docker';
 import { hook, verifyApp } from './hooks';
 import { completeDeferredUrlMigration } from './url-migration';
@@ -108,6 +108,7 @@ export async function installOne(
       await op.step('Enable private routes in Traefik', () => ensurePrivateIngress(ctx), { stage: 'configuring_app', app_id });
     await op.step(`Render ${m.id}`, () => renderApp(ctx, m, { ...options, domains, links, restoredConfig }), { stage: 'configuring_app', app_id });
     if (restoredConfig) await ctx.loadSecrets();
+    if (m.assets.length) await op.step(`Copy ${m.id} catalog assets`, () => syncAssets(ctx, m));
     await op.step(`Pull ${m.id}`, () => pull(ctx, m.id), { stage: 'pulling_images', app_id });
     await op.step(`Start ${m.id}`, () => up(ctx, m.id), { stage: 'starting_app', app_id });
     await op.step(`Set up ${m.id}`, async () => {

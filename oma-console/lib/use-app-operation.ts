@@ -1,6 +1,26 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { AppAction, AppOperation, LocalApp } from "./apps";
-import { appsClient, appsError } from "./apps-client";
+import { AppsApiError, appsClient, appsError } from "./apps-client";
+
+/** Applying the saved brand to WordPress right after it is installed. */
+export type BrandFollowUp = { status: "applying" | "applied" | "failed"; message: string };
+
+export async function applyBrandAfterInstall(update: (next: BrandFollowUp | undefined) => void) {
+  update({ status: "applying", message: "Applying your brand design to WordPress…" });
+  try {
+    const preview = await appsClient.wordpressBrand();
+    if (preview.deployment?.state !== "running") {
+      update({ status: "failed", message: "Your brand design was not applied because WordPress is not running yet. Start it, then use Brand design." });
+      return;
+    }
+    await appsClient.applyWordPressBrand(preview.deployment.deploymentId);
+    update({ status: "applied", message: "WordPress uses your brand design." });
+  } catch (error) {
+    // No saved brand: WordPress keeps the default design, and Brand design applies one later.
+    if (error instanceof AppsApiError && error.status === 404) update(undefined);
+    else update({ status: "failed", message: `${appsError(error, "Your brand design was not applied.")} Use Brand design to try again.` });
+  }
+}
 
 export const appActionName: Record<AppAction, string> = {
   init: "Set up apps runtime", install: "Install", start: "Start", stop: "Stop", restart: "Restart", remove: "Remove",
@@ -29,8 +49,17 @@ export function useAppOperation(onFinished: () => void) {
   const [operation, setOperation] = useState<{ receipt: AppOperation; choice: AppChoice }>();
   const [pollError, setPollError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const [brand, setBrand] = useState<BrandFollowUp>();
+  const brandRun = useRef(0);
   const tracking = operation && active(operation.receipt) ? operation.receipt.operation_id : undefined;
-  const finish = useEffectEvent(onFinished);
+  function completed(receipt: AppOperation, choice: AppChoice | undefined) {
+    onFinished();
+    if (receipt.status === "succeeded" && choice?.action === "install" && choice.app.app_id === "wordpress") {
+      const run = ++brandRun.current;
+      void applyBrandAfterInstall((next) => { if (brandRun.current === run) setBrand(next); });
+    }
+  }
+  const finish = useEffectEvent((receipt: AppOperation) => completed(receipt, operation?.choice));
 
   useEffect(() => {
     if (!tracking) return;
@@ -49,19 +78,23 @@ export function useAppOperation(onFinished: () => void) {
       setOperation((previous) => previous?.receipt.operation_id === tracking ? { ...previous, receipt } : previous);
       setPollError(undefined);
       if (active(receipt)) timer = window.setTimeout(poll, 1250);
-      else finish();
+      else finish(receipt);
     }
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [attempt, tracking]);
 
   function accept(receipt: AppOperation, choice: AppChoice) {
     setPollError(undefined);
+    brandRun.current++;
+    setBrand(undefined);
     setOperation({ receipt, choice });
-    if (!active(receipt)) onFinished();
+    if (!active(receipt)) completed(receipt, choice);
   }
   function dismiss() {
     setOperation(undefined);
     setPollError(undefined);
+    brandRun.current++;
+    setBrand(undefined);
   }
-  return { operation, tracking, pollError, accept, dismiss, retry: () => setAttempt((n) => n + 1) };
+  return { operation, tracking, pollError, brand, accept, dismiss, retry: () => setAttempt((n) => n + 1) };
 }

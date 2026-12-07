@@ -79,6 +79,24 @@ async function store(ctx: Context) {
   };
 }
 
+/**
+ * The installed WordPress deployment the target names, with WordPress and its database running and
+ * healthy. Call it under the manager lock. A different instance or deployment is WORDPRESS_TARGET_CHANGED.
+ */
+export async function runningWordPress(ctx: Context, target: WordPressTarget, observe: WordPressProvisionRuntime['observe']) {
+  if ((await ctx.config()).instance_id !== target.instance_id) throw stale();
+  const app = await ctx.appOrNull('wordpress');
+  if (!app || app.deployment_id !== target.deployment_id) throw stale();
+  if (app.id !== 'wordpress' || app.manifest.id !== 'wordpress' || app.manifest.main_service !== 'wordpress' ||
+      app.desired_state !== 'running' || app.state !== 'running') throw unavailable();
+  const rows = (await observe(ctx, 'wordpress')).filter(row => !row.Labels?.includes('com.docker.compose.oneoff=True'));
+  for (const service of ['wordpress', 'db']) {
+    const current = rows.filter(row => row.Service === service);
+    if (current.length !== 1 || current[0].State !== 'running' || current[0].Health !== 'healthy') throw unavailable();
+  }
+  return app;
+}
+
 /** Keep the deployment recheck, durable intent, and WordPress mutation under the same manager lock as lifecycle operations. */
 export async function provisionWordPress(ctx: Context, input: WordPressTarget, runtime: WordPressProvisionRuntime = wordpress): Promise<WordPressCredentials> {
   const target = targetSchema.parse(input);
@@ -92,16 +110,7 @@ export async function provisionWordPress(ctx: Context, input: WordPressTarget, r
     pid: process.pid, opId: randomUUID(), command: 'wordpress-provision', started_at: now(),
   }, Number(ctx.opts.lockTimeout ?? 5) * 1000);
   const provision = async () => {
-    if ((await ctx.config()).instance_id !== target.instance_id) throw stale();
-    const app = await ctx.appOrNull('wordpress');
-    if (!app || app.deployment_id !== target.deployment_id) throw stale();
-    if (app.id !== 'wordpress' || app.manifest.id !== 'wordpress' || app.manifest.main_service !== 'wordpress' ||
-        app.desired_state !== 'running' || app.state !== 'running') throw unavailable();
-    const rows = (await runtime.observe(ctx, 'wordpress')).filter(row => !row.Labels?.includes('com.docker.compose.oneoff=True'));
-    for (const service of ['wordpress', 'db']) {
-      const current = rows.filter(row => row.Service === service);
-      if (current.length !== 1 || current[0].State !== 'running' || current[0].Health !== 'healthy') throw unavailable();
-    }
+    await runningWordPress(ctx, target, runtime.observe);
     const records = await store(ctx);
     let issue = await records.read();
     if (issue && (issue.target.instance_id !== target.instance_id || issue.target.deployment_id !== target.deployment_id)) {

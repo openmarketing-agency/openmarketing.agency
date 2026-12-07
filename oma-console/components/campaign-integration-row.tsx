@@ -46,7 +46,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const saving = useRef(false);
-  const { operation, tracking, pollError, accept, dismiss, retry } = useAppOperation(refresh);
+  const { operation, tracking, pollError, brand, accept, dismiss, retry } = useAppOperation(refresh);
   const [checkAttempt, setCheckAttempt] = useState(0);
   const [installCheck, setInstallCheck] = useState<{ check: InstallCheck; app?: LocalApp; error?: string }>();
   const [installReview, setInstallReview] = useState<{ check: InstallCheck; app: LocalApp }>();
@@ -240,7 +240,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
         {!pending && error && <p className="form-error" role="alert">{error}</p>}
       </div>}
       {operation && <OperationProgress operation={operation.receipt} title={appProgressTitle(operation.choice, operation.receipt.status)}
-        names={new Map([[row.id, row.name], ["traefik", "Traefik"]])} pollError={pollError} onRetry={retry} onDismiss={() => {
+        names={new Map([[row.id, row.name], ["traefik", "Traefik"]])} pollError={pollError} brand={brand} onRetry={retry} onDismiss={() => {
           dismiss();
           if (tracking) refresh();
         }} />}

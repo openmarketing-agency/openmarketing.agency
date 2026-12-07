@@ -2,8 +2,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 
-import { appConfig, appConfigChange, appDomainChange, appDomains, appId, appInventory, appOperation, appResourceId, campaignId, CAMOFOX_MANAGEMENT_GUIDANCE, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, hostPlanRequest } from "../apps";
-import { workspaceRequest } from "./agent-workspace";
+import { appConfig, appConfigChange, appDomainChange, appDomains, appId, appInventory, appOperation, appResourceId, campaignId, CAMOFOX_MANAGEMENT_GUIDANCE, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, hostPlanRequest, wordpressBrandApplied, wordpressBrandApply, wordpressBrandPreview } from "../apps";
+import { workspaceRequest, WorkspaceRequestError } from "./agent-workspace";
 import { ApiError } from "./common/api-error";
 import { json, readJson, sameOriginPost } from "./http";
 
@@ -315,6 +315,29 @@ export async function consoleDomainResponse(request: Request, session: () => Pro
   }
 }
 
+/** The workspace brand, previewed or applied to the OMA-managed WordPress site by oma-agent. */
+async function wordpressBrand(request: Request) {
+  const path = "/workspace/apps/wordpress/brand";
+  try {
+    if (request.method !== "POST") {
+      const preview = wordpressBrandPreview.safeParse(await workspaceRequest(path));
+      return preview.success ? json(preview.data) : json({ error: "The agent workspace returned an invalid brand preview." }, 503);
+    }
+    if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+      return json({ error: "Send an application/json request." }, 415);
+    }
+    const change = wordpressBrandApply.safeParse(await readJson(request, 1024));
+    if (!change.success) return json({ error: "Choose the WordPress deployment to update." }, 422);
+    const applied = wordpressBrandApplied.safeParse(await workspaceRequest(path, change.data, "POST"));
+    return applied.success ? json(applied.data) : json({ error: "The agent workspace returned an invalid result." }, 503);
+  } catch (error) {
+    if (error instanceof WorkspaceRequestError) {
+      return json({ error: error.message }, [404, 409, 422, 429].includes(error.status) ? error.status : 503);
+    }
+    throw error;
+  }
+}
+
 export async function appsResponse(request: Request, path: string[], session: () => Promise<{ id: string } | null>) {
   try {
     const user = await session();
@@ -337,6 +360,9 @@ export async function appsResponse(request: Request, path: string[], session: ()
       return json(await managerRequest(await appManager(), configPath, appConfig, change.data, {
         errors: CONFIG_ERRORS, timeoutMs: 155_000, reason: /^The app did not accept these settings, so it keeps its previous ones\. [\w .,:;'()/@<>=+-]{1,300}$/,
       }));
+    }
+    if (path.length === 2 && route === "wordpress" && operationId === "brand" && ["GET", "HEAD", "POST"].includes(method)) {
+      return await wordpressBrand(request);
     }
     if (path.length === 2 && operationId === "domains" && ["GET", "HEAD", "POST"].includes(method)) {
       if (!appId.safeParse(route).success) return json({ error: "Invalid catalog app ID." }, 422);
