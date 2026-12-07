@@ -87,9 +87,28 @@ test("shows pending posts first with the full Markdown copy and the approval act
     },
   }));
   assert.match(structured, /AZN8 · Directory listing/);
-  assert.match(structured, /Verified · waiting to publish/);
+  assert.match(structured, /OMA is publishing/);
   assert.match(structured, /Exact tagline/);
   assert.doesNotMatch(structured, /Copy view/);
+
+  // Each listing on its way out says who the wait is on, so a directory's queue never looks like an OMA bug.
+  const outgoing = (platform: string, extra: Partial<CampaignPublication>) => renderToStaticMarkup(createElement(PublicationReview, {
+    campaignId: "seo", publication: { ...publication(platform, "publishing", "Listing copy"), platform, kind: "directory-listing",
+      directorySentAt: "2035-01-01T06:16:00+00:00", directoryNextCheckAt: "2035-01-01T07:16:00+00:00", ...extra },
+  }));
+  const badge = outgoing("indielineup", { directoryState: "unknown", directoryDetail: "awaiting-directory-badge-check" });
+  assert.match(badge, /Waiting on IndieLineup’s badge check/);
+  assert.match(badge, /Waiting on IndieLineup\.<\/strong>/);
+  assert.match(badge, /up to 21 days/);
+  assert.match(badge, /OMA checks again at/);
+  assert.match(outgoing("shapeless-directory", { directoryState: "queued" }), /In Shapeless Directory’s review/);
+  const retry = outgoing("another-directory", { directoryState: "prepared", directoryDetail: "check-failed-1" });
+  assert.match(retry, /OMA is retrying/);
+  const broken = outgoing("another-directory", { directoryState: "prepared", directoryDetail: "check-failed-7" });
+  assert.match(broken, /OMA can’t check this/);
+  assert.match(broken, /data-status="failed"/);
+  assert.match(broken, /not with your listing/);
+  assert.match(outgoing("another-directory", { directoryState: "prepared" }), /OMA is about to submit/);
 
   const waiting = renderToStaticMarkup(createElement(PublicationReview, {
     campaignId: "seo", publication: { ...publication("waiting", "approved", "Approved copy"), awaitingPublisher: true },

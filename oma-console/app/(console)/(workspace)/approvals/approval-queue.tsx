@@ -12,6 +12,7 @@ import { markdownText } from "@/lib/workspace-document";
 import { MarkdownContent } from "@/components/workspace-document";
 import { PublicationApproval } from "./publication-approval";
 import { ListingQuestions } from "./listing-questions";
+import { directoryProgress, type DirectoryOwner } from "./directory-progress";
 import { ChromeSignIns, LiveBrowser } from "./live-browser";
 import { Button } from "@/components/ui/button";
 
@@ -30,34 +31,42 @@ const statusLabels: Partial<Record<string, string>> = {
   rejected: "Rejected", superseded: "Superseded",
 };
 const kindLabels: Record<string, string> = { post: "Post", reply: "Reply", comment: "Comment", email: "Email", "directory-listing": "Directory listing" };
-const directoryStatusLabels: Record<string, string> = {
-  prepared: "Waiting to submit", submitting: "Submitting", "awaiting-verification": "Waiting for verification email",
-  verifying: "Checking verification", "ready-to-publish": "Verified · waiting to publish",
-  "publishing-listing": "Publishing listing", queued: "Launch queued", live: "Live", blocked: "Needs attention",
-  failed: "Submission failed", unknown: "Checking submission status",
-};
 const numberFormat = new Intl.NumberFormat("en");
 
 type Entry = { campaignId: string; publication: CampaignPublication };
 type Filter = "pending" | "all";
 
 const entryKey = ({ campaignId, publication }: Entry) => campaignId + "/" + publication.id;
-function statusLabel({ status, awaitingPublisher, scheduledHold, directoryState, platform, platformWait, alreadyListed, needsInput, personStep }: CampaignPublication) {
+function statusLabel(publication: CampaignPublication) {
+  const { status, awaitingPublisher, scheduledHold, platformWait, alreadyListed, needsInput, personStep } = publication;
   if (alreadyListed) return "Already listed · skipped";
   if (needsInput) return "Needs your input";
   if (personStep) return "Needs you in the browser";
   if (scheduledHold && platformWait) return "Waiting for a platform limit";
-  if (directoryState === "awaiting-verification" && platform === "nowfound") return "Waiting for maker confirmation";
-  if (directoryState === "queued" && platform === "feedmystartup") return "Submitted for editorial review";
-  if (directoryState) return directoryStatusLabels[directoryState];
+  const progress = listingProgress(publication);
+  if (progress) return progress.label;
   if (awaitingPublisher) return "Approved · waiting for publisher";
   if (scheduledHold) return "Approved · scheduled";
   return statusLabels[status] ?? status.replaceAll("_", " ");
 }
 
+const directoryName = (platform: string) => platformLabels[platform] ?? platform.replaceAll("-", " ");
+const listingProgress = (publication: CampaignPublication) => directoryProgress(publication, directoryName(publication.platform));
+// Who the wait is on sets the pill's colour: the reviewer, an OMA problem, or done.
+const ownerLabels: Record<DirectoryOwner, (directory: string) => string> = {
+  oma: () => "OMA is on it.", "oma-problem": () => "OMA problem.", directory: (name) => `Waiting on ${name}.`,
+  you: () => "Waiting on you.", done: () => "Done.",
+};
+const ownerPill: Partial<Record<DirectoryOwner, string>> = { you: "pending_approval", "oma-problem": "failed", done: "published" };
+
 /** A skipped duplicate listing is not a delivery failure, so it gets a neutral pill. */
-const pillStatus = ({ status, alreadyListed, needsInput, personStep }: CampaignPublication) =>
-  alreadyListed ? "skipped" : needsInput || personStep ? "pending_approval" : status;
+const pillStatus = (publication: CampaignPublication) => {
+  const { status, alreadyListed, needsInput, personStep } = publication;
+  if (alreadyListed) return "skipped";
+  if (needsInput || personStep) return "pending_approval";
+  const owner = listingProgress(publication)?.owner;
+  return (owner && ownerPill[owner]) ?? status;
+};
 /** Waiting on the reviewer: a draft to approve, a listing's questions to answer, or a CAPTCHA in the browser. */
 const awaitsReviewer = ({ status, needsInput, personStep }: CampaignPublication) =>
   status === "pending_approval" || !!needsInput || !!personStep;
@@ -118,6 +127,7 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
   const usesVerificationInbox = ["toolfound-mcp", "azn8", "nowfound"].includes(publication.platform);
   const { accountName, meta } = describe(publication);
   const characters = [...content.text].length;
+  const progress = listingProgress(publication);
   return (
     <article className="publication-review" id={`publication-${campaignId}-${id}`} aria-labelledby={`publication-${id}-title`}>
       <header className="publication-review-heading">
@@ -164,6 +174,10 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
           <p>CurlShip builds the public listing from the approved product page.</p>}
         {publication.kind === "directory-listing" && publication.platform === "feedmystartup" &&
           <p>Recipient contact@feedmystartup.com</p>}
+        {progress && !publication.alreadyListed && !publication.needsInput && !publication.personStep &&
+          <p role="status" className="directory-progress" data-owner={progress.owner} suppressHydrationWarning>
+            <strong>{ownerLabels[progress.owner](directoryName(publication.platform))}</strong> {progress.explanation}
+          </p>}
         {publication.directoryIssue && <p role="status">{publication.directoryIssue}</p>}
         {publication.personStep && <LiveBrowser key={publication.personStep.askedAt} campaignId={campaignId}
           publicationId={publication.id} revision={revision} reason={publication.personStep.reason}

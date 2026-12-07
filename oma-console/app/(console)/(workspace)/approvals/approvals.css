@@ -472,6 +472,12 @@
 .publication-queue [data-status="published"] { color: var(--positive); background: var(--positive-soft); }
 .publication-queue [data-status="failed"] { color: var(--negative); background: var(--negative-soft); }
 
+/* Who a directory listing is waiting on, in one line: OMA, the directory, or the reviewer. */
+.directory-progress { margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--active); font-size: 0.875rem; }
+.directory-progress[data-owner="you"] { background: var(--warning-soft); }
+.directory-progress[data-owner="oma-problem"] { background: var(--negative-soft); }
+.directory-progress[data-owner="done"] { background: var(--positive-soft); }
+
 .publication-review-body {
   flex: 1 1 auto;
   min-height: 0;

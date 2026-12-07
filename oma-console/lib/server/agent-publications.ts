@@ -27,6 +27,9 @@ const publication = nativeCampaignPublication
   .transform(({ account, account_options, account_choice, content, target, approval, result, ...value }) => ({
     id: value.id, revision: value.revision, status: value.status, platform: value.platform, kind: value.kind,
     ...(value.directory_state && { directoryState: value.directory_state }),
+    ...(value.directory_detail && { directoryDetail: value.directory_detail }),
+    ...(value.directory_sent_at && { directorySentAt: value.directory_sent_at }),
+    ...(value.directory_next_check_at && { directoryNextCheckAt: value.directory_next_check_at }),
     ...(value.directory_terms_url && { directoryTermsUrl: value.directory_terms_url }),
     ...(value.kind === "directory-listing" && result && "error" in result
       && !["already_listed", "needs_input"].includes(result.next_step ?? "") && { directoryIssue: result.error }),
