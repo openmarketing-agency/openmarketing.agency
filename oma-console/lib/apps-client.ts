@@ -1,4 +1,4 @@
-import { appConfig, type AppConfigChange, appDomains, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, type AppDomainChange, type AppInventory, type AppOperation, type CamofoxStatus, type hostPlanRequest, type LocalApp } from "./apps";
+import { appConfig, type AppConfigChange, appDomains, CAMOFOX_MANAGEMENT_UNSUPPORTED, camofoxStatus, type AppDomainChange, type AppInventory, type AppOperation, type CamofoxStatus, type hostPlanRequest, type LocalApp, wordpressBrandApplied, wordpressBrandPreview } from "./apps";
 
 export type AppPreview = { plan_id: string; steps: string[] };
 type Campaign = { id: string; name: string };
@@ -40,6 +40,9 @@ export const appsClient = {
   status: (id: string, signal: AbortSignal) => request<AppOperation>(`/operations/${encodeURIComponent(id)}`, undefined, signal),
   domains: (app: DomainApp, signal?: AbortSignal) => requestDomains(app, undefined, signal),
   changeDomain: (app: DomainApp, change: AppDomainChange) => requestDomains(app, change),
+  wordpressBrand: async (signal?: AbortSignal) => wordpressBrandPreview.parse(await request<unknown>("/wordpress/brand", undefined, signal)),
+  applyWordPressBrand: async (deploymentId: string) =>
+    wordpressBrandApplied.parse(await request<unknown>("/wordpress/brand", { deploymentId })),
   async camofox(signal?: AbortSignal): Promise<CamofoxStatus | null> {
     try { return camofoxStatus.parse(await request<unknown>("/camofox", undefined, signal)); }
     catch (error) {

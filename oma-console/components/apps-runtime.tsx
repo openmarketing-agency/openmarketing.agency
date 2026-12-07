@@ -3,6 +3,7 @@
 import { ArrowRight, Boxes, Check, CircleAlert, Clock, LoaderCircle, Network, Package, Server, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { AppOperation, AppProgress } from "@/lib/apps";
+import type { BrandFollowUp } from "@/lib/use-app-operation";
 
 export function RuntimeSetup({ busy, onReview }: { busy: boolean; onReview: () => void }) {
   return <section className="local-apps-runtime" aria-labelledby="runtime-setup-title">
@@ -37,8 +38,8 @@ const stageLabels = {
   setting_up_app: "Running setup", verifying_app: "Checking health", stopping_app: "Stopping services", restarting_app: "Restarting services",
 } satisfies Record<AppProgress["stage"], string>;
 
-export function OperationProgress({ operation, title, names, pollError, onRetry, onDismiss }: {
-  operation: AppOperation; title: string; names: Map<string, string>; pollError?: string;
+export function OperationProgress({ operation, title, names, pollError, brand, onRetry, onDismiss }: {
+  operation: AppOperation; title: string; names: Map<string, string>; pollError?: string; brand?: BrandFollowUp;
   onRetry: () => void; onDismiss: () => void;
 }) {
   const active = operation.status === "queued" || operation.status === "running";
@@ -73,6 +74,9 @@ export function OperationProgress({ operation, title, names, pollError, onRetry,
       <Button type="button" variant="outline" onClick={onRetry}>Retry status</Button>
       <Button type="button" variant="ghost" onClick={onDismiss}>Stop watching</Button>
     </div></div>}
+    {brand && <p className="local-apps-progress-message" data-state={brand.status} role={brand.status === "failed" ? "alert" : "status"}>
+      {brand.status === "applying" && <LoaderCircle size={16} aria-hidden="true" className="local-apps-spin" />}
+      {brand.status === "applied" && <Check size={16} aria-hidden="true" />} {brand.message}</p>}
     {(!active || pollError) && <small className="local-apps-receipt">Operation ID: {operation.operation_id}</small>}
   </section>;
 }

@@ -151,6 +151,8 @@
 .local-apps-steps li[data-state="running"] svg { color: var(--accent); }
 .local-apps-steps li[data-state="succeeded"] svg { color: var(--positive); }
 .local-apps-progress-message .local-apps-actions { margin-top: .5rem; }
+.local-apps-progress-message[data-state] { display: flex; align-items: center; gap: .5rem; }
+.local-apps-progress-message[data-state="applied"] svg { color: var(--positive); }
 .local-apps-receipt { font-size: .75rem; }
 .local-apps-preview-loading { display: flex; align-items: center; gap: .5rem; color: var(--muted); }
 .local-apps-spin { animation: local-apps-spin 1s linear infinite; }
@@ -215,3 +217,14 @@
   padding: 0 .5rem;
   font: inherit;
 }
+
+/* WordPress brand dialog: the brand's identity and palette as the site will show them. */
+.local-apps-brand { display: grid; gap: .85rem; }
+.local-apps-brand-identity { display: flex; align-items: center; gap: .75rem; min-width: 0; }
+.local-apps-brand-identity img { max-height: 2.5rem; max-width: 8rem; object-fit: contain; }
+.local-apps-brand-identity strong { font-size: 1.1rem; }
+.local-apps-brand-identity p { margin: .1rem 0 0; color: var(--muted); }
+.local-apps-dialog ul.local-apps-swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; padding: 0; list-style: none; }
+.local-apps-swatches li { display: grid; gap: .3rem; }
+.local-apps-swatches span { height: 2rem; border-radius: .5rem; border: 1px solid var(--border); }
+.local-apps-swatches small { font-size: .75rem; line-height: 1.3; font-variant-numeric: tabular-nums; }
