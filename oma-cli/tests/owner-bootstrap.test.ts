@@ -90,3 +90,19 @@ test('password reset sends only the new password on exec stdin and maps each rep
   await expect(dockerFixture('oma-owner-bootstrap-v1:invalid-input\n').client.resetOwnerPassword(password)).rejects.toThrow('no more than 72 bytes');
   await expect(dockerFixture('oma-owner-bootstrap-v1:registered\n').client.resetOwnerPassword(password)).rejects.toThrow('unexpected reply');
 });
+
+test('configure-agents sends the settings only on exec stdin and maps each reply', async () => {
+  const settings = JSON.stringify({ provider: 'custom', modelId: 'oma-default', baseUrl: 'https://llm.example.test/v1', modelKey: 'test-stdin-only-key' });
+  const { client, calls } = dockerFixture('oma-owner-bootstrap-v1:agents-configured\n');
+  await expect(client.configureAgents(settings)).resolves.toBe('configured');
+  expect(calls().at(-1)).toEqual({ args: ['exec', '-i', id, 'node', '/app/.owner-bootstrap/scripts/owner-bootstrap.js', 'configure-agents'],
+    input: settings, containsSecretInEnv: false });
+  await expect(dockerFixture('oma-owner-bootstrap-v1:agents-kept\n').client.configureAgents(settings)).resolves.toBe('kept');
+  await expect(dockerFixture('oma-owner-bootstrap-v1:no-owner\n').client.configureAgents(settings)).rejects.toThrow('oma register');
+  await expect(dockerFixture('oma-owner-bootstrap-v1:invalid-input\n').client.configureAgents(settings)).rejects.toThrow('Check the agent settings');
+  await expect(dockerFixture('oma-owner-bootstrap-v1:agents-failed\n').client.configureAgents(settings)).rejects.toThrow('Could not save');
+  await expect(dockerFixture('oma-owner-bootstrap-v1:registered\n').client.configureAgents(settings)).rejects.toThrow('upgrade OMA');
+  const large = dockerFixture('oma-owner-bootstrap-v1:agents-configured\n');
+  await expect(large.client.configureAgents('x'.repeat(4097))).rejects.toThrow('too large');
+  expect(() => large.calls()).toThrow();
+});

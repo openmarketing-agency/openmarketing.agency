@@ -23,6 +23,13 @@ export const passwordResetHelp = `Usage: oma reset-password [--password-stdin]
 
 Set a new password for the Console owner from the host and sign out every existing
 session. Use it when the owner password is lost; the Console must be running.`;
+export const configureAgentsHelp = `Usage: oma configure-agents --settings-stdin
+
+Give both built-in agents a model before the owner's first visit, so the Console
+skips agent setup. Read one line of JSON from standard input:
+  {"provider", "modelId", "baseUrl", "modelKey", "reasoningEffort"?,
+   "composioUrl"?, "composioKey"?, "composioHeader"?: "x-api-key" | "x-consumer-api-key"}
+Used by hosted installs. If the owner already set up the agents, their settings are kept.`;
 
 function parseOptions(args: string[], values: string[], switches: string[], help: string) {
   const flags = new Map<string, string>();
@@ -197,6 +204,14 @@ export async function runOwnerPasswordReset(args: string[]) {
   const { resetOwnerPassword } = await import('./owner-bootstrap');
   const password = flags.has('--password-stdin') ? await secretFromStdin() : await hiddenPassword('New Console owner password (hidden): ');
   await resetOwnerPassword(password, dir);
+}
+
+export async function runAgentConfiguration(args: string[]) {
+  const flags = parseOptions(args, [], ['--settings-stdin'], configureAgentsHelp);
+  if (!flags.has('--settings-stdin')) throw new Error(configureAgentsHelp);
+  const { dir } = requireHostingInstallation();
+  const { configureAgents } = await import('./owner-bootstrap');
+  return configureAgents(await secretFromStdin(), dir);
 }
 
 export function runHostedTunnelStart() {

@@ -12,12 +12,12 @@ const passwordRule = 'a password of at least 10 characters and no more than 72 b
 
 // Docker exec uses a pipe, never a TTY. Retain only the private protocol reply,
 // and discard Docker/Node diagnostics rather than risking a credential in an error.
-function dockerCommand(docker: Docker, args: string[], input?: string): Promise<string> {
+function dockerCommand(docker: Docker, args: string[], input?: string, timeout = 20_000): Promise<string> {
   return new Promise((resolve, reject) => {
     const failure = () => reject(new Error('Could not run private Console owner bootstrap. Start the installed Console and verify its image supports owner bootstrap.'));
     try {
       const child = execFile(docker.binary, args, {
-        cwd: '/', env: docker.env, timeout: 20_000, killSignal: 'SIGKILL', maxBuffer: 4096, encoding: 'utf8',
+        cwd: '/', env: docker.env, timeout, killSignal: 'SIGKILL', maxBuffer: 4096, encoding: 'utf8',
       }, (error, stdout) => error ? failure() : resolve(stdout));
       child.stdin?.on('error', failure);
       child.stdin?.end(input);
@@ -25,11 +25,13 @@ function dockerCommand(docker: Docker, args: string[], input?: string): Promise<
   });
 }
 
+type Action = 'status' | 'register' | 'reset-password' | 'configure-agents';
+
 export function consoleOwnerBootstrap(dir: string, docker: Docker, kind: 'installed' | 'dev' = 'installed') {
   const id = createHash('sha256').update(dir).digest('hex').slice(0, 16);
   const project = composeProject(`oma-${id}`, kind === 'dev');
   const compose = composeFileName(kind === 'dev');
-  async function execute(action: 'status' | 'register' | 'reset-password', input?: string) {
+  async function execute(action: Action, input?: string) {
     // Filter on Compose ownership, not a mutable container name or an HTTP port.
     // Use the full immutable container ID for exec, so replacement fails closed.
     const id = (await dockerCommand(docker, ['ps', '--quiet', '--no-trunc',
@@ -38,7 +40,9 @@ export function consoleOwnerBootstrap(dir: string, docker: Docker, kind: 'instal
       '--filter', `label=com.docker.compose.project.config_files=${join(dir, '.oma', compose)}`,
     ])).trim();
     if (!/^[0-9a-f]{64}$/.test(id)) throw new Error('Private owner bootstrap requires exactly one running Console for this installation.');
-    return dockerCommand(docker, ['exec', ...(action === 'status' ? [] : ['-i']), id, 'node', script, action], input);
+    // Configuring agents saves both profiles through the agent, which can take a few restarts' worth of time.
+    return dockerCommand(docker, ['exec', ...(action === 'status' ? [] : ['-i']), id, 'node', script, action], input,
+      action === 'configure-agents' ? 300_000 : undefined);
   }
   return {
     async registerOwner(email: string, password: string): Promise<void> {
@@ -59,6 +63,18 @@ export function consoleOwnerBootstrap(dir: string, docker: Docker, kind: 'instal
         case `${prefix}no-owner\n`: throw new Error('This Console installation has no owner yet. Use oma register.');
         case `${prefix}invalid-input\n`: throw new Error(`Enter ${passwordRule}`);
         default: throw new Error('Private Console owner bootstrap returned an unexpected reply. The Console image may predate password reset; upgrade OMA first.');
+      }
+    },
+    /** Hosted installs: set both agents' model (and Composio) once; an owner who finished setup keeps theirs. */
+    async configureAgents(settings: string): Promise<'configured' | 'kept'> {
+      if (Buffer.byteLength(settings) > 4096) throw new Error('Agent settings input is too large.');
+      switch (await execute('configure-agents', settings)) {
+        case `${prefix}agents-configured\n`: return 'configured';
+        case `${prefix}agents-kept\n`: return 'kept';
+        case `${prefix}no-owner\n`: throw new Error('This Console installation has no owner yet. Use oma register.');
+        case `${prefix}invalid-input\n`: throw new Error('Check the agent settings: provider, model ID, HTTPS base URL, API key and Composio MCP URL.');
+        case `${prefix}agents-failed\n`: throw new Error('Could not save the agent settings. Check that the agents are running, then retry.');
+        default: throw new Error('Private Console owner bootstrap returned an unexpected reply. The Console image may predate agent configuration; upgrade OMA first.');
       }
     },
     async hasInstallationOwner(): Promise<boolean> {
@@ -100,6 +116,10 @@ export async function registerOwner(email: string, password: string, directory =
 
 export async function resetOwnerPassword(password: string, directory = process.cwd()): Promise<void> {
   await (await installation(directory)).resetOwnerPassword(password);
+}
+
+export async function configureAgents(settings: string, directory = process.cwd()): Promise<'configured' | 'kept'> {
+  return (await installation(directory)).configureAgents(settings);
 }
 
 export async function hasInstallationOwner(directory = process.cwd()): Promise<boolean> {
