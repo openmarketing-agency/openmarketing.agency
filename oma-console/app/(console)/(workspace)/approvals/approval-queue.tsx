@@ -22,6 +22,8 @@ const platformLabels: Record<string, string> = {
   instagram: "Instagram", reddit: "Reddit", slack: "Slack", email: "Email", wordpress: "WordPress", ghost: "Ghost",
   "toolfound-mcp": "Toolfound", azn8: "AZN8", "another-directory": "Another Directory",
   curlship: "CurlShip", nowfound: "NowFound", "awesome-tools": "Awesome Tools", "saas-page": "SaaS Page",
+  "product-hunt": "Product Hunt", tinylaunch: "TinyLaunch", launchonit: "LaunchOnIt", devhunt: "DevHunt",
+  fazier: "Fazier", peerlist: "Peerlist Launchpad",
   "shapeless-directory": "Shapeless Directory",
   feedmystartup: "FeedMyStartup",
   indielineup: "IndieLineup", theaitoolsdir: "TheAIToolsDir", thedevtoolsdir: "TheDevToolsDir",
@@ -31,7 +33,9 @@ const statusLabels: Partial<Record<string, string>> = {
   publishing: "Publishing", published: "Published", failed: "Publishing failed",
   rejected: "Rejected", superseded: "Superseded",
 };
-const kindLabels: Record<string, string> = { post: "Post", reply: "Reply", comment: "Comment", email: "Email", "directory-listing": "Directory listing" };
+const kindLabels: Record<string, string> = { post: "Post", reply: "Reply", comment: "Comment", email: "Email",
+  "directory-listing": "Directory listing", "product-launch": "Product launch" };
+const isSubmission = ({ kind }: CampaignPublication) => kind === "directory-listing" || kind === "product-launch";
 const numberFormat = new Intl.NumberFormat("en");
 
 type Entry = { campaignId: string; publication: CampaignPublication };
@@ -74,7 +78,7 @@ const awaitsReviewer = ({ status, needsInput, needsPassword, personStep }: Campa
   status === "pending_approval" || !!needsInput || !!needsPassword || !!personStep;
 // Routed directories without a username and password: their routes keep no sign-in to show.
 const keylessRoutes = new Set(["toolfound-mcp", "another-directory", "curlship", "nowfound", "awesome-tools", "saas-page",
-  "shapeless-directory", "feedmystartup", "indielineup", "theaitoolsdir", "thedevtoolsdir"]);
+  "shapeless-directory", "feedmystartup", "indielineup", "theaitoolsdir", "thedevtoolsdir", "product-hunt", "tinylaunch"]);
 
 const accountChoiceLabels: Record<string, string> = {
   only: "Only connected account", brand: "Matches the brand", chosen: "Chosen in Approvals",
@@ -128,7 +132,7 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
 }) {
   const [plain, setPlain] = useState(false);
   const { account, content, target, result, status, id, revision, approval } = publication;
-  const structuredListing = publication.kind === "directory-listing" && !["toolfound-mcp", "curlship"].includes(publication.platform);
+  const structuredListing = isSubmission(publication) && !["toolfound-mcp", "curlship"].includes(publication.platform);
   const usesVerificationInbox = ["toolfound-mcp", "azn8", "nowfound"].includes(publication.platform);
   const { accountName, meta } = describe(publication);
   const characters = [...content.text].length;
@@ -165,15 +169,20 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
       </header>
 
       <div className="publication-review-body" role="region" aria-label="Publication content" tabIndex={0}>
-        {target && ((publication.platform === "wordpress" && publication.kind === "post") || publication.kind === "directory-listing"
+        {target && ((publication.platform === "wordpress" && publication.kind === "post") || isSubmission(publication)
           ? <figure className="publication-target"><figcaption>
-            {publication.kind === "directory-listing" ? "Product website" : "Destination"}{target.author ? `: ${target.author}` : ""}
+            {isSubmission(publication) ? "Product website" : "Destination"}{target.author ? `: ${target.author}` : ""}
             {target.url && <a href={target.url} target="_blank" rel="noreferrer">{target.url} <ArrowUpRight size={13} aria-hidden="true" /></a>}
             {!target.url && !target.author && ": WordPress site"}
           </figcaption></figure>
           : <ReplyTarget target={target} />)}
-        {publication.kind === "directory-listing" && <p>
-          {usesVerificationInbox ? "Verification inbox" : "Listing contact"} {account.id}
+        {isSubmission(publication) && <p>
+          {usesVerificationInbox ? "Verification inbox" : publication.kind === "product-launch" ? "Maker email" : "Listing contact"} {account.id}
+        </p>}
+        {publication.launchUrl && <p role="status">
+          {publication.launchDate ? `Launch day ${publication.launchDate}. ` : ""}
+          <a href={publication.launchUrl} target="_blank" rel="noreferrer">
+            View the launch <ArrowUpRight size={13} aria-hidden="true" /></a>
         </p>}
         {publication.kind === "directory-listing" && publication.platform === "curlship" &&
           <p>CurlShip builds the public listing from the approved product page.</p>}
@@ -190,11 +199,11 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
         {publication.directoryCaptcha && !publication.personStep && ["pending_approval", "approved", "publishing"].includes(status) && <p>
           This directory shows a bot check ({publication.directoryCaptcha}). If a puzzle appears, OMA asks you to solve
           it here, in the publisher&rsquo;s browser.</p>}
-        {publication.kind === "directory-listing" && (publication.directoryCaptcha || publication.personStep)
+        {isSubmission(publication) && (publication.directoryCaptcha || publication.personStep)
           && <ChromeSignIns campaignId={campaignId} />}
         {publication.needsPassword && <ListingPassword key={revision} campaignId={campaignId} publicationId={publication.id}
           revision={revision} message={publication.needsPassword.message} directory={directoryName(publication.platform)} />}
-        {publication.kind === "directory-listing" && !publication.needsPassword && !keylessRoutes.has(publication.platform)
+        {isSubmission(publication) && !publication.needsPassword && !keylessRoutes.has(publication.platform)
           && <ListingSignIn key={publication.id} campaignId={campaignId} publicationId={publication.id} />}
         {publication.needsInput && <ListingQuestions key={revision} campaignId={campaignId} publicationId={publication.id}
           revision={revision} message={publication.needsInput.message} questions={publication.needsInput.questions} />}

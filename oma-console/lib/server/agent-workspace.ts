@@ -20,7 +20,7 @@ const publicationAccount = z.object({
 export const nativeCampaignPublication = z.object({
   id: publicationId, revision: publicationRevision,
   status: z.enum(["pending_approval", "approved", "publishing", "published", "failed"]),
-  platform: z.string(), kind: z.enum(["post", "reply", "directory-listing"]),
+  platform: z.string(), kind: z.enum(["post", "reply", "directory-listing", "product-launch"]),
   directory_terms_url: z.literal("https://shapelessai.com/ai-tools/terms").optional(),
   directory_state: z.enum(["prepared", "submitting", "awaiting-verification", "verifying", "ready-to-publish",
     "publishing-listing", "queued", "live",
@@ -28,6 +28,8 @@ export const nativeCampaignPublication = z.object({
   directory_detail: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
   directory_sent_at: z.iso.datetime({ offset: true }).optional(),
   directory_next_check_at: z.iso.datetime({ offset: true }).optional(),
+  // A product launch's page and day, kept once the launch board scheduled it.
+  launch_url: z.string().optional(), launch_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   account: publicationAccount.optional(),
   account_options: z.array(publicationAccount).optional(),
   account_choice: z.enum(["only", "brand", "choose", "chosen"]).optional(),

@@ -24,6 +24,7 @@ from .directory_imap import ImapMailbox, check_settings
 from .directory_provider import (DirectoryGmail, DirectoryProviderError, _headers, _message_body, _message_time,
                                  _public_url, resolve_tracking_link)
 from .directory_routes import DIRECTORY_ROUTES
+from .launch_catalog import browser_launch, get_launch
 from .source import _member
 
 _ACCOUNTS = "web-accounts.json"
@@ -43,9 +44,11 @@ _LINK_SKIP = re.compile(r"(?:unsubscribe|preferences|privacy|terms|/legal|suppor
 
 
 def web_directory(platform: str) -> dict | None:
-    """The catalog entry for a directory delivered through the browser, or None for adapter routes."""
+    """The catalog entry for a directory or launch board delivered through the browser, or None for adapter routes."""
     if not isinstance(platform, str) or platform in DIRECTORY_ROUTES:
         return None
+    if (launch := browser_launch(platform)) is not None:
+        return launch
     if platform in {item.get("id") for item in load_catalog().get("excluded", [])}:
         return None
     return get_directory(platform)
@@ -168,6 +171,7 @@ SENDING_SERVICES = {
     "formspree.io", "getform.io", "fillout.com", "sendgrid.net", "mailgun.org", "amazonses.com", "resend.dev",
     "postmarkapp.com", "mandrillapp.com", "mailchimpapp.net", "sparkpostmail.com", "brevo.com", "sendinblue.com",
     "customeriomail.com", "mailerlite.com", "convertkit.com", "beehiiv.com", "substack.com", "loops.so",
+    "supabase.io",
 }
 _IMAGE_LIMIT = 5
 
@@ -316,9 +320,17 @@ def _images(home: Path, message: dict, gmail, account_id: str | None) -> list[st
 def directory_inbox(home: Path, directory_id: str, email: str, since: int, *, gmail: DirectoryGmail | None = None,
                     imap: ImapMailbox | None = None, resolve=resolve_tracking_link) -> dict:
     """Read the newest trusted email from the directory and return its confirmation link, code, or code images."""
-    entry = web_directory(directory_id)
+    # A launch board with an API may still need a browser sign-in once, such as SaaS Page's key page.
+    entry = web_directory(directory_id) or get_launch(directory_id)
     if entry is None:
-        raise ValueError("Choose a catalog directory without a dedicated route.")
+        raise ValueError("Choose a catalog directory without a dedicated route, or a launch board.")
+    return read_venue_mail(home, directory_id, entry, email, since, gmail=gmail, imap=imap, resolve=resolve)
+
+
+def read_venue_mail(home: Path, directory_id: str, entry: dict, email: str, since: int, *,
+                    gmail: DirectoryGmail | None = None, imap: ImapMailbox | None = None,
+                    resolve=resolve_tracking_link) -> dict:
+    """Read the newest trusted email from a venue (``entry`` names it and its website) for its link or code."""
     if type(since) is not int or not time() - _MAX_LOOKBACK <= since <= time() + 60:
         raise ValueError("Pass --since as the Unix time the directory step started, within the last 7 days.")
     email = email.strip().lower()

@@ -987,36 +987,6 @@
       }
     },
     {
-      "id": "fazier-com",
-      "name": "Fazier",
-      "website": "https://fazier.com/",
-      "submission_url": "https://fazier.com/submit",
-      "niche": "General startups/SaaS",
-      "accepts": "Any product",
-      "access_tier": "account",
-      "cost": "free_with_badge",
-      "domain_rating": 85,
-      "sign_in": [
-        "Google"
-      ],
-      "captcha": "None seen",
-      "account_requirements": [
-        "Sign in",
-        "Add backlink badge to site"
-      ],
-      "form": "After sign-in",
-      "fields": null,
-      "agent_api": null,
-      "paid_upgrades": true,
-      "review": "Manual",
-      "notes": "Free basic launch needs embed badge or backlink; reviewed within 30 days; paid Lite from $29 one-time",
-      "evidence": {
-        "checked_on": "2026-12-03",
-        "url": "https://fazier.com/submit",
-        "source": "LaunchDB"
-      }
-    },
-    {
       "id": "trustradius-com",
       "name": "Trust Radius",
       "website": "https://trustradius.com/",
@@ -1549,38 +1519,6 @@
       }
     },
     {
-      "id": "tinylaunch-com",
-      "name": "TinyLaunch",
-      "website": "https://tinylaunch.com/",
-      "submission_url": "https://www.tinylaunch.com/login?returnTo=%2Fsubmit",
-      "niche": "General startups/SaaS",
-      "accepts": "Startups",
-      "access_tier": "account",
-      "cost": "unknown",
-      "domain_rating": 75,
-      "sign_in": [
-        "Email",
-        "Google",
-        "GitHub",
-        "X"
-      ],
-      "captcha": "None seen",
-      "account_requirements": [
-        "Sign in"
-      ],
-      "form": "After sign-in",
-      "fields": "email",
-      "agent_api": null,
-      "paid_upgrades": false,
-      "review": null,
-      "notes": "Submit needs sign-in (Google/GitHub/X/email); no listing fee or wait time shown in scrape",
-      "evidence": {
-        "checked_on": "2026-12-03",
-        "url": "https://www.tinylaunch.com/login?returnTo=%2Fsubmit",
-        "source": "LaunchDB"
-      }
-    },
-    {
       "id": "auraplusplus-com",
       "name": "Aura++",
       "website": "https://auraplusplus.com/",
@@ -1821,38 +1759,6 @@
         "checked_on": "2026-12-03",
         "url": "https://www.aidirectori.es/submit-ai-tool",
         "source": "LaunchDB"
-      }
-    },
-    {
-      "id": "devhunt-org",
-      "name": "DevHunt",
-      "website": "https://devhunt.org/",
-      "submission_url": "https://devhunt.org/login?next=submit",
-      "niche": "Dev tools",
-      "accepts": "Dev tools",
-      "access_tier": "account",
-      "cost": "free",
-      "domain_rating": 71,
-      "sign_in": [
-        "GitHub",
-        "Google",
-        "Magic link"
-      ],
-      "captcha": "Cloudflare Turnstile",
-      "account_requirements": [
-        "Sign in",
-        "Captcha at sign-up or sign-in"
-      ],
-      "form": "After sign-in",
-      "fields": null,
-      "agent_api": null,
-      "paid_upgrades": false,
-      "review": null,
-      "notes": "Free to submit (stated). Login via GitHub/Google/email link; Turnstile on login page.",
-      "evidence": {
-        "checked_on": "2026-12-03",
-        "url": "https://devhunt.org/tool/submitwell",
-        "source": "awesome-directories, LaunchDB"
       }
     },
     {
@@ -3391,42 +3297,6 @@
         "checked_on": "2026-12-03",
         "url": "https://liftoapp.com/auth?next=%2Fsubmit",
         "source": "LaunchDB"
-      }
-    },
-    {
-      "id": "saaspa-ge",
-      "name": "SaaS Page",
-      "website": "https://saaspa.ge/",
-      "submission_url": "https://www.saaspa.ge/submit",
-      "niche": "General startups/SaaS",
-      "accepts": "Indie products",
-      "access_tier": "account",
-      "cost": "free",
-      "domain_rating": 43,
-      "sign_in": [
-        "Magic link",
-        "Google"
-      ],
-      "captcha": "None seen",
-      "account_requirements": [
-        "Sign in",
-        "Magic link email click"
-      ],
-      "form": "After sign-in",
-      "fields": null,
-      "agent_api": true,
-      "paid_upgrades": true,
-      "review": null,
-      "notes": "Free weekly launch board; magic-link sign-in needed; boosts from $9 optional; AI agent launch option",
-      "evidence": {
-        "checked_on": "2026-12-03",
-        "url": "https://www.saaspa.ge/auth/signin?callbackUrl=https%3A%2F%2Fwww.saaspa.ge%2Fsubmit",
-        "source": "LaunchDB"
-      },
-      "automation": {
-        "platform": "saas-page",
-        "verification": "api-key",
-        "source": "https://www.saaspa.ge/agents"
       }
     },
     {
@@ -5742,36 +5612,6 @@
       }
     },
     {
-      "id": "launchon-it",
-      "name": "LaunchOnIt",
-      "website": "https://launchon.it/",
-      "submission_url": "https://launchon.it/submit",
-      "niche": "General startups/SaaS",
-      "accepts": "Startups & products",
-      "access_tier": "manual",
-      "cost": "free",
-      "domain_rating": 46,
-      "sign_in": [
-        "Unclear"
-      ],
-      "captcha": "Cloudflare Turnstile",
-      "account_requirements": [
-        "Maybe sign in",
-        "Solve captcha"
-      ],
-      "form": "Site form",
-      "fields": "product name, tagline, description, website URL, use cases (up to 5), logo, screenshot, video",
-      "agent_api": null,
-      "paid_upgrades": true,
-      "review": null,
-      "notes": "Title says free weekly launch. Turnstile on submit form. Guests can fill in; logo needs sign-in.",
-      "evidence": {
-        "checked_on": "2026-12-03",
-        "url": "https://launchon.it/submit",
-        "source": "LaunchDB"
-      }
-    },
-    {
       "id": "buildvoyage-com",
       "name": "BuildVoyage",
       "website": "https://buildvoyage.com/",
@@ -6190,38 +6030,6 @@
         "checked_on": "2026-12-03",
         "url": "https://seodirectory.io/submit",
         "source": "LaunchDB"
-      }
-    },
-    {
-      "id": "toolfound-com",
-      "name": "Toolfound",
-      "website": "https://toolfound.com/",
-      "submission_url": "https://toolfound.com/submit",
-      "niche": "General startups/SaaS",
-      "accepts": "Software products",
-      "access_tier": "account",
-      "cost": "free",
-      "domain_rating": null,
-      "sign_in": [],
-      "captcha": null,
-      "account_requirements": [
-        "Verify the ownership email",
-        "Use a website meta tag or DNS TXT record if the email is outside the product domain"
-      ],
-      "form": "Composio Toolfound MCP or site form",
-      "fields": "Product URL, email, logo",
-      "agent_api": true,
-      "automation": {
-        "platform": "toolfound-mcp",
-        "verification": "product-domain-email"
-      },
-      "paid_upgrades": true,
-      "review": "Scheduled launch after domain verification",
-      "notes": "The free listing is queued for a launch date. Priority placement is optional.",
-      "evidence": {
-        "checked_on": "2026-12-04",
-        "url": "https://toolfound.com/submit",
-        "source": "Toolfound submission guide"
       }
     }
   ],
@@ -7185,6 +6993,24 @@
     },
     {
       "id": "zdnet-com"
+    },
+    {
+      "id": "devhunt-org"
+    },
+    {
+      "id": "fazier-com"
+    },
+    {
+      "id": "launchon-it"
+    },
+    {
+      "id": "saaspa-ge"
+    },
+    {
+      "id": "tinylaunch-com"
+    },
+    {
+      "id": "toolfound-com"
     }
   ]
 }

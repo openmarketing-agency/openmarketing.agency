@@ -1,4 +1,4 @@
-/** Says, for one directory listing on its way out, who the wait is on: OMA, the directory, or the reviewer. */
+/** Says, for one directory listing or product launch on its way out, who the wait is on: OMA, the site, or the reviewer. */
 
 import type { CampaignPublication } from "@/lib/server/agent-publications";
 
@@ -17,14 +17,38 @@ function when(iso: string | undefined, now: number) {
 }
 
 const sentence = (...parts: string[]) => parts.filter(Boolean).join(" ");
+const launchDay = new Intl.DateTimeFormat("en", { month: "long", day: "numeric", timeZone: "UTC" });
+
+/** A product launch: booked on its board, then live on its launch day. */
+function launchProgress(publication: CampaignPublication, board: string, now: number): DirectoryProgress | null {
+  const { directoryState: state, directoryNextCheckAt, launchDate } = publication;
+  const next = directoryNextCheckAt ? `OMA checks again at ${when(directoryNextCheckAt, now)}.` : "";
+  const day = launchDate ? launchDay.format(new Date(`${launchDate}T00:00:00Z`)) : "";
+  switch (state) {
+    case "live":
+      return { owner: "done", label: "Live", explanation: `The product is live on ${board}.` };
+    case "queued":
+      return { owner: "directory", label: day ? `Launches ${day}` : `Booked on ${board}`, explanation: sentence(
+        day ? `${board} launches it on ${day}.` : `${board} has the launch and sets its day.`,
+        "OMA follows it and sends you the launch page when it is live.", next) };
+    case "prepared":
+      return { owner: "oma", label: "OMA is about to launch", explanation: sentence(
+        `Approved. OMA books the free launch on ${board} on its next check.`, next) };
+    case "submitting":
+      return { owner: "oma", label: "OMA is launching", explanation: `OMA is booking the free launch on ${board} now.` };
+    default:
+      return null;
+  }
+}
 
 export function directoryProgress(publication: CampaignPublication, directory: string, now = Date.now()): DirectoryProgress | null {
   const { directoryState: state, directoryDetail: detail, directorySentAt, directoryNextCheckAt, platform } = publication;
-  if (publication.kind !== "directory-listing" || !state) return null;
+  if (!["directory-listing", "product-launch"].includes(publication.kind) || !state) return null;
   const sent = when(directorySentAt, now);
   const next = directoryNextCheckAt ? `OMA checks again at ${when(directoryNextCheckAt, now)}.` : "";
   const failures = Number(/^check-failed-(\d+)$/.exec(detail ?? "")?.[1] ?? 0);
-  if (state === "live") return { owner: "done", label: "Live", explanation: `${directory} published the listing.` };
+  if (state === "live") return { owner: "done", label: "Live", explanation: publication.kind === "product-launch"
+    ? `The product is live on ${directory}.` : `${directory} published the listing.` };
   if (state === "blocked" || state === "failed") {
     return { owner: "you", label: "Needs you", explanation: "OMA stopped here. The reason and what to do are below." };
   }
@@ -36,6 +60,10 @@ export function directoryProgress(publication: CampaignPublication, directory: s
   if (failures > 0) {
     return { owner: "oma", label: "OMA is retrying", explanation: sentence(
       `OMA’s last check with ${directory} failed, which happens now and then.`, next) };
+  }
+  if (publication.kind === "product-launch") {
+    const launch = launchProgress(publication, directory, now);
+    if (launch) return launch;
   }
   switch (state) {
     case "prepared":

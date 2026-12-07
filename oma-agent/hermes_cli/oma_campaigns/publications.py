@@ -23,6 +23,7 @@ from hermes_cli.kanban_db_connect import connect_closing, write_txn
 from hermes_cli.oma_campaigns import account_choice, directory_ledger, platform_rules
 from hermes_cli.oma_campaigns.directory_catalog import get_directory, has_captcha
 from hermes_cli.oma_campaigns.directory_routes import DIRECTORY_ROUTES
+from hermes_cli.oma_campaigns.launch_catalog import LAUNCH_KIND, SUBMISSION_KINDS, browser_launch, get_launch
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _status
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.source import (
@@ -160,9 +161,10 @@ def _view(row: sqlite3.Row) -> dict:
 
 def _directory_captcha(draft: dict) -> str:
     """The bot check the research saw on a browser-delivered directory, so a reviewer knows a step may need them."""
-    if draft.get("kind") != "directory-listing" or draft.get("platform") in DIRECTORY_ROUTES:
+    if draft.get("kind") not in SUBMISSION_KINDS or draft.get("platform") in DIRECTORY_ROUTES:
         return ""
-    entry = get_directory(str(draft.get("platform", "")))
+    platform = str(draft.get("platform", ""))
+    entry = browser_launch(platform) if draft.get("kind") == LAUNCH_KIND else get_directory(platform)
     return str(entry["captcha"]) if entry and has_captcha(entry) else ""
 
 
@@ -172,8 +174,13 @@ def _person_step(row: sqlite3.Row) -> dict | None:
 
 
 def _directory_terms(draft: dict) -> str:
-    route = DIRECTORY_ROUTES.get(draft.get("platform")) if draft.get("kind") == "directory-listing" else None
+    route = DIRECTORY_ROUTES.get(draft.get("platform")) if draft.get("kind") in SUBMISSION_KINDS else None
     return route.review_terms_url if route else ""
+
+
+def _needs_person(draft: dict) -> bool:
+    """A person approves this draft in every campaign mode: directory terms to accept, or a product launch."""
+    return bool(_directory_terms(draft)) or draft.get("kind") == LAUNCH_KIND
 
 
 def list_publications(home: Path, campaign_id: str, *, before: int | None = None, limit: int = 30,
@@ -197,12 +204,17 @@ def list_publications(home: Path, campaign_id: str, *, before: int | None = None
     board = config.get("kanban_board")
     states = _publication_task_states(home, board, relevant) if relevant and board else None
     for item in publications:
-        if item["kind"] == "directory-listing":
+        if item["kind"] in SUBMISSION_KINDS:
             attempt = directory_ledger.get(home, item["id"], campaign_id=campaign_id)
             if attempt:
                 item["directory_state"] = attempt["state"]
                 if attempt.get("detail"):
                     item["directory_detail"] = attempt["detail"]
+                if item["kind"] == LAUNCH_KIND:
+                    # The launch page and day, known once the board scheduled the launch.
+                    for key in ("listing_url", "launch_date"):
+                        if attempt.get(key):
+                            item["launch_url" if key == "listing_url" else key] = attempt[key]
                 # When OMA sent the listing and when it looks again, so Approvals can say who the wait is on.
                 for key, column in (("directory_sent_at", "submission_started_at"), ("directory_next_check_at", "next_check_at")):
                     if attempt.get(column):
@@ -252,7 +264,7 @@ def _prepare_draft(draft: dict) -> tuple[str, bool, list[str]]:
     """A draft is ready for approval once it names its exact platform, its account (or the connected accounts
     a reviewer chooses from) and any reply target, and fits what the platform accepts."""
     payload = _draft_json(draft)
-    if draft["kind"] == "directory-listing":
+    if draft["kind"] in SUBMISSION_KINDS:
         from .directory_listings import listing_destination
 
         listing_destination(draft)
@@ -317,6 +329,8 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
             where = f" ({existing['url']})" if existing.get("url") else ""
             raise PublicationError(409, f"The product is already listed on {existing['name']}{where}. Don't draft it: "
                                         "it waits in the update queue until every new listing is done.")
+    if publication_id is None and draft["kind"] == LAUNCH_KIND:
+        _check_new_launch(directory, draft["platform"])
     yolo = config.get("mode", DEFAULT_CAMPAIGN_MODE) == "yolo"
     item_id = publication_id if publication_id is not None else uuid4().hex
     at = _now()
@@ -326,7 +340,7 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
             _check_revision(row, revision)
             if row["status"] not in ("draft", "pending_approval"):
                 raise PublicationError(409, "Only drafts and publications awaiting approval can be edited.")
-        automatic = ready and yolo and not _directory_terms(draft)
+        automatic = ready and yolo and not _needs_person(draft)
         status = ("approved" if automatic else "pending_approval") if ready else "draft"
         if automatic:
             _publisher(home, config)
@@ -374,7 +388,7 @@ def approve_publication(home: Path, campaign_id: str, publication_id: str, revis
     with connect_campaign_data(directory, write=True) as conn:
         row = _row(conn, publication_id)
         needs_account = json.loads(row["draft"]).get("account_choice") == "choose"
-        if (config.get("mode", DEFAULT_CAMPAIGN_MODE) not in ("approve", "control") and not _directory_terms(_view(row))
+        if (config.get("mode", DEFAULT_CAMPAIGN_MODE) not in ("approve", "control") and not _needs_person(_view(row))
                 and not needs_account):
             raise PublicationError(409, "This campaign does not use manual publication approval.")
         _check_revision(row, revision)
@@ -464,8 +478,19 @@ def post_publication_now(home: Path, campaign_id: str, publication_id: str, revi
 
 
 def _routed_listing(draft: dict) -> bool:
-    """Directory listings with a dedicated adapter run through directory-submit; the rest use the browser."""
-    return draft.get("kind") == "directory-listing" and draft.get("platform") in DIRECTORY_ROUTES
+    """Listings and launches with a dedicated adapter run through directory-submit; the rest use the browser."""
+    return draft.get("kind") in SUBMISSION_KINDS and draft.get("platform") in DIRECTORY_ROUTES
+
+
+def _check_new_launch(directory: Path, platform: str) -> None:
+    """One launch per board in a campaign: a second draft for the same board would launch the product twice."""
+    with connect_campaign_data(directory) as conn:
+        rows = conn.execute(_SELECT + " WHERE p.status != 'failed'").fetchall() if conn else []
+    for row in rows:
+        draft = json.loads(row["draft"])
+        if draft.get("kind") == LAUNCH_KIND and draft.get("platform") == platform:
+            raise PublicationError(409, f"This campaign already has a {get_launch(platform)['name']} launch "
+                                        f"({row['id']}). Revise that one instead of drafting another.")
 
 
 def _web_listing_body(publication_id: str, revision: int) -> str:
@@ -502,11 +527,51 @@ def _web_listing_body(publication_id: str, revision: int) -> str:
             "<listing URL>\" and `next_step` `already_listed`.")
 
 
-def _task_body(publication_id: str, revision: int, *, directory_listing: bool = False, web_listing: bool = False) -> str:
+def _web_launch_body(publication_id: str, revision: int, platform: str) -> str:
+    command = "hermes --run-module hermes_cli.oma_campaigns.publications"
+    tools = "hermes --run-module hermes_cli.oma_campaigns"
+    entry = get_launch(platform) or {}
+    name = entry.get("name", platform)
+    return (f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
+            f"Launch the approved product on {name} with the browser, following references/product-launches.md. "
+            f"Claim it with `{command} claim {publication_id} {revision}`. {entry.get('delivery', '')} "
+            f"Get the account with `{tools} directory-account {platform} <email>` and read magic links and codes with "
+            f"`{tools} directory-inbox {platform} <email> --since <unix-time>`. Fill every field from the approved copy, "
+            f"the brand record and `{command} facts`. Choose only the free launch, on the earliest free launch day or "
+            "week unless the copy names one; never pay, boost, or buy a placement, and never ask anyone for upvotes or "
+            "comments. When the free launch needs a badge or backlink on the product site, open a pull request that "
+            "adds it through the connected GitHub tools, never a direct push, link it on this task, and hold with "
+            f"`{command} retry` until the person merged it and the badge is live. For a CAPTCHA or bot check, never "
+            f"solve it yourself and never use a solving service: run `{command} person-step {publication_id} {revision}` "
+            "with JSON `{claim_token, url, reason}` and continue after `done`. When a field is not covered, finish with "
+            "`error`, `next_step` `needs_input` and `questions`. When the board needs something only the person can "
+            "do (a verified profile, an account rule), finish with `error` saying exactly what and `next_step` "
+            "`manual`. If the product is already on the board, finish with `error` \"Already listed on "
+            f"{name}: <launch URL>\" and `next_step` `already_listed`. When the launch is submitted, finish with "
+            f"`{command} finish {publication_id} {revision}` and `result` `{{provider_id, url}}`: `url` is the public "
+            "launch page (or the scheduled launch's page), which OMA keeps and sends to the person.")
+
+
+def _task_body(publication_id: str, revision: int, *, directory_listing: bool = False, web_listing: bool = False,
+               launch_platform: str | None = None) -> str:
     command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     intro = f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
+    if web_listing and launch_platform:
+        return _web_launch_body(publication_id, revision, launch_platform)
     if web_listing:
         return _web_listing_body(publication_id, revision)
+    if directory_listing and launch_platform:
+        tools = "hermes --run-module hermes_cli.oma_campaigns"
+        setup = (f"First check that OMA has the SaaS Page Agent API key with `{tools} launch-saas-page-key <email> "
+                 "--check`, using the draft's account email. If it has none, sign in at https://www.saaspa.ge/auth/signin "
+                 "in the browser with that email, open the magic link from "
+                 f"`{tools} directory-inbox saas-page <email> --since <unix-time>`, create a key at "
+                 f"https://www.saaspa.ge/agents and pass it on standard input to `{tools} launch-saas-page-key <email>`. "
+                 "Never write the key anywhere else. Then ") if launch_platform == "saas-page" else ""
+        return (f"{intro}{setup}Run `{tools} launch-submit {publication_id} {revision}`. "
+                "Record the returned status in this task. OMA books the free launch, follows it to launch day in the "
+                "background and keeps the launch page. If the command reports a blocker, record it on this task and "
+                "use the same command after it is resolved.")
     if directory_listing:
         return (f"{intro}Run `hermes --run-module hermes_cli.oma_campaigns directory-submit {publication_id} {revision}`. "
                 "Record the returned status in this task. OMA follows verification and launch in the background. "
@@ -542,19 +607,30 @@ def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, rev
         row = _row(conn, publication_id)
         _check_revision(row, revision)
         if (row["status"] != "approved" or row["task_id"] or not row["approved_at"]
-                or (config.get("mode", DEFAULT_CAMPAIGN_MODE) != "yolo" and not row["approved_by"])):
+                or ((config.get("mode", DEFAULT_CAMPAIGN_MODE) != "yolo" or _needs_person(_view(row)))
+                    and not row["approved_by"])):
             return _view(row)
         publisher, board = _publisher(home, config)
         view = _view(row)
-        directory_listing = view["kind"] == "directory-listing"
+        directory_listing = view["kind"] in SUBMISSION_KINDS
+        launch = view["platform"] if view["kind"] == LAUNCH_KIND else None
         web_listing = directory_listing and not _routed_listing(view)
+        if launch:
+            title, summary = (f"Launch product {publication_id}",
+                              "Launch the approved product on its board and keep the launch page.")
+        elif directory_listing:
+            title, summary = (f"Submit directory listing {publication_id}",
+                              "Submit the approved directory listing and record the result.")
+        else:
+            title, summary = (f"Publish publication {publication_id}",
+                              "Publish the approved revision to its saved destination and verify delivery.")
         with bind_profile_scope(home, hydrate_secrets=False), connect_closing(board=board) as board_conn:
             task_id = kanban_db.create_task(
                 board_conn, board=board, assignee=publisher, created_by="oma-publications",
-                title=f"Submit directory listing {publication_id}" if directory_listing else f"Publish publication {publication_id}",
-                body=_task_body(publication_id, revision, directory_listing=directory_listing, web_listing=web_listing),
-                user_summary=("Submit the approved directory listing and record the result." if directory_listing
-                              else "Publish the approved revision to its saved destination and verify delivery."),
+                title=title,
+                body=_task_body(publication_id, revision, directory_listing=directory_listing, web_listing=web_listing,
+                                launch_platform=launch),
+                user_summary=summary,
                 idempotency_key=f"oma-publication:{publication_id}:{revision}",
                 publication_hold=_waiting(_schedule(row)),
             )
@@ -566,7 +642,7 @@ def _validate_publish_authority(config: dict, row: sqlite3.Row) -> None:
     mode = config.get("mode", DEFAULT_CAMPAIGN_MODE)
     if (config.get("lifecycle_state", "resumed") != "resumed" or not row["task_id"] or not row["approved_at"]
             or _waiting(_schedule(row))
-            or ((mode in ("approve", "control") or _directory_terms(_view(row))) and not row["approved_by"])):
+            or ((mode in ("approve", "control") or _needs_person(_view(row))) and not row["approved_by"])):
         raise PublicationError(409, "This revision is not available to publish.")
 
 
@@ -807,7 +883,7 @@ def listing_account(home: Path, campaign_id: str, publication_id: str) -> dict:
         raise PublicationError(404, "Publication not found.")
     with connect_campaign_data(directory) as conn:
         draft = _view(_row(conn, publication_id))
-    if draft["kind"] != "directory-listing" or not directory_accounts.supports_account(draft["platform"]):
+    if draft["kind"] not in SUBMISSION_KINDS or not directory_accounts.supports_account(draft["platform"]):
         raise PublicationError(404, "This listing does not use an account OMA keeps.")
     waiting = draft["status"] == "failed" and (draft.get("result") or {}).get("next_step") == "account_password"
     # A password the directory just refused is not one to save: the person enters theirs, or asks for a reset.

@@ -17,6 +17,9 @@ class DirectoryRoute:
     tagline_length: tuple[int, int] = (1, 160)
     verifies_badge: bool = False
     review_terms_url: str = ""
+    # Composio toolkits the publisher must have connected; None keeps the Toolfound and Gmail defaults.
+    # A route with an empty tuple checks its own connection when it runs.
+    toolkits: tuple[str, ...] | None = None
 
     def provider_module(self):
         return import_module(f".{self.module}", __package__)
@@ -48,4 +51,9 @@ DIRECTORY_ROUTES = {
                                    "badge", "structured", "content"),
     "thedevtoolsdir": DirectoryRoute("TheDevToolsDir", "directory_browser", "TheDevToolsDirProvider",
                                     "badge", "structured", "content"),
+    # Product launch boards with an API. Toolfound and SaaS Page above also take launches.
+    "product-hunt": DirectoryRoute("Product Hunt", "launch_producthunt", "ProductHuntProvider",
+                                   "launch", "structured", "launch", toolkits=()),
+    "tinylaunch": DirectoryRoute("TinyLaunch", "launch_tinylaunch", "TinyLaunchProvider",
+                                 "launch", "structured", "launch"),
 }
