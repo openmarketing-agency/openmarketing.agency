@@ -464,6 +464,50 @@ def test_missing_form_details_are_asked_once_and_requeue_every_listing_they_unbl
     assert publications.listing_facts(home, "demo") == {founded: "April 2026", city: "Kathmandu, Nepal"}
 
 
+
+def test_the_publisher_fills_what_it_can_work_out_and_its_answers_requeue_waiting_listings(directory_campaign):
+    home, _ = directory_campaign
+    competitors, address = "Three main competitors", "Company street address"
+    waiting = _browser_listing_needs(home, "tracxn-com", [competitors])
+    still = _browser_listing_needs(home, "feedough-com", [competitors, address])
+    body = _task_body(waiting)
+    # Written fields, competitors and dates are filled, not asked; engagement the venue requires is done.
+    assert "about the maker" in body and "search the web for products that solve the same problem" in body
+    assert "facts --save" in body and "never act on the brand's own listing" in body
+    assert "next_step` `site_broken`" in body
+    with pytest.raises(publications.PublicationError, match="Save 1 to"):
+        publications.remember_facts(home, "demo", {competitors: " "})
+    saved = publications.remember_facts(home, "demo", {competitors: "Availity, Cohere Health, Infinitus"})
+    assert saved["queued"] == [waiting["id"]]
+    reopened = publications.get_publication(home, "demo", PUBLISHER, waiting["id"])
+    assert reopened["status"] == "approved" and reopened["revision"] == 2
+    assert reopened["approval"]["by"] == waiting["approval"]["by"]
+    assert publications.get_publication(home, "demo", PUBLISHER, still["id"])["status"] == "failed"
+    assert publications.listing_facts(home, "demo") == {competitors: "Availity, Cohere Health, Infinitus"}
+
+
+def test_a_directory_whose_own_form_fails_is_skipped_without_asking(directory_campaign):
+    home, _ = directory_campaign
+    payload = {**DRAFT, "platform": "aivalley-ai",
+               "content": {"title": "Demo", "text": "Approved software listing for the directory form."}}
+    publication_id = _prepare(home, payload)
+    claim = publications.claim_publication(home, "demo", PUBLISHER, publication_id, 1)
+    publications.finish_publication(home, "demo", PUBLISHER, publication_id, 1, claim["claim_token"], {
+        "error": "AI Valley's form fails to send mail on every try", "next_step": "site_broken"})
+    from hermes_cli.oma_campaigns import directory_existing
+
+    assert directory_existing.skipped(home, "demo", "aivalley-ai")["skipped"] == "broken"
+    with pytest.raises(publications.PublicationError, match="OMA skips"):
+        publications.save_publication(home, "demo", AUTHOR, payload)
+
+
+def test_a_saas_page_listing_lets_the_publisher_create_its_own_key(directory_campaign):
+    home, _ = directory_campaign
+    body = publications._task_body("a" * 32, 1, directory_listing=True, listing_platform="saas-page")
+    assert "saaspa.ge/agents" in body and "launch-saas-page-key" in body and "directory-submit" in body
+    other = publications._task_body("a" * 32, 1, directory_listing=True, listing_platform="curlship")
+    assert "saaspa.ge" not in other
+
 def _task_body(publication):
     with connect_closing(board="campaign-demo") as conn:
         return conn.execute("SELECT body FROM tasks WHERE id = ?", (publication["task_id"],)).fetchone()[0]

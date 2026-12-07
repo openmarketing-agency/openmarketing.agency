@@ -42,10 +42,17 @@ type Entry = { campaignId: string; publication: CampaignPublication };
 type Filter = "pending" | "all";
 
 const entryKey = ({ campaignId, publication }: Entry) => campaignId + "/" + publication.id;
+const skipLabels = { paid: "Paid only · skipped", sign_in: "Google/GitHub sign-in only · skipped",
+  broken: "Form broken · skipped" } as const;
+const skipNotes = {
+  paid: "OMA lists only free tiers. Once every free listing is done, it asks whether to go ahead with paid ones.",
+  sign_in: "OMA signs up with the listing inbox, and this directory has no email sign-up.",
+  broken: "OMA tried again a day later and the directory's own form still failed.",
+} as const;
 function statusLabel(publication: CampaignPublication) {
   const { status, awaitingPublisher, scheduledHold, platformWait, alreadyListed, skipped, needsInput, needsPassword, personStep } = publication;
   if (alreadyListed) return "Already listed · skipped";
-  if (skipped) return skipped.reason === "paid" ? "Paid only · skipped" : "Google/GitHub sign-in only · skipped";
+  if (skipped) return skipLabels[skipped.reason];
   if (needsPassword) return "Needs the account password";
   if (needsInput) return "Needs your input";
   if (personStep) return "Needs you in the browser";
@@ -208,9 +215,7 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
           revision={revision} message={publication.needsInput.message} questions={publication.needsInput.questions} />}
         {publication.skipped && <p role="status">
           {publication.skipped.message}{" "}
-          {publication.skipped.reason === "paid"
-            ? "OMA lists only free tiers. Once every free listing is done, it asks whether to go ahead with paid ones."
-            : "OMA signs up with the listing inbox, and this directory has no email sign-up."}
+          {skipNotes[publication.skipped.reason]}
         </p>}
         {publication.alreadyListed && <p role="status">
           {publication.alreadyListed.message}

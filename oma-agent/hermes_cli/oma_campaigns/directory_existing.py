@@ -31,7 +31,8 @@ EXISTING = "existing-listings.json"
 _URL_LOOKUPS = {"curlship", "shapeless-directory", "toolfound-mcp", "azn8"}
 _LISTED = {"live", "queued", "existing", "submitted", "awaiting_email", "awaiting_badge"}
 _MAX_RECORDS = 2000
-SKIP_REASONS = {"paid": "paid listing only", "sign_in": "signs in only with Google or GitHub"}
+SKIP_REASONS = {"paid": "paid listing only", "sign_in": "signs in only with Google or GitHub",
+                "broken": "its own submission form doesn't work"}
 _SUBMITTED_STATES = {"submitting", "awaiting-verification", "verifying", "ready-to-publish", "publishing-listing",
                      "queued", "live", "unknown"}
 # A blocked attempt counts only when the form went out or the directory already held the product.

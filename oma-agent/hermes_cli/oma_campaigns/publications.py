@@ -38,9 +38,9 @@ _MAX_DRAFT_BYTES = 96 * 1024
 MAX_DELIVERY_WAITS = 3
 _MAX_WAIT = timedelta(days=7)
 NEXT_STEPS = ("manual", "wait_for_message", "revise", "reconnect", "already_listed", "needs_input", "account_password",
-              "paid_only", "sign_in_only")
+              "paid_only", "sign_in_only", "site_broken")
 # Directories OMA does not list on: recorded so they are never drafted again, and paid ones asked about at the end.
-SKIP_STEPS = {"paid_only": "paid", "sign_in_only": "sign_in"}
+SKIP_STEPS = {"paid_only": "paid", "sign_in_only": "sign_in", "site_broken": "broken"}
 # Brand facts a person supplied for listing forms, shared by every directory in the campaign.
 LISTING_FACTS = "listing-facts.json"
 _MAX_QUESTIONS = 8
@@ -500,6 +500,38 @@ def _check_new_launch(directory: Path, platform: str) -> None:
                                         f"({row['id']}). Revise that one instead of drafting another.")
 
 
+def _listing_form_guidance(command: str, venue: str) -> str:
+    """How the publisher fills a listing or launch form, does what the venue asks, and stops only when it must."""
+    return (f"Fill form fields from the approved copy, the brand record, the product site and the answers in "
+            f"`{command} facts`, and fill whatever you can work out yourself instead of stopping: for a name field "
+            "(your name, founder, maker, submitter, first and last name), use the name on the connected Gmail "
+            "account, or else the brand name, with \"Team\" as the last name; for a written field (about the maker "
+            "or team, why you built it, mission, use cases, what sets it apart, a longer description), write two to "
+            "four plain sentences from the brand record and product site, speaking as the team, with no invented "
+            "people, credentials, customers, years or numbers; for competitors or alternatives, search the web for "
+            "products that solve the same problem for the same buyer and name up to three real ones; for a launch "
+            "or founding date, use the site's own launch note, the product repository's first commit or the "
+            "domain's first appearance, or else the current month and year; for stage or a category, pick the "
+            "closest option the site supports. Save each answer you work out with "
+            f"`{command} facts --save` (JSON `{{\"<question>\": \"<answer>\"}}` on stdin, worded for any "
+            "directory, such as \"Three main competitors\") so every directory reuses it. Only for a fact that "
+            "would be false if guessed and that neither the site nor the brand record states (legal company name, "
+            "street address, phone number, team size, revenue, funding) finish with `error` naming the directory "
+            "and what it needs, `next_step` `needs_input`, and `questions`, one short question per missing detail, "
+            "worded for any directory (\"Company city and country\"); the person answers in Approvals and OMA "
+            f"queues this listing again. When {venue}'s free tier requires taking part first (upvoting, liking or "
+            "visiting other launches, or commenting on them), do exactly what it asks, no more, from the account "
+            "OMA keeps there: choose products related to the brand's field, read each one's page first, and write "
+            "each comment as one or two specific, honest sentences from the team about that product (a question or "
+            "a concrete observation), never generic praise and never a link; never act on the brand's own listing, "
+            "never use another account and never pay. Record on this task what you did. Upload the logo or "
+            "screenshots from the brand assets when the form asks for them. When the venue's own form fails on its "
+            "side (a server or mail error, or a submission that never registers) after two tries, hold with "
+            f"`{command} retry` (`retry_at` a day ahead, `reason` \"{venue}'s form fails: <what>\"); when this task "
+            "already waited a day for that, finish with `error` saying what fails and `next_step` `site_broken`, "
+            "and OMA skips it without asking. ")
+
+
 def _web_listing_body(publication_id: str, revision: int) -> str:
     command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     tools = "hermes --run-module hermes_cli.oma_campaigns"
@@ -510,13 +542,8 @@ def _web_listing_body(publication_id: str, revision: int) -> str:
             f"`{tools} directory-account <directory-id> <email>`, sign up or sign in, read confirmation links "
             f"and codes with `{tools} directory-inbox <directory-id> <email> --since <unix-time>`, submit the approved "
             "copy on the free tier, and record the listing or submission URL with "
-            f"`{command} finish {publication_id} {revision}`. Fill form fields from the approved copy, the brand "
-            f"record and the answers in `{command} facts`. For a name field (your name, founder, maker, submitter, "
-            "first and last name), use the name on the connected Gmail account, or else the brand name, with "
-            "\"Team\" as the last name. When another required field is still not covered, do not guess: finish "
-            "with `error` naming the directory and what it needs, `next_step` `needs_input`, and `questions`, one "
-            "short question per missing detail, worded for any directory (\"Founding date\", \"Company city and "
-            "country\"). The person answers in Approvals and OMA queues this listing again. When the free tier "
+            f"`{command} finish {publication_id} {revision}`. {_listing_form_guidance(command, 'the directory')}"
+            "When the free tier "
             "needs a badge or backlink on the product site, sign in first and open the submit page, and make sure "
             "nothing else blocks the listing (sign-in, free tier, phone or payment step); only then take the exact "
             "badge code, open a pull request that adds it to the site's repository through the connected GitHub "
@@ -549,16 +576,15 @@ def _web_launch_body(publication_id: str, revision: int, platform: str) -> str:
             f"Launch the approved product on {name} with the browser, following references/product-launches.md. "
             f"Claim it with `{command} claim {publication_id} {revision}`. {entry.get('delivery', '')} "
             f"Get the account with `{tools} directory-account {platform} <email>` and read magic links and codes with "
-            f"`{tools} directory-inbox {platform} <email> --since <unix-time>`. Fill every field from the approved copy, "
-            f"the brand record and `{command} facts`. Choose only the free launch, on the earliest free launch day or "
+            f"`{tools} directory-inbox {platform} <email> --since <unix-time>`. "
+            f"{_listing_form_guidance(command, name)}Choose only the free launch, on the earliest free launch day or "
             "week unless the copy names one; never pay, boost, or buy a placement, and never ask anyone for upvotes or "
             "comments. When the free launch needs a badge or backlink on the product site, sign in first and open the "
             "launch form, and make sure nothing else blocks it; only then open a pull request that adds the badge "
             "through the connected GitHub tools, never a direct push, link it on this task, and hold with "
             f"`{command} retry` until the person merged it and the badge is live. Then sign in again and submit. For a CAPTCHA or bot check, never "
             f"solve it yourself and never use a solving service: run `{command} person-step {publication_id} {revision}` "
-            "with JSON `{claim_token, url, reason}` and continue after `done`. When a field is not covered, finish with "
-            "`error`, `next_step` `needs_input` and `questions`. When the board needs something only the person can "
+            "with JSON `{claim_token, url, reason}` and continue after `done`. When the board needs something only the person can "
             "do (a verified profile, an account rule), finish with `error` saying exactly what and `next_step` "
             "`manual`. If the product is already on the board, finish with `error` \"Already listed on "
             f"{name}: <launch URL>\" and `next_step` `already_listed`. When the launch is submitted, finish with "
@@ -566,8 +592,18 @@ def _web_launch_body(publication_id: str, revision: int, platform: str) -> str:
             "launch page (or the scheduled launch's page), which OMA keeps and sends to the person.")
 
 
+def _saas_page_key_setup() -> str:
+    tools = "hermes --run-module hermes_cli.oma_campaigns"
+    return (f"First check that OMA has the SaaS Page Agent API key with `{tools} launch-saas-page-key <email> "
+            "--check`, using the draft's account email. If it has none, sign in at https://www.saaspa.ge/auth/signin "
+            "in the browser with that email, open the magic link from "
+            f"`{tools} directory-inbox saas-page <email> --since <unix-time>`, create a key at "
+            f"https://www.saaspa.ge/agents and pass it on standard input to `{tools} launch-saas-page-key <email>`. "
+            "Never write the key anywhere else. Then ")
+
+
 def _task_body(publication_id: str, revision: int, *, directory_listing: bool = False, web_listing: bool = False,
-               launch_platform: str | None = None) -> str:
+               launch_platform: str | None = None, listing_platform: str | None = None) -> str:
     command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     intro = f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
     if web_listing and launch_platform:
@@ -576,18 +612,14 @@ def _task_body(publication_id: str, revision: int, *, directory_listing: bool = 
         return _web_listing_body(publication_id, revision)
     if directory_listing and launch_platform:
         tools = "hermes --run-module hermes_cli.oma_campaigns"
-        setup = (f"First check that OMA has the SaaS Page Agent API key with `{tools} launch-saas-page-key <email> "
-                 "--check`, using the draft's account email. If it has none, sign in at https://www.saaspa.ge/auth/signin "
-                 "in the browser with that email, open the magic link from "
-                 f"`{tools} directory-inbox saas-page <email> --since <unix-time>`, create a key at "
-                 f"https://www.saaspa.ge/agents and pass it on standard input to `{tools} launch-saas-page-key <email>`. "
-                 "Never write the key anywhere else. Then ") if launch_platform == "saas-page" else ""
+        setup = _saas_page_key_setup() if launch_platform == "saas-page" else ""
         return (f"{intro}{setup}Run `{tools} launch-submit {publication_id} {revision}`. "
                 "Record the returned status in this task. OMA books the free launch, follows it to launch day in the "
                 "background and keeps the launch page. If the command reports a blocker, record it on this task and "
                 "use the same command after it is resolved.")
     if directory_listing:
-        return (f"{intro}Run `hermes --run-module hermes_cli.oma_campaigns directory-submit {publication_id} {revision}`. "
+        return (f"{intro}{_saas_page_key_setup() if listing_platform == 'saas-page' else ''}"
+                f"Run `hermes --run-module hermes_cli.oma_campaigns directory-submit {publication_id} {revision}`. "
                 "Record the returned status in this task. OMA follows verification and launch in the background. "
                 "If the command reports a blocker, record it on this task and use the same command after it is resolved.")
     return (f"{intro}Claim the saved revision with `{command} claim {publication_id} {revision}`. "
@@ -643,7 +675,7 @@ def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, rev
                 board_conn, board=board, assignee=publisher, created_by="oma-publications",
                 title=title,
                 body=_task_body(publication_id, revision, directory_listing=directory_listing, web_listing=web_listing,
-                                launch_platform=launch),
+                                launch_platform=launch, listing_platform=view["platform"]),
                 user_summary=summary,
                 idempotency_key=f"oma-publication:{publication_id}:{revision}",
                 publication_hold=_waiting(_schedule(row)),
@@ -860,6 +892,33 @@ def _reopen(conn: sqlite3.Connection, row: sqlite3.Row, approver: str) -> None:
     conn.execute("INSERT INTO publication_revisions VALUES (?, ?, ?)", (row["id"], revision, row["draft"]))
 
 
+def remember_facts(home: Path, campaign_id: str, answers: object) -> dict:
+    """Save listing answers an agent worked out (competitors, a written paragraph, a launch date) and queue again
+    every listing that was waiting on only those answers, under its original approval."""
+    directory, config = _campaign(home, campaign_id)
+    if (not isinstance(answers, dict) or not 0 < len(answers) <= _MAX_QUESTIONS
+            or any(not isinstance(key, str) or not key.strip() or len(key) > 160 or not key.isprintable()
+                   or not isinstance(value, str) or not value.strip() or len(value) > _MAX_ANSWER
+                   for key, value in answers.items())):
+        raise PublicationError(422, f"Save 1 to {_MAX_QUESTIONS} answers as {{\"<question>\": \"<answer>\"}}, "
+                                    "each answer at most 1000 characters.")
+    facts = {**listing_facts(home, campaign_id), **{key.strip(): value.strip() for key, value in answers.items()}}
+    _save_facts(directory, facts)
+    if not campaign_data_exists(directory):
+        return {"facts": facts, "queued": []}
+    _publisher(home, config)
+    with connect_campaign_data(directory, write=True) as conn:
+        reopened = []
+        for waiting in conn.execute(_SELECT + " WHERE p.status = 'failed'").fetchall():
+            needed = _waiting_for_input(waiting)
+            if needed and waiting["approved_by"] and set(needed) <= set(facts):
+                _reopen(conn, waiting, waiting["approved_by"])
+                reopened.append(waiting["id"])
+        records = [_view(_row(conn, item)) for item in reopened]
+    queued = [_try_enqueue(home, directory, config, record) for record in records]
+    return {"facts": facts, "queued": [record["id"] for record in queued]}
+
+
 def answer_publication(home: Path, campaign_id: str, publication_id: str, revision: int, approver: str,
                        answers: dict) -> dict:
     """Save a person's answers to a listing's questions and queue every listing they now unblock."""
@@ -1044,7 +1103,10 @@ def main(argv=None) -> int:
     save.add_argument("--id")
     save.add_argument("--revision", type=int)
     commands.add_parser("show", help="Read a saved publication or draft by ID").add_argument("id")
-    commands.add_parser("facts", help="Read the answers a person gave for listing forms")
+    facts = commands.add_parser("facts", help="Read the answers saved for listing forms")
+    facts.add_argument("--save", action="store_true",
+                       help="Save answers you worked out, as {\"<question>\": \"<answer>\"} on stdin, and queue "
+                            "again the listings waiting on them")
     for name, help_text in (("claim", "Claim an approved revision (publisher only)"),
                             ("finish", "Record {claim_token, result} on stdin (publisher only)"),
                             ("retry", "Wait for a platform limit: {claim_token, retry_at, reason} on stdin (publisher only)"),
@@ -1061,7 +1123,8 @@ def main(argv=None) -> int:
                       if args.command == "save" else get_publication(*scope, args.id))
             result = _with_approval_link(*scope[:2], result)
         elif args.command == "facts":
-            result = {"facts": listing_facts(scope[0], scope[1])}
+            result = (remember_facts(scope[0], scope[1], _input()) if args.save
+                      else {"facts": listing_facts(scope[0], scope[1])})
         elif args.command == "claim":
             result = claim_publication(*scope, args.id, args.revision)
         elif args.command == "person-step":

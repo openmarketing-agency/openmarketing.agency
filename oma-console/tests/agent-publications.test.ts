@@ -58,6 +58,10 @@ test("projects native drafts and submits the displayed revision with the operato
         ...draft, id: "8".repeat(32), kind: "directory-listing", platform: "joinly-xyz", status: "failed",
         content: { title: "Demo", text: "Listing copy" }, target: { id: "demo.example", url: "https://demo.example/" },
         result: { error: "Paid listing only on Joinly: US$6.30", next_step: "paid_only" },
+      }, {
+        ...draft, id: "7".repeat(32), kind: "directory-listing", platform: "aivalley-ai", status: "failed",
+        content: { title: "Demo", text: "Listing copy" }, target: { id: "demo.example", url: "https://demo.example/" },
+        result: { error: "AI Valley's form fails to send mail on every try", next_step: "site_broken" },
       }], next_cursor: 1 }));
       return;
     }
@@ -123,6 +127,9 @@ test("projects native drafts and submits the displayed revision with the operato
   const paid = page.publications[7];
   assert.equal(paid.directoryIssue, undefined);
   assert.deepEqual(paid.skipped, { reason: "paid", message: "Paid listing only on Joinly: US$6.30" });
+  const broken = page.publications[8];
+  assert.equal(broken.directoryIssue, undefined);
+  assert.deepEqual(broken.skipped, { reason: "broken", message: "AI Valley's form fails to send mail on every try" });
   const captcha = page.publications[5];
   assert.equal(captcha.directoryCaptcha, "reCAPTCHA");
   assert.deepEqual(captcha.personStep, { url: "https://aidirectori.es/submit", reason: "Solve the CAPTCHA, then press Done",

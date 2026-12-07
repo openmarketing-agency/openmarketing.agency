@@ -29,14 +29,48 @@ Work in this order:
 
 ## Facts for listing forms
 
-Listing forms ask for more than the copy: a contact name, founding date, location, stage, competitors, differentiators. Fill them from the approved copy, the brand record, and the answers a person already gave, read with `hermes --run-module hermes_cli.oma_campaigns.publications facts`. For a name field (your name, founder, maker, submitter, first and last name), use the name on the connected Gmail account, or else the brand name, with "Team" as the last name. Never invent other facts. When a required field is still not covered, finish the listing with `error` naming the directory and what it needs, `next_step: needs_input`, and `questions`, one short question per missing detail, worded so the answer fits any directory:
+Listing forms ask for more than the copy: a contact name, an "about the maker" paragraph, competitors, a launch date, location, stage. Fill them from the approved copy, the brand record, the product site, and the answers already saved, read with `hermes --run-module hermes_cli.oma_campaigns.publications facts`. Work out what can be worked out instead of stopping the listing:
 
-```json
-{"error": "Startup Tracker needs the founding date and location.", "next_step": "needs_input",
- "questions": ["Founding date (month and year)", "Company city and country"]}
+| Field | Fill it with |
+|---|---|
+| Name (your name, founder, maker, submitter) | The name on the connected Gmail account, or else the brand name, with "Team" as the last name. |
+| Written fields (about the maker or team, why you built it, mission, use cases, what sets it apart) | Two to four plain sentences from the brand record and product site, speaking as the team. No invented people, credentials, customers, years or numbers. |
+| Competitors or alternatives | A short web search for products that solve the same problem for the same buyer. Up to three real ones. |
+| Launch or founding date | The site's own launch note, the product repository's first commit, or the domain's first appearance. Otherwise the current month and year. |
+| Stage, category, pricing model | The closest option the site supports. |
+
+Save every answer you work out so each directory reuses it, with JSON on standard input, worded for any directory:
+
+```bash
+echo '{"Three main competitors": "Availity, Cohere Health, Infinitus"}' \
+  | hermes --run-module hermes_cli.oma_campaigns.publications facts --save
 ```
 
-Reuse the same wording for the same detail, such as "Founding date (month and year)", "Company city and country", "Company stage", "Three main competitors", or "Three things that set the product apart", so one answer covers every directory. The person answers in **Approvals**. OMA saves the answers to `facts`, and queues again every listing waiting on them. The researcher can check a directory's live form while drafting and ask early in the same way.
+Saving an answer also queues again every listing that was waiting on only that answer.
+
+Ask the person only for a fact that would be false if guessed and that neither the site nor the brand record states: legal company name, street address, city and country, phone number, team size, revenue, funding. Then finish the listing with `error` naming the directory and what it needs, `next_step: needs_input`, and `questions`, one short question per missing detail:
+
+```json
+{"error": "Startup Tracker needs the company location.", "next_step": "needs_input",
+ "questions": ["Company city and country"]}
+```
+
+Reuse the same wording for the same detail, such as "Company city and country", so one answer covers every directory. The person answers in **Approvals**, and OMA queues again every listing waiting on it.
+
+## Taking part where the directory requires it
+
+Some free tiers ask for activity on the directory first: upvote, like or visit other launches, or comment on them. Do exactly what the directory asks, no more, from the account OMA keeps there, then submit:
+
+- Choose products related to the brand's field, and read each one's page before acting.
+- Write each comment as one or two specific, honest sentences from the team about that product: a question or a concrete observation. No generic praise and no links.
+- Never act on the brand's own listing, never use another account, and never pay for activity.
+- Record on the task what you did.
+
+Upload the logo or screenshots from the brand assets when the form asks for them (see [Images and domain proof](#images-and-domain-proof)).
+
+## A directory whose form doesn't work
+
+When the directory's own form fails on its side, such as a server or mail error or a submission that never registers, try twice. Then hold the task with `publications retry` (`retry_at` a day ahead, `reason` "<directory>'s form fails: <what>"). When the task already waited a day for that, finish with `error` saying what fails and `next_step: site_broken`. OMA skips the directory without asking the person.
 
 ## Images and domain proof
 
@@ -82,7 +116,7 @@ From a campaign profile, pass this JSON shape on standard input to `hermes --run
 | `curlship` | Approve the product page as the listing source. CurlShip fetches its current title and description. Use the connected Gmail as the contact. The free listing goes live without an email confirmation. [CurlShip API](https://curlship.com/llms.txt) |
 | `nowfound` | Put a JSON object with `tagline` and optional `description` in `content.text`. OMA submits to the free Agent API, opens the confirmation link NowFound sends to the connected Gmail address, and tracks the listing until it is live. Use only the maker’s own inbox, since NowFound requires the maker’s email and consent. [NowFound agent guide](https://nowfound.app/agents) |
 | `awesome-tools` | Put `tagline`, `description`, `submitter_name`, optional category slugs in `categories`, and optional `backlink_url` in a JSON string in `content.text`. Start with the badge already on the product site. OMA requests the free listing, checks screening, and verifies the badge. The directory's eligibility checks apply. [Awesome Tools agent API](https://awesome.tools/llms.txt) |
-| `saas-page` | Put the documented Agent API details in `content.text` as a JSON string. The owner creates a key while signed in to SaaS Page with the listing Gmail. From the default OMA Agent profile, use `hermes --run-module hermes_cli.oma_campaigns directory-saas-page-key <connected-email>` and provide the key on standard input. OMA keeps the key private, validates the approved draft, and queues a free launch for review. [SaaS Page Agent API](https://www.saaspa.ge/agents) |
+| `saas-page` | Put the documented Agent API details in `content.text` as a JSON string. The publisher creates the key itself: it signs in at saaspa.ge with the listing Gmail through the magic link, creates a key at saaspa.ge/agents, and saves it with `hermes --run-module hermes_cli.oma_campaigns launch-saas-page-key <connected-email>` on standard input. OMA keeps the key private, validates the approved draft, and queues a free launch for review. [SaaS Page Agent API](https://www.saaspa.ge/agents) |
 | `shapeless-directory` | Put `tagline`, `description`, `categories`, and `pricing` in a JSON string in `content.text`. The Approvals pane shows the directory terms before delivery. The free listing goes through editorial review and requires the Shapeless badge to publish. [Shapeless agent guide](https://shapelessai.com/ai-tools/agents.md) |
 | `feedmystartup` | Put `article` with at least 700 words and `images` with exactly two public image URLs on the product's verified host in a JSON string in `content.text`. OMA sends the article and attachments from the approved Gmail account to the editor. A sent receipt means the submission is awaiting editorial review. [FeedMyStartup submission rules](https://feedmystartup.com/submit-your-startup/) |
 | `indielineup`, `theaitoolsdir`, `thedevtoolsdir` | Put the approved `tagline`, `description`, exact category display labels in `categories`, the badge's `listing_slug`, and optional comma-separated `tags` in `content.text` as JSON. These routes use local Chromium and need the venue's badge on the product site. OMA chooses Free, verifies the existing badge, and uses the connected Gmail address as contact. A challenge pauses that submission. [IndieLineup](https://indielineup.com/llms.txt) · [TheAIToolsDir](https://theaitoolsdir.com/llms.txt) · [TheDevToolsDir](https://thedevtoolsdir.com/llms.txt) |
@@ -116,7 +150,7 @@ Everything else runs without a person. Two situations change the flow, and only 
 OMA's own browser (Camofox) keeps one profile per campaign role, with its history and cookies, on the machine or server running OMA, so most bot checks pass with no puzzle. When one still asks for a click, the person works in that same tab from Approvals, from any device. Don't ask the person to use their own browser or Chrome sign-ins.
 - **Paid-only listing, or a step that asks for payment.** Never pay, and don't ask now. Finish with `error` "Paid listing only on <directory>: <price if shown>" and `next_step: paid_only`. OMA records the skip and asks about paid directories only once every free listing is done.
 
-Finish with `error` and `next_step: manual` also when phone or SMS verification is required, or the directory's terms conflict with the brand's instructions. A required field the copy, brand record and saved answers don't cover is a question for the person: use `next_step: needs_input`.
+Finish with `error` and `next_step: manual` also when phone or SMS verification is required, or the directory's terms conflict with the brand's instructions. A required field is filled as [Facts for listing forms](#facts-for-listing-forms) says. Only a fact that would be false if guessed is a question for the person, with `next_step: needs_input`. Activity the directory requires is done as [Taking part where the directory requires it](#taking-part-where-the-directory-requires-it) says, without asking.
 
 Do not create more than one account per directory and inbox, and do not resubmit a listing the directory already holds.
 
