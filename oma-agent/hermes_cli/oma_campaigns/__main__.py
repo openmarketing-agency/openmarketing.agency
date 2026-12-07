@@ -72,6 +72,8 @@ def main(argv=None) -> int:
     directories.add_argument("query", nargs="?", default="")
     directories.add_argument("--niche")
     directories.add_argument("--automated", action="store_true", help="Show directories with supported automatic submission")
+    directories.add_argument("--include-social-sign-in", action="store_true",
+                             help="Also show directories that sign in only with Google or GitHub (skipped by default)")
     directories.add_argument("--no-captcha", action="store_true",
                              help="Leave out directories where a person may have to solve a CAPTCHA")
     directories.add_argument("--limit", type=int, default=20)
@@ -97,13 +99,16 @@ def main(argv=None) -> int:
                              help="Record that the account was registered, its email confirmed, or its password reset")
     existing = commands.add_parser("directory-existing",
                                    help="Check where the product is already listed, before drafting any directory")
-    existing.add_argument("action", choices=("check", "record", "reviewed", "list"))
+    existing.add_argument("action", choices=("check", "record", "skip", "reviewed", "list"))
     existing.add_argument("directory_ids", nargs="*", help="Catalog directory IDs")
     existing.add_argument("--listed", choices=("yes", "no"), help="record: whether the directory lists the product")
     existing.add_argument("--url", help="record: the existing listing's public link")
     existing.add_argument("--inbox", help="check: the listing inbox, for directories that look up by maker email")
     existing.add_argument("--outcome", choices=("accurate", "updated", "needs_person"),
                           help="reviewed: what the check of an existing listing found")
+    existing.add_argument("--reason", choices=("paid", "sign_in"),
+                          help="skip: paid-only listing, or sign-in only with Google or GitHub; list: only these skips")
+    existing.add_argument("--detail", help="skip: what the directory showed, such as its price")
     imap = commands.add_parser("directory-imap",
                                help="Save IMAP access for a listing inbox that is not on Gmail (JSON on stdin)")
     imap.add_argument("email")
@@ -193,7 +198,8 @@ def main(argv=None) -> int:
             from .directory_catalog import match_directories
 
             matches = match_directories(args.query, niche=args.niche, limit=args.limit, automated_only=args.automated,
-                                        no_captcha=args.no_captcha)
+                                        no_captcha=args.no_captcha,
+                                        skip_social_sign_in=not args.include_social_sign_in)
             print(json.dumps({"directories": matches}, indent=2))
             return 0
         if args.command == "launches":
@@ -260,7 +266,10 @@ def main(argv=None) -> int:
             if args.action == "check":
                 result = directory_existing.check(home, campaign_id, args.directory_ids, inbox=args.inbox)
             elif args.action == "list":
-                result = sorted(directory_existing.load(home, campaign_id).values(), key=lambda item: item["directory"])
+                directory_existing.sync_submitted(home, campaign_id)
+                result = sorted((item for item in directory_existing.load(home, campaign_id).values()
+                                 if args.reason is None or item.get("skipped") == args.reason),
+                                key=lambda item: item["directory"])
             elif len(args.directory_ids) != 1:
                 raise ValueError("Name one directory.")
             elif args.action == "record":
@@ -268,6 +277,11 @@ def main(argv=None) -> int:
                     raise ValueError("Add --listed yes or --listed no.")
                 result = directory_existing.record(home, campaign_id, args.directory_ids[0], listed=args.listed == "yes",
                                                    url=args.url)
+            elif args.action == "skip":
+                if args.reason is None:
+                    raise ValueError("Add --reason paid or --reason sign_in.")
+                result = directory_existing.skip(home, campaign_id, args.directory_ids[0], args.reason,
+                                                 detail=args.detail)
             else:
                 if args.outcome is None:
                     raise ValueError("Add --outcome accurate, updated or needs_person.")

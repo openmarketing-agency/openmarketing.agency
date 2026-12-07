@@ -38,7 +38,12 @@ const publication = nativeCampaignPublication
       && { launchUrl: httpsLink(value.launch_url ?? (result && "url" in result ? result.url : undefined)) }),
     ...(value.kind === "product-launch" && value.launch_date && { launchDate: value.launch_date }),
     ...(submissionKinds.has(value.kind) && result && "error" in result
-      && !["already_listed", "needs_input", "account_password"].includes(result.next_step ?? "") && { directoryIssue: result.error }),
+      && !["already_listed", "needs_input", "account_password", "paid_only", "sign_in_only"].includes(result.next_step ?? "")
+      && { directoryIssue: result.error }),
+    // OMA does not list here: a paid-only listing (asked about once the free ones are done) or Google/GitHub sign-in only.
+    ...(submissionKinds.has(value.kind) && result && "error" in result
+      && (result.next_step === "paid_only" || result.next_step === "sign_in_only") && {
+      skipped: { reason: result.next_step === "paid_only" ? "paid" as const : "sign_in" as const, message: result.error } }),
     // The directory has an account OMA can't open: the reviewer enters its password or lets OMA reset it.
     ...(submissionKinds.has(value.kind) && value.status === "failed" && result && "error" in result
       && result.next_step === "account_password" && { needsPassword: { message: result.error } }),

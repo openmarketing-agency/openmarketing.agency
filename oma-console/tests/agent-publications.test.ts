@@ -54,6 +54,10 @@ test("projects native drafts and submits the displayed revision with the operato
         content: { title: "Demo", text: "Listing copy" }, target: { id: "demo.example", url: "https://demo.example/" },
         result: { error: "AZN8 already has an account for maker@gmail.com, and OMA doesn't know its password.",
           next_step: "account_password" },
+      }, {
+        ...draft, id: "8".repeat(32), kind: "directory-listing", platform: "joinly-xyz", status: "failed",
+        content: { title: "Demo", text: "Listing copy" }, target: { id: "demo.example", url: "https://demo.example/" },
+        result: { error: "Paid listing only on Joinly: US$6.30", next_step: "paid_only" },
       }], next_cursor: 1 }));
       return;
     }
@@ -116,6 +120,9 @@ test("projects native drafts and submits the displayed revision with the operato
   await answerListingAccount("demo", locked.id, { revision: 2, approver: "operator", reset: true });
   assert.deepEqual(calls.pop(), { method: "POST", path: `/workspace/campaigns/demo/publications/${locked.id}/account`,
     body: { revision: 2, approver: "operator", reset: true } });
+  const paid = page.publications[7];
+  assert.equal(paid.directoryIssue, undefined);
+  assert.deepEqual(paid.skipped, { reason: "paid", message: "Paid listing only on Joinly: US$6.30" });
   const captcha = page.publications[5];
   assert.equal(captcha.directoryCaptcha, "reCAPTCHA");
   assert.deepEqual(captcha.personStep, { url: "https://aidirectori.es/submit", reason: "Solve the CAPTCHA, then press Done",

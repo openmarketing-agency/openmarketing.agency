@@ -675,3 +675,50 @@ def test_directories_are_checked_for_an_existing_listing_before_anything_is_draf
     with pytest.raises(directory_existing.ExistingListingError, match="no listing link"):
         directory_existing.record(home, "demo", "shapeless-directory", listed=False, url="https://x.example/")
 
+
+
+def test_paid_and_social_sign_in_directories_are_skipped_and_earlier_submissions_count_as_listed(directory_campaign):
+    from hermes_cli.oma_campaigns import directory_existing
+
+    home, _ = directory_campaign
+    # The publisher meets a paid-only tier: it finishes without asking, and OMA records the skip.
+    publication_id, token = _claimed_browser_listing(home)
+    with pytest.raises(publications.PublicationError, match="next_step must be one of"):
+        publications.finish_publication(home, "demo", PUBLISHER, publication_id, 1, token,
+                                        {"error": "Paid listing only", "next_step": "pay"})
+    finished = publications.finish_publication(home, "demo", PUBLISHER, publication_id, 1, token,
+                                               {"error": "Paid listing only on Tracxn: $49", "next_step": "paid_only"})
+    assert finished["status"] == "failed"
+    paid = directory_existing.skipped(home, "demo", "tracxn-com")
+    assert (paid["skipped"], paid["detail"]) == ("paid", "Paid listing only on Tracxn: $49")
+    with pytest.raises(publications.PublicationError, match="OMA skips Tracxn: paid listing only.*free listing is done"):
+        publications.save_publication(home, "demo", AUTHOR, {**DRAFT, "platform": "tracxn-com"})
+    # A plain "not listed" answer later keeps the skip.
+    directory_existing.record(home, "demo", "tracxn-com", listed=False)
+    assert directory_existing.skipped(home, "demo", "tracxn-com")["skipped"] == "paid"
+
+    # A directory the catalog shows with only Google or GitHub sign-in is skipped before any draft.
+    (social,) = directory_existing.check(home, "demo", ["weliketools-com"])
+    assert (social["skipped"], social["how"]) == ("sign_in", "catalog")
+    with pytest.raises(publications.PublicationError, match="signs in only with Google or GitHub"):
+        publications.save_publication(home, "demo", AUTHOR, {**DRAFT, "platform": "weliketools-com"})
+
+    # A directory OMA already sent the product to, in any campaign, counts as listed in a fresh check.
+    sent_id, sent_token = _claimed_browser_listing(home, "dodopayments-com")
+    publications.finish_publication(home, "demo", PUBLISHER, sent_id, 1, sent_token,
+                                    {"provider_id": "dodopayments-com:demo", "url": "https://index.example/demo"})
+    assert directory_existing.sync_submitted(home, "demo")[0]["directory"] == "dodopayments-com"
+    (dodo,) = directory_existing.check(home, "demo", ["dodopayments-com"])
+    assert (dodo["listed"], dodo["url"]) == (True, "https://index.example/demo")
+    assert [item["directory"] for item in directory_existing.load(home, "demo").values()
+            if item.get("skipped") == "paid"] == ["tracxn-com"]
+
+
+def test_directory_search_leaves_out_social_sign_in_only_directories_unless_asked():
+    from hermes_cli.oma_campaigns.directory_catalog import match_directories, social_sign_in_only
+
+    assert social_sign_in_only({"sign_in": ["Google", "GitHub"]})
+    assert not social_sign_in_only({"sign_in": ["Google", "Email"]}) and not social_sign_in_only({"sign_in": []})
+    found = {item["id"] for item in match_directories(limit=100, skip_social_sign_in=True)}
+    everything = {item["id"] for item in match_directories(limit=100)}
+    assert "weliketools-com" in everything and "weliketools-com" not in found

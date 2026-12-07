@@ -43,8 +43,9 @@ type Filter = "pending" | "all";
 
 const entryKey = ({ campaignId, publication }: Entry) => campaignId + "/" + publication.id;
 function statusLabel(publication: CampaignPublication) {
-  const { status, awaitingPublisher, scheduledHold, platformWait, alreadyListed, needsInput, needsPassword, personStep } = publication;
+  const { status, awaitingPublisher, scheduledHold, platformWait, alreadyListed, skipped, needsInput, needsPassword, personStep } = publication;
   if (alreadyListed) return "Already listed · skipped";
+  if (skipped) return skipped.reason === "paid" ? "Paid only · skipped" : "Google/GitHub sign-in only · skipped";
   if (needsPassword) return "Needs the account password";
   if (needsInput) return "Needs your input";
   if (personStep) return "Needs you in the browser";
@@ -67,8 +68,8 @@ const ownerPill: Partial<Record<DirectoryOwner, string>> = { you: "pending_appro
 
 /** A skipped duplicate listing is not a delivery failure, so it gets a neutral pill. */
 const pillStatus = (publication: CampaignPublication) => {
-  const { status, alreadyListed, needsInput, needsPassword, personStep } = publication;
-  if (alreadyListed) return "skipped";
+  const { status, alreadyListed, skipped, needsInput, needsPassword, personStep } = publication;
+  if (alreadyListed || skipped) return "skipped";
   if (needsInput || needsPassword || personStep) return "pending_approval";
   const owner = listingProgress(publication)?.owner;
   return (owner && ownerPill[owner]) ?? status;
@@ -188,7 +189,7 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
           <p>CurlShip builds the public listing from the approved product page.</p>}
         {publication.kind === "directory-listing" && publication.platform === "feedmystartup" &&
           <p>Recipient contact@feedmystartup.com</p>}
-        {progress && !publication.alreadyListed && !publication.needsInput && !publication.needsPassword && !publication.personStep &&
+        {progress && !publication.alreadyListed && !publication.skipped && !publication.needsInput && !publication.needsPassword && !publication.personStep &&
           <p role="status" className="directory-progress" data-owner={progress.owner} suppressHydrationWarning>
             <strong>{ownerLabels[progress.owner](directoryName(publication.platform))}</strong> {progress.explanation}
           </p>}
@@ -207,6 +208,12 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
           && <ListingSignIn key={publication.id} campaignId={campaignId} publicationId={publication.id} />}
         {publication.needsInput && <ListingQuestions key={revision} campaignId={campaignId} publicationId={publication.id}
           revision={revision} message={publication.needsInput.message} questions={publication.needsInput.questions} />}
+        {publication.skipped && <p role="status">
+          {publication.skipped.message}{" "}
+          {publication.skipped.reason === "paid"
+            ? "OMA lists only free tiers. Once every free listing is done, it asks whether to go ahead with paid ones."
+            : "OMA signs up with the listing inbox, and this directory has no email sign-up."}
+        </p>}
         {publication.alreadyListed && <p role="status">
           {publication.alreadyListed.message}
           {publication.alreadyListed.url && <> <a href={publication.alreadyListed.url} target="_blank" rel="noreferrer">

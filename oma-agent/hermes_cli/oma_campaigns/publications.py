@@ -37,7 +37,10 @@ _OFFSET_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?:
 _MAX_DRAFT_BYTES = 96 * 1024
 MAX_DELIVERY_WAITS = 3
 _MAX_WAIT = timedelta(days=7)
-NEXT_STEPS = ("manual", "wait_for_message", "revise", "reconnect", "already_listed", "needs_input", "account_password")
+NEXT_STEPS = ("manual", "wait_for_message", "revise", "reconnect", "already_listed", "needs_input", "account_password",
+              "paid_only", "sign_in_only")
+# Directories OMA does not list on: recorded so they are never drafted again, and paid ones asked about at the end.
+SKIP_STEPS = {"paid_only": "paid", "sign_in_only": "sign_in"}
 # Brand facts a person supplied for listing forms, shared by every directory in the campaign.
 LISTING_FACTS = "listing-facts.json"
 _MAX_QUESTIONS = 8
@@ -323,12 +326,16 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
     draft = account_choice.resolve(draft) if isinstance(draft, dict) else draft
     payload, ready, warnings = _prepare_draft(draft)
     if publication_id is None and draft["kind"] == "directory-listing":
-        from .directory_existing import already_listed
+        from .directory_existing import SKIP_REASONS, already_listed, skipped
 
         if existing := already_listed(home, campaign_id, draft["platform"]):
             where = f" ({existing['url']})" if existing.get("url") else ""
             raise PublicationError(409, f"The product is already listed on {existing['name']}{where}. Don't draft it: "
                                         "it waits in the update queue until every new listing is done.")
+        if passed := skipped(home, campaign_id, draft["platform"]):
+            later = (" Paid listings wait for one question once every free listing is done."
+                     if passed["skipped"] == "paid" else "")
+            raise PublicationError(409, f"OMA skips {passed['name']}: {SKIP_REASONS[passed['skipped']]}.{later}")
     if publication_id is None and draft["kind"] == LAUNCH_KIND:
         _check_new_launch(directory, draft["platform"])
     yolo = config.get("mode", DEFAULT_CAMPAIGN_MODE) == "yolo"
@@ -521,8 +528,12 @@ def _web_listing_body(publication_id: str, revision: int) -> str:
             "The command returns `done` when they finish, or `waiting` after about two minutes: run it again, up "
             "to 8 times. After `done`, look at the page again and continue from where it is. If it is still "
             f"waiting, hold the task with `{command} retry` (`retry_at` an hour ahead, `reason` \"Solve the CAPTCHA "
-            "on <directory>\"). Skip paid-only listings: finish with "
-            "`error` asking whether to pay or skip, and `next_step` `manual`. If the directory already lists or "
+            "on <directory>\"). Never pay and never ask whether to pay: when the directory offers only a paid "
+            "listing, finish at once with `error` \"Paid listing only on <directory>: <price>\" and `next_step` "
+            "`paid_only`; OMA skips it and asks the person about paid directories once every free listing is done. "
+            "When it signs in only with Google or GitHub (no email sign-up or magic link), finish with `error` "
+            "\"<directory> signs in only with Google or GitHub\" and `next_step` `sign_in_only`. If the directory "
+            "already lists or "
             "holds this product, do not submit again: finish with `error` \"Already listed on <directory>: "
             "<listing URL>\" and `next_step` `already_listed`.")
 
@@ -782,7 +793,16 @@ def finish_publication(home: Path, campaign_id: str, agent_id: str, publication_
         conn.execute("UPDATE publications SET status = ?, claim_token = ?, result = ?, updated_at = ? WHERE id = ?",
                      (status, receipt_key, json.dumps(result), at, publication_id))
         _clear_person_step(conn, publication_id)
-        return _view(_row(conn, publication_id))
+        view = _view(_row(conn, publication_id))
+    if result.get("next_step") in SKIP_STEPS and view.get("kind") == "directory-listing":
+        from .directory_existing import ExistingListingError, skip
+
+        try:
+            skip(home, campaign_id, view["platform"], SKIP_STEPS[result["next_step"]], detail=result["error"][:500],
+                 how="publisher")
+        except ExistingListingError:
+            pass
+    return view
 
 
 def _questions(value: object) -> list[str]:
