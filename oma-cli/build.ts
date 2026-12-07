@@ -15,13 +15,22 @@ const r2Base = process.env.OMA_R2_PUBLIC_URL || process.env.GITHUB_REF_TYPE === 
 console.error(`==> Compiling oma-cli ${version}`);
 mkdirSync("dist", { recursive: true });
 // Keep the historical Linux default; a Mac build must emit a Mach-O CLI.
-const explicitTarget = !args.length && process.platform === "linux" ? ["--target=bun-linux-x64-baseline"] : [];
-const build = Bun.spawnSync([process.execPath, "build", "--compile", ...explicitTarget,
-  "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig",
-  "--define", "OMA_COMPILED=true", "--define", `OMA_BUNDLED_CATALOG=${JSON.stringify(catalog)}`, "--define", `OMA_RELEASE_KEYS=${JSON.stringify(keys)}`,
-  "--define", `OMA_BUILD_R2_PUBLIC_URL=${JSON.stringify(r2Base)}`,
-  "./src/cli.ts", "--outfile", "./dist/oma"], {
-  cwd: import.meta.dir, stdout: "inherit", stderr: "inherit",
+const explicitTarget = !args.length && process.platform === "linux" ? "bun-linux-x64-baseline" : undefined;
+// Build in-process: the bundled catalog is larger than one command-line argument may be (128 KiB on Linux).
+const build = await Bun.build({
+  entrypoints: ["./src/cli.ts"],
+  root: import.meta.dir,
+  compile: { ...(explicitTarget && { target: explicitTarget }), outfile: "./dist/oma", autoloadDotenv: false, autoloadBunfig: false },
+  define: {
+    OMA_COMPILED: "true",
+    OMA_BUNDLED_CATALOG: JSON.stringify(catalog),
+    OMA_RELEASE_KEYS: JSON.stringify(keys),
+    OMA_BUILD_R2_PUBLIC_URL: JSON.stringify(r2Base),
+  },
+  throw: false,
 });
-if (build.exitCode !== 0) process.exit(build.exitCode ?? 1);
+if (!build.success) {
+  for (const log of build.logs) console.error(log);
+  process.exit(1);
+}
 console.error("==> Built dist/oma");
