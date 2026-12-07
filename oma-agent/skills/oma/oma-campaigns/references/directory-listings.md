@@ -85,3 +85,11 @@ Most bot checks pass with no puzzle in a browser with a real history. Turn on **
 Finish with `error` and `next_step: manual` also when phone or SMS verification is required, or the directory's terms conflict with the brand's instructions. A required field the copy, brand record and saved answers don't cover is a question for the person: use `next_step: needs_input`.
 
 Do not create more than one account per directory and inbox, and do not resubmit a listing the directory already holds.
+
+## Keep the campaign moving
+
+One directory never holds up the others.
+
+- **A listing waiting on a person is parked.** That covers `needs_input`, `manual`, a CAPTCHA held with `publications retry`, a badge pull request that hasn't merged, and an operator decision. A parked listing does not count toward a plan's "at a time" or batch limit. The limit counts only listings OMA is preparing, submitting, or confirming by email now. When a listing parks, the orchestrator queues the next directory from the shortlist in the same review, until the shortlist runs out. Open questions on parked listings go to Approvals. They never stop the next batch.
+- **One directory per publisher card, one attempt per blocker.** When a directory needs something only a person can give, finish or block the card in that run with the exact question. Do not investigate the same blocker again on a later run unless the person's answer, a new email, or a changed page gives something new to try. After two runs that end on the same blocker, finish with `next_step: manual` and leave it for the person.
+- **An account that OMA did not create.** When a directory already has an account for the inbox but OMA holds no credentials for it, never register again. For a browser-route directory, use the site's "Forgot password" link with the inbox command, and set the password `directory-account` returns. For a routed directory, finish with `error` "<directory> already has an account for <inbox> that OMA didn't create. Sign in once and reset its password, or skip it?" and `next_step: manual`. In both cases, move on to the next directory.

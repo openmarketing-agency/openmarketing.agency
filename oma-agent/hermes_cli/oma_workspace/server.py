@@ -44,7 +44,7 @@ from .channels import ChannelSettingsError, read_channel_settings, update_channe
 from .custom_mcp import MCPCheckError, check_tools, toolkit_connections
 from . import integration_bindings as bindings
 from . import external_mcp, managed_mcp
-from . import previews, task_trace
+from . import previews, task_trace, wordpress_brand
 from .errors import WorkspaceError
 from .kanban_projection import progress_content, progress_task, progress_text, progress_timestamp
 from .monitoring_plan import plan_in_background, read_campaign_plan
@@ -2788,6 +2788,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = campaign_change_snapshot(self.server.root, changes[1])
             elif self.path == "/workspace/tool-selections":
                 result = tool_selections(self.server.root)
+            elif self.path == "/workspace/apps/wordpress/brand":
+                result = wordpress_brand.preview(self.server.root)
             elif self.path in self.profile_routes:
                 result = self.profile_routes[self.path](self.server.root.parent)
             elif post_media := self.post_media_path.fullmatch(self.path):
@@ -2872,6 +2874,27 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             # Older consoles expect a bare string from this socket endpoint.
             self.reply(200, result if self.headers.get("X-OMA-Analytics-Details") == "1" else result["source"])
 
+    def post_wordpress_brand(self):
+        """Apply the saved brand to the OMA-managed WordPress site through the host app manager."""
+        try:
+            if self.headers.get_content_type() != "application/json":
+                raise WorkspaceError(415, "Applying a brand requires a JSON request.")
+            request = self.read_update(4096)
+            if not self.server.wordpress_brand_lock.acquire(blocking=False):
+                raise WorkspaceError(429, "The brand is already being applied to WordPress.")
+            try:
+                result = wordpress_brand.apply(self.server.root, request)
+            finally:
+                self.server.wordpress_brand_lock.release()
+        except (ValueError, RecursionError):
+            self.reply(400, {"message": "Invalid workspace request."})
+        except WorkspaceError as error:
+            self.reply(error.status, {"message": str(error)})
+        except OSError:
+            self.reply(503, {"message": "Could not read the agent workspace."})
+        else:
+            self.reply(200, result)
+
     def post_document_layout(self):
         """Stream newline-delimited JSON events: delta text as the model writes, then done or error."""
         try:
@@ -2928,6 +2951,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             "/workspace/onboarding/start": self.post_onboarding,
             "/workspace/onboarding/confirm": self.post_onboarding,
             "/workspace/channels/whatsapp": self.post_whatsapp_link,
+            "/workspace/apps/wordpress/brand": self.post_wordpress_brand,
         }.get(self.path)
         if handler:
             return handler()
@@ -3223,6 +3247,7 @@ class WorkspaceHTTPServer(ThreadingHTTPServer):
         self.plan_chat_lock = Lock()
         self.analytics_lock = Lock()
         self.layout_lock = Lock()
+        self.wordpress_brand_lock = Lock()
         super().__init__(address, AuthenticatedWorkspaceHandler)
 
 
