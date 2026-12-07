@@ -553,7 +553,6 @@
 .live-browser-hint { color: var(--muted-foreground); font-size: 0.875rem; }
 .live-browser-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .live-browser-controls form { display: flex; gap: 0.5rem; align-items: center; }
-.chrome-sign-ins span { color: var(--muted-foreground); font-size: 0.875rem; }
 
 /* The sign-in OMA keeps for a directory listing, shown on request so the reviewer can save it. */
 .listing-account { margin: 0; display: grid; gap: 6px; font-size: 0.875rem; }

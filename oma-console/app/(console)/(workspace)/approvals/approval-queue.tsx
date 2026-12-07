@@ -14,7 +14,7 @@ import { PublicationApproval } from "./publication-approval";
 import { ListingQuestions } from "./listing-questions";
 import { ListingPassword, ListingSignIn } from "./listing-account";
 import { directoryProgress, type DirectoryOwner } from "./directory-progress";
-import { ChromeSignIns, LiveBrowser } from "./live-browser";
+import { LiveBrowser } from "./live-browser";
 import { Button } from "@/components/ui/button";
 
 const platformLabels: Record<string, string> = {
@@ -200,8 +200,6 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
         {publication.directoryCaptcha && !publication.personStep && ["pending_approval", "approved", "publishing"].includes(status) && <p>
           This directory shows a bot check ({publication.directoryCaptcha}). If a puzzle appears, OMA asks you to solve
           it here, in the publisher&rsquo;s browser.</p>}
-        {isSubmission(publication) && (publication.directoryCaptcha || publication.personStep)
-          && <ChromeSignIns campaignId={campaignId} />}
         {publication.needsPassword && <ListingPassword key={revision} campaignId={campaignId} publicationId={publication.id}
           revision={revision} message={publication.needsPassword.message} directory={directoryName(publication.platform)} />}
         {isSubmission(publication) && !publication.needsPassword && !keylessRoutes.has(publication.platform)
