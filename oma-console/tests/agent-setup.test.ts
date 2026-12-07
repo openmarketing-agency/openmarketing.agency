@@ -176,3 +176,50 @@ test("requires a base URL and confirms the same reasoning effort on both agents"
   native.maintenance = { ...synced.maintenance, reasoningEffort: "none" };
   assert.match((await saveStandaloneModel(input)).error ?? "", /confirm the saved settings on both agents/);
 });
+
+test("a hosted gateway names its Composio header for a key without a Composio prefix", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "oma-agent-setup-"));
+  const socketPath = join(directory, "workspace.sock");
+  const previous = process.env.OMA_WORKSPACE_SOCKET;
+  const selection = { provider: "custom", modelId: "oma-default", baseUrl: "https://llm.example.test/v1", reasoningEffort: "" };
+  const composioUrl = "https://tools.example.test/mcp";
+  const revisions = { default: "b".repeat(64), maintenance: "c".repeat(64) };
+  const models = { revision: "d".repeat(64), default: selection, maintenance: selection, composioUrl, hasComposioKey: true };
+  const calls: { path?: string; body: unknown }[] = [];
+  const server = createServer(async (request, response) => {
+    if (request.method === "GET") {
+      response.end(JSON.stringify({ brands: [], playbooks: [], campaigns: [], agents: [], skipped: 0, standaloneModels: models }));
+      return;
+    }
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    calls.push({ path: request.url, body: JSON.parse(body) });
+    if (request.url === "/workspace/agents/model") response.end(JSON.stringify({ revisions }));
+    else {
+      const id = request.url?.includes("/default/") ? "default" : "maintenance";
+      response.end(JSON.stringify({ id, revision: revisions[id] }));
+    }
+  });
+  t.after(async () => {
+    if (previous === undefined) delete process.env.OMA_WORKSPACE_SOCKET;
+    else process.env.OMA_WORKSPACE_SOCKET = previous;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(directory, { recursive: true, force: true });
+  });
+  await new Promise<void>((resolve, reject) => server.once("error", reject).listen(socketPath, resolve));
+  process.env.OMA_WORKSPACE_SOCKET = socketPath;
+
+  const input = { ...selection, revision: "a".repeat(64), composioUrl, modelKey: "sk-fixture-virtual", composioKey: "omat_tools_fixture" };
+  // Without a named header the prefix rule still applies.
+  assert.match((await saveStandaloneModel(input, { requireKey: true })).error ?? "", /ak_ or ck_/);
+  assert.match((await saveStandaloneModel({ ...input, composioHeader: "authorization" })).error ?? "", /Check the provider/);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await saveStandaloneModel({ ...input, composioHeader: "x-api-key" }, { requireKey: true }), { models });
+  assert.deepEqual(calls, [
+    { path: "/workspace/agents/model", body: { ...selection, revision: input.revision, composioUrl, setModelKey: true, setComposioKey: "x-api-key" } },
+    { path: "/workspace/agents/default/sync", body: {
+      revision: revisions.default, env: { HERMES_MODEL_API_KEY: "sk-fixture-virtual", COMPOSIO_API_KEY: "omat_tools_fixture" },
+    } },
+    { path: "/workspace/agents/maintenance/sync", body: { revision: revisions.maintenance, env: { HERMES_MODEL_API_KEY: "sk-fixture-virtual" } } },
+  ]);
+});

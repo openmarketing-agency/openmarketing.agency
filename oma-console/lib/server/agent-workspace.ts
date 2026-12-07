@@ -436,6 +436,8 @@ const standaloneModelUpdate = z.object({
   reasoningEffort,
   composioUrl: modelBaseUrl.default(""),
   composioKey: keyValue.transform((value) => value.trim()).default(""),
+  /** Hosted installs whose gateway keys have no Composio prefix name the header; the setup form never sends it. */
+  composioHeader: z.enum(["x-api-key", "x-consumer-api-key"]).optional(),
 });
 const standaloneIds = ["default", "maintenance"] as const;
 /** Composio project keys (ak_) authenticate with x-api-key and consumer keys (ck_) with x-consumer-api-key. */
@@ -454,10 +456,10 @@ export async function saveStandaloneModel(input: unknown, { requireKey = false }
       : field === "composioUrl" ? "Enter your Composio MCP URL. Use HTTPS without a query string."
       : "Check the provider, model ID, reasoning effort, and API keys." };
   }
-  const { modelKey, composioKey, composioUrl, ...settings } = parsed.data;
+  const { modelKey, composioKey, composioUrl, composioHeader: namedHeader, ...settings } = parsed.data;
   if (requireKey && !modelKey) return { error: "Enter your provider API key to set up both agents." };
   if (composioKey && !composioUrl) return { error: "Enter the Composio MCP URL with its API key." };
-  const header = composioKey ? composioHeader(composioKey) : undefined;
+  const header = composioKey ? namedHeader ?? composioHeader(composioKey) : undefined;
   if (composioKey && !header) return { error: "Enter a Composio API key that starts with ak_ or ck_." };
   try {
     const { revisions } = standaloneRevisions.parse(await workspaceRequest("/workspace/agents/model", {
