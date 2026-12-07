@@ -1,6 +1,6 @@
 # Social publishing
 
-How social and community campaigns pick the account, get media, wait out platform limits and handle refusals. Each platform's specifics are in `channels/<channel>.md`; OMA checks saved drafts against `hermes_cli/oma_campaigns/schemas/platform-rules.json`.
+How social and community campaigns pick the account, set when each publication goes live, get media, wait out platform limits and handle refusals. Each platform's specifics are in `channels/<channel>.md`; OMA checks saved drafts against `hermes_cli/oma_campaigns/schemas/platform-rules.json`.
 
 ## Which account posts
 
@@ -11,6 +11,16 @@ The agent chooses the destination before saving. OMA delivers only to the accoun
 3. **Read back:** Record each publication ID and destination. An options list by itself does not route or duplicate a draft. If one delivery needs a retry, use its own publication ID.
 
 Plans, jobs and personas name the platform ("the connected Instagram account") or a verified, specified target, not a handle copied from brand research. The publisher verifies write access to the exact approved account and sends only the approved revision unchanged.
+
+## When it goes live
+
+Every `publications save` needs `scheduled_at`, including unrouted drafts and updates with `--id`/`--revision`. It is the exact go-live time as an ISO-8601 timestamp with an explicit offset, for example `2035-01-01T09:30:00+05:45`. OMA refuses a save without it, or with a time more than 15 minutes in the past.
+
+- **Orchestrator:** State the exact go-live time on every task that produces a publication. Take it from the plan, or choose a good time for the platform and audience in the brand's time zone. Before you choose, read the times already taken with `hermes --run-module hermes_cli.oma_campaigns.publications calendar [--days N]` (default 14, at most 62) and space out posts on the same account. For a reply or anything urgent, say to post as soon as approved.
+- **Writer:** Save the time on the task. If the task has none, choose one the same way and note it on the task. For a reply or anything urgent, use the current time.
+- **Update:** Keep the `scheduled_at` that `publications show <id>` returns unless the task moves it. A reviewer may have changed it in the Console Calendar.
+
+OMA holds delivery until that time and shows it on the Console Calendar. A publication approved after its time goes out once it is approved.
 
 ## Media before words
 

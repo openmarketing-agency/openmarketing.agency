@@ -5,7 +5,7 @@
 import { createContext, Suspense, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { ChevronRight, CircleAlert, ClipboardCheck, Eye, LayoutGrid, ListTodo, LogOut, Menu, MessageSquare, Megaphone, PanelLeft, Plug, Settings, X } from "lucide-react";
+import { CalendarDays, ChevronRight, CircleAlert, ClipboardCheck, Eye, LayoutGrid, ListTodo, LogOut, Menu, MessageSquare, Megaphone, PanelLeft, Plug, Settings, X } from "lucide-react";
 
 import { logoutAction } from "@/app/actions/auth";
 import { Brand } from "@/components/brand";
@@ -19,6 +19,7 @@ const destinations = [
   { href: "/tasks", label: "Tasks", icon: ListTodo },
   { href: "/incidents", label: "Incidents", icon: CircleAlert },
   { href: "/approvals", label: "Approvals", icon: ClipboardCheck },
+  { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/previews", label: "Assets", icon: Eye },
   { href: "/apps", label: "Apps", icon: LayoutGrid },
   { href: "/external-mcps", label: "External MCPs", icon: Plug },

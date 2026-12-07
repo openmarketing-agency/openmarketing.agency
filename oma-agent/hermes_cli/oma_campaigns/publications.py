@@ -37,6 +37,7 @@ _OFFSET_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?:
 _MAX_DRAFT_BYTES = 96 * 1024
 MAX_DELIVERY_WAITS = 3
 _MAX_WAIT = timedelta(days=7)
+_SCHEDULE_GRACE = timedelta(minutes=15)
 NEXT_STEPS = ("manual", "wait_for_message", "revise", "reconnect", "already_listed", "needs_input", "account_password",
               "paid_only", "sign_in_only", "site_broken")
 # Directories OMA does not list on: recorded so they are never drafted again, and paid ones asked about at the end.
@@ -73,6 +74,19 @@ def _canonical_schedule(value: object) -> str:
 
 def _schedule(row: sqlite3.Row) -> str | None:
     return row["scheduled_at"] if "scheduled_at" in row.keys() else None
+
+
+def _release_time(draft: dict) -> str:
+    """Every saved publication says exactly when it goes live. A time just past means as soon as it is approved."""
+    if "scheduled_at" not in draft:
+        raise PublicationError(422, "Add scheduled_at: the exact time this should go live, as an ISO-8601 timestamp with "
+                                    "a UTC offset (for example 2035-01-01T09:30:00+05:45). Use the time the task gives; "
+                                    "for a reply or anything urgent, use the current time.")
+    scheduled_at = _canonical_schedule(draft["scheduled_at"])
+    if datetime.fromisoformat(scheduled_at) < datetime.fromisoformat(_now()) - _SCHEDULE_GRACE:
+        raise PublicationError(422, "scheduled_at is in the past. Choose when this should go live: a future time, or "
+                                    "the current time for a reply or anything urgent.")
+    return scheduled_at
 
 
 def _waiting(scheduled_at: str | None) -> bool:
@@ -158,7 +172,7 @@ def _view(row: sqlite3.Row) -> dict:
         **({"directory_terms_url": _directory_terms(draft)} if _directory_terms(draft) else {}),
         **({"directory_captcha": captcha} if (captcha := _directory_captcha(draft)) else {}),
         **({"person_step": step} if (step := _person_step(row)) else {}),
-        **({"schedule_editable": True} if row["status"] == "pending_approval" else {}),
+        **({"schedule_editable": True} if row["status"] in ("draft", "pending_approval") else {}),
     }
 
 
@@ -255,6 +269,94 @@ def _publication_task_states(home: Path, board: str, task_ids: list[str]) -> dic
         return None
 
 
+_CALENDAR_SPAN = timedelta(days=62)
+_CALENDAR_LIMIT = 500
+# Only these go out without a release time (once approved), so the calendar lists them as unscheduled.
+_OPEN_STATUSES = ("draft", "pending_approval", "approved", "publishing")
+
+
+def _calendar_rows(conn: sqlite3.Connection, start: str, end: str) -> list[sqlite3.Row]:
+    # Timestamps are stored as canonical UTC ISO strings, so they compare in time order as text.
+    columns = {entry[1] for entry in conn.execute("PRAGMA table_info(publications)")}
+    scheduled = "p.scheduled_at" if "scheduled_at" in columns else "NULL"
+    published = "COALESCE(json_extract(p.result, '$.published_at'), p.updated_at)"
+    open_slots = ",".join("?" for _ in _OPEN_STATUSES)
+    return conn.execute(
+        _SELECT + f" WHERE (p.status = 'published' AND {published} >= ? AND {published} < ?)"
+        f" OR (p.status != 'published' AND {scheduled} >= ? AND {scheduled} < ?)"
+        f" OR (p.status IN ({open_slots}) AND {scheduled} IS NULL) ORDER BY p.seq DESC LIMIT ?",
+        (start, end, start, end, *_OPEN_STATUSES, _CALENDAR_LIMIT + 1),
+    ).fetchall()
+
+
+def _calendar_item(campaign_id: str, config: dict, view: dict) -> dict:
+    content, account, result = view.get("content") or {}, view.get("account") or {}, view.get("result") or {}
+    published = view["status"] == "published"
+    at = (result.get("published_at") or view["updated_at"]) if published else view["scheduled_at"]
+    return {
+        "campaign_id": campaign_id, "campaign_name": config.get("name", campaign_id),
+        **{key: view[key] for key in ("id", "revision", "status", "kind", "task_id", "scheduled_at",
+                                      "schedule_version", "created_at", "updated_at")},
+        "platform": view.get("platform"),
+        "account": {key: account[key] for key in ("id", "name", "handle") if key in account} or None,
+        "title": content.get("title"), "excerpt": content.get("text", "")[:280],
+        "media_count": len(content.get("media") or []),
+        "approval_source": (view.get("approval") or {}).get("source"),
+        "url": result.get("url"), "error": result.get("error"),
+        "schedule_editable": bool(view.get("schedule_editable")),
+        "calendar_at": at, "calendar_basis": "published" if published else "scheduled" if at else "unscheduled",
+    }
+
+
+def _calendar_campaign(home: Path, campaign_id: str, start: str, end: str) -> tuple[list[dict], bool]:
+    directory, config = _campaign(home, campaign_id)
+    with connect_campaign_data(directory) as conn:
+        rows = _calendar_rows(conn, start, end) if conn else []
+    items = [_calendar_item(campaign_id, config, _view(row)) for row in rows[:_CALENDAR_LIMIT]]
+    held = [item["task_id"] for item in items if item["status"] == "approved" and item["scheduled_at"] and item["task_id"]]
+    board = config.get("kanban_board")
+    states = _publication_task_states(home, board, held) if held and board else None
+    for item in items:
+        state, hold = (states or {}).get(item["task_id"], (None, False))
+        if item["status"] == "approved" and item["scheduled_at"] and hold and state == "scheduled":
+            # Only a release hold that has not started can move; the same rule as the Approvals queue.
+            item["schedule_editable"] = True
+    return items, len(rows) > _CALENDAR_LIMIT
+
+
+def calendar_publications(home: Path, start: str, end: str, *, campaign_id: str | None = None) -> dict:
+    """Saved publications on the calendar: when each goes live (its release time) or went live (published), between
+    ``start`` and ``end``, plus open ones with no release time yet, which go out as soon as they are approved."""
+    start, end = _canonical_schedule(start), _canonical_schedule(end)
+    if not datetime.fromisoformat(start) < datetime.fromisoformat(end) <= datetime.fromisoformat(start) + _CALENDAR_SPAN:
+        raise PublicationError(422, "Choose a calendar range that ends after it starts, at most 62 days long.")
+    campaigns = _campaigns_dir(home)
+    ids = [campaign_id] if campaign_id is not None else sorted(
+        entry.name for entry in campaigns.iterdir() if entry.is_dir() and not entry.name.startswith(".")
+    ) if campaigns.is_dir() else []
+    items, unavailable, truncated = [], [], False
+    for current in ids:
+        try:
+            found, more = _calendar_campaign(home, current, start, end)
+        except PublicationError as exc:
+            if campaign_id is not None:
+                raise
+            # A folder without a campaign record is not a campaign; a broken one is reported, not hidden.
+            if exc.status != 404:
+                unavailable.append(current)
+            continue
+        except (ValueError, OSError, sqlite3.Error):
+            if campaign_id is not None:
+                raise
+            unavailable.append(current)
+            continue
+        items += found
+        truncated = truncated or more
+    items.sort(key=lambda item: (item["calendar_at"] is None, item["calendar_at"] or "", item["campaign_id"], item["id"]))
+    return {"start": start, "end": end, "publications": items[:_CALENDAR_LIMIT],
+            "truncated": truncated or len(items) > _CALENDAR_LIMIT, "unavailable_campaigns": unavailable}
+
+
 def _draft_json(draft: dict) -> str:
     validate_record("publication", draft, "Draft")
     payload = json.dumps(draft, ensure_ascii=False, sort_keys=True)
@@ -319,8 +421,8 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
     if publication_id is None and revision is not None:
         raise PublicationError(422, "A new publication has no previous revision.")
     scheduled_at = None
-    if isinstance(draft, dict) and "scheduled_at" in draft:
-        scheduled_at = _canonical_schedule(draft["scheduled_at"])
+    if isinstance(draft, dict):
+        scheduled_at = _release_time(draft)
         # Timing is mutable metadata, never part of the approved content/destination bytes.
         draft = {key: value for key, value in draft.items() if key != "scheduled_at"}
     draft = account_choice.resolve(draft) if isinstance(draft, dict) else draft
@@ -362,8 +464,8 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
                          "approved_by = NULL, task_id = NULL, claim_token = NULL, result = NULL, "
                          "chosen_account = NULL, delivery_attempts = 0, retry_reason = NULL WHERE id = ?",
                          (revision, status, at, at if automatic else None, item_id))
-        conn.execute("UPDATE publications SET scheduled_at = ?, schedule_version = ? WHERE id = ?",
-                     (scheduled_at, int(scheduled_at is not None), item_id))
+        conn.execute("UPDATE publications SET scheduled_at = ?, schedule_version = 1 WHERE id = ?",
+                     (scheduled_at, item_id))
         conn.execute("INSERT INTO publication_revisions VALUES (?, ?, ?)", (item_id, revision, payload))
         record = _view(_row(conn, item_id))
     if automatic:
@@ -449,8 +551,8 @@ def _edit_schedule(home: Path, campaign_id: str, publication_id: str, revision: 
         row = _row(conn, publication_id)
         _check_revision(row, revision)
         _check_schedule_version(row, schedule_version)
-        if status not in ("approved", "pending_approval") or row["status"] != status:
-            raise PublicationError(409, "This publication is no longer awaiting approval or held for release.")
+        if status not in ("draft", "approved", "pending_approval") or row["status"] != status:
+            raise PublicationError(409, "This publication is no longer a draft, awaiting approval or held for release.")
         if status == "approved":
             if not row["task_id"] or not _schedule(row):
                 raise PublicationError(409, "This publication no longer has a release hold.")
@@ -1097,12 +1199,17 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     save = commands.add_parser("save", help="Submit a draft (JSON on stdin)",
-        epilog="Optionally include scheduled_at as an ISO-8601 timestamp with an explicit UTC offset. "
+        epilog="scheduled_at is required: the exact time the publication should go live, as an ISO-8601 timestamp with "
+               "an explicit UTC offset; the current time for a reply or anything urgent. It is shown on the campaign "
+               "calendar and OMA holds delivery until then. "
                "Choose one connected destination as account per save. Without an account, OMA saves a draft. "
                "To publish to more than one account, submit a separate publication for each. Replies also require a target.")
     save.add_argument("--id")
     save.add_argument("--revision", type=int)
     commands.add_parser("show", help="Read a saved publication or draft by ID").add_argument("id")
+    calendar = commands.add_parser("calendar", help="List this campaign's publications by release time, from now")
+    calendar.add_argument("--days", type=int, default=14, choices=range(1, 63), metavar="1-62",
+                          help="How many days ahead to read (default 14)")
     facts = commands.add_parser("facts", help="Read the answers saved for listing forms")
     facts.add_argument("--save", action="store_true",
                        help="Save answers you worked out, as {\"<question>\": \"<answer>\"} on stdin, and queue "
@@ -1122,6 +1229,10 @@ def main(argv=None) -> int:
             result = (save_publication(*scope, _input(), publication_id=args.id, revision=args.revision)
                       if args.command == "save" else get_publication(*scope, args.id))
             result = _with_approval_link(*scope[:2], result)
+        elif args.command == "calendar":
+            start = datetime.fromisoformat(_now())
+            result = calendar_publications(scope[0], start.isoformat(), (start + timedelta(days=args.days)).isoformat(),
+                                           campaign_id=scope[1])
         elif args.command == "facts":
             result = (remember_facts(scope[0], scope[1], _input()) if args.save
                       else {"facts": listing_facts(scope[0], scope[1])})

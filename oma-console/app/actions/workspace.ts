@@ -173,6 +173,7 @@ export async function updateCampaignPublicationAction(
     return { error: error instanceof WorkspaceRequestError ? error.message : "Couldn’t update the publication." };
   } finally {
     revalidatePath("/approvals");
+    revalidatePath("/calendar");
   }
 }
 

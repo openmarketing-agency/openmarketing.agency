@@ -211,15 +211,77 @@ export async function finishCampaignPersonStep(campaignId: string, id: string, i
 
 const reviewedSchedule = z.object({ revision: publicationRevision, schedule_version: publicationScheduleVersion,
   status: z.enum(["pending_approval", "approved"]) });
+// A draft's release time can move too; it may not name its destination yet, so only its timing is checked.
+const scheduleUpdate = z.object({ id: publicationId, revision: publicationRevision,
+  status: z.enum(["draft", "pending_approval", "approved"]), scheduled_at: publicationScheduleTimestamp.nullish(),
+  schedule_version: publicationScheduleVersion });
 
 export async function changeCampaignPublicationSchedule(campaignId: string, id: string, input: unknown) {
-  const reviewed = reviewedSchedule.extend({ scheduled_at: publicationScheduleTimestamp }).safeParse(input);
+  if (!workspaceId.safeParse(campaignId).success || !publicationId.safeParse(id).success) {
+    throw new WorkspaceRequestError(404, "Publication not found.");
+  }
+  const reviewed = reviewedSchedule.extend({ status: z.enum(["draft", "pending_approval", "approved"]),
+    scheduled_at: publicationScheduleTimestamp }).safeParse(input);
   if (!reviewed.success) throw new WorkspaceRequestError(422, "Choose a valid release time and try again.");
-  return mutateWorkspacePublication(campaignId, id, "schedule", reviewed.data);
+  const path = `/workspace/campaigns/${campaignId}/publications/${id}/schedule`;
+  const result = scheduleUpdate.safeParse(await workspaceRequest(path, reviewed.data, "POST"));
+  if (!result.success || result.data.id !== id || result.data.revision !== reviewed.data.revision
+    || result.data.schedule_version !== reviewed.data.schedule_version + 1) {
+    throw new WorkspaceRequestError(502, "The agent workspace returned an invalid publication update.");
+  }
+  return result.data;
 }
 
 export async function postCampaignPublicationNow(campaignId: string, id: string, input: unknown) {
   const reviewed = reviewedSchedule.extend({ approver: z.string().min(1).max(128) }).safeParse(input);
   if (!reviewed.success) throw new WorkspaceRequestError(422, "Refresh and review the publication before posting now.");
   return mutateWorkspacePublication(campaignId, id, "post-now", reviewed.data);
+}
+
+const calendarItem = z.object({
+  campaign_id: workspaceId, campaign_name: z.string(), id: publicationId, revision: publicationRevision,
+  status: z.enum(["draft", "pending_approval", "approved", "publishing", "published", "failed"]),
+  kind: z.enum(["post", "reply", "directory-listing", "product-launch"]), platform: z.string().nullish(),
+  account: z.object({ id: z.string(), name: z.string().optional(), handle: z.string().optional() }).nullish(),
+  title: z.string().nullish(), excerpt: z.string(), media_count: z.number().int().nonnegative(),
+  approval_source: z.enum(["human", "automatic"]).nullish(), url: z.string().nullish(), error: z.string().nullish(),
+  scheduled_at: publicationScheduleTimestamp.nullish(), schedule_version: publicationScheduleVersion,
+  schedule_editable: z.boolean(), calendar_at: z.iso.datetime({ offset: true }).nullable(),
+  calendar_basis: z.enum(["scheduled", "published", "unscheduled"]),
+}).transform((item) => ({
+  campaignId: item.campaign_id, campaignName: item.campaign_name, id: item.id, revision: item.revision,
+  status: item.status, kind: item.kind, platform: item.platform ?? "",
+  account: item.account ? item.account.name || item.account.handle || item.account.id : "",
+  title: item.title ?? "", excerpt: item.excerpt, mediaCount: item.media_count,
+  approvalSource: item.approval_source ?? null, url: cmsLink(item.url ?? undefined), error: item.error ?? "",
+  scheduledAt: item.scheduled_at ?? null, scheduleVersion: item.schedule_version, scheduleEditable: item.schedule_editable,
+  at: item.calendar_at, basis: item.calendar_basis,
+}));
+const calendarPage = z.object({
+  start: z.string(), end: z.string(), publications: z.array(z.unknown()), truncated: z.boolean(),
+  unavailable_campaigns: z.array(z.string()),
+});
+
+export type CalendarPublication = z.infer<typeof calendarItem>;
+export type PublicationCalendar = {
+  publications: CalendarPublication[]; skipped: number; truncated: boolean; unavailableCampaigns: string[];
+};
+
+/** Every saved publication between start and end, by when it goes (or went) live, plus open ones with no time yet. */
+export async function loadPublicationCalendar(range: { start: string; end: string; campaign?: string }): Promise<PublicationCalendar> {
+  const query = z.object({ start: publicationScheduleTimestamp, end: publicationScheduleTimestamp,
+    campaign: workspaceId.optional() }).safeParse(range);
+  if (!query.success) throw new WorkspaceRequestError(422, "Choose a valid calendar range.");
+  const params = new URLSearchParams({ start: query.data.start, end: query.data.end });
+  if (query.data.campaign) params.set("campaign", query.data.campaign);
+  const page = calendarPage.safeParse(await workspaceRequest("/workspace/calendar?" + params));
+  if (!page.success) throw new WorkspaceRequestError(502, "Couldn’t read the publication calendar.");
+  const publications: CalendarPublication[] = [];
+  let skipped = 0;
+  for (const item of page.data.publications) {
+    const parsed = calendarItem.safeParse(item);
+    if (parsed.success) publications.push(parsed.data);
+    else skipped++;
+  }
+  return { publications, skipped, truncated: page.data.truncated, unavailableCampaigns: page.data.unavailable_campaigns };
 }

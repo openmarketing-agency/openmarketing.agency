@@ -1,6 +1,7 @@
 """Exercise local OMA campaign provisioning with native profile operations."""
 
 from contextlib import closing
+from datetime import UTC, datetime
 import json
 import os
 import sqlite3
@@ -17,6 +18,11 @@ bundle = oma_campaign_fixtures.bundle
 DEMO_AGENTS = oma_campaign_fixtures.DEMO_AGENTS
 DEMO_ROSTER = (*DEMO_AGENTS, "demo__analyst")
 BASE_TOOLSETS = {"file", "terminal", "web", "skills", "memory", "session_search", "browser"}
+
+
+def _release_now() -> str:
+    """A publication's release time meaning "as soon as it is approved"."""
+    return datetime.now(UTC).isoformat()
 
 
 def test_create_campaign_provisions_a_paused_team_and_empty_board(bundle, capsys, tmp_path):
@@ -133,10 +139,11 @@ def test_already_installed_campaign_without_publisher_is_left_unchanged(bundle, 
 
     draft = save_publication(home, "demo", "demo__worker", {
         "kind": "post", "content": {"text": "A saved post."}, "platform": "linkedin", "account": {"id": "company-123"},
+        "scheduled_at": _release_now(),
     })
     assert draft["status"] == "pending_approval"
     with pytest.raises(PublicationError, match="Install the campaign's publisher"):
-        approve_publication(home, "demo", draft["id"], draft["revision"], "operator")
+        approve_publication(home, "demo", draft["id"], draft["revision"], "operator", schedule_version=draft["schedule_version"])
     with connect_closing(board="campaign-demo") as conn:
         assert not kanban_db.list_tasks(conn)
 
@@ -329,7 +336,8 @@ def test_campaign_publications_handoff(bundle, capsys, mode, legacy):
 
     platform = "reddit" if mode == "yolo" else "x"
     draft = {"platform": platform, "kind": "reply", "account": {"id": "connected-42", "handle": "demo"},
-             "content": {"text": "Thanks!\nHere is the detail."}, "target": {"id": "987", "text": "Question?"}}
+             "content": {"text": "Thanks!\nHere is the detail."}, "target": {"id": "987", "text": "Question?"},
+             "scheduled_at": _release_now()}
     saved = save_publication(home, "demo", "demo__worker", draft)
     item = saved["id"]
     if mode == "yolo":
@@ -345,9 +353,9 @@ def test_campaign_publications_handoff(bundle, capsys, mode, legacy):
         saved = save_publication(home, "demo", "demo__worker", draft, publication_id=item, revision=1)
         with pytest.raises(PublicationError, match="changed"):
             approve_publication(home, "demo", item, 1, "owner")
-        saved = approve_publication(home, "demo", item, 2, "owner")
+        saved = approve_publication(home, "demo", item, 2, "owner", schedule_version=saved["schedule_version"])
         assert saved["approval"]["source"] == "human" and saved["approval"]["by"] == "owner"
-        assert approve_publication(home, "demo", item, 2, "owner")["task_id"] == saved["task_id"]
+        assert approve_publication(home, "demo", item, 2, "owner", schedule_version=1)["task_id"] == saved["task_id"]
     if legacy:
         data_path.rename(legacy_path)
         assert list_publications(home, "demo")["publications"] == [saved]
@@ -425,7 +433,7 @@ def test_campaign_keeps_unaddressed_content_out_of_approvals_until_completed(bun
     assert main(["lifecycle", "demo", "resumed"]) == 0
     scope = (home, "demo")
     author = (*scope, "demo__worker")
-    body = {"kind": "reply", "content": {"text": "Finished copy without publishing access."}}
+    body = {"kind": "reply", "content": {"text": "Finished copy without publishing access."}, "scheduled_at": _release_now()}
     draft = publications.save_publication(*author, body)
     item = draft["id"]
     assert draft["status"] == "draft" and draft["approval"] is None and draft["task_id"] is None
@@ -451,8 +459,15 @@ def test_campaign_keeps_unaddressed_content_out_of_approvals_until_completed(bun
         assert queued["status"] == "pending_approval" and not queued["task_id"]
         with pytest.raises(publications.PublicationError, match="changed"):
             publications.approve_publication(*scope, item, 2, "owner")
-        queued = publications.approve_publication(*scope, item, 3, "owner")
+        queued = publications.approve_publication(*scope, item, 3, "owner", schedule_version=queued["schedule_version"])
     assert queued["status"] == "approved" and queued["task_id"]
+    from hermes_cli.kanban_db_connect import connect_closing
+    from hermes_cli.kanban_db_dispatch import dispatch_once
+
+    with connect_closing(board="campaign-demo") as conn:  # the publisher claims from its running task
+        spawned = []
+        dispatch_once(conn, board="campaign-demo", spawn_fn=lambda card, *_: spawned.append(card.id))
+        assert spawned == [queued["task_id"]]
     claim = publications.claim_publication(*scope, "demo__publisher", item, 3)
     assert {key: claim[key] for key in addressed} == addressed
 
@@ -478,7 +493,8 @@ def test_saving_draft_preserves_publications_in_pre_upgrade_database(bundle):
     previous = list_publications(home, "demo")["publications"]
     assert previous[0]["id"] == item and previous[0]["revision"] == 2
     assert not (directory / "data.sqlite3").exists()
-    draft = save_publication(home, "demo", "demo__worker", {"kind": "post", "content": {"text": "Keep me"}})
+    draft = save_publication(home, "demo", "demo__worker", {"kind": "post", "content": {"text": "Keep me"},
+                                                            "scheduled_at": _release_now()})
     assert draft["status"] == "draft"
     assert list_publications(home, "demo", limit=1)["publications"] == previous
     with closing(sqlite3.connect(directory / "data.sqlite3")) as conn:
@@ -557,6 +573,17 @@ def test_campaign_blocker_guidance_scopes_board_review_to_orchestrator_and_syncs
         assert path.read_text(encoding="utf-8").split(heading, 1)[1] == after
 
 
+def test_orchestrator_gives_each_publication_its_go_live_time_and_writers_must_save_it(bundle):
+    home, _, main = bundle
+    assert main(["install", "demo"]) == 0
+    souls = {role: (home / f"profiles/demo__{role}/SOUL.md").read_text(encoding="utf-8")
+             for role in ("orchestrator", "worker", "publisher", "analyst")}
+    for role, soul in souls.items():
+        assert ("states its exact go-live time" in soul) == (role == "orchestrator")
+        assert ("Every save needs `scheduled_at`" in soul) == (role in ("orchestrator", "worker"))
+    assert "publications calendar" in souls["orchestrator"]
+
+
 def test_resaving_ready_publication_in_yolo_auto_approves_and_assigns_latest_revision(bundle):
     from hermes_cli import kanban_db
     from hermes_cli.kanban_db_connect import connect_closing
@@ -565,7 +592,8 @@ def test_resaving_ready_publication_in_yolo_auto_approves_and_assigns_latest_rev
     home, _, main = bundle
     assert main(["install", "demo"]) == 0
     author = (home, "demo", "demo__worker")
-    body = {"kind": "post", "platform": "x", "account": {"id": "connected"}, "content": {"text": "First revision"}}
+    body = {"kind": "post", "platform": "x", "account": {"id": "connected"}, "content": {"text": "First revision"},
+            "scheduled_at": _release_now()}
     first = save_publication(*author, body)
     assert first["status"] == "pending_approval" and first["task_id"] is None
     assert main(["mode", "demo", "yolo"]) == 0
@@ -597,7 +625,8 @@ def test_interrupted_publication_handoff_recovers_one_publisher_card(bundle, mon
     assert main(["install", "demo"]) == 0
     assert main(["mode", "demo", mode]) == 0
     assert main(["lifecycle", "demo", "resumed"]) == 0
-    draft = {"kind": "post", "platform": "x", "account": {"id": "connected"}, "content": {"text": "Original copy"}}
+    draft = {"kind": "post", "platform": "x", "account": {"id": "connected"}, "content": {"text": "Original copy"},
+             "scheduled_at": _release_now()}
     saved = publications.save_publication(home, "demo", "demo__worker", draft) if mode != "yolo" else None
     if saved:
         assert saved["status"] == "pending_approval" and saved["task_id"] is None
@@ -615,7 +644,8 @@ def test_interrupted_publication_handoff_recovers_one_publisher_card(bundle, mon
     with monkeypatch.context() as fault:
         fault.setattr(kanban_db, "create_task", interrupted)
         if saved:
-            response = publications.approve_publication(home, "demo", saved["id"], saved["revision"], "operator")
+            response = publications.approve_publication(home, "demo", saved["id"], saved["revision"], "operator",
+                                                        schedule_version=saved["schedule_version"])
         else:
             response = publications.save_publication(home, "demo", "demo__worker", draft)
     [stranded] = publications.list_publications(home, "demo")["publications"]
@@ -720,6 +750,7 @@ def test_campaign_analyst_refresh_runs_in_approve_and_saves_data(bundle, analyst
     assert main(["lifecycle", "demo", "resumed"]) == 0
     save_publication(home, "demo", "demo__worker", {
         "platform": "x", "kind": "post", "account": {"id": "connected"}, "content": {"text": "Draft"},
+        "scheduled_at": _release_now(),
     })
     initial = analytics_status(home, "demo")
     assert initial["state"] == "queued" and not initial["running"]
