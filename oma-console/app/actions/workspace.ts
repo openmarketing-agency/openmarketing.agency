@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/dal";
-import { answerCampaignPublication, approveCampaignPublication, finishCampaignPersonStep, changeCampaignPublicationSchedule, postCampaignPublicationNow } from "@/lib/server/agent-publications";
+import { answerCampaignPublication, answerListingAccount, approveCampaignPublication, finishCampaignPersonStep, changeCampaignPublicationSchedule, postCampaignPublicationNow } from "@/lib/server/agent-publications";
 import { completeAgentSetup, needsAgentSetup, requireAgentSetup } from "@/lib/server/agent-setup";
 import { saveCampaignIntegrationConnection, updateCampaignIntegrations, type IntegrationBinding } from "@/lib/server/agent-workspace";
 import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-setup";
@@ -142,6 +142,13 @@ export async function updateCampaignPublicationAction(
     if (operation === "person-done") {
       await finishCampaignPersonStep(campaignId, publicationId, { revision: reviewed.revision, approver: user.id });
       return { message: "Thanks. The publisher is carrying on." };
+    }
+    if (operation === "account") {
+      const password = form.get("password");
+      const answered = await answerListingAccount(campaignId, publicationId, form.get("reset") === "true"
+        ? { revision: reviewed.revision, approver: user.id, reset: true }
+        : { revision: reviewed.revision, approver: user.id, password: typeof password === "string" ? password : "" });
+      return { message: answered.task_id ? "Thanks. The listing is queued again." : "Saved · waiting for publisher" };
     }
     if (operation === "answer") {
       const questions = form.getAll("question");

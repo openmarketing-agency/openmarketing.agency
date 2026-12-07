@@ -197,6 +197,15 @@ def reserve(home: Path, *, campaign_id: str, publication_id: str, revision: int,
         return _row(conn, publication_id)
 
 
+
+def release_blocked(home: Path, publication_id: str) -> bool:
+    """Forget a blocked attempt, so a listing a person unblocked is reserved and sent again."""
+    with _connect(home, write=True) as conn:
+        if conn is None:
+            return False
+        return conn.execute("DELETE FROM attempts WHERE publication_id = ? AND state = 'blocked'",
+                            (publication_id,)).rowcount > 0
+
 def get(home: Path, publication_id: str, *, campaign_id: str | None = None) -> dict | None:
     """Read one internal attempt. Callers must exclude private columns from output."""
     with _connect(home) as conn:

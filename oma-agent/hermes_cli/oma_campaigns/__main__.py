@@ -83,8 +83,8 @@ def main(argv=None) -> int:
                                       help="Get the publisher's account for a catalog directory, creating its password once")
     web_account.add_argument("directory_id")
     web_account.add_argument("email", help="The connected Gmail address used for the listing")
-    web_account.add_argument("--mark", choices=("registered", "confirmed"),
-                             help="Record that the account was registered or its email confirmed")
+    web_account.add_argument("--mark", choices=("registered", "confirmed", "reset"),
+                             help="Record that the account was registered, its email confirmed, or its password reset")
     imap = commands.add_parser("directory-imap",
                                help="Save IMAP access for a listing inbox that is not on Gmail (JSON on stdin)")
     imap.add_argument("email")

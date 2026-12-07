@@ -135,17 +135,22 @@ def directory_account(home: Path, directory_id: str, email: str, *, gmail: Direc
         if created:
             account = {"password": _password(), "created_at": int(time())}
             accounts[key] = account
-    return {
+    result = {
         "directory": directory_id, "name": entry["name"], "email": email, "password": account["password"],
         "created": created, "submission_url": entry.get("submission_url") or entry.get("website"),
         "sign_in": entry.get("sign_in", []), "captcha": entry.get("captcha"), "cost": entry.get("cost"),
     }
+    if account.get("reset_requested_at") and not account.get("reset_at"):
+        # The person chose a reset: use the directory's "Forgot password" link with the inbox command, set exactly
+        # this password, then run directory-account again with --mark reset.
+        result["reset_password"] = True
+    return result
 
 
 def record_account(home: Path, directory_id: str, email: str, state: str) -> dict:
     """Remember whether the account was registered or confirmed, so later runs sign in instead."""
-    if state not in {"registered", "confirmed"}:
-        raise ValueError("Account state must be registered or confirmed.")
+    if state not in {"registered", "confirmed", "reset"}:
+        raise ValueError("Account state must be registered, confirmed or reset.")
     key = f"{directory_id}:{email.strip().lower()}"
     with _locked_accounts(home) as accounts:
         if key not in accounts:

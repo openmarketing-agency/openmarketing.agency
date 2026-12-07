@@ -239,6 +239,60 @@ def test_azn8_uses_connected_gmail_and_publishes_only_after_verification(directo
     assert provider.published and live["result"]["url"] == "https://azn8.com/listing/demo"
 
 
+
+def test_a_directory_account_omas_password_cannot_open_is_answered_in_approvals(directory_campaign, tmp_path,
+                                                                                monkeypatch):
+    home, path = directory_campaign
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    monkeypatch.setenv("OMA_CONNECTOR_PRIVATE_DIR", str(private))
+    config = {**read_mapping(path), "integrations": ["gmail"],
+              "integration_connections": {"composio": {"source": "composio", "integrations": ["gmail"]}}}
+    atomic_config_replace(path, {**config, connection_state.APPLIED: connection_state.route_digest(config)})
+    mailbox = "maker@gmail.com"
+    publication_id = _prepare(home, {**DRAFT, "platform": "azn8", "account": {"id": mailbox},
+                                    "content": {"title": "Demo", "text": '{"tagline":"Approved tagline","description":"Copy"}'}})
+
+    class Provider(FixtureProvider):
+        def mailbox(self, address, account_id=None):
+            return "ca-pinned"
+
+        def status(self, url, submission_id=None, **kwargs):
+            return {"status": "missing"}
+
+        def submit(self, url, email, name, description, *, tagline):
+            raise DirectoryProviderError("AZN8 already has an account for maker@gmail.com, and OMA doesn't know its "
+                                         "password.", needs_action=True, next_step="account_password")
+
+    provider = Provider()
+    directory_listings.start_submission(home, "demo", PUBLISHER, publication_id, 1, provider=provider, now=100)
+    _tick(home, provider, 100)
+    waiting = publications.get_publication(home, "demo", PUBLISHER, publication_id)
+    assert waiting["status"] == "failed" and waiting["result"]["next_step"] == "account_password"
+    asked = publications.listing_account(home, "demo", publication_id)
+    assert asked["needs_password"] and asked["account"] is None
+
+    with pytest.raises(publications.PublicationError, match="Enter the password, or choose a reset"):
+        publications.answer_account(home, "demo", publication_id, 1, "operator", "pw", reset=True)
+    reopened = publications.answer_account(home, "demo", publication_id, 1, "operator", "Their-Password-1")
+    assert reopened["revision"] == 2 and reopened["status"] == "approved"
+    shown = publications.listing_account(home, "demo", publication_id)["account"]
+    assert (shown["password"], shown["origin"]) == ("Their-Password-1", "you")
+    # The blocked attempt is released, so the reopened revision is reserved and sent again.
+    assert directory_ledger.get(home, publication_id) is None
+    with pytest.raises(publications.PublicationError, match="not waiting for an account password"):
+        publications.answer_account(home, "demo", publication_id, 2, "operator", reset=True)
+
+    from hermes_cli.oma_workspace.server import WorkspaceError, campaign_listing_account
+    root = home / "oma"
+    assert campaign_listing_account(root, "demo", publication_id)["account"]["password"] == "Their-Password-1"
+    for request in ({"revision": 2, "approver": "operator"}, {"revision": 2, "approver": "operator", "password": "x",
+                                                              "reset": True}, {"revision": 2, "approver": "o", "extra": 1}):
+        with pytest.raises(WorkspaceError, match="Enter the password, or choose a reset"):
+            campaign_listing_account(root, "demo", publication_id, request)
+    with pytest.raises(WorkspaceError, match="not waiting for an account password"):
+        campaign_listing_account(root, "demo", publication_id, {"revision": 2, "approver": "operator", "reset": True})
+
 def test_another_directory_delivers_through_its_badge_route(directory_campaign):
     home, _ = directory_campaign
     exact = json.dumps({

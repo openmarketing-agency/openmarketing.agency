@@ -12,6 +12,7 @@ import { markdownText } from "@/lib/workspace-document";
 import { MarkdownContent } from "@/components/workspace-document";
 import { PublicationApproval } from "./publication-approval";
 import { ListingQuestions } from "./listing-questions";
+import { ListingPassword, ListingSignIn } from "./listing-account";
 import { directoryProgress, type DirectoryOwner } from "./directory-progress";
 import { ChromeSignIns, LiveBrowser } from "./live-browser";
 import { Button } from "@/components/ui/button";
@@ -38,8 +39,9 @@ type Filter = "pending" | "all";
 
 const entryKey = ({ campaignId, publication }: Entry) => campaignId + "/" + publication.id;
 function statusLabel(publication: CampaignPublication) {
-  const { status, awaitingPublisher, scheduledHold, platformWait, alreadyListed, needsInput, personStep } = publication;
+  const { status, awaitingPublisher, scheduledHold, platformWait, alreadyListed, needsInput, needsPassword, personStep } = publication;
   if (alreadyListed) return "Already listed · skipped";
+  if (needsPassword) return "Needs the account password";
   if (needsInput) return "Needs your input";
   if (personStep) return "Needs you in the browser";
   if (scheduledHold && platformWait) return "Waiting for a platform limit";
@@ -61,15 +63,18 @@ const ownerPill: Partial<Record<DirectoryOwner, string>> = { you: "pending_appro
 
 /** A skipped duplicate listing is not a delivery failure, so it gets a neutral pill. */
 const pillStatus = (publication: CampaignPublication) => {
-  const { status, alreadyListed, needsInput, personStep } = publication;
+  const { status, alreadyListed, needsInput, needsPassword, personStep } = publication;
   if (alreadyListed) return "skipped";
-  if (needsInput || personStep) return "pending_approval";
+  if (needsInput || needsPassword || personStep) return "pending_approval";
   const owner = listingProgress(publication)?.owner;
   return (owner && ownerPill[owner]) ?? status;
 };
 /** Waiting on the reviewer: a draft to approve, a listing's questions to answer, or a CAPTCHA in the browser. */
-const awaitsReviewer = ({ status, needsInput, personStep }: CampaignPublication) =>
-  status === "pending_approval" || !!needsInput || !!personStep;
+const awaitsReviewer = ({ status, needsInput, needsPassword, personStep }: CampaignPublication) =>
+  status === "pending_approval" || !!needsInput || !!needsPassword || !!personStep;
+// Routed directories without a username and password: their routes keep no sign-in to show.
+const keylessRoutes = new Set(["toolfound-mcp", "another-directory", "curlship", "nowfound", "awesome-tools", "saas-page",
+  "shapeless-directory", "feedmystartup", "indielineup", "theaitoolsdir", "thedevtoolsdir"]);
 
 const accountChoiceLabels: Record<string, string> = {
   only: "Only connected account", brand: "Matches the brand", chosen: "Chosen in Approvals",
@@ -174,7 +179,7 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
           <p>CurlShip builds the public listing from the approved product page.</p>}
         {publication.kind === "directory-listing" && publication.platform === "feedmystartup" &&
           <p>Recipient contact@feedmystartup.com</p>}
-        {progress && !publication.alreadyListed && !publication.needsInput && !publication.personStep &&
+        {progress && !publication.alreadyListed && !publication.needsInput && !publication.needsPassword && !publication.personStep &&
           <p role="status" className="directory-progress" data-owner={progress.owner} suppressHydrationWarning>
             <strong>{ownerLabels[progress.owner](directoryName(publication.platform))}</strong> {progress.explanation}
           </p>}
@@ -187,6 +192,10 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
           it here, in the publisher&rsquo;s browser.</p>}
         {publication.kind === "directory-listing" && (publication.directoryCaptcha || publication.personStep)
           && <ChromeSignIns campaignId={campaignId} />}
+        {publication.needsPassword && <ListingPassword key={revision} campaignId={campaignId} publicationId={publication.id}
+          revision={revision} message={publication.needsPassword.message} directory={directoryName(publication.platform)} />}
+        {publication.kind === "directory-listing" && !publication.needsPassword && !keylessRoutes.has(publication.platform)
+          && <ListingSignIn key={publication.id} campaignId={campaignId} publicationId={publication.id} />}
         {publication.needsInput && <ListingQuestions key={revision} campaignId={campaignId} publicationId={publication.id}
           revision={revision} message={publication.needsInput.message} questions={publication.needsInput.questions} />}
         {publication.alreadyListed && <p role="status">

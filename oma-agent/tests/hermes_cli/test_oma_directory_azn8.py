@@ -111,7 +111,7 @@ def test_register_verify_and_publish_free_listing_on_one_pinned_mailbox(setup, m
                      "/api/v1/listings", "/api/v1/listings"]
 
 
-def test_existing_account_is_left_alone_when_saved_password_cannot_sign_in(setup):
+def test_an_account_omas_password_cannot_sign_in_to_asks_the_person(setup):
     create_client, _ = setup
     calls = []
 
@@ -123,10 +123,73 @@ def test_existing_account_is_left_alone_when_saved_password_cannot_sign_in(setup
         return _json(401, {"code": "INVALID_EMAIL_OR_PASSWORD"})
 
     provider = create_client(handle)
-    with pytest.raises(DirectoryProviderError, match="saved sign-in did not match") as rejected:
+    with pytest.raises(DirectoryProviderError, match="doesn't know its password") as rejected:
         provider.submit(*_SUBMISSION, **_TAGLINE)
-    assert rejected.value.needs_action
+    assert rejected.value.needs_action and rejected.value.next_step == "account_password"
     assert calls == ["/api/v1/agents/register", "/api/auth/sign-in/email"]
+
+
+def test_the_persons_password_is_kept_and_shown_back(setup):
+    from hermes_cli.oma_campaigns import directory_accounts
+
+    provider = setup[0](lambda request: pytest.fail("No request is sent to save a password."))
+    saved = directory_accounts.save_password(provider.home, "azn8", _ADDRESS, "Their-Password-1")
+    assert saved["password"] == "Their-Password-1" and saved["origin"] == "you" and not saved["reset_pending"]
+    with pytest.raises(ValueError, match="Enter the password, or choose a reset"):
+        directory_accounts.save_password(provider.home, "azn8", _ADDRESS, "x", reset=True)
+
+
+def test_a_reset_sets_omas_password_through_the_inbox_and_shows_it(setup, monkeypatch):
+    from hermes_cli.oma_campaigns import directory_accounts
+
+    create_client, _ = setup
+    calls = []
+    saved = {}
+
+    def handle(request):
+        path = request.url.path
+        calls.append(path)
+        if path == "/api/auth/request-password-reset":
+            assert json.loads(request.content) == {"email": _ADDRESS, "redirectTo": "https://azn8.com/reset-password"}
+            return _json(200, {"status": True})
+        if path == "/api/auth/reset-password":
+            assert json.loads(request.content) == {"newPassword": saved["password"], "token": "reset-token-123"}
+            return _json(200, {"status": True})
+        if path == "/api/auth/sign-in/email":
+            assert json.loads(request.content) == {"email": _ADDRESS, "password": saved["password"]}
+            return _json(200, {"user": {"email": _ADDRESS, "emailVerified": True}})
+        if path == "/api/v1/api-keys":
+            return _json(201, {"key": _KEY})
+        raise AssertionError(path)
+
+    provider = create_client(handle)
+    saved.update(directory_accounts.save_password(provider.home, "azn8", _ADDRESS, None, reset=True))
+    assert saved["origin"] == "oma-reset" and saved["reset_pending"] and len(saved["password"]) == 20
+    assert provider.submit(*_SUBMISSION, **_TAGLINE) == {"status": "awaiting_email"}
+    monkeypatch.setattr(provider.gmail, "_verification_messages", lambda *args, **kwargs: [])
+    assert not provider.verify_from_inbox("connected-gmail", _ADDRESS, _PRODUCT, 10_000)
+
+    mail = {"body": "Reset: https://azn8.com/api/auth/reset-password/reset-token-123?callbackURL=%2Freset-password."}
+    monkeypatch.setattr(provider.gmail, "_verification_messages", lambda *args, **kwargs: [mail])
+    monkeypatch.setattr(provider.gmail, "_newest_first", lambda messages: messages)
+    monkeypatch.setattr(azn8, "_trusted_verification", lambda message, *args, **kwargs: message is mail)
+    monkeypatch.setattr(azn8, "_message_body", lambda message: message["body"])
+    assert provider.verify_from_inbox("connected-gmail", _ADDRESS, _PRODUCT, 10_000)
+    shown = directory_accounts.account(provider.home, "azn8", _ADDRESS)
+    assert shown["password"] == saved["password"] and shown["signed_in"] and not shown["reset_pending"]
+    assert calls == ["/api/auth/request-password-reset", "/api/auth/reset-password", "/api/auth/sign-in/email",
+                     "/api/v1/api-keys"]
+
+
+@pytest.mark.parametrize("link, token", [
+    ("https://azn8.com/api/auth/reset-password/abcDEF123_-?callbackURL=%2Freset-password", "abcDEF123_-"),
+    ("https://azn8.com/reset-password?token=abcDEF12345", "abcDEF12345"),
+    ("https://evil.example/api/auth/reset-password/abcDEF12345", None),
+    ("http://azn8.com/reset-password?token=abcDEF12345", None),
+    ("https://azn8.com/api/auth/verify-email?token=abcDEF12345", None),
+])
+def test_only_azn8_reset_links_give_a_token(link, token):
+    assert azn8._reset_token(link) == token
 
 
 def test_recovery_uses_owned_listing_inventory_and_does_not_overwrite_a_match(setup):

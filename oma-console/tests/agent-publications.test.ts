@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { answerCampaignPublication, approveCampaignPublication, changeCampaignPublicationSchedule, listCampaignPublications, postCampaignPublicationNow } from "../lib/server/agent-publications";
+import { answerCampaignPublication, answerListingAccount, approveCampaignPublication, changeCampaignPublicationSchedule, listCampaignPublications, postCampaignPublicationNow } from "../lib/server/agent-publications";
 
 test("projects native drafts and submits the displayed revision with the operator ID", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "oma-publication-"));
@@ -49,6 +49,11 @@ test("projects native drafts and submits the displayed revision with the operato
         result: null, directory_captcha: "reCAPTCHA",
         person_step: { kind: "captcha", url: "https://aidirectori.es/submit", reason: "Solve the CAPTCHA, then press Done",
           asked_at: "2035-01-01T00:00:00+00:00" },
+      }, {
+        ...draft, id: "9".repeat(32), kind: "directory-listing", platform: "azn8", status: "failed",
+        content: { title: "Demo", text: "Listing copy" }, target: { id: "demo.example", url: "https://demo.example/" },
+        result: { error: "AZN8 already has an account for maker@gmail.com, and OMA doesn't know its password.",
+          next_step: "account_password" },
       }], next_cursor: 1 }));
       return;
     }
@@ -103,6 +108,14 @@ test("projects native drafts and submits the displayed revision with the operato
   assert.deepEqual(calls.at(-1), { method: "POST", path: `/workspace/campaigns/demo/publications/${waiting.id}/answer`,
     body: { revision: waiting.revision, approver: "operator", answers: { "Founding date (month and year)": "March 2026" } } });
   calls.pop();
+  const locked = page.publications[6];
+  assert.equal(locked.directoryIssue, undefined);
+  assert.match(locked.needsPassword?.message ?? "", /doesn't know its password/);
+  await assert.rejects(answerListingAccount("demo", locked.id, { revision: 2, approver: "operator", password: "x", reset: true }),
+    /Enter the password, or choose a reset/);
+  await answerListingAccount("demo", locked.id, { revision: 2, approver: "operator", reset: true });
+  assert.deepEqual(calls.pop(), { method: "POST", path: `/workspace/campaigns/demo/publications/${locked.id}/account`,
+    body: { revision: 2, approver: "operator", reset: true } });
   const captcha = page.publications[5];
   assert.equal(captcha.directoryCaptcha, "reCAPTCHA");
   assert.deepEqual(captcha.personStep, { url: "https://aidirectori.es/submit", reason: "Solve the CAPTCHA, then press Done",

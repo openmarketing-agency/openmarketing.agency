@@ -32,7 +32,10 @@ const publication = nativeCampaignPublication
     ...(value.directory_next_check_at && { directoryNextCheckAt: value.directory_next_check_at }),
     ...(value.directory_terms_url && { directoryTermsUrl: value.directory_terms_url }),
     ...(value.kind === "directory-listing" && result && "error" in result
-      && !["already_listed", "needs_input"].includes(result.next_step ?? "") && { directoryIssue: result.error }),
+      && !["already_listed", "needs_input", "account_password"].includes(result.next_step ?? "") && { directoryIssue: result.error }),
+    // The directory has an account OMA can't open: the reviewer enters its password or lets OMA reset it.
+    ...(value.kind === "directory-listing" && value.status === "failed" && result && "error" in result
+      && result.next_step === "account_password" && { needsPassword: { message: result.error } }),
     // The listing form asks for brand details nobody has given yet: the reviewer answers and OMA queues it again.
     ...(value.kind === "directory-listing" && value.status === "failed" && result && "error" in result
       && result.next_step === "needs_input" && result.questions?.length && {
@@ -143,6 +146,44 @@ export async function answerCampaignPublication(campaignId: string, id: string, 
     throw new WorkspaceRequestError(422, "Answer every question, in at most 1000 characters each.");
   }
   return answerWorkspacePublication(campaignId, id, answered.data);
+}
+
+const listingAccount = z.object({
+  publication_id: publicationId, platform: z.string(), needs_password: z.boolean(),
+  account: z.object({
+    email: z.string(), password: z.string(), origin: z.enum(["oma", "you", "oma-reset"]),
+    created_at: z.number().nullable().optional(), signed_in: z.boolean(), reset_pending: z.boolean(),
+  }).nullable(),
+});
+export type ListingAccount = z.infer<typeof listingAccount>;
+
+function accountPath(campaignId: string, id: string) {
+  if (!workspaceId.safeParse(campaignId).success || !publicationId.safeParse(id).success) {
+    throw new WorkspaceRequestError(404, "Publication not found.");
+  }
+  return `/workspace/campaigns/${campaignId}/publications/${id}/account`;
+}
+
+/** The sign-in OMA keeps for a directory listing, password included, for the reviewer to save. */
+export async function readListingAccount(campaignId: string, id: string) {
+  const result = listingAccount.safeParse(await workspaceRequest(accountPath(campaignId, id)));
+  if (!result.success || result.data.publication_id !== id) {
+    throw new WorkspaceRequestError(502, "The agent workspace returned an invalid listing account.");
+  }
+  return result.data;
+}
+
+/** The reviewer's password for a directory account OMA can't open, or their choice to reset it through the inbox. */
+export async function answerListingAccount(campaignId: string, id: string, input: unknown) {
+  const answered = z.union([
+    z.object({ revision: publicationRevision, approver: z.string().min(1).max(128),
+      password: z.string().min(1).max(256).refine((value) => value === value.trim(), "No spaces at either end.") }).strict(),
+    z.object({ revision: publicationRevision, approver: z.string().min(1).max(128), reset: z.literal(true) }).strict(),
+  ]).safeParse(input);
+  if (!answered.success) throw new WorkspaceRequestError(422, "Enter the password, or choose a reset.");
+  const result = nativeCampaignPublication.safeParse(await workspaceRequest(accountPath(campaignId, id), answered.data, "POST"));
+  if (!result.success) throw new WorkspaceRequestError(502, "The agent workspace returned an invalid publication.");
+  return result.data;
 }
 
 export async function finishCampaignPersonStep(campaignId: string, id: string, input: unknown) {

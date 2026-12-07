@@ -19,10 +19,12 @@ from hermes_cli.oma_workspace.custom_mcp import COMPOSIO_CONNECTIONS, _connectio
 class DirectoryProviderError(ValueError):
     """A fixed, operator-readable provider error safe to surface in campaign logs."""
 
-    def __init__(self, message, *, may_have_written=False, needs_action=False):
+    def __init__(self, message, *, may_have_written=False, needs_action=False, next_step=None):
         super().__init__(message)
         self.may_have_written = may_have_written
         self.needs_action = needs_action
+        # What the person does next, such as account_password: enter a directory's password or let OMA reset it.
+        self.next_step = next_step
 
 
 _MULTI = "COMPOSIO_MULTI_EXECUTE_TOOL"

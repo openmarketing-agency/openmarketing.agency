@@ -18,11 +18,14 @@ from hermes_cli.oma_workspace.integration_bindings import _read_private, private
 from tools.skill_usage import skill_file_lock
 from utils import atomic_write_text
 
-from .directory_provider import DirectoryGmail, DirectoryProviderError
+from .directory_provider import DirectoryGmail, DirectoryProviderError, _message_body, _trusted_verification
 
 _ORIGIN = "https://azn8.com"
 _LISTINGS = "/api/v1/listings"
 _VERIFY = "/api/auth/verify-email"
+_RESET_REQUEST = "/api/auth/request-password-reset"
+_RESET = "/api/auth/reset-password"
+_RESET_TOKEN = re.compile(r"[A-Za-z0-9_-]{8,256}\Z")
 _MAX_RESPONSE = 1024 * 1024
 _SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 _API_KEY = re.compile(r"azn8_[A-Za-z0-9_-]{12,256}\Z")
@@ -143,8 +146,11 @@ def _establish_key(client, path: Path, state: dict, email: str) -> bool:
         _save(path, state)
         return False
     if status == 401:
-        raise DirectoryProviderError("OMA's saved sign-in did not match an AZN8 account for the approved inbox.",
-                                     needs_action=True)
+        # The account exists, but not with this password: OMA did not create it, or someone changed it. Ask the
+        # person for the password, or for leave to reset it through the inbox.
+        raise DirectoryProviderError(
+            f"AZN8 already has an account for {email}, and OMA doesn't know its password. Enter the password, "
+            "or let OMA reset it through the inbox.", needs_action=True, next_step="account_password")
     user = session.get("user")
     if status != 200 or not isinstance(user, dict) or str(user.get("email", "")).lower() != email or user.get("emailVerified") is not True:
         raise DirectoryProviderError("AZN8 did not confirm sign-in for the approved inbox.")
@@ -195,6 +201,37 @@ def _search_listing(client, host: str, key: str | None = None) -> dict:
     raise DirectoryProviderError("AZN8's existing listings could not be checked within this run.")
 
 
+
+def _reset_token(link: str) -> str | None:
+    """The token of an AZN8 password-reset link, by its API path or its reset page."""
+    try:
+        parsed = urlsplit(link.rstrip(".,)"))
+    except ValueError:
+        return None
+    if parsed.scheme != "https" or parsed.netloc != "azn8.com":
+        return None
+    if parsed.path.startswith(_RESET + "/"):
+        token = parsed.path.removeprefix(_RESET + "/")
+    elif parsed.path == "/reset-password":
+        tokens = parse_qs(parsed.query).get("token", [])
+        token = tokens[0] if len(tokens) == 1 else ""
+    else:
+        return None
+    return token if _RESET_TOKEN.fullmatch(token) else None
+
+
+def _reset_pending(state: dict) -> bool:
+    return bool(state.get("reset_requested_at")) and not state.get("reset_done_at")
+
+
+def _send_reset(client, path: Path, state: dict, email: str) -> None:
+    status, _ = _request(client, "POST", _RESET_REQUEST,
+                         json={"email": email, "redirectTo": _ORIGIN + "/reset-password"})
+    if status not in {200, 201, 202}:
+        raise DirectoryProviderError("AZN8 did not accept the password reset request.")
+    state["reset_sent_at"] = int(time())
+    _save(path, state)
+
 class AZN8Provider:
     """Use an account created by this Workspace to publish one approved AZN8 listing per domain."""
 
@@ -230,6 +267,11 @@ class AZN8Provider:
             state = _load(path)
             if state and state.get("key"):
                 return {"status": "ready"}
+            if state and _reset_pending(state):
+                # The person chose a reset: AZN8 mails a link to the pinned inbox, and OMA sets its saved password.
+                if not state.get("reset_sent_at"):
+                    _send_reset(client, path, state, email)
+                return {"status": "awaiting_email"}
             if state and state["registered"]:
                 return {"status": "awaiting_email"}
             if state is None:
@@ -257,6 +299,8 @@ class AZN8Provider:
                 raise DirectoryProviderError("The Workspace has no saved AZN8 registration for this inbox.")
             if state.get("key"):
                 return True
+            if _reset_pending(state):
+                return self._finish_reset(client, path, state, account_id, address)
             if not state["registered"]:
                 # A lost register response is safe to recover only with OMA's own saved password.
                 return _establish_key(client, path, state, address)
@@ -276,6 +320,30 @@ class AZN8Provider:
             if int(time()) - max(state["requested_at"], state.get("last_sign_in_at", 0)) >= _SESSION_RETRY_MINIMUM:
                 return _establish_key(client, path, state, address)
             return False
+
+    def _finish_reset(self, client, path: Path, state: dict, account_id: str, address: str) -> bool:
+        if not state.get("reset_sent_at"):
+            _send_reset(client, path, state, address)
+            return False
+        tokens = set()
+        for message in self.gmail._newest_first(self.gmail._verification_messages(
+                account_id, address, state["reset_sent_at"], "azn8.com", subject=False)):
+            if not _trusted_verification(message, address, "azn8.com", state["reset_sent_at"], subject=False):
+                continue
+            tokens = {token for link in re.findall(r"https://[^\s<>\"']+", _message_body(message))
+                      if (token := _reset_token(link))}
+            if tokens:
+                break
+        if len(tokens) != 1:
+            return False
+        status, data = _request(client, "POST", _RESET, json={"newPassword": state["password"], "token": tokens.pop()})
+        if status != 200 or data.get("status") is False:
+            raise DirectoryProviderError("AZN8 did not accept the password reset. Ask for a new reset in Approvals.",
+                                         needs_action=True, next_step="account_password")
+        state["reset_done_at"] = int(time())
+        _save(path, state)
+        # Signing in with the new password finishes, or asks AZN8 to mail, the email verification.
+        return _establish_key(client, path, state, address)
 
     def publish(self, url: str, email: str, name: str, description: str, *, tagline: str) -> dict:
         data = _payload(url, name, tagline, description)

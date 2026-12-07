@@ -1862,6 +1862,23 @@ def campaign_live_browser(root, campaign_id, publication_id, action=None):
     return _live_browser_call(campaign_id, directory_live.act, root.parent, campaign_id, publication_id, action)
 
 
+
+def campaign_listing_account(root, campaign_id, publication_id, request=None):
+    """Show the sign-in OMA keeps for a directory listing, or take the person's password or reset choice."""
+    from hermes_cli.oma_campaigns import publications
+
+    if not re.fullmatch(r"[a-f0-9]{32}", publication_id):
+        raise WorkspaceError(404, "Publication not found.")
+    if request is None:
+        return _live_browser_call(campaign_id, publications.listing_account, root.parent, campaign_id, publication_id)
+    if (not isinstance(request, dict) or not {"revision", "approver"} <= set(request)
+            or set(request) - {"revision", "approver", "password", "reset"}
+            or ("password" in request) == bool(request.get("reset"))):
+        raise WorkspaceError(422, "Enter the password, or choose a reset.")
+    return _live_browser_call(campaign_id, publications.answer_account, root.parent, campaign_id, publication_id,
+                              request["revision"], request["approver"], request.get("password"),
+                              request.get("reset", False))
+
 def campaign_directory_browser(root, campaign_id, request=None):
     """Read or switch whether the campaign's publisher browses with the user's Chrome sign-ins."""
     from hermes_cli.oma_campaigns import directory_live
@@ -2747,6 +2764,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return external_mcp.serve_admin(self)
         publication_list = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications(?:\?(.*))?", self.path)
         live_browser = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/browser", self.path)
+        listing_account = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/account", self.path)
         directory_browser = re.fullmatch(r"/workspace/campaigns/([^/]+)/directory-browser", self.path)
         document = re.fullmatch(r"/workspace/brands/([^/]+)/documents/([a-f0-9]{16})", self.path)
         logo = re.fullmatch(r"/workspace/brands/([^/]+)/logos/([A-Za-z0-9_-]{1,64})", self.path)
@@ -2803,6 +2821,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = campaign_publications(self.server.root, publication_list[1], publication_list[2] or "")
             elif live_browser:
                 result = campaign_live_browser(self.server.root, *live_browser.groups())
+            elif listing_account:
+                result = campaign_listing_account(self.server.root, *listing_account.groups())
             elif directory_browser:
                 result = campaign_directory_browser(self.server.root, directory_browser[1])
             elif kanban:
@@ -2983,6 +3003,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         approval = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/(approve|schedule|post-now|answer|person-done)", self.path)
         preview_asset = re.fullmatch(r"/workspace/previews/([a-z0-9-]{1,64})/([a-z0-9-]{1,64})", self.path)
         live_browser = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/browser", self.path)
+        listing_account = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/account", self.path)
         directory_browser = re.fullmatch(r"/workspace/campaigns/([^/]+)/directory-browser", self.path)
         connection = re.fullmatch(r"/workspace/campaigns/([^/]+)/integration-connection", self.path)
         integrations = re.fullmatch(r"/workspace/campaigns/([^/]+)/integrations", self.path)
@@ -2993,7 +3014,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         selection_import = self.path == "/workspace/tool-selections/import"
         task = self.task_path.fullmatch(self.path)
         if not (shared_model or campaign_suggestion or selection_import or approval or connection or integrations
-                or task or activity or preview_asset or live_browser or directory_browser) and (
+                or task or activity or preview_asset or live_browser or listing_account or directory_browser) and (
             not path or (path[1] == "agents" and path[3] != "sync")
         ):
             self.reply(404, {"message": "Unknown workspace request."})
@@ -3001,12 +3022,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         try:
             connection_refresh = path and path[3] == "tool-connections"
             if (approval or connection or integrations or connection_refresh or campaign_suggestion or live_browser
-                    or directory_browser) and self.headers.get_content_type() != "application/json":
+                    or listing_account or directory_browser) and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "This update requires a JSON request.")
             if (task or preview_asset) and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "Task updates require a JSON request.")
             request = self.read_update(16 * 1024 if approval and approval[3] == "answer"
-                                       else 2048 if live_browser or directory_browser
+                                       else 2048 if live_browser or listing_account or directory_browser
                                        else 1024 if approval or connection_refresh or campaign_suggestion
                                        else 4096 if connection or integrations else 32 * 1024 if task else MAX_FILE_SIZE)
             if integrations:
@@ -3030,6 +3051,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     result = update_preview(self.server.root, *preview_asset.groups(), request)
             elif live_browser:
                 result = campaign_live_browser(self.server.root, *live_browser.groups(), request)
+            elif listing_account:
+                with self.server.edit_lock:
+                    result = campaign_listing_account(self.server.root, *listing_account.groups(), request)
             elif directory_browser:
                 with self.server.edit_lock:
                     result = campaign_directory_browser(self.server.root, directory_browser[1], request)

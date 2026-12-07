@@ -258,7 +258,7 @@ def _initial_submit(home: Path, attempt: dict, publisher: str, draft: dict, prov
     except DirectoryProviderError as error:
         if not error.needs_action:
             raise
-        _block_delivery(home, attempt, publisher, "directory-requirement", str(error))
+        _block_delivery(home, attempt, publisher, "directory-requirement", str(error), next_step=error.next_step)
         return
     verification = DIRECTORY_ROUTES[attempt["platform"]].verification
     if receipt["status"] == "existing":
@@ -288,7 +288,7 @@ def _check_email(home: Path, attempt: dict, publisher: str, provider, now: int) 
         )
     except DirectoryProviderError as error:
         if error.needs_action:
-            _block_delivery(home, attempt, publisher, "directory-requirement", str(error))
+            _block_delivery(home, attempt, publisher, "directory-requirement", str(error), next_step=error.next_step)
         elif not error.may_have_written:
             _advance(home, attempt, "awaiting-verification", now + 120, detail="mailbox-check-unavailable")
         return
@@ -314,7 +314,7 @@ def _publish_after_email(home: Path, attempt: dict, publisher: str, draft: dict,
     except DirectoryProviderError as error:
         if not error.needs_action:
             raise
-        _block_delivery(home, attempt, publisher, "directory-requirement", str(error))
+        _block_delivery(home, attempt, publisher, "directory-requirement", str(error), next_step=error.next_step)
         return
     if result["status"] == "existing":
         _block_existing(home, attempt, publisher, result)
@@ -356,7 +356,7 @@ def _verify_badge_after_screening(home: Path, attempt: dict, publisher: str, dra
                                        draft["content"]["title"], draft["content"]["text"], provider_id)
     except DirectoryProviderError as error:
         if error.needs_action:
-            _block_delivery(home, attempt, publisher, "directory-requirement", str(error))
+            _block_delivery(home, attempt, publisher, "directory-requirement", str(error), next_step=error.next_step)
         elif not error.may_have_written:
             _advance(home, attempt, "queued", now + 300, detail="badge-check-unavailable")
         return
@@ -384,7 +384,7 @@ def reconcile_attempt(home: Path, attempt: dict, *, provider=None, now: int) -> 
     except DirectoryProviderError as error:
         if not error.needs_action:
             raise
-        _block_delivery(home, attempt, publisher, "directory-requirement", str(error))
+        _block_delivery(home, attempt, publisher, "directory-requirement", str(error), next_step=error.next_step)
         return
     if state == "prepared":
         _initial_submit(home, attempt, publisher, draft, provider, receipt, now)

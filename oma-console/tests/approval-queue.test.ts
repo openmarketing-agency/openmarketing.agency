@@ -110,6 +110,18 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.match(broken, /not with your listing/);
   assert.match(outgoing("another-directory", { directoryState: "prepared" }), /OMA is about to submit/);
 
+  // A directory account OMA can't open asks for its password or a reset; other listings offer their sign-in.
+  const locked = renderToStaticMarkup(createElement(PublicationReview, {
+    campaignId: "seo", publication: { ...publication("azn8", "failed", "Listing copy"), platform: "azn8", kind: "directory-listing",
+      needsPassword: { message: "AZN8 already has an account for maker@gmail.com, and OMA doesn't know its password." } },
+  }));
+  assert.match(locked, /Needs the account password/);
+  assert.match(locked, /AZN8 password/);
+  assert.match(locked, /Reset it through the inbox/);
+  assert.doesNotMatch(locked, /Show the sign-in OMA uses/);
+  assert.match(outgoing("startuptracker-io", { directoryState: undefined }), /Show the sign-in OMA uses/);
+  assert.doesNotMatch(outgoing("indielineup", { directoryState: "unknown" }), /Show the sign-in OMA uses/);
+
   const waiting = renderToStaticMarkup(createElement(PublicationReview, {
     campaignId: "seo", publication: { ...publication("waiting", "approved", "Approved copy"), awaitingPublisher: true },
   }));

@@ -36,7 +36,7 @@ _OFFSET_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?:
 _MAX_DRAFT_BYTES = 96 * 1024
 MAX_DELIVERY_WAITS = 3
 _MAX_WAIT = timedelta(days=7)
-NEXT_STEPS = ("manual", "wait_for_message", "revise", "reconnect", "already_listed", "needs_input")
+NEXT_STEPS = ("manual", "wait_for_message", "revise", "reconnect", "already_listed", "needs_input", "account_password")
 # Brand facts a person supplied for listing forms, shared by every directory in the campaign.
 LISTING_FACTS = "listing-facts.json"
 _MAX_QUESTIONS = 8
@@ -785,6 +785,58 @@ def answer_publication(home: Path, campaign_id: str, publication_id: str, revisi
     queued = [_try_enqueue(home, directory, config, record) for record in records]
     return next(record for record in queued if record["id"] == publication_id)
 
+
+
+def _listing_mailbox(draft: dict) -> str:
+    return str((draft.get("account") or {}).get("id", "")).strip().lower()
+
+
+def listing_account(home: Path, campaign_id: str, publication_id: str) -> dict:
+    """The sign-in OMA keeps for a directory listing, password included, for the person to see and save."""
+    from . import directory_accounts
+
+    directory, _config = _campaign(home, campaign_id)
+    if not campaign_data_exists(directory):
+        raise PublicationError(404, "Publication not found.")
+    with connect_campaign_data(directory) as conn:
+        draft = _view(_row(conn, publication_id))
+    if draft["kind"] != "directory-listing" or not directory_accounts.supports_account(draft["platform"]):
+        raise PublicationError(404, "This listing does not use an account OMA keeps.")
+    waiting = draft["status"] == "failed" and (draft.get("result") or {}).get("next_step") == "account_password"
+    # A password the directory just refused is not one to save: the person enters theirs, or asks for a reset.
+    found = None if waiting else directory_accounts.account(home, draft["platform"], _listing_mailbox(draft))
+    return {"publication_id": publication_id, "platform": draft["platform"], "account": found,
+            "needs_password": waiting}
+
+
+def answer_account(home: Path, campaign_id: str, publication_id: str, revision: int, approver: str,
+                   password: str | None = None, reset: bool = False) -> dict:
+    """Keep the person's password for a directory, or let OMA reset it, then send the listing again."""
+    from . import directory_accounts, directory_ledger
+
+    directory, config = _campaign(home, campaign_id)
+    if not isinstance(approver, str) or not 0 < len(approver) <= 128 or not approver.isprintable() or not approver.strip():
+        raise PublicationError(422, "A valid approver is required.")
+    if type(reset) is not bool:
+        raise PublicationError(422, "Enter the password, or choose a reset.")
+    if not campaign_data_exists(directory):
+        raise PublicationError(404, "Publication not found.")
+    _publisher(home, config)
+    with connect_campaign_data(directory, write=True) as conn:
+        row = _row(conn, publication_id)
+        _check_revision(row, revision)
+        result = json.loads(row["result"]) if row["result"] else None
+        if row["status"] != "failed" or not isinstance(result, dict) or result.get("next_step") != "account_password":
+            raise PublicationError(409, "This listing is not waiting for an account password.")
+        draft = _view(row)
+        try:
+            directory_accounts.save_password(home, draft["platform"], _listing_mailbox(draft), password, reset=reset)
+        except ValueError as exc:
+            raise PublicationError(422, str(exc)) from None
+        directory_ledger.release_blocked(home, publication_id)
+        _reopen(conn, row, approver)
+        record = _view(_row(conn, publication_id))
+    return _try_enqueue(home, directory, config, record)
 
 def _clear_person_step(conn: sqlite3.Connection, publication_id: str) -> None:
     if "person_step" in {entry[1] for entry in conn.execute("PRAGMA table_info(publications)")}:
