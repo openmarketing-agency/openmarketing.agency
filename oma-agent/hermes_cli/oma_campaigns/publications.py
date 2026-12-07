@@ -201,6 +201,12 @@ def list_publications(home: Path, campaign_id: str, *, before: int | None = None
             attempt = directory_ledger.get(home, item["id"], campaign_id=campaign_id)
             if attempt:
                 item["directory_state"] = attempt["state"]
+                if attempt.get("detail"):
+                    item["directory_detail"] = attempt["detail"]
+                # When OMA sent the listing and when it looks again, so Approvals can say who the wait is on.
+                for key, column in (("directory_sent_at", "submission_started_at"), ("directory_next_check_at", "next_check_at")):
+                    if attempt.get(column):
+                        item[key] = datetime.fromtimestamp(attempt[column], UTC).isoformat()
         state, hold = (states or {}).get(item["task_id"], (None, False))
         held = item["status"] == "approved" and bool(item["scheduled_at"] and hold and state == "scheduled")
         future_hold = held and _waiting(item["scheduled_at"])

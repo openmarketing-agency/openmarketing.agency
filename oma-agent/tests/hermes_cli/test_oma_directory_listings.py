@@ -268,6 +268,51 @@ def test_another_directory_delivers_through_its_badge_route(directory_campaign):
     assert not provider.verifications
 
 
+
+def test_a_sent_badge_listing_waits_for_the_directorys_badge_check(directory_campaign):
+    """IndieLineup-style free listings go live when the directory finds the badge, up to 21 days after the form."""
+    home, _ = directory_campaign
+    exact = json.dumps({
+        "tagline": "Product configuration review for software teams",
+        "summary": "Track product configuration updates and review each change with the team. " * 2,
+        "what_it_does": "A workspace tracks product settings and records every revision for review. " * 5,
+        "who_its_for": "Software teams use it to review configuration and keep a record of approved changes. " * 2,
+        "highlights": ["Review configuration", "Record each revision", "Share approvals"],
+        "pricing_model": "freemium", "category": "forms-surveys", "tags": ["software", "review"],
+    })
+    publication_id = _prepare(home, {**DRAFT, "platform": "another-directory", "content": {"title": "Demo", "text": exact}})
+
+    class Provider(FixtureProvider):
+        def status(self, url, submission_id=None, **_):
+            return self.receipt
+
+        def submit(self, url, email, name, description):
+            self.submissions.append(url)
+            raise DirectoryProviderError("The sent form has no confirmed live listing yet.", may_have_written=True)
+
+    provider = Provider()
+    directory_listings.start_submission(home, "demo", PUBLISHER, publication_id, 1, provider=provider, now=100)
+    with pytest.raises(DirectoryProviderError):
+        _tick(home, provider, 100)
+    _tick(home, provider, 280)
+    for now in (3700, 2 * 86400, 20 * 86400):
+        _tick(home, provider, now)
+        state = directory_listings.submission_status(home, "demo", publication_id)
+        assert (state["state"], state["detail"]) == ("unknown", "awaiting-directory-badge-check")
+        assert publications.get_publication(home, "demo", PUBLISHER, publication_id)["status"] == "publishing"
+    assert directory_listings.submission_status(home, "demo", publication_id)["next_check_at"] == 21 * 86400
+    [preview] = publications.list_publications(home, "demo")["publications"]
+    assert preview["directory_detail"] == "awaiting-directory-badge-check"
+    assert preview["directory_sent_at"] == "1970-01-01T00:01:40+00:00"
+    assert preview["directory_next_check_at"] == "1970-01-22T00:00:00+00:00"
+    directory_listings.note_failed_check(home, publication_id)
+    directory_listings.note_failed_check(home, publication_id)
+    assert directory_listings.submission_status(home, "demo", publication_id)["detail"] == "check-failed-2"
+    assert provider.submissions == [PRODUCT]
+    _tick(home, provider, 22 * 86400)
+    failed = publications.get_publication(home, "demo", PUBLISHER, publication_id)
+    assert failed["status"] == "failed" and failed["result"]["next_step"] == "manual"
+
 def test_nowfound_confirms_from_the_connected_inbox_and_reconciles_live(directory_campaign):
     home, _ = directory_campaign
     payload = {**DRAFT, "platform": "nowfound", "content": {

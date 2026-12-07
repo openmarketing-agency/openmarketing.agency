@@ -22,6 +22,8 @@ _PLATFORM = "toolfound-mcp"
 _LEASE_SECONDS = 180
 _SEND_CONFIRMATION_WINDOW = 3600
 _EMAIL_WINDOW = 24 * 60 * 60
+# A free badge listing goes live when the directory's own crawler finds the badge: up to 21 days after the form.
+_BADGE_REVIEW_WINDOW = 21 * _EMAIL_WINDOW
 _MAX_FOLLOWUP = 60 * _EMAIL_WINDOW
 _MAILBOX = re.compile(r"[a-zA-Z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[a-zA-Z0-9.-]+")
 _HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+")
@@ -405,6 +407,17 @@ def reconcile_attempt(home: Path, attempt: dict, *, provider=None, now: int) -> 
         return
     elapsed = now - attempt["submission_started_at"]
     pending = receipt["status"] in {"submitted", "awaiting_email"}
+    if (route.verification == "badge" and state == "unknown" and receipt["status"] == "missing"
+            and elapsed < _BADGE_REVIEW_WINDOW):
+        # The sent form sits in the directory's badge queue. Check hourly on the first day, then daily.
+        _advance(home, attempt, "unknown", now + (3600 if elapsed < _EMAIL_WINDOW else _EMAIL_WINDOW),
+                 detail="awaiting-directory-badge-check")
+        return
+    if (route.verification == "badge" and state == "unknown" and receipt["status"] == "missing"):
+        _block_delivery(home, attempt, publisher, "badge-review-expired",
+                        f"{route.name} did not publish the listing within 21 days of the form. Check the badge on the "
+                        "site and the directory before sending again.", next_step="manual")
+        return
     if (state in {"submitting", "unknown", "publishing-listing"} and elapsed >= _SEND_CONFIRMATION_WINDOW
             and (not pending or route.verification not in {"domain-email", "maker-email"})):
         _block_delivery(home, attempt, publisher, "submission-outcome-uncertain",
@@ -420,6 +433,19 @@ def reconcile_attempt(home: Path, attempt: dict, *, provider=None, now: int) -> 
     else:
         _advance(home, attempt, "unknown" if state == "submitting" else state, now + 300, detail="awaiting-provider-status")
 
+
+
+def note_failed_check(home: Path, publication_id: str) -> None:
+    """Count failed follow-ups in a row, so Approvals can say OMA is retrying instead of looking quietly stalled."""
+    try:
+        current = ledger.get(home, publication_id)
+        if current and current["state"] not in {"live", "blocked", "failed"}:
+            failures = re.fullmatch(r"check-failed-(\d+)", current.get("detail") or "")
+            count = min(int(failures.group(1)) + 1 if failures else 1, 9999)
+            ledger.update(home, publication_id, expected_state=current["state"], expected_version=current["version"],
+                          state=current["state"], next_check_at=current["next_check_at"], detail=f"check-failed-{count}")
+    except (OSError, ValueError, sqlite3.Error):
+        pass
 
 class DirectoryRecoveryWorker:
     """Resume approved submissions and Gmail checks without a running chat or browser."""
@@ -440,6 +466,7 @@ class DirectoryRecoveryWorker:
                     except (DirectoryProviderError, OSError, ValueError, sqlite3.Error):
                         # The durable check lease expires. Provider error text may contain private URLs or codes.
                         _LOG.debug("Directory follow-up remains pending for %s.", attempt["publication_id"])
+                        note_failed_check(home, attempt["publication_id"])
             except (OSError, ValueError, sqlite3.Error):
                 _LOG.warning("Directory follow-up could not read workspace state.")
             self._stop.wait(20)
