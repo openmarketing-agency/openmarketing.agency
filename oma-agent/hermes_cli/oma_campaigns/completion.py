@@ -46,7 +46,11 @@ def queue_completion_follow_up(conn: sqlite3.Connection, task_id: str) -> None:
         conn, title=f"Follow up on completed task {task_id}",
         user_summary="Use the completed work to move the campaign forward or ask for a decision it needs.",
         body=(f"Use the result on {task_id}, the saved campaign goals and plan, and existing work to decide what "
-              "is due next. Queue the next bounded work that is not already covered; do not repeat completed work. "
+              "is due next. Work is due only when the plan calls for it by today's local date: count what is already "
+              "published, scheduled or drafted for the current period against the plan's cadence, and queue nothing "
+              "more for a period whose amount is met. Prepare a later period's work only as far ahead as the plan "
+              "requires and only when no card covers it; a format's sample size or a review threshold does not make "
+              "extra work due. Queue the next bounded work that is not already covered; do not repeat completed work. "
               "Use connected destinations that fit the plan and the user's instructions. If only a human can resolve "
               "a missing prerequisite, keep independent work moving and put the exact human input or access needed "
               "on a Blocked card. Use `kanban_block` with `needs_input` if this card owns the decision; otherwise "
