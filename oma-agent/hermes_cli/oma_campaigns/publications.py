@@ -310,6 +310,13 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
         draft = {key: value for key, value in draft.items() if key != "scheduled_at"}
     draft = account_choice.resolve(draft) if isinstance(draft, dict) else draft
     payload, ready, warnings = _prepare_draft(draft)
+    if publication_id is None and draft["kind"] == "directory-listing":
+        from .directory_existing import already_listed
+
+        if existing := already_listed(home, campaign_id, draft["platform"]):
+            where = f" ({existing['url']})" if existing.get("url") else ""
+            raise PublicationError(409, f"The product is already listed on {existing['name']}{where}. Don't draft it: "
+                                        "it waits in the update queue until every new listing is done.")
     yolo = config.get("mode", DEFAULT_CAMPAIGN_MODE) == "yolo"
     item_id = publication_id if publication_id is not None else uuid4().hex
     at = _now()

@@ -628,3 +628,50 @@ def test_directories_without_a_captcha_come_first_and_the_rest_can_be_left_out()
     needs_person = [not row.get("automation") and has_captcha(row) for row in ranked]
     assert needs_person == sorted(needs_person)
     assert not any(not row.get("automation") and has_captcha(row) for row in match_directories(limit=100, no_captcha=True))
+
+
+def test_directories_are_checked_for_an_existing_listing_before_anything_is_drafted(directory_campaign, monkeypatch):
+    from types import SimpleNamespace
+
+    from hermes_cli.oma_campaigns import directory_existing
+
+    home, _ = directory_campaign
+
+    class Lookup:
+        def __init__(self, receipt):
+            self.receipt = receipt
+
+        def status(self, url, submission_id=None):
+            assert url == PRODUCT
+            return self.receipt
+
+    monkeypatch.setattr(directory_existing, "DIRECTORY_ROUTES", {
+        **directory_existing.DIRECTORY_ROUTES,
+        "curlship": SimpleNamespace(name="CurlShip", connect=lambda _home: Lookup(
+            {"status": "live", "listing_url": "https://curlship.com/l/7"})),
+        "shapeless-directory": SimpleNamespace(name="Shapeless Directory", connect=lambda _home: Lookup({"status": "missing"})),
+    })
+    curlship, shapeless, tracxn = directory_existing.check(home, "demo", ["curlship", "shapeless-directory", "tracxn-com"])
+    assert (curlship["listed"], curlship["url"], curlship["how"]) == (True, "https://curlship.com/l/7", "directory lookup")
+    assert shapeless["listed"] is False
+    # A directory without a lookup is left to the researcher, with exactly what to search for.
+    assert tracxn["listed"] is None and "demo.example" in tracxn["search"] and '"Demo"' in tracxn["search"]
+    directory_existing.record(home, "demo", "tracxn-com", listed=True, url="https://tracxn.com/d/companies/demo")
+    assert directory_existing.check(home, "demo", ["tracxn-com"])[0]["saved"]
+
+    # An already-listed directory gets no new draft; one without the product does.
+    copy = {"title": "Demo", "text": '{"tagline":"Approved tagline"}'}
+    with pytest.raises(publications.PublicationError, match="already listed on CurlShip"):
+        publications.save_publication(home, "demo", AUTHOR, {**DRAFT, "platform": "curlship", "content": copy})
+    with pytest.raises(publications.PublicationError, match="already listed on Tracxn"):
+        publications.save_publication(home, "demo", AUTHOR, {**DRAFT, "platform": "tracxn-com"})
+    assert _prepare(home)  # A directory not recorded as listing the product is drafted as before.
+
+    # Once the new listings are done, each existing one is checked against the approved copy.
+    reviewed = directory_existing.mark_reviewed(home, "demo", "curlship", outcome="accurate")
+    assert reviewed["review"] == "accurate" and reviewed["reviewed_at"]
+    with pytest.raises(directory_existing.ExistingListingError, match="not recorded as already listing"):
+        directory_existing.mark_reviewed(home, "demo", "shapeless-directory", outcome="updated")
+    with pytest.raises(directory_existing.ExistingListingError, match="no listing link"):
+        directory_existing.record(home, "demo", "shapeless-directory", listed=False, url="https://x.example/")
+

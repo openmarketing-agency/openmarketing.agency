@@ -85,6 +85,15 @@ def main(argv=None) -> int:
     web_account.add_argument("email", help="The connected Gmail address used for the listing")
     web_account.add_argument("--mark", choices=("registered", "confirmed", "reset"),
                              help="Record that the account was registered, its email confirmed, or its password reset")
+    existing = commands.add_parser("directory-existing",
+                                   help="Check where the product is already listed, before drafting any directory")
+    existing.add_argument("action", choices=("check", "record", "reviewed", "list"))
+    existing.add_argument("directory_ids", nargs="*", help="Catalog directory IDs")
+    existing.add_argument("--listed", choices=("yes", "no"), help="record: whether the directory lists the product")
+    existing.add_argument("--url", help="record: the existing listing's public link")
+    existing.add_argument("--inbox", help="check: the listing inbox, for directories that look up by maker email")
+    existing.add_argument("--outcome", choices=("accurate", "updated", "needs_person"),
+                          help="reviewed: what the check of an existing listing found")
     imap = commands.add_parser("directory-imap",
                                help="Save IMAP access for a listing inbox that is not on Gmail (JSON on stdin)")
     imap.add_argument("email")
@@ -191,6 +200,28 @@ def main(argv=None) -> int:
             except ValueError:
                 raise ValueError("Supply JSON with host, optional port, username and password on stdin.") from None
             print(json.dumps(save_imap(default_home(), args.email, settings)))
+            return 0
+        if args.command == "directory-existing":
+            from . import directory_existing
+            from .publications import _agent_campaign
+
+            home, campaign_id, _agent = _agent_campaign()
+            if args.action == "check":
+                result = directory_existing.check(home, campaign_id, args.directory_ids, inbox=args.inbox)
+            elif args.action == "list":
+                result = sorted(directory_existing.load(home, campaign_id).values(), key=lambda item: item["directory"])
+            elif len(args.directory_ids) != 1:
+                raise ValueError("Name one directory.")
+            elif args.action == "record":
+                if args.listed is None:
+                    raise ValueError("Add --listed yes or --listed no.")
+                result = directory_existing.record(home, campaign_id, args.directory_ids[0], listed=args.listed == "yes",
+                                                   url=args.url)
+            else:
+                if args.outcome is None:
+                    raise ValueError("Add --outcome accurate, updated or needs_person.")
+                result = directory_existing.mark_reviewed(home, campaign_id, args.directory_ids[0], outcome=args.outcome)
+            print(json.dumps(result, indent=2))
             return 0
         if args.command in {"directory-account", "directory-inbox"}:
             from .directory_web import directory_account, directory_inbox, record_account
