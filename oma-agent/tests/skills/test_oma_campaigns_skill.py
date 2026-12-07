@@ -204,9 +204,15 @@ def test_campaign_integration_candidates_use_brand_evidence(bundle, capsys):
                                 {"platform": "youtube", "status": "not_checked"}]},
     })
     assert main(["integrations"]) == 0
-    assert json.loads(capsys.readouterr().out) == {
+    result = json.loads(capsys.readouterr().out)
+    assert {key: result[key] for key in ("candidates", "unmapped")} == {
         "candidates": ["google-analytics", "wordpress", "x"], "unmapped": [],
     }
+    # The brand already runs WordPress and analytics, and its blog wasn't checked: nothing to fill.
+    assert [app["id"] for app in result["local_apps"]] == [
+        "wordpress", "ghost", "listmonk", "umami", "shlink", "openscreen",
+    ]
+    assert not any(app["suggested"] for app in result["local_apps"])
 
 
 @pytest.mark.parametrize("model", ["provider/test-model", {"default": "test-model", "provider": "openrouter"}])

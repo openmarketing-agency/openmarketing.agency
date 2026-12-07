@@ -9,6 +9,23 @@ Use the campaign’s goals and ordered plan to identify actual dependencies. Kee
 3. Preserve the campaign’s selected integrations and declare providers the plan actually uses in `integrations`. Direct the operator to **Campaign → Tools** in Console to configure a missing connection. If a provider has not been chosen, keep the dependency in the plan and give the role a native fallback.
 4. Plan tasks to run with the other campaigns paused. Follow the [destination and blocker rules](../channels/README.md): use a usable campaign connection by default, never substitute for an explicit destination, and keep independent work moving. Missing analytics can leave a metric unmeasured while research and writing proceed. Submit new publications through OMA; a connector delivers the assigned revision, not a separate path around the handoff.
 
+## Fill missing channels with OMA's local apps
+
+OMA can host some apps for the brand on this machine. The campaign manager's `integrations` command lists them under `local_apps`, with what each provides and whether the brand's evidence suggests it:
+
+| App | Provides | Suggest when |
+| --- | --- | --- |
+| `wordpress` | Blog and website | The brand has no blog (`channels.blog` is `not_found`). |
+| `ghost` | Blog with members and newsletter | The user prefers Ghost to WordPress. Suggest one blog app, not both. |
+| `listmonk` | Newsletter and mailing lists | The brand has no newsletter (`channels.newsletter` is `not_found`). |
+| `umami` | Website analytics | No analytics provider was observed on the brand's site. |
+| `shlink` | Short links with click counts | The campaign needs to count clicks on links it shares. |
+| `openscreen` | Product demo videos | The campaign records a software product. |
+
+1. When a plan needs a channel the brand doesn't have, add the matching app's ID to `integrations`. For example, an SEO or content campaign for a brand with no blog adds `wordpress`. Don't add an app for a channel the brand already has, or for one nobody has checked yet. Check first.
+2. Plan the first deliverable so it doesn't wait on the app: research, briefs and drafts can start before the site exists.
+3. Tell the user in your reply which local apps you suggested and why. Each one is in **Campaign → Tools**, where they can install the app and connect it as **OMA-managed (Local)**. If they'd rather use their own provider, they can connect that there instead. Don't claim an app is installed or connected until Campaign → Tools shows it as connected.
+
 ## Evidence and access by deliverable
 
 | Work | First useful output | Access to verify |

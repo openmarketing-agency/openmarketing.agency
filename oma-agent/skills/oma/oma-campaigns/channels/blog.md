@@ -3,6 +3,8 @@
 Checked 2026-11-23.
 
 ## Who publishes
+If the brand has no blog, plan the campaign on an OMA-managed local WordPress site: add `wordpress` to the campaign's `integrations` and tell the user to install and connect it in **Campaign → Tools** ([local apps](../references/campaign-tools.md#fill-missing-channels-with-omas-local-apps)). Draft articles while it isn't connected yet.
+
 Use the campaign's connected CMS site by default when it fits the brief and supports the action. An OMA-managed local WordPress site is a normal destination when its CMS connection supports the write; seeing the site or managing its hosting does not prove CMS write access. Follow the [destination and blocker rules](README.md). Submit new articles through OMA. For authorized changes to an existing article's excerpt, metadata, or other specified fields, update those fields in place and read them back without asking for new-publication approval.
 
 ## Rules

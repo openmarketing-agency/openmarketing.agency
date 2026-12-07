@@ -35,7 +35,7 @@ From the default OMA profile, run campaign commands in `terminal` with the prefi
 | --- | --- |
 | `list`, `status <id>` | Inspect installed or incomplete campaigns and verify the board and roster. |
 | `validate <kind> <path>` | Validate a `brand`, `playbook`, `campaign`, or `agent` record without applying it. |
-| `integrations` | Suggest canonical IDs from brand evidence. Does not verify account access. |
+| `integrations` | Suggest canonical IDs from brand evidence, and list OMA's local apps (`local_apps`) with the ones that fill a missing blog, newsletter or analytics. Does not verify account access or installation. |
 | `create <definition.yaml>` | Provision a new campaign, its team, and an empty Kanban board. Leaves it paused. |
 | `install <id>` | Provision a legacy saved definition as a paused campaign. |
 | `configure <id>` | Fill missing routing on a verified installation; does not change its roster. |
@@ -57,7 +57,7 @@ Write new definitions outside `oma/campaigns/`, for example `oma/staging/<campai
 - Use canonical IDs `<campaign_id>__<role>` for the ordered roster, with one `__orchestrator` and one `__publisher`. Put recurring job declarations in each owning agent's config, not in campaign YAML.
 - Submit new publications through OMA and deliver only from its assigned publication task. Route authorized edits to existing live content to the publisher without new-publication approval. OMA owns publication routing and job scheduling; do not duplicate those decisions in plans, jobs, or personas.
 - Plays and ideas are reference material, not record fields. Do not add `play`, `ideas`, `rank`, `needs`, `deliverables`, `access_needed`, or `limits` as campaign keys. Do not author legacy `playbook` or `version`; do not set helper-managed installation or lifecycle state by hand.
-- Use `integrations` for the canonical IDs of providers the ordered `plans` use, even if their accounts aren’t connected yet. Keep a useful deliverable that doesn't depend on each missing connection. Direct the operator to **Campaign → Tools** for actions that need an account.
+- Use `integrations` for the canonical IDs of providers the ordered `plans` use, even if their accounts aren’t connected yet. Keep a useful deliverable that doesn't depend on each missing connection. Direct the operator to **Campaign → Tools** for actions that need an account. When the brand lacks a channel the plans need, such as a blog, add the OMA local app that provides it (for example `wordpress`) and tell the user they can install and connect it in **Campaign → Tools**; see [local apps](references/campaign-tools.md#fill-missing-channels-with-omas-local-apps).
 - Use `integration_categories` for broader provider discovery. Use exact category labels from `hermes_cli/oma_campaigns/schemas/composio-categories.json` (or the [Composio catalog](https://docs.composio.dev/data/toolkits-list.json)), without duplicates. Omit unrelated categories. Categories are discovery hints.
 
 ## Procedure

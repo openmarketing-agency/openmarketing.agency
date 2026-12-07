@@ -31,12 +31,64 @@ def canonical_integration_id(key: str) -> str:
     return _integration_aliases().get(key, key)
 
 
+# What each app in OMA's local app catalog gives a brand. Keys match the catalog's `local` rows.
+LOCAL_APPS = {
+    "wordpress": "Blog and website, with a landing page in the brand's design",
+    "ghost": "Blog with built-in members and newsletter; an alternative to WordPress",
+    "listmonk": "Newsletter and mailing lists",
+    "umami": "Website analytics",
+    "shlink": "Short links that count clicks on links the campaign shares",
+    "openscreen": "Screen recordings and product demo videos of software",
+}
+# Provider IDs whose observed tag means the brand's site already measures traffic.
+ANALYTICS = {
+    "google-analytics", "plausible", "fathom", "posthog", "mixpanel", "amplitude", "matomo",
+    "simple-analytics", "heap", "segment", "umami", "cloudflare-web-analytics", "vercel-analytics",
+}
+
+
+def _channel_gap(record: dict, channel: str, label: str) -> tuple[bool, str]:
+    found = record.get("channels", {}).get(channel, {})
+    status = found.get("status", "not_checked")
+    if status == "verified":
+        return False, f"The brand already has a {label} at {found['url']}."
+    if status == "not_found":
+        return True, f"The brand has no {label}."
+    return False, f"The brand's {label} hasn't been checked. Check for one before suggesting this."
+
+
+def _site_checked(record: dict) -> bool:
+    return any(row["status"] != "not_checked" for row in record.get("integrations", {}).values())
+
+
+def local_apps(record: dict, observed: set[str]) -> list[dict]:
+    """Describe the local catalog apps, suggesting the ones that fill a gap in the brand's channels."""
+    blog = _channel_gap(record, "blog", "blog")
+    newsletter = _channel_gap(record, "newsletter", "newsletter")
+    reasons = {
+        "wordpress": blog,
+        "ghost": (False, "Suggest Ghost instead of WordPress only when the user prefers it. Suggest one blog app."),
+        "listmonk": newsletter,
+        "umami": (False, "An analytics provider was observed on the brand's site.") if observed & ANALYTICS
+        else (True, "No analytics provider was observed on the brand's site.") if _site_checked(record)
+        else (False, "The brand's site integrations haven't been checked. Check for analytics before suggesting this."),
+        "shlink": (False, "Add it when the campaign needs to count clicks on links it shares."),
+        "openscreen": (False, "Add it when the campaign makes product demo videos of a software product."),
+    }
+    catalog = integration_catalog()
+    return [
+        {"id": key, "name": catalog[key]["name"], "provides": provides,
+         "suggested": reasons[key][0] and key not in observed, "reason": reasons[key][1]}
+        for key, provides in LOCAL_APPS.items()
+    ]
+
+
 def brand_candidates(home: Path) -> dict:
     path = _member(_member(_member(home, "oma"), "brand"), "config.yaml")
     try:
         record = read_mapping(path)
     except FileNotFoundError:
-        return {"candidates": [], "unmapped": []}
+        return {"candidates": [], "unmapped": [], "local_apps": local_apps({}, set())}
     validate_record("brand", record, path)
     catalog = integration_catalog()
     aliases = {
@@ -48,5 +100,6 @@ def brand_candidates(home: Path) -> dict:
     observed.update(row["platform"] for row in record.get("channels", {}).get("social", ())
                     if row["status"] == "verified")
     canonical = {aliases.get(key, key.replace("_", "-")) for key in observed}
-    supported = canonical & composio_integration_ids(catalog)
-    return {"candidates": sorted(supported), "unmapped": sorted(canonical - supported)}
+    supported = canonical & (composio_integration_ids(catalog) | {key for key, row in catalog.items() if row.get("local")})
+    return {"candidates": sorted(supported), "unmapped": sorted(canonical - supported),
+            "local_apps": local_apps(record, canonical)}
