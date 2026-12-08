@@ -1,0 +1,249 @@
+/* The connect step before a campaign page: layout only, built from the design-system tokens. */
+
+.cnx-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  color: var(--ds-ink);
+  font-family: Figtree, system-ui, sans-serif;
+  font-size: 16px;
+  line-height: normal;
+}
+.cnx-top { display: flex; align-items: center; padding: 14px 40px; }
+.cnx-top a { color: var(--ds-body); font-size: 14px; font-weight: 600; line-height: normal; text-decoration: none; }
+.cnx-top a:hover { color: var(--ds-ink); }
+
+.cnx-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+  padding: 24px 40px 80px;
+  text-align: center;
+}
+.cnx-title { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.cnx-object { display: inline-flex; flex-direction: column; align-items: center; }
+.cnx-object img { display: block; width: auto; height: 92px; }
+.cnx-object-shadow {
+  width: 64px;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(10, 37, 48, 0.18), rgba(10, 37, 48, 0));
+  animation: cnx-shadow 3.2s var(--soft) infinite;
+}
+.cnx-campaign {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--clay-lemon-top) 0%, var(--clay-lemon) 55%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -2px 0 rgba(10, 37, 48, 0.06),
+    0 6px 12px -8px var(--clay-lemon-shade), 0 1px 2px var(--clay-lemon-shade);
+  color: #5c4a12;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cnx-title h1 {
+  margin: 0;
+  font-family: var(--ds-display);
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+.cnx-note { margin: 0; color: var(--ds-muted); font-size: 15px; }
+.cnx-problem { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0; color: #a33a1a; font-size: 14px; font-weight: 700; }
+
+.cnx-group { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.cnx-group h2 {
+  margin: 0;
+  color: var(--ds-muted);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.cnx-cards { display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: 18px; }
+
+/* A tool: its logo on a clay ring, its name, how to connect it, and one action. */
+.cnx-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  width: 284px;
+  padding: 16px;
+  border-radius: 28px;
+  background: #fff;
+  box-shadow: var(--clay-card-shadow);
+  text-align: center;
+  transition: transform 0.35s var(--spring);
+}
+.cnx-card:hover { transform: translateY(-4px) rotate(-0.5deg); }
+.cnx-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 104px;
+  border-radius: 22px;
+  background: #fcfaf7;
+  box-shadow: inset 0 0 0 1px rgba(10, 37, 48, 0.05);
+}
+.cnx-ring {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  height: 84px;
+  border-radius: 28px;
+  background: linear-gradient(180deg, var(--clay-top) 0%, var(--clay) 70%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -3px 0 rgba(10, 37, 48, 0.06), 0 8px 14px -10px var(--clay-shade);
+  transition: background 0.3s ease, box-shadow 0.3s ease;
+}
+.cnx-card[data-on] .cnx-ring {
+  background: linear-gradient(180deg, var(--clay-mint-top) 0%, var(--clay-mint) 70%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -3px 0 rgba(10, 37, 48, 0.06), 0 8px 14px -10px var(--clay-mint-shade);
+}
+.cnx-ball {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 62px;
+  height: 62px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: inset 0 -3px 0 rgba(10, 37, 48, 0.05), 0 10px 16px -10px rgba(10, 37, 48, 0.5), 0 0 0 1px rgba(10, 37, 48, 0.05);
+}
+.cnx-card:hover .cnx-ball { animation: ds-bob 1.8s var(--soft) infinite; }
+.cnx-ball img { display: block; width: auto; max-width: 38px; height: 32px; }
+.cnx-letter { font-family: var(--ds-display); font-size: 28px; font-weight: 800; }
+.cnx-tick {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -2px 0 rgba(10, 37, 48, 0.06),
+    0 6px 12px -8px rgba(10, 37, 48, 0.18), 0 1px 2px rgba(10, 37, 48, 0.18);
+}
+.cnx-name { font-family: var(--ds-display); font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+.cnx-caption { min-height: 36px; margin: 0; color: var(--ds-muted); font-size: 13px; line-height: 1.4; }
+
+/* Connect | Self-host: a pressed well with the chosen way raised out of it. */
+.cnx-ways { display: flex; gap: 3px; padding: 4px; border-radius: 14px; background: var(--ds-well); box-shadow: var(--clay-well-shadow); }
+.cnx-ways button {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #6b7a80;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  transition: background 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+.cnx-ways button[data-on] {
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.06), 0 3px 6px -3px rgba(10, 37, 48, 0.4), 0 0 0 1px rgba(10, 37, 48, 0.04);
+  color: var(--ds-ink);
+}
+.cnx-ways button:focus-visible { outline: 2px solid var(--ds-ink); outline-offset: 1px; }
+
+.cnx-card .cnx-go.ds-cushion, .cnx-card .cnx-done {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  margin-top: auto;
+  padding: 0 16px;
+  border-radius: 13px;
+  font-size: 14px;
+  font-weight: 800;
+}
+.cnx-card .cnx-go.ds-cushion:disabled { opacity: 0.6; }
+.cnx-done { cursor: default; }
+.cnx-again {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ds-body);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: #cfc8bd;
+  text-underline-offset: 3px;
+}
+.cnx-again:hover { color: var(--ds-ink); }
+.cnx-card-problem { margin: 0; color: #a33a1a; font-size: 13px; font-weight: 700; line-height: 1.4; }
+
+/* One pebble per tool, filled when it's connected. */
+.cnx-pebbles {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 8px 10px;
+  border-radius: 999px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
+  color: var(--ds-body);
+  font-size: 13px;
+  font-weight: 800;
+}
+.cnx-pebbles > span:last-child { margin-left: 2px; }
+.cnx-pebble { width: 14px; height: 14px; border-radius: 50%; background: #e6e1d9; box-shadow: inset 0 1px 2px rgba(10, 37, 48, 0.18); }
+.cnx-pebble[data-on] {
+  background: radial-gradient(circle at 34% 28%, #e2f8ea 0%, var(--clay-mint) 55%, #84d0a3 100%);
+  box-shadow: inset 0 -2px 3px rgba(0, 0, 0, 0.08), inset 0 1px 2px rgba(255, 255, 255, 0.6), 0 3px 6px -3px rgba(40, 140, 90, 0.6);
+  animation: ds-pop 0.5s var(--spring) both;
+}
+
+.cnx-start-form { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.cnx-start.ds-cushion { height: 52px; padding: 0 26px; border-radius: 13px; font-size: 16px; }
+.cnx-start-idle {
+  display: inline-flex;
+  align-items: center;
+  height: 52px;
+  padding: 0 26px;
+  border-radius: 16px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
+  color: #9aa5a9;
+  cursor: not-allowed;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+@keyframes cnx-shadow { 0%, 100% { transform: scaleX(1); opacity: 0.9; } 50% { transform: scaleX(0.8); opacity: 0.55; } }
+
+@media (max-width: 700px) {
+  .cnx-top { padding-inline: 18px; }
+  .cnx-main { padding: 16px 18px 56px; }
+  .cnx-title h1 { font-size: 28px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cnx-card, .cnx-card:hover { transform: none; transition: none; }
+  .cnx-card:hover .cnx-ball, .cnx-object-shadow, .cnx-pebble[data-on] { animation: none; }
+}

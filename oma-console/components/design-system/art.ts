@@ -37,6 +37,8 @@ export const objects = {
   wheel: art("/design-system/objects/wheel.webp", "1928a2dc9963d7f483bda3ff92fdcce3", true),
   lighthouse: art("/design-system/objects/lighthouse.webp", "3e8517eb76a68cd678d7dba161ebb9b7", true),
   beacon: art("/design-system/objects/beacon.webp", "191da4f1c0e570322db87bd9b296a63a", true),
+  /** A rope tied between two plugs, for connecting a campaign's tools. */
+  connect: art("/design-system/objects/connect.webp", "fb860d90a24475c7272c5de2ac727ffc", true),
 } satisfies Record<string, Art>;
 export type ObjectName = keyof typeof objects;
 
@@ -60,4 +62,8 @@ export const logos: Record<string, Art> = {
   youtube: art("/design-system/logos/youtube.svg", "619cf19130087f772beae875efa88a0f", true),
   github: art("/design-system/logos/github.svg", "cb7de31e84534de73ec31025c057d7b1", true),
   discord: art("/design-system/logos/discord.svg", "530c7ea4edb0cfa493059eb473e77a32", true),
+  ghost: art("/design-system/logos/ghost.svg", "991202cae1fb26ff2dcd339b60ad3224", true),
+  wordpress: art("/design-system/logos/wordpress.svg", "e223752a9bea34fa2a608e4e6580175e", true),
+  webflow: art("/design-system/logos/webflow.svg", "41e1a4adf9ede4aa7a3d279661d16b4b", true),
+  elevenlabs: art("/design-system/logos/elevenlabs.svg", "4c3a471c4bf03825722b655bc0300d01", true),
 };

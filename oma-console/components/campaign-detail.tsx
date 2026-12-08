@@ -136,9 +136,6 @@ export function CampaignDetail({
         </div>
       </div>
       {runResult.error && !runPending && <p className="form-error" role="alert">{runResult.error}</p>}
-      {runResult.warning && !runResult.error && !runPending && (
-        <p className="form-warning" role="status">{runResult.warning}</p>
-      )}
       {!running && !pausing && configuration && (
         <p className="campaign-run-guide">
           {campaign.integrationConfigInvalid ? "Fix the tool IDs before starting."

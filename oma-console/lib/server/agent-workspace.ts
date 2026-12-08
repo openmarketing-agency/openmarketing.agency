@@ -6,6 +6,8 @@ import { request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 
+import { unconnectedTools } from "../campaign-tools-view";
+
 export const workspaceId = z.string().max(64).regex(/^[a-z0-9]+(?:[-_][a-z0-9]+|__[a-z0-9]+)*$/);
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
 export const campaignMode = z.enum(["approve", "control", "yolo"]);
@@ -512,8 +514,6 @@ export type CampaignConfigurationResult = {
   staged?: boolean;
   configuration?: CampaignConfiguration;
   error?: string;
-  /** Set when the campaign started but some selected tools have no connection yet. */
-  warning?: string;
   synced?: boolean;
   deployed?: boolean;
   state?: "paused" | "pausing" | "resumed";
@@ -614,10 +614,10 @@ function parseCampaignToolConnections(value: unknown): CampaignToolConnections {
   return result.data;
 }
 
-/** Check saved connections before a start. Unconnected tools only warn: the campaign runs without them. */
+/** Check saved connections before a start. A campaign needs every one of its tools connected; there is no partial start. */
 async function campaignToolReadiness(
   campaign: SavedCampaign, start: boolean,
-): Promise<{ error?: string; warning?: string }> {
+): Promise<{ error?: string }> {
   if (!start) return {};
   let tools: CampaignToolConnections | undefined;
   try {
@@ -627,12 +627,7 @@ async function campaignToolReadiness(
     if (!(error instanceof WorkspaceRequestError)) throw error;
   }
   const selected = tools?.integrations;
-  if (!selected || !tools) return { error: "Couldn’t verify the campaign’s tool connections. Open Tools and try again." };
-  const missing = selected.filter((row) => !row.effective_source && !row.explicit && !row.binding);
-  const warning = missing.length
-    ? `Campaign started without a connection for: ${missing.map(({ name }) => name).join(", ")}. `
-      + "Tasks that need these tools may fail or give weaker results. Connect them in Tools for the best results."
-    : undefined;
+  if (!selected || !tools) return { error: "Couldn’t verify the campaign’s tool connections. Open the campaign and try again." };
   for (const { name, binding, deployments, local_status, composio, composio_instant, external_endpoints } of selected) {
     if (binding?.source === "oma-managed" && !deployments.some((deployment) =>
       deployment.instance_id === binding.instance_id && deployment.app_id === binding.app_id
@@ -648,7 +643,9 @@ async function campaignToolReadiness(
       return { error: `${name}: Select an approved external endpoint in Tools before starting the campaign.` };
     }
   }
-  return { warning };
+  const missing = unconnectedTools(tools);
+  if (missing.length) return { error: `Connect ${missing.map(({ name }) => name).join(", ")} before starting the campaign.` };
+  return {};
 }
 
 const catalogTool = z.object({
@@ -925,7 +922,7 @@ async function applyCampaignConfiguration(
   if (campaign.integrationConfigInvalid) {
     return { error: "Use a list of unique campaign integration IDs such as discord or facebook in config.yaml." };
   }
-  const { error: toolsError, warning } = await campaignToolReadiness(campaign, start);
+  const { error: toolsError } = await campaignToolReadiness(campaign, start);
   if (toolsError) return { error: toolsError };
   const path = "/workspace/campaigns/" + id;
   let stopped;
@@ -991,7 +988,7 @@ async function applyCampaignConfiguration(
           : "The campaign is still paused. Check its run settings before retrying.",
       };
     }
-    return { configuration, ...deployed, synced: true, state: lifecycle.state, ...(warning ? { warning } : {}) };
+    return { configuration, ...deployed, synced: true, state: lifecycle.state };
   } catch (error) {
     const detail = error instanceof WorkspaceRequestError && [409, 412].includes(error.status) ? " " + error.message : "";
     return { configuration: saved, ...(install ? { deployed: true } : {}),

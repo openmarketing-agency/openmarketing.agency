@@ -114,3 +114,28 @@ export function connectionForSource(
         ? { source: "composio" } : undefined;
   }
 }
+
+/**
+ * Whether a campaign tool is ready for the agents: it has a saved source, and that source works now. A campaign needs
+ * every one of its tools connected before it starts.
+ */
+export function toolConnected(row: ToolIntegration, status: Pick<CampaignToolConnections, "configured" | "connections">) {
+  const binding = row.binding;
+  if (!binding) return false;
+  switch (binding.source) {
+    case "oma-managed":
+      return row.deployments.some((deployment) => deployment.instance_id === binding.instance_id
+        && deployment.app_id === binding.app_id && deployment.deployment_id === binding.deployment_id
+        && deployment.state === "running" && Boolean(deployment.url))
+        && (!row.local_status || ["ready", "running", "connected"].includes(row.local_status));
+    case "composio":
+      return Boolean(row.composio && status.configured && (status.connections[row.composio] === true || row.composio_instant));
+    case "external-mcp":
+      return row.external_endpoints.some(({ id }) => id === binding.endpoint_id);
+  }
+}
+
+/** The campaign's tools that still need connecting, in their saved order. */
+export function unconnectedTools(status: CampaignToolConnections) {
+  return (status.integrations ?? []).filter((row) => !toolConnected(row, status));
+}

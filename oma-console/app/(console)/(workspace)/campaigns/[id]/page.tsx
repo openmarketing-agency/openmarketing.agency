@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { CampaignDetail } from "@/components/campaign-detail";
@@ -7,7 +7,8 @@ import { campaignAgentIds, CampaignAgents, CampaignOverview } from "@/components
 import { agentDisplayName } from "@/lib/agent-name";
 import { Loading } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
-import { loadAgentWorkspace, readCampaignKanbanStatus, workspaceId } from "@/lib/server/agent-workspace";
+import { unconnectedTools } from "@/lib/campaign-tools-view";
+import { loadAgentWorkspace, readCampaignKanbanStatus, readCampaignToolConnections, workspaceId } from "@/lib/server/agent-workspace";
 import "@/components/campaign-pages.css";
 import "@/components/workspace-document.css";
 
@@ -35,6 +36,10 @@ async function Detail({ params }: Props) {
       </div>
     );
   }
+
+  // Every tool must be connected before the campaign page: until then, the connect step stands in front of it.
+  const tools = await readCampaignToolConnections(saved.id).catch(() => undefined);
+  if (tools && unconnectedTools(tools).length) redirect(`/campaigns/${saved.id}/connect`);
 
   const kanban = await readCampaignKanbanStatus(saved);
   const agents = campaignAgentIds(records, saved);
