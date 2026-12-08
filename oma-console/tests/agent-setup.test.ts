@@ -48,15 +48,14 @@ test("agent setup leaves submission available for browser validation before hydr
   }
   assert.match(html, /<input(?=[^>]*name="modelId")[^>]*placeholder="deepseek\/deepseek-v4\.1-flash"/);
 
-  // Only first-run setup can pair the two Composio fields in a desktop row.
+  // Setup and Settings both pair the two Composio fields in a desktop row.
   const settings = renderToStaticMarkup(createElement(StandaloneModelSettings, { models }));
   for (const rendered of [html, settings]) {
     assert.match(rendered, /Camofox browser \(optional\)/);
     assert.match(rendered, /Improve research coverage/);
   }
-  for (const id of ["composio-url", "composio-key"]) {
-    assert.ok(html.includes(`class="standalone-model-field"><label for="${id}"`));
-    assert.ok(settings.includes(`class="standalone-model-field" data-wide="true"><label for="${id}"`));
+  for (const rendered of [html, settings]) {
+    assert.match(rendered, /<div class="ds-two"><div class="ds-field"><label for="composio-key">[^]*?<div class="ds-field"><label for="composio-url">/);
   }
 });
 

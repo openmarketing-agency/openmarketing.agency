@@ -82,4 +82,8 @@ export const logos: Record<string, Art> = {
   elevenlabs: art("/design-system/logos/elevenlabs.svg", "4c3a471c4bf03825722b655bc0300d01", true),
   listmonk: art("/design-system/logos/listmonk.svg", "386f100dc595a054c54e6c0dbabf0957", true),
   umami: art("/design-system/logos/umami.svg", "757f7b2b9b8a71d63c4cd1476ce0b205", true),
+  openrouter: art("/design-system/logos/openrouter.svg", "b7b542f8e2edaafd1446ad1755ea4e0b", true),
+  whatsapp: art("/design-system/logos/whatsapp.svg", "660a8d4ef7cdb7255d35cdce5bcb431a", true),
+  telegram: art("/design-system/logos/telegram.svg", "a3774d532c15561e8c102a2055dd1e33", true),
+  cloudflare: art("/design-system/logos/cloudflare.svg", "8e3dbaf8f6c2aefd985ed7beb0dfbca6", true),
 };

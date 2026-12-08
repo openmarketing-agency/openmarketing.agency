@@ -2,14 +2,12 @@
 
 "use client";
 
-import { ChevronDown, Gamepad2, Hash, MessageCircle, RefreshCw, Send } from "lucide-react";
+import { ChevronDown, RefreshCw } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { WhatsAppLink } from "@/components/whatsapp-link";
 import { ChannelSetupGuide } from "@/components/channel-setup-guide";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Cushion, logos } from "@/components/design-system";
 import type { ChannelSettings, ChannelUpdate, PersonalChannel } from "@/lib/channel-settings";
 
 import "./channels-settings.css";
@@ -25,11 +23,18 @@ const channelNames = {
   slack: "Slack",
 } satisfies Record<ManagedChannel, string>;
 
+const channelLines = {
+  whatsapp: "Link your personal WhatsApp, then talk to your agent in Message yourself.",
+  telegram: "Talk to your agent through your own Telegram bot.",
+  discord: "Add the OMA bot to a server and talk to it in a private channel.",
+  slack: "Install the OMA app in your workspace and message it directly.",
+} satisfies Record<ManagedChannel, string>;
+
 const connectionDetails = {
-  telegram: { icon: Send, allowedLabel: "Allowed Telegram user IDs", placeholder: "123456789, 987654321", button: "Connect Telegram" },
-  discord: { icon: Gamepad2, allowedLabel: "Allowed Discord user IDs", placeholder: "284102345871466496", button: "Connect Discord" },
-  slack: { icon: Hash, allowedLabel: "Allowed Slack member IDs", placeholder: "U01ABC2DEF3", button: "Connect Slack" },
-} satisfies Record<CredentialChannel, { icon: typeof Send; allowedLabel: string; placeholder: string; button: string }>;
+  telegram: { allowedLabel: "Allowed Telegram user IDs", placeholder: "123456789, 987654321", button: "Connect Telegram" },
+  discord: { allowedLabel: "Allowed Discord user IDs", placeholder: "284102345871466496", button: "Connect Discord" },
+  slack: { allowedLabel: "Allowed Slack member IDs", placeholder: "U01ABC2DEF3", button: "Connect Slack" },
+} satisfies Record<CredentialChannel, { allowedLabel: string; placeholder: string; button: string }>;
 
 const connectableChannels = Object.keys(connectionDetails) as CredentialChannel[];
 
@@ -50,6 +55,33 @@ function channelStatus(settings: ChannelSettings, platform: ManagedChannel) {
   return "Not connected";
 }
 
+/** A status's tone: green when connected, peach when something needs fixing. */
+function statusTone(status: string) {
+  if (status === "Connected") return "good";
+  return ["Enable bot intents", "Token rejected", "Connection error", "Gateway offline", "Agent update required"].includes(status) ? "warn" : undefined;
+}
+
+/** A channel's row: its logo, name, what it does and its status. Opening it shows how to connect it. */
+function ChannelFold({ platform, settings, children }: { platform: ManagedChannel; settings: ChannelSettings; children: ReactNode }) {
+  const status = channelStatus(settings, platform);
+  const logo = logos[platform]?.src;
+  return (
+    <details className="ds-fold channel-connection">
+      <summary className="ds-fold-head">
+        <span className="ds-ball" data-size="sm" aria-hidden="true">
+          {/* eslint-disable-next-line @next/next/no-img-element -- a small SVG from the design system */}
+          {logo ? <img src={logo} alt="" /> : <svg width="20" height="20" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5"
+            fill="none" stroke="#C9C2B7" strokeWidth="2" strokeDasharray="3 3" /></svg>}
+        </span>
+        <div><strong>{channelNames[platform]}</strong><small>{channelLines[platform]}</small></div>
+        <span className="ds-status" data-tone={statusTone(status)}><i aria-hidden="true" />{status}</span>
+        <ChevronDown size={18} strokeWidth={2.2} aria-hidden="true" />
+      </summary>
+      <div className="ds-fold-body">{children}</div>
+    </details>
+  );
+}
+
 function ConnectionToggle({ platform, settings, busy, save }: {
   platform: ManagedChannel;
   settings: ChannelSettings;
@@ -58,19 +90,15 @@ function ConnectionToggle({ platform, settings, busy, save }: {
 }) {
   const connection = settings.connections[platform];
   if (!connection || !(connection.configured || connection.disabled || connection.state)) return null;
-  const label = connection.disabled ? "Reconnect" : "Disconnect";
-  return (
-    <div>
-      <Button type="button" variant={connection.disabled ? "default" : "outline"} disabled={busy}
-        onClick={() => void save({ kind: "enabled", platform, enabled: connection.disabled })}>
-        {label} {channelNames[platform]}
-      </Button>
-    </div>
-  );
+  const label = `${connection.disabled ? "Reconnect" : "Disconnect"} ${channelNames[platform]}`;
+  const toggle = () => void save({ kind: "enabled", platform, enabled: connection.disabled });
+  return connection.disabled
+    ? <Cushion type="button" tone="navy" size="xs" disabled={busy} onClick={toggle}>{label}</Cushion>
+    : <button type="button" className="ds-quiet" data-tone="danger" disabled={busy} onClick={toggle}>{label}</button>;
 }
 
-function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
-  return <div className="channel-field"><label htmlFor={id}>{label}</label>{children}</div>;
+function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: ReactNode }) {
+  return <div className="ds-field"><label htmlFor={id}>{label}</label>{children}{hint && <small>{hint}</small>}</div>;
 }
 
 function SecretField({ platform, field, label, saved, maxLength }: {
@@ -82,10 +110,9 @@ function SecretField({ platform, field, label, saved, maxLength }: {
 }) {
   const id = `channel-${platform}-${field}`;
   return (
-    <Field id={id} label={label}>
-      <Input id={id} name={field} type="password" autoComplete="new-password" spellCheck={false}
-        maxLength={maxLength} placeholder={saved ? "Saved. Enter a new value." : undefined}
-        required={!saved} />
+    <Field id={id} label={label} hint={saved ? "Saved. Enter a new value to replace it." : undefined}>
+      <input className="ds-input" id={id} name={field} type="password" autoComplete="new-password" spellCheck={false}
+        maxLength={maxLength} placeholder={saved ? "••••••••••••" : undefined} required={!saved} />
     </Field>
   );
 }
@@ -96,7 +123,7 @@ function ConnectionRow({ platform, settings, busy, save }: {
   busy: boolean;
   save: (update: ManagedChannelUpdate) => Promise<boolean>;
 }) {
-  const { icon: Icon, allowedLabel, placeholder, button } = connectionDetails[platform];
+  const { allowedLabel, placeholder, button } = connectionDetails[platform];
   const connection = settings.connections[platform];
   const saved = (key: string) => connection?.savedFields.includes(key) ?? false;
 
@@ -118,20 +145,12 @@ function ConnectionRow({ platform, settings, busy, save }: {
   }
 
   return (
-    <details className="channel-connection">
-      <summary>
-        <Icon size={18} aria-hidden="true" />
-        <h3>{channelNames[platform]}</h3>
-        <span className="channel-status" data-live={connection?.state === "connected" && !connection.disabled}>
-          {channelStatus(settings, platform)}
-        </span>
-        <ChevronDown className="channel-chevron" size={16} aria-hidden="true" />
-      </summary>
+    <ChannelFold platform={platform} settings={settings}>
       <form onSubmit={submit} className="channel-form">
         {platform === "discord" && connection?.state === "connected" && !connection.disabled && (
           <p>In Discord, open the server where you installed the bot. Find it in the member list, open its profile, and select <strong>Message</strong> to start a direct chat.</p>
         )}
-        {!connection?.disabled && connection?.state === "fatal" && <p role="status">
+        {!connection?.disabled && connection?.state === "fatal" && <p className="ds-warn" role="status">
           {connection.issue === "discord_intents_required"
             ? <>Discord blocked the connection. In the Developer Portal, open <strong>Bot → Privileged Gateway Intents</strong>. Turn on <strong>Server Members Intent</strong> and <strong>Message Content Intent</strong>, and select <strong>Save Changes</strong>. Then disconnect and reconnect Discord here.</>
             : connection.issue === "discord_auth_error"
@@ -141,29 +160,34 @@ function ConnectionRow({ platform, settings, busy, save }: {
         <ChannelSetupGuide platform={platform} />
         {!connection && <p>Update OMA Agent to connect {channelNames[platform]}.</p>}
         {connection && !connection.disabled && <fieldset disabled={busy} className="channel-fields">
-          {platform === "telegram" && (
-            <SecretField platform={platform} field="botToken" label="Bot token" saved={saved("botToken")} maxLength={160} />
-          )}
-          {platform === "discord" && (
-            <SecretField platform={platform} field="botToken" label="Discord bot token" saved={saved("botToken")} maxLength={512} />
-          )}
-          {platform === "slack" && (
-            <>
-              <SecretField platform={platform} field="appToken" label="App-Level Token (xapp-)" saved={saved("appToken")} maxLength={4096} />
-              <SecretField platform={platform} field="botToken" label="Bot User OAuth Token (xoxb-)" saved={saved("botToken")} maxLength={4096} />
-            </>
-          )}
-          <Field id={`${platform}-allowed-users`} label={allowedLabel}>
-            <Input id={`${platform}-allowed-users`} name="allowedUsers" defaultValue={connection.allowedUsers} maxLength={4096}
-              placeholder={placeholder} required />
-          </Field>
-          <p>Separate entries with commas. Existing gateway access rules still apply.</p>
-          <div><Button type="submit">{connection.configured ? "Save credentials" : button}</Button></div>
+          <div className="ds-two">
+            {platform === "telegram" && (
+              <SecretField platform={platform} field="botToken" label="Bot token" saved={saved("botToken")} maxLength={160} />
+            )}
+            {platform === "discord" && (
+              <SecretField platform={platform} field="botToken" label="Discord bot token" saved={saved("botToken")} maxLength={512} />
+            )}
+            {platform === "slack" && (
+              <>
+                <SecretField platform={platform} field="appToken" label="App-Level Token (xapp-)" saved={saved("appToken")} maxLength={4096} />
+                <SecretField platform={platform} field="botToken" label="Bot User OAuth Token (xoxb-)" saved={saved("botToken")} maxLength={4096} />
+              </>
+            )}
+            <Field id={`${platform}-allowed-users`} label={allowedLabel} hint="Separate with commas. Messages from anyone else are ignored.">
+              <input className="ds-input" id={`${platform}-allowed-users`} name="allowedUsers" defaultValue={connection.allowedUsers} maxLength={4096}
+                placeholder={placeholder} required />
+            </Field>
+          </div>
         </fieldset>}
         {connection?.disabled && <p role="status">Reconnect this channel to resume messages and alerts.</p>}
-        <ConnectionToggle platform={platform} settings={settings} busy={busy} save={save} />
+        <div className="channel-actions">
+          {connection && !connection.disabled && <Cushion type="submit" tone="navy" size="xs" disabled={busy}>
+            {connection.configured ? "Save credentials" : button}
+          </Cushion>}
+          <ConnectionToggle platform={platform} settings={settings} busy={busy} save={save} />
+        </div>
       </form>
-    </details>
+    </ChannelFold>
   );
 }
 
@@ -204,40 +228,31 @@ export function ChannelsSettings({ initial, initialError }: { initial?: ChannelS
   }
 
   return (
-    <div className="channels-settings">
-      <section aria-labelledby="connections-heading">
-        <div className="channel-section-heading">
-          <h2 id="connections-heading">Connections</h2>
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void load()}>
-            <RefreshCw aria-hidden="true" /> Refresh status
-          </Button>
-        </div>
-        {error && <Alert variant="destructive" className="mb-3"><AlertDescription>{error}</AlertDescription></Alert>}
-        {(notice || busy) && <p className="notice" role="status">{busy ? "Updating Channels…" : notice}</p>}
-        {settings && (
-          <>
-            {!settings.gatewayRunning && <p className="notice">The gateway is offline. Saved changes apply when it starts.</p>}
-            <div className="channel-connections">
-              <details className="channel-connection">
-                <summary>
-                  <MessageCircle size={18} aria-hidden="true" />
-                  <h3>{channelNames.whatsapp}</h3>
-                  <span className="channel-status" data-live={settings.connections.whatsapp.state === "connected" && !settings.connections.whatsapp.disabled}>
-                    {channelStatus(settings, "whatsapp")}
-                  </span>
-                  <ChevronDown className="channel-chevron" size={16} aria-hidden="true" />
-                </summary>
-                <WhatsAppLink connection={settings.connections.whatsapp} updating={busy} onLinked={() => void load()}>
-                  <ConnectionToggle platform="whatsapp" settings={settings} busy={busy} save={load} />
-                </WhatsAppLink>
-              </details>
-              {connectableChannels.map((platform) => (
-                <ConnectionRow key={platform} platform={platform} settings={settings} busy={busy} save={load} />
-              ))}
-            </div>
-          </>
-        )}
-      </section>
-    </div>
+    <section className="ds-panel ds-section channels-settings" aria-labelledby="connections-heading">
+      <div className="ds-section-title">
+        <h3 id="connections-heading">Connections</h3>
+        <Cushion type="button" size="xs" disabled={busy} onClick={() => void load()}>
+          <RefreshCw size={14} strokeWidth={2.4} aria-hidden="true" /> Refresh status
+        </Cushion>
+      </div>
+      <p className="ds-lead">Message your agents from the apps you already use. Each channel only answers the people you allow.</p>
+      {error && <p className="ds-warn" data-tone="bad" role="alert">{error}</p>}
+      {(notice || busy) && <p className="ds-saved" role="status">{busy ? "Updating Channels…" : notice}</p>}
+      {settings && (
+        <>
+          {!settings.gatewayRunning && <p className="ds-warn">The gateway is offline. Saved changes apply when it starts.</p>}
+          <div className="channel-connections">
+            <ChannelFold platform="whatsapp" settings={settings}>
+              <WhatsAppLink connection={settings.connections.whatsapp} updating={busy} onLinked={() => void load()}>
+                <div className="channel-actions"><ConnectionToggle platform="whatsapp" settings={settings} busy={busy} save={load} /></div>
+              </WhatsAppLink>
+            </ChannelFold>
+            {connectableChannels.map((platform) => (
+              <ConnectionRow key={platform} platform={platform} settings={settings} busy={busy} save={load} />
+            ))}
+          </div>
+        </>
+      )}
+    </section>
   );
 }

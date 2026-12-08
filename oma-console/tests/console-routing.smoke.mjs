@@ -192,8 +192,8 @@ try {
   }
   await assertPage("/settings", 'href="/settings/channels"', headers);
   await assertPage("/settings", 'href="/settings/hosting"', headers);
-  await assertPage("/settings/channels", "Connect messaging channels", headers);
-  await assertPage("/settings/hosting", "Hosting Settings", headers);
+  await assertPage("/settings/channels", 'aria-current="page" href="/settings/channels"', headers);
+  await assertPage("/settings/hosting", 'aria-current="page" href="/settings/hosting"', headers);
   await assertRedirect("/settings/console", "/settings/hosting", headers);
   const channelsPath = "/api/workspace/channels";
   assert.ok([307, 401].includes((await request(channelsPath)).status));

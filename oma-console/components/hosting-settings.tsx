@@ -1,12 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Check, ChevronDown, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState, type ComponentProps, type FormEvent } from "react";
+import { Check, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Cushion, logos } from "@/components/design-system";
 import { usePublicAccessPolling } from "@/lib/public-access-polling";
 import { CloudflareDashboardLink } from "./cloudflare-dashboard-link";
 
@@ -143,8 +142,7 @@ export function resumeProvisioning(): Promise<HostingChange> {
   return requestHosting({ mode: "managed-tunnel", action: "resume" });
 }
 
-const modeSelectClass = "h-11 w-full appearance-none rounded-md border border-input bg-card px-3 pr-9 text-base md:text-sm";
-const setupCard = "grid min-w-0 gap-4 rounded-xl border border-border bg-card p-4 sm:p-5";
+const setupCard = "ds-panel ds-section hosting-card";
 const modeHelp: Record<HostingStatus["mode"], string> = {
   local: "Access from this host or over SSH. Nothing is published.",
   direct: "Point a domain to this server. OMA handles HTTPS.",
@@ -158,14 +156,26 @@ const setupSteps = [
   ["choose", "Choose mode"], ["configure", "Configure"], ["review", "Review"], ["finish", "Finish"],
 ] as const;
 
+/** One hosting mode as a choice card: its name and what it does. */
+function ModeOption({ mode, checked, disabled, current, onPick }: {
+  mode: HostingStatus["mode"]; checked: boolean; disabled?: boolean; current?: boolean; onPick?: () => void;
+}) {
+  const logo = mode === "tunnel" ? logos.cloudflare?.src : undefined;
+  return <label className="ds-option" aria-disabled={disabled || undefined}>
+    <input type="radio" name="mode" value={mode} checked={checked} disabled={disabled} onChange={onPick}
+      aria-describedby={checked ? "hosting-mode-hint" : undefined} />
+    {/* eslint-disable-next-line @next/next/no-img-element -- a small SVG from the design system */}
+    <b>{logo && <img src={logo} alt="" />}{modeNames[mode]}{current && " (current)"}</b>
+    <span id={checked ? "hosting-mode-hint" : undefined}>{modeHelp[mode]}</span>
+  </label>;
+}
+
 function HostingSteps({ current }: { current: SetupStep }) {
   const active = setupSteps.findIndex(([step]) => step === current);
-  return <ol aria-label="Hosting setup steps" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+  return <ol aria-label="Hosting setup steps" className="ds-stepper">
     {setupSteps.map(([step, label], index) => <li key={step} aria-current={step === current ? "step" : undefined}
-      className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-xs font-medium sm:text-sm ${step === current ? "border-primary/40 bg-primary/10 text-foreground" : "border-transparent text-muted-foreground"}`}>
-      <span aria-hidden="true" className={`grid size-6 shrink-0 place-items-center rounded-full text-xs ${step === current ? "bg-primary text-primary-foreground" : "bg-muted"}`}>
-        {index < active ? <Check className="size-3.5" /> : index + 1}
-      </span><span>{label}</span>
+      data-state={index < active ? "done" : undefined}>
+      <i aria-hidden="true">{index < active ? <Check size={13} strokeWidth={3} /> : index + 1}</i><span>{label}</span>
     </li>)}
   </ol>;
 }
@@ -178,29 +188,29 @@ function ManagedAppPublication() {
 
 function CloudflareRoute({ consoleUrl, origin, phase, focus }: { consoleUrl: string; origin?: string; phase: "waiting" | "ready"; focus: boolean }) {
   const hostname = URL.parse(consoleUrl)?.hostname;
-  return <section className={`${setupCard} text-sm`} aria-labelledby="hosting-publish-title">
-    <div className="grid gap-1">
-      <h3 id="hosting-publish-title" className="font-semibold" tabIndex={-1} ref={focus ? focusHeading : undefined}>Publish the Console hostname</h3>
-      {phase === "waiting" && <p className="text-muted-foreground">Wait for the connector and hostname to be ready. Use <strong>Check status</strong> to continue.</p>}
-      {phase === "ready" && <p className="text-muted-foreground">The connector is ready. If you haven’t published this hostname yet, add the Cloudflare route below.</p>}
+  return <section className={setupCard} aria-labelledby="hosting-publish-title">
+    <div className="hosting-fields">
+      <h3 id="hosting-publish-title" tabIndex={-1} ref={focus ? focusHeading : undefined}>Publish the Console hostname</h3>
+      {phase === "waiting" && <p>Wait for the connector and hostname to be ready. Use <strong>Check status</strong> to continue.</p>}
+      {phase === "ready" && <p>The connector is ready. If you haven’t published this hostname yet, add the Cloudflare route below.</p>}
     </div>
     {phase !== "waiting" && <>
-      <ol className="grid list-decimal gap-3 pl-5 marker:font-semibold">
+      <ol>
         <li>In Cloudflare, choose <strong>Routes → Add route → Published application</strong>.</li>
         <li>Enter the route details:
-          <dl className="mt-2 grid gap-2 rounded-lg bg-muted/50 p-3 sm:grid-cols-[max-content_1fr] sm:gap-x-4">
-            {hostname && <><dt className="font-medium">Full hostname</dt><dd className="min-w-0 break-all font-mono">{hostname}</dd></>}
-            <dt className="font-medium">Service URL</dt><dd className="min-w-0 break-all">{origin ? <code>{origin}</code> : "Shown after applying"}</dd>
-            <dt className="font-medium">Path &amp; HTTP Host Header</dt><dd>Leave both blank.</dd>
+          <dl className="hosting-route">
+            {hostname && <><dt>Full hostname</dt><dd><code>{hostname}</code></dd></>}
+            <dt>Service URL</dt><dd>{origin ? <code>{origin}</code> : "Shown after applying"}</dd>
+            <dt>Path &amp; HTTP Host Header</dt><dd>Leave both blank.</dd>
           </dl>
         </li>
         <li>Save the route. Cloudflare creates the DNS record automatically.</li>
         {phase === "ready" && <li><strong>Verify public access.</strong> From another network, open the Console address. Check the expected Console and a valid HTTPS certificate before signing in.</li>}
       </ol>
       <div><CloudflareDashboardLink page="tunnels" /></div>
-      <details className="rounded-lg border px-3 py-2 text-muted-foreground">
-        <summary className="cursor-pointer font-medium text-foreground">Hostname, origin, and app alias details</summary>
-        <div className="mt-2 grid gap-2">
+      <details className="ds-details hosting-details">
+        <summary>Hostname, origin, and app alias details</summary>
+        <div className="hosting-fields">
           <p>Select the Cloudflare zone and enter the part before it as Subdomain, such as <code>console</code> in the <code>example.com</code> zone. Leave the subdomain blank for the zone itself.</p>
           <p>Use OMA’s peer-isolated HTTP origin, not localhost or the public HTTPS URL. Leave the HTTP Host Header override unset to preserve the original Host.</p>
           <p>No manual DNS record or public server IP is needed. If the hostname conflicts with an existing record, review it or choose an unused hostname.</p>
@@ -214,16 +224,16 @@ function CloudflareRoute({ consoleUrl, origin, phase, focus }: { consoleUrl: str
 function PublicDnsGuide({ mode, consoleUrl }: { mode: "direct" | "external"; consoleUrl: string }) {
   const hostname = URL.parse(consoleUrl)?.hostname;
   const direct = mode === "direct";
-  return <div className="grid gap-3">
-    <h3 className="font-semibold">Set up public DNS</h3>
-    <ol className="grid list-decimal gap-2 pl-5 marker:font-semibold">
-      <li>Add an <strong>A record</strong> for the Console hostname: <code className="block break-all">{hostname}</code></li>
+  return <div className="hosting-fields">
+    <h3>Set up public DNS</h3>
+    <ol>
+      <li>Add an <strong>A record</strong> for the Console hostname: <code>{hostname}</code></li>
       <li>Point it to {direct ? "your server’s public IPv4 address" : "your proxy’s public IPv4 address, not OMA’s private listener"}.</li>
       <li>Add DNS for each app alias you want to publish.</li>
     </ol>
-    <details className="rounded-lg border px-3 py-2">
-      <summary className="cursor-pointer font-medium">DNS and listener details</summary>
-      <div className="mt-2 grid gap-2 text-muted-foreground">
+    <details className="ds-details hosting-details">
+      <summary>DNS and listener details</summary>
+      <div className="hosting-fields">
         {direct ? <>
           <p>Add an <strong>AAAA record</strong> only if IPv6 reaches the server. With Cloudflare, start with <strong>DNS only</strong>.</p>
           <p>Allow public TCP 80 for ACME and 443 for HTTPS. Keep private recovery ports closed.</p>
@@ -279,36 +289,47 @@ function HostingStatusView({ status }: { status: HostingStatus }) {
   const waiting = transition?.state === "applying" || (transition?.state === "pending" && !applied);
   const caution = connector === "retry" || !connector && transition?.state === "failed" && !controllerState;
 
-  return <div className="grid min-w-0 gap-1.5 text-sm" role="status">
-    <p className="text-xs font-medium text-muted-foreground">Current hosting</p>
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-      <p className="font-semibold">{modeNames[mode]}</p>
-      <span title={publicAccess === "verified" ? status.publicVerifiedAt : undefined} className={`inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${caution ? "border-destructive/35 bg-destructive/10 text-destructive" : "border-border bg-muted"}`}>{label}</span>
-    </div>
-    <dl className="mt-1 grid gap-0.5">
-      <dt className="text-muted-foreground">{privateManaged ? "Private recovery address" : "Console address"}</dt>
-      <dd className="min-w-0"><code className="break-all text-foreground">{consoleUrl}</code></dd>
-    </dl>
-    {connector === "connected" && <p className="text-muted-foreground">The Console is still private. Set its public hostname next.</p>}
-    {connector === "retry" && <p className="text-muted-foreground">The connector is not ready on the OMA host. No public hostname has been configured.</p>}
-    {mode === "public-http" && <p className="text-muted-foreground">Public HTTP is unencrypted and can only be enabled from the OMA CLI. The Console and exact app aliases use the same port.</p>}
-    {privateManaged && <p className="text-muted-foreground">The assigned Console URL is not published yet. Continue using private recovery.</p>}
-    {!connector && status.connectorState && <p className="text-muted-foreground">Connector status: <strong>{status.connectorState}</strong></p>}
-    {checksPublicAccessAutomatically(status) && <p className="text-muted-foreground">Checking automatically for public access.</p>}
-    {publicAccess === "verified" && <p className="text-muted-foreground">OMA verified this address automatically. It is not continuously monitored.</p>}
-    {publicAccess === "confirmed" && <p className="text-muted-foreground">An operator confirmed this address from another network. OMA does not monitor its public availability.</p>}
-    {controllerState && <p className={controllerState === "failed" ? "text-destructive" : "text-muted-foreground"}>Hosting controller: {controllerState}</p>}
-    {!connector && transition?.message && <p className="break-words text-muted-foreground">{transition.message}</p>}
-    {waiting && <p className="text-muted-foreground">Check status again after the host is ready.</p>}
+  const tone = caution || controllerState === "failed" ? "warn" : publicAccess === "verified" || publicAccess === "confirmed" ||
+    label === "Private access verified" || label === "Applied" && mode === "local" ? "good" : waiting ? "busy" : undefined;
+  const logo = mode === "tunnel" || connector ? logos.cloudflare?.src : undefined;
+  const notes = [
+    connector === "connected" && "The Console is still private. Set its public hostname next.",
+    connector === "retry" && "The connector is not ready on the OMA host. No public hostname has been configured.",
+    mode === "public-http" && "Public HTTP is unencrypted and can only be enabled from the OMA CLI. The Console and exact app aliases use the same port.",
+    privateManaged && "The assigned Console URL is not published yet. Continue using private recovery.",
+    checksPublicAccessAutomatically(status) && "Checking automatically for public access.",
+    !connector && transition?.message,
+    waiting && "Check status again after the host is ready.",
+  ].filter((note): note is string => Boolean(note));
+
+  return <div className="ds-facts" role="status">
+    <h3>Current hosting</h3>
+    <div className="ds-kv"><span>Mode</span><b>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a small SVG from the design system */}
+      {logo && <img src={logo} alt="" />}{modeNames[mode]}
+      <span className="ds-status" data-tone={tone} title={publicAccess === "verified" ? status.publicVerifiedAt : undefined}><i aria-hidden="true" />{label}</span>
+    </b></div>
+    <div className="ds-kv"><span>{privateManaged ? "Private recovery address" : "Console address"}</span><b>{consoleUrl}</b></div>
+    {!connector && status.connectorState && <div className="ds-kv"><span>Connector</span><b>{status.connectorState[0].toUpperCase() + status.connectorState.slice(1)}</b></div>}
+    {publicAccess === "verified" && <div className="ds-kv"><span>Last check</span><b>Verified automatically{verifiedOn(status.publicVerifiedAt)}</b></div>}
+    {publicAccess === "confirmed" && <div className="ds-kv"><span>Last check</span><b>Confirmed by an operator from another network</b></div>}
+    {controllerState && <div className="ds-kv"><span>Controller</span><b>Hosting controller: {controllerState}</b></div>}
+    {notes.map((note) => <p key={note} className="ds-note">{note}</p>)}
   </div>;
 }
 
-function HostingInput({ label, name, hint, ...props }: ComponentProps<typeof Input> & { label: string; name: string; hint?: string }) {
+function verifiedOn(at?: string) {
+  const date = at ? new Date(at) : undefined;
+  return date && !Number.isNaN(date.valueOf())
+    ? ` on ${date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}` : "";
+}
+
+function HostingInput({ label, name, hint, ...props }: ComponentProps<"input"> & { label: string; name: string; hint?: string }) {
   const id = `hosting-${name}`;
-  return <div className="grid gap-1.5">
-    <label className="text-sm font-medium" htmlFor={id}>{label}</label>
-    <Input name={name} id={id} aria-describedby={hint ? `${id}-hint` : undefined} autoComplete="off" spellCheck={false} {...props} />
-    {hint && <p id={`${id}-hint`} className="text-sm text-muted-foreground">{hint}</p>}
+  return <div className="ds-field">
+    <label htmlFor={id}>{label}</label>
+    <input className="ds-input" name={name} id={id} aria-describedby={hint ? `${id}-hint` : undefined} autoComplete="off" spellCheck={false} {...props} />
+    {hint && <small id={`${id}-hint`}>{hint}</small>}
   </div>;
 }
 
@@ -321,10 +342,10 @@ function httpsOrigin(value?: string) {
 const trustedControllerHelp = "Ask your host administrator to set hosting.trustedProvisioningUrl to the trusted controller origin (HTTPS), then check status again.";
 
 export function HostingModeFields({ mode, status }: { mode: HostingInputMode; status: HostingStatus }) {
-  if (mode === "local") return <p className="text-sm text-muted-foreground">Keep the Console on its private loopback address. Access it from the host or through SSH port forwarding.</p>;
+  if (mode === "local") return <p>Keep the Console on its private loopback address. Access it from the host or through SSH port forwarding.</p>;
   if (mode === "managed-tunnel") {
     const trustedOrigin = httpsOrigin(status.provisioningUrl);
-    if (!trustedOrigin) return <p className="text-sm text-muted-foreground">{trustedControllerHelp}</p>;
+    if (!trustedOrigin) return <p>{trustedControllerHelp}</p>;
     return <>
       <HostingInput label="Provisioning URL" name="provisioningUrl" type="url" required maxLength={2048} autoCapitalize="none"
         defaultValue={trustedOrigin} hint="Confirm the trusted HTTPS origin of your hosting controller. This is not the Console URL." />
@@ -340,15 +361,15 @@ export function HostingModeFields({ mode, status }: { mode: HostingInputMode; st
     const connector = privateConnectorStage(status);
     if (connector === "starting") return null;
     if (connector === "connected") return <>
-      <h4 className="text-sm font-semibold">Set the Console URL</h4>
-      <p className="text-sm text-muted-foreground">Choose an unused hostname in a Cloudflare DNS zone you control.</p>
+      <h4>Set the Console URL</h4>
+      <p>Choose an unused hostname in a Cloudflare DNS zone you control.</p>
       {consoleUrl}
       <div><CloudflareDashboardLink page="tunnels" /></div>
     </>;
     return <>
-      <div className="grid justify-items-start gap-2 text-sm">
-        <h4 className="font-semibold">Connect the Cloudflare tunnel</h4>
-        <p className="text-muted-foreground">Open your tunnel, choose <strong>Docker</strong>, and copy the install command. Don’t run it: OMA starts the connector.</p>
+      <div className="hosting-fields">
+        <h4>Connect the Cloudflare tunnel</h4>
+        <p>Open your tunnel, choose <strong>Docker</strong>, and copy the install command. Don’t run it: OMA starts the connector.</p>
         <CloudflareDashboardLink page="tunnels" />
       </div>
       <HostingInput {...tunnelCredential.tunnel} type="password" required autoCapitalize="none" />
@@ -362,9 +383,9 @@ export function HostingModeFields({ mode, status }: { mode: HostingInputMode; st
       <HostingInput label="Trusted proxy IPs or CIDRs" name="trustedProxyIps" required maxLength={2100}
         defaultValue={current?.trustedProxyIps?.join(", ")} placeholder="127.0.0.1, 10.0.0.2/32"
         hint="List the actual proxy peers seen by OMA, separated by commas. Keep the origin listener private and preserve the original Host at your edge." />}
-    <details className="grid text-sm">
-      <summary className="cursor-pointer font-medium">Advanced listener settings</summary>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+    <details className="ds-details hosting-details">
+      <summary>Advanced listener settings</summary>
+      <div className="ds-two">
         <HostingInput label="Bind address" name="bindAddress" defaultValue={current?.bindAddress} maxLength={15}
           placeholder={mode === "direct" ? "0.0.0.0" : "127.0.0.1"} />
         <HostingInput label="HTTP port" name="httpPort" type="number" min={1} max={65535} step={1}
@@ -411,47 +432,47 @@ export function HostingPlanReview({ result, managedSetup, onApply, onEdit }: {
   onApply: (field?: PasswordField) => void;
   onEdit: () => void;
 }) {
-  const edit = <Button type="button" variant="outline" onClick={onEdit}>Edit settings</Button>;
+  const edit = <button type="button" className="ds-quiet" onClick={onEdit}>Edit settings</button>;
   const managed = result.mode === "managed-tunnel";
   const credential = tunnelCredential["managed-tunnel"];
-  return <section className={`${setupCard} text-sm`} aria-labelledby="hosting-preview-title">
+  return <section className={setupCard} aria-labelledby="hosting-preview-title">
     <div>
-      <h3 id="hosting-preview-title" className="text-base font-semibold" tabIndex={-1} ref={focusHeading}>Review hosting change</h3>
-      <p className="mt-1 text-muted-foreground">{result.mode === "tunnel" ? "No hostname changes have been made." : "No changes have been made."}</p>
+      <h3 id="hosting-preview-title" tabIndex={-1} ref={focusHeading}>Review hosting change</h3>
+      <p className="ds-note">{result.mode === "tunnel" ? "No hostname changes have been made." : "No changes have been made."}</p>
     </div>
-    <div className="grid gap-1 rounded-lg bg-muted/50 px-3 py-2.5">
-      <p className="font-medium">{modeNames[result.mode]}</p>
-      {(!managed || httpsOrigin(result.consoleUrl)) && <code className="break-all text-muted-foreground">{result.consoleUrl}</code>}
+    <div className="ds-box">
+      <strong>{modeNames[result.mode]}</strong>
+      {(!managed || httpsOrigin(result.consoleUrl)) && <code>{result.consoleUrl}</code>}
     </div>
-    {managed && managedSetup && <dl className="grid gap-1">
-      <div><dt className="inline">Provisioning URL: </dt><dd className="inline break-all font-semibold">{managedSetup.provisioningUrl}</dd></div>
-      <div><dt className="inline">Installation ID: </dt><dd className="inline break-all font-semibold">{managedSetup.installationId}</dd></div>
+    {managed && managedSetup && <dl className="hosting-route">
+      <dt>Provisioning URL: </dt><dd>{managedSetup.provisioningUrl}</dd>
+      <dt>Installation ID: </dt><dd>{managedSetup.installationId}</dd>
     </dl>}
-    <ul className="grid list-disc gap-1.5 pl-5">
+    <ul>
       <li>Keep private access open. Applying can briefly disconnect you and require signing in again.</li>
       {result.stopsOwnConnector && <li>OMA will stop its local Cloudflare connector after the replacement is ready on this host. The Cloudflare tunnel and its DNS records are not changed.</li>}
       {result.mode === "local" ? <li>Public access to the Console and app aliases will stop. Saved aliases stay configured.</li> :
         <li>Public hosting turns off public sign-up. Existing app domains may change reachability or have downtime.</li>}
       {managed && <li>The controller assigns the Console URL. Enrollment locks the hosting mode and Console address.</li>}
     </ul>
-    {result.appDomains.length > 0 && <details className="rounded-lg border px-3 py-2">
-      <summary className="cursor-pointer font-medium">Existing app domains ({result.appDomains.length})</summary>
-      <ul aria-label="Existing app domains" className="mt-2 list-disc space-y-1 pl-5">
-        {result.appDomains.map((domain) => <li className="break-all" key={domain}>{domain}</li>)}
+    {result.appDomains.length > 0 && <details className="ds-details hosting-details">
+      <summary>Existing app domains ({result.appDomains.length})</summary>
+      <ul aria-label="Existing app domains">
+        {result.appDomains.map((domain) => <li key={domain}>{domain}</li>)}
       </ul>
-      {result.mode !== "local" && <p className="mt-2 text-muted-foreground">Review existing DNS and edge routes, including wildcards, that could expose these aliases.</p>}
+      {result.mode !== "local" && <p>Review existing DNS and edge routes, including wildcards, that could expose these aliases.</p>}
     </details>}
-    {result.mode === "tunnel" && <p className="text-muted-foreground">After applying, publish the hostname in Cloudflare. No separate DNS setup is needed.</p>}
-    {result.dnsRequired && (result.mode === "direct" || result.mode === "external") && <p className="text-muted-foreground">After applying, configure DNS and verify the address.</p>}
-    {managed ? <form className="grid gap-3" method="post" onSubmit={(event) => {
+    {result.mode === "tunnel" && <p>After applying, publish the hostname in Cloudflare. No separate DNS setup is needed.</p>}
+    {result.dnsRequired && (result.mode === "direct" || result.mode === "external") && <p>After applying, configure DNS and verify the address.</p>}
+    {managed ? <form className="hosting-fields" method="post" onSubmit={(event) => {
       event.preventDefault();
       const field = event.currentTarget.elements.namedItem(credential.name);
       if (field instanceof HTMLInputElement) onApply(field);
     }}>
       <HostingInput label={credential.label} name={credential.name} type="password" required autoCapitalize="none"
         maxLength={credential.maxLength} pattern="\S+" hint={credential.hint} />
-      <div className="flex flex-wrap gap-2"><Button type="submit">Apply hosting changes</Button>{edit}</div>
-    </form> : <div className="flex flex-wrap gap-2"><Button type="button" onClick={() => onApply()}>Apply hosting changes</Button>{edit}</div>}
+      <div className="ds-row"><Cushion type="submit" tone="navy" size="control">Apply hosting changes</Cushion>{edit}</div>
+    </form> : <div className="ds-row"><Cushion type="button" tone="navy" size="control" onClick={() => onApply()}>Apply hosting changes</Cushion>{edit}</div>}
   </section>;
 }
 
@@ -466,33 +487,41 @@ const readHostingStatus = (signal: AbortSignal) => requestHosting(undefined, sig
 
 function HostingNextSteps({ status, expanded }: { status: HostingStatus; expanded: boolean }) {
   const { mode, consoleUrl, applied, transition, connectorState } = status;
-  if (mode === "local") return expanded ? <p className={`${setupCard} text-sm`}>
+  if (mode === "local") return expanded ? <p className={setupCard}>
     {applied ? "Private access is configured. No DNS or public route is needed." : "Check status again once the host applies private access."}
   </p> : null;
   if (mode === "tunnel") return !isPublicAccessRecorded(status) && connectorState !== "disabled" && status.origin ?
     <CloudflareRoute consoleUrl={consoleUrl} origin={status.origin} phase={applied && connectorState === "ready" ? "ready" : "waiting"} focus={expanded} /> : null;
-  if (mode === "managed-tunnel") return <details className="rounded-lg border px-3 py-2 text-sm">
-    <summary className="cursor-pointer font-medium">How the controller publishes domains</summary>
-    <div className="mt-2 text-muted-foreground"><ManagedAppPublication /></div>
+  if (mode === "managed-tunnel") return <details className="ds-details hosting-details">
+    <summary>How the controller publishes domains</summary>
+    <div><ManagedAppPublication /></div>
   </details>;
-  if (mode === "public-http") return <details className="rounded-lg border px-3 py-2 text-sm">
-    <summary className="cursor-pointer font-medium">DNS for app aliases</summary>
-    <p className="mt-2 text-muted-foreground">The Console’s IPv4 address does not need DNS. For an app alias, point DNS at that IPv4 address and use the Console’s public port.</p>
+  if (mode === "public-http") return <details className="ds-details hosting-details">
+    <summary>DNS for app aliases</summary>
+    <p>The Console’s IPv4 address does not need DNS. For an app alias, point DNS at that IPv4 address and use the Console’s public port.</p>
   </details>;
   if (!applied || isPublicAccessRecorded(status)) return null;
-  const steps = <div className="grid justify-items-start gap-3">
+  const steps = <div className="hosting-fields">
     <PublicDnsGuide mode={mode} consoleUrl={consoleUrl} />
     <CloudflareDashboardLink page="dns" />
-    {transition?.state !== "live" && <p className="text-muted-foreground">From another network, verify DNS, a valid HTTPS certificate, and the expected Console before signing in.</p>}
+    {transition?.state !== "live" && <p>From another network, verify DNS, a valid HTTPS certificate, and the expected Console before signing in.</p>}
   </div>;
-  return expanded ? <section className={`${setupCard} text-sm`} aria-label="Finish public setup">{steps}</section> :
-    <details className="rounded-lg border px-3 py-2 text-sm">
-      <summary className="cursor-pointer font-medium">DNS and verification</summary>
-      <div className="mt-3">{steps}</div>
+  return expanded ? <section className={setupCard} aria-label="Finish public setup">{steps}</section> :
+    <details className="ds-details hosting-details">
+      <summary>DNS and verification</summary>
+      <div>{steps}</div>
     </details>;
 }
 
-export function HostingEditor({ initial }: { initial: HostingStatus }) {
+/** Private recovery: how to get back in if the public Console stops answering. */
+function PrivateRecovery() {
+  return <details className="ds-details">
+    <summary>Private recovery</summary>
+    <p>Keep SSH or local host access open. If the public Console stops responding, open the configured loopback Console from the host or over SSH port forwarding (default <code>http://localhost:3000</code>). Run <code>oma doctor</code> from the installation directory.</p>
+  </details>;
+}
+
+export function HostingEditor({ initial, children }: { initial: HostingStatus; children?: ReactNode }) {
   const [status, setStatus] = useState(initial);
   const [mode, setMode] = useState<HostingStatus["mode"]>(editableMode(initial));
   const [step, setStep] = useState<Exclude<SetupStep, "review">>(() => privateConnectorStage(initial) ? "configure" : "choose");
@@ -624,82 +653,84 @@ export function HostingEditor({ initial }: { initial: HostingStatus }) {
     }
   }
 
-  return <div className="grid min-w-0 gap-4">
-    <section aria-label="Current hosting" className={`${setupCard} sm:grid-cols-[1fr_auto] sm:items-start`}>
-      <HostingStatusView status={status} />
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" size="sm" disabled={!!busy || !!plan} onClick={checkStatus}>
-          <RefreshCw aria-hidden="true" />{busy === "check" ? "Checking…" : "Check status"}
-        </Button>
-        {canResume && <Button type="button" size="sm" disabled={!!busy || uncertain || applying} onClick={resume}>Resume provisioning</Button>}
-      </div>
-    </section>
-    {busy === "apply" && <p className="text-sm" role="status">Applying hosting changes…</p>}
-    {error && <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert">{error}</p>}
-    {uncertain && <p className="text-sm text-muted-foreground">Check status before retrying. If the Console is unreachable, use private recovery below.</p>}
-    {(showWizard || step === "finish" || busy === "apply" && !!plan) && <HostingSteps current={plan ? "review" : step} />}
-    {showWizard && step === "choose" && <section className={setupCard} aria-labelledby="hosting-choose-title">
-      <h3 id="hosting-choose-title" className="font-semibold">Choose how to reach the Console</h3>
-      <div className="grid max-w-lg gap-2">
-        <label className="sr-only" htmlFor="hosting-mode">Hosting mode</label>
-        <div className="relative">
-          <select id="hosting-mode" name="mode" value={mode} className={modeSelectClass} aria-describedby="hosting-mode-hint" disabled={!!busy} onChange={(event) => {
-            const value = editableModes.find((option) => option === event.currentTarget.value);
-            if (value) setMode(value);
-            setError(undefined);
-          }}>
-            {status.mode === "public-http" && <option value="public-http" disabled>{modeNames["public-http"]} (current)</option>}
-            {editableModes.map((value) => <option key={value} value={value}>{modeNames[value]}</option>)}
-          </select>
-          <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+  // The choose step carries these in its card; other steps show them in a card of their own.
+  const help = <>
+    <details className="ds-details">
+      <summary>App addresses</summary>
+      <p>Each app has its own domains. Go to <Link href="/apps">Apps</Link>, pick an app and open Domains.</p>
+    </details>
+    {status.mode !== "local" && <details className="ds-details">
+      <summary>What public hosting exposes</summary>
+      <p>{sharedIngressHelp}</p>
+    </details>}
+    {children}
+  </>;
+
+  return <div className="hosting">
+    <section aria-label="Current hosting" className="ds-panel ds-section">
+      <div className="hosting-current">
+        <HostingStatusView status={status} />
+        <div className="ds-row">
+          <Cushion type="button" size="xs" disabled={!!busy || !!plan} onClick={checkStatus}>
+            <RefreshCw size={14} strokeWidth={2.4} aria-hidden="true" />{busy === "check" ? "Checking…" : "Check status"}
+          </Cushion>
+          {canResume && <Cushion type="button" tone="navy" size="xs" disabled={!!busy || uncertain || applying} onClick={resume}>Resume provisioning</Cushion>}
         </div>
-        <p id="hosting-mode-hint" className="text-sm text-muted-foreground">{modeHelp[mode]}</p>
-        {status.mode !== "local" ? <p className="text-sm text-muted-foreground">Switch to Private only before setting up a tunnel.</p> :
-          !status.applied && <p className="text-sm text-muted-foreground">Wait for private hosting to be applied before setting up a tunnel.</p>}
       </div>
-      <Button type="button" disabled={!!busy || mode === "public-http"} className="justify-self-start"
-        onClick={() => setStep("configure")}>Continue<ArrowRight aria-hidden="true" /></Button>
+      {status.mode !== "local" && <p className="ds-note">OMA doesn’t watch whether the address stays reachable from outside. Check it from another network after any change.</p>}
+    </section>
+    {busy === "apply" && <p className="ds-saved" role="status">Applying hosting changes…</p>}
+    {error && <p className="ds-warn" data-tone="bad" role="alert">{error}</p>}
+    {uncertain && <p className="ds-note">Check status before retrying. If the Console is unreachable, use private recovery below.</p>}
+    {(showWizard && step !== "choose" || step === "finish" || busy === "apply" && !!plan) && <HostingSteps current={plan ? "review" : step} />}
+    {showWizard && step === "choose" && <section className={setupCard} aria-labelledby="hosting-choose-title">
+      <h3 id="hosting-choose-title">Change how the Console is reached</h3>
+      <HostingSteps current="choose" />
+      <div id="hosting-mode" role="radiogroup" aria-label="Hosting mode" className="ds-options">
+        {status.mode === "public-http" && <ModeOption mode="public-http" checked disabled current />}
+        {editableModes.map((value) => <ModeOption key={value} mode={value} checked={mode === value} disabled={!!busy}
+          onPick={() => { setMode(value); setError(undefined); }} />)}
+      </div>
+      {status.mode !== "local" ? <p className="ds-note">Switch to Private only before setting up a tunnel.</p> :
+        !status.applied && <p className="ds-note">Wait for private hosting to be applied before setting up a tunnel.</p>}
+      <div><Cushion type="button" tone="navy" size="control" disabled={!!busy || mode === "public-http"}
+        onClick={() => setStep("configure")}>Continue</Cushion></div>
+      {help}
     </section>}
     {showWizard && step === "configure" && mode !== "public-http" && <form method="post" onSubmit={submit} hidden={!!plan}>
       <fieldset className={setupCard} disabled={!!busy || !!plan}>
-        <h3 className="font-semibold" tabIndex={-1} ref={plan ? undefined : focusHeading}>{modeNames[mode]}</h3>
-        <div className="grid max-w-xl gap-3">
+        <h3 tabIndex={-1} ref={plan ? undefined : focusHeading}>{modeNames[mode]}</h3>
+        <div className="hosting-fields">
           <HostingModeFields key={`${mode}-${formVersion}`} mode={mode} status={status} />
-          {mode === "tunnel" && connector === "starting" && <p className="text-sm text-muted-foreground">Use <strong>Check status</strong> before setting the Console URL.</p>}
+          {mode === "tunnel" && connector === "starting" && <p className="ds-note">Use <strong>Check status</strong> before setting the Console URL.</p>}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="ds-row">
           {needsConnect ? connector !== "starting" &&
-            <Button type="submit">{busy === "connect" ? "Connecting…" : connector === "retry" || error ? "Try connecting again" : "Connect tunnel"}</Button> :
-            <Button type="submit" disabled={!canPreview}>{busy === "plan" ? "Preparing review…" : "Review change"}</Button>}
-          <Button type="button" variant="outline" onClick={() => { setStep("choose"); setError(undefined); }}>Back</Button>
+            <Cushion type="submit" tone="navy" size="control">{busy === "connect" ? "Connecting…" : connector === "retry" || error ? "Try connecting again" : "Connect tunnel"}</Cushion> :
+            <Cushion type="submit" tone="navy" size="control" disabled={!canPreview}>{busy === "plan" ? "Preparing review…" : "Review change"}</Cushion>}
+          <button type="button" className="ds-quiet" onClick={() => { setStep("choose"); setError(undefined); }}>Back</button>
         </div>
       </fieldset>
     </form>}
     {!editingDisabled && plan && busy !== "apply" && <HostingPlanReview result={plan.result} managedSetup={plan.inputs.mode === "managed-tunnel" ? plan.inputs : undefined}
       onApply={confirm} onEdit={() => setPlan(undefined)} />}
     {!editingDisabled && (readOnly || !plan && step !== "configure") && <HostingNextSteps status={status} expanded={step === "finish"} />}
-    {!editingDisabled && canConfirmPublicAccess(status) && !plan && !applying && <section className={`${setupCard} text-sm`} aria-labelledby="hosting-confirm-public">
-      <h3 className="font-semibold" id="hosting-confirm-public">Verify the Console address</h3>
-      <p className="text-muted-foreground">{status.mode === "public-http"
+    {!editingDisabled && canConfirmPublicAccess(status) && !plan && !applying && <section className={setupCard} aria-labelledby="hosting-confirm-public">
+      <h3 id="hosting-confirm-public">Verify the Console address</h3>
+      <p>{status.mode === "public-http"
         ? "From an allowed client outside this host, open the address and check that it reaches the expected Console. The connection is unencrypted."
         : "From another network, open the address and check that it reaches the expected Console with a valid HTTPS certificate before signing in."}</p>
-      <Button type="button" variant="outline" className="justify-self-start" disabled={!!busy || uncertain} onClick={confirmPublicAccess}>
+      <div><Cushion type="button" tone="navy" size="xs" disabled={!!busy || uncertain} onClick={confirmPublicAccess}>
         {busy === "confirm" ? "Recording…" : "Confirm public access"}
-      </Button>
+      </Cushion></div>
     </section>}
-    {showWizard && step === "finish" && <Button type="button" variant="outline" className="justify-self-start" onClick={() => setStep("choose")}>Change hosting again</Button>}
-    {editingDisabled ? <p className="text-sm text-muted-foreground">The host operator has disabled Hosting changes in the Console.</p>
-      : status.mode === "tunnel" && readOnly ? <details className="rounded-lg border px-3 py-2 text-sm">
-      <summary className="cursor-pointer font-medium">Switch away from this tunnel</summary>
-      <p className="mt-2 text-muted-foreground">Disable the existing tunnel on the host (<code>oma tunnel disable --apply</code>), then check status from the private Console.</p>
-    </details> : readOnly && <p className="text-sm text-muted-foreground">The hosting provider manages this installation’s mode and Console address.</p>}
-    <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-muted-foreground">
-      <p>App hostnames: <Link href="/apps" className="underline underline-offset-2">Apps</Link> → select app → Domains</p>
-      {status.mode !== "local" && <details>
-        <summary className="cursor-pointer font-medium">What public hosting exposes</summary>
-        <p className="mt-2">{sharedIngressHelp}</p>
-      </details>}
-    </div>
+    {showWizard && step === "finish" && <div><Cushion type="button" size="xs" onClick={() => setStep("choose")}>Change hosting again</Cushion></div>}
+    {editingDisabled ? <p className="ds-note">The host operator has disabled Hosting changes in the Console.</p>
+      : status.mode === "tunnel" && readOnly ? <details className="ds-details hosting-details">
+      <summary>Switch away from this tunnel</summary>
+      <p>Disable the existing tunnel on the host (<code>oma tunnel disable --apply</code>), then check status from the private Console.</p>
+    </details> : readOnly && <p className="ds-note">The hosting provider manages this installation’s mode and Console address.</p>}
+    {!(showWizard && step === "choose") && <section className="ds-panel ds-section hosting-card" aria-label="Hosting help">{help}</section>}
   </div>;
 }
 
@@ -722,16 +753,12 @@ export function HostingSettings() {
     return () => controller.abort();
   }, [load.status]);
 
-  return <section className="mt-6 grid max-w-2xl gap-4" aria-label="Console hosting">
-    {load.status === "loading" && <p role="status" className="text-sm">Loading hosting settings…</p>}
-    {load.status === "unavailable" && <div className="grid justify-items-start gap-3">
-      <p className="text-sm text-destructive" role="alert">{load.error}</p>
-      <Button type="button" variant="outline" onClick={() => setLoad({ status: "loading" })}>Retry</Button>
+  return <section className="hosting" aria-label="Console hosting">
+    {load.status === "loading" && <p role="status" className="ds-note">Loading hosting settings…</p>}
+    {load.status === "unavailable" && <div className="ds-row">
+      <p className="ds-problem" role="alert">{load.error}</p>
+      <Cushion type="button" size="xs" onClick={() => setLoad({ status: "loading" })}>Retry</Cushion>
     </div>}
-    {load.status === "ready" && <HostingEditor initial={load.hosting} />}
-    <details className="rounded-lg border bg-card px-3 py-2 text-sm">
-      <summary className="cursor-pointer font-medium">Private recovery</summary>
-      <p className="mt-2 text-muted-foreground">Keep SSH or local host access open. If the public Console stops responding, open the configured loopback Console from the host or over SSH port forwarding (default <code>http://localhost:3000</code>). Run <code>oma doctor</code> from the installation directory.</p>
-    </details>
+    {load.status === "ready" ? <HostingEditor initial={load.hosting}><PrivateRecovery /></HostingEditor> : <PrivateRecovery />}
   </section>;
 }

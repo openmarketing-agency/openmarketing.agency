@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Cushion } from "@/components/design-system";
 import { CAMOFOX_MANAGEMENT_GUIDANCE, type AppOperation, type CamofoxStatus } from "@/lib/apps";
 import { AppsApiError, appsClient, appsError, type AppPreview } from "@/lib/apps-client";
 
@@ -113,38 +113,44 @@ export function CamofoxSettings({ blocked, onBusy, onSettled }: {
   const currentStep = operation?.progress?.at(-1);
   const state = status?.enabled ? (status.healthy ? "Enabled" : status.running ? "Enabled · not ready" : "Enabled · stopped") : "Disabled";
   return (
-    <fieldset className="standalone-model-section" disabled={blocked && !operationId}>
-      <legend>Camofox browser (optional)</legend>
-      <p className="standalone-model-intro">
-        Improve research coverage by letting eligible agents load JavaScript and interact with public pages that basic fetches may miss. Some sites still restrict automated access.
+    <fieldset className="ds-panel ds-section" disabled={blocked && !operationId}>
+      <legend className="sr-only">Camofox browser (optional)</legend>
+      <div className="ds-section-title">
+        <h3 aria-hidden="true">Research browser <small>optional</small></h3>
+        {status && !plan && !operationId && <span className="ds-status" data-tone={status.enabled ? (status.healthy ? "good" : "warn") : undefined}>
+          <i aria-hidden="true" />{state}
+        </span>}
+      </div>
+      <p className="ds-lead">
+        A private Camofox browser that lets agents load JavaScript and read public pages that block plain requests. Improve research coverage this way; some sites still restrict automated access.
       </p>
-      {unavailable ? <p role="status">{CAMOFOX_MANAGEMENT_GUIDANCE}</p> : statusError ? <div className="camofox-settings-actions">
-        <p role="alert">{statusError}</p>
-        <Button type="button" size="sm" variant="outline" onClick={() => setRefresh((n) => n + 1)}>Retry status</Button>
-      </div> : !status ? <p role="status">Checking Camofox…</p> : null}
-      {status && !plan && !operationId && <div className="camofox-settings-actions">
-        <p role="status">{state}</p>
-        <Button type="button" size="sm" variant="outline" disabled={pending || blocked} onClick={review}>
-          {pending ? "Loading plan…" : status.enabled ? "Disable Camofox" : "Enable Camofox"}
-        </Button>
+      {unavailable ? <p className="ds-note" role="status">{CAMOFOX_MANAGEMENT_GUIDANCE}</p> : statusError ? <div className="ds-row">
+        <p className="ds-problem" role="alert">{statusError}</p>
+        <Cushion type="button" size="xs" onClick={() => setRefresh((n) => n + 1)}>Retry status</Cushion>
+      </div> : !status ? <p className="ds-note" role="status">Checking Camofox…</p> : null}
+      {status && !plan && !operationId && <div className="ds-row">
+        <p className="sr-only" role="status">{state}</p>
+        <Cushion type="button" size="xs" disabled={pending || blocked} onClick={review}>
+          {pending ? "Loading plan…" : status.enabled ? "Turn off the browser" : "Turn on the browser"}
+        </Cushion>
       </div>}
-      {plan && <div className="camofox-settings-plan">
-        <strong>{plan.enabled ? "Enable Camofox?" : "Disable Camofox?"}</strong>
-        <ol>{plan.preview.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
-        <p>Running agent work may be interrupted while services restart.</p>
-        <div className="camofox-settings-actions">
-          <Button type="button" size="sm" disabled={pending || blocked} onClick={apply}>{pending ? "Confirming…" : "Confirm"}</Button>
-          <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => { setPlan(undefined); setError(undefined); }}>Cancel</Button>
+      {plan && <div className="ds-box">
+        <strong>{plan.enabled ? "Turn on Camofox?" : "Turn off Camofox?"}</strong>
+        <ol className="ds-list">{plan.preview.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
+        <p className="ds-note">Running agent work may be interrupted while services restart.</p>
+        <div className="ds-row">
+          <Cushion type="button" tone="navy" size="xs" disabled={pending || blocked} onClick={apply}>{pending ? "Confirming…" : "Confirm"}</Cushion>
+          <button type="button" className="ds-quiet" disabled={pending} onClick={() => { setPlan(undefined); setError(undefined); }}>Cancel</button>
         </div>
       </div>}
-      {operationId && <p role="status">{currentStep && stageLabels[currentStep.stage] || "Updating Camofox on the host…"}</p>}
-      {operation?.status === "failed" && <p role="alert" className="form-error">
+      {operationId && <p className="ds-saved" role="status">{currentStep && stageLabels[currentStep.stage] || "Updating Camofox on the host…"}</p>}
+      {operation?.status === "failed" && <p role="alert" className="ds-problem">
         {operation.error ?? "Camofox could not be changed."}
         {currentStep?.status === "failed" && stageLabels[currentStep.stage] && ` Last step: ${stageLabels[currentStep.stage].replace(/…$/, "")}.`}
       </p>}
-      {error && <div className="camofox-settings-actions">
-        <p role="alert" className="form-error">{error}</p>
-        {operationId && <Button type="button" size="sm" variant="outline" onClick={() => setRetry((n) => n + 1)}>Retry progress</Button>}
+      {error && <div className="ds-row">
+        <p role="alert" className="ds-problem">{error}</p>
+        {operationId && <Cushion type="button" size="xs" onClick={() => setRetry((n) => n + 1)}>Retry progress</Cushion>}
       </div>}
     </fieldset>
   );

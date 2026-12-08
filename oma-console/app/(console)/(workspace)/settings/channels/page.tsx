@@ -24,11 +24,7 @@ async function ChannelSettingsContent() {
 
 export default function ChannelsPage() {
   return (
-    <div className="workspace-settings">
-      <header>
-        <h1>Channels</h1>
-        <p>Connect messaging channels to your OMA agent.</p>
-      </header>
+    <div className="ds-page" data-width="narrow">
       <SettingsNavigation current="channels" />
       <Suspense fallback={<Loading label="Loading channels…" />}>
         <ChannelSettingsContent />

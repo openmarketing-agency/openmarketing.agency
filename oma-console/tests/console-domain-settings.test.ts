@@ -74,6 +74,6 @@ test("a managed Console URL is visible but never editable", async (t) => {
 
 test("Settings navigation has one entry for the Console address and hosting mode", () => {
   const html = renderToStaticMarkup(createElement(SettingsNavigation, { current: "hosting" }));
-  assert.match(html, /<a aria-current="page" href="\/settings\/hosting">Hosting<\/a>/);
+  assert.match(html, /<a class="ds-tab" aria-current="page" href="\/settings\/hosting">.*Hosting<\/a>/);
   assert.doesNotMatch(html, /href="\/settings\/console"/);
 });

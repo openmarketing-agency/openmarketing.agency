@@ -1,38 +1,33 @@
-/* Fits the built-in agent settings form to the workspace layout on desktop and mobile. */
+/* Settings: Agents, Channels and Hosting, laid out on the design system's page kit (design-system/surfaces.css). */
 
-.workspace-settings {
-  max-width: 74rem;
-  margin-inline: auto;
-  padding: clamp(20px, 4vw, 40px);
+
+/* Hosting: the current-hosting panel and the change wizard. */
+.hosting { display: flex; flex-direction: column; gap: 16px; }
+.hosting-current { display: flex; align-items: flex-start; gap: 16px; }
+.hosting-current > .ds-facts { flex: 1; min-width: 0; }
+.hosting-current > .ds-row { flex: none; }
+.hosting-current h3 { margin-bottom: 6px; }
+.hosting .ds-facts code, .hosting-card code { font-family: ui-monospace, monospace; font-size: 0.92em; overflow-wrap: anywhere; }
+.hosting-card { display: flex; flex-direction: column; gap: 14px; min-width: 0; color: var(--ds-body); font-size: 14px; line-height: 1.5; }
+.hosting-card h3 { color: var(--ds-ink); }
+.hosting-card h3:focus, .hosting-card h4:focus { outline: none; }
+.hosting-card h4 { margin: 0; color: var(--ds-ink); font-size: 15px; font-weight: 800; }
+.hosting-card p { margin: 0; }
+.hosting-card strong { color: var(--ds-ink); font-weight: 800; }
+.hosting-card :is(ol, ul):not(.ds-stepper) { display: flex; flex-direction: column; gap: 8px; margin: 0; padding-left: 20px; }
+.hosting-card ol:not(.ds-stepper) { list-style: decimal; }
+.hosting-card ul { list-style: disc; }
+.hosting-card ol:not(.ds-stepper) > li::marker { color: #5a4508; font-weight: 800; }
+.hosting-card a:not(.ds-cushion) { color: var(--ds-link); font-weight: 700; }
+.hosting-fields { display: flex; flex-direction: column; gap: 12px; max-width: 40rem; }
+.hosting-details > .ds-two { padding: 0 14px 14px; }
+/* As drawn: a choice's name takes its description's weight and colour. */
+.hosting .ds-option b { color: var(--ds-muted); font-weight: 600; }
+.hosting-route { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 8px 0 0; padding: 12px 14px; border-radius: 14px; background: #faf8f5; }
+.hosting-route dt { color: var(--ds-ink); font-weight: 800; }
+.hosting-route dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 700px) {
+  .hosting-current { flex-direction: column; }
+  .hosting-route { grid-template-columns: minmax(0, 1fr); }
 }
-.workspace-settings h1 {
-  font-size: clamp(1.75rem, 4vw, 2.5rem);
-  line-height: 1.15;
-  letter-spacing: -0.035em;
-}
-.workspace-settings header p { margin-top: 8px; color: var(--muted); }
-.workspace-settings-nav {
-  display: flex;
-  gap: 20px;
-  margin-top: 20px;
-  border-bottom: 1px solid var(--border);
-}
-.workspace-settings-nav a {
-  padding: 8px 2px;
-  border-bottom: 2px solid transparent;
-  color: var(--muted);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-.workspace-settings-nav a:hover,
-.workspace-settings-nav a[aria-current="page"] { color: var(--text); }
-.workspace-settings-nav a[aria-current="page"] { border-color: currentColor; }
-.workspace-settings-panel {
-  max-width: 42rem;
-  margin-top: 24px;
-  padding: clamp(14px, 3vw, 24px);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-.workspace-settings-panel h2 { font-size: 1.125rem; font-weight: 650; }

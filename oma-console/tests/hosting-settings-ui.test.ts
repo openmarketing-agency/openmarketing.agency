@@ -63,6 +63,7 @@ test("automatically verified Console addresses replace their setup and manual co
     const html = renderToStaticMarkup(createElement(HostingEditor, { initial: current }));
     assert.match(html, /Public access verified automatically/);
     assert.match(html, /title="2026-11-30T08:00:00.000Z"/);
+    assert.match(html, /Last check<\/span><b>Verified automatically on Nov 30, 2026/);
     assert.doesNotMatch(html, /Confirm public access|Publish the Console hostname|Set up public DNS|Open Cloudflare|An operator confirmed|Checking automatically/);
   }
 });
@@ -88,7 +89,7 @@ test("a verified managed Console still shows independent controller state", () =
 
 test("Settings navigation marks Hosting as the current section", () => {
   const html = renderToStaticMarkup(createElement(SettingsNavigation, { current: "hosting" }));
-  assert.match(html, /<a aria-current="page" href="\/settings\/hosting">Hosting<\/a>/);
+  assert.match(html, /<a class="ds-tab" aria-current="page" href="\/settings\/hosting">.*Hosting<\/a>/);
   assert.doesNotMatch(html, /href="\/settings\/console"/);
 });
 
@@ -116,10 +117,10 @@ test("Cloudflare reconnect and hostname setup resume at configuration rather tha
 
 test("private hosting offers distinct Cloudflare and hosting-controller choices", () => {
   const html = renderToStaticMarkup(createElement(HostingEditor, { initial: local }));
-  for (const mode of ["local", "direct", "external"]) assert.match(html, new RegExp(`<option value="${mode}"`));
-  assert.match(html, /<option value="tunnel">Tunnel — your Cloudflare<\/option>/);
-  assert.match(html, /<option value="managed-tunnel">Managed tunnel — hosting controller<\/option>/);
-  assert.doesNotMatch(html, /<option[^>]*value="public-http"/);
+  for (const mode of ["local", "direct", "external"]) assert.match(html, new RegExp(`name="mode"[^>]*value="${mode}"`));
+  assert.match(html, /value="tunnel"\/><b><img[^>]*>Tunnel — your Cloudflare<\/b>/);
+  assert.match(html, /value="managed-tunnel"\/><b>Managed tunnel — hosting controller<\/b>/);
+  assert.doesNotMatch(html, /value="public-http"/);
   assert.doesNotMatch(html, /Apply hosting/);
   assert.match(html, /href="\/apps">Apps<\/a>/);
 });
@@ -131,10 +132,10 @@ test("public HTTP is shown as the current mode without offering browser activati
   assert.match(html, /unencrypted.*OMA CLI/);
   assert.match(html, /exact app aliases.*same port/);
   assert.doesNotMatch(html, /valid HTTPS certificate/);
-  assert.match(html, /<option\b(?=[^>]*value="public-http")(?=[^>]*disabled="")(?=[^>]*selected="")[^>]*>/);
-  for (const mode of ["local", "direct", "external"]) assert.match(html, new RegExp(`<option value="${mode}"`));
+  assert.match(html, /<input\b(?=[^>]*value="public-http")(?=[^>]*disabled="")(?=[^>]*checked="")[^>]*>/);
+  for (const mode of ["local", "direct", "external"]) assert.match(html, new RegExp(`name="mode" value="${mode}"`));
   assert.match(html, /<button[^>]*disabled=""[^>]*>Continue/);
-  assert.doesNotMatch(html, /<input|<option value="(?:managed-)?tunnel"/);
+  assert.doesNotMatch(html, /<input(?![^>]*type="radio")|value="(?:managed-)?tunnel"/);
 });
 
 test("hosting status describes shared public ingress only in public modes", () => {
@@ -178,8 +179,8 @@ test("the user-owned tunnel wizard does not redirect operators to a separate DNS
 test("existing public modes require a switch to Private only before tunnel setup", () => {
   for (const mode of ["direct", "external"] as const) {
     const html = renderToStaticMarkup(createElement(HostingEditor, { initial: { ...direct, mode } }));
-    assert.match(html, /<option value="local">Private only<\/option>/);
-    assert.doesNotMatch(html, /<option value="(?:managed-)?tunnel"/);
+    assert.match(html, /value="local"\/><b>Private only<\/b>/);
+    assert.doesNotMatch(html, /value="(?:managed-)?tunnel"/);
     assert.match(html, /Switch to Private only.*before setting up a tunnel/);
   }
 });
@@ -188,7 +189,7 @@ test("a pending switch to Private only does not unlock tunnel setup", () => {
   const html = renderToStaticMarkup(createElement(HostingEditor, {
     initial: { ...local, applied: false, transition: { state: "pending" } },
   }));
-  assert.doesNotMatch(html, /<option value="(?:managed-)?tunnel"/);
+  assert.doesNotMatch(html, /value="(?:managed-)?tunnel"/);
   assert.match(html, /Wait for private hosting to be applied before setting up a tunnel/);
 });
 
@@ -209,10 +210,10 @@ test("a switchable Cloudflare tunnel offers only non-tunnel modes and defaults t
   const current = await requestHosting();
   assert.deepEqual(current, status);
   const html = renderToStaticMarkup(createElement(HostingEditor, { initial: current }));
-  const picker = html.match(/<select id="hosting-mode"[^>]*>(.*?)<\/select>/)?.[1];
+  const picker = html.match(/<div id="hosting-mode" role="radiogroup"[^>]*>(.*?)<\/div>/)?.[1];
   assert.ok(picker);
-  assert.deepEqual([...picker.matchAll(/<option value="([^"]+)"/g)].map((option) => option[1]), ["local", "direct", "external"]);
-  assert.match(picker, /<option value="local" selected="">Private only<\/option>/);
+  assert.deepEqual([...picker.matchAll(/name="mode"[^>]*value="([^"]+)"/g)].map((option) => option[1]), ["local", "direct", "external"]);
+  assert.match(picker, /checked="" value="local"\/><b>Private only<\/b>/);
   assert.match(html, /Switch to Private only.*before setting up a tunnel/);
   assert.match(html, /Publish the Console hostname.*From another network.*Confirm public access/);
   assert.doesNotMatch(html, /oma tunnel disable|name="connectorToken"/);
@@ -387,7 +388,7 @@ test("Cloudflare hostname review needs no credential and defers edge setup until
 
 test("Cloudflare status separates connector readiness from public reachability", () => {
   const html = renderToStaticMarkup(createElement(HostingEditor, { initial: { ...byoTunnel, transition: { state: "live" } } }));
-  assert.match(html, /Connector status:.*ready/);
+  assert.match(html, /<span>Connector<\/span><b>Ready<\/b>/);
   assert.match(html, /The connector is ready\. If you haven’t published this hostname yet, add the Cloudflare route below/);
   assert.match(html, /Publish the Console hostname.*Published application.*Full hostname.*console\.example\.test.*Service URL.*http:\/\/oma-tunnel-origin:8093.*Path.*HTTP Host Header.*Leave both blank/);
   assert.match(html, /Verify public access.*From another network/);
@@ -395,7 +396,7 @@ test("Cloudflare status separates connector readiness from public reachability",
   assert.match(html, /Publish each configured app alias.*same private origin/);
   assert.match(html, /same-zone wildcard.*Traefik still matches only exact configured hostnames/);
   assert.match(html, /Open Cloudflare Tunnels/);
-  assert.doesNotMatch(html, />Live<|<option value="tunnel"|href="http:\/\/oma-tunnel-origin/);
+  assert.doesNotMatch(html, />Live<|value="tunnel"|href="http:\/\/oma-tunnel-origin/);
 });
 
 test("Cloudflare status explains what to do while the connector is not ready", () => {
@@ -411,7 +412,7 @@ test("Cloudflare tunnel setup starts with an empty masked connector field and no
   assert.match(html, /href="https:\/\/dash\.cloudflare\.com\/\?to=\/:account\/tunnels" target="_blank" rel="noopener noreferrer"[^>]*>Open Cloudflare Tunnels/);
   assert.match(html, /Connect the Cloudflare tunnel.*Docker.*Don’t run/);
   assert.match(html, /not a Cloudflare management API token/);
-  const password = html.match(/<input type="password"[^>]*name="connectorToken"[^>]*>/);
+  const password = html.match(/<input(?=[^>]*type="password")(?=[^>]*name="connectorToken")[^>]*>/);
   assert.ok(password);
   assert.doesNotMatch(password[0], /value=|pattern=/);
   assert.doesNotMatch(html, /name="consoleUrl"|Publish the Console hostname|Verify public access/);
@@ -538,7 +539,7 @@ test("managed review shows the pinned origin, identifies the reservation, and wa
   assert.match(html, /controller assigns the Console URL/);
   assert.doesNotMatch(html, /How the controller publishes domains/);
   assert.match(html, /Enrollment locks the hosting mode and Console address/);
-  const password = html.match(/<input type="password"[^>]*name="enrollmentToken"[^>]*>/);
+  const password = html.match(/<input(?=[^>]*type="password")(?=[^>]*name="enrollmentToken")[^>]*>/);
   assert.ok(password);
   assert.doesNotMatch(password[0], /value=/);
   assert.doesNotMatch(html, /name="consoleUrl"|name="connectorToken"|href="https?:/);

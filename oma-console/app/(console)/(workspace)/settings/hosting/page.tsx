@@ -9,11 +9,7 @@ export const metadata: Metadata = { title: "Hosting Settings" };
 
 export default function HostingSettingsPage() {
   return (
-    <div className="workspace-settings">
-      <header>
-        <h1>Hosting Settings</h1>
-        <p>Choose how this OMA Console is reached and set its address.</p>
-      </header>
+    <div className="ds-page" data-width="narrow">
       <SettingsNavigation current="hosting" />
       <HostingSettings />
     </div>

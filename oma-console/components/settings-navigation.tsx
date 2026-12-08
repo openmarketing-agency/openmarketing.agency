@@ -1,13 +1,30 @@
-/** Links the sections within workspace Settings. */
+/** The top of every Settings page: its title, and tabs for Agents, Channels and Hosting. */
 
 import Link from "next/link";
+import { Bot, Globe, MessagesSquare } from "lucide-react";
 
-export function SettingsNavigation({ current }: { current: "agents" | "channels" | "console" | "hosting" }) {
+const tabs = [
+  { id: "agents", href: "/settings", label: "Agents", icon: Bot },
+  { id: "channels", href: "/settings/channels", label: "Channels", icon: MessagesSquare },
+  { id: "hosting", href: "/settings/hosting", label: "Hosting", icon: Globe },
+] as const;
+
+export function SettingsNavigation({ current }: { current: (typeof tabs)[number]["id"] }) {
   return (
-    <nav className="workspace-settings-nav" aria-label="Settings">
-      <Link href="/settings" aria-current={current === "agents" ? "page" : undefined}>Agents</Link>
-      <Link href="/settings/channels" aria-current={current === "channels" ? "page" : undefined}>Channels</Link>
-      <Link href="/settings/hosting" aria-current={current === "hosting" ? "page" : undefined}>Hosting</Link>
-    </nav>
+    <>
+      <header className="ds-page-head">
+        <div>
+          <h1>Settings</h1>
+          <p>Your agents’ model, the channels you talk to them through, and how this Console is reached.</p>
+        </div>
+      </header>
+      <nav className="ds-tabs" aria-label="Settings">
+        {tabs.map(({ id, href, label, icon: Icon }) => (
+          <Link key={id} href={href} className="ds-tab" aria-current={current === id ? "page" : undefined}>
+            <Icon size={16} strokeWidth={2.2} aria-hidden="true" />{label}
+          </Link>
+        ))}
+      </nav>
+    </>
   );
 }

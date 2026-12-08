@@ -173,12 +173,12 @@ test("Channels shows Slack credentials, status, and controls with the other conn
   assert.match(html, /Disconnect Discord/);
   assert.match(html, /Disconnect Slack/);
   assert.equal(settings.connections.signal?.configured, true);
-  assert.doesNotMatch(html, /<h3>Signal<\/h3>|Connect Signal|Reconnect Signal|signal-cli/);
+  assert.doesNotMatch(html, /<strong>Signal<\/strong>|Connect Signal|Reconnect Signal|signal-cli/);
   assert.doesNotMatch(html, /Disconnect WhatsApp/);
   assert.match(html, /Setup guide/);
   assert.match(html, /class="[^"]*\bchannel-guide-panel\b/);
   assert.doesNotMatch(html, /Asked for a passkey\?|Hermes passkey setup/);
-  assert.match(html, /<h3>Slack<\/h3>/);
+  assert.match(html, /<strong>Slack<\/strong>/);
   assert.match(html, /App-Level Token \(xapp-\)/);
   assert.match(html, /Bot User OAuth Token \(xoxb-\)/);
   assert.match(html, /Allowed Slack member IDs/);

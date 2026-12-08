@@ -17,7 +17,7 @@ async function AgentSettings() {
   await requireUser();
   const { records, error } = await loadAgentWorkspace();
   if (!records?.standaloneModels) {
-    return <p className="notice" role={error ? "alert" : "status"}>
+    return <p className="ds-warn" role={error ? "alert" : "status"}>
       {error ?? "Start the full Open Marketing Agency stack to configure the default and maintenance agents."}
     </p>;
   }
@@ -26,17 +26,11 @@ async function AgentSettings() {
 
 export default function SettingsPage() {
   return (
-    <div className="workspace-settings">
-      <header>
-        <h1>Settings</h1>
-        <p>Configure your shared agent model, Composio tools, and the optional Camofox research browser.</p>
-      </header>
+    <div className="ds-page" data-width="narrow">
       <SettingsNavigation current="agents" />
-      <div className="workspace-settings-panel">
-        <Suspense fallback={<Loading label="Loading agent settings…" />}>
-          <AgentSettings />
-        </Suspense>
-      </div>
+      <Suspense fallback={<Loading label="Loading agent settings…" />}>
+        <AgentSettings />
+      </Suspense>
     </div>
   );
 }

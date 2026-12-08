@@ -25,9 +25,7 @@ async function AgentSetup() {
   const { records, error } = await loadAgentWorkspace();
   if (!records?.standaloneModels) {
     return (
-      <div className="agent-setup-message">
-        <p className="form-error" role="alert">{error ?? "Both agents must be available. Check that oma-agent is running and reload this page."}</p>
-      </div>
+      <p className="ds-warn" data-tone="bad" role="alert">{error ?? "Both agents must be available. Check that oma-agent is running and reload this page."}</p>
     );
   }
   return <StandaloneModelSettings setup models={records.standaloneModels} />;
@@ -40,16 +38,16 @@ export default function AgentSetupPage() {
         <Brand href="/dashboard" />
         <form action={logoutAction}><Button type="submit" variant="ghost">Sign out</Button></form>
       </header>
-      <main id="main-content" tabIndex={-1} className="agent-setup-layout">
-        <header className="agent-setup-heading">
-          <h1>Set up your agents</h1>
-          <p>Choose a shared model before setting up your project. Composio and the Camofox research browser are optional and can be configured here or later in Settings.</p>
+      <main id="main-content" tabIndex={-1} className="ds-page agent-setup" data-width="narrow">
+        <header className="ds-page-head">
+          <div>
+            <h1>Set up your agents</h1>
+            <p>Choose a shared model before setting up your project. Composio and the Camofox research browser are optional and can be configured here or later in Settings.</p>
+          </div>
         </header>
-        <div className="agent-setup-panel">
-          <Suspense fallback={<p className="agent-setup-message" role="status">Loading agent settings…</p>}>
-            <AgentSetup />
-          </Suspense>
-        </div>
+        <Suspense fallback={<p className="ds-note" role="status">Loading agent settings…</p>}>
+          <AgentSetup />
+        </Suspense>
       </main>
     </div>
   );

@@ -5,7 +5,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 import { ChannelSetupGuide } from "@/components/channel-setup-guide";
-import { Button } from "@/components/ui/button";
+import { Cushion } from "@/components/design-system";
 import type { ChannelSettings, WhatsAppLinkRequest, WhatsAppLinkStatus } from "@/lib/channel-settings";
 
 class LinkError extends Error {
@@ -125,21 +125,21 @@ export function WhatsAppLink({ connection, updating, onLinked, children }: {
             ? <>On your phone, open <strong>WhatsApp → Linked devices → Link a device</strong> and scan this code.</>
             : "Preparing your WhatsApp QR code…"}</p>
           {pairing.qr && <LinkCode rows={pairing.qr} />}
-          <div><Button type="button" variant="outline" disabled={busy} onClick={() => void run("cancel")}>Cancel</Button></div>
+          <div><button type="button" className="ds-quiet" disabled={busy} onClick={() => void run("cancel")}>Cancel</button></div>
         </>
       )}
       {ready && (
         <>
           <p role="status">WhatsApp is linked. Save the connection to enable it in OMA.</p>
-          <div><Button type="button" disabled={busy} onClick={() => void run("apply")}>
+          <div><Cushion type="button" tone="navy" size="xs" disabled={busy} onClick={() => void run("apply")}>
             {busy ? "Saving…" : "Save connection"}
-          </Button></div>
+          </Cushion></div>
         </>
       )}
       {!waiting && !ready && !connection.disabled && (!notice || connection.state === "fatal") && connection.state !== "connected" && (
-        <div><Button type="button" disabled={busy || updating} onClick={() => void run("start", connection.state === "fatal")}>
+        <div><Cushion type="button" tone="navy" size="xs" disabled={busy || updating} onClick={() => void run("start", connection.state === "fatal")}>
           {busy ? "Starting…" : connection.state === "fatal" ? "Relink WhatsApp" : "Link WhatsApp"}
-        </Button></div>
+        </Cushion></div>
       )}
       {!waiting && !ready && !busy && children}
       <ChannelSetupGuide platform="whatsapp" />
