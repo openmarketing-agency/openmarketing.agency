@@ -3,18 +3,15 @@
 "use client";
 
 import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from "lucide-react";
 import { saveCampaignPlanAction, syncCampaignAgentsAction } from "@/app/actions/workspace";
 import type { CampaignConfigurationResult, SavedCampaign } from "@/lib/server/agent-workspace";
 import { Cushion } from "@/components/design-system";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 
 function SaveMessage({ result }: { result: CampaignConfigurationResult }) {
-  if (result.error) return <p className="form-error" role="alert">{result.error}</p>;
+  if (result.error) return <p className="ds-problem" role="alert">{result.error}</p>;
   if (result.synced || result.staged) {
-    return <p className="workspace-save-status" role="status">{result.staged ? "Saved for first start." : "Changes synced."}</p>;
+    return <p className="ds-saved" role="status">{result.staged ? "Saved for first start." : "Changes synced."}</p>;
   }
   return null;
 }
@@ -101,18 +98,18 @@ function PlanList({ name, label, item, hint, ordered, rows, onChange, nextId }: 
                   }
                 }} />
               <span className="campaign-plan-row-actions">
-                <Button type="button" variant="ghost" size="icon-sm" disabled={index === 0}
-                  aria-label={`Move ${noun} ${index + 1} up`} title="Move up" onClick={() => move(index, -1)}><ArrowUp /></Button>
-                <Button type="button" variant="ghost" size="icon-sm" disabled={index === rows.length - 1}
-                  aria-label={`Move ${noun} ${index + 1} down`} title="Move down" onClick={() => move(index, 1)}><ArrowDown /></Button>
-                <Button type="button" variant="ghost" size="icon-sm" className="campaign-plan-remove"
-                  aria-label={`Remove ${noun} ${index + 1}`} title="Remove" onClick={() => remove(index)}><Trash2 /></Button>
+                <button type="button" className="campaign-plan-icon" disabled={index === 0}
+                  aria-label={`Move ${noun} ${index + 1} up`} title="Move up" onClick={() => move(index, -1)}><ArrowUp size={15} aria-hidden="true" /></button>
+                <button type="button" className="campaign-plan-icon" disabled={index === rows.length - 1}
+                  aria-label={`Move ${noun} ${index + 1} down`} title="Move down" onClick={() => move(index, 1)}><ArrowDown size={15} aria-hidden="true" /></button>
+                <button type="button" className="campaign-plan-icon campaign-plan-remove"
+                  aria-label={`Remove ${noun} ${index + 1}`} title="Remove" onClick={() => remove(index)}><Trash2 size={15} aria-hidden="true" /></button>
               </span>
             </li>
           ))}
         </ol>}
       <div className="campaign-plan-list-footer">
-        <Button type="button" variant="outline" size="sm" disabled={full} onClick={() => add()}><Plus /> Add {noun}</Button>
+        <Cushion type="button" size="xs" disabled={full} onClick={() => add()}><Plus size={14} strokeWidth={2.6} aria-hidden="true" /> Add {noun}</Cushion>
         <p id={hintId} className="campaign-plan-hint">{full ? `You can save up to ${maxPlanItems} ${noun}s.` : hint}</p>
       </div>
     </fieldset>
@@ -153,10 +150,10 @@ function PlanForm({ campaign, revision, action, pending, error, onCancel }: {
       <fieldset disabled={pending} className="campaign-plan-fields">
         <section className="campaign-plan-details" aria-label="Campaign details">
           <label>Campaign name
-            <Input name="name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required />
+            <input className="ds-input" name="name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required />
           </label>
           <label>Description
-            <Textarea name="description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} rows={3}
+            <textarea className="ds-input" name="description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} rows={3}
               placeholder="What this campaign is for, in a sentence or two" />
           </label>
         </section>
@@ -167,10 +164,10 @@ function PlanForm({ campaign, revision, action, pending, error, onCancel }: {
       </fieldset>
       <div className="campaign-plan-actions">
         <p className="campaign-plan-state" role="status">
-          {error ? <span className="form-error" role="alert">{error}</span> : pending ? "Saving…" : dirty ? "Unsaved changes" : "No changes yet"}
+          {error ? <span className="ds-problem" role="alert">{error}</span> : pending ? "Saving…" : dirty ? "Unsaved changes" : "No changes yet"}
         </p>
-        <Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>{dirty ? "Discard changes" : "Cancel"}</Button>
-        <Button disabled={pending || !dirty}>{pending ? "Saving plan…" : "Save plan"}</Button>
+        <button type="button" className="ds-quiet" disabled={pending} onClick={onCancel}>{dirty ? "Discard changes" : "Cancel"}</button>
+        <Cushion type="submit" tone="navy" size="control" disabled={pending || !dirty}>{pending ? "Saving plan…" : "Save plan"}</Cushion>
       </div>
     </form>
   );
@@ -196,15 +193,13 @@ export function CampaignPlanEditor({ campaign, revision, children }: {
       error={result.error} onCancel={() => setEditing(false)} />;
   }
   return <>
-    <div className="campaign-plan-toolbar">
-      {notice ? <p className="workspace-save-status" role="status">{notice}</p> : <span />}
-      <div className="flex flex-wrap items-start gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={() => { setNotice(undefined); setEditing(true); }}>
-          Edit plan
-        </Button>
-      </div>
-    </div>
     {children}
+    <div className="pln-btns">
+      <Cushion type="button" size="control" onClick={() => { setNotice(undefined); setEditing(true); }}>
+        <Pencil size={15} strokeWidth={2.4} aria-hidden="true" />Edit plan
+      </Cushion>
+      {notice && <p className="ds-saved" role="status">{notice}</p>}
+    </div>
   </>;
 }
 
@@ -236,7 +231,7 @@ export function CampaignAgentSync({ campaignId, revision }: { campaignId: string
         <p>Then sync, so the running agents pick up the saved profiles.</p>
         <SaveMessage result={result} />
       </div>
-      <Button variant="outline" disabled={pending}>{pending ? "Syncing agents…" : "Sync saved agent changes"}</Button>
+      <Cushion type="submit" size="control" disabled={pending}>{pending ? "Syncing agents…" : "Sync saved agent changes"}</Cushion>
     </form>
   );
 }

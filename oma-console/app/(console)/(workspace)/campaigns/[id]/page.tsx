@@ -8,6 +8,7 @@ import { campaignTone } from "@/app/onboarding/campaign-look";
 import { CampaignDetail } from "@/components/campaign-detail";
 import { CampaignOverviewPanel } from "@/components/campaign-overview";
 import { CampaignAgentsPanel } from "@/components/campaign-agents";
+import { CampaignPlan } from "@/components/campaign-plan";
 import { campaignAgentIds, campaignLifecycleLabel, CampaignOverview } from "@/components/workspace-records";
 import { agentDisplayName } from "@/lib/agent-name";
 import { Loading } from "@/components/ui";
@@ -65,7 +66,7 @@ async function Detail({ params }: Props) {
       key={saved.id}
       campaign={saved}
       kanban={kanban}
-      overview={<CampaignOverview workspace={records} campaign={saved} />}
+      overview={<CampaignPlan campaign={saved} agentIds={agents} original={<CampaignOverview workspace={records} campaign={saved} />} />}
       agents={<CampaignAgentsPanel waiting={waiting}
         agents={agents.flatMap((agent) => records.agents.find(({ id, campaignId }) => id === agent && campaignId === saved.id) ?? [])}
         missing={agents.filter((agent) => !records.agents.some(({ id, campaignId }) => id === agent && campaignId === saved.id))}

@@ -215,14 +215,13 @@ test("shows the saved plan with an Edit plan action instead of a hidden form", (
   const { CampaignPlanEditor } = require(editorsPath) as typeof import("../components/campaign-editors");
   const content = createElement("p", null, "Saved plan");
   const html = renderToStaticMarkup(createElement(CampaignPlanEditor, { campaign, revision: "r1" }, content));
-  assert.match(html, /class="campaign-plan-toolbar"/);
-  assert.match(html, /Edit plan<\/button><\/div><\/div><p>Saved plan<\/p>$/);
+  assert.match(html, /^<p>Saved plan<\/p><div class="pln-btns"><button[^>]*>.*Edit plan<\/button><\/div>$/);
   assert.doesNotMatch(html, /<form|<details|textarea/);
   assert.doesNotMatch(html, /Suggest tools from plan/);
 
   const paused = { ...campaign, installationState: "installed", lifecycleState: "paused" };
   const pausedHtml = renderToStaticMarkup(createElement(CampaignPlanEditor, { campaign: paused, revision: "r1" }, content));
-  assert.match(pausedHtml, /Edit plan.*Saved plan/);
+  assert.match(pausedHtml, /Saved plan.*Edit plan/);
   assert.doesNotMatch(pausedHtml, /Suggest tools from plan|Regenerate planned tasks/);
 });
 
