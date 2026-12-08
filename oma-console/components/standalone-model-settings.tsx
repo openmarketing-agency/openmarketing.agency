@@ -57,7 +57,7 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
     modelId: models.default.modelId || models.maintenance.modelId,
     baseUrl: models.default.baseUrl || models.maintenance.baseUrl,
   });
-  const { catalog, failed, reload } = useModelCatalog();
+  const { catalog, failed, reload, refreshing: refreshingModels } = useModelCatalog();
   const takesKey = pickerTakesKey(catalog, selection);
   const [reasoningEffort, setReasoningEffort] = useState<string>(models.default.reasoningEffort);
   const [composioUrl, setComposioUrl] = useState(models.composioUrl);
@@ -88,7 +88,7 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
           <legend>Model</legend>
           <p className="standalone-model-intro">Both agents use this provider, model, and key.</p>
           <div className="standalone-model-grid">
-            <ModelPicker idPrefix="standalone" catalog={catalog} failed={failed} reload={reload}
+            <ModelPicker idPrefix="standalone" catalog={catalog} failed={failed} reload={reload} refreshing={refreshingModels}
               value={selection} onChange={setSelection} Field={Field} />
             {takesKey ? (
               <Field id="standalone-model-key" label="Provider API key"

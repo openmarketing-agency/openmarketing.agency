@@ -84,7 +84,9 @@ def device_sign_in(home, provider) -> bool:
 
 
 def _auth(slug: str, row: dict, card: dict | None) -> str:
-    if row.get("auth_type", "api_key") == "api_key":
+    # The dashboard hints ``auth_type`` only on unconfigured rows, so a signed-in account provider
+    # arrives without one; the registry knows its kind either way.
+    if not account_provider(slug) and row.get("auth_type", "api_key") == "api_key":
         return "api_key" if credential_env(slug) else "keyless"
     if card is not None and (card.get("flow") == "device_code" or _logged_in(card)):
         return "account"
@@ -119,11 +121,13 @@ def _named_row(slug: str, row: dict, card: dict | None) -> dict:
     }
 
 
-def catalog(home) -> dict:
+def catalog(home, *, refresh: bool = False) -> dict:
+    """``refresh`` asks the dashboard to rediscover models live (after a sign-in, or on request);
+    a normal read serves its cache, which holds only the offline list until the first warm-up."""
     cards = _cards(home)
-    query = urlencode({"include_unconfigured": "true"})
+    query = urlencode({"include_unconfigured": "true", **({"refresh": "true"} if refresh else {})})
     providers, custom = [], []
-    for row in _rows(home, "/api/model/options?" + query, timeout=20):
+    for row in _rows(home, "/api/model/options?" + query, timeout=45 if refresh else 20):
         slug = row.get("slug")
         if not isinstance(slug, str) or not slug or slug == CUSTOM:
             continue

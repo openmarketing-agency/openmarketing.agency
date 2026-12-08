@@ -144,10 +144,12 @@ const standaloneModels = z.object({
 export type StandaloneModels = z.infer<typeof standaloneModels>;
 export type StandaloneModelResult = { models?: StandaloneModels; error?: string };
 
-/** This installation's Hermes providers and models; undefined when the agent predates the catalog. */
-export async function loadModelCatalog(): Promise<ModelCatalog | undefined> {
+/** This installation's Hermes providers and models; undefined when the agent predates the catalog.
+ *  `refresh` has the agent rediscover models live instead of serving its cache. */
+export async function loadModelCatalog(refresh = false): Promise<ModelCatalog | undefined> {
   try {
-    const parsed = modelCatalog.safeParse(await workspaceRequest("/workspace/agents/model-catalog"));
+    const path = "/workspace/agents/model-catalog" + (refresh ? "?refresh=1" : "");
+    const parsed = modelCatalog.safeParse(await workspaceRequest(path));
     return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;
@@ -309,6 +311,7 @@ export async function workspaceRequest(
   // Applying a brand rebuilds the WordPress theme and imports its logo through the host app manager.
   const timeout = path === "/workspace/apps/wordpress/brand" && method === "POST" ? 320_000
     : path.endsWith("/deploy") ? 130_000 : method === "POST" || path.endsWith("/lifecycle") ? 70_000
+    : path === "/workspace/agents/model-catalog?refresh=1" ? 60_000
     : path.endsWith("/tool-connections") || path === "/workspace/agents/model-catalog" ? 25_000 : 6_000;
   return new Promise((resolve, reject) => {
     const req = send({

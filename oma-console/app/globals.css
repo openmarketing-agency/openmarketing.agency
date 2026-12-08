@@ -2240,6 +2240,8 @@ ol.workspace-copy-list {
 .model-sign-in p { flex: 1 1 24ch; margin: 0; font-size: 0.875rem; }
 .model-sign-in a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .model-sign-in code { font-weight: 650; letter-spacing: 0.08em; }
+.model-other { margin-top: 8px; }
+.model-refresh { align-self: flex-start; height: auto; padding: 2px 0; }
 
 /* Scoped brand sources and documents use the workspace list and editor styles. */
 .workspace-source-list {

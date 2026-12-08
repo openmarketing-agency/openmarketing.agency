@@ -11,23 +11,29 @@ import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/compon
 
 export type PickerField = ComponentType<{ id: string; label: string; hint?: string; wide?: boolean; children: ReactNode }>;
 
-/** The catalog loads after hydration; until then, and if the agent can't list providers, fields stay free text. */
+/** The catalog loads after hydration; until then, and if the agent can't list providers, fields stay free text.
+ *  `reload(true)` has the agent rediscover models live, e.g. right after an account sign-in. */
 export function useModelCatalog() {
   const [state, setState] = useState<{ catalog?: ModelCatalog; failed?: boolean }>({});
-  const [version, setVersion] = useState(0);
+  const [request, setRequest] = useState({ version: 0, refresh: false });
+  const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/agent/model-catalog", { signal: controller.signal, cache: "no-store" })
+    fetch(`/api/agent/model-catalog${request.refresh ? "?refresh=1" : ""}`, { signal: controller.signal, cache: "no-store" })
       .then((response) => response.ok ? response.json() : Promise.reject(new Error(String(response.status))))
       .then((data) => {
         const parsed = modelCatalog.safeParse(data);
         setState(parsed.success ? { catalog: parsed.data } : { failed: true });
       })
-      .catch(() => { if (!controller.signal.aborted) setState((previous) => ({ ...previous, failed: true })); });
+      .catch(() => { if (!controller.signal.aborted) setState((previous) => ({ ...previous, failed: true })); })
+      .finally(() => { if (!controller.signal.aborted) setRefreshing(false); });
     return () => controller.abort();
-  }, [version]);
-  const reload = useCallback(() => setVersion((value) => value + 1), []);
-  return { ...state, reload };
+  }, [request]);
+  const reload = useCallback((refresh = false) => {
+    if (refresh) setRefreshing(true);
+    setRequest((value) => ({ version: value.version + 1, refresh }));
+  }, []);
+  return { ...state, reload, refreshing };
 }
 
 /** Whether the chosen provider takes an API key; unknown providers keep the key field. */
@@ -37,12 +43,15 @@ export function pickerTakesKey(catalog: ModelCatalog | undefined, value: SavedMo
 }
 
 const SAVED = "__saved";
+const OTHER = "__other";
 
-export function ModelPicker({ idPrefix, catalog, failed, reload, value, onChange, Field, optional = false }: {
+export function ModelPicker({ idPrefix, catalog, failed, reload, refreshing = false, value, onChange, Field, optional = false }: {
   idPrefix: string;
   catalog?: ModelCatalog;
   failed?: boolean;
-  reload: () => void;
+  /** `true` rediscovers models live instead of reading the agent's cache. */
+  reload: (refresh?: boolean) => void;
+  refreshing?: boolean;
   value: SavedModel;
   onChange: (next: SavedModel) => void;
   Field: PickerField;
@@ -50,6 +59,10 @@ export function ModelPicker({ idPrefix, catalog, failed, reload, value, onChange
   optional?: boolean;
 }) {
   const row = catalog ? catalogRowFor(catalog, value) : undefined;
+  // Every listed model shows in a select; a saved ID the list lacks, or "Other", keeps free text.
+  const listed = row?.models ?? [];
+  const [customModel, setCustomModel] = useState(false);
+  const otherModel = customModel || (Boolean(value.modelId) && !listed.includes(value.modelId));
   const named = catalog?.providers.filter((item) => item.provider !== "custom") ?? [];
   const custom = catalog?.providers.filter((item) => item.provider === "custom" && item.id !== "custom") ?? [];
   const generic = catalog?.providers.find((item) => item.id === "custom");
@@ -61,13 +74,18 @@ export function ModelPicker({ idPrefix, catalog, failed, reload, value, onChange
 
   function choose(id: string) {
     if (id === SAVED) return;
+    setCustomModel(false);
     const next = catalog?.providers.find((item) => item.id === id);
     if (!next) return onChange({ provider: "", modelId: "", baseUrl: "" });
     const keepModel = !next.models.length || next.models.includes(value.modelId);
     onChange({ provider: next.provider, modelId: keepModel ? value.modelId : "", baseUrl: next.baseUrl });
   }
 
-  const modelsId = `${idPrefix}-models`;
+  function pickModel(model: string) {
+    setCustomModel(model === OTHER);
+    if (model !== OTHER) onChange({ ...value, modelId: model });
+  }
+
   return (
     <>
       <Field id={`${idPrefix}-provider`} label="Provider"
@@ -98,12 +116,31 @@ export function ModelPicker({ idPrefix, catalog, failed, reload, value, onChange
         )}
       </Field>
       <Field id={`${idPrefix}-model`} label="Model ID">
-        <Input id={`${idPrefix}-model`} name="modelId" value={value.modelId} required={required}
-          onChange={(event) => onChange({ ...value, modelId: event.target.value })}
-          list={row?.models.length ? modelsId : undefined} maxLength={200}
-          placeholder={row?.models[0] ?? (optional ? "model-id" : "deepseek/deepseek-v4.1-flash")} spellCheck={false} />
-        {row && row.models.length > 0 && (
-          <datalist id={modelsId}>{row.models.map((model) => <option key={model} value={model} />)}</datalist>
+        {listed.length > 0 ? (
+          <>
+            <NativeSelect id={`${idPrefix}-model`} value={otherModel ? OTHER : value.modelId} required={required}
+              onChange={(event) => pickModel(event.target.value)}>
+              {(optional || !value.modelId) && !otherModel && (
+                <NativeSelectOption value="">{required ? "Choose a model" : "Default agent model"}</NativeSelectOption>
+              )}
+              {listed.map((model) => <NativeSelectOption key={model} value={model}>{model}</NativeSelectOption>)}
+              <NativeSelectOption value={OTHER}>Other model ID…</NativeSelectOption>
+            </NativeSelect>
+            {otherModel ? (
+              <Input id={`${idPrefix}-model-other`} name="modelId" value={value.modelId} required={required}
+                className="model-other"
+                aria-label="Other model ID" onChange={(event) => onChange({ ...value, modelId: event.target.value })}
+                maxLength={200} placeholder={listed[0]} spellCheck={false} autoFocus={!value.modelId} />
+            ) : <input type="hidden" name="modelId" value={value.modelId} />}
+          </>
+        ) : (
+          <Input id={`${idPrefix}-model`} name="modelId" value={value.modelId} required={required}
+            onChange={(event) => onChange({ ...value, modelId: event.target.value })} maxLength={200}
+            placeholder={optional ? "model-id" : "deepseek/deepseek-v4.1-flash"} spellCheck={false} />
+        )}
+        {row && row.provider !== "custom" && (
+          <Button type="button" variant="link" size="sm" className="model-refresh" onClick={() => reload(true)}
+            disabled={refreshing}>{refreshing ? "Refreshing models…" : "Refresh models"}</Button>
         )}
       </Field>
       {showBaseUrl ? (
@@ -139,8 +176,11 @@ async function providerAuth<T>(body: object): Promise<T> {
   return data as T;
 }
 
-/** Device-code sign-in: the provider shows a code to approve; the agent stores the credential. */
-export function ProviderSignIn({ id, row, onChanged }: { id: string; row: ModelCatalogProvider; onChanged: () => void }) {
+/** Device-code sign-in: the provider shows a code to approve; the agent stores the credential.
+ *  An approval reloads the catalog live, so models only the account can see appear at once. */
+export function ProviderSignIn({ id, row, onChanged }: {
+  id: string; row: ModelCatalogProvider; onChanged: (refresh?: boolean) => void;
+}) {
   const [session, setSession] = useState<ProviderAuthStarted>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -162,7 +202,7 @@ export function ProviderSignIn({ id, row, onChanged }: { id: string; row: ModelC
       if (result.status === "pending") continue;
       setSession(undefined);
       setMessage(result.status === "approved" ? "" : result.message);
-      if (result.status === "approved") onChanged();
+      if (result.status === "approved") onChanged(true);
       return;
     }
   }

@@ -51,3 +51,11 @@ test("the model catalog is owner-only and reports an agent that can't list provi
   const catalog = { providers: [] };
   assert.deepEqual(await (await modelCatalogResponse(owner, async () => catalog)).json(), catalog);
 });
+
+test("a catalog refresh asks the agent to rediscover models live", async () => {
+  const asked: boolean[] = [];
+  const load = async (refresh: boolean) => { asked.push(refresh); return { providers: [] }; };
+  await modelCatalogResponse(owner, load);
+  await modelCatalogResponse(owner, load, true);
+  assert.deepEqual(asked, [false, true]);
+});

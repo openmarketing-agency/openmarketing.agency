@@ -2742,8 +2742,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return self.reply(200, {"status": "ok"})
         if self.path == external_mcp.ADMIN_PATH:
             return external_mcp.serve_admin(self)
-        if self.path == model_catalog.PATH:
-            return reply_with(self, lambda: model_catalog.catalog(self.server.root.parent))
+        if self.path in (model_catalog.PATH, model_catalog.PATH + "?refresh=1"):
+            refresh = self.path.endswith("?refresh=1")
+            return reply_with(self, lambda: model_catalog.catalog(self.server.root.parent, refresh=refresh))
         publication_list = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications(?:\?(.*))?", self.path)
         publication_calendar_query = re.fullmatch(r"/workspace/calendar\?(.*)", self.path)
         live_browser = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/browser", self.path)

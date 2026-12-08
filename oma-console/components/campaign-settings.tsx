@@ -34,7 +34,7 @@ export function CampaignSettings({
   });
   const { provider, modelId, baseUrl } = selection;
   const modelKey = useRef<HTMLInputElement>(null);
-  const { catalog, failed, reload } = useModelCatalog();
+  const { catalog, failed, reload, refreshing } = useModelCatalog();
   const takesKey = pickerTakesKey(catalog, selection);
   const [result, action, pending] = useActionState((firstStart ? deployCampaignAction : saveCampaignSettingsAction).bind(null, campaignId), {});
   const saved = configuration;
@@ -78,7 +78,7 @@ export function CampaignSettings({
             )}
           </div>
           <div className="campaign-model-fields">
-            <ModelPicker idPrefix="campaign-model" catalog={catalog} failed={failed} reload={reload}
+            <ModelPicker idPrefix="campaign-model" catalog={catalog} failed={failed} reload={reload} refreshing={refreshing}
               value={selection} onChange={setSelection} Field={CampaignField} optional />
           </div>
           {takesKey ? (

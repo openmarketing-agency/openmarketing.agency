@@ -46,6 +46,21 @@ def test_catalog_lists_hermes_providers_with_their_sign_in_kind(dashboard, tmp_p
     assert ("/api/model/options?include_unconfigured=true", "GET") in dashboard
 
 
+def test_a_signed_in_account_provider_stays_an_account_row(monkeypatch, tmp_path):
+    """Once signed in, the dashboard lists the provider with models and no ``auth_type`` hint."""
+    options = {"providers": [{"slug": "openai-codex", "name": "OpenAI Codex", "models": ["gpt-5.5"]}]}
+    monkeypatch.setattr(model_catalog, "request_local_dashboard",
+                        lambda home, path, **_: (200, CARDS if path == "/api/providers/oauth" else options))
+    codex = {row["id"]: row for row in model_catalog.catalog(tmp_path)["providers"]}["openai-codex"]
+    assert (codex["auth"], codex["signedIn"], codex["needsBaseUrl"]) == ("account", True, False)
+
+
+def test_a_refresh_asks_the_dashboard_to_rediscover_models(dashboard, tmp_path):
+    """Account-only models (GPT-6.2 on Codex) appear only after live discovery, not from a cold cache."""
+    model_catalog.catalog(tmp_path, refresh=True)
+    assert ("/api/model/options?include_unconfigured=true&refresh=true", "GET") in dashboard
+
+
 def test_hermes_custom_providers_are_offered_as_custom_endpoints(dashboard, tmp_path):
     rows = {row["id"]: row for row in model_catalog.catalog(tmp_path)["providers"]}
     proxy = rows["my-proxy"]

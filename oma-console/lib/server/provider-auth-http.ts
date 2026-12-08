@@ -1,6 +1,7 @@
 /** Relays model-provider catalog reads and device sign-in for the installation owner; credentials stay on the agent. */
 
 import { providerAuthRequest, providerAuthStarted, providerAuthStatus } from "@/lib/provider-auth";
+import type { ModelCatalog } from "../model-catalog";
 import { loadModelCatalog, workspaceRequest, WorkspaceRequestError } from "./agent-workspace";
 import { ApiError } from "./common/api-error";
 import { json, readJson, sameOriginPost } from "./http";
@@ -29,8 +30,10 @@ export async function providerAuthResponse(request: Request, getOwner: Owner,
   }
 }
 
-export async function modelCatalogResponse(getOwner: Owner, load = loadModelCatalog) {
+export async function modelCatalogResponse(
+  getOwner: Owner, load: (refresh: boolean) => Promise<ModelCatalog | undefined> = loadModelCatalog, refresh = false,
+) {
   if (!await getOwner()) return json({ error: "Sign in to choose a model." }, 401);
-  const catalog = await load();
+  const catalog = await load(refresh);
   return catalog ? json(catalog) : json({ error: "The agent couldn’t list its providers. Check that it’s running." }, 503);
 }
