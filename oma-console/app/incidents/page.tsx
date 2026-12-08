@@ -1,12 +1,10 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { CircleAlert } from "lucide-react";
 import { ConsoleShell } from "@/components/console-shell";
 import { IncidentDetails, IncidentRow, MaintenanceTasksPanel } from "@/components/incidents-view";
 import { MaintenanceChat } from "@/components/maintenance-chat";
 import { Loading } from "@/components/ui";
-import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Cushion } from "@/components/design-system";
 import { requireUser } from "@/lib/dal";
 import { incidentCursor, incidentId, incidentState } from "@/lib/incidents";
 import { ApiError } from "@/lib/server/common/api-error";
@@ -27,7 +25,7 @@ function href(selection: Selection, anchor?: string) {
 }
 
 function HostUnavailable() {
-  return <p role="status">The host incident journal is unavailable. On the host, run <code>sudo oma incidents list --output json</code>.</p>;
+  return <p role="status" className="incidents-note">The host incident journal is unavailable. On the host, run <code>sudo oma incidents list --output json</code>.</p>;
 }
 
 async function Journal({ selection }: { selection: Selection }) {
@@ -39,10 +37,10 @@ async function Journal({ selection }: { selection: Selection }) {
     <div className="incidents-section-heading"><h2 id="host-incidents-title">Host incidents</h2>
       <form action="/incidents" className="incidents-filter">
         {selection.discussion && <input type="hidden" name="discussion" value={selection.discussion} />}
-        <NativeSelect name="state" aria-label="Filter incidents by health" defaultValue={selection.state ?? ""} key={selection.state}>
+        <select className="ds-input" name="state" aria-label="Filter incidents by health" defaultValue={selection.state ?? ""} key={selection.state}>
           <option value="">All states</option><option value="open">Open</option><option value="recovered">Recovered</option>
-        </NativeSelect>
-        <Button type="submit" variant="outline">Apply</Button>
+        </select>
+        <Cushion type="submit" size="control">Apply</Cushion>
       </form>
     </div>
     {!page ? <HostUnavailable /> : <>
@@ -52,8 +50,8 @@ async function Journal({ selection }: { selection: Selection }) {
             href={href({ ...selection, incident: incident.id }, "incident-detail")} selected={incident.id === selection.incident} />)}
         </ul>}
       <nav className="incident-actions" aria-label="Incident pages">
-        {selection.cursor && <Button asChild variant="outline"><Link href={href({ ...selection, cursor: undefined })}>First page</Link></Button>}
-        {page.next_cursor && <Button asChild variant="outline"><Link href={href({ ...selection, cursor: page.next_cursor, incident: undefined })}>Next page</Link></Button>}
+        {selection.cursor && <Cushion asChild size="control"><Link href={href({ ...selection, cursor: undefined })}>First page</Link></Cushion>}
+        {page.next_cursor && <Cushion asChild size="control"><Link href={href({ ...selection, cursor: page.next_cursor, incident: undefined })}>Next page</Link></Cushion>}
       </nav>
     </>}
   </section>;
@@ -83,10 +81,12 @@ async function SignedInIncidents({ searchParams }: Props) {
     incident: incidentId.safeParse(query.incident).data, discussion: incidentId.safeParse(query.discussion).data,
   };
   return <ConsoleShell email={user.email}>
-    <div className="incidents-page">
-      <header className="incidents-heading">
-        <h1><CircleAlert size={25} aria-hidden="true" /> Incidents</h1>
-        <p>Review host incidents, track the Maintenance queue, and discuss diagnostics.</p>
+    <div className="ds-page incidents-page">
+      <header className="ds-page-head incidents-heading">
+        <div>
+          <h1>Incidents</h1>
+          <p>Review host incidents, track the Maintenance queue, and discuss diagnostics.</p>
+        </div>
       </header>
       <div className="incidents-layout">
         <div className="incidents-stack">

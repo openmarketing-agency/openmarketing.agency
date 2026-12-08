@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Cushion } from "@/components/design-system";
 import { incidentCard, maintenanceBoard, type Incident } from "@/lib/incidents";
 import type { MaintenanceTasks } from "@/lib/server/workspace-tasks";
 import { groupTasks, taskHref, taskStatusLabel } from "@/lib/tasks";
@@ -16,8 +15,8 @@ export function IncidentTime({ at }: { at: number }) {
 
 export function IncidentStatus({ incident }: { incident: Incident }) {
   return <span className="incident-status">
-    <Badge variant={incident.state === "open" ? "warning" : "success"}>{incident.state === "open" ? "Open" : "Recovered"}</Badge>
-    <Badge variant="secondary">{delivery[incident.delivery]}</Badge>
+    <span className="ds-status" data-tone={incident.state === "open" ? "warn" : "good"}><i aria-hidden="true" />{incident.state === "open" ? "Open" : "Recovered"}</span>
+    <span className="ds-status" data-tone="plain">{delivery[incident.delivery]}</span>
   </span>;
 }
 
@@ -44,9 +43,9 @@ export function IncidentDetails({ incident, discussHref }: { incident: Incident;
         </li>)}
     </ul>}
     <div className="incident-actions">
-      {card && <Button asChild variant="outline"><Link prefetch={false} href={`${taskHref(card.board, { board: card.board, id: card.task_id })}#task-detail`}>
-        View linked card</Link></Button>}
-      {discussHref && <Button asChild><Link href={discussHref}>Discuss this incident</Link></Button>}
+      {card && <Cushion asChild size="control"><Link prefetch={false} href={`${taskHref(card.board, { board: card.board, id: card.task_id })}#task-detail`}>
+        View linked card</Link></Cushion>}
+      {discussHref && <Cushion asChild tone="navy" size="control"><Link href={discussHref}>Discuss this incident</Link></Cushion>}
     </div>
   </>;
 }

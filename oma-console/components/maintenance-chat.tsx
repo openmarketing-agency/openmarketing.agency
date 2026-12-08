@@ -3,9 +3,7 @@
 import Link from "next/link";
 import { Bot, Send } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { Cushion } from "@/components/design-system";
 import { maxChatMessageLength, type ChatMessage } from "@/lib/agent-chat";
 import type { MaintenanceConnection, MaintenanceHistory, MaintenanceRun } from "@/lib/maintenance-chat";
 import { ChatMessageText } from "./chat-message-text";
@@ -184,17 +182,17 @@ export function MaintenanceChat({ incidentId, generalHref }: { incidentId?: stri
       <div className="surface-heading"><span className="playbook-mark"><Bot size={24} aria-hidden="true" /></span>
         <div><h2 id={id}>Chat with Maintenance</h2><p>Read-only diagnostics</p></div>
       </div>
-      <Badge role="status" variant={busy ? "warning" : connection === "idle" ? "success" : "secondary"}>
+      <span className="ds-status" role="status" data-tone={busy ? "warn" : connection === "idle" ? "good" : "plain"}><i aria-hidden="true" />
         {busy ? "Maintenance is busy" : connection && connection !== "idle" ? labels[connection]
           : stopping ? "Stopping…" : sending ? "Sending…" : handle ? "Working…" : connection ? labels[connection] : "Connecting…"}
-      </Badge>
+      </span>
     </header>
     <div className="runtime-chat-history">
       <p>{incidentId ? `Incident ${incidentId}` : "General Maintenance chat"}</p>
       {incidentId && <Link className="incident-link" href={generalHref}>General chat</Link>}
     </div>
     <div className="runtime-messages" ref={log} role="log" aria-label="Maintenance conversation">
-      {nextOffset !== null && <Button type="button" variant="outline" className="runtime-load-older" onClick={() => void loadOlder()} disabled={checking || !!handle}>Load older messages</Button>}
+      {nextOffset !== null && <Cushion type="button" size="sm" className="runtime-load-older" onClick={() => void loadOlder()} disabled={checking || !!handle}>Load older messages</Cushion>}
       {!messages.length && !pending && <div className="runtime-conversation-empty">
         <h3>{incidentId ? "What would you like to know about this incident?" : "What would you like to investigate?"}</h3>
       </div>}
@@ -205,23 +203,23 @@ export function MaintenanceChat({ incidentId, generalHref }: { incidentId?: stri
         <strong>You</strong><ChatMessageText text={pending} />
       </div>}
     </div>
-    {error && <p role="alert" className="form-error chat-error">{error}</p>}
+    {error && <p role="alert" className="ds-problem chat-error">{error}</p>}
     {connection && connection !== "idle" && <div className="runtime-progress">
       <p>{guidance[connection]}</p>
-      {!handle && <Button type="button" variant="outline" disabled={checking} onClick={() => {
+      {!handle && <Cushion type="button" size="sm" disabled={checking} onClick={() => {
         setChecking(true);
         void readHistory().then(applySnapshot, () => setConnection("disconnected")).finally(() => setChecking(false));
-      }}>Check connection</Button>}
+      }}>Check connection</Cushion>}
     </div>}
     <form className="runtime-form runtime-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
       <label className="sr-only" htmlFor={id + "-message"}>Message Maintenance</label>
-      <Textarea id={id + "-message"} value={draft} onChange={(event) => setDraft(event.target.value)}
+      <textarea className="ds-input" id={id + "-message"} value={draft} onChange={(event) => setDraft(event.target.value)}
         placeholder="Message Maintenance…" maxLength={maxChatMessageLength} rows={3} required />
       <div className="runtime-actions">
-        {handle && <Button type="button" variant="outline" disabled={stopping} onClick={() => void stop()}>Stop turn</Button>}
-        <Button disabled={connection !== "idle" || !draft.trim() || sending || checking || !!handle}>
+        {handle && <Cushion type="button" size="sm" disabled={stopping} onClick={() => void stop()}>Stop turn</Cushion>}
+        <Cushion type="submit" size="sm" tone="navy" disabled={connection !== "idle" || !draft.trim() || sending || checking || !!handle}>
           <Send size={16} aria-hidden="true" />{busy ? "Retry send" : "Send message"}
-        </Button>
+        </Cushion>
       </div>
     </form>
   </section>;
