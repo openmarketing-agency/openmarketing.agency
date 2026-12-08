@@ -1,16 +1,23 @@
+/**
+ * One tool on a campaign's Setup tab: its logo, how it's connected, its status and the step that connects it. Manage
+ * opens every way to connect it (Composio, your own server or an External MCP) and removes it.
+ */
+
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { saveCampaignIntegrationConnectionAction, updateCampaignToolAction } from "@/app/actions/workspace";
 import { OperationProgress } from "@/components/apps-runtime";
 import { InstantSetupGuide } from "@/components/campaign-tool-picker";
+import { Cushion } from "@/components/design-system";
 import { InstallConfirm } from "@/components/install-confirm";
+import { ToolLogo } from "@/components/tool-logo";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { LocalApp } from "@/lib/apps";
 import { appsClient, appsError } from "@/lib/apps-client";
-import { campaignAppMissing, campaignInstallCandidate, composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, localReadiness, toolSourceLabels, toolSourceOptions, type ToolSourceSelection } from "@/lib/campaign-tools-view";
+import { campaignAppMissing, campaignInstallCandidate, composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, localReadiness, toolSourceLabels, toolSourceOptions, toolState, toolStep, toolVia, toolWay, type ToolSourceSelection } from "@/lib/campaign-tools-view";
 import { appProgressTitle, useAppOperation } from "@/lib/use-app-operation";
 import type { CampaignToolConnections, ToolIntegration } from "@/lib/server/agent-workspace";
 
@@ -36,6 +43,10 @@ function composioStatus(status: CampaignToolConnections, toolkit: string | null,
   return check === "not-selected" ? "The agent will check this toolkit before saving" : "Couldn’t check Composio";
 }
 
+const stateLabels = {
+  connected: "Connected", unsynced: "Not synced yet", attention: "Needs attention", missing: "Not connected", off: "Not used",
+} as const;
+
 export function CampaignIntegrationRow({ row, status, campaignId, revision, disabled, refresh }: {
   row: ToolIntegration; status: CampaignToolConnections; campaignId: string; revision?: string;
   disabled: boolean; refresh: () => void;
@@ -59,16 +70,42 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
   const currentSource = currentExternal ? `${currentExternal.name} · External MCP` : labels[current?.source ?? "none"];
   const composioState = composioStatus(status, row.composio, row.composio_status, row.composio_instant);
   const externalState = !currentExternal ? "Saved External MCP is no longer approved" : row.applied ? "Connected" : null;
-  const activeState = current?.source === "oma-managed" ? localReadiness[local.replaced ? "replaced" : local.state]
-    : current?.source === "external-mcp" ? externalState
-      : current?.source === "composio" ? composioState : null;
   const composioConnected = row.composio && status.configured ? status.connections[row.composio] : undefined;
-  const needsComposioAuth = composioConnected === false && !row.composio_instant
-    && (!hasSavedSource || current?.source === "composio");
   const [removing, setRemoving] = useState(false);
   const canEdit = Boolean(revision) && !disabled && !pending;
   const externalChoices = externalMcpChoices(row);
   const sources = toolSourceOptions(row).filter(({ source: option }) => option !== "external-mcp" || !externalChoices.length);
+  const state = toolState(row, status);
+  const step = state === "attention" || state === "missing" ? toolStep(row, status, campaignId, toolWay(row)) : undefined;
+  const [signedOut, setSignedOut] = useState(false);
+  const detail = state === "off" ? `Set to no connection${row.applied ? "" : ". Sync so the agents stop using it"}.`
+    : state === "unsynced" ? `${toolVia(row, status)}. Sync so the agents use it.`
+    : step ? (current?.source === "external-mcp" && externalState ? `${externalState}.` : step.note)
+      : toolVia(row, status);
+
+  /** Takes the row's own next step: save the source it names, open Composio to sign in, or check again. */
+  async function act() {
+    if (!step) return;
+    if (step.check) return refresh();
+    if (step.composio) {
+      window.open(composioConnectUrl(row), "_blank", "noopener,noreferrer");
+      setSignedOut(true);
+    }
+    if (!step.binding || !canEdit || !revision || saving.current) return;
+    saving.current = true;
+    setPending(true);
+    setError(undefined);
+    try {
+      const result = await saveCampaignIntegrationConnectionAction(campaignId, row.id, step.binding, revision);
+      if (result.staged) refresh();
+      else setError(result.error ?? "Couldn’t save the connection. Try again.");
+    } catch {
+      setError("Couldn’t save the connection. Try again.");
+    } finally {
+      saving.current = false;
+      setPending(false);
+    }
+  }
 
   function availableConnection(choice: ToolSourceSelection) {
     if (tracking && choice.source === "oma-managed") return;
@@ -148,40 +185,37 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
     : source === "external-mcp" ? "Checking External MCP…" : "Checking connection…";
 
   return (
-    <li className="campaign-integration-row">
-      <div className="campaign-integration-summary">
-        <div>
-          <strong className="campaign-tools-name">{row.name}</strong>
-          <p className="campaign-tools-status">{hasSavedSource
-            ? `${row.applied ? "Current source" : "Saved source"}: ${currentSource}` : "No source chosen"}</p>
-          {activeState && <p className="campaign-tools-status"
-            data-connected={["Connected", "Composio account authorized", instantStatus].includes(activeState) || undefined}>{activeState}</p>}
-          {current?.source !== "composio" && composioConnected === true && <p className="campaign-tools-status">
-            Composio account authorized · not selected for this campaign
-          </p>}
-          {!current && needsComposioAuth && <p className="campaign-tools-status">Not connected</p>}
-          {current?.source !== "composio" && composioConnected !== true && row.composio_instant && status.configured
-            && <p className="campaign-tools-status">{instantStatus} · choose Composio to use it</p>}
-          {row.composio_instant && composioConnected !== true && status.configured && !editing
-            && <InstantSetupGuide summary="Turn on Composio Instant to use this tool" />}
-          {current?.source === "oma-managed" && !local.replaced && local.url && <p className="campaign-tools-status">{local.url}</p>}
-          {!row.applied && <p className="campaign-integration-saved" role="status">
-            {hasSavedSource ? "Saved · sync required" : "Sync required"}
-          </p>}
-        </div>
-        <span className="inline-flex flex-wrap items-center gap-2">
-          {needsComposioAuth && !editing && <Button asChild variant="outline" size="sm">
-            <a href={composioConnectUrl(row)} target="_blank" rel="noreferrer">Open Composio Connect</a>
-          </Button>}
-          <Button type="button" variant={needsComposioAuth && !editing ? "ghost" : "outline"} size="sm"
-            disabled={!canEdit} aria-expanded={editing}
+    <li className="set-tool" data-state={state}>
+      <div className="set-row">
+        <span className="set-logo"><ToolLogo row={row} letterClass="set-letter" /></span>
+        <span className="set-text">
+          <strong>{row.name}</strong>
+          <span>{detail}{step && <> <button type="button" className="set-quiet set-other" disabled={!canEdit} aria-expanded={editing}
             onClick={() => { setSelection({ source: "" }); setError(undefined); setEditing(!editing); }}>
-            {editing ? "Cancel" : "Change source"}
-          </Button>
-          <Button type="button" variant="ghost" size="sm" disabled={!canEdit || removing}
-            onClick={() => void removeTool()}>{removing ? "Removing…" : "Remove"}</Button>
+            {editing ? "Close" : "Other ways to connect"}
+          </button></>}</span>
+        </span>
+        <span className="set-status" data-state={state}><i aria-hidden="true" />{stateLabels[state]}</span>
+        <span className="set-actions">
+          {!step && <button type="button" className="set-quiet" disabled={!canEdit} aria-expanded={editing}
+            onClick={() => { setSelection({ source: "" }); setError(undefined); setEditing(!editing); }}>
+            {editing ? "Close" : "Manage"}
+          </button>}
+          {step && (step.href ? (
+            <Cushion asChild tone="navy" className="set-go"><Link href={step.href} prefetch={false}>{state === "attention" ? "Reconnect" : "Connect"}</Link></Cushion>
+          ) : (
+            <Cushion type="button" tone="navy" className="set-go" disabled={!canEdit} onClick={() => void act()} title={step.label}>
+              {pending ? <span className="ds-ring" style={{ "--ring-size": "16px" } as CSSProperties} aria-hidden="true" />
+                : state === "attention" ? "Reconnect" : "Connect"}
+            </Cushion>
+          ))}
         </span>
       </div>
+      {signedOut && step?.composio && !editing && (
+        <button type="button" className="set-again" disabled={disabled} onClick={refresh}>I’ve signed in · Check again</button>
+      )}
+      {row.composio_instant && composioConnected !== true && status.configured && !editing && current?.source !== "composio"
+        && <InstantSetupGuide summary="Turn on Composio Instant to use this tool" />}
       {!editing && error && <p className="form-error" role="alert">{error}</p>}
       {editing && <div className="campaign-integration-panel">
         <label>Connection source
@@ -206,7 +240,8 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
           </NativeSelect>
         </label>
         <p className="campaign-integration-confirm">
-          No connection prevents automatic Composio selection without revoking account authorization. Use Sync tools to apply source changes.
+          {hasSavedSource ? `${row.applied ? "Current source" : "Saved source"}: ${currentSource}.` : "No source chosen."} No connection
+          prevents automatic Composio selection without revoking account authorization. Use Sync tools to apply source changes.
         </p>
         {source === "oma-managed" && <div className="campaign-integration-preview">
           <strong>{row.name}</strong>
@@ -237,6 +272,8 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
         </p>}
         <p className={pending ? undefined : "sr-only"} role="status">{pending && waiting}</p>
         {!pending && error && <p className="form-error" role="alert">{error}</p>}
+        <button type="button" className="set-quiet set-remove" disabled={!canEdit || removing}
+          onClick={() => void removeTool()}>{removing ? "Removing…" : `Remove ${row.name} from this campaign`}</button>
       </div>}
       {operation && <OperationProgress operation={operation.receipt} title={appProgressTitle(operation.choice, operation.receipt.status)}
         names={new Map([[row.id, row.name], ["traefik", "Traefik"]])} pollError={pollError} brand={brand} onRetry={retry} onDismiss={() => {

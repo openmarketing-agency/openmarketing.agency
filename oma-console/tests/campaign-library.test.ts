@@ -250,7 +250,7 @@ test("describes activity times relative to now", async () => {
   assert.equal(relativeTime(new Date(now + 5 * 60_000), now), "in 5 min");
 });
 
-test("offers publishing modes as option cards with the saved mode marked", (t) => {
+test("shows the saved publishing mode, with its choices behind Change", (t) => {
   const require = createRequire(import.meta.url);
   const actionsPath = require.resolve("../app/actions/workspace.ts");
   const modePath = require.resolve("../components/campaign-mode-settings.tsx");
@@ -269,8 +269,8 @@ test("offers publishing modes as option cards with the saved mode marked", (t) =
     campaignId: "seo", installed: true,
     configuration: { revision: "a".repeat(64), provider: "", modelId: "", baseUrl: "", hasModelKey: false, mode: "control" },
   }));
-  assert.equal(html.match(/type="radio" name="mode"/g)?.length, 3);
-  assert.match(html, /<input type="radio" name="mode" checked="" value="control"\/>/);
-  assert.match(html, /Control<span class="campaign-mode-current">Current<\/span>/);
-  assert.match(html, /<button[^>]*type="submit"[^>]*disabled=""[^>]*>Save mode<\/button>/);
+  assert.match(html, /<h2 id="set-mode" class="cmp-h2">Publishing<\/h2>/);
+  assert.match(html, /<strong>Control<\/strong><span>Only publications you explicitly approve run\. Scheduled work is paused\.<\/span>/);
+  assert.match(html, /aria-expanded="false" aria-controls="campaign-mode-form">Change<\/button>/);
+  assert.doesNotMatch(html, /type="radio"/, "the choices open with Change");
 });

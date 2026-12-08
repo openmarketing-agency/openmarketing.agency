@@ -38,7 +38,6 @@ export function CampaignDetail({
   dashboard,
   agents,
   agentNames,
-  agentToolsets,
   tone,
   waiting,
 }: {
@@ -50,7 +49,6 @@ export function CampaignDetail({
   dashboard: ReactNode;
   agents: ReactNode;
   agentNames: Record<string, string>;
-  agentToolsets: string[];
   /** The campaign's clay colour, the same as its card on the dashboard. */
   tone: ClayTone;
   /** How many drafts wait for approval, shown on the Overview tab. */
@@ -171,23 +169,15 @@ export function CampaignDetail({
         {configuration && !query.get("agent") && <CampaignAgentSync campaignId={campaign.id} revision={configuration.revision} />}
       </>}
       {(view === "tools" || view === "settings") && (
-        <nav className="cmp-subtabs" aria-label="Setup sections">
-          <Link {...viewLink("tools")} aria-current={view === "tools" ? "page" : undefined}>Tools</Link>
-          <Link {...viewLink("settings")} aria-current={view === "settings" ? "page" : undefined}>Run settings</Link>
-        </nav>
+        <div className="set-page">
+          <CampaignTools key={campaign.id} campaign={campaign} disabled={pausing || runPending || blocked} />
+          {configuration ? <>
+            <CampaignSettings key={configuration.mode ?? "approve"} campaignId={campaign.id} configuration={configuration}
+              firstStart={!installed} canStart={!blocked && !runPending} running={running} />
+            <CampaignModeSettings campaignId={campaign.id} configuration={configuration} installed={installed} running={running} />
+          </> : <p className="cmp-problem">Campaign settings are unavailable. Check the agent workspace and reload.</p>}
+        </div>
       )}
-      {view === "tools" && <CampaignTools key={campaign.id} campaign={campaign} agentToolsets={agentToolsets}
-        disabled={pausing || runPending || blocked} />}
-      {view === "settings" && (configuration ? (
-        <>
-          {running && <p className="campaign-settings-notice" role="note">
-            Saving a change briefly pauses the campaign. It resumes once the agents have synced.
-          </p>}
-          <CampaignModeSettings campaignId={campaign.id} configuration={configuration} installed={installed} />
-          <CampaignSettings key={configuration.mode ?? "approve"} campaignId={campaign.id}
-            configuration={configuration} firstStart={!installed} canStart={!blocked && !runPending} />
-        </>
-      ) : <p className="notice">Campaign settings are unavailable. Check the agent workspace and reload.</p>)}
     </div>
   );
 }

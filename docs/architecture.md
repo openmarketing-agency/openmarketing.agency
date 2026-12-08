@@ -158,7 +158,7 @@ flowchart TD
     Records["GET /workspace"]
     Board["GET /workspace/campaigns/{id}/kanban"]
     Stats["VM reads board ID from config.yaml and calls Kanban stats"]
-    Tabs["Progress, Plan, Agents, Tools, Run settings"]
+    Tabs["Overview, Plan, Results, Agents, Setup"]
     Chat["Shared chat panel"]
     Action["Authenticated chat server action"]
     Context["Validate saved campaign ID and append it to the message"]

@@ -1,12 +1,11 @@
-/** Lets an owner choose a campaign's publishing mode and sync its saved revision. */
+/** Lets an owner choose how much a campaign's agents publish without them, and syncs the change. */
 
 "use client";
 
-import Link from "next/link";
 import { useActionState, useState } from "react";
 import { saveCampaignModeAction } from "@/app/actions/workspace";
+import { Cushion } from "@/components/design-system";
 import type { CampaignConfiguration, CampaignMode } from "@/lib/server/agent-workspace";
-import { Button } from "@/components/ui/button";
 
 const options: Record<CampaignMode, { label: string; description: string }> = {
   approve: { label: "Approve", description: "Agents draft publications and you review each one before it is queued." },
@@ -14,53 +13,66 @@ const options: Record<CampaignMode, { label: string; description: string }> = {
   yolo: { label: "Yolo", description: "Automation runs and new publication drafts are approved automatically." },
 };
 
-export function CampaignModeSettings({ campaignId, configuration, installed }: {
+export function CampaignModeSettings({ campaignId, configuration, installed, running = false }: {
   campaignId: string;
   configuration: CampaignConfiguration;
   installed: boolean;
+  /** A running campaign pauses briefly while a change syncs. */
+  running?: boolean;
 }) {
   const saved = configuration.mode ?? "approve";
   const [mode, setMode] = useState(saved);
+  const [editing, setEditing] = useState(false);
   const [result, action, pending] = useActionState(saveCampaignModeAction.bind(null, campaignId), {});
   const changed = mode !== saved;
 
   return (
-    <section className="campaign-settings campaign-mode-settings" aria-labelledby="campaign-mode-heading">
-      <header className="campaign-settings-heading">
-        <h2 id="campaign-mode-heading">Publishing mode</h2>
-        <p>Choose how much the agents can publish without you.</p>
-      </header>
-      <form action={action} className="campaign-settings-form">
-        <input type="hidden" name="revision" value={configuration.revision} />
-        <fieldset className="campaign-mode-options" disabled={pending}>
-          <legend className="sr-only">Mode</legend>
-          {(Object.entries(options) as [CampaignMode, typeof options[CampaignMode]][]).map(([value, option]) => (
-            <label key={value} className="campaign-mode-option" data-mode={value}>
-              <input type="radio" name="mode" value={value} checked={mode === value} onChange={() => setMode(value)} />
-              <span className="campaign-mode-radio" aria-hidden="true" />
-              <span className="campaign-mode-text">
-                <span className="campaign-mode-title">{option.label}{value === saved && <span className="campaign-mode-current">Current</span>}</span>
-                <span>{option.description}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        {mode === "yolo" && changed && (
-          <p className="campaign-mode-warning">New drafts will publish without anyone reviewing them.</p>
-        )}
-        <div className="campaign-settings-actions">
-          <p className="campaign-settings-state" role="status">
-            {result.error ? <span className="form-error" role="alert">{result.error}</span>
-              : pending ? "Saving and syncing…"
-              : changed ? `Switch from ${options[saved].label} to ${options[mode].label}.`
-              : result.saved ? (installed ? "Mode synced." : "Mode saved for first start.") : ""}
-          </p>
-          <Button asChild variant="ghost"><Link href={`/approvals?campaign=${campaignId}`}>Review publications</Link></Button>
-          <Button type="submit" disabled={pending || (!changed && !result.error)}>
-            {pending ? "Saving…" : "Save mode"}
-          </Button>
-        </div>
-      </form>
+    <section className="set-section" aria-labelledby="set-mode">
+      <div className="set-head"><h2 id="set-mode" className="cmp-h2">Publishing</h2></div>
+      <ul className="set-list">
+        <li className="set-tool">
+          <div className="set-row">
+            <span className="set-text">
+              <strong>{options[saved].label}</strong>
+              <span>{options[saved].description}</span>
+            </span>
+            <Cushion type="button" tone="white" className="set-go" aria-expanded={editing} aria-controls="campaign-mode-form"
+              onClick={() => { setEditing(!editing); setMode(saved); }}>
+              {editing ? "Close" : "Change"}
+            </Cushion>
+          </div>
+          {editing && <form action={action} className="set-form" id="campaign-mode-form">
+            <input type="hidden" name="revision" value={configuration.revision} />
+            <fieldset className="set-modes" disabled={pending}>
+              <legend className="sr-only">Mode</legend>
+              {(Object.entries(options) as [CampaignMode, typeof options[CampaignMode]][]).map(([value, option]) => (
+                <label key={value} className="set-mode" data-mode={value}>
+                  <input type="radio" name="mode" value={value} checked={mode === value} onChange={() => setMode(value)} />
+                  <span className="set-radio" aria-hidden="true" />
+                  <span className="set-text">
+                    <strong>{option.label}{value === saved && <span className="set-current">Current</span>}</strong>
+                    <span>{option.description}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            {mode === "yolo" && changed && <p className="cmp-warning">New drafts will publish without anyone reviewing them.</p>}
+            {running && changed && <p className="set-fine" role="note">Saving briefly pauses the campaign. It resumes once the agents have synced.</p>}
+            <div className="set-form-actions">
+              <p className="set-fine" role="status">
+                {result.error ? <span className="cmp-problem" role="alert">{result.error}</span>
+                  : pending ? "Saving and syncing…"
+                  : changed ? `Switch from ${options[saved].label} to ${options[mode].label}.`
+                  : result.saved ? (installed ? "Mode synced." : "Mode saved for first start.") : ""}
+              </p>
+              <Cushion type="submit" tone="navy" disabled={pending || (!changed && !result.error)}>
+                {pending ? "Saving…" : "Save mode"}
+              </Cushion>
+            </div>
+          </form>}
+          {!editing && result.saved && !result.error && <p className="set-saved" role="status">{installed ? "Mode synced." : "Mode saved for first start."}</p>}
+        </li>
+      </ul>
     </section>
   );
 }

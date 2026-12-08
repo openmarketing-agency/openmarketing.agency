@@ -95,8 +95,8 @@ export function CampaignToolPicker({ campaignId, revision, added, disabled, onAd
   }
 
   if (!open) {
-    return <Button type="button" variant="outline" size="sm" disabled={disabled || !revision}
-      onClick={() => { setError(undefined); setOpen(true); }}>Add tool</Button>;
+    return <button type="button" className="set-quiet" disabled={disabled || !revision}
+      onClick={() => { setError(undefined); setOpen(true); }}>Add a tool</button>;
   }
 
   const results = search.data?.results ?? [];

@@ -2207,15 +2207,6 @@ ol.workspace-copy-list {
 .campaign-settings p {
   margin: 0;
 }
-.campaign-settings-intro {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-}
-.campaign-settings-intro p {
-  flex: 1 1 24ch;
-}
 .campaign-settings .campaign-env-key {
   display: flex;
   align-items: center;
@@ -2227,11 +2218,6 @@ ol.workspace-copy-list {
   height: 16px;
   margin: 0;
   accent-color: var(--accent);
-}
-.campaign-model-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-  gap: 16px;
 }
 
 /* Scoped brand sources and documents use the workspace list and editor styles. */

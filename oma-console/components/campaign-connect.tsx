@@ -11,14 +11,14 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Check } from "lucide-react";
 
 import type { changeCampaignRunAction, saveCampaignIntegrationConnectionAction } from "@/app/actions/workspace";
-import { Cushion, logos, objects, type ClayTone } from "@/components/design-system";
-import { composioConnectUrl, connectionForSource, localAppPreview, localReadiness, toolConnected } from "@/lib/campaign-tools-view";
+import { Cushion, objects, type ClayTone } from "@/components/design-system";
+import { ToolLogo } from "@/components/tool-logo";
+import { composioConnectUrl, localAppPreview, toolConnected, toolStep, toolVia, toolWay, type ToolWay } from "@/lib/campaign-tools-view";
 import { readToolsLaterCookie, toolsLaterCookieValue } from "@/lib/tools-later";
 import type { CampaignConfigurationResult, CampaignToolConnections, IntegrationBinding, ToolIntegration } from "@/lib/server/agent-workspace";
 
 type Save = typeof saveCampaignIntegrationConnectionAction;
 type StartRun = typeof changeCampaignRunAction;
-type Way = "connect" | "self";
 export type ConnectCampaign = { id: string; name: string; revision?: string; installed: boolean; running: boolean };
 
 /** Each card's clay ring, in turn. */
@@ -159,22 +159,6 @@ function StartControl({ campaign, revision, startRun, onStarted }: {
   );
 }
 
-function logoOf(row: ToolIntegration) {
-  return logos[row.id]?.src ?? (row.composio ? `https://logos.composio.dev/api/${row.composio.replace(/^_/, "")}` : undefined);
-}
-
-function ToolLogo({ row }: { row: ToolIntegration }) {
-  const [broken, setBroken] = useState(false);
-  const src = logoOf(row);
-  if (!src || broken) return <span className="cnx-letter" aria-hidden="true">{row.name.trim().slice(0, 1)}</span>;
-  // Tool logos come from the design system or Composio's own CDN.
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} />;
-}
-
-/** What the card says and does for one way of connecting the tool. */
-type Step = { note: string; label: string; act?: () => void; href?: string };
-
 function ConnectCard({ row, status, tone, campaignId, revision, busy, save, refresh }: {
   row: ToolIntegration; status: CampaignToolConnections; tone: ClayTone; campaignId: string; revision?: string;
   busy: boolean; save: Save; refresh: () => Promise<void>;
@@ -182,7 +166,7 @@ function ConnectCard({ row, status, tone, campaignId, revision, busy, save, refr
   const local = localAppPreview(row);
   const canSelf = row.local && local.state !== "unsupported";
   const canConnect = Boolean(row.composio);
-  const [way, setWay] = useState<Way>(row.binding?.source === "oma-managed" || !canConnect ? "self" : "connect");
+  const [way, setWay] = useState<ToolWay>(toolWay(row));
   const [saving, setSaving] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
   const [error, setError] = useState<string>();
@@ -209,51 +193,23 @@ function ConnectCard({ row, status, tone, campaignId, revision, busy, save, refr
     }
   }
 
-  const step = done ? undefined : way === "self" ? selfStep() : connectStep();
-
-  function connectStep(): Step {
-    const slug = row.composio;
-    if (!status.configured) return { note: `Add your Composio key in Settings to connect ${name}.`, label: "Open Settings", href: "/settings#composio-url" };
-    const signedIn = slug ? status.connections[slug] === true : false;
-    // The same rule the Tools list uses for when Composio can be saved as this tool's source.
-    const composio = connectionForSource(row, status, local, { source: "composio" });
-    if (signedIn || row.composio_instant) {
-      return { note: signedIn ? `Your ${name} account is signed in. Use it for this campaign.` : `${name} runs on Composio Instant, no account needed.`,
-        label: `Use ${name}`, act: () => { if (composio) void choose(composio); } };
-    }
-    return {
-      note: `Sign in to the ${name} account OMA should use, then come back here.`, label: `Sign in with ${name}`,
-      act: () => {
-        // Choose Composio for this tool first, so it's used as soon as the account is signed in.
-        if (composio) void choose(composio);
-        window.open(composioConnectUrl(row), "_blank", "noopener,noreferrer");
-        setSignedOut(true);
-      },
-    };
-  }
-
-  function selfStep(): Step {
-    switch (local.state) {
-      case "ready": return { note: `${name} is running on your server. Use it for this campaign.`, label: `Use your ${name}`,
-        act: () => { if (local.binding) void choose(local.binding); } };
-      case "missing": return { note: `We set up ${name} on your own server.`, label: `Install ${name}`,
-        href: `/apps?${new URLSearchParams({ app: row.id, intent: "install", campaign: campaignId })}` };
-      case "stopped": return { note: `Your ${name} is stopped. Start it, then come back here.`, label: `Start ${name}`,
-        href: `/apps?${new URLSearchParams({ app: row.id, intent: "start", campaign: campaignId })}` };
-      case "starting": return { note: `${name} is starting. Check again in a moment.`, label: "Check again", act: () => void refresh() };
-      default: return { note: `${localReadiness[local.state]}.`, label: "Open Apps", href: "/apps" };
+  const step = done ? undefined : toolStep(row, status, campaignId, way);
+  function act() {
+    if (!step) return;
+    if (step.check) return void refresh();
+    // Choosing Composio first means it's used as soon as the account is signed in.
+    if (step.binding) void choose(step.binding);
+    if (step.composio) {
+      window.open(composioConnectUrl(row), "_blank", "noopener,noreferrer");
+      setSignedOut(true);
     }
   }
-
-  const external = row.binding?.source === "external-mcp" ? row.binding : undefined;
-  const via = !done ? "" : row.binding?.source === "oma-managed" ? `${name} runs on your server`
-    : external ? `Connected through ${row.external_endpoints.find(({ id }) => id === external.endpoint_id)?.name ?? "an External MCP"}`
-      : row.composio_instant && status.connections[row.composio ?? ""] !== true ? "Runs on Composio Instant" : "Connected through Composio";
+  const via = done ? toolVia(row, status) : "";
 
   return (
     <article className="cnx-card" data-on={done || undefined}>
       <span className="cnx-tile">
-        <span className="cnx-ring" data-clay={tone}><span className="cnx-ball"><ToolLogo row={row} /></span></span>
+        <span className="cnx-ring" data-clay={tone}><span className="cnx-ball"><ToolLogo row={row} letterClass="cnx-letter" /></span></span>
         {done && <span className="cnx-tick ds-pop" aria-hidden="true"><Check size={14} strokeWidth={3} /></span>}
       </span>
       <strong className="cnx-name">{name}</strong>
@@ -271,7 +227,7 @@ function ConnectCard({ row, status, tone, campaignId, revision, busy, save, refr
       ) : step?.href ? (
         <Cushion asChild tone="navy" className="cnx-go"><Link href={step.href}>{step.label}</Link></Cushion>
       ) : (
-        <Cushion type="button" tone="navy" className="cnx-go" disabled={saving || busy || !revision} onClick={step?.act}>
+        <Cushion type="button" tone="navy" className="cnx-go" disabled={saving || busy || !revision} onClick={act}>
           {saving ? <span className="ds-ring" style={{ "--ring-size": "16px" } as CSSProperties} aria-hidden="true" /> : step?.label}
         </Cushion>
       )}

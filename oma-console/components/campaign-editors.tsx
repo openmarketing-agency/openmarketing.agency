@@ -6,6 +6,7 @@ import { useActionState, useEffect, useId, useRef, useState, type ReactNode } fr
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { saveCampaignPlanAction, syncCampaignAgentsAction } from "@/app/actions/workspace";
 import type { CampaignConfigurationResult, SavedCampaign } from "@/lib/server/agent-workspace";
+import { Cushion } from "@/components/design-system";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -208,14 +209,17 @@ export function CampaignPlanEditor({ campaign, revision, children }: {
 }
 
 /** Applies saved tool settings, such as a custom MCP endpoint, to the campaign’s agents. */
-export function CampaignToolSync({ campaignId, revision, disabled }: {
-  campaignId: string; revision: string; disabled: boolean;
+/** Applies the saved tool choices to the agents: a navy button when something waits to sync, else a quiet one. */
+export function CampaignToolSync({ campaignId, revision, disabled, quiet = false }: {
+  campaignId: string; revision: string; disabled: boolean; quiet?: boolean;
 }) {
   const [result, action, pending] = useActionState(syncCampaignAgentsAction.bind(null, campaignId), {});
+  const label = pending ? "Syncing tools…" : "Sync tools";
   return (
-    <form className="campaign-tool-sync" action={action}>
+    <form className="set-sync-form" action={action}>
       <input type="hidden" name="revision" value={revision} />
-      <Button variant="outline" disabled={disabled || pending}>{pending ? "Syncing tools…" : "Sync tools"}</Button>
+      {quiet ? <button type="submit" className="set-quiet" disabled={disabled || pending}>{label}</button>
+        : <Cushion type="submit" tone="navy" size="sm" disabled={disabled || pending}>{label}</Cushion>}
       <SaveMessage result={result} />
     </form>
   );

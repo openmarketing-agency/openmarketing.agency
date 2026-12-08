@@ -59,9 +59,6 @@ async function Detail({ params }: Props) {
   const agents = campaignAgentIds(records, saved);
   const waiting = waitingForYou(published.items).length;
   const agentNames = Object.fromEntries(agents.map((id) => [id, agentDisplayName(records.agents.find((agent) => agent.id === id) ?? { id, name: id })]));
-  const agentToolsets = [...new Set(records.agents
-    .filter((agent) => agent.campaignId === saved.id)
-    .flatMap((agent) => agent.toolsets))].sort();
 
   return (
     <CampaignDetail
@@ -85,7 +82,6 @@ async function Detail({ params }: Props) {
         missingTools={tools ? unconnectedTools(tools).map(({ id: tool, name }) => ({ id: tool, name })) : []}
         agents={agentNames} update={updateCampaignPublicationAction} />}
       agentNames={agentNames}
-      agentToolsets={agentToolsets}
       tone={campaignTone(records.campaigns.indexOf(saved))}
       waiting={waiting}
     />

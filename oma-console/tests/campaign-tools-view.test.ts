@@ -3,7 +3,7 @@ import Module, { createRequire } from "node:module";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, toolSourceOptions } from "../lib/campaign-tools-view";
+import { composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, toolSourceOptions, toolState, toolStep, toolVia, toolWay } from "../lib/campaign-tools-view";
 import type { CampaignToolConnections, SavedCampaign, ToolIntegration } from "../lib/server/agent-workspace";
 
 const deployment = { instance_id: "host-1", app_id: "wordpress", deployment_id: "site-1", state: "running", url: "https://blog.test/" };
@@ -18,10 +18,14 @@ test("lists campaign integrations together and opens Composio Connect for missin
   const require = createRequire(import.meta.url);
   const actionsPath = require.resolve("../app/actions/workspace.ts");
   const rowPath = require.resolve("../components/campaign-integration-row.tsx");
+  const editorsPath = require.resolve("../components/campaign-editors.tsx");
   const toolsPath = require.resolve("../components/campaign-tools.tsx");
   const original = require.cache[actionsPath];
   const actions = new Module(actionsPath);
-  actions.exports = { saveCampaignIntegrationConnectionAction: () => { assert.fail("Rendering must not save a connection"); } };
+  actions.exports = {
+    saveCampaignIntegrationConnectionAction: () => { assert.fail("Rendering must not save a connection"); },
+    syncCampaignAgentsAction: () => { assert.fail("Rendering must not sync"); },
+  };
   actions.loaded = true;
   require.cache[actionsPath] = actions;
   const css = require.extensions[".css"];
@@ -32,55 +36,56 @@ test("lists campaign integrations together and opens Composio Connect for missin
     if (css) require.extensions[".css"] = css;
     else delete require.extensions[".css"];
     delete require.cache[rowPath];
+    delete require.cache[editorsPath];
     delete require.cache[toolsPath];
   });
   const { CampaignIntegrationRow } = require(rowPath) as typeof import("../components/campaign-integration-row");
   const { CampaignIntegrations } = require(toolsPath) as typeof import("../components/campaign-tools");
   const props = { status, campaignId: "demo", revision: "a".repeat(64), disabled: false, refresh() {} };
 
+  // Signed in to Composio but no source saved yet: one click uses the account.
   const selected = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row }));
-  assert.match(selected, />No source chosen</);
-  assert.match(selected, />Composio account authorized · not selected for this campaign</);
-  assert.doesNotMatch(selected, /data-connected=|Saved source|sync required/);
-  assert.match(selected, />Change source<\/button>/);
+  assert.match(selected, /<span class="set-logo"><img src="\/design-system\/logos\/wordpress\.svg"/);
+  assert.match(selected, /<strong>WordPress<\/strong><span>Your WordPress account is signed in\. Use it for this campaign\. <button/);
+  assert.match(selected, /data-state="missing"><i aria-hidden="true"><\/i>Not connected</);
+  assert.match(selected, /aria-expanded="false">Other ways to connect<\/button>/);
+  assert.match(selected, /title="Use WordPress">Connect<\/button>/);
 
-  const unsynced = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: { ...row, applied: false } }));
-  assert.match(unsynced, />No source chosen</);
-  assert.match(unsynced, />Sync required</);
-  assert.doesNotMatch(unsynced, /Saved source|Saved · sync required/);
+  const unsynced = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
+    ...props, row: { ...row, binding: { source: "composio" }, applied: false },
+  }));
+  assert.match(unsynced, /<span>Connected through Composio\. Sync so the agents use it\.<\/span>/);
+  assert.match(unsynced, />Not synced yet</);
+  assert.doesNotMatch(unsynced, />Connect<\/button>/);
 
   const optedOut = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
     ...props, row: { ...row, explicit: true, applied: false },
   }));
-  assert.match(optedOut, />Saved source: No connection</);
-  assert.match(optedOut, />Composio account authorized · not selected for this campaign</);
-  assert.match(optedOut, />Saved · sync required</);
+  assert.match(optedOut, /<span>Set to no connection\. Sync so the agents stop using it\.<\/span>/);
+  assert.match(optedOut, /data-state="off"><i aria-hidden="true"><\/i>Not used</);
+  assert.doesNotMatch(optedOut, />Connect<\/button>/);
 
   const missing = { configured: true, connections: { wordpress_com: false } };
   const optedOutWithoutAuth = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
     ...props, row: { ...row, explicit: true }, status: missing,
   }));
-  assert.doesNotMatch(optedOutWithoutAuth, /Open Composio Connect|>Not connected</);
+  assert.doesNotMatch(optedOutWithoutAuth, /Sign in|>Not connected</);
+  // A saved Composio source whose account isn't signed in needs attention, and signing in opens Composio Connect.
   const bound: ToolIntegration = { ...row, binding: { source: "composio" } };
   const reconnect = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: bound, status: missing }));
-  assert.match(reconnect, />Not connected</);
-  assert.match(reconnect, /href="https:\/\/dashboard\.composio\.dev\/~\/connect\/apps\?q=WordPress"[^>]*>Open Composio Connect<\/a>/);
+  assert.match(reconnect, /<span>Sign in to the WordPress account OMA should use, then come back here\. <button/);
+  assert.match(reconnect, />Needs attention</);
+  assert.match(reconnect, /title="Sign in with WordPress">Reconnect<\/button>/);
   // Composio Connect opens searched for the tool, by its name or else its toolkit slug.
   assert.equal(composioConnectUrl({ name: "Bing Webmaster Tools", composio: "bing_webmaster_tools" }),
     "https://dashboard.composio.dev/~/connect/apps?q=Bing+Webmaster+Tools");
   assert.equal(composioConnectUrl({ name: " ", composio: "toolfound_mcp" }), "https://dashboard.composio.dev/~/connect/apps?q=toolfound+mcp");
-  assert.match(reconnect, />Change source<\/button>/);
 
   const connected = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: bound }));
-  assert.match(connected, />Current source: Composio</);
-  assert.match(connected, /data-connected="true">Composio account authorized/);
-  assert.doesNotMatch(connected, /Open Composio Connect/);
-
-  const savedComposio = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
-    ...props, row: { ...bound, explicit: true, applied: false },
-  }));
-  assert.match(savedComposio, />Saved source: Composio</);
-  assert.match(savedComposio, />Saved · sync required</);
+  assert.match(connected, /<span>Connected through Composio<\/span>/);
+  assert.match(connected, /data-state="connected"><i aria-hidden="true"><\/i>Connected</);
+  assert.match(connected, /aria-expanded="false">Manage<\/button>/);
+  assert.doesNotMatch(connected, />(Re)?[Cc]onnect<\/button>/);
 
   const gitHub: ToolIntegration = {
     ...row, id: "github", name: "GitHub", local: false, composio: "github", deployments: [],
@@ -94,11 +99,33 @@ test("lists campaign integrations together and opens Composio Connect for missin
     status: { loading: false, data: { ...status, revision: props.revision, integrations: [bound, gitHub],
       connections: { ...status.connections, github: false } } },
   }));
-  assert.equal(combined.match(/<ul class="campaign-tools-list">/g)?.length, 1);
-  assert.match(combined, /<h3 id="campaign-integrations">Integrations<\/h3>/);
-  assert.match(combined, /WordPress.*GitHub.*Not connected.*Open Composio Connect/);
-  assert.equal(combined.match(/>GitHub<\/strong>/g)?.length, 1);
-  assert.doesNotMatch(combined, /No integrations saved/);
+  assert.equal(combined.match(/<ul class="set-list">/g)?.length, 1);
+  assert.match(combined, /<h2 id="set-connections" class="cmp-h2">Connections<\/h2><span>This campaign uses WordPress and GitHub\.<\/span>/);
+  assert.match(combined, /WordPress.*GitHub.*Not connected.*Sign in with GitHub/);
+  assert.equal(combined.match(/<strong>GitHub<\/strong>/g)?.length, 1);
+  assert.match(combined, />Add a tool<\/button>/);
+  assert.match(combined, /class="set-quiet"[^>]*>Sync tools<\/button>/, "a quiet sync while nothing waits for it");
+  assert.doesNotMatch(combined, /doesn’t use any tools/);
+  const waiting = renderToStaticMarkup(createElement(CampaignIntegrations, {
+    campaign, disabled: false, refresh() {},
+    status: { loading: false, data: { ...status, revision: props.revision, integrations: [{ ...bound, applied: false }] } },
+  }));
+  assert.match(waiting, /Some changes are saved but not in use yet\.[^]*data-tone="navy"[^>]*>Sync tools<\/button>/);
+});
+
+test("names a tool's next step for each way of connecting it", () => {
+  const ghost: ToolIntegration = { ...row, id: "ghost", name: "Ghost", composio: null, deployments: [], local_status: "missing" };
+  assert.equal(toolWay(ghost), "self");
+  assert.equal(toolWay(row), "connect");
+  assert.deepEqual(toolStep(ghost, status, "launch", "self"),
+    { note: "We set up Ghost on your own server.", label: "Install Ghost", href: "/apps?app=ghost&intent=install&campaign=launch" });
+  assert.deepEqual(toolStep(row, { configured: false, connections: {} }, "launch", "connect"),
+    { note: "Add your Composio key in Settings to connect WordPress.", label: "Open Settings", href: "/settings#composio-url" });
+  assert.equal(toolStep(row, status, "launch", "self").binding?.source, "oma-managed");
+  assert.equal(toolVia({ ...row, binding }, status), "Runs on your server · blog.test");
+  assert.equal(toolVia({ ...row, binding: { source: "external-mcp", endpoint_id: "endpoint-1" } }, status), "Connected through Approved publisher");
+  assert.equal(toolState({ ...row, binding }, status), "connected");
+  assert.equal(toolState({ ...row, binding: { source: "external-mcp", endpoint_id: "gone" } }, status), "attention");
 });
 
 function choice(source: Parameters<typeof connectionForSource>[3], integration = row) {

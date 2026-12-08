@@ -140,6 +140,66 @@ export function unconnectedTools(status: CampaignToolConnections) {
   return (status.integrations ?? []).filter((row) => !toolConnected(row, status));
 }
 
+/** How a tool can be connected: through Composio, or on the user's own server. */
+export type ToolWay = "connect" | "self";
+
+/** The way a tool starts on: its own server when it's saved there or Composio can't connect it, else Composio. */
+export function toolWay(row: ToolIntegration): ToolWay {
+  return row.binding?.source === "oma-managed" || !row.composio ? "self" : "connect";
+}
+
+/**
+ * The next step to connect a tool one way: what to tell the user, the button's label, and what it does. A step either
+ * goes somewhere (`href`), saves a source (`binding`), opens Composio to sign in (`composio`, after saving Composio as
+ * the source when it can be), or checks again (`check`).
+ */
+export type ToolStep = { note: string; label: string; href?: string; binding?: IntegrationBinding; composio?: boolean; check?: boolean };
+
+export function toolStep(row: ToolIntegration, status: CampaignToolConnections, campaignId: string, way: ToolWay): ToolStep {
+  const name = row.name;
+  if (way === "connect") {
+    if (!status.configured) return { note: `Add your Composio key in Settings to connect ${name}.`, label: "Open Settings", href: "/settings#composio-url" };
+    const signedIn = row.composio ? status.connections[row.composio] === true : false;
+    const binding = connectionForSource(row, status, localAppPreview(row), { source: "composio" }) ?? undefined;
+    if (signedIn || row.composio_instant) {
+      return { note: signedIn ? `Your ${name} account is signed in. Use it for this campaign.` : `${name} runs on Composio Instant, no account needed.`,
+        label: `Use ${name}`, binding };
+    }
+    return { note: `Sign in to the ${name} account OMA should use, then come back here.`, label: `Sign in with ${name}`, binding, composio: true };
+  }
+  const local = localAppPreview(row);
+  const apps = (intent: string) => `/apps?${new URLSearchParams({ app: row.id, intent, campaign: campaignId })}`;
+  switch (local.state) {
+    case "ready": return { note: `${name} is running on your server. Use it for this campaign.`, label: `Use your ${name}`, binding: local.binding };
+    case "missing": return { note: `We set up ${name} on your own server.`, label: `Install ${name}`, href: apps("install") };
+    case "stopped": return { note: `Your ${name} is stopped. Start it, then come back here.`, label: `Start ${name}`, href: apps("start") };
+    case "starting": return { note: `${name} is starting. Check again in a moment.`, label: "Check again", check: true };
+    default: return { note: `${localReadiness[local.state]}.`, label: "Open Apps", href: "/apps" };
+  }
+}
+
+/** How a connected tool is connected, in a few words. */
+export function toolVia(row: ToolIntegration, status: CampaignToolConnections) {
+  const binding = row.binding;
+  if (binding?.source === "oma-managed") {
+    const url = URL.parse(localAppPreview(row).url ?? "");
+    return url ? `Runs on your server · ${url.host}${url.pathname.replace(/\/$/, "")}` : "Runs on your server";
+  }
+  if (binding?.source === "external-mcp") {
+    return `Connected through ${row.external_endpoints.find(({ id }) => id === binding.endpoint_id)?.name ?? "an External MCP"}`;
+  }
+  return row.composio_instant && status.connections[row.composio ?? ""] !== true ? "Runs on Composio Instant" : "Connected through Composio";
+}
+
+/**
+ * Where a campaign tool stands: connected, saved but not working (it needs attention), not connected yet, or `off`
+ * when the user chose no connection for it. A connected tool whose source the agents haven't picked up is `unsynced`.
+ */
+export function toolState(row: ToolIntegration, status: CampaignToolConnections) {
+  if (toolConnected(row, status)) return row.applied ? "connected" : "unsynced";
+  return row.binding ? "attention" : row.explicit ? "off" : "missing";
+}
+
 /** Composio's Connect page, searched for the tool, so the user lands on the toolkit to sign in to. */
 export function composioConnectUrl(row: Pick<ToolIntegration, "name" | "composio">) {
   const query = row.name.trim() || row.composio?.replace(/_/g, " ") || "";
