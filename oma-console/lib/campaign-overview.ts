@@ -71,6 +71,54 @@ export function listingAsk(publications: CampaignPublication[]): ListingAsk | un
   };
 }
 
+/** A task on the campaign's board that stopped until someone answers it. */
+export type CampaignBlocker = {
+  board: string;
+  id: string;
+  title: string;
+  /** The agent the task is assigned to, such as "demo__publisher". */
+  assignee: string;
+  /** Why it stopped, in the agent's words. */
+  reason: string;
+};
+
+/** A publication that can't go further without the reviewer, other than a post or reply to approve. */
+export type PublicationIssue = {
+  id: string;
+  platform: string;
+  title: string;
+  detail: string;
+  /** What the reviewer does about it on the publication's own page. */
+  action: string;
+};
+
+/** Publications held on the reviewer: a listing to approve, a password, a step in the publisher's browser or a
+ * failed delivery. Listings waiting on brand details are left out; the Overview asks for those itself. */
+export function publicationIssues(publications: CampaignPublication[]): PublicationIssue[] {
+  return publications.flatMap((item): PublicationIssue[] => {
+    const listing = submissions.has(item.kind);
+    const name = listing ? platformName(item.platform) : draftLabels(item).title;
+    const base = { id: item.id, platform: item.platform };
+    if (item.needsInput || item.skipped || item.alreadyListed) return [];
+    if (item.needsPassword) {
+      return [{ ...base, title: `${name} needs its password`, detail: item.needsPassword.message, action: "Add password" }];
+    }
+    if (item.personStep) {
+      return [{ ...base, title: `${name} needs you in the publisher’s browser`, detail: item.personStep.reason, action: "Open browser" }];
+    }
+    if (listing && item.status === "pending_approval") {
+      const what = item.kind === "product-launch" ? "launch" : "listing";
+      return [{ ...base, title: `The ${name} ${what} is ready for approval`,
+        detail: `Check it before Publisher submits it.`, action: "Review" }];
+    }
+    if (item.status === "failed" && item.deliveryIssue) {
+      return [{ ...base, title: listing ? `Couldn’t list on ${name}` : `${name} didn’t go out`,
+        detail: item.deliveryIssue.error, action: "See why" }];
+    }
+    return [];
+  }).reverse();
+}
+
 export type ActivityRow = {
   entry: CampaignActivityEntry;
   /** The agent's role, which picks its face. */

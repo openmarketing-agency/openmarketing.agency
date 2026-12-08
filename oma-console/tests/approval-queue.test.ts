@@ -3,10 +3,19 @@
 import assert from "node:assert/strict";
 import Module, { createRequire } from "node:module";
 import { test } from "node:test";
-import { createElement } from "react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { CampaignPublication } from "../lib/server/agent-publications";
+
+/** The review pane refreshes the page after an edit, so it renders inside the app router. */
+function render(element: ReactElement) {
+  const noop = () => {};
+  return renderToStaticMarkup(createElement(AppRouterContext.Provider, {
+    value: { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: "test" },
+  }, element));
+}
 
 function publication(id: string, status: CampaignPublication["status"], text: string): CampaignPublication {
   return {
@@ -32,7 +41,7 @@ test("shows pending posts first with the full Markdown copy and the approval act
     delete require.cache[queuePath];
   });
   const { ApprovalQueue } = require(queuePath) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
-  const html = renderToStaticMarkup(createElement(ApprovalQueue, {
+  const html = render(createElement(ApprovalQueue, {
     selected: false,
     groups: [{ id: "seo", name: "Retail search", skipped: 0, items: [
       publication("p1", "published", "Already live"),
@@ -49,10 +58,11 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.match(html, />Post now</);
   assert.match(html, /Release time .*2035-01-01/);
   assert.match(html, /aria-pressed="false">Exact text/);
+  assert.match(html, /class="ds-cushion publication-edit" type="button"><svg[^]*?<\/svg>Edit<\/button>/, "a pending post can be reworded");
 
   const { PublicationReview } = require(queuePath) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
   const wordpress = publication("wp", "published", "Exact body");
-  const review = renderToStaticMarkup(createElement(PublicationReview, {
+  const review = render(createElement(PublicationReview, {
     campaignId: "seo", publication: { ...wordpress, platform: "wordpress",
       content: { ...wordpress.content, title: "Our new launch" },
       target: { providerId: "deployment-id", url: "http://blog.local/", author: "", text: "" },
@@ -65,8 +75,9 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.match(review, /href="http:\/\/blog\.local\/\?p=42"/);
   assert.match(review, /Published ID 42/);
   assert.doesNotMatch(review, /Replying to|Approve and queue|Post now/);
+  assert.doesNotMatch(review, /publication-edit/, "a published post can't be reworded");
 
-  const listing = renderToStaticMarkup(createElement(PublicationReview, {
+  const listing = render(createElement(PublicationReview, {
     campaignId: "seo", publication: { ...publication("listing", "pending_approval", "Approved description"),
       platform: "toolfound-mcp", kind: "directory-listing",
       account: { id: "listings@product.example", displayName: "", handle: "", avatar: "" },
@@ -78,9 +89,10 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.match(listing, /Product website.*https:\/\/product\.example\//);
   assert.match(listing, /Verification inbox listings@product\.example/);
   assert.match(listing, /Approve and queue/);
+  assert.doesNotMatch(listing, /publication-edit/, "a listing comes from the brand answers, not an edit");
   assert.doesNotMatch(listing, /Replying to/);
 
-  const structured = renderToStaticMarkup(createElement(PublicationReview, {
+  const structured = render(createElement(PublicationReview, {
     campaignId: "seo", publication: { ...publication("azn8", "publishing", '{"tagline":"Exact tagline"}'),
       platform: "azn8", kind: "directory-listing", directoryState: "ready-to-publish",
       account: { id: "maker@gmail.com", displayName: "", handle: "", avatar: "" },
@@ -92,7 +104,7 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.doesNotMatch(structured, /Copy view/);
 
   // Each listing on its way out says who the wait is on, so a directory's queue never looks like an OMA bug.
-  const outgoing = (platform: string, extra: Partial<CampaignPublication>) => renderToStaticMarkup(createElement(PublicationReview, {
+  const outgoing = (platform: string, extra: Partial<CampaignPublication>) => render(createElement(PublicationReview, {
     campaignId: "seo", publication: { ...publication(platform, "publishing", "Listing copy"), platform, kind: "directory-listing",
       directorySentAt: "2035-01-01T06:16:00+00:00", directoryNextCheckAt: "2035-01-01T07:16:00+00:00", ...extra },
   }));
@@ -111,7 +123,7 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.match(outgoing("another-directory", { directoryState: "prepared" }), /OMA is about to submit/);
 
   // A directory account OMA can't open asks for its password or a reset; other listings offer their sign-in.
-  const locked = renderToStaticMarkup(createElement(PublicationReview, {
+  const locked = render(createElement(PublicationReview, {
     campaignId: "seo", publication: { ...publication("azn8", "failed", "Listing copy"), platform: "azn8", kind: "directory-listing",
       needsPassword: { message: "AZN8 already has an account for maker@gmail.com, and OMA doesn't know its password." } },
   }));
@@ -122,13 +134,13 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.match(outgoing("startuptracker-io", { directoryState: undefined }), /Show the sign-in OMA uses/);
   assert.doesNotMatch(outgoing("indielineup", { directoryState: "unknown" }), /Show the sign-in OMA uses/);
 
-  const waiting = renderToStaticMarkup(createElement(PublicationReview, {
+  const waiting = render(createElement(PublicationReview, {
     campaignId: "seo", publication: { ...publication("waiting", "approved", "Approved copy"), awaitingPublisher: true },
   }));
   assert.match(waiting, /Approved · waiting for publisher/);
   assert.doesNotMatch(waiting, /Approve and queue|Publisher queued|Post now/);
 
-  const held = renderToStaticMarkup(createElement(PublicationReview, {
+  const held = render(createElement(PublicationReview, {
     campaignId: "seo", publication: { ...publication("held", "approved", "Approved copy"),
       scheduledAt: "2035-01-01T09:30:00+00:00", scheduleVersion: 1, scheduleEditable: true, scheduledHold: true, canPostNow: true },
   }));
@@ -156,7 +168,7 @@ test("asks for missing listing details and shows the publisher's tab when a CAPT
   const listing = { ...publication("listing", "failed", "Approved copy"), platform: "tracxn-com", kind: "directory-listing" as const,
     account: { id: "listings@product.example", displayName: "", handle: "", avatar: "" } };
   const asking = { ...listing, needsInput: { message: "Tracxn needs the founding date.", questions: ["Founding date (month and year)"] } };
-  const questions = renderToStaticMarkup(createElement(PublicationReview, { campaignId: "seo", publication: asking }));
+  const questions = render(createElement(PublicationReview, { campaignId: "seo", publication: asking }));
   assert.match(questions, /Needs your input/);
   assert.match(questions, /Tracxn needs the founding date\./);
   assert.match(questions, /<label[^>]*>Founding date \(month and year\)<\/label>/);
@@ -165,17 +177,17 @@ test("asks for missing listing details and shows the publisher's tab when a CAPT
 
   const solving = { ...listing, status: "publishing" as const, directoryCaptcha: "reCAPTCHA",
     personStep: { url: "https://tracxn.com/submit", reason: "Solve the CAPTCHA on Tracxn, then press Done", askedAt: "now" } };
-  const browser = renderToStaticMarkup(createElement(PublicationReview, { campaignId: "seo", publication: solving }));
+  const browser = render(createElement(PublicationReview, { campaignId: "seo", publication: solving }));
   assert.match(browser, /Needs you in the browser/);
   assert.match(browser, /Solve the CAPTCHA on Tracxn, then press Done/);
   assert.match(browser, /name="operation" value="person-done"/);
   assert.doesNotMatch(browser, /This directory shows a bot check/);
 
-  const ahead = renderToStaticMarkup(createElement(PublicationReview, {
+  const ahead = render(createElement(PublicationReview, {
     campaignId: "seo", publication: { ...listing, status: "pending_approval", directoryCaptcha: "Cloudflare Turnstile" } }));
   assert.match(ahead, /This directory shows a bot check \(Cloudflare Turnstile\)/);
 
-  const queue = renderToStaticMarkup(createElement(ApprovalQueue, {
+  const queue = render(createElement(ApprovalQueue, {
     selected: false, groups: [{ id: "seo", name: "Listings", skipped: 0, items: [asking, solving] }] }));
   assert.match(queue, /aria-pressed="true">Needs approval <span>2<\/span>/);
 });
@@ -196,7 +208,7 @@ test("asks the reviewer to choose a connected account when none matches the bran
   });
   const { PublicationReview } = require(queuePath) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
   const base = publication("ig", "pending_approval", "New colours are here");
-  const choosing = renderToStaticMarkup(createElement(PublicationReview, {
+  const choosing = render(createElement(PublicationReview, {
     campaignId: "social", publication: { ...base, platform: "instagram", account: { id: "", displayName: "", handle: "", avatar: "" },
       accountChoice: "choose", canPostNow: false, accountOptions: [
         { id: "17841", displayName: "Shiva", handle: "shiva.r", avatar: "" },
@@ -208,7 +220,7 @@ test("asks the reviewer to choose a connected account when none matches the bran
   assert.match(choosing, /<option value="17842">Sneaker Lab · @sneakerlab<\/option>/);
   assert.doesNotMatch(choosing, /Account ID/);
 
-  const matched = renderToStaticMarkup(createElement(PublicationReview, {
+  const matched = render(createElement(PublicationReview, {
     campaignId: "social", publication: { ...base, status: "failed", platform: "instagram",
       account: { id: "17843", displayName: "Clozva", handle: "clozvaa", avatar: "" }, accountChoice: "brand",
       deliveryIssue: { error: "Instagram 24h window closed.", nextStep: "manual" } },

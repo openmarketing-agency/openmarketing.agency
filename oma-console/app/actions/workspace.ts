@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/dal";
-import { answerCampaignPublication, answerListingAccount, approveCampaignPublication, finishCampaignPersonStep, changeCampaignPublicationSchedule, postCampaignPublicationNow } from "@/lib/server/agent-publications";
+import { answerCampaignPublication, answerListingAccount, approveCampaignPublication, editCampaignPublication, finishCampaignPersonStep, changeCampaignPublicationSchedule, postCampaignPublicationNow } from "@/lib/server/agent-publications";
 import { completeAgentSetup, needsAgentSetup, requireAgentSetup } from "@/lib/server/agent-setup";
 import { saveCampaignIntegrationConnection, updateCampaignIntegrations, type IntegrationBinding } from "@/lib/server/agent-workspace";
 import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-setup";
@@ -139,6 +139,13 @@ export async function updateCampaignPublicationAction(
       await changeCampaignPublicationSchedule(campaignId, publicationId, { ...reviewed, scheduled_at: form.get("scheduled_at") });
       return { message: "Release time saved." };
     }
+    if (operation === "edit") {
+      const text = form.get("text");
+      const title = form.get("title");
+      await editCampaignPublication(campaignId, publicationId, { revision: reviewed.revision, approver: user.id,
+        text: typeof text === "string" ? text : undefined, ...(typeof title === "string" && { title }) });
+      return { message: "Edit saved. Approve it when it reads right." };
+    }
     if (operation === "person-done") {
       await finishCampaignPersonStep(campaignId, publicationId, { revision: reviewed.revision, approver: user.id });
       return { message: "Thanks. The publisher is carrying on." };
@@ -174,6 +181,7 @@ export async function updateCampaignPublicationAction(
   } finally {
     revalidatePath("/approvals");
     revalidatePath("/calendar");
+    revalidatePath("/campaigns/[id]", "page");
   }
 }
 

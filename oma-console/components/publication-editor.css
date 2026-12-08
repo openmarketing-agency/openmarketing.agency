@@ -1,0 +1,9 @@
+/* The reviewer's edit of a draft: pressed-in fields from the page kit, a count, and Save. */
+
+.pub-edit { display: flex; flex-direction: column; gap: 12px; }
+.pub-edit .ds-field { gap: 6px; }
+.pub-edit-text.ds-input { min-height: 120px; resize: vertical; font-size: 15px; line-height: 1.5; white-space: pre-wrap; }
+.pub-edit-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.pub-edit-count { color: var(--ds-muted); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pub-edit-foot .ds-problem { flex-basis: 100%; order: 3; margin: 0; }
+.pub-edit-buttons { display: inline-flex; align-items: center; gap: 14px; margin-left: auto; }

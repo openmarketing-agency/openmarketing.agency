@@ -1,27 +1,37 @@
 /**
- * A campaign's Overview: what needs the reviewer (tools to connect, details for directory listings, drafts to
- * approve) above a timeline of the agents' recent work, whose sessions open as a trace.
+ * A campaign's Overview: what needs the reviewer (tools to connect, blocked tasks and held publications, details for
+ * directory listings, drafts to approve or reword) above a timeline of the agents' recent work, whose sessions open
+ * as a trace.
  */
 
 "use client";
 
-import { useActionState, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useActionState, useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, ChevronDown, Pencil, Send, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, MessageSquare, Pencil, Send, Sparkles, TriangleAlert } from "lucide-react";
 
+import type { commentOnTask, unblockTask } from "@/app/actions/tasks";
 import type { updateCampaignPublicationAction } from "@/app/actions/workspace";
 import { CrewAvatar, Cushion, logos, objects } from "@/components/design-system";
 import { RunView } from "@/components/campaign-run-view";
+import { PublicationEditor } from "@/components/publication-editor";
 import { useCampaignFeed } from "@/components/use-campaign-feed";
-import { activityDays, draftLabels, listingAsk, waitingForYou, type ActivityRow, type ListingAsk } from "@/lib/campaign-overview";
+import {
+  activityDays, draftLabels, listingAsk, publicationIssues, waitingForYou,
+  type ActivityRow, type CampaignBlocker, type ListingAsk, type PublicationIssue,
+} from "@/lib/campaign-overview";
 import { approvalPath, campaignPath } from "@/lib/console-links";
+import { agentRole } from "@/lib/onboarding-progress";
+import { maxTaskComment, taskHref } from "@/lib/tasks";
 import type { CampaignPublication } from "@/lib/server/agent-publications";
 import type { CampaignActivityIndex } from "@/lib/server/campaign-activity";
 
 type UpdatePublication = typeof updateCampaignPublicationAction;
+/** The Tasks page's own actions, passed in so this client component never loads the server modules. */
+export type TaskActions = { comment: typeof commentOnTask; unblock: typeof unblockTask };
 
-export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, agents, update }: {
+export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, agents, update, blockers, tasks }: {
   campaignId: string;
   publications: CampaignPublication[];
   publicationsError?: string;
@@ -29,15 +39,21 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
   missingTools: { id: string; name: string }[];
   agents: Record<string, string>;
   update: UpdatePublication;
+  /** The blocked tasks on the campaign's board, and how many more there are than shown. */
+  blockers: { items: CampaignBlocker[]; more: number; error?: string };
+  tasks: TaskActions;
 }) {
   const [trace, setTrace] = useState<ActivityRow>();
   const waiting = waitingForYou(publications);
   const ask = listingAsk(publications);
+  const issues = publicationIssues(publications);
 
   if (trace) return <Trace row={trace} campaignId={campaignId} onBack={() => setTrace(undefined)} />;
   return (
     <div className="cmp-overview">
       {missingTools.length > 0 && <ToolsAlert campaignId={campaignId} tools={missingTools} />}
+      {(blockers.items.length > 0 || blockers.error || issues.length > 0) &&
+        <Blocked campaignId={campaignId} blockers={blockers} issues={issues} agents={agents} tasks={tasks} />}
       {ask && <ListingQuestions key={ask.listings.map(({ id, revision }) => `${id}:${revision}`).join()} campaignId={campaignId} ask={ask} update={update} />}
       <section className="cmp-waiting" aria-labelledby="cmp-waiting-h">
         <div className="cmp-section-head">
@@ -53,6 +69,131 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
       </section>
       <Activities campaignId={campaignId} agents={agents} onOpen={setTrace} />
     </div>
+  );
+}
+
+/** What stopped and waits for the reviewer: blocked tasks, which they answer here, and held publications. */
+function Blocked({ campaignId, blockers, issues, agents, tasks }: {
+  campaignId: string;
+  blockers: { items: CampaignBlocker[]; more: number; error?: string };
+  issues: PublicationIssue[];
+  agents: Record<string, string>;
+  tasks: TaskActions;
+}) {
+  const count = blockers.items.length + blockers.more + issues.length;
+  const board = blockers.items[0]?.board;
+  return (
+    <section className="cmp-blocked" aria-labelledby="cmp-blocked-h">
+      <div className="cmp-section-head">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={objects.lifebuoy.src ?? undefined} alt="" aria-hidden="true" className="cmp-head-art" style={{ height: 34 }} />
+        <h2 id="cmp-blocked-h" className="cmp-h2">Blocked</h2>
+        {count > 0 && <span className="cmp-count">{count}</span>}
+        {board && <Link className="cmp-link" href={taskHref(board)}>See all tasks</Link>}
+      </div>
+      {blockers.error && <p className="cmp-problem" role="alert">{blockers.error}</p>}
+      <ul className="cmp-blist">
+        {blockers.items.map((blocker) => {
+          const role = blocker.assignee ? agentRole(blocker.assignee) : "Team lead";
+          return <BlockedTask key={blocker.id} blocker={blocker} role={role}
+            who={(blocker.assignee && agents[blocker.assignee]) || role} tasks={tasks} />;
+        })}
+        {issues.map((issue) => <IssueRow key={issue.id} campaignId={campaignId} issue={issue} />)}
+      </ul>
+      {blockers.more > 0 && <p className="cmp-note">{blockers.more} more blocked {blockers.more === 1 ? "task" : "tasks"} on the board.</p>}
+    </section>
+  );
+}
+
+/** One blocked task: why it stopped, and a reply that goes to the agent before the task carries on. */
+function BlockedTask({ blocker, who, role, tasks }: { blocker: CampaignBlocker; who: string; role: string; tasks: TaskActions }) {
+  const router = useRouter();
+  const prefix = useId();
+  const [replying, setReplying] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  const { board, id, title, reason } = blocker;
+
+  async function unblock(reply?: string) {
+    setBusy(true);
+    setError("");
+    if (reply) {
+      const form = new FormData();
+      form.set("comment", reply);
+      const sent = await tasks.comment(board, id, {}, form).catch(() => ({ error: "Couldn’t send the reply. Try again." }));
+      if (sent.error) {
+        setError(sent.error);
+        setBusy(false);
+        return;
+      }
+    }
+    const result = await tasks.unblock(board, id).catch(() => ({ error: "Couldn’t unblock the task. Try again.", message: undefined }));
+    setBusy(false);
+    if (result.error) {
+      setError(reply ? `Reply sent, but the task is still blocked: ${result.error}` : result.error);
+      return;
+    }
+    setReplying(false);
+    setDone(result.message ?? "Task unblocked.");
+    router.refresh();
+  }
+
+  return (
+    <li className="cmp-block" data-done={done ? "" : undefined}>
+      <span className="cmp-block-face"><CrewAvatar role={role} size={40} title={who} /></span>
+      <div className="cmp-block-body">
+        <span className="cmp-block-who">{who}<span className="cmp-wchip" data-bad="">Blocked</span></span>
+        <strong className="cmp-block-title">{title}</strong>
+        {reason && <p className="cmp-block-why" data-open={open || undefined}>{reason}</p>}
+        {reason.length > 140 && <button type="button" className="cmp-block-more" onClick={() => setOpen(!open)}>
+          {open ? "Show less" : "Show all"}</button>}
+        {replying && (
+          <form className="cmp-block-reply" onSubmit={(event) => {
+            event.preventDefault();
+            const reply = String(new FormData(event.currentTarget).get("reply") ?? "").trim();
+            if (!reply) return setError("Write a reply first.");
+            void unblock(reply);
+          }}>
+            <label htmlFor={`${prefix}-reply`}>Reply to {who}</label>
+            <textarea id={`${prefix}-reply`} name="reply" className="ds-input" rows={3} maxLength={maxTaskComment} required
+              disabled={busy} autoFocus placeholder="Answer the question, or say what to do instead." />
+            <div className="cmp-block-reply-go">
+              <Cushion type="submit" tone="navy" size="control" disabled={busy}>{busy ? "Sending…" : "Send and unblock"}</Cushion>
+              <button type="button" className="ds-quiet" disabled={busy} onClick={() => { setReplying(false); setError(""); }}>Cancel</button>
+            </div>
+          </form>
+        )}
+        {error && <p className="cmp-problem" role="alert">{error}</p>}
+        {done && <p className="cmp-block-done" role="status"><Check size={15} strokeWidth={3} aria-hidden="true" />{done}</p>}
+      </div>
+      {!replying && !done && (
+        <div className="cmp-block-actions">
+          <Cushion type="button" tone="navy" size="control" disabled={busy} onClick={() => setReplying(true)}>
+            <MessageSquare size={15} strokeWidth={2.4} aria-hidden="true" />Reply</Cushion>
+          <Cushion type="button" size="control" disabled={busy} onClick={() => void unblock()}>
+            {busy ? "Unblocking…" : "Unblock"}</Cushion>
+          <Link className="cmp-link" href={`${taskHref(board, { board, id })}#task-detail`}>Open task</Link>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** A publication held on the reviewer, opened on its own page where its step is done. */
+function IssueRow({ campaignId, issue }: { campaignId: string; issue: PublicationIssue }) {
+  return (
+    <li className="cmp-block" data-kind="publication">
+      <span className="cmp-block-face cmp-block-mark"><PlatformMark platform={issue.platform} size={20} /></span>
+      <div className="cmp-block-body">
+        <strong className="cmp-block-title">{issue.title}</strong>
+        {issue.detail && <p className="cmp-block-why">{issue.detail}</p>}
+      </div>
+      <div className="cmp-block-actions">
+        <Cushion asChild tone="navy" size="control"><Link href={approvalPath(campaignId, issue.id)}>{issue.action}</Link></Cushion>
+      </div>
+    </li>
   );
 }
 
@@ -208,7 +349,14 @@ function DraftCard({ campaignId, item, position, total, update, onDone }: {
 }) {
   const router = useRouter();
   const [result, action, pending] = useActionState(update.bind(null, campaignId, item.id), {});
+  const [editing, setEditing] = useState(false);
+  const [edited, setEdited] = useState("");
   const approved = Boolean(result.message) && !result.error;
+  const saved = useCallback((message: string) => {
+    setEditing(false);
+    setEdited(message);
+    router.refresh();
+  }, [router]);
   // Move on once per approval; the refresh it triggers re-renders this card with a new onDone.
   const handled = useRef(false);
   useEffect(() => {
@@ -228,11 +376,15 @@ function DraftCard({ campaignId, item, position, total, update, onDone }: {
         {when && <span>{when}</span>}
         <span className="cmp-dcard-pos">{position} of {total}</span>
       </div>
-      <NativePreview item={item} />
-      <div className="cmp-dcard-actions">
+      {editing
+        ? <PublicationEditor campaignId={campaignId} item={item} update={update} onSaved={saved} onCancel={() => setEditing(false)} />
+        : <NativePreview item={item} />}
+      {!editing && <div className="cmp-dcard-actions">
         {result.error && !pending && <p className="cmp-problem" role="alert">{result.error}</p>}
+        {edited && !result.error && <p className="cmp-dcard-saved" role="status"><Check size={15} strokeWidth={3} aria-hidden="true" />{edited}</p>}
         <span className="cmp-dcard-buttons">
-          <Cushion asChild tone="white" className="cmp-act"><Link href={review}><Pencil size={15} aria-hidden="true" />Edit</Link></Cushion>
+          <Cushion type="button" tone="white" className="cmp-act" disabled={pending || approved} onClick={() => { setEdited(""); setEditing(true); }}>
+            <Pencil size={15} aria-hidden="true" />Edit</Cushion>
           <Cushion asChild tone="white" className="cmp-act"><Link href={`${review}#approval-chat`}>Ask for changes</Link></Cushion>
           {item.accountChoice === "choose"
             ? <Cushion asChild tone="navy" className="cmp-act"><Link href={review}>Choose account</Link></Cushion>
@@ -248,7 +400,7 @@ function DraftCard({ campaignId, item, position, total, update, onDone }: {
               </form>
             )}
         </span>
-      </div>
+      </div>}
     </article>
   );
 }

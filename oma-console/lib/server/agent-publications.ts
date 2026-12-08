@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import {
-  answerWorkspacePublication, approveWorkspacePublication, campaignMode, mutateWorkspacePublication, nativeCampaignPublication, publicationId, publicationRevision,
+  answerWorkspacePublication, approveWorkspacePublication, campaignMode, editWorkspacePublication, mutateWorkspacePublication, nativeCampaignPublication, publicationId, publicationRevision,
   publicationScheduleTimestamp, publicationScheduleVersion,
   workspaceId, workspaceRequest, WorkspaceRequestError,
 } from "./agent-workspace";
@@ -148,6 +148,21 @@ export async function approveCampaignPublication(campaignId: string, id: string,
   if (!reviewed.success) throw new WorkspaceRequestError(422, "Review the current publication before approving.");
   return approveWorkspacePublication(campaignId, id, reviewed.data.revision, reviewed.data.approver,
     reviewed.data.schedule_version, reviewed.data.account_id);
+}
+
+/** The publication schema's limits: a post's text and its title. */
+export const editLimits = { text: 16000, title: 256 } as const;
+
+export async function editCampaignPublication(campaignId: string, id: string, input: unknown) {
+  if (!workspaceId.safeParse(campaignId).success || !publicationId.safeParse(id).success) {
+    throw new WorkspaceRequestError(404, "Publication not found.");
+  }
+  const edited = z.object({ revision: publicationRevision, approver: z.string().min(1).max(128),
+    text: z.string().trim().min(1).max(editLimits.text), title: z.string().trim().max(editLimits.title).optional() }).safeParse(input);
+  if (!edited.success) {
+    throw new WorkspaceRequestError(422, `Write the post in at most ${editLimits.text.toLocaleString("en")} characters, and a title in at most ${editLimits.title}.`);
+  }
+  return editWorkspacePublication(campaignId, id, edited.data);
 }
 
 export async function answerCampaignPublication(campaignId: string, id: string, input: unknown) {

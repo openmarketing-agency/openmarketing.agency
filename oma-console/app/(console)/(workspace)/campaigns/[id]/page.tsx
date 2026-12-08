@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { commentOnTask, unblockTask } from "@/app/actions/tasks";
 import { updateCampaignPublicationAction } from "@/app/actions/workspace";
 import { campaignTone } from "@/app/onboarding/campaign-look";
 import { CampaignDetail } from "@/components/campaign-detail";
@@ -13,14 +14,16 @@ import { campaignAgentIds, campaignLifecycleLabel, CampaignOverview } from "@/co
 import { agentDisplayName } from "@/lib/agent-name";
 import { Loading } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
-import { waitingForYou } from "@/lib/campaign-overview";
+import { publicationIssues, waitingForYou } from "@/lib/campaign-overview";
 import { unconnectedTools } from "@/lib/campaign-tools-view";
 import { listCampaignPublications, type CampaignPublication } from "@/lib/server/agent-publications";
+import { readCampaignBlockers } from "@/lib/server/campaign-blockers";
 import { toolsLaterCampaigns, toolsLaterCookie } from "@/lib/tools-later";
 import {
   loadAgentWorkspace, readCampaignKanbanStatus, refreshCampaignToolConnections, workspaceId, WorkspaceRequestError,
 } from "@/lib/server/agent-workspace";
 import "@/components/campaign-pages.css";
+import "@/components/publication-editor.css";
 import "@/components/workspace-document.css";
 import "./campaign.css";
 
@@ -56,9 +59,12 @@ async function Detail({ params }: Props) {
     );
   }
 
-  const [kanban, published] = await Promise.all([readCampaignKanbanStatus(saved), readPublications(saved.id)]);
+  const [kanban, published, blockers] = await Promise.all([
+    readCampaignKanbanStatus(saved), readPublications(saved.id), readCampaignBlockers(saved.board)]);
   const agents = campaignAgentIds(records, saved);
   const waiting = waitingForYou(published.items).length;
+  // The Overview tab counts everything there that waits on the reviewer.
+  const attention = waiting + blockers.items.length + blockers.more + publicationIssues(published.items).length;
   const agentNames = Object.fromEntries(agents.map((id) => [id, agentDisplayName(records.agents.find((agent) => agent.id === id) ?? { id, name: id })]));
 
   return (
@@ -81,10 +87,11 @@ async function Detail({ params }: Props) {
         }} />}
       dashboard={<CampaignOverviewPanel campaignId={saved.id} publications={published.items} publicationsError={published.error}
         missingTools={tools ? unconnectedTools(tools).map(({ id: tool, name }) => ({ id: tool, name })) : []}
-        agents={agentNames} update={updateCampaignPublicationAction} />}
+        agents={agentNames} update={updateCampaignPublicationAction}
+        blockers={blockers} tasks={{ comment: commentOnTask, unblock: unblockTask }} />}
       agentNames={agentNames}
       tone={campaignTone(records.campaigns.indexOf(saved))}
-      waiting={waiting}
+      waiting={attention}
     />
   );
 }

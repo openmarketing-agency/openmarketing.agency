@@ -144,7 +144,7 @@ export function CampaignDetail({
             return (
               <Link key={id} {...viewLink(id)} className="cmp-tab" aria-current={current ? "page" : undefined}>
                 <Icon size={17} strokeWidth={2.2} aria-hidden="true" />{label}
-                {id === "progress" && waiting > 0 && <span className="cmp-badge" aria-label={`${waiting} waiting`}>{waiting}</span>}
+                {id === "progress" && waiting > 0 && <span className="cmp-badge" aria-label={`${waiting} need you`}>{waiting}</span>}
               </Link>
             );
           })}

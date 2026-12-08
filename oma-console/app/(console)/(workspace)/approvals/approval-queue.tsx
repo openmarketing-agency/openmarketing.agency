@@ -4,8 +4,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, FileText, Mail, MessageSquare } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, FileText, Mail, MessageSquare, Pencil } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { updateCampaignPublicationAction } from "@/app/actions/workspace";
+import { PublicationEditor } from "@/components/publication-editor";
 import { approvalPath, approvalsPath } from "@/lib/console-links";
 import { platformLabels } from "@/lib/publication-labels";
 import type { CampaignPublication, CampaignPublicationGroup } from "@/lib/server/agent-publications";
@@ -129,8 +132,17 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
   onMove?: (step: number) => void;
   onBack?: () => void;
 }) {
+  const router = useRouter();
   const [plain, setPlain] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [edited, setEdited] = useState("");
+  const saved = useCallback((message: string) => {
+    setEditing(false);
+    setEdited(message);
+    router.refresh();
+  }, [router]);
   const { account, content, target, result, status, id, revision, approval } = publication;
+  const editable = status === "pending_approval" && !isSubmission(publication);
   const structuredListing = isSubmission(publication) && !["toolfound-mcp", "curlship"].includes(publication.platform);
   const usesVerificationInbox = ["toolfound-mcp", "azn8", "nowfound"].includes(publication.platform);
   const { accountName, meta } = describe(publication);
@@ -163,7 +175,8 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
           Approving this submission accepts the{" "}
           <a href={publication.directoryTermsUrl} target="_blank" rel="noreferrer">directory terms</a>.
         </p>}
-        {(status === "pending_approval" || publication.scheduledAt) && <PublicationApproval
+        {/* Approving while the copy is being reworded would approve the old words. */}
+        {!editing && (status === "pending_approval" || publication.scheduledAt) && <PublicationApproval
           key={`${revision}:${publication.scheduleVersion}:${status}`} campaignId={campaignId} publication={publication} />}
       </header>
 
@@ -224,9 +237,16 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
           {publication.deliveryIssue.error}
           {publication.deliveryIssue.nextStep && ` ${nextStepLabels[publication.deliveryIssue.nextStep]}`}
         </p>}
-        {content.text && <section className="publication-copy-section" aria-label="Post copy">
+        {editing && <section className="publication-copy-section" aria-label="Edit the copy">
+          <PublicationEditor campaignId={campaignId} item={publication} update={updateCampaignPublicationAction}
+            onSaved={saved} onCancel={() => setEditing(false)} />
+        </section>}
+        {edited && !editing && <p role="status" className="publication-edited">{edited}</p>}
+        {content.text && !editing && <section className="publication-copy-section" aria-label="Post copy">
           <div className="publication-copy-toolbar">
             <span>{numberFormat.format(characters)} {characters === 1 ? "character" : "characters"}</span>
+            {editable && <Cushion size="xs" type="button" className="publication-edit" onClick={() => { setEdited(""); setEditing(true); }}>
+              <Pencil size={14} aria-hidden="true" />Edit</Cushion>}
             {!structuredListing && <div className="publication-view-toggle" role="group" aria-label="Copy view">
               <button type="button" aria-pressed={!plain} onClick={() => setPlain(false)}>Formatted</button>
               <button type="button" aria-pressed={plain} onClick={() => setPlain(true)}>Exact text</button>

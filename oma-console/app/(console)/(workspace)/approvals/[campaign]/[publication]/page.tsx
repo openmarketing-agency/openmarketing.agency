@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/dal";
 import { ApprovalQueue } from "../../approval-queue";
 import { loadApprovalQueue } from "../../load-queue";
 import "@/components/workspace-document.css";
+import "@/components/publication-editor.css";
 import "../../approvals.css";
 
 export const metadata = { title: "Approval" };

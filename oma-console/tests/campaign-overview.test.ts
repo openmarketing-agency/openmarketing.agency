@@ -7,7 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { CampaignOverviewPanel } from "../components/campaign-overview";
-import { activityDays, draftLabels, listingAsk, waitingForYou } from "../lib/campaign-overview";
+import { activityDays, draftLabels, listingAsk, publicationIssues, waitingForYou, type CampaignBlocker } from "../lib/campaign-overview";
 import type { CampaignPublication } from "../lib/server/agent-publications";
 import type { CampaignActivityEntry } from "../lib/server/campaign-activity";
 
@@ -79,12 +79,14 @@ test("lays the agents' work out by day, newest first, with open sessions marked 
   assert.equal(log.what, "Kanban task");
 });
 
-function render(publications: CampaignPublication[], missingTools: { id: string; name: string }[] = []) {
+function render(publications: CampaignPublication[], missingTools: { id: string; name: string }[] = [],
+  blockers: { items: CampaignBlocker[]; more: number; error?: string } = { items: [], more: 0 }) {
   const noop = () => {};
   return renderToStaticMarkup(createElement(AppRouterContext.Provider, {
     value: { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: "test" },
   }, createElement(CampaignOverviewPanel, {
-    campaignId: "launch", publications, missingTools, agents: {}, update: async () => ({}),
+    campaignId: "launch", publications, missingTools, agents: { launch__publisher: "Pia" }, update: async () => ({}),
+    blockers, tasks: { comment: async () => ({}), unblock: async () => ({}) },
   })));
 }
 
@@ -100,12 +102,51 @@ test("shows what needs the reviewer: missing tools, listing questions and the dr
   assert.match(html, /<strong>Reply in r\/selfhosted<\/strong><span class="cmp-dcard-pos">1 of 3<\/span>/);
   assert.match(html, /<strong>kdelta<\/strong><a href="https:\/\/www\.reddit\.com\/r\/selfhosted[^"]*"[^>]*>reddit\.com<\/a>/);
   assert.match(html, /<strong>Presenton<\/strong> · @presentonai · your reply/);
-  assert.match(html, /href="\/approvals\/launch\/p-reddit"[^>]*>.*Edit</);
+  assert.match(html, /<button[^>]*class="ds-cushion cmp-act" type="button"><svg[^]*?<\/svg>Edit<\/button>/, "Edit opens the draft in place");
   assert.match(html, /<input type="hidden" name="operation" value="approve"\/><input type="hidden" name="revision" value="3"\/>/);
   assert.equal(html.match(/class="cmp-dlayer"/g)?.length, 2, "two more drafts stack under the card");
   assert.match(html, /href="\/campaigns\/launch\?view=activity"[^>]*>See all activity</);
 
   const empty = render([published]);
-  assert.doesNotMatch(empty, /cmp-alert|cmp-dq|role="tab"/);
+  assert.doesNotMatch(empty, /cmp-alert|cmp-dq|role="tab"|cmp-blocked/);
   assert.match(empty, /<strong>All caught up<\/strong>/);
+});
+
+test("lists the publications held on the reviewer, newest first, and leaves out what the Overview asks itself", () => {
+  const issues = publicationIssues([
+    publication({ id: "l-g2", platform: "g2", kind: "directory-listing", status: "pending_approval" }),
+    publication({ id: "l-pw", platform: "indielineup", kind: "directory-listing", status: "failed",
+      needsPassword: { message: "The saved password was refused." } }),
+    publication({ id: "l-cap", platform: "tracxn", kind: "directory-listing", status: "publishing",
+      personStep: { url: "https://tracxn.com/submit", reason: "Solve the CAPTCHA, then press Done" } }),
+    publication({ id: "p-fail", platform: "x", kind: "reply", status: "failed",
+      target: { providerId: "1", url: "https://x.com/dana/status/1", text: "", author: "dana_ships" },
+      deliveryIssue: { error: "The X sign-in expired.", nextStep: null } }),
+    asking("l-ask", "saashub", ["Year founded"]),
+    publication({ id: "l-skip", platform: "capterra", kind: "directory-listing", status: "failed",
+      skipped: { reason: "paid", message: "Paid only" }, deliveryIssue: { error: "Paid", nextStep: null } }),
+    xReply, published,
+  ]);
+  assert.deepEqual(issues.map(({ id, title, action }) => [id, title, action]), [
+    ["p-fail", "Reply to @dana_ships didn’t go out", "See why"],
+    ["l-cap", "Tracxn needs you in the publisher’s browser", "Open browser"],
+    ["l-pw", "IndieLineup needs its password", "Add password"],
+    ["l-g2", "The G2 listing is ready for approval", "Review"],
+  ]);
+  assert.equal(issues[0].detail, "The X sign-in expired.");
+});
+
+test("shows the campaign's blocked tasks with the reason and a reply, and held publications linked to their page", () => {
+  const reason = "I need the brand's pricing page URL before I can write the comparison.";
+  const html = render([published, publication({ id: "l-pw", platform: "indielineup", kind: "directory-listing",
+    status: "failed", needsPassword: { message: "The saved password was refused." } })], [],
+  { items: [{ board: "campaign-launch", id: "t_8f2a", title: "Write the comparison page", assignee: "launch__publisher", reason }], more: 2 });
+  assert.match(html, /<h2 id="cmp-blocked-h" class="cmp-h2">Blocked<\/h2><span class="cmp-count">4<\/span>/);
+  assert.match(html, /<span class="cmp-block-who">Pia<span class="cmp-wchip" data-bad="">Blocked<\/span><\/span><strong class="cmp-block-title">Write the comparison page<\/strong>/);
+  assert.match(html, new RegExp(`<p class="cmp-block-why">${reason.replace(/[.']/g, (c) => c === "." ? "\\." : "&#x27;")}<\/p>`));
+  assert.match(html, /href="\/tasks\?board=campaign-launch&amp;task=campaign-launch%2Ft_8f2a#task-detail"[^>]*>Open task</);
+  assert.match(html, />Unblock<\/button>/);
+  assert.match(html, /IndieLineup needs its password[^]*?href="\/approvals\/launch\/l-pw"[^>]*>Add password</);
+  assert.match(html, /2 more blocked tasks on the board\./);
+  assert.match(html, /href="\/tasks\?board=campaign-launch"[^>]*>See all tasks</);
 });

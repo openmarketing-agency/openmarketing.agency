@@ -1078,6 +1078,19 @@ export async function approveWorkspacePublication(id: string, item: string, revi
   return mutateWorkspacePublication(id, item, "approve", { revision, schedule_version, approver, ...(account_id && { account_id }) });
 }
 
+/** Saves the reviewer's wording as the next revision, still awaiting approval. */
+export async function editWorkspacePublication(id: string, item: string,
+  body: { revision: number; approver: string; text: string; title?: string }) {
+  if (!publicationId.safeParse(item).success) throw new WorkspaceRequestError(404, "Publication not found.");
+  const result = nativeCampaignPublication.safeParse(
+    await workspaceRequest(`${publicationsPath(id)}/${item}/edit`, body, "POST"));
+  if (!result.success || result.data.id !== item || result.data.revision !== body.revision + 1
+    || result.data.status !== "pending_approval") {
+    throw new WorkspaceRequestError(502, "The agent workspace returned an invalid publication update.");
+  }
+  return result.data;
+}
+
 /** Answers a listing's questions; the agent queues the same copy again as the next revision. */
 export async function answerWorkspacePublication(id: string, item: string,
   body: { revision: number; approver: string; answers: Record<string, string> }) {
