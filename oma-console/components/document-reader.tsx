@@ -3,14 +3,41 @@
 /** Reads saved workspace Markdown in source order, with its links, sections and responsive contents intact. */
 
 import { ChevronDown, List } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import type { DocumentSection, WorkspaceDocument } from "../lib/workspace-document";
 import { renderDocumentBlocks, renderDocumentInline } from "./workspace-document";
 
+/** The section being read: the last whose heading has scrolled past the top third of the window. */
+function useCurrentSection(ids: string[]) {
+  const [current, setCurrent] = useState<string>();
+  const key = ids.join(" ");
+  useEffect(() => {
+    const sections = key.split(" ").map((id) => document.getElementById(id)).filter((node): node is HTMLElement => Boolean(node));
+    if (!sections.length) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const line = window.innerHeight / 3;
+      setCurrent(sections.filter((node) => node.getBoundingClientRect().top <= line).at(-1)?.id);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+    update();
+    window.addEventListener("scroll", schedule, { passive: true, capture: true });
+    window.addEventListener("resize", schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule, { capture: true });
+      window.removeEventListener("resize", schedule);
+    };
+  }, [key]);
+  return current;
+}
+
 function ReaderContents({ sections }: { sections: DocumentSection[] }) {
   const listId = useId();
   const [expanded, setExpanded] = useState(false);
+  const current = useCurrentSection(sections.map(({ id }) => id));
   return (
     <nav className="reader-contents" aria-label="On this page">
       <div className="reader-contents-title"><List size={16} aria-hidden="true" />On this page</div>
@@ -19,7 +46,7 @@ function ReaderContents({ sections }: { sections: DocumentSection[] }) {
         <List size={16} aria-hidden="true" />On this page<ChevronDown size={15} aria-hidden="true" />
       </button>
       <ul id={listId}>{sections.map(({ id, title }) => (
-        <li key={id}><a href={"#" + id} onClick={(event) => {
+        <li key={id}><a href={"#" + id} aria-current={current === id ? "location" : undefined} onClick={(event) => {
           if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
           setExpanded(false);
           document.getElementById(id)?.focus({ preventScroll: true });

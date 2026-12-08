@@ -270,3 +270,22 @@ test("trailing citations become source chips and bare addresses drop their schem
   assert.match(markup, /Price is \$39 - not \$49\./);
   assert.doesNotMatch(markup, /— https|&gt;https:/);
 });
+
+test("a plain line standing for a section title becomes that section, and a colon line labels its list", () => {
+  const strategy = [
+    "What the product is", "Precertly is prior-auth software. It files with payers.", "",
+    "Who we market to", "- Practice managers", "- Coordinators", "",
+    "Short sentence, not a title.", "And its next line.", "",
+    "## Priorities", "Pilot offers:", "", "- A free pilot", "- Design partners",
+  ].join("\n");
+  const document = parseWorkspaceDocument(strategy);
+  assert.deepEqual(document.sections.map(({ title }) => title), ["What the product is", "Who we market to", "Priorities"]);
+  assert.equal(document.lede.length, 0, "the title line no longer runs into an opening paragraph");
+  const html = renderToStaticMarkup(createElement(DocumentReader, { document, name: "Precertly" }));
+  assert.match(html, /<h3[^>]*>What the product is<\/h3>/);
+  assert.match(html, /<p>Precertly is prior-auth software\. It files with payers\.<\/p>/);
+  assert.match(html, /<p>Short sentence, not a title\.\nAnd its next line\.<\/p>/, "a sentence with punctuation stays prose");
+  assert.match(html, /<p class="doc-lead-in">Pilot offers:<\/p>/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(DocumentReader, { document: parseWorkspaceDocument("## A\n\nPilot offers: a free month.\n") })),
+    /doc-lead-in/, "a colon sentence with no list after it stays a paragraph");
+});

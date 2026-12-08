@@ -99,8 +99,43 @@ export function parseMarkdown(markdown: string): Root {
   return root;
 }
 
+/** A line that reads as a title: short, a few words, no closing punctuation, not a link or code. */
+function titleLine(text: string) {
+  const line = text.trim();
+  return line.length >= 3 && line.length <= 60 && line.split(/\s+/).length <= 8 && /^\p{Lu}/u.test(line)
+    && !/[.,:;!?…)"”]$/.test(line) && !/[`|*_[\]#]/.test(line);
+}
+
+/**
+ * Agents sometimes write a section's title as a plain line instead of a `##` heading: "What the product is" on its own
+ * line, then its text. At the top level such a line becomes the section heading it stands for, so the reader numbers
+ * it and lists it in the contents rather than running it into the paragraph.
+ */
+function promotePlainTitles(root: Root) {
+  const children: RootContent[] = [];
+  root.children.forEach((node, index) => {
+    const next = root.children[index + 1];
+    const [first] = node.type === "paragraph" ? node.children : [];
+    if (node.type !== "paragraph" || first?.type !== "text") return children.push(node);
+    const breakAt = first.value.indexOf("\n");
+    const title = breakAt >= 0 ? first.value.slice(0, breakAt) : first.value;
+    const heading = (text: string): Heading => ({ type: "heading", depth: 2, children: [{ type: "text", value: text.trim() }] });
+    if (breakAt >= 0 && titleLine(title) && first.value.slice(breakAt + 1).trim()) {
+      // "Title\nBody…": the heading, then the paragraph without its first line.
+      children.push(heading(title), { ...node, children: [{ ...first, value: first.value.slice(breakAt + 1) }, ...node.children.slice(1)] });
+    } else if (breakAt < 0 && node.children.length === 1 && titleLine(title) && next?.type === "list") {
+      // "Title" alone, with its list after it.
+      children.push(heading(title));
+    } else {
+      children.push(node);
+    }
+  });
+  root.children = children;
+}
+
 export function parseWorkspaceDocument(markdown: string): WorkspaceDocument {
   const root = parseMarkdown(markdown);
+  promotePlainTitles(root);
   const used = new Map<string, number>();
   const intro: RootContent[] = [];
   const sections: DocumentSection[] = [];

@@ -1,6 +1,6 @@
 /** Renders agent-authored Markdown: workspace documents as section cards, and short text such as chat replies as prose. */
 
-import type { Link, List, ListItem, PhrasingContent, RootContent, Table } from "mdast";
+import type { Link, List, ListItem, Paragraph, PhrasingContent, RootContent, Table } from "mdast";
 import { Fragment, type ReactNode } from "react";
 import { Square, SquareCheck } from "lucide-react";
 import { toString } from "mdast-util-to-string";
@@ -121,8 +121,17 @@ function PaletteGrid({ palette }: { palette: ColorPalette }) {
   );
 }
 
+/** "Pilot offers:" right above a list labels that list; it reads as the list's heading, not as a sentence. */
+function leadIn(node: RootContent, next: RootContent | undefined): node is Paragraph {
+  if (node.type !== "paragraph" || next?.type !== "list") return false;
+  const text = toString(node).trim();
+  return text.length <= 120 && text.endsWith(":");
+}
+
 function blocks(nodes: RootContent[], depth = 0, plain = false): ReactNode {
-  return nodes.map((node, index) => <Fragment key={index}>{block(node, depth, plain)}</Fragment>);
+  return nodes.map((node, index) => <Fragment key={index}>
+    {!plain && leadIn(node, nodes[index + 1]) ? <p className="doc-lead-in">{inline(node.children)}</p> : block(node, depth, plain)}
+  </Fragment>);
 }
 
 export { inline as renderDocumentInline };
@@ -131,7 +140,8 @@ export { inline as renderDocumentInline };
 export function renderDocumentBlocks(nodes: RootContent[]) {
   return nodes.map((node, index) => node.type === "list"
     ? <DocumentList key={index} list={node} depth={0} plainLabels />
-    : <Fragment key={index}>{block(node, 0)}</Fragment>);
+    : leadIn(node, nodes[index + 1]) ? <p key={index} className="doc-lead-in">{inline(node.children)}</p>
+      : <Fragment key={index}>{block(node, 0)}</Fragment>);
 }
 
 /** `plain` keeps authored copy, such as a social post, as written: no palette, fact, or step layouts. */
