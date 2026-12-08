@@ -19,29 +19,33 @@ function renderLibrary(props: ComponentProps<typeof CampaignLibrary>) {
   }, createElement(CampaignLibrary, props)));
 }
 
-test("shows an empty campaign list when the agent has saved none", () => {
-  const html = renderToStaticMarkup(createElement(CampaignLibrary, { saved: [] }));
-  assert.match(html, /No campaigns yet/);
-  assert.doesNotMatch(html, /href="\/campaigns\//);
+test("offers a new campaign instead of an empty list when the agent has saved none", () => {
+  const html = renderLibrary({ saved: [] });
+  assert.match(html, /class="camp-new"[^>]*>.*New campaign.*Tell Orca the goal/);
+  assert.match(html, /href="\/dashboard\?chat=new"/);
+  assert.doesNotMatch(html, /href="\/campaigns\/|role="tablist"/);
 });
 
 test("separates unavailable workspace data from an empty campaign list", () => {
-  const html = renderToStaticMarkup(createElement(CampaignLibrary, { error: "Could not reach oma-agent." }));
+  const html = renderLibrary({ error: "Could not reach oma-agent." });
   assert.match(html, /Campaign workspace unavailable/);
   assert.match(html, /role="alert">Could not reach oma-agent\./);
-  assert.doesNotMatch(html, /No campaigns yet/);
+  assert.doesNotMatch(html, /class="camp-new"/);
 });
 
 test("shows a single setup action and explains when saved links need a retry", () => {
-  const html = renderToStaticMarkup(createElement(CampaignLibrary, { saved: [], setup: { needsRetry: true } }));
+  const html = renderLibrary({ saved: [], setup: { needsRetry: true } });
   assert.match(html, /Your project links are saved/);
   assert.match(html, /href="\/onboarding"[^>]*>Finish project setup/);
   assert.doesNotMatch(html, /href="\/chat"|Set up your project/);
 });
 
+const summary = { description: "", agentCount: 1, status: "Paused", installed: true, blocked: false };
+const changeRun = async () => ({});
+
 test("lists an agent-saved campaign without a bundled fallback", () => {
   const html = renderLibrary({
-    saved: [{ id: "seo", name: "Retail search", description: "", version: "", agentCount: 1 }],
+    saved: [{ ...summary, id: "seo", name: "Retail search" }],
   });
   assert.match(html, /Retail search/);
   assert.match(html, /href="\/campaigns\/seo"/);
@@ -50,7 +54,7 @@ test("lists an agent-saved campaign without a bundled fallback", () => {
 
 test("shows OMA’s GEO proposal outside the saved campaigns list", () => {
   const html = renderLibrary({
-    saved: [{ id: "technical-seo", name: "Technical SEO", description: "", version: "", agentCount: 1 }],
+    saved: [{ ...summary, id: "technical-seo", name: "Technical SEO" }],
     suggestion: {
       name: "AI Search Visibility", description: "Measure citations across AI search surfaces.", goals: ["Track linked sources."],
       cadence: "Weekly", tasks: [{ name: "Capture the baseline", work: "Run public queries.",
@@ -63,17 +67,35 @@ test("shows OMA’s GEO proposal outside the saved campaigns list", () => {
   assert.doesNotMatch(html, /href="\/campaigns\/ai-search/);
 });
 
-test("shows board task counts with the campaign lifecycle in the list", () => {
+test("shows board task counts with the campaign lifecycle on its card", () => {
   const html = renderLibrary({
+    changeRun,
     saved: [{
-      id: "seo", name: "Retail search", description: "", version: "", agentCount: 1, status: "Running",
+      ...summary, id: "seo", name: "Retail search", status: "Running", revision: "r1",
       kanban: { state: "ready", counts: { done: 3, blocked: 1, ready: 0, running: 2 } },
     }],
   });
-  assert.match(html, />Running</);
-  assert.match(html, /aria-label="Kanban task counts"/);
-  assert.match(html, /2 in progress.*1 blocked.*3 done/);
-  assert.doesNotMatch(html, /0 ready/);
+  assert.match(html, /data-state="running"><span class="camp-live"><\/span>Running</);
+  assert.match(html, /role="img" aria-label="3 done, 1 blocked, 2 in progress"/);
+  assert.doesNotMatch(html, /0 ready|to do/);
+  // A running campaign offers Pause, sent with its revision.
+  assert.match(html, /name="revision" value="r1".*name="state" value="paused".*>Pause<\/button>/);
+});
+
+test("filters by running and paused, and resumes a paused campaign", () => {
+  const html = renderLibrary({
+    changeRun,
+    saved: [
+      { ...summary, id: "a", name: "A", status: "Running", revision: "r1" },
+      { ...summary, id: "b", name: "B", revision: "r2", kanban: { state: "ready", counts: {} } },
+      { ...summary, id: "c", name: "C", status: "Draft", installed: false },
+    ],
+  });
+  assert.match(html, /aria-selected="true"[^>]*>All 3<\/button>.*>Running 1<\/button>.*>Paused 2<\/button>/);
+  assert.match(html, /name="revision" value="r2".*name="state" value="resumed".*Resume<\/button>/);
+  assert.match(html, />No tasks yet</);
+  // Without a configuration revision the card can't change the run state; it only opens.
+  assert.equal(html.match(/name="state"/g)?.length, 2);
 });
 
 test("distinguishes empty boards from unavailable, missing, and ambiguous boards", () => {
@@ -217,7 +239,7 @@ test("shows the saved plan with an Edit plan action instead of a hidden form", (
 
 test("offers an independent AI search coverage check with saved campaigns", () => {
   const html = renderLibrary({
-    saved: [{ id: "seo", name: "Retail search", description: "", version: "", agentCount: 1, status: "Resumed" }],
+    saved: [{ ...summary, id: "seo", name: "Retail search", status: "Resumed" }],
   });
   assert.match(html, />Check AI search coverage<\/button>/);
   assert.doesNotMatch(html, /Suggest tools from paused plans|Regenerate paused tool plans/);

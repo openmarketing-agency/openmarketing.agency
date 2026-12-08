@@ -1,30 +1,57 @@
-/** Provides persistent workspace navigation and a responsive conversation panel. */
+/** Provides the slim object rail that every console page sits beside, and a responsive conversation panel. */
 
 "use client";
 
 import { createContext, Suspense, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { CalendarDays, ChevronRight, CircleAlert, ClipboardCheck, Eye, LayoutGrid, ListTodo, LogOut, Menu, MessageSquare, Megaphone, PanelLeft, Plug, Settings, X } from "lucide-react";
+import { CircleAlert, LogOut, Menu, MessageSquare, PanelLeft, X } from "lucide-react";
 
 import { logoutAction } from "@/app/actions/auth";
-import { Brand } from "@/components/brand";
 import { PreviewModal } from "@/components/preview-modal";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import "./console-shell.css";
 
-const destinations = [
-  { href: "/dashboard", label: "Campaigns", icon: Megaphone },
-  { href: "/tasks", label: "Tasks", icon: ListTodo },
-  { href: "/incidents", label: "Incidents", icon: CircleAlert },
-  { href: "/approvals", label: "Approvals", icon: ClipboardCheck },
-  { href: "/calendar", label: "Calendar", icon: CalendarDays },
-  { href: "/previews", label: "Assets", icon: Eye },
-  { href: "/apps", label: "Apps", icon: LayoutGrid },
-  { href: "/external-mcps", label: "External MCPs", icon: Plug },
-  { href: "/settings", label: "Settings", icon: Settings },
+type Destination = { href: string; label: string; icon: ReactNode };
+
+/** The rail's icons, drawn as in the design: 20px, 2px strokes (2.3 on the current page). */
+const icons = {
+  campaigns: <><path d="m3 11 18-5v12L3 14v-3z" /><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" /></>,
+  calendar: <>
+    <path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" />
+    <path d="M8 14h.01" /><path d="M12 14h.01" /><path d="M16 14h.01" /><path d="M8 18h.01" /><path d="M12 18h.01" /><path d="M16 18h.01" />
+  </>,
+  assets: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
+  incidents: <><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></>,
+  apps: <>
+    <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" />
+    <rect x="14" y="14" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" />
+  </>,
+  mcps: <><path d="M12 22v-5M9 8V2M15 8V2" /><path d="M18 8v5a6 6 0 0 1-12 0V8z" /></>,
+  settings: <>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+  </>,
+};
+
+/** The rail's groups, separated by a rule. */
+const groups: Destination[][] = [
+  [
+    { href: "/dashboard", label: "Campaigns", icon: icons.campaigns },
+    { href: "/calendar", label: "Calendar", icon: icons.calendar },
+    { href: "/previews", label: "Assets", icon: icons.assets },
+  ],
+  [
+    { href: "/incidents", label: "Incidents", icon: icons.incidents },
+    { href: "/apps", label: "Apps", icon: icons.apps },
+    { href: "/external-mcps", label: "External MCPs", icon: icons.mcps },
+  ],
+  [{ href: "/settings", label: "Settings", icon: icons.settings }],
 ];
+const destinations = groups.flat();
+// Pages that carry the open chat along when the user moves to them.
+const chatless = new Set(["/apps", "/external-mcps", "/incidents"]);
 
 type ConsoleProps = { email?: string; children: ReactNode; conversation?: ReactNode };
 export const ChatErrorToastContext = createContext<(message: string) => void>(() => {});
@@ -34,7 +61,7 @@ export function ConsoleShell(props: ConsoleProps) {
   return (
     <ChatErrorToastContext.Provider value={setChatError}>
       <PreviewModal />
-      <Suspense fallback={<ConsoleFrame {...props} pathname="" />}>
+      <Suspense fallback={<PathOnlyConsole {...props} />}>
         <PathAwareConsole {...props} />
       </Suspense>
       {chatError && <div className="workbench-chat-toast">
@@ -51,22 +78,17 @@ export function ConsoleShell(props: ConsoleProps) {
   );
 }
 
+/** While the query string loads, the path alone already fixes the layout and the current rail item. */
+function PathOnlyConsole(props: ConsoleProps) {
+  return <ConsoleFrame {...props} pathname={usePathname()} />;
+}
+
 function PathAwareConsole(props: ConsoleProps) {
   const pathname = usePathname();
   const params = useSearchParams();
   const chat = pathname === "/incidents" ? null : params.get("chat");
   const showSetup = pathname === "/dashboard" && params.get("setup") === "1";
   return <ConsoleFrame {...props} pathname={pathname} selectedChat={pathname.startsWith("/campaigns/") ? null : chat} chatLinked={Boolean(chat) || showSetup} />;
-}
-
-function SignOut() {
-  return (
-    <form action={logoutAction}>
-      <Button type="submit" variant="ghost" size="icon" aria-label="Sign out" title="Sign out">
-        <LogOut aria-hidden="true" />
-      </Button>
-    </form>
-  );
 }
 
 function ConsoleFrame({ email, children, conversation, pathname, selectedChat, chatLinked }: ConsoleProps & {
@@ -76,7 +98,10 @@ function ConsoleFrame({ email, children, conversation, pathname, selectedChat, c
 }) {
   const [navigationPath, setNavigationPath] = useState<string>();
   const [mobilePane, setMobilePane] = useState<{ pathname: string; chat: boolean }>();
-  const hasConversation = Boolean(conversation) && pathname !== "/tasks" && pathname !== "/incidents";
+  // The campaigns page fills the width; its chat opens only when a link asks for it, such as "New campaign".
+  const chatOnRequest = pathname === "/dashboard";
+  const hasConversation = Boolean(conversation) && pathname !== "/tasks" && pathname !== "/incidents"
+    && (!chatOnRequest || Boolean(chatLinked));
   const chatOpen = hasConversation && (mobilePane?.pathname === pathname ? mobilePane.chat : Boolean(chatLinked));
   const inCampaignWorkspace = pathname.startsWith("/campaigns/") || pathname.startsWith("/workspace/");
   const active = inCampaignWorkspace ? destinations[0] : destinations.find(({ href }) =>
@@ -95,22 +120,37 @@ function ConsoleFrame({ email, children, conversation, pathname, selectedChat, c
   function navigation(close?: (destination: string) => void) {
     return (
       <>
-        <div className="workbench-brand"><Brand onNavigate={close && (() => close("/dashboard"))} /></div>
-        <nav className="workbench-links" aria-label="Workspace">
-          <span>Workspace</span>
-          {destinations.map(({ href, label, icon: Icon }) => (
-            <Link key={href} href={selectedChat && href !== "/apps" && href !== "/external-mcps" && href !== "/incidents" ? { pathname: href, query: { chat: selectedChat } } : href}
-              onNavigate={close && (() => close(href))}
-              aria-current={href === active?.href ? (pathname === href ? "page" : "location") : undefined}>
-              <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
-              <span>{label}</span>
-            </Link>
-          ))}
-        </nav>
-        {email && <div className="workbench-account">
-          <span className="avatar" aria-hidden="true">{email[0].toUpperCase()}</span>
-          <strong title={email}>{email}</strong>
-          <SignOut />
+        <Link href="/dashboard" className="rail-brand" aria-label="OMA home" onNavigate={close && (() => close("/dashboard"))}>
+          {/* The OMA lockup from public/; it narrows to its mark while the rail is closed. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className="rail-logo" src="/oma-wordmark.svg" alt="OMA" />
+        </Link>
+        {groups.map((group, index) => (
+          <div key={group[0].href} className="rail-group">
+            {index > 0 && <span className="rail-rule" aria-hidden="true" />}
+            {group.map(({ href, label, icon }) => {
+              const current = href === active?.href;
+              return (
+                <Link key={href} className="rail-item"
+                  href={selectedChat && !chatless.has(href) ? { pathname: href, query: { chat: selectedChat } } : href}
+                  onNavigate={close && (() => close(href))}
+                  aria-current={current ? (pathname === href ? "page" : "location") : undefined}>
+                  <span className="rail-icon">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={current ? 2.3 : 2}
+                      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icon}</svg>
+                  </span>
+                  <span className="rail-label">{label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        ))}
+        {email && <div className="rail-account">
+          <span className="rail-avatar" aria-hidden="true">{email[0].toUpperCase()}</span>
+          <span className="rail-label rail-email" title={email}>{email}</span>
+          <form action={logoutAction} className="rail-label rail-signout">
+            <button type="submit" aria-label="Sign out" title="Sign out"><LogOut size={16} aria-hidden="true" /></button>
+          </form>
         </div>}
       </>
     );
@@ -118,7 +158,7 @@ function ConsoleFrame({ email, children, conversation, pathname, selectedChat, c
 
   return (
     <div className="workbench" data-chat-open={chatOpen}>
-      <aside className="workbench-nav" aria-label="Console navigation">{navigation()}</aside>
+      <nav className="rail" aria-label="Main">{navigation()}</nav>
       <div className="workbench-stage">
         <header className="workbench-bar">
           <div className="workbench-location">
@@ -131,17 +171,15 @@ function ConsoleFrame({ email, children, conversation, pathname, selectedChat, c
               <SheetContent side="left" className="workbench-drawer">
                 <SheetTitle className="sr-only">Console navigation</SheetTitle>
                 <SheetDescription className="sr-only">Choose a workspace page.</SheetDescription>
-                {navigation((destination) => {
-                  setMobilePane({ pathname: destination, chat: false });
-                  setNavigationPath(undefined);
-                })}
+                <nav className="rail rail-open" aria-label="Main">
+                  {navigation((destination) => {
+                    setMobilePane({ pathname: destination, chat: false });
+                    setNavigationPath(undefined);
+                  })}
+                </nav>
               </SheetContent>
             </Sheet>
-            <span className="workbench-location-group">Workspace</span>
-            {active && <>
-              <ChevronRight size={15} className="workbench-divider" aria-hidden="true" />
-              <span className="workbench-location-page">{active.label}</span>
-            </>}
+            {active && <span className="workbench-location-page">{active.label}</span>}
           </div>
           {hasConversation && (
             <Button type="button" variant={chatOpen ? "default" : "outline"} className="workbench-chat-toggle"
@@ -153,7 +191,14 @@ function ConsoleFrame({ email, children, conversation, pathname, selectedChat, c
         </header>
         <main id="main-content" tabIndex={-1} className={hasConversation ? "workbench-content" : "workbench-single"}>
           <div className="workbench-main">{children}</div>
-          {hasConversation && <aside id="workspace-conversation" className="workbench-chat" aria-label="Workspace conversation">{conversation}</aside>}
+          {hasConversation && <aside id="workspace-conversation" className="workbench-chat" aria-label="Workspace conversation">
+            {chatOnRequest && (
+              <Link href={pathname} className="workbench-chat-close" aria-label="Close chat" title="Close chat" scroll={false}>
+                <X size={18} aria-hidden="true" />
+              </Link>
+            )}
+            {conversation}
+          </aside>}
         </main>
       </div>
     </div>

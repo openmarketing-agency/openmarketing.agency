@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Button } from "@/components/ui/button";
+
+import { Cushion } from "@/components/design-system";
 
 export function CheckAiSearchCoverage() {
   const router = useRouter();
@@ -30,12 +31,12 @@ export function CheckAiSearchCoverage() {
     });
   }
 
-  return <div className="grid gap-2">
-    <Button type="button" variant="outline" size="sm" className="justify-self-start" disabled={pending} onClick={check}>
-      Check AI search coverage
-    </Button>
-    {pending && <p role="status" className="text-sm text-muted-foreground">Checking AI search coverage…</p>}
-    {result && <p role={result.error ? "alert" : "status"} className={result.error ? "form-error" : "text-sm text-muted-foreground"}>
+  return <div className="ai-coverage">
+    <Cushion type="button" tone="white" className="ai-coverage-button" disabled={pending} onClick={check}>
+      <span className="ai-coverage-dot" aria-hidden="true" />Check AI search coverage
+    </Cushion>
+    {pending && <p role="status" className="ai-coverage-note">Checking AI search coverage…</p>}
+    {result && <p role={result.error ? "alert" : "status"} className="ai-coverage-note" data-error={result.error || undefined}>
       {result.message}
     </p>}
   </div>;

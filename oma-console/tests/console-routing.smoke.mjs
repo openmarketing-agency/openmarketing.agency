@@ -145,7 +145,8 @@ try {
   }
 
   const email = "routing@example.test";
-  const password = randomUUID();
+  // The password policy asks for an uppercase letter, which a UUID never has.
+  const password = randomUUID() + "A";
   const registered = await request("/api/v1/auth/register", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
@@ -186,7 +187,7 @@ try {
     body: JSON.stringify({ action: "register", name: "Fixture", url: "https://fixture.example.test/mcp" }),
   })).status, 403);
 
-  for (const path of ["/dashboard", "/settings", "/settings/channels", "/approvals"]) {
+  for (const path of ["/dashboard?chat=new", "/settings", "/settings/channels", "/approvals"]) {
     await assertPage(path, "Workspace chat", headers);
   }
   await assertPage("/settings", 'href="/settings/channels"', headers);
@@ -204,11 +205,14 @@ try {
   });
   assert.equal((await updateSlack("https://other.example.test")).status, 403);
   assert.equal((await updateSlack(origin)).status, 503);
-  const dashboardPage = await assertPage("/dashboard", 'href="/tasks"', headers);
+  const dashboardPage = await assertPage("/dashboard", 'href="/calendar"', headers);
   assert.match(dashboardPage, /src="\/oma-wordmark\.svg"/);
+  assert.match(dashboardPage, /<nav class="rail" aria-label="Main">/);
   await assertPage("/dashboard", 'aria-label="Open navigation"', headers);
-  await assertPage("/dashboard", 'aria-controls="workspace-conversation" aria-expanded="false"', headers);
-  await assertPage("/dashboard", 'aria-controls="workspace-conversation"', headers);
+  // The campaigns page fills the width until a link opens its chat, such as "New campaign".
+  assert.doesNotMatch(dashboardPage, /id="workspace-conversation"/);
+  await assertPage("/dashboard?chat=new", 'aria-controls="workspace-conversation" aria-expanded="true"', headers);
+  await assertPage("/dashboard?chat=new", 'aria-label="Close chat"', headers);
   await assertPage("/dashboard?setup=1", 'data-chat-open="true"', headers);
   const setupPage = await request("/dashboard?setup=1", { headers });
   assert.equal(setupPage.status, 200);

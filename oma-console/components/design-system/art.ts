@@ -23,6 +23,7 @@ export type SceneName = keyof typeof scenes;
 /** Characters that move on screen. */
 export const mascots = {
   boat: art("/design-system/mascots/boat.webp", "7142386b8b7627afb08d086ea8df8d42", true),
+  orca: art("/design-system/mascots/orca.webp", "6dff6350d35975e12b605f1f2e8d87a9", true),
 } satisfies Record<string, Art>;
 
 /** Clay objects: one for each research step, and the props that mark priorities and campaigns. */
@@ -37,6 +38,8 @@ export const objects = {
   wheel: art("/design-system/objects/wheel.webp", "1928a2dc9963d7f483bda3ff92fdcce3", true),
   lighthouse: art("/design-system/objects/lighthouse.webp", "3e8517eb76a68cd678d7dba161ebb9b7", true),
   beacon: art("/design-system/objects/beacon.webp", "191da4f1c0e570322db87bd9b296a63a", true),
+  bottle: art("/design-system/objects/bottle.webp", "aa5da34da793531654f8568c15dfecb4", true),
+  signboat: art("/design-system/objects/signboat.webp", "abc7af7c565fd36c7ad8a313028e88e5", true),
 } satisfies Record<string, Art>;
 export type ObjectName = keyof typeof objects;
 
