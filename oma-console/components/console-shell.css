@@ -168,36 +168,66 @@
 .workbench-chat-fold:hover { background: var(--ds-well); color: var(--ds-ink); }
 .workbench-chat-fold:focus-visible { outline: 2px solid var(--ds-ink); outline-offset: 2px; }
 
-/* Minimized: the chat folds into a strip at the right edge with a button to bring it back. It stays mounted. */
-/* The strip is as wide as the closed rail, so the page sits between two matching clay bars. */
-.workbench[data-chat-minimized="true"] .workbench-content { grid-template-columns: minmax(0, 1fr) 92px; }
-.workbench[data-chat-minimized="true"] .workbench-chat-body { display: none; }
-.workbench[data-chat-minimized="true"] .workbench-chat {
-  display: flex;
-  flex-direction: column;
+/* Minimized: the page takes the full width and the chat waits as a clay launcher at the bottom-right. It stays mounted. */
+@media (min-width: 1001px) {
+  .workbench[data-chat-minimized="true"] .workbench-content { grid-template-columns: minmax(0, 1fr); }
+  /* Room under the page so the launcher never covers its last row. */
+  .workbench[data-chat-minimized="true"] .workbench-main { padding-bottom: 96px; }
+  .workbench[data-chat-minimized="true"] .workbench-chat-body { display: none; }
+  .workbench[data-chat-minimized="true"] .workbench-chat {
+    position: fixed;
+    z-index: 40;
+    top: auto;
+    right: 24px;
+    bottom: 24px;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    border-radius: 999px;
+    background: none;
+    box-shadow: none;
+  }
+  .workbench[data-chat-minimized="true"] .workbench-chat-fold {
+    position: relative;
+    top: auto;
+    right: auto;
+    width: auto;
+    height: auto;
+    gap: 12px;
+    padding: 8px 8px 8px 8px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #fff 0%, #fbfaf7 100%);
+    box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 rgba(10, 37, 48, 0.05),
+      0 22px 40px -20px rgba(10, 37, 48, 0.45), 0 4px 10px -6px rgba(10, 37, 48, 0.18), 0 0 0 1px rgba(10, 37, 48, 0.06);
+    color: var(--ds-ink);
+    text-align: left;
+    animation: ds-rise 0.5s var(--spring) backwards;
+    transition: transform 0.2s var(--spring), box-shadow 0.2s ease;
+  }
+  .workbench[data-chat-minimized="true"] .workbench-chat-fold:hover {
+    background: linear-gradient(180deg, #fff 0%, #fbfaf7 100%);
+    transform: translateY(-3px);
+    box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 rgba(10, 37, 48, 0.05),
+      0 28px 48px -20px rgba(10, 37, 48, 0.5), 0 6px 14px -6px rgba(10, 37, 48, 0.2), 0 0 0 1px rgba(10, 37, 48, 0.08);
+  }
+  .workbench[data-chat-minimized="true"] .workbench-chat-fold:active { transform: translateY(0) scale(0.98); }
+  .workbench[data-chat-minimized="true"] .workbench-chat-fold:focus-visible { outline-offset: 4px; }
+}
+.workbench-chat-launcher-face { animation: ds-bob 3.6s ease-in-out infinite; }
+.workbench-chat-launcher-copy { display: flex; flex-direction: column; gap: 1px; padding-right: 4px; }
+.workbench-chat-launcher-copy strong { font-family: var(--ds-display); font-size: 16px; font-weight: 800; letter-spacing: -0.015em; line-height: 1.15; }
+.workbench-chat-launcher-copy span { color: var(--ds-muted); font-size: 13px; font-weight: 600; line-height: 1.3; }
+.workbench-chat-launcher-go {
+  display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 14px;
-  height: auto;
-  padding: 16px 0 20px;
-}
-.workbench[data-chat-minimized="true"] .workbench-chat-fold {
-  position: static;
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
-  background: linear-gradient(180deg, var(--clay-sky-top) 0%, var(--clay-sky) 55%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -2px 0 rgba(10, 37, 48, 0.06),
-    0 6px 12px -8px var(--clay-sky-shade), 0 1px 2px var(--clay-sky-shade);
-  color: var(--ds-ink);
-}
-.workbench[data-chat-minimized="true"] .workbench-chat-fold:hover { transform: translateY(-1px); }
-.workbench-chat-strip-label {
-  color: var(--ds-muted);
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  writing-mode: vertical-rl;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--clay-navy-top) 0%, var(--clay-navy) 55%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 6px 12px -8px var(--clay-navy-shade), 0 1px 2px var(--clay-navy-shade);
+  color: #fff;
 }
 
 @container workbench-main (max-width: 30rem) {
@@ -239,10 +269,8 @@
   .workbench[data-chat-open="true"] .workbench-content > .workbench-main { display: none; }
   .workbench[data-chat-open="true"] .workbench-chat { display: block; }
   /* Phones switch between the page and the chat with the top bar's button instead of minimizing. */
-  .workbench-chat-fold, .workbench-chat-strip-label { display: none; }
+  .workbench-chat-fold { display: none; }
   .workbench .workbench-chat .chat-page-heading { padding-right: 24px; }
-  .workbench[data-chat-minimized="true"] .workbench-chat-body { display: block; }
-  .workbench[data-chat-minimized="true"] .workbench-chat { padding-top: 0; }
 }
 
 /* In the phone drawer the rail is open and fills the sheet. */
@@ -278,6 +306,7 @@
 @media (prefers-reduced-motion: reduce) {
   [data-slot="sheet-overlay"], [data-slot="sheet-content"] { animation-duration: 0s; }
   .rail, .rail-label, .rail-logo, .workbench-chat-fold { transition: none; }
+  .workbench-chat-fold, .workbench-chat-launcher-face { animation: none !important; }
 }
 .workbench-chat-toast {
   position: fixed;

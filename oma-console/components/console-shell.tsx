@@ -5,13 +5,13 @@
 import { createContext, Suspense, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { CircleAlert, LogOut, Menu, MessageSquare, PanelLeft, PanelRightClose, X } from "lucide-react";
+import { CircleAlert, LogOut, Menu, MessageSquare, Minus, PanelLeft, X } from "lucide-react";
 
 import { logoutAction } from "@/app/actions/auth";
 import { PreviewModal } from "@/components/preview-modal";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { Cushion } from "@/components/design-system";
+import { CrewAvatar, Cushion } from "@/components/design-system";
 import { chatMinimizedCookieValue } from "@/lib/chat-panel";
 import "./console-shell.css";
 
@@ -209,13 +209,18 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
         <main id="main-content" tabIndex={-1} className={hasConversation ? "workbench-content" : "workbench-single"}>
           <div className="workbench-main">{children}</div>
           {hasConversation && <aside id="workspace-conversation" className="workbench-chat" aria-label="Workspace conversation">
-            {/* Desktop only: fold the chat into a strip at the right edge, or bring it back. The chat stays mounted. */}
+            {/* Desktop only: fold the chat into a launcher at the bottom-right, or bring it back. The chat stays mounted. */}
             <button type="button" className="workbench-chat-fold" aria-controls="workspace-conversation-body"
               aria-expanded={!minimized} aria-label={minimized ? "Open chat" : "Minimize chat"} title={minimized ? "Open chat" : "Minimize chat"}
               onClick={() => fold(!minimized)}>
-              {minimized ? <MessageSquare size={20} aria-hidden="true" /> : <PanelRightClose size={18} aria-hidden="true" />}
+              {minimized ? <>
+                <CrewAvatar role="lead" size={44} title="oma-agent" className="workbench-chat-launcher-face" />
+                <span className="workbench-chat-launcher-copy" aria-hidden="true">
+                  <strong>Ask oma-agent</strong><span>Plan, write or check anything</span>
+                </span>
+                <span className="workbench-chat-launcher-go" aria-hidden="true"><MessageSquare size={18} strokeWidth={2.2} /></span>
+              </> : <Minus size={18} strokeWidth={2.4} aria-hidden="true" />}
             </button>
-            {minimized && <span className="workbench-chat-strip-label" aria-hidden="true">Chat</span>}
             <div id="workspace-conversation-body" className="workbench-chat-body">{conversation}</div>
           </aside>}
         </main>
