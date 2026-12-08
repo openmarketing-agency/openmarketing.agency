@@ -1,0 +1,399 @@
+/* A brand or playbook page on the design kit: the campaign page's frame, a clay cover card, a tab well, and white panels.
+   Layout only, on design-system tokens. The older reader and source styles below it read the remapped theme tokens. */
+
+.rec-page {
+  /* The theme tokens the shared reader, designed documents and source lists use, in the kit's palette. */
+  --accent: var(--ds-link);
+  --accent-hover: #075866;
+  --accent-soft: #e6f3f4;
+  --active: #eef6f6;
+  --border: #eeeae4;
+  --control: #ddd8cf;
+  --raised: #f7f5f1;
+  --surface: #fff;
+  --muted: var(--ds-muted);
+  --text: var(--ds-ink);
+  --radius: 18px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 26px 40px 72px;
+  color: var(--ds-ink);
+  font-family: Figtree, system-ui, sans-serif;
+  line-height: normal;
+}
+.rec-page.record-detail { max-width: 1240px; }
+
+/* The breadcrumb bar, as on a campaign's page, with Edit at its far end. */
+.rec-topbar {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 45px;
+  padding: 6px 40px 5px;
+  border-bottom: 1px solid #eeeae4;
+  font-family: Figtree, system-ui, sans-serif;
+  line-height: normal;
+}
+.rec-crumb { min-width: 0; color: var(--ds-body); font-size: 14px; overflow-wrap: anywhere; }
+.rec-crumb a { color: var(--ds-body); font-weight: 600; text-decoration: none; }
+.rec-crumb a:hover { color: var(--ds-ink); }
+.rec-crumb strong { color: var(--ds-ink); }
+.rec-edit.ds-cushion { flex: none; margin-left: auto; }
+
+/* The cover: a white clay card, its words on the left and its artwork in a tinted well on the right. */
+.rec-page .record-cover {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  min-width: 0;
+  min-height: 300px;
+  overflow: hidden;
+  border-radius: 28px;
+  background: #fff;
+  box-shadow: var(--clay-card-shadow);
+}
+.record-cover-copy { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: 30px 34px 32px; }
+.record-cover-id { display: flex; align-items: center; gap: 12px; }
+.record-cover-tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: inset 0 -3px 0 rgba(10, 37, 48, 0.05), 0 8px 14px -10px rgba(10, 37, 48, 0.45), 0 0 0 1px rgba(10, 37, 48, 0.07);
+}
+.record-cover-tile img { width: 34px; height: 34px; object-fit: contain; }
+.record-cover-kind {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
+  color: var(--ds-body);
+  font-size: 13px;
+  font-weight: 800;
+}
+.rec-page .record-cover h1 {
+  margin: 18px 0 0;
+  font-family: var(--ds-display);
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.rec-page .record-cover p { max-width: 62ch; margin: 12px 0 0; color: var(--ds-body); font-size: 16px; line-height: 1.5; }
+.record-cover-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: auto; padding-top: 22px; }
+.record-cover-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #fff3c8;
+  color: #5a4508;
+  font-size: 13.5px;
+  font-weight: 800;
+  text-decoration: none;
+}
+.record-cover-link:hover { background: #ffeaa6; }
+.record-cover-palette {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  padding: 0 12px 0 8px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 3px 6px -3px rgba(10, 37, 48, 0.35), 0 0 0 1px rgba(10, 37, 48, 0.06);
+  color: var(--ds-ink);
+  font-size: 13.5px;
+  font-weight: 800;
+  text-decoration: none;
+}
+.record-cover-palette:hover { background: #faf8f5; }
+.record-cover-pebbles { display: inline-flex; }
+.record-cover-pebbles i {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45), inset 0 -2px 2px rgba(0, 0, 0, 0.14), 0 0 0 2px #fff;
+}
+.record-cover-pebbles i + i { margin-left: -5px; }
+.rec-page .record-cover-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  margin: 14px 14px 14px 0;
+  overflow: hidden;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--guide-brand, var(--clay-sky)) 12%, var(--ds-well));
+  box-shadow: var(--clay-well-shadow);
+}
+.record-cover[data-kind="playbook"] .record-cover-art { background: linear-gradient(170deg, var(--clay-lemon-top) 0%, #fff6dc 70%); }
+.rec-page .record-cover-art > img:not(.record-cover-object) { object-fit: cover; object-position: top center; }
+.record-cover-object { width: min(62%, 230px); height: auto; filter: drop-shadow(0 14px 18px rgba(10, 37, 48, 0.18)); }
+
+/* Tabs: a pressed well with the current tab raised out of it, as on a campaign's page. */
+.rec-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 16px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
+}
+.rec-tab {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 12px;
+  color: var(--ds-body);
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.rec-tab:hover { color: var(--ds-ink); }
+.rec-tab[aria-current="page"] {
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 4px 8px -4px rgba(10, 37, 48, 0.4), 0 0 0 1px rgba(10, 37, 48, 0.04);
+  color: var(--ds-ink);
+}
+.rec-tab:focus-visible, .rec-page a:focus-visible { outline: 2px solid var(--ds-link); outline-offset: 2px; }
+
+/* Sections: a clay object beside a display heading, then the document or the panels. */
+.rec-page .record-single { gap: 16px; margin-top: 0; }
+.rec-page .record-groups { gap: 16px; margin-top: 0; }
+.rec-section-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rec-section-head > img { flex: none; width: auto; height: 40px; }
+.rec-page .record-structured :is(.rec-section-head, .designed-document-bar) h2 {
+  margin: 0;
+  font-family: var(--ds-display);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.rec-icon-btn.ds-cushion { width: 34px; height: 34px; padding: 0; }
+.rec-page .designed-document { gap: 14px; }
+.rec-page .designed-document-bar { gap: 10px 14px; }
+.rec-page .designed-document-bar:has(h2) .designed-document-toggle { margin-left: auto; }
+.rec-page .designed-document-toggle { gap: 3px; padding: 4px; border-radius: 13px; background: var(--ds-well); box-shadow: var(--clay-well-shadow); }
+.rec-page .designed-document-toggle button { min-height: 32px; border-radius: 10px; color: var(--ds-body); font-weight: 700; }
+.rec-page .designed-document-toggle button[aria-pressed="true"] {
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 3px 6px -3px rgba(10, 37, 48, 0.35), 0 0 0 1px rgba(10, 37, 48, 0.05);
+  color: var(--ds-ink);
+}
+.rec-page .document-design-error {
+  gap: 12px 16px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
+}
+.rec-page .document-design-error strong { font-size: 14px; font-weight: 800; }
+.rec-page .document-design-error p { color: var(--ds-muted); font-size: 13.5px; }
+
+/* The reader: a white clay panel with its contents rail and the text in a 70ch column. */
+.rec-page .reader-page { border: 0; border-radius: 22px; background: #fff; box-shadow: var(--clay-card-shadow); }
+.rec-page .reader-article.workspace-document { font-size: 16px; line-height: 1.65; }
+.rec-page .reader-article :is(.reader-opening h3, .reader-section > h3) { font-family: var(--ds-display); font-weight: 800; }
+.rec-page .reader-article strong { font-weight: 800; }
+.rec-page .reader-contents-title { font-weight: 800; }
+.rec-page .reader-contents a { color: var(--ds-body); font-weight: 600; }
+.rec-page .reader-contents a:hover { color: var(--ds-ink); }
+.rec-page .reader-article .doc-callout { border-radius: 4px 14px 14px 4px; }
+
+/* Related records: lemon tags under the document. */
+.rec-page .record-related-links { gap: 8px; font-size: 13px; }
+.rec-page .record-related-links > span { color: var(--ds-muted); font-weight: 800; }
+.rec-page .record-related-links a.ds-tag {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  background: #fff3c8;
+  color: #5a4508;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+}
+.rec-page .record-related-links a.ds-tag:hover { background: #ffeaa6; }
+.rec-page .record-related-links a.ds-tag svg { color: inherit; }
+
+/* Panels of rows: channels, launches, repositories, competitors and website signals. */
+.rec-page .record-group.ds-panel { padding: 22px 24px; border: 0; }
+.rec-page .record-group .workspace-source-list { margin: 0; }
+.rec-page .ds-section-title h2 {
+  flex: 1;
+  margin: 0;
+  font-family: var(--ds-display);
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.rec-count { color: var(--ds-faint); font-size: 13.5px; font-weight: 800; }
+.rec-rows { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rec-row.ds-item { align-items: center; padding: 10px 14px 10px 10px; }
+.rec-row strong { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 15px; }
+.rec-row strong small { color: var(--ds-faint); font-size: 12.5px; font-weight: 700; }
+.rec-row p { margin: 2px 0 0; color: var(--ds-body); font-size: 13.5px; line-height: 1.45; }
+.rec-row .ds-ball img { object-fit: contain; }
+.rec-row .ds-ball svg { color: var(--ds-ink); }
+/* A channel with no logo: its letter in the ball, as the kit's logo balls draw it, not the chip's small square. */
+.rec-row .ds-ball .ds-chip-letter {
+  display: inline;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ds-ink);
+  font-family: var(--ds-display);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+}
+.rec-links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.rec-page .rec-links :is(a, small) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ds-link);
+  font-size: 13.5px;
+  font-weight: 700;
+  text-decoration: none;
+  overflow-wrap: break-word;
+}
+.rec-page .rec-links small { color: var(--ds-faint); font-weight: 600; }
+.rec-page .rec-links a:hover { text-decoration: underline; }
+.rec-page .rec-links a svg { flex: none; margin: 0; }
+.rec-page .record-empty.ds-note { font-size: 14px; }
+
+/* Research: the documents as chips in a panel, then the open document with its pager. */
+.rec-page .research-meta { gap: 6px 16px; margin: 0; color: var(--ds-muted); font-size: 13.5px; font-weight: 600; }
+.rec-page .research-meta a { color: var(--ds-link); font-weight: 700; text-decoration: none; }
+.rec-page .research-reader { gap: 16px; }
+.rec-page .research-index { gap: 14px; padding: 20px 22px; border: 0; border-radius: 22px; background: #fff; box-shadow: var(--clay-card-shadow); }
+.rec-page .research-index-heading h2 { font-family: var(--ds-display); font-size: 19px; font-weight: 800; }
+.rec-page .research-index-heading h2 span { color: var(--ds-faint); font-family: Figtree, system-ui, sans-serif; font-size: 13.5px; font-weight: 800; }
+.rec-page .research-index-heading input {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
+}
+.rec-page .research-index dl { gap: 10px; }
+.rec-page .research-index dt { padding-top: 8px; color: var(--ds-muted); font-size: 13px; font-weight: 800; }
+.rec-page .research-index dd { gap: 6px; }
+.rec-page .research-index dd a {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ds-well);
+  box-shadow: inset 0 1px 2px rgba(10, 37, 48, 0.08);
+  color: var(--ds-body);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.rec-page .research-index dd a:hover { background: #ebe7e0; color: var(--ds-ink); }
+.rec-page .research-index dd a[aria-current="page"] {
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 3px 6px -3px rgba(10, 37, 48, 0.35), 0 0 0 1px rgba(10, 37, 48, 0.06);
+  color: var(--ds-ink);
+  font-weight: 800;
+}
+.rec-page .research-document { display: flex; flex-direction: column; gap: 14px; }
+.rec-page .research-document-heading h2 { font-family: var(--ds-display); font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+.rec-page .research-document-heading .record-knowledge-source { margin-top: 4px; color: var(--ds-faint); font-size: 12.5px; font-weight: 600; }
+.rec-page .research-pager { gap: 6px; color: var(--ds-muted); font-size: 13px; font-weight: 800; }
+.rec-page .research-pager > :is(a, span[aria-hidden]) {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 3px 6px -3px rgba(10, 37, 48, 0.35), 0 0 0 1px rgba(10, 37, 48, 0.06);
+  color: var(--ds-ink);
+}
+.rec-page .research-pager > a:hover { background: #faf8f5; color: var(--ds-ink); }
+
+/* Assets: each file a soft card with its preview in a white frame; the palette as clay swatches. */
+.rec-page .record-group > :is(.record-palette, .record-asset-grid) { margin: 0; }
+.rec-page .record-asset-grid { gap: 14px; }
+.rec-asset { padding: 10px 10px 12px; border-radius: 18px; background: #f8f6f2; }
+.rec-page .record-asset-preview {
+  height: 160px;
+  margin-bottom: 10px;
+  border: 0;
+  border-radius: 13px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.06);
+}
+.rec-page .record-asset-grid strong { display: block; padding-inline: 2px; font-size: 14px; font-weight: 800; }
+.rec-page .record-asset-grid small { padding-inline: 2px; color: var(--ds-faint); font-size: 12.5px; }
+.rec-page .record-asset-links { gap: 4px 14px; margin-top: 6px; padding-inline: 2px; }
+.rec-page .record-asset-links a { color: var(--ds-link); font-size: 13px; font-weight: 700; text-decoration: none; }
+.rec-page .record-asset-links a:hover { text-decoration: underline; }
+.rec-page .record-asset-unavailable, .rec-page .record-font-preview { color: var(--ds-muted); font-size: 13px; font-weight: 600; }
+.rec-page .record-asset-grid .record-font-preview strong { padding: 0; color: var(--ds-ink); font-size: 34px; font-weight: 700; }
+.rec-page .record-palette { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: 14px; }
+.rec-page .record-swatch {
+  height: 64px;
+  margin-bottom: 8px;
+  border: 0;
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -3px 0 rgba(0, 0, 0, 0.1), 0 6px 12px -8px rgba(10, 37, 48, 0.4),
+    0 0 0 1px rgba(10, 37, 48, 0.06);
+}
+.rec-page .record-palette dt { font-size: 14px; font-weight: 800; }
+.rec-page .record-palette dd { margin: 2px 0 0; color: var(--ds-faint); font-family: ui-monospace, monospace; font-size: 12.5px; }
+#brand-palette { scroll-margin-top: calc(var(--workbench-header, 0px) + 1rem); }
+
+/* Editing: the record's tile and the form's name, then the form in a white panel. */
+.rec-edit-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.rec-edit-head h1 { margin: 0; font-family: var(--ds-display); font-size: 28px; font-weight: 800; line-height: 1.1; letter-spacing: -0.03em; }
+.rec-edit-head p { margin: 4px 0 0; color: var(--ds-muted); font-size: 15px; }
+.rec-page .record-editor { max-width: 880px; margin: 0; border: 0; }
+.rec-page .record-editor .workspace-editor { max-width: none; margin: 0; }
+.rec-page .workspace-editor fieldset { display: flex; flex-direction: column; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.rec-page .workspace-editor label { display: flex; flex-direction: column; gap: 7px; color: var(--ds-ink); font-size: 13.5px; font-weight: 800; }
+.rec-page .workspace-editor textarea.ds-input { height: auto; padding: 11px 14px; resize: vertical; font-weight: 500; line-height: 1.5; }
+.rec-page .workspace-editor-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+@media (max-width: 900px) {
+  .rec-page .record-cover { grid-template-columns: minmax(0, 1fr); }
+  .rec-page .record-cover-art { height: 180px; margin: 0 12px 12px; }
+  .rec-page .record-group.ds-panel { padding: 18px; }
+}
+@media (max-width: 640px) {
+  .rec-topbar { padding: 6px 16px 5px; }
+  .rec-page { gap: 18px; padding: 18px 16px 56px; }
+  .record-cover-copy { padding: 22px 20px 24px; }
+  .rec-page .record-cover h1 { font-size: 30px; }
+  .rec-page .record-cover p { font-size: 15px; }
+  .rec-tabs { display: flex; flex-wrap: nowrap; align-self: stretch; overflow-x: auto; }
+  .rec-tab { flex: 1 0 auto; justify-content: center; padding: 0 12px; font-size: 14px; }
+  /* The pill drops under the words, so a link keeps the row's width instead of breaking mid-word. */
+  .rec-row.ds-item { flex-wrap: wrap; row-gap: 6px; }
+  .rec-row.ds-item > div { flex-basis: calc(100% - 52px); }
+  .rec-row .ds-status { margin-left: 50px; }
+}

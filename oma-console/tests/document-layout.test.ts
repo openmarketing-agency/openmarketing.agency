@@ -29,21 +29,22 @@ const composedProgram = [
   'guide = MarkDownRenderer("[guide](https://example.com/brand)")',
 ].join("\n");
 
-test("uses saved artwork, brand specimens, and the distinct fallback covers", () => {
+test("covers a record with its saved artwork, else its clay object, beside its mark and palette", () => {
   const render = (props: Partial<ComponentProps<typeof RecordCover>>) => renderToStaticMarkup(createElement(RecordCover, {
     kind: "brand", name: "Fernway", description: "Coffee subscriptions", ...props,
   }));
-  assert.match(render({}), /src="\/document-covers\/brand.webp"/);
-  assert.match(render({ kind: "playbook" }), /src="\/document-covers\/playbook.webp"/);
+  assert.match(render({}), /src="\/design-system\/objects\/brand.webp"/);
+  assert.match(render({ kind: "playbook" }), /src="\/design-system\/objects\/playbook.webp"/);
+  assert.doesNotMatch(render({}), /record-cover-tile/, "no mark, no tile: the clay object already says what this is");
   const brand = { mark: "/api/workspace/brands/fernway/logos/mark", assetsHref: "/workspace/brands/fernway?view=assets",
     palette: [["Forest", "#2F5D50"]] as [string, string][] };
-  const specimen = render(brand);
-  assert.match(specimen, /class="record-cover-specimen"/);
-  assert.match(specimen, /aria-label="View brand palette: Forest #2F5D50"/);
-  assert.match(specimen, /href="\/workspace\/brands\/fernway\?view=assets#brand-palette"/);
+  const marked = render(brand);
+  assert.match(marked, /class="record-cover-tile"[^>]*><img[^>]*src="\/api\/workspace\/brands\/fernway\/logos\/mark"/);
+  assert.match(marked, /aria-label="View brand palette: Forest #2F5D50"/);
+  assert.match(marked, /href="\/workspace\/brands\/fernway\?view=assets#brand-palette"/);
   const cover = render({ ...brand, artwork: "/api/workspace/brands/fernway/assets/cover" });
   assert.match(cover, /src="\/api\/workspace\/brands\/fernway\/assets\/cover"/);
-  assert.doesNotMatch(cover, /record-cover-specimen/);
+  assert.doesNotMatch(cover, /objects\/brand.webp/);
 });
 
 test("accepts distinct model compositions using the same component schema as the browser", () => {

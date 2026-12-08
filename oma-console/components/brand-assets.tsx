@@ -39,15 +39,15 @@ export function BrandAssets({ brand }: { brand: SavedBrand }) {
   return (
     <div className="record-groups" id="brand-assets">
       {groups.map(({ category, title, assets }) => (
-        <section key={category} className="record-group">
-          <h2>{title}</h2>
+        <section key={category} className="record-group ds-panel ds-section">
+          <div className="ds-section-title"><h2>{title}</h2><span className="rec-count">{assets.length}</span></div>
           <ul className="record-asset-grid" data-category={category}>
             {assets.map(({ key, url, kind, file, label, sourceUrl, download }) => {
               const name = label ? assetLabel(label) : file.split("/").at(-1) ?? file;
               const source = URL.parse(sourceUrl);
               const safeSource = source && ["https:", "http:"].includes(source.protocol) && !source.username && !source.password;
               return (
-                <li key={key}>
+                <li key={key} className="rec-asset">
                   <BrandAssetPreview key={url} url={url} label={name} kind={kind} />
                   <strong>{name}</strong>
                   <small>{file}</small>
@@ -62,8 +62,8 @@ export function BrandAssets({ brand }: { brand: SavedBrand }) {
         </section>
       ))}
       {!!colors.length && (
-        <section className="record-group" id="brand-palette">
-          <h2>Palette</h2>
+        <section className="record-group ds-panel ds-section" id="brand-palette">
+          <div className="ds-section-title"><h2>Palette</h2><span className="rec-count">{colors.length}</span></div>
           <dl className="record-palette">
             {colors.map(([name, value]) => (
               <div key={name}>
@@ -75,7 +75,7 @@ export function BrandAssets({ brand }: { brand: SavedBrand }) {
           </dl>
         </section>
       )}
-      {!colors.length && !groups.length && <p className="record-empty">No brand assets saved yet.</p>}
+      {!colors.length && !groups.length && <p className="record-empty ds-note">No brand assets saved yet.</p>}
     </div>
   );
 }

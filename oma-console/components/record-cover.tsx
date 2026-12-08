@@ -1,11 +1,13 @@
 "use client";
 
-/** Displays a workspace record's cover using its saved artwork, logo, and colors when available. */
+/** A brand or playbook's cover: a white clay card with its mark, name, description and palette, beside its artwork. */
 
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
-import { useState, type CSSProperties } from "react";
+import { useState } from "react";
+
+import { objects } from "@/components/design-system";
 
 type CoverProps = {
   kind: "brand" | "playbook";
@@ -21,31 +23,39 @@ type CoverProps = {
 export function RecordCover({ kind, name, description, artwork, mark, palette = [], assetsHref, brandLink }: CoverProps) {
   const [failedImage, setFailedImage] = useState<string>();
   const [failedMark, setFailedMark] = useState<string>();
-  const cover = artwork && artwork !== failedImage ? artwork : "/document-covers/" + kind + ".webp";
+  const showArtwork = artwork && artwork !== failedImage;
   const showMark = mark && mark !== failedMark;
+  const object = objects[kind].src ?? undefined;
   const colors = palette.slice(0, 8);
-  const specimen = showMark && cover !== artwork && colors.length > 0;
   return (
-    <header className="record-cover" data-kind={kind} data-specimen={specimen ? "" : undefined}
-      style={specimen ? { "--cover-swatch": colors[0][1], "--cover-paper": (colors[1] ?? colors[0])[1] } as CSSProperties : undefined}>
+    <header className="record-cover" data-kind={kind} data-art={showArtwork ? "shot" : "object"}>
       <div className="record-cover-copy">
-        {showMark && !specimen && <Image src={mark} alt="" width={52} height={52} className="record-cover-mark"
-          unoptimized onError={() => setFailedMark(mark)} />}
+        <div className="record-cover-id">
+          {/* The brand's own mark; without one, the artwork's clay object already says what this is. */}
+          {showMark && <span className="record-cover-tile" aria-hidden="true">
+            <Image src={mark} alt="" width={34} height={34} unoptimized onError={() => setFailedMark(mark)} />
+          </span>}
+          <span className="record-cover-kind">{kind === "brand" ? "Brand" : "Playbook"}</span>
+        </div>
         <h1>{name}</h1>
         {description && <p>{description}</p>}
-        {brandLink && <Link className="record-cover-link" href={brandLink.href}>{brandLink.name}<ArrowUpRight size={15} aria-hidden="true" /></Link>}
+        {(brandLink || (assetsHref && colors.length > 0)) && <div className="record-cover-foot">
+          {brandLink && <Link className="record-cover-link" href={brandLink.href}>For {brandLink.name}<ArrowUpRight size={14} strokeWidth={2.4} aria-hidden="true" /></Link>}
+          {assetsHref && colors.length > 0 && <Link className="record-cover-palette" href={assetsHref + "#brand-palette"}
+            aria-label={"View brand palette: " + colors.map(([label, hex]) => label + " " + hex).join(", ")}>
+            <span className="record-cover-pebbles">
+              {colors.map(([label, hex]) => <i key={label} style={{ backgroundColor: hex }} title={label + " " + hex} />)}
+            </span>
+            Palette<ArrowUpRight size={14} strokeWidth={2.4} aria-hidden="true" />
+          </Link>}
+        </div>}
       </div>
       <div className="record-cover-art">
-        {specimen ? <div className="record-cover-specimen"><Image src={mark!} alt="" width={120} height={120} unoptimized
-          onError={() => setFailedMark(mark)} /></div> :
-          <Image src={cover} alt="" fill sizes="(max-width: 600px) 40vw, 400px" unoptimized
-            data-fallback-art={cover !== artwork ? "" : undefined}
-            onError={cover === artwork ? () => setFailedImage(artwork) : undefined} />}
-        {assetsHref && colors.length > 0 && <Link className="record-cover-palette" href={assetsHref + "#brand-palette"}
-          title="View brand palette" aria-label={"View brand palette: " + colors.map(([label, hex]) => label + " " + hex).join(", ")}>
-          {colors.map(([label, hex]) => <i key={label} style={{ backgroundColor: hex }} title={label + " " + hex} />)}
-          <span><ArrowUpRight size={14} aria-hidden="true" /></span>
-        </Link>}
+        {showArtwork
+          ? <Image src={artwork} alt="" fill sizes="(max-width: 700px) 90vw, 520px" unoptimized onError={() => setFailedImage(artwork)} />
+          // Decorative clay object from public/.
+          // eslint-disable-next-line @next/next/no-img-element
+          : <img src={object} alt="" className="record-cover-object" />}
       </div>
     </header>
   );

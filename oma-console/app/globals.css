@@ -2076,7 +2076,8 @@ ol.workspace-copy-list {
   gap: 6px;
   font-weight: 600;
 }
-.workspace-editor :is(input:not([type="hidden"], [type="checkbox"]), textarea) {
+/* Kit fields (.ds-input) keep the pressed-in well; this styles only fields still on the old look. */
+.workspace-editor :is(input:not([type="hidden"], [type="checkbox"]), textarea):not(.ds-input) {
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--control);
