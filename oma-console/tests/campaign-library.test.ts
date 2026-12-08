@@ -62,13 +62,20 @@ test("a campaign name no pattern knows takes its word from the description", () 
   assert.match(html, /<span class="ds-clay-word-face">Email<\/span>/);
 });
 
-test("shows a campaign's crew as onboarding's plan does: faces, the first two roles, then every role", () => {
+test("shows a campaign's crew as its agents' faces and a count", () => {
   const html = renderLibrary({
     saved: [{ ...summary, id: "authority", name: "Authority", agentCount: 3, team: ["Team lead", "Outreach researcher", "Publisher"] }],
   });
-  assert.match(html, /<details class="camp-team"><summary><span class="ds-crew".*<span>Team lead, Outreach researcher \+1<\/span>/);
-  assert.match(html, /<li>.*<strong>Team lead<\/strong><\/li><li>.*<strong>Outreach researcher<\/strong><\/li><li>.*<strong>Publisher<\/strong><\/li>/);
-  assert.doesNotMatch(html, /3 agents/);
+  assert.match(html, /<span class="camp-team"><span class="ds-crew"[^>]*role="img" aria-label="Team lead, Outreach researcher, Publisher"/);
+  assert.equal(html.match(/class="ds-avatar"/g)?.length, 3);
+  assert.match(html, /<span>3 agents<\/span><\/span>/);
+  assert.doesNotMatch(html, /<details|Team lead, Outreach researcher \+1/);
+
+  const bigger = renderLibrary({
+    saved: [{ ...summary, id: "content", name: "Content", agentCount: 5, team: ["Team lead", "Researcher", "Writer", "GEO analyst", "Publisher"] }],
+  });
+  assert.equal(bigger.match(/class="ds-avatar"/g)?.length, 3);
+  assert.match(bigger, /<span>5 agents<\/span>/);
 });
 
 test("shows board task counts with the campaign lifecycle on its card", () => {

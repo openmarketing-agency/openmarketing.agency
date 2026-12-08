@@ -4,11 +4,11 @@
 
 import { useActionState, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowRight, Bot, ChevronDown, ClipboardList, Link2 } from "lucide-react";
+import { ArrowRight, Bot, ClipboardList, Link2 } from "lucide-react";
 
 import type { changeCampaignRunAction } from "@/app/actions/workspace";
 import { campaignWord } from "@/app/onboarding/campaign-look";
-import { ClayWord, CrewAvatar, CrewStack, Cushion, type ClayTone } from "@/components/design-system";
+import { ClayWord, CrewStack, Cushion, type ClayTone } from "@/components/design-system";
 import type { CampaignKanbanStatus } from "@/lib/server/agent-workspace";
 import { Button } from "@/components/ui/button";
 
@@ -161,16 +161,13 @@ const kanbanMessages = {
   unavailable: "Status unavailable",
 };
 
-/** The campaign's agents as on onboarding's plan: faces and the first two roles, opening to the full list. */
+/** The campaign's agents as up to three clay faces and a count, such as "5 agents". */
 function CampaignTeam({ team }: { team: string[] }) {
-  const shownNames = team.slice(0, 2).join(", ") + (team.length > 2 ? ` +${team.length - 2}` : "");
   return (
-    <details className="camp-team">
-      <summary><CrewStack roles={team} /><span>{shownNames}</span><ChevronDown size={15} strokeWidth={2.4} aria-hidden="true" /></summary>
-      <ul>
-        {team.map((role, member) => <li key={member}><CrewAvatar role={role} /><strong>{role}</strong></li>)}
-      </ul>
-    </details>
+    <span className="camp-team">
+      <CrewStack roles={team.slice(0, 3)} label={team.join(", ")} />
+      <span>{team.length} {team.length === 1 ? "agent" : "agents"}</span>
+    </span>
   );
 }
 
