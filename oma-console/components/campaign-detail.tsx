@@ -111,10 +111,14 @@ export function CampaignDetail({
   }
 
   return (
-    <div className="cmp-page campaign-detail">
+    <>
+    {/* As drawn: the breadcrumb in a bar across the page, ruled off above the campaign. */}
+    <header className="cmp-topbar">
       <nav className="cmp-crumb" aria-label="Breadcrumb">
         <Link href="/dashboard">Campaigns</Link> <span aria-hidden="true">/</span> <strong>{name}</strong>
       </nav>
+    </header>
+    <div className="cmp-page campaign-detail">
       <div className="cmp-top">
         <div className="cmp-head">
           <span className="cmp-word" data-clay={tone}><span className="ds-wake"><ClayWord word={campaignWord(name, description)} tone={tone} /></span></span>
@@ -179,5 +183,6 @@ export function CampaignDetail({
         </div>
       )}
     </div>
+    </>
   );
 }

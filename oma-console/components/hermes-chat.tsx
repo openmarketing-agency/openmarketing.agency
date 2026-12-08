@@ -336,7 +336,7 @@ export function HermesChat({
         <img src={objects.posts.src ?? undefined} alt="" aria-hidden="true" className="chat-ask-art" />
         <h2 id={headingId}>Ask the agents</h2>
         <span className="chat-ask-status sr-only" role="status">{status.ready ? "Connected" : "Offline"}</span>
-        {panel.crew.length > 0 && <span className="chat-ask-crew"><CrewStack roles={panel.crew.slice(0, 5)} size={24} label={panel.crew.join(", ")} /></span>}
+        {panel.crew.length > 0 && <span className="chat-ask-crew"><CrewStack roles={panel.crew.slice(0, 4)} size={24} label={panel.crew.join(", ")} /></span>}
         <button type="button" className="chat-ask-expand" onClick={panel.toggleExpanded}
           aria-label={panel.expanded ? "Back to the campaign" : "Open the chat as a full page"} title={panel.expanded ? "Back to the campaign" : "Open full page"}>
           {panel.expanded ? <Minimize2 size={16} strokeWidth={2.2} aria-hidden="true" /> : <Maximize2 size={16} strokeWidth={2.2} aria-hidden="true" />}

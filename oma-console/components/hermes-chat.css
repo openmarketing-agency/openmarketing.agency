@@ -336,11 +336,20 @@
 
 /* "Ask the agents": the campaign's chat as its Overview holds it, drawn like the clay pass of that page.
    It fills the card it sits in; the transcript scrolls and keeps its newest message at the bottom. */
-.runtime-chat[data-panel] { gap: 14px; height: 100%; background: transparent; }
-.chat-ask-heading { flex-wrap: nowrap; justify-content: flex-start; gap: 10px; padding: 0; }
+/* The card places it with insets alone; a height here would push the composer past the card's bottom. */
+.runtime-chat[data-panel] { gap: 14px; background: transparent; }
+.chat-ask-heading { flex-wrap: nowrap; justify-content: flex-start; gap: 10px; min-height: 38px; padding: 0; }
 .chat-ask-art { display: block; flex: none; width: auto; height: 30px; }
-.runtime-chat[data-panel] .chat-ask-heading h2 { font-size: 16px; letter-spacing: -0.01em; white-space: nowrap; }
-.chat-ask-crew { display: inline-flex; margin-left: auto; }
+.runtime-chat[data-panel] .chat-ask-heading h2 {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-ask-crew { display: inline-flex; flex: none; margin-left: auto; }
+.chat-ask-crew .ds-crew > .ds-avatar + .ds-avatar { margin-left: -6px; }
 .chat-ask-crew .ds-crew .ds-avatar { box-shadow: 0 0 0 2px #fff, 0 4px 8px -4px rgba(10, 37, 48, 0.35); }
 .chat-ask-expand {
   display: inline-flex;
@@ -368,8 +377,10 @@
   border-top: 1px solid #eeeae4;
 }
 .runtime-chat[data-panel] .runtime-messages > :first-child { margin-top: auto; }
-.runtime-chat[data-panel] .runtime-conversation-empty h3 { font-size: 18px; }
-.runtime-chat[data-panel] .runtime-conversation-empty .ds-avatar { --avatar-size: 56px !important; }
+/* No messages yet: a small, quiet prompt at the bottom of the card, over the composer. */
+.runtime-chat[data-panel] .runtime-conversation-empty { gap: 8px; max-width: 250px; margin: auto auto 6px; }
+.runtime-chat[data-panel] .runtime-conversation-empty h3 { font-size: 16px; letter-spacing: -0.01em; }
+.runtime-chat[data-panel] .runtime-conversation-empty p { font-size: 13px; line-height: 1.45; }
 /* Each message: the agent's face, its name above the words, and the words in a soft bubble; yours in lemon, on the right. */
 .runtime-chat[data-panel] .runtime-message:not(.from-notification) {
   display: grid;
@@ -390,6 +401,7 @@
   color: #8a969b;
   font-size: 12px;
   font-weight: 800;
+  line-height: normal;
   letter-spacing: 0;
   text-transform: none;
 }
@@ -424,13 +436,13 @@
   background: #f4f2ee;
   box-shadow: inset 0 2px 5px rgba(10, 37, 48, 0.1), inset 0 1px 1px rgba(10, 37, 48, 0.06), inset 0 -1px 0 rgba(255, 255, 255, 0.9);
 }
-.runtime-chat[data-panel] .chat-compose-box textarea { flex-basis: 100%; min-height: 42px; padding: 2px 0; font-size: 14px; }
+.runtime-chat[data-panel] .chat-compose-box textarea { flex-basis: 100%; min-height: 46px; padding: 2px 0; font-size: 14px; }
 .runtime-chat[data-panel] .chat-compose-send.ds-cushion { width: 36px; height: 36px; margin-left: auto; }
 .runtime-chat[data-panel] .chat-compose-send[data-tone="idle"] {
   background: linear-gradient(180deg, #4a6d7c 0%, #2e5262 55%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 6px 12px -8px rgba(10, 37, 48, 0.42), 0 1px 2px rgba(10, 37, 48, 0.42);
   color: #fff;
-  opacity: 0.6;
+  opacity: 1;
 }
 .runtime-chat[data-panel] .chat-compose-hint { display: none; }
 /* The draft "Ask for changes" is about, as a lemon chip over the composer. */

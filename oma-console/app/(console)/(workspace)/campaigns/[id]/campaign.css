@@ -6,21 +6,23 @@
   flex-direction: column;
   gap: 22px;
   width: 100%;
-  max-width: 1160px;
+  /* The drawn page: 1160px of content between 40px sides. */
+  max-width: 1240px;
   margin: 0 auto;
-  padding: 14px 40px 72px;
+  padding: 26px 40px 72px;
   color: var(--ds-ink);
   font-family: Figtree, system-ui, sans-serif;
   line-height: normal;
   overflow-wrap: anywhere;
 }
+.cmp-topbar { display: flex; align-items: center; gap: 18px; padding: 14px 40px 13px; border-bottom: 1px solid #eeeae4; font-family: Figtree, system-ui, sans-serif; line-height: normal; }
 .cmp-crumb { color: var(--ds-body); font-size: 14px; }
 .cmp-crumb a { color: var(--ds-body); font-weight: 600; text-decoration: none; }
 .cmp-crumb a:hover { color: var(--ds-ink); }
 .cmp-crumb strong { color: var(--ds-ink); }
 
 /* Header: the campaign's clay word, its name, its state, and Pause or Start at the far end. */
-.cmp-top { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
+.cmp-top { display: flex; flex-direction: column; gap: 14px; }
 .cmp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
 /* The campaign's word on a small clay tile, like the band on its dashboard card. */
 .cmp-word {
@@ -149,21 +151,22 @@
 .cmp-head-art { display: block; flex: none; width: auto; }
 .cmp-live { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; white-space: nowrap; }
 
-/* A tool that isn't connected. */
-.cmp-alert {
+/* Something broke: a tool that isn't connected, or a publication that didn't go out. A peach clay pill, as drawn. */
+.cmp-alert, .cmp-block[data-kind="publication"] {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 14px;
-  padding: 14px 18px 14px 14px;
-  border-radius: 22px;
-  background: linear-gradient(180deg, #fff4f0 0%, #fff 80%);
-  box-shadow: inset 0 0 0 1.5px #ffd6c6, 0 14px 28px -20px rgba(214, 110, 74, 0.45);
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #ffd6c6 0%, #ffb59a 55%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -2px 0 rgba(10, 37, 48, 0.06), 0 6px 12px -8px rgba(214, 110, 74, 0.38), 0 1px 2px rgba(214, 110, 74, 0.38);
 }
-.cmp-alert img { flex: none; width: 52px; height: auto; }
-.cmp-alert > div { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+.cmp-alert img { flex: none; width: auto; height: 44px; }
+.cmp-alert > div { display: flex; flex: 1 1 260px; flex-direction: column; gap: 2px; min-width: 0; }
 .cmp-alert strong { font-family: var(--ds-display); font-size: 17px; font-weight: 800; }
-.cmp-alert span { color: var(--ds-body); font-size: 14px; line-height: 1.45; }
-.cmp-alert-go.ds-cushion { height: 38px; padding: 0 16px; border-radius: 13px; font-size: 14px; }
+.cmp-alert span { color: #6a3320; font-size: 14px; line-height: normal; }
+.cmp-alert-go.ds-cushion { height: 40px; padding: 0 16px; border-radius: 13px; font-size: 14px; }
 
 /* What needs the reviewer on the left, "Ask the agents" on the right, and Activities across the page under both.
    The chat card is as tall as the left column (at least 600px); its transcript scrolls inside it. */
@@ -256,6 +259,9 @@
 .cmp-block-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; max-width: 46%; }
 .cmp-block-actions .ds-cushion { gap: 6px; }
 .cmp-block-actions .cmp-link { align-self: center; }
+.cmp-block[data-kind="publication"] .cmp-block-body { flex: 1 1 260px; gap: 2px; }
+.cmp-block[data-kind="publication"] .cmp-block-why { margin: 0; color: #6a3320; -webkit-line-clamp: 2; }
+.cmp-block[data-kind="publication"] .cmp-block-actions { max-width: none; }
 @media (max-width: 700px) {
   .cmp-block { flex-wrap: wrap; }
   .cmp-block-body { flex-basis: calc(100% - 60px); }
@@ -1191,7 +1197,8 @@
   .pln-intro h2 { font-size: 26px; }
   .pln-card { padding: 18px; }
 
-  .cmp-page { padding: 10px 18px 56px; }
+  .cmp-page { padding: 18px 18px 56px; }
+  .cmp-topbar { padding: 12px 18px; }
   .cmp-head h1 { font-size: 24px; }
   .cmp-tab { padding: 0 11px; font-size: 14px; }
   .cmp-dq-grid { grid-template-columns: 1fr; }
