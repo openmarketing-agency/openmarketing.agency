@@ -119,6 +119,23 @@
   overflow-wrap: normal;
 }
 .camp-crew { font-size: 14px; }
+/* The crew line, as on onboarding's plan cards: faces and the first roles, opening to every role. */
+.camp-team summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  color: var(--ds-ink);
+  font-size: 14px;
+  font-weight: 700;
+  list-style: none;
+  cursor: pointer;
+}
+.camp-team summary::-webkit-details-marker { display: none; }
+.camp-team summary > svg { flex: none; transition: transform 0.2s ease; }
+.camp-team[open] summary > svg { transform: rotate(180deg); }
+.camp-team ul { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 10px 0 0; list-style: none; }
+.camp-team li { display: flex; align-items: center; gap: 10px; color: var(--ds-ink); font-size: 14px; }
 .camp-note { color: var(--ds-muted); font-size: 14px; }
 .camp-error { margin: 0; color: #b0412a; font-size: 13px; font-weight: 600; }
 

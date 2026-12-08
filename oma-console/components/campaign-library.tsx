@@ -1,14 +1,14 @@
-/** The campaigns page: every saved campaign as a clay card, filtered by whether it's running, plus a separate GEO proposal when OMA finds a gap. */
+/** The campaigns page: every saved campaign as a clay card, filtered by whether it's running. */
 
 "use client";
 
 import { useActionState, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowRight, Bot, ClipboardList, Link2 } from "lucide-react";
+import { ArrowRight, Bot, ChevronDown, ClipboardList, Link2 } from "lucide-react";
 
 import type { changeCampaignRunAction } from "@/app/actions/workspace";
 import { campaignWord } from "@/app/onboarding/campaign-look";
-import { ClayWord, Cushion, type ClayTone } from "@/components/design-system";
+import { ClayWord, CrewAvatar, CrewStack, Cushion, type ClayTone } from "@/components/design-system";
 import type { CampaignKanbanStatus } from "@/lib/server/agent-workspace";
 import { Button } from "@/components/ui/button";
 
@@ -17,6 +17,8 @@ export type SavedCampaignSummary = {
   name: string;
   description: string;
   agentCount: number;
+  /** Its agents' roles with the lead first, such as ["Team lead", "Outreach researcher"], as onboarding's plan shows them. */
+  team?: string[];
   /** The lifecycle label: Running, Paused, Pausing…, Draft or Setup incomplete. */
   status: string;
   installed: boolean;
@@ -126,7 +128,7 @@ function Plus({ size }: { size: number }) {
 }
 
 function CampaignCard({ campaign, index, changeRun }: { campaign: SavedCampaignSummary; index: number; changeRun?: ChangeRun }) {
-  const { name, description, agentCount, status, kanban } = campaign;
+  const { name, description, agentCount, team, status, kanban } = campaign;
   const tone = tones[index % tones.length];
   const running = status === "Running";
   return (
@@ -142,7 +144,8 @@ function CampaignCard({ campaign, index, changeRun }: { campaign: SavedCampaignS
       <div className="camp-body">
         <h3>{name}</h3>
         {description && <p className="camp-description">{description}</p>}
-        <span className="camp-crew">{agentCount === 0 ? "No agents yet" : `${agentCount} ${agentCount === 1 ? "agent" : "agents"}`}</span>
+        {team?.length ? <CampaignTeam team={team} />
+          : <span className="camp-crew">{agentCount === 0 ? "No agents yet" : `${agentCount} ${agentCount === 1 ? "agent" : "agents"}`}</span>}
         <TaskBar kanban={kanban} />
         <div className="camp-actions">
           {changeRun && campaign.revision ? <RunControl campaign={campaign} changeRun={changeRun} /> : null}
@@ -157,6 +160,19 @@ const kanbanMessages = {
   unconfigured: "No board configured", missing: "Board not found", ambiguous: "Board name matches multiple boards",
   unavailable: "Status unavailable",
 };
+
+/** The campaign's agents as on onboarding's plan: faces and the first two roles, opening to the full list. */
+function CampaignTeam({ team }: { team: string[] }) {
+  const shownNames = team.slice(0, 2).join(", ") + (team.length > 2 ? ` +${team.length - 2}` : "");
+  return (
+    <details className="camp-team">
+      <summary><CrewStack roles={team} /><span>{shownNames}</span><ChevronDown size={15} strokeWidth={2.4} aria-hidden="true" /></summary>
+      <ul>
+        {team.map((role, member) => <li key={member}><CrewAvatar role={role} /><strong>{role}</strong></li>)}
+      </ul>
+    </details>
+  );
+}
 
 /** The campaign's Kanban as one bar: done, blocked, in progress, and still to do. */
 function TaskBar({ kanban }: { kanban?: CampaignKanbanStatus }) {

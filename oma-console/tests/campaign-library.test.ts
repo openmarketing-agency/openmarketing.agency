@@ -62,6 +62,15 @@ test("a campaign name no pattern knows takes its word from the description", () 
   assert.match(html, /<span class="ds-clay-word-face">Email<\/span>/);
 });
 
+test("shows a campaign's crew as onboarding's plan does: faces, the first two roles, then every role", () => {
+  const html = renderLibrary({
+    saved: [{ ...summary, id: "authority", name: "Authority", agentCount: 3, team: ["Team lead", "Outreach researcher", "Publisher"] }],
+  });
+  assert.match(html, /<details class="camp-team"><summary><span class="ds-crew".*<span>Team lead, Outreach researcher \+1<\/span>/);
+  assert.match(html, /<li>.*<strong>Team lead<\/strong><\/li><li>.*<strong>Outreach researcher<\/strong><\/li><li>.*<strong>Publisher<\/strong><\/li>/);
+  assert.doesNotMatch(html, /3 agents/);
+});
+
 test("shows board task counts with the campaign lifecycle on its card", () => {
   const html = renderLibrary({
     changeRun,

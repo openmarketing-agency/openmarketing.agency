@@ -3,10 +3,12 @@ import { Suspense } from "react";
 
 import { changeCampaignRunAction } from "@/app/actions/workspace";
 import { CampaignLibrary } from "@/components/campaign-library";
+import { roleLabel } from "@/components/design-system";
 import { OnboardingBanner } from "@/components/onboarding-banner";
 import { Loading } from "@/components/ui";
 import { campaignAgentIds, campaignLifecycleLabel } from "@/components/workspace-records";
 import { requireUser } from "@/lib/dal";
+import { agentRole } from "@/lib/onboarding-progress";
 import { loadAgentWorkspace, readCampaignKanbanStatus } from "@/lib/server/agent-workspace";
 import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-setup";
 import "@/components/campaign-pages.css";
@@ -30,6 +32,10 @@ async function Dashboard() {
   const saved = records && await Promise.all(records.campaigns.map(async (campaign) => {
     const playbook = records.playbooks.find((item) => item.id === campaign.playbookId);
     const brand = records.brands.find((item) => item.id === playbook?.brandId);
+    const agentIds = campaignAgentIds(records, campaign);
+    // The crew as onboarding's plan shows it: the lead first, as "Team lead", then each role, such as "Outreach researcher".
+    const team = [...agentIds.filter((id) => id === campaign.orchestrator), ...agentIds.filter((id) => id !== campaign.orchestrator)]
+      .map((id) => id === campaign.orchestrator ? "Team lead" : roleLabel(agentRole(id)));
     return {
       id: campaign.id, name: campaign.name, description: campaign.description,
       status: campaignLifecycleLabel(campaign),
@@ -37,7 +43,7 @@ async function Dashboard() {
       revision: campaign.configuration?.revision,
       blocked: Boolean(campaign.integrationConfigInvalid),
       kanban: await readCampaignKanbanStatus(campaign),
-      agentCount: campaignAgentIds(records, campaign).length, playbook: playbook && { id: playbook.id, name: playbook.name },
+      agentCount: agentIds.length, team, playbook: playbook && { id: playbook.id, name: playbook.name },
       brand: brand && { id: brand.id, name: brand.name },
     };
   }));
