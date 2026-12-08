@@ -88,7 +88,7 @@ def _known(directory_id: str) -> str:
         return DIRECTORY_ROUTES[directory_id].name
     entry = get_directory(directory_id)
     if entry is None:
-        raise ExistingListingError(f"{directory_id} is not a catalog directory.")
+        raise ExistingListingError(f"{directory_id} is not a known directory. Add it first with directory-add <url>.")
     return entry["name"]
 
 

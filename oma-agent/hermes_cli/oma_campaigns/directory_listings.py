@@ -52,7 +52,7 @@ def _listing_copy(draft: dict) -> tuple[str, str, dict]:
         from .directory_web import web_directory
 
         if web_directory(draft["platform"]) is None:
-            raise ValueError("Use a directory ID from the bundled catalog or a supported automatic route.")
+            raise ValueError("Use a directory ID from the catalog, one added with directory-add <url>, or a supported automatic route.")
         if not text.strip():
             raise ValueError("Add the approved listing copy in content.text.")
         return title, text, {}

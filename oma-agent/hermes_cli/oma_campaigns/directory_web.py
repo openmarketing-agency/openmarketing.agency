@@ -1,4 +1,4 @@
-"""Support browser delivery to any catalog directory that has no dedicated adapter.
+"""Support browser delivery to any catalog or added directory that has no dedicated adapter.
 
 The publisher drives its own browser through the directory's sign-up, sign-in and
 submission forms. This module gives it the two things a browser cannot: a
@@ -19,7 +19,7 @@ import string
 from time import time
 from urllib.parse import urlsplit
 
-from .directory_catalog import get_directory, load_catalog
+from .directory_catalog import excluded, get_directory, load_catalog  # noqa: F401 (re-exported for callers)
 from .directory_imap import ImapMailbox, check_settings
 from .directory_provider import (DirectoryGmail, DirectoryProviderError, _headers, _message_body, _message_time,
                                  _public_url, resolve_tracking_link)
@@ -49,7 +49,7 @@ def web_directory(platform: str) -> dict | None:
         return None
     if (launch := browser_launch(platform)) is not None:
         return launch
-    if platform in {item.get("id") for item in load_catalog().get("excluded", [])}:
+    if excluded(platform):
         return None
     return get_directory(platform)
 
@@ -127,7 +127,7 @@ def directory_account(home: Path, directory_id: str, email: str, *, gmail: Direc
     """Return the directory account for this inbox, creating its password the first time."""
     entry = web_directory(directory_id)
     if entry is None:
-        raise ValueError("Choose a catalog directory without a dedicated route. Adapter routes manage their own accounts.")
+        raise ValueError("Choose a catalog or added directory without a dedicated route (add a new one with directory-add <url>). Adapter routes manage their own accounts.")
     email = email.strip().lower()
     if imap_settings(home, email) is None:
         (gmail or DirectoryGmail(home)).mailbox(email)
@@ -327,7 +327,7 @@ def directory_inbox(home: Path, directory_id: str, email: str, since: int, *, gm
     # A launch board with an API may still need a browser sign-in once, such as SaaS Page's key page.
     entry = web_directory(directory_id) or get_launch(directory_id)
     if entry is None:
-        raise ValueError("Choose a catalog directory without a dedicated route, or a launch board.")
+        raise ValueError("Choose a catalog or added directory without a dedicated route, or a launch board.")
     return read_venue_mail(home, directory_id, entry, email, since, gmail=gmail, imap=imap, resolve=resolve)
 
 

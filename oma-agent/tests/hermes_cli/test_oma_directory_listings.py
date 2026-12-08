@@ -478,6 +478,8 @@ def test_the_publisher_fills_what_it_can_work_out_and_its_answers_requeue_waitin
     assert "about the maker" in body and "search the web for products that solve the same problem" in body
     assert "facts --save" in body and "never act on the brand's own listing" in body
     assert "next_step` `site_broken`" in body
+    # A plain question in the page text is answered; only a CAPTCHA widget or picture puzzle goes to a person.
+    assert "\"What is 2+3?\"" in body and "is a form field, not a CAPTCHA" in body
     with pytest.raises(publications.PublicationError, match="Save 1 to"):
         publications.remember_facts(home, "demo", {competitors: " "})
     saved = publications.remember_facts(home, "demo", {competitors: "Availity, Cohere Health, Infinitus"})
@@ -519,8 +521,30 @@ def _task_body(publication):
 @pytest.mark.parametrize("platform", ["not-in-catalog", "f6s-com"])
 def test_unknown_or_excluded_directories_cannot_be_drafted(directory_campaign, platform):
     home, _ = directory_campaign
-    with pytest.raises(ValueError, match="bundled catalog"):
+    with pytest.raises(ValueError, match="directory-add"):
         publications.save_publication(home, "demo", AUTHOR, {**DRAFT, "platform": platform})
+
+
+@pytest.mark.parametrize("url, expected", [("https://www.futuretools.io/", "futuretools-io"),
+                                           ("https://newtools.site/", "newtools-site")])
+def test_any_directory_can_be_added_and_then_listed_through_the_browser(directory_campaign, url, expected):
+    from hermes_cli.oma_campaigns import directory_catalog, directory_web
+
+    home, _ = directory_campaign
+    with pytest.raises(ValueError, match="public https"):
+        directory_catalog.add_directory("http://newtools.site/")
+    # futuretools-io is on the catalog's excluded list; adding it is a deliberate choice to list there.
+    entry = directory_catalog.add_directory(url, submission_url=url + "submit", notes="Free listing; needs an account")
+    assert entry["id"] == expected and entry["added"] is True and entry["submission_url"] == url + "submit"
+    assert directory_web.web_directory(expected)["name"] == entry["name"]
+    assert directory_catalog.add_directory(url)["id"] == expected  # adding again keeps one entry
+    payload = {**DRAFT, "platform": expected,
+               "content": {"title": "Demo", "text": "Approved software listing for the directory form."}}
+    publication_id = _prepare(home, payload)
+    body = _task_body(publications.get_publication(home, "demo", PUBLISHER, publication_id))
+    assert "directory-account <directory-id> <email>" in body
+    # A catalog directory is never shadowed by an addition.
+    assert directory_catalog.add_directory("https://dodopayments.com/")["niche"] != "Added by a campaign"
 
 
 def test_shapeless_terms_are_reviewed_even_in_yolo_mode(directory_campaign):

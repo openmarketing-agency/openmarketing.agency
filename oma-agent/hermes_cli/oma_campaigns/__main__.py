@@ -68,6 +68,12 @@ def main(argv=None) -> int:
     commands.add_parser("create", help="Create a paused campaign with its team and Kanban board").add_argument("path", type=Path)
     commands.add_parser("install", help="Provision a legacy saved campaign definition without starting it").add_argument("id")
     commands.add_parser("integrations", help="List brand-derived candidate integrations")
+    added = commands.add_parser("directory-add",
+                                help="Add a directory that is not in the catalog, or one it left out, so OMA can list there")
+    added.add_argument("url", help="The directory's https:// address")
+    added.add_argument("--name", help="The directory's name")
+    added.add_argument("--submit-url", help="Its submit page, when that is not the address above")
+    added.add_argument("--notes", help="One line on what the free listing needs, such as a badge or an account")
     directories = commands.add_parser("directories", help="Find directory candidates in the bundled catalog")
     directories.add_argument("query", nargs="?", default="")
     directories.add_argument("--niche")
@@ -193,6 +199,12 @@ def main(argv=None) -> int:
             validate_record(args.kind, record, args.path)
             _check_reserved_skills(args.kind, record)
             print(json.dumps({"kind": args.kind, "valid": True}))
+            return 0
+        if args.command == "directory-add":
+            from .directory_catalog import add_directory
+
+            print(json.dumps({"directory": add_directory(args.url, name=args.name, submission_url=args.submit_url,
+                                                         notes=args.notes)}, indent=2))
             return 0
         if args.command == "directories":
             from .directory_catalog import match_directories
