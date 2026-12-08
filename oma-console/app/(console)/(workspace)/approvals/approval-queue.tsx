@@ -43,11 +43,12 @@ type Filter = "pending" | "all";
 
 const entryKey = ({ campaignId, publication }: Entry) => campaignId + "/" + publication.id;
 const skipLabels = { paid: "Paid only · skipped", sign_in: "Google/GitHub sign-in only · skipped",
-  broken: "Form broken · skipped" } as const;
+  broken: "Form broken · skipped", captcha: "CAPTCHA · later" } as const;
 const skipNotes = {
   paid: "OMA lists only free tiers. Once every free listing is done, it asks whether to go ahead with paid ones.",
   sign_in: "OMA signs up with the listing inbox, and this directory has no email sign-up.",
   broken: "OMA tried again a day later and the directory's own form still failed.",
+  captcha: "This directory needs a person for its CAPTCHA. OMA finishes every other listing first, then asks once whether you want to clear these.",
 } as const;
 function statusLabel(publication: CampaignPublication) {
   const { status, awaitingPublisher, scheduledHold, platformWait, alreadyListed, skipped, needsInput, needsPassword, personStep } = publication;

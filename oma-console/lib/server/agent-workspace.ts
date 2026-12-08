@@ -45,7 +45,7 @@ export const nativeCampaignPublication = z.object({
   approval: z.object({ revision: publicationRevision, source: z.enum(["human", "automatic"]), by: z.string().nullable(), at: z.string() }).nullable(),
   result: z.object({ provider_id: z.string(), url: z.string().optional(), published_at: z.string() })
     .or(z.object({ error: z.string(), next_step: z.enum(["manual", "wait_for_message", "revise", "reconnect", "already_listed",
-      "needs_input", "account_password", "paid_only", "sign_in_only", "site_broken"]).optional(), questions: z.array(z.string()).optional() }))
+      "needs_input", "account_password", "paid_only", "sign_in_only", "site_broken", "captcha_only"]).optional(), questions: z.array(z.string()).optional() }))
     .nullable(),
   task_id: z.string().nullable(), created_at: z.string(), updated_at: z.string(),
   scheduled_at: publicationScheduleTimestamp.nullish(), schedule_version: publicationScheduleVersion.optional(),

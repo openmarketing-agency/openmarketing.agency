@@ -39,9 +39,11 @@ MAX_DELIVERY_WAITS = 3
 _MAX_WAIT = timedelta(days=7)
 _SCHEDULE_GRACE = timedelta(minutes=15)
 NEXT_STEPS = ("manual", "wait_for_message", "revise", "reconnect", "already_listed", "needs_input", "account_password",
-              "paid_only", "sign_in_only", "site_broken")
+              "paid_only", "sign_in_only", "site_broken", "captcha_only")
 # Directories OMA does not list on: recorded so they are never drafted again, and paid ones asked about at the end.
-SKIP_STEPS = {"paid_only": "paid", "sign_in_only": "sign_in", "site_broken": "broken"}
+SKIP_STEPS = {"paid_only": "paid", "sign_in_only": "sign_in", "site_broken": "broken", "captcha_only": "captcha"}
+# Directories whose form has a CAPTCHA wait until every other listing is done, unless the person opted in.
+CAPTCHA_DIRECTORIES = ("skip", "ask")
 # Brand facts a person supplied for listing forms, shared by every directory in the campaign.
 LISTING_FACTS = "listing-facts.json"
 _MAX_QUESTIONS = 8
@@ -634,7 +636,30 @@ def _listing_form_guidance(command: str, venue: str) -> str:
             "and OMA skips it without asking. ")
 
 
-def _web_listing_body(publication_id: str, revision: int) -> str:
+def _captcha_guidance(command: str, publication_id: str, revision: int, venue: str, captcha: str) -> str:
+    """What the publisher does at a form field, a CAPTCHA it has to leave for later, or one a person clears."""
+    question = ("A plain question in the page's own text, such as \"What is 2+3?\" or \"Type the word launch\", "
+                "is a form field, not a CAPTCHA: answer it and submit. For a CAPTCHA widget or picture puzzle "
+                "(reCAPTCHA, hCaptcha, Turnstile, distorted text in an image), never solve it yourself and never use "
+                "a solving service. Many checks pass on their own in OMA's browser: wait a few seconds and look again "
+                "before deciding it needs a person. ")
+    if captcha == "skip":
+        return question + (f"If it still asks, this campaign leaves CAPTCHA directories for the end: finish with "
+                           f"`error` \"{venue} needs a person for its CAPTCHA: <kind>\" and `next_step` "
+                           "`captcha_only`. OMA skips it for now and, once every other listing is done, asks the "
+                           "person once whether to clear these. ")
+    return question + (f"If it still asks, keep the page open in the browser and run `{command} person-step "
+                       f"{publication_id} {revision}` with JSON `{{claim_token, url, reason}}` on stdin, where `url` is "
+                       "the page's address and `reason` says what to do (\"Solve the CAPTCHA on <directory>, then "
+                       "press Done\"). Approvals shows the person your tab live. The command returns `done` when they "
+                       "finish, `waiting` after about two minutes (run it again, up to 8 times; it keeps the tab open "
+                       "meanwhile), or `tab_closed` if the browser closed the tab (open the page again, fill it again "
+                       "and ask again). After `done`, look at the page again and continue from where it is. If it is "
+                       f"still waiting, hold the task with `{command} retry` (`retry_at` an hour ahead, `reason` "
+                       "\"Solve the CAPTCHA on <directory>\"). ")
+
+
+def _web_listing_body(publication_id: str, revision: int, captcha: str = "skip") -> str:
     command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     tools = "hermes --run-module hermes_cli.oma_campaigns"
     return (f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
@@ -652,15 +677,7 @@ def _web_listing_body(publication_id: str, revision: int) -> str:
             f"tools, never a direct push, link the pull request on this task, and hold with `{command} retry` until "
             "the badge is live on the site. Then sign in again with the same account and submit. Without a GitHub "
             "connection, finish with `error` giving the exact badge code and `next_step` `manual`. "
-            "A plain question in the page's own text, such as \"What is 2+3?\" or \"Type the word launch\", is a form field, not a CAPTCHA: answer it and submit. For a CAPTCHA widget or picture puzzle (reCAPTCHA, hCaptcha, Turnstile, distorted "
-            "text in an image), never solve it yourself and never use a solving service. Keep the page open "
-            f"in the browser and run `{command} person-step {publication_id} {revision}` with JSON "
-            "`{claim_token, url, reason}` on stdin, where `url` is the page's address and `reason` says what to do "
-            "(\"Solve the CAPTCHA on <directory>, then press Done\"). Approvals shows the person your tab live. "
-            "The command returns `done` when they finish, or `waiting` after about two minutes: run it again, up "
-            "to 8 times. After `done`, look at the page again and continue from where it is. If it is still "
-            f"waiting, hold the task with `{command} retry` (`retry_at` an hour ahead, `reason` \"Solve the CAPTCHA "
-            "on <directory>\"). Never pay and never ask whether to pay: when the directory offers only a paid "
+            f"{_captcha_guidance(command, publication_id, revision, 'the directory', captcha)}Never pay and never ask whether to pay: when the directory offers only a paid "
             "listing, finish at once with `error` \"Paid listing only on <directory>: <price>\" and `next_step` "
             "`paid_only`; OMA skips it and asks the person about paid directories once every free listing is done. "
             "When it signs in only with Google or GitHub (no email sign-up or magic link), finish with `error` "
@@ -670,7 +687,7 @@ def _web_listing_body(publication_id: str, revision: int) -> str:
             "<listing URL>\" and `next_step` `already_listed`.")
 
 
-def _web_launch_body(publication_id: str, revision: int, platform: str) -> str:
+def _web_launch_body(publication_id: str, revision: int, platform: str, captcha: str = "skip") -> str:
     command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     tools = "hermes --run-module hermes_cli.oma_campaigns"
     entry = get_launch(platform) or {}
@@ -685,10 +702,8 @@ def _web_launch_body(publication_id: str, revision: int, platform: str) -> str:
             "comments. When the free launch needs a badge or backlink on the product site, sign in first and open the "
             "launch form, and make sure nothing else blocks it; only then open a pull request that adds the badge "
             "through the connected GitHub tools, never a direct push, link it on this task, and hold with "
-            f"`{command} retry` until the person merged it and the badge is live. Then sign in again and submit. A plain question in the page's own text, such as \"What is 2+3?\" or \"Type the word launch\", is a form field, not a CAPTCHA: answer it and submit. For a CAPTCHA widget "
-            "or picture puzzle, never "
-            f"solve it yourself and never use a solving service: run `{command} person-step {publication_id} {revision}` "
-            "with JSON `{claim_token, url, reason}` and continue after `done`. When the board needs something only the person can "
+            f"`{command} retry` until the person merged it and the badge is live. Then sign in again and submit. "
+            f"{_captcha_guidance(command, publication_id, revision, name, captcha)}When the board needs something only the person can "
             "do (a verified profile, an account rule), finish with `error` saying exactly what and `next_step` "
             "`manual`. If the product is already on the board, finish with `error` \"Already listed on "
             f"{name}: <launch URL>\" and `next_step` `already_listed`. When the launch is submitted, finish with "
@@ -707,13 +722,13 @@ def _saas_page_key_setup() -> str:
 
 
 def _task_body(publication_id: str, revision: int, *, directory_listing: bool = False, web_listing: bool = False,
-               launch_platform: str | None = None, listing_platform: str | None = None) -> str:
+               launch_platform: str | None = None, listing_platform: str | None = None, captcha: str = "skip") -> str:
     command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     intro = f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
     if web_listing and launch_platform:
-        return _web_launch_body(publication_id, revision, launch_platform)
+        return _web_launch_body(publication_id, revision, launch_platform, captcha)
     if web_listing:
-        return _web_listing_body(publication_id, revision)
+        return _web_listing_body(publication_id, revision, captcha)
     if directory_listing and launch_platform:
         tools = "hermes --run-module hermes_cli.oma_campaigns"
         setup = _saas_page_key_setup() if launch_platform == "saas-page" else ""
@@ -779,7 +794,8 @@ def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, rev
                 board_conn, board=board, assignee=publisher, created_by="oma-publications",
                 title=title,
                 body=_task_body(publication_id, revision, directory_listing=directory_listing, web_listing=web_listing,
-                                launch_platform=launch, listing_platform=view["platform"]),
+                                launch_platform=launch, listing_platform=view["platform"],
+                                captcha=config.get("captcha_directories", "skip")),
                 user_summary=summary,
                 idempotency_key=f"oma-publication:{publication_id}:{revision}",
                 publication_hold=_waiting(_schedule(row)),
@@ -996,6 +1012,49 @@ def _reopen(conn: sqlite3.Connection, row: sqlite3.Row, approver: str) -> None:
     conn.execute("INSERT INTO publication_revisions VALUES (?, ?, ?)", (row["id"], revision, row["draft"]))
 
 
+def captcha_directories(home: Path, campaign_id: str) -> str:
+    """Whether this campaign skips directories with a CAPTCHA for now (the default) or asks a person to clear them."""
+    try:
+        _directory, config = _campaign(home, campaign_id)
+    except (PublicationError, OSError, ValueError):
+        return "skip"
+    value = config.get("captcha_directories", "skip")
+    return value if value in CAPTCHA_DIRECTORIES else "skip"
+
+
+def set_captcha_directories(home: Path, campaign_id: str, value: str) -> dict:
+    """Skip directories with a CAPTCHA (the default), or let a person clear them: then every directory skipped for
+    its CAPTCHA can be drafted again, and every listing that stopped at one is queued again under its approval."""
+    from hermes_cli.config import atomic_config_write
+    from hermes_cli.oma_campaigns.install import _install_lock
+
+    from .directory_existing import unskip
+
+    if value not in CAPTCHA_DIRECTORIES:
+        raise PublicationError(422, "Choose skip or ask.")
+    directory, config = _campaign(home, campaign_id)
+    path = _campaign_config_path(_campaigns_dir(home), campaign_id)
+    with _install_lock(path):
+        updated = {**read_mapping(path), "captcha_directories": value}
+        validate_record("campaign", updated, path)
+        atomic_config_write(path, updated)
+    if value == "skip":
+        return {"id": campaign_id, "captcha_directories": value, "cleared": [], "queued": []}
+    cleared = unskip(home, campaign_id, "captcha")
+    records = []
+    if campaign_data_exists(directory):
+        _publisher(home, config)
+        with connect_campaign_data(directory, write=True) as conn:
+            for row in conn.execute(_SELECT + " WHERE p.status = 'failed'").fetchall():
+                result = json.loads(row["result"]) if row["result"] else {}
+                if isinstance(result, dict) and result.get("next_step") == "captcha_only":
+                    _reopen(conn, row, row["approved_by"])
+                    records.append(_view(_row(conn, row["id"])))
+    _directory, config = _campaign(home, campaign_id)
+    queued = [_try_enqueue(home, directory, config, record)["id"] for record in records]
+    return {"id": campaign_id, "captcha_directories": value, "cleared": cleared, "queued": queued}
+
+
 def remember_facts(home: Path, campaign_id: str, answers: object) -> dict:
     """Save listing answers an agent worked out (competitors, a written paragraph, a launch date) and queue again
     every listing that was waiting on only those answers, under its original approval."""
@@ -1121,6 +1180,12 @@ def _owned_claim(conn: sqlite3.Connection, publication_id: str, revision: int, t
     return row
 
 
+def _keep_tab_open(home: Path, campaign_id: str, step: dict) -> bool:
+    from .directory_live import keep_open
+
+    return keep_open(home, campaign_id, step)
+
+
 def ask_person(home: Path, campaign_id: str, agent_id: str, publication_id: str, revision: int, token: str,
                url: str, reason: str, *, wait: float = PERSON_WAIT_SECONDS, sleep=time.sleep) -> dict:
     """Ask a person to do one step (a CAPTCHA) in the publisher's open browser tab, and wait for them.
@@ -1157,6 +1222,14 @@ def ask_person(home: Path, campaign_id: str, agent_id: str, publication_id: str,
         if time.monotonic() >= deadline:
             return {"status": "waiting", "asked_at": step["asked_at"] if step else None,
                     "message": "Nobody has finished the step yet. Keep the tab open and run person-step again."}
+        if step and not _keep_tab_open(home, campaign_id, step):
+            # The browser closed the tab: the person has nothing to work in. Open the page again, fill it,
+            # and ask again; never wait on a tab that is gone.
+            with connect_campaign_data(directory, write=True) as conn:
+                _owned_claim(conn, publication_id, revision, token)
+                _clear_person_step(conn, publication_id)
+            return {"status": "tab_closed", "message": "The browser closed this tab. Open the page again, fill "
+                    "the form again from the approved copy, and run person-step again."}
         sleep(2)
 
 

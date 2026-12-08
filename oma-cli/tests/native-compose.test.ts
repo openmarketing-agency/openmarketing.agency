@@ -106,7 +106,8 @@ test('both native runtimes keep the opt-in browser loopback-published and isolat
       devSource, bridgeDev }));
     expect(services.camofox).toMatchObject({ image: camofox, profiles: ['browser'], restart: 'unless-stopped',
       ports: ['127.0.0.1:19377:9377'], networks: ['browser'],
-      environment: { CAMOFOX_API_KEY: '${OMA_CAMOFOX_API_KEY:-}', CAMOFOX_ACCESS_KEY: '${OMA_CAMOFOX_API_KEY:-}' } });
+      environment: { CAMOFOX_API_KEY: '${OMA_CAMOFOX_API_KEY:-}', CAMOFOX_ACCESS_KEY: '${OMA_CAMOFOX_API_KEY:-}',
+        TAB_INACTIVITY_MS: '1800000', SESSION_TIMEOUT_MS: '3600000' } });
     expect(networks).toEqual({ browser: {} });
     expect(services.console.networks).toBeUndefined();
     expect(services.console.depends_on).toBeUndefined();

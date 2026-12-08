@@ -62,6 +62,10 @@ test("projects native drafts and submits the displayed revision with the operato
         ...draft, id: "7".repeat(32), kind: "directory-listing", platform: "aivalley-ai", status: "failed",
         content: { title: "Demo", text: "Listing copy" }, target: { id: "demo.example", url: "https://demo.example/" },
         result: { error: "AI Valley's form fails to send mail on every try", next_step: "site_broken" },
+      }, {
+        ...draft, id: "6".repeat(32), kind: "directory-listing", platform: "peerpush-com", status: "failed",
+        content: { title: "Demo", text: "Listing copy" }, target: { id: "demo.example", url: "https://demo.example/" },
+        result: { error: "PeerPush needs a person for its CAPTCHA: Cloudflare Turnstile", next_step: "captcha_only" },
       }], next_cursor: 1 }));
       return;
     }
@@ -130,6 +134,9 @@ test("projects native drafts and submits the displayed revision with the operato
   const broken = page.publications[8];
   assert.equal(broken.directoryIssue, undefined);
   assert.deepEqual(broken.skipped, { reason: "broken", message: "AI Valley's form fails to send mail on every try" });
+  const later = page.publications[9];
+  assert.equal(later.directoryIssue, undefined);
+  assert.deepEqual(later.skipped, { reason: "captcha", message: "PeerPush needs a person for its CAPTCHA: Cloudflare Turnstile" });
   const captcha = page.publications[5];
   assert.equal(captcha.directoryCaptcha, "reCAPTCHA");
   assert.deepEqual(captcha.personStep, { url: "https://aidirectori.es/submit", reason: "Solve the CAPTCHA, then press Done",

@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from . import directory_ledger as ledger
-from .directory_catalog import get_directory, social_sign_in_only
+from .directory_catalog import get_directory, known_captcha, social_sign_in_only
 from .directory_provider import DirectoryProviderError
 from .directory_routes import DIRECTORY_ROUTES
 from .source import _member, read_mapping
@@ -32,7 +32,8 @@ _URL_LOOKUPS = {"curlship", "shapeless-directory", "toolfound-mcp", "azn8"}
 _LISTED = {"live", "queued", "existing", "submitted", "awaiting_email", "awaiting_badge"}
 _MAX_RECORDS = 2000
 SKIP_REASONS = {"paid": "paid listing only", "sign_in": "signs in only with Google or GitHub",
-                "broken": "its own submission form doesn't work"}
+                "broken": "its own submission form doesn't work",
+                "captcha": "needs a person for its CAPTCHA (OMA asks about these once the others are done)"}
 _SUBMITTED_STATES = {"submitting", "awaiting-verification", "verifying", "ready-to-publish", "publishing-listing",
                      "queued", "live", "unknown"}
 # A blocked attempt counts only when the form went out or the directory already held the product.
@@ -125,7 +126,7 @@ def skip(home: Path, campaign_id: str, directory_id: str, reason: str, *, detail
     """Record that OMA does not list on this directory: paid-only, or Google/GitHub sign-in only."""
     name = _known(directory_id)
     if reason not in SKIP_REASONS:
-        raise ExistingListingError("The reason is paid or sign_in.")
+        raise ExistingListingError("The reason is " + ", ".join(SKIP_REASONS) + ".")
     if detail is not None and (not isinstance(detail, str) or len(detail) > 500 or not detail.isprintable()):
         raise ExistingListingError("Keep the detail to one short line.")
     records = load(home, campaign_id)
@@ -140,6 +141,17 @@ def skip(home: Path, campaign_id: str, directory_id: str, reason: str, *, detail
     records[directory_id] = entry
     _save(home, campaign_id, records)
     return entry
+
+
+def unskip(home: Path, campaign_id: str, reason: str) -> list[str]:
+    """Forget every skip for this reason (the person opted in to those directories), so they can be drafted."""
+    records = load(home, campaign_id)
+    cleared = [key for key, entry in records.items() if entry.get("skipped") == reason and not entry.get("listed")]
+    for key in cleared:
+        records.pop(key)
+    if cleared:
+        _save(home, campaign_id, records)
+    return cleared
 
 
 def mark_reviewed(home: Path, campaign_id: str, directory_id: str, *, outcome: str) -> dict:
@@ -194,9 +206,16 @@ def submitted(home: Path, campaign_id: str, host: str) -> dict[str, str | None]:
     return found
 
 
+def _captcha_directories(home: Path, campaign_id: str) -> str:
+    from .publications import captcha_directories
+
+    return captcha_directories(home, campaign_id)
+
+
 def check(home: Path, campaign_id: str, directory_ids: list[str], *, inbox: str | None = None) -> list[dict]:
     """Ask each directory whose route can look the product up by its URL; list the rest for a manual search."""
     url, host, brand = product(home)
+    skip_captcha = _captcha_directories(home, campaign_id) == "skip"
     records = load(home, campaign_id)
     sent = submitted(home, campaign_id, host)
     results = []
@@ -215,6 +234,10 @@ def check(home: Path, campaign_id: str, directory_ids: list[str], *, inbox: str 
         if directory_id not in DIRECTORY_ROUTES and social_sign_in_only(catalog):
             results.append(skip(home, campaign_id, directory_id, "sign_in", how="catalog",
                                 detail="Sign-in: " + ", ".join(catalog.get("sign_in") or [])))
+            continue
+        if directory_id not in DIRECTORY_ROUTES and skip_captcha and known_captcha(catalog):
+            results.append(skip(home, campaign_id, directory_id, "captcha", how="catalog",
+                                detail="CAPTCHA: " + str(catalog.get("captcha"))))
             continue
         lookup = directory_id in _URL_LOOKUPS or (directory_id == "nowfound" and inbox)
         if lookup:

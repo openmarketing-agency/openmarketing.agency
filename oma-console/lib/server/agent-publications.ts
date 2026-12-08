@@ -7,7 +7,7 @@ import {
   workspaceId, workspaceRequest, WorkspaceRequestError,
 } from "./agent-workspace";
 
-const skipReasons = { paid_only: "paid", sign_in_only: "sign_in", site_broken: "broken" } as const;
+const skipReasons = { paid_only: "paid", sign_in_only: "sign_in", site_broken: "broken", captcha_only: "captcha" } as const;
 
 function httpsLink(value: string | undefined) {
   const url = URL.parse(value ?? "");
@@ -40,7 +40,7 @@ const publication = nativeCampaignPublication
       && { launchUrl: httpsLink(value.launch_url ?? (result && "url" in result ? result.url : undefined)) }),
     ...(value.kind === "product-launch" && value.launch_date && { launchDate: value.launch_date }),
     ...(submissionKinds.has(value.kind) && result && "error" in result
-      && !["already_listed", "needs_input", "account_password", "paid_only", "sign_in_only", "site_broken"].includes(result.next_step ?? "")
+      && !["already_listed", "needs_input", "account_password", "paid_only", "sign_in_only", "site_broken", "captcha_only"].includes(result.next_step ?? "")
       && { directoryIssue: result.error }),
     // OMA does not list here: a paid-only listing (asked about once the free ones are done), Google/GitHub sign-in only,
     // or a directory whose own form fails.

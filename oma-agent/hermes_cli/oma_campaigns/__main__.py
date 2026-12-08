@@ -59,6 +59,12 @@ def _directory_browser(home, args):
     return set_real_browser(home, args.id, args.state == "on")
 
 
+def _captcha_directories(home, args):
+    from .publications import set_captcha_directories
+
+    return set_captcha_directories(home, args.id, args.value)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -112,7 +118,7 @@ def main(argv=None) -> int:
     existing.add_argument("--inbox", help="check: the listing inbox, for directories that look up by maker email")
     existing.add_argument("--outcome", choices=("accurate", "updated", "needs_person"),
                           help="reviewed: what the check of an existing listing found")
-    existing.add_argument("--reason", choices=("paid", "sign_in", "broken"),
+    existing.add_argument("--reason", choices=("paid", "sign_in", "broken", "captcha"),
                           help="skip: paid-only listing, sign-in only with Google or GitHub, or a broken form; list: only these skips")
     existing.add_argument("--detail", help="skip: what the directory showed, such as its price")
     imap = commands.add_parser("directory-imap",
@@ -162,6 +168,10 @@ def main(argv=None) -> int:
     mode = commands.add_parser("mode", help="Change the automation policy of a stopped campaign")
     mode.add_argument("id")
     mode.add_argument("mode", choices=("yolo", "approve", "control"))
+    captcha = commands.add_parser("captcha-directories",
+                                  help="Skip directories with a CAPTCHA (default), or ask a person to clear each one")
+    captcha.add_argument("id")
+    captcha.add_argument("value", choices=("skip", "ask"))
     validate = commands.add_parser("validate", help="Check an OMA YAML record without applying it")
     validate.add_argument("kind", choices=KINDS)
     validate.add_argument("path", type=Path)
@@ -190,6 +200,7 @@ def main(argv=None) -> int:
             "campaign_id": args.id, "plan": None, "note": "No monitoring plan is saved yet; collect what the goals ask for."},
         "lifecycle": lambda home, args: set_lifecycle(home, args.id, args.state),
         "mode": lambda home, args: set_mode(home, args.id, args.mode),
+        "captcha-directories": _captcha_directories,
         "directory-browser": _directory_browser,
     }
     args = parser.parse_args(argv)

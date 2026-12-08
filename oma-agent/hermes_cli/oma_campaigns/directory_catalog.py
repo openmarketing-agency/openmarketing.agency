@@ -104,6 +104,14 @@ def add_directory(url: str, *, name: str | None = None, submission_url: str | No
     return deepcopy(additions[directory_id])
 
 
+_KNOWN_CAPTCHA = {"cloudflare turnstile", "recaptcha", "hcaptcha", "other captcha"}
+
+
+def known_captcha(directory: dict) -> bool:
+    """Whether the research saw a real CAPTCHA (not just a possible one) on the way to submitting."""
+    return str(directory.get("captcha") or "").strip().casefold() in _KNOWN_CAPTCHA
+
+
 def has_captcha(directory: dict) -> bool:
     """Whether the research saw a CAPTCHA or bot check, or could not rule one out, on the way to submitting."""
     return str(directory.get("captcha") or "None seen").strip().casefold() not in ("none seen", "none", "")

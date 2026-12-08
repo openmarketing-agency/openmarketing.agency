@@ -506,6 +506,38 @@ def test_a_directory_whose_own_form_fails_is_skipped_without_asking(directory_ca
         publications.save_publication(home, "demo", AUTHOR, payload)
 
 
+def test_captcha_directories_wait_for_the_end_unless_the_person_opts_in(directory_campaign):
+    from hermes_cli.oma_campaigns import directory_existing
+
+    home, _ = directory_campaign
+    assert publications.captcha_directories(home, "demo") == "skip"
+    # The catalog says OpenAlternative shows a Turnstile: it is skipped up front, without a draft or a question.
+    checked = {row["directory"]: row for row in directory_existing.check(home, "demo", ["openalternative-co"])}
+    assert checked["openalternative-co"]["skipped"] == "captcha"
+    # A form that turns out to have a CAPTCHA is left for later too, and the task says so instead of asking a person.
+    payload = {**DRAFT, "platform": "tracxn-com",
+               "content": {"title": "Demo", "text": "Approved software listing for the directory form."}}
+    publication_id = _prepare(home, payload)
+    body = _task_body(publications.get_publication(home, "demo", PUBLISHER, publication_id))
+    assert "`captcha_only`" in body and "person-step" not in body and "2+3" in body
+    claim = publications.claim_publication(home, "demo", PUBLISHER, publication_id, 1)
+    publications.finish_publication(home, "demo", PUBLISHER, publication_id, 1, claim["claim_token"], {
+        "error": "Tracxn needs a person for its CAPTCHA: reCAPTCHA", "next_step": "captcha_only"})
+    assert directory_existing.skipped(home, "demo", "tracxn-com")["skipped"] == "captcha"
+
+    # The person says yes at the end: both directories can be listed again and the stopped listing is queued.
+    with pytest.raises(publications.PublicationError, match="skip or ask"):
+        publications.set_captcha_directories(home, "demo", "solve")
+    opted = publications.set_captcha_directories(home, "demo", "ask")
+    assert set(opted["cleared"]) == {"openalternative-co", "tracxn-com"} and opted["queued"] == [publication_id]
+    assert publications.captcha_directories(home, "demo") == "ask"
+    again = publications.get_publication(home, "demo", PUBLISHER, publication_id)
+    assert again["status"] == "approved" and again["revision"] == 2
+    body = _task_body(again)
+    assert "person-step" in body and "`captcha_only`" not in body
+    assert directory_existing.check(home, "demo", ["openalternative-co"])[0].get("skipped") is None
+
+
 def test_a_saas_page_listing_lets_the_publisher_create_its_own_key(directory_campaign):
     home, _ = directory_campaign
     body = publications._task_body("a" * 32, 1, directory_listing=True, listing_platform="saas-page")
@@ -798,6 +830,33 @@ def test_directory_search_leaves_out_social_sign_in_only_directories_unless_aske
     assert "weliketools-com" in everything and "weliketools-com" not in found
 
 
+def test_a_person_step_keeps_the_tab_open_and_says_when_the_browser_closed_it(directory_campaign, monkeypatch):
+    from hermes_cli.oma_campaigns import directory_live
+
+    home, _ = directory_campaign
+    publication_id, token = _claimed_browser_listing(home)
+    page, reason = "https://tracxn.com/submit", "Solve the CAPTCHA on Tracxn, then press Done"
+    touches, open_tab = [], [True]
+
+    def keep_open(_home, campaign_id, step):
+        touches.append((campaign_id, step["url"]))
+        return open_tab[0]
+
+    monkeypatch.setattr(directory_live, "keep_open", keep_open)
+    clock = iter(range(0, 10_000, 30))
+    monkeypatch.setattr(publications.time, "monotonic", lambda: next(clock))
+    waiting = publications.ask_person(home, "demo", PUBLISHER, publication_id, 1, token, page, reason,
+                                      wait=120, sleep=lambda _: None)
+    assert waiting["status"] == "waiting" and touches and set(touches) == {("demo", page)}
+    open_tab[0] = False
+    closed = publications.ask_person(home, "demo", PUBLISHER, publication_id, 1, token, page, reason,
+                                     wait=120, sleep=lambda _: None)
+    assert closed["status"] == "tab_closed"
+    # Nothing is left waiting on a tab that is gone, so Approvals stops showing it.
+    assert publications.active_person_step(home, "demo", publication_id) is None
+    assert "`tab_closed`" in publications._task_body(publication_id, 1, web_listing=True, captcha="ask")
+
+
 def test_the_live_tab_uses_omas_own_camofox_browser_by_default(directory_campaign, monkeypatch):
     import base64
     import requests
@@ -841,6 +900,9 @@ def test_the_live_tab_uses_omas_own_camofox_browser_by_default(directory_campaig
         return Reply(body={"ok": True})
 
     monkeypatch.setattr(requests, "request", fake)
+    from hermes_cli.oma_campaigns import directory_live
+
+    monkeypatch.setattr(directory_live, "_touched", {})
     seen = campaign_live_browser(home / "oma", "demo", publication_id)
     assert (seen["width"], seen["height"], seen["url"]) == (1280, 720, "https://www.tracxn.com/submit")
     assert seen["image"] == "data:image/png;base64," + base64.b64encode(png).decode()
@@ -850,6 +912,8 @@ def test_the_live_tab_uses_omas_own_camofox_browser_by_default(directory_campaig
     campaign_live_browser(home / "oma", "demo", publication_id, {"type": "scroll", "dy": 300})
     posts = [(path, body) for method, path, body, _ in sent if method == "POST"]
     assert posts == [
+        # Watching the tab keeps it open: Camofox closes a tab after five idle minutes, and a screenshot doesn't count.
+        ("/tabs/t-1/evaluate", {"userId": "oma-demo__publisher", "expression": "document.readyState"}),
         ("/tabs/t-1/click", {"userId": "oma-demo__publisher", "coordinates": {"x": 40.0, "y": 50.5}}),
         ("/tabs/t-1/type", {"userId": "oma-demo__publisher", "text": "hello", "mode": "keyboard"}),
         ("/tabs/t-1/press", {"userId": "oma-demo__publisher", "key": "Enter"}),

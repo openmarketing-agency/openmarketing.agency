@@ -2,104 +2,345 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "OMA Campaign",
   "type": "object",
-  "required": ["id", "name", "description", "orchestrator", "agents"],
+  "required": [
+    "id",
+    "name",
+    "description",
+    "orchestrator",
+    "agents"
+  ],
   "additionalProperties": false,
   "properties": {
-    "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])" },
-    "name": { "$ref": "#/$defs/text" },
-    "description": { "$ref": "#/$defs/text" },
-    "orchestrator": { "$ref": "#/$defs/orchestrator" },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])"
+    },
+    "name": {
+      "$ref": "#/$defs/text"
+    },
+    "description": {
+      "$ref": "#/$defs/text"
+    },
+    "orchestrator": {
+      "$ref": "#/$defs/orchestrator"
+    },
     "agents": {
-      "type": "array", "uniqueItems": true,
-      "items": { "$ref": "#/$defs/agent_id" },
-      "contains": { "$ref": "#/$defs/orchestrator" },
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/agent_id"
+      },
+      "contains": {
+        "$ref": "#/$defs/orchestrator"
+      },
       "maxContains": 1
     },
-    "goals": { "$ref": "#/$defs/text_list" },
-    "plans": { "$ref": "#/$defs/text_list" },
-    "integrations": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/properties/id" }, "description": "Integration IDs declared for workspace setup." },
-    "integration_connections": { "$ref": "#/$defs/integration_connections" },
-    "integration_connections_applied": { "type": "string", "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "readOnly": true },
-    "integration_connections_edit": { "type": "string", "pattern": "^[a-f0-9]{32}(?![\\s\\S])", "readOnly": true },
-    "ghost_connection_edit": { "type": "string", "pattern": "^[a-f0-9]{32}(?![\\s\\S])", "readOnly": true },
+    "goals": {
+      "$ref": "#/$defs/text_list"
+    },
+    "plans": {
+      "$ref": "#/$defs/text_list"
+    },
+    "integrations": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/properties/id"
+      },
+      "description": "Integration IDs declared for workspace setup."
+    },
+    "integration_connections": {
+      "$ref": "#/$defs/integration_connections"
+    },
+    "integration_connections_applied": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}(?![\\s\\S])",
+      "readOnly": true
+    },
+    "integration_connections_edit": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}(?![\\s\\S])",
+      "readOnly": true
+    },
+    "ghost_connection_edit": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}(?![\\s\\S])",
+      "readOnly": true
+    },
     "integration_categories": {
-      "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/text" },
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/text"
+      },
       "description": "Composio toolkit category labels for catalog discovery. Does not select or connect integrations."
     },
     "tool_plan": {
       "description": "Legacy task routes and coverage retained for existing schedules. The tool plan does not authorize external actions.",
-      "type": "object", "required": ["tasks"], "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "tasks"
+      ],
+      "additionalProperties": false,
       "properties": {
-        "tasks": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "type": "object" } },
-        "channels": { "type": "object" },
-        "checks": { "type": "object", "additionalProperties": { "$ref": "#/$defs/text" } }
+        "tasks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "type": "object"
+          }
+        },
+        "channels": {
+          "type": "object"
+        },
+        "checks": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/text"
+          }
+        }
       }
     },
-    "mode": { "enum": ["yolo", "approve", "control"], "default": "approve", "description": "Campaign automation and publishing policy; separate from lifecycle." },
-    "lifecycle_state": { "enum": ["paused", "pausing", "resumed"], "readOnly": true },
-    "kanban_board": { "type": "string", "pattern": "^campaign-[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])" },
-    "kanban_board_name": { "$ref": "#/$defs/text" },
-    "installation_state": { "enum": [null, "installing", "installed"], "readOnly": true },
-    "model": { "type": ["string", "object"], "description": "Native Hermes model shorthand or mapping." },
-    "agent": {
-      "type": "object", "additionalProperties": false,
-      "properties": { "reasoning_effort": { "enum": [null, false, "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] } }
+    "mode": {
+      "enum": [
+        "yolo",
+        "approve",
+        "control"
+      ],
+      "default": "approve",
+      "description": "Campaign automation and publishing policy; separate from lifecycle."
     },
-
-    "all-keys": { "$ref": "#/$defs/key_names", "readOnly": true },
-    "available-keys": { "$ref": "#/$defs/key_names", "readOnly": true },
-    "version": { "description": "Legacy template metadata. Not required or authored on new records." },
-    "playbook": { "description": "Legacy field; ignored. New records use the singleton playbook." }
+    "captcha_directories": {
+      "enum": [
+        "skip",
+        "ask"
+      ],
+      "default": "skip",
+      "description": "Directories whose form has a CAPTCHA: skip them (asked about once every other listing is done), or ask a person to clear each one in Approvals."
+    },
+    "lifecycle_state": {
+      "enum": [
+        "paused",
+        "pausing",
+        "resumed"
+      ],
+      "readOnly": true
+    },
+    "kanban_board": {
+      "type": "string",
+      "pattern": "^campaign-[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])"
+    },
+    "kanban_board_name": {
+      "$ref": "#/$defs/text"
+    },
+    "installation_state": {
+      "enum": [
+        null,
+        "installing",
+        "installed"
+      ],
+      "readOnly": true
+    },
+    "model": {
+      "type": [
+        "string",
+        "object"
+      ],
+      "description": "Native Hermes model shorthand or mapping."
+    },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reasoning_effort": {
+          "enum": [
+            null,
+            false,
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra"
+          ]
+        }
+      }
+    },
+    "all-keys": {
+      "$ref": "#/$defs/key_names",
+      "readOnly": true
+    },
+    "available-keys": {
+      "$ref": "#/$defs/key_names",
+      "readOnly": true
+    },
+    "version": {
+      "description": "Legacy template metadata. Not required or authored on new records."
+    },
+    "playbook": {
+      "description": "Legacy field; ignored. New records use the singleton playbook."
+    }
   },
   "$defs": {
     "integration_connections": {
-      "type": "object", "description": "Explicit sources by integration, with one shared Composio entry. Null entries preserve explicit disconnects. Older per-app Composio selections are accepted for compatibility.",
-      "propertyNames": { "$ref": "#/properties/id", "maxLength": 64 },
+      "type": "object",
+      "description": "Explicit sources by integration, with one shared Composio entry. Null entries preserve explicit disconnects. Older per-app Composio selections are accepted for compatibility.",
+      "propertyNames": {
+        "$ref": "#/properties/id",
+        "maxLength": 64
+      },
       "properties": {
         "composio": {
-          "type": "object", "required": ["source", "integrations"], "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "source",
+            "integrations"
+          ],
+          "additionalProperties": false,
           "properties": {
-            "source": { "const": "composio" },
-            "integrations": { "type": "array", "minItems": 1, "uniqueItems": true,
-              "items": { "$ref": "#/properties/id", "maxLength": 64 } }
+            "source": {
+              "const": "composio"
+            },
+            "integrations": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/properties/id",
+                "maxLength": 64
+              }
+            }
           }
         }
       },
-      "additionalProperties": { "$ref": "#/$defs/integration_connection" }
+      "additionalProperties": {
+        "$ref": "#/$defs/integration_connection"
+      }
     },
     "integration_connection": {
       "oneOf": [
-        { "type": "null" },
-        { "type": "object", "required": ["source"], "additionalProperties": false,
-          "properties": { "source": { "const": "composio" } } },
-        { "type": "object", "required": ["source", "endpoint_id"], "additionalProperties": false,
-          "properties": { "source": { "const": "external-mcp" }, "endpoint_id": { "type": "string", "pattern": "^(?:[a-z0-9]+(?:-[a-z0-9]+)*|workspace_[a-f0-9]{32})(?![\\s\\S])", "maxLength": 64 } } },
-        { "type": "object", "required": ["source", "url"], "additionalProperties": false,
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "source"
+          ],
+          "additionalProperties": false,
           "properties": {
-            "source": { "const": "external-mcp" },
-            "url": { "type": "string", "pattern": "^https://[a-z0-9.-]+(?:/[A-Za-z0-9._~/-]*)?(?![\\s\\S])", "maxLength": 2048 },
-            "headers": {
-              "type": "object", "maxProperties": 8,
-              "propertyNames": { "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}(?![\\s\\S])" },
-              "additionalProperties": { "type": "string", "pattern": "^(?:(?:Bearer|Basic) )?\\$\\{OMA_DIRECT_MCP_[A-Z0-9]+(?:_[A-Z0-9]+)*__[A-Z0-9][A-Z0-9_]{0,63}\\}(?![\\s\\S])", "maxLength": 160 }
+            "source": {
+              "const": "composio"
             }
-          } },
-        { "type": "object", "required": ["source", "instance_id", "app_id", "deployment_id"], "additionalProperties": false,
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "source",
+            "endpoint_id"
+          ],
+          "additionalProperties": false,
           "properties": {
-            "source": { "const": "oma-managed" },
-            "instance_id": { "type": "string", "pattern": "^inst_[a-f0-9]{12}(?![\\s\\S])" },
-            "app_id": { "$ref": "#/properties/id", "maxLength": 64 },
-            "deployment_id": { "type": "string", "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?![\\s\\S])" }
-          } }
+            "source": {
+              "const": "external-mcp"
+            },
+            "endpoint_id": {
+              "type": "string",
+              "pattern": "^(?:[a-z0-9]+(?:-[a-z0-9]+)*|workspace_[a-f0-9]{32})(?![\\s\\S])",
+              "maxLength": 64
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "source",
+            "url"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "source": {
+              "const": "external-mcp"
+            },
+            "url": {
+              "type": "string",
+              "pattern": "^https://[a-z0-9.-]+(?:/[A-Za-z0-9._~/-]*)?(?![\\s\\S])",
+              "maxLength": 2048
+            },
+            "headers": {
+              "type": "object",
+              "maxProperties": 8,
+              "propertyNames": {
+                "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}(?![\\s\\S])"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^(?:(?:Bearer|Basic) )?\\$\\{OMA_DIRECT_MCP_[A-Z0-9]+(?:_[A-Z0-9]+)*__[A-Z0-9][A-Z0-9_]{0,63}\\}(?![\\s\\S])",
+                "maxLength": 160
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "source",
+            "instance_id",
+            "app_id",
+            "deployment_id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "source": {
+              "const": "oma-managed"
+            },
+            "instance_id": {
+              "type": "string",
+              "pattern": "^inst_[a-f0-9]{12}(?![\\s\\S])"
+            },
+            "app_id": {
+              "$ref": "#/properties/id",
+              "maxLength": 64
+            },
+            "deployment_id": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?![\\s\\S])"
+            }
+          }
+        }
       ]
     },
-    "text": { "type": "string", "pattern": "\\S" },
-    "text_list": { "type": "array", "items": { "$ref": "#/$defs/text" } },
-    "agent_id": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*__[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])" },
-    "orchestrator": { "type": "string", "$ref": "#/$defs/agent_id", "pattern": "__orchestrator(?![\\s\\S])" },
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "text_list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "agent_id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*__[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])"
+    },
+    "orchestrator": {
+      "type": "string",
+      "$ref": "#/$defs/agent_id",
+      "pattern": "__orchestrator(?![\\s\\S])"
+    },
     "key_names": {
-      "type": "array", "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])" }
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])"
+      }
     }
   }
 }

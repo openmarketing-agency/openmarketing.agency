@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import json
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -31,9 +32,15 @@ _KEYS = {
 
 
 class LiveBrowserError(ValueError):
+    gone = False
+
     def __init__(self, status: int, message: str):
         super().__init__(message)
         self.status = status
+
+
+class _TabGone(LiveBrowserError):
+    gone = True
 
 
 def _publisher_profile(home: Path, campaign_id: str) -> Path:
@@ -184,6 +191,9 @@ class _ChromeTab:
         self._page.call("Input.dispatchKeyEvent", {"type": "keyDown", **common, **({"text": text} if text else {})})
         self._page.call("Input.dispatchKeyEvent", {"type": "keyUp", **common})
 
+    def touch(self) -> None:
+        pass  # Chrome keeps an idle tab open.
+
     def scroll(self, dy: int) -> None:
         self._page.call("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": 10, "y": 10, "deltaX": 0, "deltaY": dy})
 
@@ -229,7 +239,7 @@ class _CamofoxTab:
         response = requests.request(method, url, headers=self._headers, timeout=_TIMEOUT_S,
                                     **loopback_request_kwargs(url), **kwargs)
         if response.status_code == 404:
-            raise LiveBrowserError(409, f"The publisher's tab on {self._asked} is no longer open.")
+            raise _TabGone(409, f"The publisher's tab on {self._asked} is no longer open.")
         if not response.ok:
             raise LiveBrowserError(502, "The browser refused that action.")
         return response
@@ -242,7 +252,7 @@ class _CamofoxTab:
         for tab in reversed(self._tabs()):
             if _same_site(urlsplit(str(tab.get("url", ""))).hostname or "", self._asked) and tab.get("tabId"):
                 return str(tab["tabId"])
-        raise LiveBrowserError(409, f"The publisher's tab on {self._asked} is no longer open.")
+        raise _TabGone(409, f"The publisher's tab on {self._asked} is no longer open.")
 
     def _post(self, action: str, body: dict) -> None:
         self._call("POST", f"/tabs/{self._tab}/{action}", json={"userId": self._user, **body})
@@ -271,6 +281,10 @@ class _CamofoxTab:
     def scroll(self, dy: int) -> None:
         self._post("mouse-wheel", {"deltaY": dy})
 
+    def touch(self) -> None:
+        # Camofox closes a tab after five idle minutes; a screenshot does not count, a script call does.
+        self._post("evaluate", {"expression": "document.readyState"})
+
 
 def _tab(home: Path, campaign_id: str, step: dict):
     """The publisher's own browser: OMA's Camofox unless the campaign switched to the user's Chrome copy."""
@@ -284,11 +298,34 @@ def _step(home: Path, campaign_id: str, publication_id: str) -> dict:
     return step
 
 
+_TOUCH_EVERY_S = 60.0
+_touched: dict[tuple[str, str], float] = {}
+
+
+def keep_open(home: Path, campaign_id: str, step: dict) -> bool:
+    """Keep the asked tab open while a person is on the way or looking at it. False if it is already gone."""
+    key = (campaign_id, step.get("url", ""))
+    if time.monotonic() - _touched.get(key, -_TOUCH_EVERY_S) < _TOUCH_EVERY_S:
+        return True
+    try:
+        with _tab(home, campaign_id, step) as tab:
+            tab.touch()
+    except LiveBrowserError as exc:
+        return not exc.gone  # only a tab that is really gone stops the wait; a setup problem is reported elsewhere
+    except (OSError, TimeoutError):
+        return True
+    _touched[key] = time.monotonic()
+    return True
+
+
 def view(home: Path, campaign_id: str, publication_id: str) -> dict:
     """A current picture of the tab the publisher asked a person about."""
     step = _step(home, campaign_id, publication_id)
     try:
         with _tab(home, campaign_id, step) as tab:
+            if time.monotonic() - _touched.get((campaign_id, step.get("url", "")), -_TOUCH_EVERY_S) >= _TOUCH_EVERY_S:
+                tab.touch()
+                _touched[(campaign_id, step.get("url", ""))] = time.monotonic()
             return {**tab.picture(), "reason": step["reason"]}
     except (OSError, TimeoutError) as exc:
         raise LiveBrowserError(503, "The publisher's browser did not answer. Try again.") from exc
