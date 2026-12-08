@@ -543,6 +543,9 @@ def _halted_turn(tool_result: str) -> dict:
     (_CAMOFOX_DOWN, 75),
     # A real loop is an honest failure, never a clean exit booked as a protocol violation.
     (json.dumps({"error": "boom"}), 1),
+    # A successful call whose output mentions a refused connection (a log read) is a loop, not
+    # an outage: retrying it forever would never finish the card.
+    (json.dumps({"output": "worker.log: dial tcp 10.0.0.5:5432: connection refused", "exit_code": 0}), 1),
 ])
 def test_guardrail_halt_never_exits_clean_for_a_kanban_worker(tool_result, worker_exit):
     from hermes_cli.turn_exit import turn_exit_code

@@ -381,7 +381,9 @@ class ToolCallGuardrailController:
         signature = ToolCallSignature.from_call(tool_name, args)
         if failed is None:
             failed, _ = classify_tool_failure(tool_name, result)
-        self._unreachable[signature] = is_service_unreachable(result)
+        # Only a failed call can be an outage: a command that succeeded while printing
+        # "connection refused" (reading a log) proves its backend works.
+        self._unreachable[signature] = bool(failed) and is_service_unreachable(result)
         warnings = self.config.warnings_enabled
 
         if failed:

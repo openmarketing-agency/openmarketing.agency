@@ -176,9 +176,13 @@ def _resolve_budget_fallback(
     # dispatcher-owned worker owns the task: an in-process delegate_task child or cron run
     # inherits ``HERMES_KANBAN_TASK`` via os.environ but exhausting ITS budget must not
     # close the parent's run and release its claim (#112817).
+    # A guardrail halt settles through the worker's exit code instead (``turn_exit_code``: 75
+    # requeues an outage without counting a failure, 1 counts a loop), so a halt that lands on
+    # the last allowed iteration must not also close the run here as ``timed_out``.
     _kanban_task = (
         os.environ.get("HERMES_KANBAN_TASK")
-        if budget_exhausted and is_dispatcher_owned_worker_context() else None
+        if budget_exhausted and str(_turn_exit_reason) != "guardrail_halt"
+        and is_dispatcher_owned_worker_context() else None
     )
     # If running as a kanban worker, signal the dispatcher that the worker could not complete (rather than
     # treating it as a protocol violation). This applies whether the user-facing fallback came from the
