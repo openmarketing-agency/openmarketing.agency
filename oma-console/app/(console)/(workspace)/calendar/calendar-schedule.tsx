@@ -4,7 +4,7 @@
 
 import { useActionState, useId, useState } from "react";
 import { updateCampaignPublicationAction } from "@/app/actions/workspace";
-import { Button } from "@/components/ui/button";
+import { Cushion } from "@/components/design-system";
 import type { CalendarPublication } from "@/lib/server/agent-publications";
 
 function localInput(instant: Date) {
@@ -34,11 +34,11 @@ export function CalendarSchedule({ publication, zone }: { publication: CalendarP
     <input type="hidden" name="status" value={status} />
     <label htmlFor={inputId}>{scheduledAt ? "Move release time" : "Set release time"} <span>({zone})</span></label>
     <div>
-      <input id={inputId} type="datetime-local" value={localTime} required disabled={pending}
+      <input className="ds-input" id={inputId} type="datetime-local" value={localTime} required disabled={pending}
         onChange={(event) => setLocalTime(event.target.value)} />
-      <Button type="submit" size="sm" disabled={pending || !localTime}>{pending ? "Saving…" : "Save time"}</Button>
+      <Cushion type="submit" tone="navy" size="control" disabled={pending || !localTime}>{pending ? "Saving…" : "Save time"}</Cushion>
     </div>
-    {(inputError || result.error) && <p role="alert" className="form-error">{inputError || result.error}</p>}
+    {(inputError || result.error) && <p role="alert" className="ds-problem">{inputError || result.error}</p>}
     {result.message && <p role="status">{result.message}</p>}
   </form>;
 }

@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { ArrowUpRight, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { Button } from "@/components/ui/button";
+import { Cushion } from "@/components/design-system";
 import { approvalPath } from "@/lib/console-links";
 import type { CalendarPublication, PublicationCalendar } from "@/lib/server/agent-publications";
 import { CalendarSchedule } from "./calendar-schedule";
@@ -76,19 +76,19 @@ export function CalendarView({ month, days, campaigns, campaign, calendar, error
         <p>Every saved publication on the day it goes live, in your time zone ({zone}).</p>
       </div>
       <nav className="calendar-month" aria-label="Month">
-        <Button asChild variant="outline" size="icon"><Link href={calendarHref(shiftMonth(month, -1), campaign)} aria-label="Previous month">
-          <ChevronLeft aria-hidden="true" /></Link></Button>
+        <Cushion asChild size="control" className="calendar-step"><Link href={calendarHref(shiftMonth(month, -1), campaign)} aria-label="Previous month">
+          <ChevronLeft size={18} strokeWidth={2.6} aria-hidden="true" /></Link></Cushion>
         <strong>{title}</strong>
-        <Button asChild variant="outline" size="icon"><Link href={calendarHref(shiftMonth(month, 1), campaign)} aria-label="Next month">
-          <ChevronRight aria-hidden="true" /></Link></Button>
-        <Button asChild variant="ghost" size="sm"><Link href={calendarHref(today.slice(0, 7), campaign)}>Today</Link></Button>
+        <Cushion asChild size="control" className="calendar-step"><Link href={calendarHref(shiftMonth(month, 1), campaign)} aria-label="Next month">
+          <ChevronRight size={18} strokeWidth={2.6} aria-hidden="true" /></Link></Cushion>
+        <Cushion asChild size="control"><Link href={calendarHref(today.slice(0, 7), campaign)}>Today</Link></Cushion>
       </nav>
     </header>
     {campaigns.length > 1 && <nav className="calendar-campaigns" aria-label="Campaign">
       <Link href={calendarHref(month)} aria-current={!campaign ? "page" : undefined}>All campaigns</Link>
       {campaigns.map(({ id, name }) => <Link key={id} href={calendarHref(month, id)} aria-current={campaign === id ? "page" : undefined}>{name}</Link>)}
     </nav>}
-    {error && <p role="alert" className="form-error">{error}</p>}
+    {error && <p role="alert" className="ds-problem">{error}</p>}
     {calendar.truncated && <p className="calendar-note">Only the first 500 publications are shown. Choose one campaign to see the rest.</p>}
     {calendar.unavailableCampaigns.length > 0 && <p className="calendar-note">
       Couldn’t read publications for {calendar.unavailableCampaigns.join(", ")}.</p>}
@@ -133,7 +133,7 @@ function PublicationDetail({ item, zone, full, onClose }: {
   return <aside className="calendar-detail" aria-label="Publication">
     <div className="calendar-detail-heading">
       <span className="calendar-status" data-status={item.status}>{statusLabels[item.status]}</span>
-      <Button type="button" variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X aria-hidden="true" /></Button>
+      <button type="button" className="ds-icon-btn" aria-label="Close" onClick={onClose}><X size={17} strokeWidth={2.4} aria-hidden="true" /></button>
     </div>
     <h2>{headline(item)}</h2>
     <dl>
@@ -145,14 +145,14 @@ function PublicationDetail({ item, zone, full, onClose }: {
     </dl>
     {item.excerpt && <p className="calendar-excerpt">{item.excerpt}{item.excerpt.length >= 280 && "…"}</p>}
     {item.mediaCount > 0 && <p className="calendar-note">{item.mediaCount} media file{item.mediaCount === 1 ? "" : "s"}</p>}
-    {item.error && <p className="form-error">{item.error}</p>}
+    {item.error && <p className="ds-problem">{item.error}</p>}
     {item.status === "draft" && <p className="calendar-note">A draft still needs its exact destination before it can be approved.</p>}
     {item.scheduleEditable && <CalendarSchedule key={`${item.id}:${item.scheduleVersion}`} publication={item} zone={zone} />}
     <div className="calendar-detail-actions">
-      {item.status === "pending_approval" && <Button asChild><Link href={approvalPath(item.campaignId, item.id)}>Review and approve</Link></Button>}
-      {item.status !== "draft" && item.status !== "pending_approval" && <Button asChild variant="outline">
-        <Link href={approvalPath(item.campaignId, item.id)}>Open in Approvals</Link></Button>}
-      {item.url && <Button asChild variant="outline"><a href={item.url} target="_blank" rel="noreferrer">View live <ArrowUpRight aria-hidden="true" /></a></Button>}
+      {item.status === "pending_approval" && <Cushion asChild tone="navy" size="control"><Link href={approvalPath(item.campaignId, item.id)}>Review and approve</Link></Cushion>}
+      {item.status !== "draft" && item.status !== "pending_approval" && <Cushion asChild size="control">
+        <Link href={approvalPath(item.campaignId, item.id)}>Open in Approvals</Link></Cushion>}
+      {item.url && <Cushion asChild size="control"><a href={item.url} target="_blank" rel="noreferrer">View live <ArrowUpRight size={16} strokeWidth={2.4} aria-hidden="true" /></a></Cushion>}
     </div>
   </aside>;
 }
