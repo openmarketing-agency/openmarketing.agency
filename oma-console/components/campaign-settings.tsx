@@ -2,10 +2,23 @@
 
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useRef, useState, type ReactNode } from "react";
 import { deployCampaignAction, saveCampaignSettingsAction } from "@/app/actions/workspace";
 import { Cushion } from "@/components/design-system";
 import type { CampaignConfiguration } from "@/lib/server/agent-workspace";
+import { keyFieldLabel, ModelPicker, pickerTakesKey, useModelCatalog } from "@/components/model-picker";
+
+function CampaignField({ id, label, hint, wide = false, children }: {
+  id: string; label: string; hint?: string; wide?: boolean; children: ReactNode;
+}) {
+  return (
+    <div className="campaign-model-field" data-wide={wide || undefined}>
+      <label htmlFor={id}>{label}</label>
+      {children}
+      {hint && <p id={id + "-hint"}>{hint}</p>}
+    </div>
+  );
+}
 
 export function CampaignSettings({
   campaignId, configuration, firstStart = false, canStart = true, running = false,
@@ -17,10 +30,13 @@ export function CampaignSettings({
   /** A running campaign pauses briefly while a change syncs. */
   running?: boolean;
 }) {
-  const [provider, setProvider] = useState(configuration.provider);
-  const [modelId, setModelId] = useState(configuration.modelId);
-  const [baseUrl, setBaseUrl] = useState(configuration.baseUrl);
+  const [selection, setSelection] = useState({
+    provider: configuration.provider, modelId: configuration.modelId, baseUrl: configuration.baseUrl,
+  });
+  const { provider, modelId, baseUrl } = selection;
   const modelKey = useRef<HTMLInputElement>(null);
+  const { catalog, failed, reload, refreshing } = useModelCatalog();
+  const takesKey = pickerTakesKey(catalog, selection);
   const [result, action, pending] = useActionState((firstStart ? deployCampaignAction : saveCampaignSettingsAction).bind(null, campaignId), {});
   const saved = configuration;
   const modelMatches = provider.trim() === saved.provider
@@ -28,10 +44,10 @@ export function CampaignSettings({
   const override = Boolean(saved.provider || saved.modelId || saved.baseUrl);
   const [editing, setEditing] = useState(false);
   const host = (() => { try { return saved.baseUrl ? new URL(saved.baseUrl).host : ""; } catch { return saved.baseUrl; } })();
+  const savedName = catalog?.providers.find((row) => row.provider === saved.provider && row.id !== "custom"
+    && (saved.provider !== "custom" || row.baseUrl === saved.baseUrl))?.name ?? saved.provider;
   function useWorkspaceModel() {
-    setProvider("");
-    setModelId("");
-    setBaseUrl("");
+    setSelection({ provider: "", modelId: "", baseUrl: "" });
     if (modelKey.current) modelKey.current.value = "";
   }
 
@@ -44,7 +60,7 @@ export function CampaignSettings({
             <span className="set-text">
               <strong>{override ? saved.modelId || "Custom model" : "Same model as the rest of your workspace"}</strong>
               <span>{override
-                ? [saved.provider, host, saved.hasModelKey ? "API key saved" : "No API key"].filter(Boolean).join(" · ")
+                ? [savedName, host, saved.hasModelKey ? "API key saved" : "No API key"].filter(Boolean).join(" · ")
                 : "You can run this campaign on a different one."}</span>
             </span>
             <Cushion type="button" tone="white" className="set-go" aria-expanded={editing} aria-controls="campaign-model-form"
@@ -58,28 +74,20 @@ export function CampaignSettings({
               <p className="set-fine">Leave the fields blank to use your workspace’s model.
                 {(provider || modelId || baseUrl) && <> <button type="button" className="set-quiet" onClick={useWorkspaceModel}>Use the workspace model</button></>}
               </p>
-              <div className="set-fields">
-                <label>Provider
-                  <input className="ds-input" name="provider" value={provider} onChange={(event) => setProvider(event.target.value)}
-                    placeholder="custom" maxLength={80} spellCheck={false} />
-                </label>
-                <label>Model ID
-                  <input className="ds-input" name="modelId" value={modelId} onChange={(event) => setModelId(event.target.value)}
-                    placeholder="model-id" maxLength={200} spellCheck={false} />
-                </label>
+              <div className="set-fields campaign-model-fields">
+                <ModelPicker idPrefix="campaign-model" catalog={catalog} failed={failed} reload={reload} refreshing={refreshing}
+                  value={selection} onChange={setSelection} Field={CampaignField} optional />
               </div>
-              <label>Base URL
-                <input className="ds-input" name="baseUrl" type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)}
-                  placeholder="https://provider.example.com/v1" maxLength={2048} />
-              </label>
-              <label>Model API key
-                <input className="ds-input" name="modelKey" type="password" ref={modelKey} autoComplete="new-password" maxLength={4096}
-                  aria-describedby="model-api-key-hint" />
-              </label>
+              {takesKey ? <>
+                <label>{keyFieldLabel(catalog, selection, "Model API key")}
+                  <input className="ds-input" name="modelKey" type="password" ref={modelKey} autoComplete="new-password" maxLength={4096}
+                    aria-describedby="model-api-key-hint" />
+                </label>
               <p id="model-api-key-hint" className="set-fine">
                 {saved.hasModelKey ? "Leave blank to keep the saved key for this model."
                   : "Enter a key if this model needs one."}
               </p>
+              </> : <input type="hidden" name="modelKey" value="" />}
             </fieldset>
             {running && <p className="set-fine" role="note">Saving briefly pauses the campaign. It resumes once the agents have synced.</p>}
             {result.error && <p className="cmp-problem" role="alert">{result.error}</p>}

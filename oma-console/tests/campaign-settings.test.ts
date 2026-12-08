@@ -51,6 +51,17 @@ test("saves a campaign's YAML settings, then POSTs only the requested credential
       response.end(JSON.stringify(changes));
       return;
     }
+    if (request.method === "GET" && request.url === "/workspace/agents/model-catalog") {
+      response.end(JSON.stringify({ providers: [
+        { id: "openai-api", name: "OpenAI API", provider: "openai-api", auth: "api_key", signedIn: false,
+          canSignIn: false, models: [], needsBaseUrl: false, baseUrl: "" },
+        { id: "openai-codex", name: "OpenAI Codex", provider: "openai-codex", auth: "account", signedIn: false,
+          canSignIn: true, models: ["gpt-5.5"], needsBaseUrl: false, baseUrl: "" },
+        { id: "custom", name: "Custom OpenAI-compatible endpoint", provider: "custom", auth: "api_key", signedIn: false,
+          canSignIn: false, models: [], needsBaseUrl: true, baseUrl: "" },
+      ] }));
+      return;
+    }
     if (request.method === "GET" && request.url === "/workspace") {
       response.end(JSON.stringify({
         brands: [], playbooks: [], agents: [], skipped: 0,
@@ -104,6 +115,14 @@ test("saves a campaign's YAML settings, then POSTs only the requested credential
   const input = { ...fields, revision: inputRevision, modelKey: "fixture-model" };
   assert.ok((await saveCampaignConfiguration("seo", { ...input, baseUrl: "http://unrelated.example.test" })).error);
   assert.ok((await saveCampaignConfiguration("seo", { ...input, revision: configuration.revision })).error);
+  // Overrides choose from the agent's catalog: account providers take no key and must be signed in first.
+  assert.match((await saveCampaignConfiguration("seo", { ...input, provider: "unknown-provider" })).error ?? "",
+    /Choose a provider from the list/);
+  assert.match((await saveCampaignConfiguration("seo", { ...input, provider: "openai-codex", baseUrl: "" })).error ?? "",
+    /uses account sign-in, not an API key/);
+  assert.match((await saveCampaignConfiguration("seo", { ...input, provider: "openai-codex", baseUrl: "", modelKey: "" }))
+    .error ?? "", /Sign in to OpenAI Codex first/);
+  assert.ok((await saveCampaignConfiguration("seo", { ...input, provider: "custom", baseUrl: "" })).error);
   assert.equal(requests.length, 0);
   // Invalid tool IDs block saving; unconnected integrations only warn when starting.
   integrationConfigInvalid = true;

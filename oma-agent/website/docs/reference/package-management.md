@@ -320,6 +320,13 @@ cd hermes-agent
 For isolated development, select a separate data home before the first PM
 command. Keep the same values when returning to this checkout.
 
+In the OMA distribution, activation and `scripts/run-in-hermes-env` never use
+the account's own Hermes: an unset `HERMES_HOME`, or one at or inside
+`~/.hermes` (a Hermes agent's shell exports one), becomes `~/.oma-agent-dev`
+with its tool store in `~/.oma-agent-dev/tools`, and a `HERMES_RUNTIME_DIR`
+inside `~/.hermes` moves to `$HERMES_HOME/tools`. Other explicit values are
+kept. `deactivate` restores the previous values.
+
 Bash, from the repository root:
 
 ```bash

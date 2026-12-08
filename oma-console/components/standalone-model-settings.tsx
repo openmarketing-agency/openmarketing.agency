@@ -10,17 +10,9 @@ import type { StandaloneModels } from "@/lib/server/agent-workspace";
 import { Check } from "lucide-react";
 import { CamofoxSettings } from "@/components/camofox-settings";
 import { Cushion, logos } from "@/components/design-system";
+import { keyFieldLabel, ModelPicker, pickerTakesKey, useModelCatalog } from "@/components/model-picker";
 
 import "./standalone-model-settings.css";
-
-const providers = [
-  ["openrouter", "OpenRouter"],
-  ["openai-api", "OpenAI API"],
-  ["openai-codex", "OpenAI Codex"],
-  ["anthropic", "Anthropic"],
-  ["gemini", "Google Gemini"],
-  ["custom", "Custom OpenAI-compatible provider"],
-];
 
 const reasoningOptions = [
   ["", "Provider default"],
@@ -34,16 +26,12 @@ const reasoningOptions = [
   ["ultra", "Ultra"],
 ] as const;
 
-// Shown as the base URL placeholder for providers with a well-known endpoint.
-const baseUrlExamples: Record<string, string> = {
-  openrouter: "https://openrouter.ai/api/v1",
-  "openai-api": "https://api.openai.com/v1",
-};
-
 /** One labelled control. A hint renders as `${id}-hint`, which the control references. */
-function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: ReactNode }) {
+function Field({ id, label, hint, wide = false, children }: {
+  id: string; label: string; hint?: string; wide?: boolean; children: ReactNode;
+}) {
   return (
-    <div className="ds-field">
+    <div className="ds-field" data-wide={wide || undefined}>
       <label htmlFor={id}>{label}</label>
       {children}
       {hint && <small id={id + "-hint"}>{hint}</small>}
@@ -51,16 +39,14 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
   );
 }
 
-const providerNames: Record<string, string> = { ...Object.fromEntries(providers), composio: "Composio" };
-
 /** What a saved selection runs on: the provider's name and logo, and the model. */
-function Mini({ label, provider, detail }: { label: string; provider: string; detail: string }) {
+function Mini({ label, provider, detail, name }: { label: string; provider: string; detail: string; name?: string }) {
   const logo = logos[provider]?.src;
   return (
     <div className="ds-mini">
       <span>{label}</span>
       {/* eslint-disable-next-line @next/next/no-img-element -- a small SVG from the design system */}
-      <b>{logo ? <img src={logo} alt="" /> : provider && <i className="ds-mini-blank" aria-hidden="true" />}{providerNames[provider] ?? (provider || "Not set up")}</b>
+      <b>{logo ? <img src={logo} alt="" /> : provider && <i className="ds-mini-blank" aria-hidden="true" />}{name ?? (provider || "Not set up")}</b>
       <em>{detail}</em>
     </div>
   );
@@ -79,9 +65,14 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
     startTransition(() => router.refresh());
   }, [actionRevision, router]);
   const current = actionRevision !== supersededRevision ? result.models ?? models : models;
-  const [provider, setProvider] = useState(models.default.provider || models.maintenance.provider);
-  const [modelId, setModelId] = useState(models.default.modelId || models.maintenance.modelId);
-  const [baseUrl, setBaseUrl] = useState(models.default.baseUrl || models.maintenance.baseUrl);
+  const [selection, setSelection] = useState({
+    provider: models.default.provider || models.maintenance.provider,
+    modelId: models.default.modelId || models.maintenance.modelId,
+    baseUrl: models.default.baseUrl || models.maintenance.baseUrl,
+  });
+  const { catalog, failed, reload, refreshing: refreshingModels } = useModelCatalog();
+  const takesKey = pickerTakesKey(catalog, selection);
+  const providerName = (provider: string) => catalog?.providers.find((row) => row.provider === provider && row.id !== "custom")?.name;
   const [reasoningEffort, setReasoningEffort] = useState<string>(models.default.reasoningEffort);
   const [composioUrl, setComposioUrl] = useState(models.composioUrl);
   // A saved key stays in the profile; ask again only for a new or changed URL.
@@ -96,9 +87,11 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
           <h3 id="standalone-model-heading">Default and maintenance agents</h3>
           <p className="ds-lead">The model your agents think with, and the one that keeps things tidy in the background.</p>
           <div className="ds-three" aria-label="Current agent models">
-            <Mini label="Default" provider={current.default.provider} detail={current.default.modelId || "No model selected"} />
-            <Mini label="Maintenance" provider={current.maintenance.provider} detail={current.maintenance.modelId || "No model selected"} />
-            <Mini label="Tools" provider={current.composioUrl ? "composio" : ""}
+            <Mini label="Default" provider={current.default.provider} name={providerName(current.default.provider)}
+              detail={current.default.modelId || "No model selected"} />
+            <Mini label="Maintenance" provider={current.maintenance.provider} name={providerName(current.maintenance.provider)}
+              detail={current.maintenance.modelId || "No model selected"} />
+            <Mini label="Tools" provider={current.composioUrl ? "composio" : ""} name={current.composioUrl ? "Composio" : undefined}
               detail={composioHost ? composioHost.host + composioHost.pathname.replace(/\/$/, "") : "Composio isn’t set up"} />
           </div>
         </section>
@@ -106,36 +99,20 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
       <fieldset className="ds-panel ds-section" disabled={pending}>
         <legend className="sr-only">Model</legend>
         <h3 aria-hidden="true">Model</h3>
-        <p className="ds-lead">Agents use this provider, model and key.{setup ? "" : " Leave the key blank to keep the saved one."}</p>
+        <p className="ds-lead">Agents use this provider, model and key.{setup || !takesKey ? "" : " Leave the key blank to keep the saved one."}</p>
         <div className="ds-two">
-          <Field id="standalone-provider" label="Provider">
-            <input className="ds-input" id="standalone-provider" name="provider" list="standalone-providers" value={provider}
-              onChange={(event) => {
-                const next = event.target.value;
-                if (next !== models.default.provider) setBaseUrl("");
-                setProvider(next);
-              }} maxLength={80} placeholder="openrouter" required spellCheck={false} />
-            <datalist id="standalone-providers">
-              {providers.filter(([id]) => !setup || id !== "openai-codex")
-                .map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </datalist>
-          </Field>
-          <Field id="standalone-model" label="Model ID">
-            <input className="ds-input" id="standalone-model" name="modelId" value={modelId} onChange={(event) => setModelId(event.target.value)}
-              maxLength={200} placeholder="deepseek/deepseek-v4.1-flash" required spellCheck={false} />
-          </Field>
+          <ModelPicker idPrefix="standalone" catalog={catalog} failed={failed} reload={reload} refreshing={refreshingModels}
+            value={selection} onChange={setSelection} Field={Field} />
         </div>
-        <Field id="standalone-base-url" label="Provider base URL">
-          <input className="ds-input" id="standalone-base-url" name="baseUrl" type="url" value={baseUrl}
-            onChange={(event) => setBaseUrl(event.target.value)} placeholder={baseUrlExamples[provider] ?? "https://provider.example.com/v1"}
-            maxLength={2048} required />
-        </Field>
         <div className="ds-two">
-          <Field id="standalone-model-key" label="Provider API key" hint={setup ? undefined : "Saved. Leave blank to keep it."}>
-            <input className="ds-input" id="standalone-model-key" name="modelKey" type="password" autoComplete="new-password"
-              maxLength={4096} required={setup} aria-describedby={setup ? undefined : "standalone-model-key-hint"}
-              placeholder={setup ? undefined : "••••••••••••"} />
-          </Field>
+          {takesKey ? (
+            <Field id="standalone-model-key" label={keyFieldLabel(catalog, selection, "Provider API key")}
+              hint={setup ? undefined : "Saved. Leave blank to keep it."}>
+              <input className="ds-input" id="standalone-model-key" name="modelKey" type="password" autoComplete="new-password"
+                maxLength={4096} required={setup} aria-describedby={setup ? undefined : "standalone-model-key-hint"}
+                placeholder={setup ? undefined : "••••••••••••"} />
+            </Field>
+          ) : <input type="hidden" name="modelKey" value="" />}
           <Field id="standalone-reasoning" label="Reasoning effort">
             <select className="ds-input" id="standalone-reasoning" name="reasoningEffort"
               value={reasoningEffort} onChange={(event) => setReasoningEffort(event.target.value)}>

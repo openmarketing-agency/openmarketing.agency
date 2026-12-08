@@ -8,6 +8,10 @@
 .external-mcps-list .ds-problem { margin-top: 4px; }
 .external-mcps-submit { margin-left: auto; }
 .external-mcps-off { margin: 0; }
+.external-mcps-auth { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0; border: 0; }
+.external-mcps-auth legend { width: 100%; margin-bottom: 6px; padding: 0; color: var(--ds-ink); font-size: 14px; font-weight: 800; }
+.external-mcps-auth label { display: inline-flex; align-items: center; gap: 8px; color: var(--ds-body); font-size: 14px; font-weight: 600; cursor: pointer; }
+.external-mcps-auth input { width: 16px; height: 16px; margin: 0; accent-color: var(--ds-ink); }
 @media (max-width: 640px) {
   .external-mcps .ds-two { grid-template-columns: minmax(0, 1fr); }
   .external-mcps-list .ds-item > .external-mcps-actions { margin-left: 0; }

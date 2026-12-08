@@ -29,6 +29,15 @@ def turn_exit_code(
         return 1
     if result.get("interrupted"):
         return 130
+    if kanban_worker and result.get("turn_exit_reason") == "guardrail_halt":
+        # The tool-loop guardrail stopped the turn: the card is unfinished, so rc=0 would book a
+        # bogus protocol violation. A backend outage (the browser's VM stopped) is not the card's
+        # failure: requeue it without counting one, so it resumes once the service is back.
+        guardrail = result.get("guardrail")
+        if isinstance(guardrail, dict) and guardrail.get("service_unreachable") is True:
+            from hermes_cli.kanban_db import KANBAN_RATE_LIMIT_EXIT_CODE
+            return KANBAN_RATE_LIMIT_EXIT_CODE
+        return 1
     if not (result.get("failed") or result.get("partial") or result.get("completed") is False):
         return 0
     if kanban_worker:

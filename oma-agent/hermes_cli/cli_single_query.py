@@ -88,11 +88,7 @@ def _run_kanban_goal_loop_q(cli: HermesCLI, first_response: str, run_turn=None, 
             print(resp)
         # Carry failed/failure_reason so run_kanban_goal_loop can stop on a failed
         # worker turn instead of grinding out empty continuation turns (#91264).
-        return {
-            "response": resp or "",
-            "failed": result.get("failed", False) if isinstance(result, dict) else False,
-            "failure_reason": result.get("failure_reason") if isinstance(result, dict) else None,
-        }
+        return _goal_turn_report(resp, result)
 
     def _task_status() -> str | None:
         with _kbc.connect_closing() as c:
@@ -120,7 +116,23 @@ def _run_kanban_goal_loop_chat(cli: HermesCLI, first_response: str) -> None:
         logger.info("%s", msg)
         print(msg, flush=True)
 
-    _run_kanban_goal_loop_q(cli, first_response, run_turn=lambda p: cli.chat(p) or "", log=_log)
+    def _chat_turn(prompt: str) -> dict:
+        response = cli.chat(prompt) or ""
+        return _goal_turn_report(response, getattr(cli, "_last_turn_result", None))
+
+    _run_kanban_goal_loop_q(cli, first_response, run_turn=_chat_turn, log=_log)
+
+
+def _goal_turn_report(response: str, result) -> dict:
+    """A goal-loop continuation's outcome. Any turn that would not exit 0 (a failure, an outage
+    halt the dispatcher requeues with exit 75) stops the loop before the judge can block the card."""
+    if not isinstance(result, dict):
+        return {"response": response or "", "failed": False, "failure_reason": None}
+    return {
+        "response": response or "",
+        "failed": _single_query_exit_code(result) != 0,
+        "failure_reason": result.get("failure_reason") or result.get("turn_exit_reason"),
+    }
 
 
 def _sync_cli_session_id_from_agent(cli) -> None:

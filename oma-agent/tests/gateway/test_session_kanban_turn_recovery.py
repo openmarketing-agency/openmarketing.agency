@@ -78,3 +78,22 @@ def test_unprovable_claim_denies_retry_and_goal_continuation(tmp_path, monkeypat
 
     assert result["failed"] and len(agent.calls) == 1 and goal_calls == []
     assert session_kanban.worker_exit_code(path, context) == kb.KANBAN_RATE_LIMIT_EXIT_CODE
+
+
+def test_an_outage_halt_in_a_goal_continuation_stops_before_the_judge(tmp_path, monkeypatch):
+    """A settled first turn, then a continuation the guardrail halted on an unreachable backend:
+    the loop must stop without judging or blocking, so the worker's exit 75 requeues the card."""
+    path, context, frame = _claimed_frame(tmp_path, monkeypatch, goal_mode=True)
+    judged = []
+    monkeypatch.setattr("hermes_cli.goals.judge_goal",
+                        lambda *a, **k: judged.append(a) or ("continue", "keep going", False, False, False))
+    halted = {"completed": True, "final_response": "Stopped: browser unreachable.",
+              "turn_exit_reason": "guardrail_halt", "guardrail": {"service_unreachable": True}}
+    agent = _Agent([{"completed": True, "final_response": "step one"}, halted])
+
+    session_kanban.run_worker_turns(agent, frame, [])
+
+    assert len(agent.calls) == 2 and len(judged) == 1  # judged the first turn only
+    with connect_closing(path) as conn:
+        assert kb.get_task(conn, context["task_id"]).status == "running"
+    assert session_kanban.worker_exit_code(path, context) == kb.KANBAN_RATE_LIMIT_EXIT_CODE

@@ -1,14 +1,22 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Plus, Server } from "lucide-react";
 
 import { Cushion } from "@/components/design-system";
 import "./external-mcp-manager.css";
-import type { ExternalMcps } from "@/lib/server/external-mcp-http";
+import type { ExternalMcpFlow, ExternalMcps } from "@/lib/server/external-mcp-http";
 
 type Endpoint = ExternalMcps["endpoints"][number];
 const api = "/api/external-mcps";
+// The authorization leaves the page; this remembers which flow to finish when the provider sends the owner back.
+const pendingFlowKey = "oma-external-mcp-oauth";
+const returnCopy: Record<string, string> = {
+  denied: "Authorization was declined at the provider.",
+  expired: "This authorization expired. Start again.",
+  invalid: "The provider returned an invalid authorization response. Start again.",
+  "signed-out": "Sign in to Console, then authorize the endpoint again.",
+};
 
 async function registry(signal?: AbortSignal, body?: object): Promise<ExternalMcps> {
   const response = await fetch(api, { cache: "no-store", signal, ...(body && {
@@ -25,6 +33,11 @@ function status(entry: Endpoint) {
   return "Not tested yet";
 }
 
+function authentication(entry: Endpoint) {
+  if (entry.auth === "oauth") return entry.authorized ? "Authorized with OAuth" : "OAuth authorization needed";
+  return entry.has_headers ? "Authentication headers saved" : "No authentication headers";
+}
+
 export function ExternalMcpManager() {
   const [data, setData] = useState<ExternalMcps>();
   const [error, setError] = useState("");
@@ -33,6 +46,7 @@ export function ExternalMcpManager() {
   const [headerCount, setHeaderCount] = useState(0);
   const [confirm, setConfirm] = useState<string>();
   const [notice, setNotice] = useState("");
+  const [authMode, setAuthMode] = useState<"headers" | "oauth">("headers");
   const busy = Boolean(working);
 
   useEffect(() => {
@@ -42,6 +56,68 @@ export function ExternalMcpManager() {
     });
     return () => controller.abort();
   }, [attempt]);
+
+  /** Poll until the Workspace has exchanged the code and listed the endpoint's tools. */
+  const finish = useCallback(async (id: string, flow: ExternalMcpFlow) => {
+    setWorking("Finishing authorization…");
+    setError("");
+    try {
+      let current = flow;
+      for (let tries = 0; current.status === "starting" && tries < 60; tries++) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const result = await registry(undefined, { action: "oauth-status", id, flow_id: current.flow_id });
+        setData(result);
+        current = result.flow ?? current;
+      }
+      if (current.status === "approved") setNotice("Endpoint authorized. Choose it by name in Campaign Tools.");
+      else setError(current.status === "error" ? "Authorization failed. The endpoint must support MCP OAuth with dynamic client registration."
+        : "Authorization is taking longer than expected. Refresh to check its status.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Couldn’t confirm the authorization.");
+    } finally {
+      setWorking("");
+    }
+  }, []);
+
+  useEffect(() => {
+    // Deferred so React's development double-run of effects reads the return state once.
+    const timer = setTimeout(() => {
+      const result = new URLSearchParams(window.location.search).get("oauth");
+      if (!result) return;
+      const pending = sessionStorage.getItem(pendingFlowKey);
+      sessionStorage.removeItem(pendingFlowKey);
+      window.history.replaceState(null, "", window.location.pathname);
+      let saved: { id?: string; flow_id?: string } = {};
+      try { saved = JSON.parse(pending ?? "{}"); } catch { /* treated as no pending flow */ }
+      if (result === "returned" && saved.id && saved.flow_id) {
+        void finish(saved.id, { flow_id: saved.flow_id, status: "starting", authorization_url: null });
+      } else if (returnCopy[result]) {
+        setError(returnCopy[result]);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [finish]);
+
+  async function authorize(entry: Endpoint) {
+    setWorking("Starting authorization…");
+    setError("");
+    setNotice("");
+    try {
+      const result = await registry(undefined, { action: "authorize", id: entry.id });
+      setData(result);
+      const flow = result.flow;
+      if (flow?.status === "authorization_required" && flow.authorization_url) {
+        sessionStorage.setItem(pendingFlowKey, JSON.stringify({ id: entry.id, flow_id: flow.flow_id }));
+        window.location.assign(flow.authorization_url);
+        return;
+      }
+      setWorking("");
+      if (flow) await finish(entry.id, flow);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Couldn’t start the authorization.");
+      setWorking("");
+    }
+  }
 
   async function act(body: object, pending: string) {
     setWorking(pending);
@@ -67,7 +143,7 @@ export function ExternalMcpManager() {
       setError("Enter a name for this External MCP.");
       return;
     }
-    const values = Array.from({ length: headerCount }, (_, index) => [
+    const values = authMode === "oauth" ? [] : Array.from({ length: headerCount }, (_, index) => [
       String(fields.get(`header-name-${index}`)).trim().toLowerCase(), String(fields.get(`header-value-${index}`)),
     ]);
     if (new Set(values.map(([name]) => name)).size !== values.length) {
@@ -75,10 +151,12 @@ export function ExternalMcpManager() {
       return;
     }
     if (await act({ action: "register", name, url: String(fields.get("url")).trim(),
-      headers: Object.fromEntries(values) }, "Adding External MCP…")) {
+      ...(authMode === "oauth" ? { auth: "oauth" } : { headers: Object.fromEntries(values) }) }, "Adding External MCP…")) {
       form.reset();
       setHeaderCount(0);
-      setNotice("External MCP added. Test it here, or choose it by name in Campaign Tools.");
+      setNotice(authMode === "oauth" ? "External MCP added. Authorize it to finish connecting."
+        : "External MCP added. Test it here, or choose it by name in Campaign Tools.");
+      setAuthMode("headers");
     }
   }
 
@@ -105,7 +183,7 @@ export function ExternalMcpManager() {
               <strong>{entry.name}</strong>
               <span className="external-mcps-url">{entry.url}</span>
               <span data-tone={entry.status === "ready" ? "good" : entry.status === "failed" ? "warn" : undefined}>
-                {status(entry)} · {entry.has_headers ? "Authentication headers saved" : "No authentication headers"}</span>
+                {status(entry)} · {authentication(entry)}</span>
               {confirm === entry.id && <p className="ds-problem">Revoke this endpoint? Connected campaigns will lose access. Registering a replacement will not reconnect them.</p>}
             </div>
             {confirm === entry.id ? <div className="ds-row external-mcps-actions">
@@ -117,6 +195,8 @@ export function ExternalMcpManager() {
               }}>Confirm revoke</Cushion>
               <button type="button" className="ds-quiet" disabled={busy} onClick={() => setConfirm(undefined)}>Cancel</button>
             </div> : <div className="ds-row external-mcps-actions">
+              {entry.auth === "oauth" && <Cushion type="button" size="xs" tone={entry.authorized ? "white" : "navy"} disabled={busy}
+                onClick={() => void authorize(entry)}>{entry.authorized ? "Authorize again" : "Authorize"}</Cushion>}
               <Cushion type="button" size="xs" disabled={busy} onClick={() => void act({ action: "test", id: entry.id }, "Testing discovery…")}>Test discovery</Cushion>
               <button type="button" className="ds-quiet" data-tone="danger" disabled={busy} onClick={() => setConfirm(entry.id)}>Revoke</button>
             </div>}
@@ -138,7 +218,15 @@ export function ExternalMcpManager() {
               <input id="external-mcp-url" className="ds-input" name="url" type="url" required maxLength={2048} placeholder="https://example.com/mcp" />
             </div>
           </div>
-          {Array.from({ length: headerCount }, (_, index) => <div className="ds-two" key={index}>
+          <fieldset className="external-mcps-auth">
+            <legend>Authentication</legend>
+            <label><input type="radio" name="auth" value="headers" checked={authMode === "headers"}
+              onChange={() => setAuthMode("headers")} />Headers (API key or token), or none</label>
+            <label><input type="radio" name="auth" value="oauth" checked={authMode === "oauth"}
+              onChange={() => setAuthMode("oauth")} />OAuth sign-in with the service</label>
+          </fieldset>
+          {authMode === "oauth" && <p className="ds-note">After adding it, choose Authorize to sign in with the service. Its tokens stay in the protected Workspace.</p>}
+          {authMode === "headers" && Array.from({ length: headerCount }, (_, index) => <div className="ds-two" key={index}>
             <div className="ds-field">
               <label htmlFor={`external-mcp-header-name-${index}`}>Header {index + 1} name</label>
               <input id={`external-mcp-header-name-${index}`} className="ds-input" name={`header-name-${index}`} required maxLength={64} placeholder="Authorization" />
@@ -149,9 +237,9 @@ export function ExternalMcpManager() {
             </div>
           </div>)}
           <div className="ds-row">
-            {headerCount < 8 && <Cushion type="button" size="control" onClick={() => setHeaderCount(headerCount + 1)}>
+            {authMode === "headers" && headerCount < 8 && <Cushion type="button" size="control" onClick={() => setHeaderCount(headerCount + 1)}>
               <Plus size={16} strokeWidth={2.6} aria-hidden="true" />Add auth header</Cushion>}
-            {headerCount > 0 && <button type="button" className="ds-quiet" onClick={() => setHeaderCount(headerCount - 1)}>Remove last header</button>}
+            {authMode === "headers" && headerCount > 0 && <button type="button" className="ds-quiet" onClick={() => setHeaderCount(headerCount - 1)}>Remove last header</button>}
             <Cushion type="submit" tone="navy" size="control" className="external-mcps-submit">Add External MCP</Cushion>
           </div>
           <p className="ds-note">Test discovery initializes the endpoint and lists tools; it never calls a tool. Connected agents can call exposed tools with the upstream account’s permissions. Direct MCP writes are not gated by OMA publication approval.</p>

@@ -484,6 +484,30 @@ def test_respawn_guard_defers_rate_limited_within_cooldown(
         assert kbd.check_respawn_guard(conn, tid) is None
 
 
+def test_respawn_guard_keeps_the_pr_guard_after_a_rate_limit_cooldown(kanban_home, monkeypatch):
+    """A worker that opened a PR and then hit an outage (or a quota wall) is requeued as
+    ``rate_limited``; once the cooldown elapses the duplicate-PR guard must still hold it."""
+    import hermes_cli.kanban_db as _kb
+
+    monkeypatch.setenv("HERMES_KANBAN_RATE_LIMIT_COOLDOWN_SECONDS", "300")
+    now = int(_kb.time.time())
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="rl-pr", assignee="a")
+        kb.claim_task(conn, tid)
+        run_id = kb.get_task(conn, tid).current_run_id
+        kb.add_comment(conn, tid, "a", "Opened https://github.com/acme/app/pull/42")
+        conn.execute("UPDATE task_runs SET outcome='rate_limited', status='rate_limited', ended_at=? WHERE id=?",
+                     (now - 400, run_id))
+        conn.execute("UPDATE tasks SET status='ready', current_run_id=NULL, claim_lock=NULL, claim_expires=NULL, "
+                     "worker_pid=NULL, last_failure_error=? WHERE id=?",
+                     ("pid 1 exited rate-limited or on an unreachable service — requeued", tid))
+        conn.commit()
+
+        assert kbd.check_respawn_guard(conn, tid) == "active_pr"
+        # The review lane never applies the PR guard: a PR is its input.
+        assert kbd.check_respawn_guard(conn, tid, lane="review") is None
+
+
 @pytest.mark.parametrize(
     "error_text, expected",
     [
