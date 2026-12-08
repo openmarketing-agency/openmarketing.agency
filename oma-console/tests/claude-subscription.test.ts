@@ -22,6 +22,17 @@ test("only Anthropic's key field offers a Claude subscription token", () => {
   assert.equal(acceptsClaudeToken(undefined), false);
 });
 
+test("a Claude token is only offered on Anthropic's own endpoint", () => {
+  const anthropic = catalog.providers[0];
+  assert.equal(acceptsClaudeToken(anthropic, "https://api.anthropic.com"), true);
+  // A gateway base URL would receive the token as an API key.
+  assert.equal(acceptsClaudeToken(anthropic, "https://gateway.example.com/anthropic"), false);
+  assert.equal(acceptsClaudeToken(anthropic, "https://api.anthropic.com.evil.example"), false);
+  assert.equal(acceptsClaudeToken(anthropic, "not a url"), false);
+  const viaGateway = { provider: "anthropic", modelId: "claude-sonnet-4-5", baseUrl: "https://gateway.example.com" };
+  assert.equal(keyFieldLabel(catalog, viaGateway, "Provider API key"), "Provider API key");
+});
+
 test("the Claude guide first asks whether Claude Code is installed", () => {
   const html = renderToStaticMarkup(createElement(ClaudeSubscriptionGuide, { id: "claude" }));
   assert.match(html, /aria-label="Is Claude Code installed on your computer\?"/);

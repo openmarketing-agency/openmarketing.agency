@@ -43,6 +43,25 @@ def account_provider(provider) -> bool:
     return bool(config and config.auth_type != "api_key")
 
 
+# Claude Code setup-tokens (`claude setup-token`); Hermes sends these as subscription OAuth.
+CLAUDE_TOKEN_PREFIX = "sk-ant-oat"
+
+
+def check_claude_token(model, value) -> None:
+    """Refuse a Claude subscription token unless the model is Anthropic on its own endpoint.
+
+    Elsewhere Hermes keeps the configured endpoint and hands it the credential (a third-party
+    Anthropic-compatible gateway gets it as ``x-api-key``), so the token would leave Anthropic."""
+    if not isinstance(value, str) or not value.strip().startswith(CLAUDE_TOKEN_PREFIX):
+        return
+    from agent.anthropic_credentials import is_native_anthropic_host
+
+    model = model if isinstance(model, dict) else {}
+    if model.get("provider") != "anthropic" or not is_native_anthropic_host(model.get("base_url")):
+        raise WorkspaceError(422, "A Claude token only works with the Anthropic provider on Anthropic’s "
+                                  "own endpoint. Clear the base URL or use an API key.")
+
+
 def staged_credential(home, provider, *, set_key: bool) -> str | None:
     """The variable a newly entered key is staged under, after checking the provider can use it.
 
