@@ -1,0 +1,14 @@
+/* External MCPs: registered endpoints as items in a panel, and the form to add one. Layout only; the page kit draws the rest. */
+
+.external-mcps-list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.external-mcps-list > .ds-item { flex-wrap: wrap; align-items: flex-start; padding: 14px 16px; border-radius: 18px; }
+.external-mcps-list > .ds-item > div:not(.external-mcps-actions) { flex: 1 1 260px; gap: 4px; }
+.external-mcps-list .ds-item > div > .external-mcps-url { color: var(--ds-body); font-family: ui-monospace, monospace; font-weight: 600; overflow-wrap: anywhere; }
+.external-mcps-list .ds-item > .external-mcps-actions { flex: none; flex-direction: row; align-items: center; gap: 10px 14px; margin-left: auto; }
+.external-mcps-list .ds-problem { margin-top: 4px; }
+.external-mcps-submit { margin-left: auto; }
+.external-mcps-off { margin: 0; }
+@media (max-width: 640px) {
+  .external-mcps .ds-two { grid-template-columns: minmax(0, 1fr); }
+  .external-mcps-list .ds-item > .external-mcps-actions { margin-left: 0; }
+}

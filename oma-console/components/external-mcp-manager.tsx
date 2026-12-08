@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Plus, Server } from "lucide-react";
+
+import { Cushion } from "@/components/design-system";
+import "./external-mcp-manager.css";
 import type { ExternalMcps } from "@/lib/server/external-mcp-http";
 
 type Endpoint = ExternalMcps["endpoints"][number];
@@ -80,61 +82,80 @@ export function ExternalMcpManager() {
     }
   }
 
-  return <section className="mx-auto w-full max-w-4xl space-y-6 p-4 md:p-8" aria-labelledby="external-mcps-title">
-    <header className="space-y-2">
-      <h1 id="external-mcps-title" className="text-2xl font-semibold">External MCPs</h1>
-      <p>Add a named Streamable HTTP service. To give a campaign access, choose the External MCP by name in Campaign → Tools, then use Sync tools.</p>
+  return <section className="ds-page external-mcps" data-width="narrow" aria-labelledby="external-mcps-title">
+    <header className="ds-page-head">
+      <div>
+        <h1 id="external-mcps-title">External MCPs</h1>
+        <p>Add a named Streamable HTTP service. To give a campaign access, choose the External MCP by name in Campaign → Tools, then use Sync tools.</p>
+      </div>
     </header>
-    {error && <p className="form-error" role="alert">{error}</p>}
-    {(working || notice) && <p role="status">{working || notice}</p>}
-    {!data && (error ? <Button type="button" variant="outline" onClick={() => { setError(""); setAttempt((value) => value + 1); }}>Retry</Button>
-      : <p role="status">Loading External MCPs…</p>)}
-    {data && !data.available && <p role="status">Registration is unavailable on this deployment. It requires a protected native OMA installation. Operator-approved endpoints, if configured, can still be used in Campaign Tools.</p>}
+    {error && <p className="ds-problem" role="alert">{error}</p>}
+    {(working || notice) && <p className="ds-saved" role="status">{working || notice}</p>}
+    {!data && (error ? <div><Cushion type="button" size="control" onClick={() => { setError(""); setAttempt((value) => value + 1); }}>Retry</Cushion></div>
+      : <p className="ds-note" role="status">Loading External MCPs…</p>)}
+    {data && !data.available && <div className="ds-panel ds-section"><p className="ds-lead external-mcps-off" role="status">Registration is unavailable on this deployment. It requires a protected native OMA installation. Operator-approved endpoints, if configured, can still be used in Campaign Tools.</p></div>}
     {data?.available && <>
-      <section className="space-y-3" aria-label="Registered External MCPs">
-        <h2 className="text-lg font-semibold">Registered External MCPs</h2>
-        {data.endpoints.length === 0 && <p>No External MCPs added yet.</p>}
-        <ul className="space-y-3">
-          {data.endpoints.map((entry) => <li key={entry.id} className="space-y-2 rounded-lg border p-4">
-            <strong>{entry.name}</strong>
-            <p className="break-all">{entry.url}</p>
-            <p>{status(entry)} · {entry.has_headers ? "Authentication headers saved" : "No authentication headers"}</p>
-            {confirm === entry.id ? <div className="space-y-2">
-              <p>Revoke this endpoint? Connected campaigns will lose access. Registering a replacement will not reconnect them.</p>
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="destructive" disabled={busy} onClick={async () => {
-                  if (await act({ action: "revoke", id: entry.id }, "Revoking endpoint…")) {
-                    setConfirm(undefined);
-                    setNotice("Endpoint revoked.");
-                  }
-                }}>Confirm revoke</Button>
-                <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirm(undefined)}>Cancel</Button>
-              </div>
-            </div> : <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" disabled={busy} onClick={() => void act({ action: "test", id: entry.id }, "Testing discovery…")}>Test discovery</Button>
-              <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirm(entry.id)}>Revoke</Button>
+      <section className="ds-panel ds-section" aria-labelledby="external-mcps-registered">
+        <div className="ds-section-title"><h3 id="external-mcps-registered">Registered External MCPs <small>{data.endpoints.length}</small></h3></div>
+        {data.endpoints.length === 0 && <p className="ds-lead">No External MCPs added yet.</p>}
+        {data.endpoints.length > 0 && <ul className="external-mcps-list">
+          {data.endpoints.map((entry) => <li key={entry.id} className="ds-item">
+            <span className="ds-ball" data-size="sm" aria-hidden="true"><Server size={18} strokeWidth={2.2} /></span>
+            <div>
+              <strong>{entry.name}</strong>
+              <span className="external-mcps-url">{entry.url}</span>
+              <span data-tone={entry.status === "ready" ? "good" : entry.status === "failed" ? "warn" : undefined}>
+                {status(entry)} · {entry.has_headers ? "Authentication headers saved" : "No authentication headers"}</span>
+              {confirm === entry.id && <p className="ds-problem">Revoke this endpoint? Connected campaigns will lose access. Registering a replacement will not reconnect them.</p>}
+            </div>
+            {confirm === entry.id ? <div className="ds-row external-mcps-actions">
+              <Cushion type="button" size="xs" tone="peach" disabled={busy} onClick={async () => {
+                if (await act({ action: "revoke", id: entry.id }, "Revoking endpoint…")) {
+                  setConfirm(undefined);
+                  setNotice("Endpoint revoked.");
+                }
+              }}>Confirm revoke</Cushion>
+              <button type="button" className="ds-quiet" disabled={busy} onClick={() => setConfirm(undefined)}>Cancel</button>
+            </div> : <div className="ds-row external-mcps-actions">
+              <Cushion type="button" size="xs" disabled={busy} onClick={() => void act({ action: "test", id: entry.id }, "Testing discovery…")}>Test discovery</Cushion>
+              <button type="button" className="ds-quiet" data-tone="danger" disabled={busy} onClick={() => setConfirm(entry.id)}>Revoke</button>
             </div>}
           </li>)}
-        </ul>
+        </ul>}
       </section>
-      <form onSubmit={register} className="space-y-4 rounded-lg border p-4" autoComplete="off">
-        <h2 className="text-lg font-semibold">Add External MCP</h2>
-        <p>Use a public HTTPS hostname on port 443, with no query string or credentials in the URL. To change the URL, add a replacement and select it in each campaign.</p>
-        <fieldset className="space-y-3" disabled={busy}>
-          <label className="block">Name<Input name="name" required maxLength={120} placeholder="e.g. Marketing analytics" aria-describedby="external-mcp-name-help" /></label>
-          <p id="external-mcp-name-help">This name appears in the Campaign Tools dropdown.</p>
-          <label className="block">MCP URL<Input name="url" type="url" required maxLength={2048} placeholder="https://example.com/mcp" /></label>
-          {Array.from({ length: headerCount }, (_, index) => <div className="grid gap-2 sm:grid-cols-2" key={index}>
-            <label>Header {index + 1} name<Input name={`header-name-${index}`} required maxLength={64} placeholder="Authorization" /></label>
-            <label>Header {index + 1} value<Input name={`header-value-${index}`} type="password" autoComplete="new-password" required maxLength={1024} /></label>
-          </div>)}
-          <div className="flex flex-wrap gap-2">
-            {headerCount < 8 && <Button type="button" variant="outline" onClick={() => setHeaderCount(headerCount + 1)}>Add auth header</Button>}
-            {headerCount > 0 && <Button type="button" variant="outline" onClick={() => setHeaderCount(headerCount - 1)}>Remove last header</Button>}
-            <Button type="submit">Add External MCP</Button>
+      <form onSubmit={register} className="ds-panel" autoComplete="off">
+        <fieldset className="ds-section" disabled={busy}>
+          <div className="ds-section-title"><h3>Add External MCP</h3></div>
+          <p className="ds-lead">Use a public HTTPS hostname on port 443, with no query string or credentials in the URL. To change the URL, add a replacement and select it in each campaign.</p>
+          <div className="ds-two">
+            <div className="ds-field">
+              <label htmlFor="external-mcp-name">Name</label>
+              <input id="external-mcp-name" className="ds-input" name="name" required maxLength={120} placeholder="e.g. Marketing analytics" aria-describedby="external-mcp-name-help" />
+              <small id="external-mcp-name-help">This name appears in the Campaign Tools dropdown.</small>
+            </div>
+            <div className="ds-field">
+              <label htmlFor="external-mcp-url">MCP URL</label>
+              <input id="external-mcp-url" className="ds-input" name="url" type="url" required maxLength={2048} placeholder="https://example.com/mcp" />
+            </div>
           </div>
+          {Array.from({ length: headerCount }, (_, index) => <div className="ds-two" key={index}>
+            <div className="ds-field">
+              <label htmlFor={`external-mcp-header-name-${index}`}>Header {index + 1} name</label>
+              <input id={`external-mcp-header-name-${index}`} className="ds-input" name={`header-name-${index}`} required maxLength={64} placeholder="Authorization" />
+            </div>
+            <div className="ds-field">
+              <label htmlFor={`external-mcp-header-value-${index}`}>Header {index + 1} value</label>
+              <input id={`external-mcp-header-value-${index}`} className="ds-input" name={`header-value-${index}`} type="password" autoComplete="new-password" required maxLength={1024} />
+            </div>
+          </div>)}
+          <div className="ds-row">
+            {headerCount < 8 && <Cushion type="button" size="control" onClick={() => setHeaderCount(headerCount + 1)}>
+              <Plus size={16} strokeWidth={2.6} aria-hidden="true" />Add auth header</Cushion>}
+            {headerCount > 0 && <button type="button" className="ds-quiet" onClick={() => setHeaderCount(headerCount - 1)}>Remove last header</button>}
+            <Cushion type="submit" tone="navy" size="control" className="external-mcps-submit">Add External MCP</Cushion>
+          </div>
+          <p className="ds-note">Test discovery initializes the endpoint and lists tools; it never calls a tool. Connected agents can call exposed tools with the upstream account’s permissions. Direct MCP writes are not gated by OMA publication approval.</p>
         </fieldset>
-        <p>Test discovery initializes the endpoint and lists tools; it never calls a tool. Connected agents can call exposed tools with the upstream account’s permissions. Direct MCP writes are not gated by OMA publication approval.</p>
       </form>
     </>}
   </section>;
