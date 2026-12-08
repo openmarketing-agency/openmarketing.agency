@@ -115,7 +115,9 @@ export function CampaignDetail({
     {/* As drawn: the breadcrumb in a bar across the page, ruled off above the campaign. */}
     <header className="cmp-topbar">
       <nav className="cmp-crumb" aria-label="Breadcrumb">
-        <Link href="/dashboard">Campaigns</Link> <span aria-hidden="true">/</span> <strong>{name}</strong>
+        <Link href="/dashboard">Campaigns</Link> <span aria-hidden="true">/</span> <strong className="cmp-crumb-name">{name}</strong>
+        {/* Shown while the Overview's chat takes the page. */}
+        <span className="cmp-crumb-ask"> <span aria-hidden="true">/</span> <strong>Ask the agents</strong></span>
       </nav>
     </header>
     <div className="cmp-page campaign-detail">

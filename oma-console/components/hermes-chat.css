@@ -416,6 +416,11 @@
   font-size: 14px;
   line-height: 1.45;
 }
+/* As drawn, an agent's bubble fills the column; yours fits its words. */
+.runtime-chat[data-panel] .runtime-message:not(.from-notification):not(.from-user) > :is(p, .doc-chat) { justify-self: stretch; }
+.runtime-chat[data-panel] .runtime-message .doc-chat :is(p, li) { max-width: none; font-size: 14px; line-height: 1.45; }
+.runtime-chat[data-panel] .runtime-message .doc-chat > :first-child { margin-top: 0; }
+.runtime-chat[data-panel] .runtime-message .doc-chat > :last-child { margin-bottom: 0; }
 .runtime-chat[data-panel] .runtime-message.from-user { grid-template-columns: minmax(0, 1fr); justify-items: end; padding-left: 40px; }
 .runtime-chat[data-panel] .runtime-message.from-user > :not(.runtime-message-face) { grid-column: 1; }
 .runtime-chat[data-panel] .runtime-message.from-user > :is(p, .doc-chat) {
@@ -476,5 +481,57 @@
   color: var(--ds-ink);
   cursor: pointer;
 }
-/* Beside the page the live activity strip stays out; the Activities list under the page shows the same work. */
-.runtime-chat[data-compact] > .agent-activity { display: none; }
+/* The live activity strip stays out of "Ask the agents"; the Activities list under the page shows the same work. */
+.runtime-chat[data-panel] > .agent-activity { display: none; }
+
+/* "Ask the agents" taking the page: a 26px title with the whole crew, "Back to overview" at the far end, the
+   transcript under a rule, flat bubbles, and a three-line composer. Values from the full-page design. */
+.runtime-chat[data-panel]:not([data-compact]) { gap: 16px; }
+.runtime-chat[data-panel]:not([data-compact]) .chat-ask-heading { gap: 14px; }
+.runtime-chat[data-panel]:not([data-compact]) .chat-ask-heading h1 {
+  min-width: 0;
+  margin: 0;
+  color: var(--ds-ink);
+  font-family: var(--ds-display);
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+.runtime-chat[data-panel]:not([data-compact]) .chat-ask-crew { margin-left: 0; }
+.runtime-chat[data-panel]:not([data-compact]) .chat-ask-crew .ds-crew > .ds-avatar + .ds-avatar { margin-left: -7px; }
+.chat-ask-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  margin-left: auto;
+  padding: 0 14px 0 11px;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 3px 6px -3px rgba(10, 37, 48, 0.35), 0 0 0 1px rgba(10, 37, 48, 0.05);
+  color: var(--ds-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.chat-ask-back:hover { background: #faf8f5; }
+.chat-ask-back:focus-visible { outline: 2px solid var(--ds-link); outline-offset: 2px; }
+.runtime-chat[data-panel]:not([data-compact]) .runtime-messages { gap: 16px; padding-top: 16px; }
+.runtime-chat[data-panel]:not([data-compact]) .runtime-message:not(.from-notification) > :is(p, .doc-chat) {
+  background: #f7f5f1;
+  box-shadow: none;
+}
+.runtime-chat[data-panel]:not([data-compact]) .runtime-message.from-user > :is(p, .doc-chat) { background: #fff3c8; box-shadow: none; }
+.runtime-chat[data-panel]:not([data-compact]) .chat-compose-box textarea { min-height: 65px; }
+.runtime-chat[data-panel]:not([data-compact]) .chat-compose-send.ds-cushion { width: 38px; height: 38px; }
+@media (max-width: 600px) {
+  .runtime-chat[data-panel]:not([data-compact]) .chat-ask-heading h1 { font-size: 22px; }
+  .runtime-chat[data-panel]:not([data-compact]) .chat-ask-crew { display: none; }
+  .runtime-chat[data-panel]:not([data-compact]) .chat-compose-box textarea { min-height: 46px; }
+}

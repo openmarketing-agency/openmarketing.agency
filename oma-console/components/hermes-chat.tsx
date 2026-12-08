@@ -331,16 +331,21 @@ export function HermesChat({
   return (
     <section className="runtime-chat" aria-labelledby={headingId} aria-busy={navigating || undefined} data-panel={panel ? "" : undefined} data-compact={compact || undefined}>
       {panel ? <header className="chat-page-heading chat-ask-heading">
+        {/* Beside the page: the megaphone, the title, four faces and a button to take the page. Taking the page: a big
+            title, the whole crew and "Back to overview", as the full-page design draws it. */}
         {/* Decorative clay object from public/. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={objects.posts.src ?? undefined} alt="" aria-hidden="true" className="chat-ask-art" />
-        <h2 id={headingId}>Ask the agents</h2>
+        {compact && <img src={objects.posts.src ?? undefined} alt="" aria-hidden="true" className="chat-ask-art" />}
+        {compact ? <h2 id={headingId}>Ask the agents</h2> : <h1 id={headingId}>Ask the agents</h1>}
         <span className="chat-ask-status sr-only" role="status">{status.ready ? "Connected" : "Offline"}</span>
-        {panel.crew.length > 0 && <span className="chat-ask-crew"><CrewStack roles={panel.crew.slice(0, 4)} size={24} label={panel.crew.join(", ")} /></span>}
-        <button type="button" className="chat-ask-expand" onClick={panel.toggleExpanded}
-          aria-label={panel.expanded ? "Back to the campaign" : "Open the chat as a full page"} title={panel.expanded ? "Back to the campaign" : "Open full page"}>
-          {panel.expanded ? <Minimize2 size={16} strokeWidth={2.2} aria-hidden="true" /> : <Maximize2 size={16} strokeWidth={2.2} aria-hidden="true" />}
-        </button>
+        {panel.crew.length > 0 && <span className="chat-ask-crew">
+          <CrewStack roles={panel.crew.slice(0, compact ? 4 : 5)} size={compact ? 24 : 28} label={panel.crew.join(", ")} />
+        </span>}
+        {compact
+          ? <button type="button" className="chat-ask-expand" onClick={panel.toggleExpanded} aria-label="Open the chat as a full page"
+            title="Open full page"><Maximize2 size={16} strokeWidth={2.2} aria-hidden="true" /></button>
+          : <button type="button" className="chat-ask-back" onClick={panel.toggleExpanded}>
+            <Minimize2 size={15} strokeWidth={2.4} aria-hidden="true" />Back to overview</button>}
       </header> : <header className="chat-page-heading">
         <div className="chat-identity">
           <CrewAvatar role="lead" size={44} title="oma-agent" />
@@ -355,7 +360,7 @@ export function HermesChat({
           </div>
         </div>
       </header>}
-      {!compact && <div className="runtime-chat-history">
+      {!panel && <div className="runtime-chat-history">
         <select className="ds-input" aria-label="Chat history" value={selectionListed ? history.active?.id : ""}
           disabled={navigating || sending || !history.chats.length} onChange={(event) => openChat(event.target.value)}>
           {!selectionListed && <option value="" disabled>{history.chats.length ? "New conversation" : "No saved chats"}</option>}
@@ -446,7 +451,7 @@ export function HermesChat({
                 }
               }}
               placeholder={handle ? "Steer this turn…" : editing ? "What should change?" : panel ? "Ask the agents anything" : "Message oma-agent…"}
-              maxLength={maxChatMessageLength} rows={panel ? 2 : 1} required disabled={navigating} autoFocus={Boolean(editing)} />
+              maxLength={maxChatMessageLength} rows={compact ? 2 : panel ? 3 : 1} required disabled={navigating} autoFocus={Boolean(editing)} />
             <Cushion className="chat-compose-send" tone={canSend && message.trim() ? "navy" : "idle"} disabled={!canSend || !message.trim()}
               aria-label={steering ? "Steering…" : handle ? "Steer" : campaignId ? "Send" : "Send message"}
               title={handle ? "Steer this turn" : "Send"}>
