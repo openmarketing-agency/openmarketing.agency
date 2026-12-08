@@ -8,7 +8,7 @@ import { ArrowRight, Pencil } from "lucide-react";
 import { BrandAssets } from "@/components/brand-assets";
 import { BrandChannels, BrandResearch } from "@/components/brand-sources";
 import { DesignedDocument } from "@/components/designed-document";
-import { RecordCover } from "@/components/record-cover";
+import { RecordCover, type CoverBoard } from "@/components/record-cover";
 import { WorkspaceRecordEditor } from "@/components/workspace-record-editor";
 import { Cushion, objects } from "@/components/design-system";
 import type { SavedBrand, SavedBrandDocument, SavedPlaybook } from "@/lib/server/agent-workspace";
@@ -47,6 +47,7 @@ export type RecordViewProps = {
   relatedCampaigns: Linked[];
   markUrl?: string;
   coverUrl?: string;
+  board?: CoverBoard;
   palette: [string, string][];
   brandAccent?: string;
 };
@@ -76,7 +77,7 @@ export function RecordView(props: RecordViewProps) {
         {record ? (
           <>
             {!editing ? <RecordCover key={path} kind={brand ? "brand" : "playbook"} name={record.name} description={record.description}
-              artwork={props.coverUrl} mark={markUrl} palette={palette}
+              artwork={props.coverUrl} mark={markUrl} palette={palette} board={props.board}
               assetsHref={brand ? brandViewPath(path, "assets") : undefined}
               brandLink={props.relatedBrand ? { name: props.relatedBrand.name, href: "/workspace/brands/" + props.relatedBrand.id } : undefined} />
               : <header className="rec-edit-head">

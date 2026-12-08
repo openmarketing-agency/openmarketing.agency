@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 
 import { Loading } from "@/components/ui";
 import { brandViews, RecordView } from "@/components/workspace-record-view";
+import { boardColor, fontName } from "@/lib/brand-board";
 import { requireUser } from "@/lib/dal";
 import { loadAgentWorkspace, loadBrandDocument, workspaceId } from "@/lib/server/agent-workspace";
 import { readDocumentLayout, type DocumentLayoutState } from "@/lib/server/document-layout";
@@ -56,9 +57,12 @@ async function RecordDetail({ params, searchParams }: Props) {
   const research = selectedDocument?.document?.content;
   const brandMark = brand?.logos.mark;
   const markAsset = brand?.assetFiles?.find(({ category, label, mediaType }) => category === "logos" && label === "mark" && mediaType.startsWith("image/"));
-  const coverAsset = ["backgrounds", "illustrations", "images", "screenshots"].map((category) =>
+  // A brand picture makes the cover; a website screenshot doesn't, so without one the cover is the brand's own board.
+  const coverAsset = ["backgrounds", "illustrations", "images"].map((category) =>
     brand?.assetFiles?.find((asset) => asset.category === category && asset.mediaType.startsWith("image/"))).find(Boolean);
   const palette = Object.entries(brand?.palette ?? {}).filter(([, hex]) => /^#[a-f\d]{6}$/i.test(hex));
+  const color = boardColor(palette);
+  const fontAsset = brand?.assetFiles?.find(({ category, mediaType }) => category === "fonts" && mediaType.startsWith("font/"));
   const relatedBrand = playbook && records?.brands.find(({ id }) => id === playbook.brandId);
 
   return <RecordView path={path} brand={brand} playbook={playbook} error={error} view={view} editing={editing}
@@ -72,5 +76,6 @@ async function RecordDetail({ params, searchParams }: Props) {
     markUrl={markAsset ? "/api" + path + "/assets/" + markAsset.id
       : brandMark && isPreviewableLogo("mark", brandMark) ? "/api" + path + "/logos/mark" : undefined}
     coverUrl={coverAsset && "/api" + path + "/assets/" + coverAsset.id} palette={palette}
+    board={color ? { color, font: fontAsset && { url: "/api" + path + "/assets/" + fontAsset.id, name: fontName(fontAsset.file) } } : undefined}
     brandAccent={(palette.find(([label]) => /^(?:primary|brand|accent)$/i.test(label)) ?? palette[0])?.[1]} />;
 }

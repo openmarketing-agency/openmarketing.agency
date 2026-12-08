@@ -45,6 +45,12 @@ test("covers a record with its saved artwork, else its clay object, beside its m
   const cover = render({ ...brand, artwork: "/api/workspace/brands/fernway/assets/cover" });
   assert.match(cover, /src="\/api\/workspace\/brands\/fernway\/assets\/cover"/);
   assert.doesNotMatch(cover, /objects\/brand.webp/);
+  const board = render({ ...brand, board: { color: "#142a99", font: { url: "/api/workspace/brands/fernway/assets/font", name: "Archivo" } } });
+  assert.match(board, /class="record-board" data-dark="" style="--board:#142a99"/, "no picture: the brand's own board on its colour");
+  assert.match(board, /class="record-board-lockup"><img[^>]*src="\/api\/workspace\/brands\/fernway\/logos\/mark"[^>]*\/><span>Fernway<\/span>/);
+  assert.match(board, /<b>Aa<\/b>Archivo/);
+  assert.doesNotMatch(render({ ...brand, artwork: "/a", board: { color: "#142a99" } }), /record-board/, "a brand picture wins");
+  assert.doesNotMatch(render({ kind: "playbook", board: { color: "#142a99" } }), /record-board/, "a playbook keeps its object");
 });
 
 test("accepts distinct model compositions using the same component schema as the browser", () => {
