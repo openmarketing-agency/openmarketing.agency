@@ -9,7 +9,7 @@ const cli = new URL('../src/cli.ts', import.meta.url).pathname;
 
 async function fixture(use: (fixture: {
   oma: string; target: string; data: string;
-  setup: (result?: string) => { exitCode: number; stderr: Buffer };
+  setup: (result?: string, host?: Record<string, string>) => { exitCode: number; stderr: Buffer };
   startBuild: (result?: string) => Bun.Subprocess<'ignore', 'ignore', 'pipe'>;
 }) => void | Promise<void>) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'oma-dev-install-')));
@@ -40,6 +40,7 @@ fi
 while [ "$1" != --out ]; do shift; done
 out=$2
 /bin/mkdir -p "$out/bin" "$out/tools" "$out/site" "$out/repo"
+/usr/bin/env | /usr/bin/grep -E '^(_*HERMES_|PYTHONHOME=|PYTHONPATH=|VIRTUAL_ENV=)' | /usr/bin/sed 's/=.*//' | /usr/bin/sort > "$out/build-env" || :
 printf '%s' "$BUILD_RESULT" > "$out/new-only"
 printf '%s' '{"runtime":{"storePython":"tools/python","sitePackages":"site","repoDir":"repo","commands":{"hermes":"bin/hermes"}}}' > "$out/manifest.json"
 /bin/cat > "$out/tools/python" <<'BOOTSTRAP'
@@ -63,8 +64,8 @@ esac > "$out/bin/hermes"
 /bin/chmod 755 "$out/tools/python" "$out/bin/hermes"
 `, { mode: 0o755 });
     const args = [process.execPath, cli, 'dev-setup'];
-    const options = (result: string) => ({ cwd: root, env: { ...process.env, PATH: bin, BUILD_RESULT: result } });
-    const setup = (result = 'built') => Bun.spawnSync(args, options(result));
+    const options = (result: string, host: Record<string, string> = {}) => ({ cwd: root, env: { ...process.env, ...host, PATH: bin, BUILD_RESULT: result } });
+    const setup = (result = 'built', host?: Record<string, string>) => Bun.spawnSync(args, options(result, host));
     const startBuild = (result = 'interrupted') => Bun.spawn(args, { ...options(result), detached: true, stdout: 'ignore', stderr: 'pipe' });
     await use({ oma, target, data, setup, startBuild });
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -84,6 +85,16 @@ test.skipIf(process.getuid?.() === 0)('dev setup replaces the prepared runtime o
   expect(readFileSync(join(activeRuntime(oma), 'new-only'), 'utf8')).toBe('rebuilt');
   expect(readFileSync(data, 'utf8')).toBe('existing agent data');
   expect(readFileSync(join(oma, 'console', 'keep'), 'utf8')).toBe('existing console data');
+}));
+
+test.skipIf(process.getuid?.() === 0)('dev setup builds without the caller\'s Hermes session or activated interpreter', () => fixture(({ oma, setup }) => {
+  const host = {
+    HERMES_HOME: '/host/.hermes', HERMES_RUNTIME_DIR: '/host/.hermes/tools', HERMES_SESSION_ID: 'session',
+    HERMES_GATEWAY_PROFILE_PIN: 'default', __HERMES_ACTIVATED: '/host/state', PYTHONPATH: '/host/repo', VIRTUAL_ENV: '/host/venv',
+  };
+  const attempt = setup('built', host);
+  expect(attempt.exitCode, attempt.stderr.toString()).toBe(0);
+  expect(readFileSync(join(activeRuntime(oma), 'build-env'), 'utf8')).toBe('HERMES_HOME\nHERMES_RUNTIME_DIR\n');
 }));
 
 test.skipIf(process.getuid?.() === 0)('failed rebuild or candidate setup preserves the previous dev runtime', () => fixture(({ target, setup }) => {
