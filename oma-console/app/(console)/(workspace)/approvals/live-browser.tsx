@@ -5,8 +5,7 @@
 import { useActionState, useCallback, useEffect, useId, useState, type FormEvent, type MouseEvent } from "react";
 import { updateCampaignPublicationAction } from "@/app/actions/workspace";
 import type { LiveBrowserAction, LiveBrowserPicture } from "@/lib/server/agent-live-browser";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Cushion } from "@/components/design-system";
 
 const REFRESH_MS = 1500;
 
@@ -87,24 +86,24 @@ export function LiveBrowser({ campaignId, publicationId, revision, reason, url }
     {picture && !finished && <img src={picture.image} alt={`The publisher’s browser at ${picture.url}`}
       width={picture.width} height={picture.height} onClick={click} data-busy={sending || undefined} />}
     {!picture && !problem && !finished && <p>Loading the browser…</p>}
-    {problem && !finished && <p role="alert" className="form-error">{problem}</p>}
+    {problem && !finished && <p role="alert" className="ds-problem">{problem}</p>}
     {!finished && <div className="live-browser-controls">
       <form onSubmit={type}>
         <label htmlFor={textId}>Type into the page</label>
-        <Input id={textId} value={text} maxLength={500} onChange={(event) => setText(event.target.value)} disabled={sending} />
-        <Button type="submit" variant="outline" disabled={sending || !text}>Type</Button>
+        <input className="ds-input" id={textId} value={text} maxLength={500} onChange={(event) => setText(event.target.value)} disabled={sending} />
+        <Cushion size="control" type="submit" disabled={sending || !text}>Type</Cushion>
       </form>
       {(["Enter", "Tab", "Backspace"] as const).map((key) =>
-        <Button key={key} type="button" variant="outline" disabled={sending} onClick={() => send({ type: "key", key })}>{key}</Button>)}
-      <Button type="button" variant="outline" disabled={sending} onClick={() => send({ type: "scroll", dy: -400 })}>Scroll up</Button>
-      <Button type="button" variant="outline" disabled={sending} onClick={() => send({ type: "scroll", dy: 400 })}>Scroll down</Button>
+        <Cushion size="control" key={key} type="button" disabled={sending} onClick={() => send({ type: "key", key })}>{key}</Cushion>)}
+      <Cushion size="control" type="button" disabled={sending} onClick={() => send({ type: "scroll", dy: -400 })}>Scroll up</Cushion>
+      <Cushion size="control" type="button" disabled={sending} onClick={() => send({ type: "scroll", dy: 400 })}>Scroll down</Cushion>
     </div>}
     <form action={action}>
       <input type="hidden" name="operation" value="person-done" />
       <input type="hidden" name="revision" value={revision} />
-      <Button type="submit" disabled={pending || finished}>Done</Button>
+      <Cushion tone="navy" size="control" type="submit" disabled={pending || finished}>Done</Cushion>
     </form>
-    {result.error && <p role="alert" className="form-error">{result.error}</p>}
+    {result.error && <p role="alert" className="ds-problem">{result.error}</p>}
     {result.message && <p role="status">{result.message}</p>}
   </section>;
 }

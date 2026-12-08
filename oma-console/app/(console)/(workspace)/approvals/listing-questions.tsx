@@ -4,8 +4,7 @@
 
 import { useActionState, useId } from "react";
 import { updateCampaignPublicationAction } from "@/app/actions/workspace";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Cushion } from "@/components/design-system";
 
 export function ListingQuestions({ campaignId, publicationId, revision, message, questions }: {
   campaignId: string;
@@ -25,10 +24,10 @@ export function ListingQuestions({ campaignId, publicationId, revision, message,
     {questions.map((question, index) => <p key={question}>
       <label htmlFor={`${prefix}-${index}`}>{question}</label>
       <input type="hidden" name="question" value={question} />
-      <Input id={`${prefix}-${index}`} name="answer" required maxLength={1000} disabled={pending || !!result.message} />
+      <input className="ds-input" id={`${prefix}-${index}`} name="answer" required maxLength={1000} disabled={pending || !!result.message} />
     </p>)}
-    <Button type="submit" disabled={pending || !!result.message}>Save answers and retry</Button>
-    {result.error && <p role="alert" className="form-error">{result.error}</p>}
+    <Cushion tone="navy" size="control" type="submit" disabled={pending || !!result.message}>Save answers and retry</Cushion>
+    {result.error && <p role="alert" className="ds-problem">{result.error}</p>}
     {result.message && <p role="status">{result.message}</p>}
   </form>;
 }

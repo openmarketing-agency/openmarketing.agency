@@ -4,8 +4,8 @@
 
 import { startTransition, useActionState, useId, useState, useSyncExternalStore } from "react";
 import { updateCampaignPublicationAction } from "@/app/actions/workspace";
-import { Button } from "@/components/ui/button";
 import type { CampaignPublication } from "@/lib/server/agent-publications";
+import { Cushion } from "@/components/design-system";
 
 const subscribe = () => () => {};
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -46,11 +46,11 @@ export function PublicationApproval({ campaignId, publication }: {
       ? <p>Release time ({zone ? `your local time · ${zone}` : "UTC"}): {" "}
         <time dateTime={scheduledAt ?? undefined}>{displayTime || instant.toISOString()}</time></p>
       : awaitingApproval && <p>No release time set.</p>}
-    {scheduleEditable && !editing && <Button type="button" variant="outline" disabled={!zone || pending} onClick={() => {
+    {scheduleEditable && !editing && <Cushion size="control" type="button" disabled={!zone || pending} onClick={() => {
       setLocalTime(instant ? localInput(instant) : "");
       setInputError("");
       setEditing(true);
-    }}>{instant ? "Change time" : "Set release time"}</Button>}
+    }}>{instant ? "Change time" : "Set release time"}</Cushion>}
     {editing && <form action={(form) => {
       const entered = localTime.length === 16 ? `${localTime}:00` : localTime;
       const date = new Date(entered);
@@ -65,17 +65,17 @@ export function PublicationApproval({ campaignId, publication }: {
       {reviewed}
       <input type="hidden" name="operation" value="schedule" />
       <label htmlFor={inputId}>Release time (your local time · {zone})</label>{" "}
-      <input id={inputId} type="datetime-local" step={1} value={localTime} required
+      <input className="ds-input" id={inputId} type="datetime-local" step={1} value={localTime} required
         disabled={pending} onChange={(event) => setLocalTime(event.target.value)} />{" "}
-      <Button type="submit" disabled={pending}>Save time</Button>{" "}
-      <Button type="button" variant="ghost" disabled={pending} onClick={() => { setEditing(false); setInputError(""); }}>Cancel</Button>
+      <Cushion tone="navy" size="control" type="submit" disabled={pending}>Save time</Cushion>{" "}
+      <button className="ds-quiet" type="button" disabled={pending} onClick={() => { setEditing(false); setInputError(""); }}>Cancel</button>
     </form>}
     {awaitingApproval && <form action={action}>
       {reviewed}
       <input type="hidden" name="operation" value="approve" />
       {choosingAccount && <p>
         <label htmlFor={accountFieldId}>Post from</label>{" "}
-        <select id={accountFieldId} name="account_id" required defaultValue="" disabled={pending}>
+        <select className="ds-input" id={accountFieldId} name="account_id" required defaultValue="" disabled={pending}>
           <option value="" disabled>Choose a connected account</option>
           {accountOptions.map((option) => <option key={option.id} value={option.id}>
             {[option.displayName, option.handle && `@${option.handle.replace(/^@/, "")}`].filter(Boolean).join(" · ") || option.id}
@@ -83,9 +83,9 @@ export function PublicationApproval({ campaignId, publication }: {
         </select>
         <span> None of the connected accounts matches the brand name, so choose the one this goes out from.</span>
       </p>}
-      <Button type="submit" disabled={pending || editing}>{instant ? "Approve and schedule" : "Approve and queue"}</Button>
+      <Cushion tone="navy" size="control" type="submit" disabled={pending || editing}>{instant ? "Approve and schedule" : "Approve and queue"}</Cushion>
     </form>}
-    {canPostNow && <Button type="button" variant="outline" disabled={pending || editing} onClick={() => {
+    {canPostNow && <Cushion size="control" type="button" disabled={pending || editing} onClick={() => {
       const message = awaitingApproval
         ? "Approve this revision and queue it for immediate publishing? Campaign pause and publishing checks still apply."
         : "Release this approved publication for immediate publishing? Campaign pause and publishing checks still apply.";
@@ -95,8 +95,8 @@ export function PublicationApproval({ campaignId, publication }: {
         form.set(key, String(value));
       }
       startTransition(() => action(form));
-    }}>Post now</Button>}
-    {(inputError || result.error) && <p role="alert" className="form-error">{inputError || result.error}</p>}
+    }}>Post now</Cushion>}
+    {(inputError || result.error) && <p role="alert" className="ds-problem">{inputError || result.error}</p>}
     {result.message && <p role="status">{result.message}</p>}
   </div>;
 }

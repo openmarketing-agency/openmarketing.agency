@@ -4,9 +4,8 @@
 
 import { useActionState, useId, useState } from "react";
 import { updateCampaignPublicationAction } from "@/app/actions/workspace";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type { ListingAccount } from "@/lib/server/agent-publications";
+import { Cushion } from "@/components/design-system";
 
 const origins: Record<NonNullable<ListingAccount["account"]>["origin"], string> = {
   oma: "OMA created this account. Save the password somewhere safe.",
@@ -30,18 +29,18 @@ export function ListingPassword({ campaignId, publicationId, revision, message, 
       <input type="hidden" name="revision" value={revision} />
       <p>
         <label htmlFor={id}>{directory} password</label>
-        <Input id={id} name="password" type="password" autoComplete="off" required maxLength={256} disabled={done} />
+        <input className="ds-input" id={id} name="password" type="password" autoComplete="off" required maxLength={256} disabled={done} />
       </p>
-      <Button type="submit" disabled={done}>Save password and retry</Button>
+      <Cushion tone="navy" size="control" type="submit" disabled={done}>Save password and retry</Cushion>
     </form>
     <form action={action}>
       <input type="hidden" name="operation" value="account" />
       <input type="hidden" name="revision" value={revision} />
       <input type="hidden" name="reset" value="true" />
-      <Button type="submit" variant="outline" disabled={done}>Reset it through the inbox</Button>
+      <Cushion size="control" type="submit" disabled={done}>Reset it through the inbox</Cushion>
       <p>OMA asks {directory} for a reset email, sets a new password, and shows it to you here.</p>
     </form>
-    {result.error && <p role="alert" className="form-error">{result.error}</p>}
+    {result.error && <p role="alert" className="ds-problem">{result.error}</p>}
     {result.message && <p role="status">{result.message}</p>}
   </div>;
 }
@@ -63,8 +62,8 @@ export function ListingSignIn({ campaignId, publicationId }: { campaignId: strin
   }
   if (!state.shown) {
     return <p className="listing-account">
-      <Button type="button" variant="outline" size="sm" onClick={show} disabled={state.loading}>Show the sign-in OMA uses</Button>
-      {state.error && <span role="alert" className="form-error"> {state.error}</span>}
+      <Cushion size="xs" type="button" onClick={show} disabled={state.loading}>Show the sign-in OMA uses</Cushion>
+      {state.error && <span role="alert" className="ds-problem"> {state.error}</span>}
     </p>;
   }
   if (!state.account) return <p className="listing-account">OMA has not created an account on this directory yet.</p>;
@@ -75,10 +74,10 @@ export function ListingSignIn({ campaignId, publicationId }: { campaignId: strin
     <dl>
       <dt>Email</dt><dd>{email}</dd>
       <dt>Password</dt><dd><code>{password}</code>{" "}
-        <Button type="button" variant="ghost" size="sm" onClick={async () => {
+        <button className="ds-quiet" type="button" onClick={async () => {
           await navigator.clipboard.writeText(password);
           setCopied(true);
-        }}>{copied ? "Copied" : "Copy"}</Button>
+        }}>{copied ? "Copied" : "Copy"}</button>
       </dd>
     </dl>
   </div>;

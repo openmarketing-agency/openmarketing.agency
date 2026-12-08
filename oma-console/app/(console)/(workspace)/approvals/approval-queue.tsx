@@ -16,7 +16,7 @@ import { ListingQuestions } from "./listing-questions";
 import { ListingPassword, ListingSignIn } from "./listing-account";
 import { directoryProgress, type DirectoryOwner } from "./directory-progress";
 import { LiveBrowser } from "./live-browser";
-import { Button } from "@/components/ui/button";
+import { Cushion } from "@/components/design-system";
 
 const statusLabels: Partial<Record<string, string>> = {
   draft: "Draft", pending_approval: "Needs approval", approved: "Approved", queued: "Queued",
@@ -152,11 +152,11 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
         </div>
         <div className="publication-review-actions">
           {position && onMove && position.total > 1 && <div className="publication-stepper">
-            <Button type="button" variant="ghost" aria-label="Previous post" disabled={position.index === 0}
-              onClick={() => onMove(-1)}><ChevronLeft size={16} aria-hidden="true" /></Button>
+            <Cushion size="xs" className="publication-step" type="button" aria-label="Previous post" disabled={position.index === 0}
+              onClick={() => onMove(-1)}><ChevronLeft size={16} aria-hidden="true" /></Cushion>
             <span>{position.index + 1} of {position.total}</span>
-            <Button type="button" variant="ghost" aria-label="Next post" disabled={position.index === position.total - 1}
-              onClick={() => onMove(1)}><ChevronRight size={16} aria-hidden="true" /></Button>
+            <Cushion size="xs" className="publication-step" type="button" aria-label="Next post" disabled={position.index === position.total - 1}
+              onClick={() => onMove(1)}><ChevronRight size={16} aria-hidden="true" /></Cushion>
           </div>}
         </div>
         {status === "pending_approval" && publication.directoryTermsUrl && <p>
@@ -312,9 +312,9 @@ export function ApprovalQueue({ groups, selected, error, initial }: {
     <div className="page-content approvals-page publication-queue" data-view={detail && current ? "detail" : "list"}>
       <header className="approvals-heading">
         <div><h1>Approvals</h1><p>Review the exact publication before queuing the campaign’s publisher.</p></div>
-        {selected && <Button asChild variant="outline"><Link href="/approvals">All campaigns</Link></Button>}
+        {selected && <Cushion size="control" asChild><Link href="/approvals">All campaigns</Link></Cushion>}
       </header>
-      {error && <p role="alert" className="form-error">{error}</p>}
+      {error && <p role="alert" className="ds-problem">{error}</p>}
 
       {shown.length > 0 && <>
         <div className="approval-filters" role="group" aria-label="Show publications">
@@ -332,8 +332,8 @@ export function ApprovalQueue({ groups, selected, error, initial }: {
               const items = visible.filter(({ campaignId }) => campaignId === group.id);
               return <section className="approval-group" key={group.id} aria-labelledby={"approval-group-" + group.id}>
                 <h2 id={"approval-group-" + group.id}>{group.name}</h2>
-                {group.error && <p role="alert" className="form-error">{group.error}</p>}
-                {group.skipped > 0 && <p role="alert" className="form-error">
+                {group.error && <p role="alert" className="ds-problem">{group.error}</p>}
+                {group.skipped > 0 && <p role="alert" className="ds-problem">
                   {group.skipped} {group.skipped === 1 ? "publication has" : "publications have"} unreadable preview data.
                 </p>}
                 {items.length > 0 ? <ul>
@@ -360,8 +360,8 @@ export function ApprovalQueue({ groups, selected, error, initial }: {
                 </ul> : !group.error && <p className="approval-list-empty">
                   {filter === "pending" ? "Nothing waiting for approval." : "No publications."}
                 </p>}
-                {group.nextCursor && <Button asChild variant="outline"><Link
-                  href={`/approvals?campaign=${group.id}&before=${group.nextCursor}`}>Older publications</Link></Button>}
+                {group.nextCursor && <Cushion size="control" asChild><Link
+                  href={`/approvals?campaign=${group.id}&before=${group.nextCursor}`}>Older publications</Link></Cushion>}
               </section>;
             })}
           </nav>
@@ -374,7 +374,7 @@ export function ApprovalQueue({ groups, selected, error, initial }: {
             : <div className="publication-review publication-review-empty">
               <h2>{filter === "pending" ? "All caught up" : "No publications"}</h2>
               <p>{filter === "pending" ? "Nothing is waiting for approval right now." : "Publications will appear here."}</p>
-              {filter === "pending" && entries.length > 0 && <Button type="button" variant="outline" onClick={() => setFilter("all")}>Show all publications</Button>}
+              {filter === "pending" && entries.length > 0 && <Cushion size="control" type="button" onClick={() => setFilter("all")}>Show all publications</Cushion>}
             </div>}
         </div>
       </>}

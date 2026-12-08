@@ -13,9 +13,7 @@ import {
 import { useApprovalDrafts } from "@/lib/approval-storage";
 
 import { ApprovalChat } from "./approval-chat";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { Cushion } from "@/components/design-system";
 
 type Copy = { title: string; body: string };
 type Notice = { message: string; error?: true };
@@ -92,11 +90,11 @@ export function ApprovalReview({ approval, userId }: { approval: Approval; userI
             </dl>
 
             <label htmlFor="approval-draft-title">Title</label>
-            <Input id="approval-draft-title" value={draft.title} maxLength={approvalTitleLimit}
+            <input className="ds-input" id="approval-draft-title" value={draft.title} maxLength={approvalTitleLimit}
               onChange={(event) => change({ title: event.target.value })} readOnly={approved} />
 
             <label htmlFor="approval-draft-body">Draft copy</label>
-            <Textarea id="approval-draft-body" value={draft.body} maxLength={approvalBodyLimit} rows={8}
+            <textarea className="ds-input" id="approval-draft-body" value={draft.body} maxLength={approvalBodyLimit} rows={8}
               onChange={(event) => change({ body: event.target.value })} readOnly={approved} />
 
             <div className="approval-editor-footer">
@@ -104,16 +102,16 @@ export function ApprovalReview({ approval, userId }: { approval: Approval; userI
                 ? <p role="alert" className="approval-editor-error">{notice.message}</p>
                 : <p role="status">{notice?.message ?? (dirty ? "Unsaved changes" : "")}</p>}
               {approved ? (
-                <Button type="button" variant="outline" onClick={() => persist("pending")}>Reopen review</Button>
+                <Cushion size="control" type="button" onClick={() => persist("pending")}>Reopen review</Cushion>
               ) : (
                 <div className="approval-editor-actions">
-                  <Button variant="outline" type="submit" disabled={!dirty}>Save draft</Button>
+                  <Cushion size="control" type="submit" disabled={!dirty}>Save draft</Cushion>
                   {saved.status !== "changes" && (
-                    <Button variant="ghost" type="button" onClick={() => persist("changes")}>Request changes</Button>
+                    <button className="ds-quiet" type="button" onClick={() => persist("changes")}>Request changes</button>
                   )}
-                  <Button type="button" onClick={() => persist("approved")}>
+                  <Cushion tone="navy" size="control" type="button" onClick={() => persist("approved")}>
                     <Check size={16} aria-hidden="true" /> Approve draft
-                  </Button>
+                  </Cushion>
                 </div>
               )}
             </div>
