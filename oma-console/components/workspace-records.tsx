@@ -4,10 +4,7 @@ import Link from "next/link";
 import { ArrowRight, BookOpen, Tag } from "lucide-react";
 
 import type { AgentWorkspace, SavedCampaign } from "@/lib/server/agent-workspace";
-import { describeSchedule } from "@/lib/job-schedule";
-import { CampaignJobEditor } from "@/components/campaign-job-editor";
 import { MarkdownInline } from "@/components/workspace-document";
-import { agentDisplayName, agentInitials } from "@/lib/agent-name";
 
 export function WorkspaceIndex({ workspace }: { workspace: AgentWorkspace }) {
   return (
@@ -98,95 +95,5 @@ export function CampaignOverview({ workspace, campaign }: { workspace: AgentWork
       )}
       {!hasPlan && !hasDetails && <p className="campaign-placeholder">No campaign details saved yet.</p>}
     </div>
-  );
-}
-
-type CampaignAgent = AgentWorkspace["agents"][number];
-
-function plural(count: number, word: string) {
-  return count + " " + word + (count === 1 ? "" : "s");
-}
-
-function AgentChips({ items }: { items: string[] }) {
-  return <ul className="campaign-agent-chips">{items.map((item, index) => <li key={index}>{item}</li>)}</ul>;
-}
-
-function CampaignAgentCard({ id, agent, campaign }: { id: string; agent?: CampaignAgent; campaign: SavedCampaign }) {
-  const name = agent ? agentDisplayName(agent) : agentDisplayName({ id, name: id });
-  const skills = agent?.skills ?? [];
-  const toolsets = agent?.toolsets ?? [];
-  const coordinator = id === campaign.orchestrator;
-  const canEditSchedules = campaign.agentIds.includes(id) && id !== `${campaign.id}__analyst`;
-  const scheduleNote = campaign.installationState !== "installed" ? "This schedule will be used when the campaign starts."
-    : campaign.mode === "control" ? "Scheduled work is on hold in Control mode."
-    : campaign.lifecycleState === "paused" ? "Scheduled work stays paused until the campaign resumes."
-    : undefined;
-  return (
-    <li className="campaign-agent-card" data-coordinator={coordinator || undefined} data-missing={agent ? undefined : true}>
-      <div className="campaign-agent-head">
-        <span className="campaign-agent-avatar" aria-hidden="true">{agentInitials(name)}</span>
-        <div className="campaign-agent-title">
-          <h3>{agent
-            ? <Link href={"/workspace/agents/" + agent.id}>{name}<ArrowRight size={15} aria-hidden="true" /></Link>
-            : name}</h3>
-          <code>{id}</code>
-        </div>
-        {coordinator && <span className="campaign-coordinator">Coordinator</span>}
-      </div>
-      {agent?.description
-        ? <div className="campaign-agent-description"><MarkdownInline text={agent.description} /></div>
-        : !agent && <p className="campaign-agent-description">No profile is saved for this agent yet.</p>}
-      {(agent?.model || skills.length > 0 || toolsets.length > 0) && (
-        <dl className="campaign-agent-facts">
-          {agent?.model && <div><dt>Model</dt><dd><code>{agent.model}</code></dd></div>}
-          {skills.length > 0 && <div><dt>Skills</dt><dd><AgentChips items={skills} /></dd></div>}
-          {toolsets.length > 0 && <div><dt>Tools</dt><dd><AgentChips items={toolsets} /></dd></div>}
-        </dl>
-      )}
-      {!!agent?.jobs.length && (
-        <div className="campaign-agent-jobs">
-          <h4>Scheduled work</h4>
-          <ul>
-            {agent.jobs.map((job, index) => {
-              const { id: jobId, name: jobName, schedule, timezone, repeat } = job;
-              return <li key={jobId ?? index}>
-                <div className="campaign-agent-job-summary">
-                  <strong>{jobName || "Scheduled job"}</strong>
-                  <span title={schedule || undefined}>{[schedule && describeSchedule(schedule), timezone, repeat && repeat + (repeat === 1 ? " run" : " runs")].filter(Boolean).join(" · ")}</span>
-                </div>
-                {canEditSchedules && jobId && agent.revision && <CampaignJobEditor campaignId={campaign.id} agentId={id} agentName={name}
-                  job={{ ...job, id: jobId }} revision={agent.revision} note={scheduleNote} />}
-              </li>;
-            })}
-          </ul>
-        </div>
-      )}
-    </li>
-  );
-}
-
-export function CampaignAgents({ workspace, campaign, ids }: {
-  workspace: AgentWorkspace;
-  campaign: SavedCampaign;
-  ids: string[];
-}) {
-  const agentsById = new Map(workspace.agents.filter(({ campaignId }) => campaignId === campaign.id).map((agent) => [agent.id, agent]));
-  // The coordinator leads the team, so it comes first; the rest keep their saved order.
-  const ordered = [...ids.filter((id) => id === campaign.orchestrator), ...ids.filter((id) => id !== campaign.orchestrator)];
-  const jobs = ids.reduce((total, id) => total + (agentsById.get(id)?.jobs.length ?? 0), 0);
-  const legacySchedules = [...agentsById.values()].some((agent) => agent.jobs.length > 0 && !agent.revision);
-  return (
-    <section className="campaign-roster" aria-labelledby="campaign-agents-heading">
-      <header className="campaign-roster-heading">
-        <h2 id="campaign-agents-heading">Campaign agents</h2>
-        {ids.length > 0 && <p>{plural(ids.length, "agent")} · {plural(jobs, "scheduled job")}</p>}
-      </header>
-      {legacySchedules && <p className="notice">Update the agent runtime to edit saved schedules here.</p>}
-      {ids.length === 0 ? <p className="campaign-placeholder">No agents saved for this campaign yet.</p> : (
-        <ul className="campaign-agent-grid">
-          {ordered.map((id) => <CampaignAgentCard key={id} id={id} agent={agentsById.get(id)} campaign={campaign} />)}
-        </ul>
-      )}
-    </section>
   );
 }

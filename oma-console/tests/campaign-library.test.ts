@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { CampaignKanban } from "../components/campaign-kanban";
 import { CampaignLibrary } from "../components/campaign-library";
-import { campaignAgentIds, campaignLifecycleLabel, CampaignAgents, CampaignOverview } from "../components/workspace-records";
+import { campaignAgentIds, campaignLifecycleLabel, CampaignOverview } from "../components/workspace-records";
 import { type AgentWorkspace, type SavedCampaign } from "../lib/server/agent-workspace";
 
 function renderLibrary(props: ComponentProps<typeof CampaignLibrary>) {
@@ -145,34 +145,12 @@ test("leaves campaign details empty when records are absent", () => {
   assert.doesNotMatch(html, /<h2|<dt|<li/);
 });
 
-test("shows campaign agents and scheduled work in the dedicated roster", () => {
-  const researcher = {
-    id: "seo__researcher", campaignId: "seo", name: "Retail insights", description: "Reviews retailer search trends.", toolsets: ["web"],
-    jobs: [{ name: "Review traffic", schedule: "Daily", timezone: "UTC", repeat: 2 }],
-  };
-  const data = { ...workspace, agents: [
-    { ...researcher, revision: "a".repeat(64), jobs: [{ ...researcher.jobs[0], id: "review-traffic" }] },
-    { ...researcher, id: "seo__orchestrator" },
-    { ...researcher, id: "seo__writer", campaignId: "social-media" },
-  ] };
+test("collects a campaign's agents from its declared list and the saved profiles that name it", () => {
+  const researcher = { id: "seo__researcher", campaignId: "seo", name: "Retail insights", description: "", toolsets: [], jobs: [] };
+  const data = { ...workspace, agents: [researcher, { ...researcher, id: "seo__orchestrator" },
+    { ...researcher, id: "seo__writer", campaignId: "social-media" }] };
   const declaredCampaign = { ...campaign, agentIds: ["seo__researcher", "seo__missing"] };
-  const ids = campaignAgentIds(data, declaredCampaign);
-  assert.deepEqual(ids, ["seo__researcher", "seo__missing", "seo__orchestrator"]);
-  const noop = () => {};
-  const html = renderToStaticMarkup(createElement(AppRouterContext.Provider, {
-    value: { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: "test" },
-  }, createElement(CampaignAgents, { workspace: data, campaign: declaredCampaign, ids })));
-  assert.match(html, /href="\/workspace\/agents\/seo__researcher"/);
-  assert.match(html, /Coordinator/);
-  assert.match(html, /<strong>Review traffic<\/strong><span title="Daily">Daily · UTC · 2 runs<\/span>/);
-  assert.equal(html.match(/aria-label="Edit schedule for Review traffic \(Retail insights\)"/g)?.length, 1);
-  assert.match(html, /<p>3 agents · 2 scheduled jobs<\/p>/);
-  assert.match(html, /<li class="campaign-agent-card" data-missing="true">/);
-  // The coordinator comes first, with the readable name derived from its ID.
-  assert.ok(html.indexOf("seo__orchestrator") < html.indexOf("seo__researcher<"));
-  assert.match(html, /<span class="campaign-agent-avatar" aria-hidden="true">RI<\/span>/);
-  assert.match(html, /seo__missing/);
-  assert.doesNotMatch(html, /href="[^"]*seo__missing|seo__writer|Google Search Console|Google Analytics/);
+  assert.deepEqual(campaignAgentIds(data, declaredCampaign), ["seo__researcher", "seo__missing", "seo__orchestrator"]);
 });
 
 test("keeps campaign goals and plans with their linked brand and playbook in the overview", () => {

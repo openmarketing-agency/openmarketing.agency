@@ -7,7 +7,8 @@ import { updateCampaignPublicationAction } from "@/app/actions/workspace";
 import { campaignTone } from "@/app/onboarding/campaign-look";
 import { CampaignDetail } from "@/components/campaign-detail";
 import { CampaignOverviewPanel } from "@/components/campaign-overview";
-import { campaignAgentIds, CampaignAgents, CampaignOverview } from "@/components/workspace-records";
+import { CampaignAgentsPanel } from "@/components/campaign-agents";
+import { campaignAgentIds, campaignLifecycleLabel, CampaignOverview } from "@/components/workspace-records";
 import { agentDisplayName } from "@/lib/agent-name";
 import { Loading } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
@@ -56,6 +57,7 @@ async function Detail({ params }: Props) {
 
   const [kanban, published] = await Promise.all([readCampaignKanbanStatus(saved), readPublications(saved.id)]);
   const agents = campaignAgentIds(records, saved);
+  const waiting = waitingForYou(published.items).length;
   const agentNames = Object.fromEntries(agents.map((id) => [id, agentDisplayName(records.agents.find((agent) => agent.id === id) ?? { id, name: id })]));
   const agentToolsets = [...new Set(records.agents
     .filter((agent) => agent.campaignId === saved.id)
@@ -67,14 +69,25 @@ async function Detail({ params }: Props) {
       campaign={saved}
       kanban={kanban}
       overview={<CampaignOverview workspace={records} campaign={saved} />}
-      agents={<CampaignAgents workspace={records} campaign={saved} ids={agents} />}
+      agents={<CampaignAgentsPanel waiting={waiting}
+        agents={agents.flatMap((agent) => records.agents.find(({ id, campaignId }) => id === agent && campaignId === saved.id) ?? [])}
+        missing={agents.filter((agent) => !records.agents.some(({ id, campaignId }) => id === agent && campaignId === saved.id))}
+        campaign={{
+          id: saved.id, orchestrator: saved.orchestrator, running: campaignLifecycleLabel(saved) === "Running",
+          approves: saved.mode !== "yolo",
+          // Schedules belong to the campaign's own agents; its analyst's are managed for it.
+          editable: saved.agentIds.filter((agent) => agent !== `${saved.id}__analyst`),
+          scheduleNote: saved.installationState !== "installed" ? "This schedule will be used when the campaign starts."
+            : saved.mode === "control" ? "Scheduled work is on hold in Control mode."
+              : saved.lifecycleState === "paused" ? "Scheduled work stays paused until the campaign resumes." : undefined,
+        }} />}
       dashboard={<CampaignOverviewPanel campaignId={saved.id} publications={published.items} publicationsError={published.error}
         missingTools={tools ? unconnectedTools(tools).map(({ id: tool, name }) => ({ id: tool, name })) : []}
         agents={agentNames} update={updateCampaignPublicationAction} />}
       agentNames={agentNames}
       agentToolsets={agentToolsets}
       tone={campaignTone(records.campaigns.indexOf(saved))}
-      waiting={waitingForYou(published.items).length}
+      waiting={waiting}
     />
   );
 }

@@ -59,6 +59,15 @@ export const crew = {
 } satisfies Record<string, { art: Art; tone: ClayTone }>;
 export type CrewName = keyof typeof crew;
 
+/** Whole-body versions of some crew faces, for where an agent stands on its own. Faces without one use the round face. */
+export const figures = {
+  lead: art("/design-system/figures/lead.webp", "9b9a4d51f13198b787f024d6ac06b31b", true),
+  researcher: art("/design-system/figures/researcher.webp", "a00c538eba947eadc114d0fe9f250f0a", true),
+  social: art("/design-system/figures/social.webp", "6600344ef774e9b68f6e6c5fe175538e", true),
+  writer: art("/design-system/figures/writer.webp", "444bf8ade5294f56d1e170a783640489", true),
+  publisher: art("/design-system/figures/publisher.webp", "01317db3c52ae550e9219ace477abd62", true),
+} satisfies Partial<Record<CrewName, Art>>;
+
 /** Channel marks, keyed by lowercase platform name. */
 export const logos: Record<string, Art> = {
   x: art("/design-system/logos/x.svg", "759d115b71d141382261aa74366644e2", true),

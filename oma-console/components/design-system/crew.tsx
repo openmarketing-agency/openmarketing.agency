@@ -4,17 +4,18 @@ import type { CSSProperties } from "react";
 
 import { cn } from "@/lib/utils";
 
-import { crew, type CrewName } from "./art";
+import { crew, figures, type CrewName } from "./art";
 
 const faces = Object.keys(crew) as CrewName[];
 
 // The first pattern that matches a role names its face.
 const roleFaces: [RegExp, CrewName][] = [
   [/lead|orchestrat|manager of/i, "lead"],
-  [/video|film|design|creative|visual|art/i, "video"],
+  [/video|film|design|creative|visual|\bart\b/i, "video"],
   [/social|community/i, "social"],
   [/outreach|\bpr\b|partner|link build|backlink/i, "outreach"],
-  [/seo|search|geo|technical|audit|optimi[sz]/i, "seo"],
+  // Whole words, so a "researcher" is not mistaken for search work.
+  [/seo|\bsearch|\bgeo\b|technical|audit|optimi[sz]/i, "seo"],
   [/writ|copy|content|editor|blog/i, "writer"],
   [/publish|schedul|distribut/i, "publisher"],
   [/research|analy|insight/i, "researcher"],
@@ -45,6 +46,16 @@ export function CrewAvatar({ role, size = 30, className, title }: { role: string
       <img src={face.art.src ?? undefined} alt="" />
     </span>
   );
+}
+
+/** An agent's whole-body figure, or its round face when it has none. */
+export function CrewFigure({ role, height, className }: { role: string; height: number; className?: string }) {
+  const name = crewFace(role);
+  const figure = (figures as Partial<Record<CrewName, { src: string | null }>>)[name];
+  if (!figure?.src) return <CrewAvatar role={role} size={Math.round(height * 0.8)} className={className} title="" />;
+  // A decorative picture from public/; next/image would add nothing here.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className={cn("ds-figure", className)} src={figure.src} alt="" style={{ height }} />;
 }
 
 /** A team as overlapping faces. Pass roles with the lead first. */

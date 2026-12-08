@@ -167,8 +167,8 @@ export function CampaignDetail({
       </>}
       {view === "analytics" && <WorkspaceAnalytics key={campaign.id} id={campaign.id} />}
       {view === "agents" && <>
-        {configuration && <CampaignAgentSync campaignId={campaign.id} revision={configuration.revision} />}
         {agents}
+        {configuration && !query.get("agent") && <CampaignAgentSync campaignId={campaign.id} revision={configuration.revision} />}
       </>}
       {(view === "tools" || view === "settings") && (
         <nav className="cmp-subtabs" aria-label="Setup sections">

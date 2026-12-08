@@ -363,7 +363,7 @@ function ActivityLog({ rows, onOpen }: { rows: ActivityRow[]; onOpen: (row: Acti
 }
 
 /** One session's trace: every thought and tool call, in order. */
-function Trace({ row, campaignId, onBack }: { row: ActivityRow; campaignId: string; onBack: () => void }) {
+export function Trace({ row, campaignId, onBack }: { row: ActivityRow; campaignId: string; onBack: () => void }) {
   const { entry, who, role, time, live, stuck, what } = row;
   return (
     <div className="cmp-trace">
