@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ThemeProvider, type ThemeProviderProps } from "@openuidev/dashboard-library";
 import { Renderer, useRendererQuery } from "@openuidev/react-lang";
-import { BarChart3, RefreshCw, Sparkles } from "lucide-react";
+import { RefreshCw, Sparkles } from "lucide-react";
 
 import { AnalyticsGenerationDetails } from "@/components/analytics-generation-details";
 import { CampaignMonitoringPlan } from "@/components/campaign-monitoring-plan";
@@ -20,25 +20,26 @@ import { AnalyticsTooltips, analyticsLibrary } from "@/lib/analytics-library";
 const noTooltips: Record<string, string> = {};
 import { observationDashboard } from "@/lib/observation-dashboard";
 import "./workspace-analytics.css";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Cushion, objects } from "@/components/design-system";
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const chartTint = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, var(--surface))`;
 
+// The design system's clay palette: white cards on the page, teal ink for the first series, then the clay tones.
 export const analyticsTheme: ThemeProviderProps["lightTheme"] = {
-  page: "var(--ground)", surface: "var(--surface)", surfaceSubtle: "var(--raised)",
-  border: "var(--border)", borderStrong: "var(--control)", grid: "var(--border)",
-  ink: "var(--text)", inkSecondary: "var(--muted)", inkMuted: "var(--muted)",
-  accent: "var(--accent)", accentInk: "var(--surface)",
-  series1: "var(--brand-harbor-blue)",
-  series2: "var(--brand-amber)",
-  series3: "color-mix(in srgb, var(--brand-sky-blue) 70%, var(--brand-ink))",
-  series4: "var(--brand-ink)",
-  series5: "var(--positive)",
-  series6: "color-mix(in srgb, var(--brand-amber) 55%, var(--negative))",
-  series7: "var(--muted)",
-  series8: "color-mix(in srgb, var(--brand-harbor-blue) 70%, var(--negative))",
-  mutedMark: "var(--control)",
+  page: "transparent", surface: "#fff", surfaceSubtle: "#faf8f5",
+  border: "#eeeae4", borderStrong: "#d8d2c8", grid: "#e6e1d8",
+  ink: "var(--ds-ink)", inkSecondary: "var(--ds-muted)", inkMuted: "var(--ds-faint)",
+  accent: "var(--ds-link)", accentInk: "#fff",
+  series1: "#2f8ea0",
+  series2: "var(--clay-peach-deep)",
+  series3: "var(--clay-mint-deep)",
+  series4: "var(--clay-lemon-deep)",
+  series5: "var(--clay-lilac-deep)",
+  series6: "var(--clay-navy)",
+  series7: "var(--ds-faint)",
+  series8: "#c2522b",
+  mutedMark: "#d8d2c8",
   // The last two steps have white labels. Keep the earlier tints light enough for dark labels.
   seq1: chartTint("var(--accent)", 5), seq2: chartTint("var(--accent)", 15),
   seq3: chartTint("var(--accent)", 26), seq4: chartTint("var(--accent)", 38),
@@ -54,12 +55,13 @@ export const analyticsTheme: ThemeProviderProps["lightTheme"] = {
   bad: "var(--negative)", badMark: "var(--negative)",
   warning: "var(--warning)", warningSoft: "var(--warning-soft)", warningMark: "var(--brand-amber)",
   info: "var(--accent)", neutralSoft: "var(--raised)", mapLand: "var(--raised)",
-  radius: "14px", radiusMd: "var(--radius)", radiusSm: "6px",
+  radius: "24px", radiusMd: "18px", radiusSm: "10px",
   spaceSm: "12px", spaceMd: "18px", spaceLg: "22px", spaceXl: "26px", space2xl: "36px",
   // Flat fills read cleaner than the default dotted bar texture on the console palette.
   barInk: "0", texInk: "0.18", areaWash: "0.12",
   // Cards sit on the ground color like the console's document cards; tooltips float above them.
-  shadow: "var(--panel-shadow)", shadowPop: "0 8px 24px #0000001f, 0 1px 3px #00000014",
+  shadow: "inset 0 -2px 0 rgba(10, 37, 48, 0.03), 0 14px 28px -20px rgba(10, 37, 48, 0.28), 0 2px 6px -3px rgba(10, 37, 48, 0.1), 0 0 0 1px rgba(10, 37, 48, 0.05)",
+  shadowPop: "0 18px 36px -16px rgba(10, 37, 48, 0.45), 0 0 0 1px rgba(10, 37, 48, 0.06)",
 };
 
 async function requestAnalytics<T>(path: string, options?: RequestInit): Promise<T> {
@@ -123,17 +125,17 @@ export function WorkspaceAnalytics({ id }: { id: string }) {
   const report = view?.report;
   const busy = submitting || Boolean(view?.generating);
   const generateButton = view && (
-    <Button type="button" variant={report ? "outline" : "default"} disabled={busy} onClick={generate}>
+    <Cushion type="button" tone={report ? "white" : "navy"} size={report ? "xs" : "control"} disabled={busy} onClick={generate}>
       <Sparkles size={15} aria-hidden="true" />
       {busy ? "Generating…" : report ? "Regenerate dashboard" : "Generate dashboard"}
-    </Button>
+    </Cushion>
   );
 
   return (
     <section className="workspace-analytics" aria-labelledby="analytics-heading">
       <header className="analytics-header">
         <div className="analytics-title">
-          <h2 id="analytics-heading">Analytics</h2>
+          <h2 id="analytics-heading" className="sr-only">Results</h2>
           <p className="analytics-meta">
             <span className="analytics-meta-item">Campaign performance from saved observations</span>
             <span ref={setMetaSlot} className="analytics-slot" />
@@ -146,24 +148,25 @@ export function WorkspaceAnalytics({ id }: { id: string }) {
         </div>
         <div className="analytics-actions">
           <span ref={setActionsSlot} className="analytics-slot" />
-          {report && generateButton}
         </div>
+        {report && generateButton}
       </header>
 
       {readError && (
         <div className="analytics-feedback" role="alert">
-          <p className="form-error">{readError}</p>
-          <Button type="button" variant="outline" onClick={() => setRetry((revision) => revision + 1)}>Try again</Button>
+          <p className="ds-problem">{readError}</p>
+          <Cushion type="button" size="xs" onClick={() => setRetry((revision) => revision + 1)}>Try again</Cushion>
         </div>
       )}
-      {actionError && <p className="form-error" role="alert">{actionError}</p>}
+      {actionError && <p className="ds-warn" data-tone="bad" role="alert">{actionError}</p>}
       <CampaignMonitoringPlan id={id} dashboardGeneratedAt={report?.generatedAt} />
       {!view && !readError && <Loading label="Loading analytics…" />}
       {busy && <p className="analytics-notice analytics-banner" role="status">oma-agent is generating your dashboard. You can return to this tab when it’s ready.</p>}
 
       {view && !report && !busy && (
         <div className="analytics-empty">
-          <span className="analytics-title-icon" aria-hidden="true"><BarChart3 size={20} /></span>
+          {/* eslint-disable-next-line @next/next/no-img-element -- a small picture from the design system */}
+          <img className="analytics-empty-art" src={objects.lighthouse.src ?? undefined} alt="" aria-hidden="true" />
           <h3>Create your analytics dashboard</h3>
           <p>oma-agent designs a saved dashboard from your campaign’s measurements and their sources.</p>
           {generateButton}
@@ -223,8 +226,8 @@ function OpenUIAnalytics({ source, path, collectorPath, headerSlots, tooltips }:
           {collectorPath && headerSlots && <DashboardToolbar path={collectorPath} lastCollectedAt={lastCollectedAt} slots={headerSlots} />}
           <Renderer.QueryError>
             <div className="analytics-feedback" role="alert">
-              <p className="form-error">Couldn’t load the dashboard data.</p>
-              <Renderer.Retry className={buttonVariants({ variant: "outline" })}>Try again</Renderer.Retry>
+              <p className="ds-problem">Couldn’t load the dashboard data.</p>
+              <Renderer.Retry className="ds-cushion" data-tone="white" data-size="xs">Try again</Renderer.Retry>
             </div>
           </Renderer.QueryError>
           <Renderer.Content className="analytics-canvas" />
@@ -314,14 +317,14 @@ function DashboardToolbar({ path, lastCollectedAt, slots }: { path: string; last
                     : "Waiting for observations"}
             </span>
           </span>
-          <Button type="button" variant="outline" disabled={queueing || active || status?.state === "unavailable"} onClick={refresh}>
-            <RefreshCw size={15} aria-hidden="true" className={active || queueing ? "analytics-spin" : undefined} /> Refresh data
-          </Button>
+          <Cushion type="button" size="xs" disabled={queueing || active || status?.state === "unavailable"} onClick={refresh}>
+            <RefreshCw size={14} strokeWidth={2.4} aria-hidden="true" className={active || queueing ? "analytics-spin" : undefined} /> Refresh data
+          </Cushion>
         </>,
         slots.actions,
       )}
-      {statusError && <p className="form-error" role="alert">{statusError}</p>}
-      {refreshError && <p className="form-error" role="alert">{refreshError}</p>}
+      {statusError && <p className="ds-problem" role="alert">{statusError}</p>}
+      {refreshError && <p className="ds-problem" role="alert">{refreshError}</p>}
       {!queueing && !active && status?.last_outcome && status.last_outcome !== "ok" && (
         <p className="analytics-notice analytics-banner analytics-fallback">Previous collector result was {status.last_outcome}. Saved observations may include partial results.</p>
       )}

@@ -6,8 +6,7 @@ import { useEffect, useState } from "react";
 import { ListChecks } from "lucide-react";
 
 import type { MonitoringPlan, MonitoringPlanView } from "@/lib/server/campaign-monitoring";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Cushion } from "@/components/design-system";
 
 const windows: Record<string, string> = {
   daily: "daily", weekly: "weekly", "28d": "28 days", "per-send": "per send", lifetime: "all time",
@@ -80,7 +79,7 @@ export function CampaignMonitoringPlan({ id, dashboardGeneratedAt }: { id: strin
           <p>{plan.summary}</p>
           <ul className="analytics-plan-measures">
             {orderedMeasures(plan).map((measure) => <li key={measure.id}>
-              <strong>{measure.label}</strong>{measure.headline && <Badge variant="secondary">Headline</Badge>}
+              <strong>{measure.label}</strong>{measure.headline && <span className="ds-tag">Headline</span>}
               <span>{measure.question}</span>
               <span className="analytics-plan-source">{measure.source} · {windows[measure.window] ?? measure.window}</span>
             </li>)}
@@ -93,11 +92,11 @@ export function CampaignMonitoringPlan({ id, dashboardGeneratedAt }: { id: strin
           </>}
           {stale && <p className="analytics-notice" role="note">The dashboard was designed before this plan. Regenerate it to follow the plan.</p>}
         </>}
-        {(view?.error || error) && <p className="form-error" role="alert">{view?.error || error}</p>}
+        {(view?.error || error) && <p className="ds-problem" role="alert">{view?.error || error}</p>}
         <div>
-          <Button type="button" variant="outline" disabled={planning} onClick={planAgain}>
+          <Cushion type="button" size="xs" disabled={planning} onClick={planAgain}>
             {planning ? "Planning…" : plan ? "Plan again" : "Plan monitoring"}
-          </Button>
+          </Cushion>
         </div>
       </div>
     </details>
