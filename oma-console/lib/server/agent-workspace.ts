@@ -5,7 +5,8 @@ import { request } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
-import { catalogError, modelCatalog, takesApiKey, type ModelCatalog } from "@/lib/model-catalog";
+// Relative: the owner bootstrap compiles this file for plain Node, without the `@/` alias.
+import { catalogError, modelCatalog, takesApiKey, type ModelCatalog } from "../model-catalog";
 
 export const workspaceId = z.string().max(64).regex(/^[a-z0-9]+(?:[-_][a-z0-9]+|__[a-z0-9]+)*$/);
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
