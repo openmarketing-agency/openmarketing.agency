@@ -2,13 +2,14 @@
 
 "use client";
 
-import { useActionState, useState, type CSSProperties, type ReactNode } from "react";
+import { useActionState, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight, Bot, ClipboardList, Link2 } from "lucide-react";
 
 import type { changeCampaignRunAction } from "@/app/actions/workspace";
+import { campaignWord } from "@/app/onboarding/campaign-look";
 import { CheckAiSearchCoverage } from "@/components/check-ai-search-coverage";
-import { Cushion, mascots, objects, type ClayTone, type ObjectName } from "@/components/design-system";
+import { ClayWord, Cushion, type ClayTone } from "@/components/design-system";
 import type { CampaignKanbanStatus, CampaignSuggestion } from "@/lib/server/agent-workspace";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -34,20 +35,8 @@ type Filter = "all" | "running" | "paused";
 /** Pauses or resumes a campaign: the server action, passed down by the page. */
 type ChangeRun = typeof changeCampaignRunAction;
 
-/** Each card's clay colour and the object that floats on it, in turn. */
-const looks: { tone: ClayTone; object: ObjectName; width: number; motion: "sway" | "breathe" | "drift"; beam?: boolean }[] = [
-  { tone: "lilac", object: "signboat", width: 140, motion: "sway" },
-  { tone: "sky", object: "lighthouse", width: 64, motion: "breathe", beam: true },
-  { tone: "lemon", object: "bottle", width: 58, motion: "drift" },
-  { tone: "peach", object: "campaigns", width: 160, motion: "sway" },
-];
-
-/** The faces in a card's crew line: Orca leads, with two of the crew's props. */
-const crewFaces: { tone: ClayTone; src: string | null; width: number }[] = [
-  { tone: "sky", src: mascots.orca.src, width: 31 },
-  { tone: "lilac", src: objects.bottle.src, width: 11 },
-  { tone: "peach", src: objects.signboat.src, width: 20 },
-];
+/** Each card's clay colour, in turn, so neighbours never match. */
+const tones: ClayTone[] = ["lilac", "sky", "lemon", "peach", "mint"];
 
 const newCampaign = "/dashboard?chat=new";
 
@@ -143,48 +132,22 @@ function Plus({ size }: { size: number }) {
 
 function CampaignCard({ campaign, index, changeRun }: { campaign: SavedCampaignSummary; index: number; changeRun?: ChangeRun }) {
   const { name, description, agentCount, status, kanban } = campaign;
-  const look = looks[index % looks.length];
+  const tone = tones[index % tones.length];
   const running = status === "Running";
-  const delay = { animationDelay: `${index * -0.8}s` } as CSSProperties;
-  // Paused campaigns move slowly; running ones at full speed.
-  const pace = running ? "" : " camp-slow";
   return (
     <article className="camp-card">
-      <div className="camp-band" data-clay={look.tone}>
+      <div className="camp-band" data-clay={tone}>
         <span className="camp-status">
           {running
             ? <span className="camp-pill" data-state="running"><span className="camp-live" />Running</span>
             : <span className="camp-pill">{status}</span>}
         </span>
-        <span aria-hidden="true" className={"camp-shade" + pace}
-          style={{ ...delay, width: Math.round(look.width * 1.1), marginLeft: -Math.round(look.width * 0.55) }} />
-        <span className="camp-hop">
-          {look.beam && <>
-            <span aria-hidden="true" className={"camp-beam" + pace} />
-            <span aria-hidden="true" className={"camp-glow" + pace} />
-          </>}
-          {/* Decorative clay objects from public/; next/image would add nothing here. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className={`camp-object camp-${look.motion}${pace}`} src={objects[look.object].src ?? undefined} alt=""
-            style={{ ...delay, width: look.width }} />
-        </span>
+        <span className="camp-hop"><span className="ds-wake"><ClayWord word={campaignWord(name, description)} tone={tone} /></span></span>
       </div>
       <div className="camp-body">
         <h3>{name}</h3>
         {description && <p className="camp-description">{description}</p>}
-        <span className="camp-crew">
-          {agentCount > 0 && (
-            <span className="camp-faces" aria-hidden="true">
-              {crewFaces.map((face, faceIndex) => (
-                <span key={faceIndex} className="camp-face" data-clay={face.tone}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={face.src ?? undefined} alt="" style={{ width: face.width, marginLeft: -Math.floor(face.width / 2) }} />
-                </span>
-              ))}
-            </span>
-          )}
-          <span>{agentCount === 0 ? "No agents yet" : `${agentCount} ${agentCount === 1 ? "agent" : "agents"}`}</span>
-        </span>
+        <span className="camp-crew">{agentCount === 0 ? "No agents yet" : `${agentCount} ${agentCount === 1 ? "agent" : "agents"}`}</span>
         <TaskBar kanban={kanban} />
         <div className="camp-actions">
           {changeRun && campaign.revision ? <RunControl campaign={campaign} changeRun={changeRun} /> : null}

@@ -27,9 +27,12 @@ const words: [RegExp, string][] = [
   [/video|youtube/i, "Video"],
 ];
 
-/** "AI Search & Citations" → "GEO". A name no pattern knows gives its longest word, such as "Partnerships" → "Partnersh". */
-export function campaignWord(name: string) {
-  const known = words.find(([pattern]) => pattern.test(name));
+/**
+ * "AI Search & Citations" → "GEO". A name no pattern knows is tried against its description, such as a newsletter's,
+ * and then gives its longest word, such as "Partnerships" → "Partnersh".
+ */
+export function campaignWord(name: string, description = "") {
+  const known = words.find(([pattern]) => pattern.test(name)) ?? words.find(([pattern]) => pattern.test(description));
   if (known) return known[1];
   const longest = name.split(/[^A-Za-z]+/).filter((word) => word.length > 2).sort((a, b) => b.length - a.length)[0];
   return longest ? (longest[0].toUpperCase() + longest.slice(1).toLowerCase()).slice(0, 9) : "Plan";

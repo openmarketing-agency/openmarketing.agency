@@ -87,10 +87,10 @@
   position: relative;
   box-sizing: border-box;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
   height: 172px;
-  padding-bottom: 16px;
+  padding-top: 18px;
   background: linear-gradient(180deg, var(--clay-top) 0%, var(--clay) 55%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -2px 0 rgba(10, 37, 48, 0.06),
     0 6px 12px -8px var(--clay-shade), 0 1px 2px var(--clay-shade);
@@ -115,49 +115,9 @@
 }
 .camp-live { width: 8px; height: 8px; border-radius: 50%; background: var(--ds-live); animation: camp-pulse 1.6s ease-out infinite; }
 
-.camp-shade {
-  position: absolute;
-  bottom: 12px;
-  left: 50%;
-  height: 20px;
-  border-radius: 50%;
-  background: rgba(10, 37, 48, 0.1);
-  filter: blur(4px);
-  animation: camp-shade 3.4s ease-in-out infinite;
-}
 .camp-hop { position: relative; display: block; transition: transform 0.25s var(--spring); }
 .camp-card:hover .camp-hop { transform: translateY(-8px); }
-.camp-object { position: relative; display: block; height: auto; filter: drop-shadow(0 6px 4px rgba(10, 37, 48, 0.18)); }
-.camp-sway { animation: camp-sway 3.4s ease-in-out infinite; transform-origin: 50% 85%; }
-.camp-drift { animation: camp-drift 3.8s ease-in-out infinite; transform-origin: 50% 80%; }
-.camp-breathe { animation: camp-breathe 3.2s ease-in-out infinite; }
-/* The lighthouse's lamp: a beam sweeping the sky and a glow at its heart. */
-.camp-beam {
-  position: absolute;
-  z-index: 0;
-  top: 12px;
-  left: 50%;
-  width: 150px;
-  height: 34px;
-  margin-top: -17px;
-  background: linear-gradient(90deg, rgba(255, 240, 180, 0.95) 0%, rgba(255, 240, 180, 0) 100%);
-  clip-path: polygon(0 46%, 100% 0, 100% 100%, 0 54%);
-  animation: camp-sweep 2.6s ease-in-out infinite alternate;
-  transform-origin: 0 50%;
-}
-.camp-glow {
-  position: absolute;
-  z-index: 2;
-  top: 12px;
-  left: 50%;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 247, 205, 1) 0%, rgba(255, 226, 140, 0.7) 45%, rgba(255, 226, 140, 0) 72%);
-  animation: camp-glow 2.6s ease-in-out infinite;
-}
-/* Paused campaigns idle slowly. */
-.camp-slow { animation-duration: 6.5s !important; }
+.camp-hop > .ds-wake { display: block; }
 
 .camp-body { display: flex; flex: 1; flex-direction: column; gap: 12px; padding: 20px 22px 22px; }
 .camp-body h3 { margin: 0; color: var(--ds-ink); font-family: var(--ds-display); font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
@@ -172,28 +132,7 @@
   -webkit-line-clamp: 3;
   overflow-wrap: normal;
 }
-.camp-crew { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
-.camp-faces { display: flex; align-items: center; }
-.camp-face {
-  position: relative;
-  display: block;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 34% 28%, var(--clay-top) 0%, var(--clay) 52%, var(--clay-deep) 100%);
-  box-shadow: inset 0 -3px 6px rgba(0, 0, 0, 0.1), inset 0 2px 3px rgba(255, 255, 255, 0.55),
-    0 6px 10px -6px var(--clay-shade), 0 0 0 2px #fff;
-}
-.camp-face + .camp-face { margin-left: -7px; }
-.camp-face img {
-  position: absolute;
-  bottom: 2px;
-  left: 50%;
-  display: block;
-  height: auto;
-  filter: drop-shadow(0 2px 1px rgba(10, 37, 48, 0.22));
-}
+.camp-crew { font-size: 14px; }
 .camp-note { color: var(--ds-muted); font-size: 14px; }
 .camp-error { margin: 0; color: #b0412a; font-size: 13px; font-weight: 600; }
 
@@ -264,15 +203,6 @@
 .camp-new-hint { padding: 0 20px; color: var(--ds-muted); font-size: 14px; font-weight: 500; }
 
 @keyframes camp-pulse { 0% { box-shadow: 0 0 0 0 rgba(60, 180, 110, 0.45); } 100% { box-shadow: 0 0 0 7px rgba(60, 180, 110, 0); } }
-@keyframes camp-sway { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-7px) rotate(3deg); } }
-@keyframes camp-drift { 0%, 100% { transform: translate(-3px, 0) rotate(-8deg); } 50% { transform: translate(3px, -9px) rotate(5deg); } }
-@keyframes camp-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
-@keyframes camp-sweep { 0% { transform: rotate(-168deg); } 100% { transform: rotate(-12deg); } }
-@keyframes camp-glow {
-  0%, 100% { opacity: 0.55; transform: translate(-50%, -50%) scale(0.9); }
-  50% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
-}
-@keyframes camp-shade { 0%, 100% { transform: scaleX(1); opacity: 1; } 50% { transform: scaleX(0.82); opacity: 0.6; } }
 
 @media (max-width: 700px) {
   .camp-page { gap: 22px; padding: 28px 18px 56px; }
@@ -281,6 +211,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .camp-live, .camp-shade, .camp-sway, .camp-drift, .camp-breathe, .camp-beam, .camp-glow { animation: none; }
+  .camp-live { animation: none; }
   .camp-card, .camp-hop, .camp-new { transition: none; }
 }
