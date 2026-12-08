@@ -41,7 +41,8 @@ or begin
 end
 
 # --- snapshot what we are about to change (deactivate restores this) ---
-set -g __hermes_keys (string replace -rf '^set -gx (\S+) .*' '$1' -- $composed)
+# hermes_isolate_home may also move HERMES_HOME and HERMES_RUNTIME_DIR.
+set -g __hermes_keys (string replace -rf '^set -gx (\S+) .*' '$1' -- $composed) HERMES_HOME HERMES_RUNTIME_DIR
 for name in $__hermes_keys
     if set -q $name
         set -g __hermes_had_$name 1
@@ -49,6 +50,14 @@ for name in $__hermes_keys
     end
 end
 string join \n -- $composed | source
+
+# Keep this checkout off the account's own Hermes home and tool store; the
+# bash library decides, as it does for ./activate.
+set -l isolated (bash -c "$library; hermes_isolate_home; printf 'HERMES_HOME=%s\n' \"\$HERMES_HOME\"; test -z \"\${HERMES_RUNTIME_DIR:-}\" || printf 'HERMES_RUNTIME_DIR=%s\n' \"\$HERMES_RUNTIME_DIR\"" _ $repo)
+for assignment in $isolated
+    set -l pair (string split -m1 = -- $assignment)
+    set -gx $pair[1] $pair[2]
+end
 
 # This checkout, not whichever `hermes` PATH finds. A function beats PATH.
 set -g __hermes_worktree $repo

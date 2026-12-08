@@ -14,6 +14,12 @@ import { progress } from './progress';
 
 const stat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
 const projectId = (dir: string) => `oma-${createHash('sha256').update(dir).digest('hex').slice(0, 16)}`;
+// A Hermes session or an activated oma-agent shell exports its own home, profile and interpreter;
+// none of it may reach the build of a separate runtime.
+const hostRuntimeVariable = (name: string) => /^_*HERMES_/.test(name) || ['PYTHONHOME', 'PYTHONPATH', 'VIRTUAL_ENV'].includes(name);
+const buildEnvironment = (overrides: Record<string, string>): NodeJS.ProcessEnv => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !hostRuntimeVariable(name))), ...overrides,
+});
 
 async function buildRuntime(args: [string, ...string[]], cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, lockFd: number) {
   const mask = process.umask();
@@ -77,8 +83,8 @@ export async function setupLocalDev(signal: AbortSignal) {
     const payload = join(stage, 'payload'), target = checkoutAgentDirectory(oma, release);
     const artifact = join(stage, 'artifact');
     try {
-      const env = { ...process.env, HERMES_HOME: join(stage, 'home'), HERMES_RUNTIME_DIR: join(payload, 'tools'),
-        UV_CACHE_DIR: join(oma, 'dev-cache'), UV_PROJECT_ENVIRONMENT: join(oma, 'build-venv') };
+      const env = buildEnvironment({ HERMES_HOME: join(stage, 'home'), HERMES_RUNTIME_DIR: join(payload, 'tools'),
+        UV_CACHE_DIR: join(oma, 'dev-cache'), UV_PROJECT_ENVIRONMENT: join(oma, 'build-venv') });
       progress('Building a fresh native Agent runtime from the checkout');
       await buildRuntime([uv, 'run', '--project', tools, '--locked', 'python', '-B', '-m', 'scripts.bundles.native', '--out', payload,
         '--source', source, '--repo-name', 'oma-agent', '--local-candidate'], source, env, signal, lockFd);

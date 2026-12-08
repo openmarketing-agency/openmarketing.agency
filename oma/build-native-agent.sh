@@ -61,7 +61,9 @@ mkdir -p -- "$UV_CACHE_DIR" "$stage/home"
 UV_CACHE_DIR=$(cd "$UV_CACHE_DIR" && pwd -P)
 (
   cd "$agent"
-  unset PYTHONPATH PYTHONHOME
+  unset PYTHONPATH PYTHONHOME VIRTUAL_ENV
+  # A Hermes session or activated checkout exports its own home and profile; keep them out of this build.
+  for name in $(compgen -e); do case $name in HERMES_* | __HERMES_*) unset "$name" ;; esac; done
   export CARGO_HOME=${CARGO_HOME:-$HOME/.cargo} RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}
   export HOME="$stage/home" XDG_CACHE_HOME="$stage/home/cache" XDG_CONFIG_HOME="$stage/home/config"
   export HERMES_HOME="$stage/home/state" HERMES_RUNTIME_DIR="$stage/payload/tools" HERMES_PYTHON_SRC_ROOT="$agent"

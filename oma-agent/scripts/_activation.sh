@@ -7,6 +7,7 @@
 #   hermes_apply_env SCRIPT         evaluate a composed `sh` script into this shell
 #   hermes_activation_current REPO  is the inherited environment still REPO's?
 #   hermes_ensure_env REPO          sync, compose and apply unless it is current
+#   hermes_isolate_home             keep this checkout off the account's own Hermes
 #
 # pm records, beside the installed-state file named by __HERMES_ACTIVATED, one
 # stamp per dependency input carrying the exact mtime that input had when the
@@ -19,6 +20,34 @@
 # stale, and so does an install that did not build the test environment:
 # every environment this library composes includes it.
 
+# hermes_names_account_home PATH: status 0 when PATH is empty or is, or lies
+# inside, the account's default Hermes home.
+hermes_names_account_home() {
+    case "$1" in "" | "$HOME/.hermes" | "$HOME/.hermes/"*) return 0 ;; esac
+    [ -e "$1" ] && [ "$1" -ef "$HOME/.hermes" ]
+}
+
+# hermes_isolate_home: this OMA checkout shares a machine with the account's
+# installed Hermes. Run against its home, it would read and write that
+# Hermes's config, sessions and credentials, and a `pm install` into its tool
+# store re-stages this checkout's pins over the ones it runs on (see
+# scripts/run_tests.sh). An unset or inherited default home (a Hermes agent's
+# shell exports one) moves to a separate development home, and an unset tool
+# store follows it so earlier stamps cannot steer pm back to the account's
+# store. A store inside the account's home is replaced too. Any other explicit
+# home or store is kept.
+hermes_isolate_home() {
+    if hermes_names_account_home "${HERMES_HOME:-}"; then
+        export HERMES_HOME="$HOME/.oma-agent-dev"
+        if [ -z "${HERMES_RUNTIME_DIR:-}" ]; then
+            export HERMES_RUNTIME_DIR="$HERMES_HOME/tools"
+        fi
+    fi
+    if [ -n "${HERMES_RUNTIME_DIR:-}" ] && hermes_names_account_home "$HERMES_RUNTIME_DIR"; then
+        export HERMES_RUNTIME_DIR="$HERMES_HOME/tools"
+    fi
+}
+
 # hermes_sync REPO [--test-environment[=EXTRAS]]: run setup in a child, so a
 # failure cannot exit or half-change the caller's shell and setup never
 # republishes launchers or shell config. Progress goes to stderr.
@@ -26,6 +55,7 @@ hermes_sync() {
     local repo="$1" test_environment="${2:---test-environment}"
     (
         unset PYTHONHOME PYTHONPATH VIRTUAL_ENV
+        hermes_isolate_home
         bash "$repo/setup-hermes.sh" --runtime-only "$test_environment"
     ) >&2
 }
@@ -52,6 +82,7 @@ hermes_bootstrap_python() {
 # as a script for a shell of DIALECT (`sh` or `fish`).
 hermes_compose_env() {
     local repo="$1" dialect="$2" python script
+    hermes_isolate_home
     python="$(hermes_bootstrap_python "$repo")" || {
         echo "no bootstrap Python found; run setup-hermes.sh" >&2
         return 1
@@ -113,10 +144,14 @@ hermes_activation_current() {
 }
 
 # hermes_ensure_env REPO: leave this shell with REPO's environment, doing
-# nothing when the inherited one is current.
+# nothing more when the inherited one is current.
 hermes_ensure_env() {
     local repo="$1" script
-    hermes_activation_current "$repo" && return 0
+    hermes_isolate_home
+    # An environment activated against the account's store is never current.
+    if ! hermes_names_account_home "${__HERMES_ACTIVATED:-}" && hermes_activation_current "$repo"; then
+        return 0
+    fi
     hermes_sync "$repo" || {
         echo "setup failed" >&2
         return 1

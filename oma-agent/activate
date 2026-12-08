@@ -72,6 +72,8 @@ _hermes_script="$(hermes_compose_env "$_HERMES_REPO" sh)" || {
     return 1 2>/dev/null || exit 1
 }
 _hermes_keys="$(printf '%s\n' "$_hermes_script" | sed -n 's/^export \([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | tr '\n' ' ')"
+# hermes_isolate_home may move these off the account's Hermes below.
+_hermes_keys="$_hermes_keys HERMES_HOME HERMES_RUNTIME_DIR"
 
 # --- snapshot what we are about to change (deactivate restores this) ---
 # __HERMES_ACTIVATED is part of the composed env below (it carries the
@@ -83,6 +85,7 @@ for _hermes_k in $_hermes_keys; do
     eval "__HERMES_PRIOR_$_hermes_k=\${$_hermes_k-__HERMES_UNSET__}"
 done
 hermes_apply_env "$_hermes_script"
+hermes_isolate_home
 
 # This checkout, not whichever `hermes` PATH finds. A function beats PATH, an
 # alias, and a hashed command, including the MSIX execution alias.
@@ -177,5 +180,5 @@ __HERMES_KEY_LIST="$_hermes_keys"
 
 # The composition library is not part of the user's shell.
 unset -f hermes_sync hermes_bootstrap_python hermes_compose_env hermes_apply_env \
-         hermes_activation_current hermes_ensure_env
+         hermes_activation_current hermes_ensure_env hermes_isolate_home hermes_names_account_home
 unset _HERMES_REPO _hermes_script _hermes_keys _hermes_k _hermes_top
