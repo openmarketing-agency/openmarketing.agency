@@ -1,4 +1,7 @@
-/** The step before a campaign page: connect every tool the campaign needs. Once they're all connected it goes on to the campaign. */
+/**
+ * The step before a campaign first starts: connect every tool the campaign needs. Once they're all connected, or once
+ * the campaign has started (running or paused), it goes on to the campaign, which connects tools from its Setup tab.
+ */
 
 import { Suspense } from "react";
 import Link from "next/link";
@@ -6,7 +9,6 @@ import { notFound, redirect } from "next/navigation";
 
 import { changeCampaignRunAction, saveCampaignIntegrationConnectionAction } from "@/app/actions/workspace";
 import { CampaignConnect } from "@/components/campaign-connect";
-import { campaignLifecycleLabel } from "@/components/workspace-records";
 import { Loading } from "@/components/ui";
 import { unconnectedTools } from "@/lib/campaign-tools-view";
 import { requireUser } from "@/lib/dal";
@@ -36,6 +38,7 @@ async function Connect({ params }: Props) {
       </div>
     );
   }
+  if (campaign.installationState === "installed") redirect(`/campaigns/${id}`);
   let tools: CampaignToolConnections | undefined;
   try {
     tools = await refreshCampaignToolConnections(id);
@@ -44,12 +47,12 @@ async function Connect({ params }: Props) {
   }
   if (tools && !unconnectedTools(tools).length) redirect(`/campaigns/${id}`);
 
-  const status = campaignLifecycleLabel(campaign);
   return (
     <CampaignConnect key={id} initial={tools}
       campaign={{
         id, name: campaign.name, revision: campaign.configuration?.revision,
-        installed: campaign.installationState === "installed", running: status === "Running",
+        // A started campaign went on to its page above.
+        installed: false, running: false,
       }}
       save={saveCampaignIntegrationConnectionAction} startRun={changeCampaignRunAction} />
   );

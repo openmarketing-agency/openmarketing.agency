@@ -3,7 +3,7 @@ import Module, { createRequire } from "node:module";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, toolSourceOptions, toolState, toolStep, toolVia, toolWay } from "../lib/campaign-tools-view";
+import { composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, needsConnectStep, toolSourceOptions, toolState, toolStep, toolVia, toolWay } from "../lib/campaign-tools-view";
 import type { CampaignToolConnections, SavedCampaign, ToolIntegration } from "../lib/server/agent-workspace";
 
 const deployment = { instance_id: "host-1", app_id: "wordpress", deployment_id: "site-1", state: "running", url: "https://blog.test/" };
@@ -258,4 +258,11 @@ test("an Instant Composio toolkit can be chosen without a connected account", ()
   assert.deepEqual(connectionForSource(instant, unconnected, local, { source: "composio" }), { source: "composio" });
   assert.equal(connectionForSource({ ...instant, composio_instant: false }, unconnected, local, { source: "composio" }), undefined);
   assert.equal(connectionForSource(instant, { ...unconnected, configured: false }, local, { source: "composio" }), undefined);
+});
+
+test("a started campaign, running or paused, opens without the connect step, whatever isn't connected", () => {
+  assert.equal(needsConnectStep({ started: false, later: false, unconnected: 2 }), true, "before it first starts, connect first");
+  assert.equal(needsConnectStep({ started: true, later: false, unconnected: 2 }), false, "started: straight to the campaign");
+  assert.equal(needsConnectStep({ started: false, later: true, unconnected: 2 }), false, "the person chose to continue without them");
+  assert.equal(needsConnectStep({ started: false, later: false, unconnected: 0 }), false, "everything is connected");
 });

@@ -42,12 +42,14 @@ export function draftAbout(item: CampaignPublication, key: number): ChatAbout {
     + `(publication ${item.id}, revision ${item.revision}). It reads:\n${text}\nWhat should change:]` };
 }
 
-export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, agents, update, blockers, tasks, chat, crew = noCrew }: {
+export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, connectHref, agents, update, blockers, tasks, chat, crew = noCrew }: {
   campaignId: string;
   publications: CampaignPublication[];
   publicationsError?: string;
   /** Tools the campaign uses that aren't connected. */
   missingTools: { id: string; name: string }[];
+  /** Where Connect goes: the connect step before the campaign runs, its Setup tab once it does. */
+  connectHref?: string;
   agents: Record<string, string>;
   update: UpdatePublication;
   /** The blocked tasks on the campaign's board, and how many more there are than shown. */
@@ -75,7 +77,7 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
 
   const main = trace ? <Trace row={trace} campaignId={campaignId} onBack={() => setTrace(undefined)} /> : (
     <div className="cmp-overview">
-      {missingTools.length > 0 && <ToolsAlert campaignId={campaignId} tools={missingTools} />}
+      {missingTools.length > 0 && <ToolsAlert href={connectHref ?? `/campaigns/${campaignId}/connect`} tools={missingTools} />}
       {(blockers.items.length > 0 || blockers.error || issues.length > 0) &&
         <Blocked campaignId={campaignId} blockers={blockers} issues={issues} agents={agents} tasks={tasks} />}
       {ask && <ListingQuestions key={ask.listings.map(({ id, revision }) => `${id}:${revision}`).join()} campaignId={campaignId} ask={ask} update={update} />}
@@ -234,7 +236,7 @@ function IssueRow({ campaignId, issue }: { campaignId: string; issue: Publicatio
   );
 }
 
-function ToolsAlert({ campaignId, tools }: { campaignId: string; tools: { id: string; name: string }[] }) {
+function ToolsAlert({ href, tools }: { href: string; tools: { id: string; name: string }[] }) {
   const names = tools.length === 1 ? tools[0].name : `${tools.length} tools`;
   return (
     <section className="cmp-alert" role="alert">
@@ -244,7 +246,7 @@ function ToolsAlert({ campaignId, tools }: { campaignId: string; tools: { id: st
         <strong>{tools.length === 1 ? `${names} isn’t connected` : `${names} aren’t connected`}</strong>
         <span>{tools.length === 1 ? "Tasks that need it" : `${tools.map(({ name }) => name).join(", ")}. Tasks that need them`} may fail or give weaker results.</span>
       </div>
-      <Cushion asChild tone="navy" className="cmp-alert-go"><Link href={`/campaigns/${campaignId}/connect`}>Connect</Link></Cushion>
+      <Cushion asChild tone="navy" className="cmp-alert-go"><Link href={href}>Connect</Link></Cushion>
     </section>
   );
 }

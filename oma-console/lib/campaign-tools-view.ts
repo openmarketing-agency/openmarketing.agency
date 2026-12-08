@@ -140,6 +140,15 @@ export function unconnectedTools(status: CampaignToolConnections) {
   return (status.integrations ?? []).filter((row) => !toolConnected(row, status));
 }
 
+/**
+ * Whether opening the campaign goes through its connect step first: only before it has ever started, while a tool is
+ * unconnected and the person hasn't chosen to continue without it. A started campaign, running or paused, opens
+ * straight away; its Overview says what isn't connected and its Setup tab connects it.
+ */
+export function needsConnectStep({ started, later, unconnected }: { started: boolean; later: boolean; unconnected: number }) {
+  return !started && !later && unconnected > 0;
+}
+
 /** How a tool can be connected: through Composio, or on the user's own server. */
 export type ToolWay = "connect" | "self";
 

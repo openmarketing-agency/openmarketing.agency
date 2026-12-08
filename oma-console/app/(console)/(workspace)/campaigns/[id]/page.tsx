@@ -18,7 +18,8 @@ import { Loading } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
 import { agentRole } from "@/lib/onboarding-progress";
 import { publicationIssues, waitingForYou } from "@/lib/campaign-overview";
-import { unconnectedTools } from "@/lib/campaign-tools-view";
+import { needsConnectStep, unconnectedTools } from "@/lib/campaign-tools-view";
+import { campaignPath } from "@/lib/console-links";
 import { listCampaignPublications, type CampaignPublication } from "@/lib/server/agent-publications";
 import { readCampaignBlockers } from "@/lib/server/campaign-blockers";
 import { toolsLaterCampaigns, toolsLaterCookie } from "@/lib/tools-later";
@@ -43,12 +44,10 @@ async function Detail({ params, searchParams }: Props) {
   const { id } = await params;
   if (!workspaceId.safeParse(id).success) notFound();
   await requireUser();
-  // While a tool isn't connected, the connect step stands in front of the campaign page, until the user chooses to
-  // continue without it. Refreshing saves Composio for a toolkit that already works, such as one that needs no
-  // sign-in, so it runs before the campaign is read and the page gets the revision that includes that choice.
+  // Refreshing saves Composio for a toolkit that already works, such as one that needs no sign-in, so it runs before
+  // the campaign is read and the page gets the revision that includes that choice.
   const tools = await refreshCampaignToolConnections(id).catch(() => undefined);
   const later = toolsLaterCampaigns((await cookies()).get(toolsLaterCookie)?.value).includes(id);
-  if (tools && !later && unconnectedTools(tools).length) redirect(`/campaigns/${id}/connect`);
 
   const { records, error } = await loadAgentWorkspace();
   const saved = records?.campaigns.find((item) => item.id === id);
@@ -62,6 +61,11 @@ async function Detail({ params, searchParams }: Props) {
       </div>
     );
   }
+
+  // Before it first starts, the connect step stands in front of the campaign while a tool isn't connected, until the
+  // person chooses to continue without it. A started campaign, running or paused, always opens.
+  const started = saved.installationState === "installed";
+  if (tools && needsConnectStep({ started, later, unconnected: unconnectedTools(tools).length })) redirect(`/campaigns/${id}/connect`);
 
   const [kanban, published, blockers] = await Promise.all([
     readCampaignKanbanStatus(saved), readPublications(saved.id), readCampaignBlockers(saved.board)]);
@@ -91,6 +95,7 @@ async function Detail({ params, searchParams }: Props) {
         }} />}
       dashboard={<CampaignOverviewPanel campaignId={saved.id} publications={published.items} publicationsError={published.error}
         missingTools={tools ? unconnectedTools(tools).map(({ id: tool, name }) => ({ id: tool, name })) : []}
+        connectHref={started ? campaignPath(saved.id, "tools") : `/campaigns/${saved.id}/connect`}
         agents={agentNames} update={updateCampaignPublicationAction}
         blockers={blockers} tasks={{ comment: commentOnTask, unblock: unblockTask }}
         // The campaign's own chat sits in its Overview, as "Ask the agents"; the console shell leaves it out here.
