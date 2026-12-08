@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { groupTasks, selectTaskBoard, selectTaskCard, type TaskBoard } from "../lib/tasks";
+import { blockedReason, groupTasks, selectTaskBoard, selectTaskCard, type TaskBoard } from "../lib/tasks";
 import { maintenanceTasks } from "../lib/server/workspace-tasks";
 
 function board(slug: string, ...tasks: { id: string; status: string }[]): TaskBoard {
@@ -34,4 +34,10 @@ test("the Maintenance view includes manual cards only from the exact board and n
   assert.equal(selectTaskCard(boards, "default/t_linked", "maintenance"), null);
   assert.equal(selectTaskCard(boards, "unlisted/t_linked"), null);
   assert.deepEqual(selectTaskCard(boards, "maintenance/t_linked", "maintenance"), { board: "maintenance", id: "t_linked" });
+});
+
+test("a block recorded as a code reads as no reason, so people never see initial_status", () => {
+  assert.equal(blockedReason({ blockReason: "initial_status", failure: "" }), "");
+  assert.equal(blockedReason({ blockReason: "initial_status", failure: "Worker exited with code 1" }), "Worker exited with code 1");
+  assert.equal(blockedReason({ blockReason: "Which pricing page should I compare?", failure: "" }), "Which pricing page should I compare?");
 });

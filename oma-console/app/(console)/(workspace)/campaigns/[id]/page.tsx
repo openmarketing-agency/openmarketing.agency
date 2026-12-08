@@ -68,7 +68,7 @@ async function Detail({ params, searchParams }: Props) {
   if (tools && needsConnectStep({ started, later, unconnected: unconnectedTools(tools).length })) redirect(`/campaigns/${id}/connect`);
 
   const [kanban, published, blockers] = await Promise.all([
-    readCampaignKanbanStatus(saved), readPublications(saved.id), readCampaignBlockers(saved.board)]);
+    readCampaignKanbanStatus(saved), readPublications(saved.id), readCampaignBlockers(saved)]);
   const agents = campaignAgentIds(records, saved);
   const waiting = waitingForYou(published.items).length;
   // The Overview tab counts everything there that waits on the reviewer.

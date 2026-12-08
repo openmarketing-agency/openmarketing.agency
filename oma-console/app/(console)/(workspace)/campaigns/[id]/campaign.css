@@ -251,6 +251,21 @@
 .cmp-block-why[data-open] { display: block; }
 .cmp-block-more { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--ds-link); cursor: pointer; font: inherit; font-size: 13px; font-weight: 800; }
 .cmp-block-more:hover { text-decoration: underline; }
+.cmp-block-latest {
+  display: -webkit-box;
+  margin: 4px 0 0;
+  padding: 8px 11px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.75);
+  box-shadow: inset 0 0 0 1px rgba(214, 110, 74, 0.14);
+  color: var(--ds-body);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.cmp-block-latest strong { color: var(--ds-ink); font-weight: 800; }
 .cmp-block-reply { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .cmp-block-reply label { font-size: 13.5px; font-weight: 800; }
 .cmp-block-reply .ds-input { min-height: 84px; resize: vertical; background: #fff; }

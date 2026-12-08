@@ -22,6 +22,14 @@ export type TaskBoard = z.infer<typeof board>;
 export type TaskDetail = z.infer<typeof taskDetail>;
 export type TaskActionResult = { error?: string; message?: string };
 
+/**
+ * Why a blocked task stopped, in words a person can read. Kanban records some blocks with a code instead of a reason,
+ * such as `initial_status` for a task created blocked; a code is no reason, so it reads as none.
+ */
+export function blockedReason({ blockReason, failure }: { blockReason: string; failure: string }) {
+  return [blockReason, failure].map((value) => value.trim()).find((value) => value && !/^[a-z][a-z0-9_]*$/.test(value)) ?? "";
+}
+
 export function selectTaskBoard(boards: TaskBoard[], slug: unknown) {
   return taskKey.safeParse(slug).success ? boards.find((board) => board.slug === slug) : undefined;
 }

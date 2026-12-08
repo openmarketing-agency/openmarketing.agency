@@ -153,7 +153,7 @@ function BlockedTask({ blocker, who, role, tasks }: { blocker: CampaignBlocker; 
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
-  const { board, id, title, reason } = blocker;
+  const { board, id, title, reason, latest } = blocker;
 
   async function unblock(reply?: string) {
     setBusy(true);
@@ -188,6 +188,7 @@ function BlockedTask({ blocker, who, role, tasks }: { blocker: CampaignBlocker; 
         {reason && <p className="cmp-block-why" data-open={open || undefined}>{reason}</p>}
         {reason.length > 140 && <button type="button" className="cmp-block-more" onClick={() => setOpen(!open)}>
           {open ? "Show less" : "Show all"}</button>}
+        {latest && <p className="cmp-block-latest"><strong>Latest</strong> {latest}</p>}
         {replying && (
           <form className="cmp-block-reply" onSubmit={(event) => {
             event.preventDefault();

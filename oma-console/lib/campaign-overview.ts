@@ -80,6 +80,8 @@ export type CampaignBlocker = {
   assignee: string;
   /** Why it stopped, in the agent's words. */
   reason: string;
+  /** The agent's newest word on it, from its latest comment, when that says something new. */
+  latest?: string;
 };
 
 /** A publication that can't go further without the reviewer, other than a post or reply to approve. */

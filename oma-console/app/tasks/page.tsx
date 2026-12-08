@@ -9,7 +9,7 @@ import { requireAgentSetup } from "@/lib/server/agent-setup";
 import { WorkspaceRequestError } from "@/lib/server/agent-workspace";
 import { listWorkspaceTasks, readTaskRuns, readWorkspaceTask } from "@/lib/server/workspace-tasks";
 import { taskRunPath } from "@/lib/console-links";
-import { groupTasks, selectTaskBoard, selectTaskCard, taskHref, taskStatusLabel } from "@/lib/tasks";
+import { blockedReason, groupTasks, selectTaskBoard, selectTaskCard, taskHref, taskStatusLabel } from "@/lib/tasks";
 import { TaskActions } from "./task-actions";
 import { LocalTime } from "@/components/local-time";
 import { KanbanBody } from "@/components/kanban-body";
@@ -166,7 +166,7 @@ async function TaskPanel({ board, id, filter, boardName }: { board: string; id: 
       <p role="alert">{detail.missing ? "Task not found on this board." : "Couldn’t load this task. Refresh and try again."}</p></div>{close}</header>;
   }
   const { task, body, userSummary, blockReason, comments, commentsOmitted } = detail.value;
-  const blocker = task.status === "blocked" ? blockReason || task.failure : "";
+  const blocker = task.status === "blocked" ? blockedReason({ blockReason, failure: task.failure }) : "";
   return (
     <>
       <header className="task-detail-heading">
@@ -181,7 +181,7 @@ async function TaskPanel({ board, id, filter, boardName }: { board: string; id: 
           <summary><h3>Details</h3><ChevronRight className="task-chevron" size={16} aria-hidden="true" /></summary>
           <div className="task-detail-section-body">
             {task.status === "blocked" && <div className="tasks-warning"><strong>Why it’s blocked</strong>
-              <MarkdownContent className="doc-compact" text={blocker || "No reason was recorded."} />
+              <MarkdownContent className="doc-compact" text={blocker || (userSummary?.trim() || body ? "The task below says what it needs." : "No reason was recorded.")} />
             </div>}
             <KanbanBody body={body} userSummary={userSummary} className="doc-compact task-detail-text" originalLabel="Original task description" />
             {task.summary && task.summary !== body && task.summary !== blocker && (
