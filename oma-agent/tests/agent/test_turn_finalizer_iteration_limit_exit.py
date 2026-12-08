@@ -274,6 +274,35 @@ def test_bounded_fallback_records_kanban_failure_when_interrupted(monkeypatch):
     assert kwargs["event_payload_extra"]["budget_max"] == 60
 
 
+def test_guardrail_halt_on_the_last_iteration_settles_through_the_exit_code(monkeypatch):
+    """A guardrail halt on the final allowed iteration must not also book ``timed_out``: that
+    would count a failure and release the claim before exit 75 could requeue an outage."""
+    monkeypatch.setattr("hermes_cli.plugins.invoke_hook", lambda *_a, **_kw: [])
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "task-halt")
+    record = MagicMock(name="record_task_failure")
+    conn = SimpleNamespace(close=lambda: None)
+    monkeypatch.setattr("hermes_cli.kanban_db_connect.connect", lambda: conn)
+    monkeypatch.setattr("hermes_cli.kanban_db_dispatch._record_task_failure", record)
+
+    finalize_turn(
+        _LimitAgent(),
+        final_response="Stopped: the browser backend is unreachable.",
+        api_call_count=60,
+        interrupted=False,
+        failed=False,
+        messages=[{"role": "user", "content": "task"}],
+        conversation_history=[],
+        effective_task_id="task",
+        turn_id="turn",
+        user_message="task",
+        original_user_message="task",
+        _should_review_memory=False,
+        _turn_exit_reason="guardrail_halt",
+    )
+
+    record.assert_not_called()
+
+
 def test_bounded_fallback_records_kanban_failure_when_failed(monkeypatch):
     """When budget is exhausted and the turn failed,
     the bounded fallback must still record a terminal kanban failure (#87096).

@@ -475,7 +475,11 @@ def _run_task_turns(agent, frame, history, context):
         nonlocal result
         result = agent.run_conversation(prompt, conversation_history=_stored_conversation(agent),
                                         turn_author=KANBAN_TURN_AUTHOR)
-        return result.get('final_response', '')
+        # Same rule as the first turn: an unsettled continuation (an outage halt, a failure) stops
+        # the loop before the judge can block the card, so the worker's exit code is what books it.
+        return {'response': result.get('final_response', '') or '',
+                'failed': turn_exit_code(result, kanban_worker=True) != 0,
+                'failure_reason': result.get('failure_reason') or result.get('turn_exit_reason')}
     run_kanban_goal_loop(task_id=context['task_id'], goal_text=context['goal_text'], run_turn=turn,
         task_status_fn=status, block_fn=block, max_turns=context['goal_max_turns'] or DEFAULT_MAX_TURNS,
         first_response=result.get('final_response', ''))

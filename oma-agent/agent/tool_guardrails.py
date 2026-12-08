@@ -10,12 +10,13 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import deque
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any, Mapping
 
 from utils import safe_json_loads
 from agent.tool_result_classification import (
-    shape_failure_error, file_mutation_result_landed, has_failure_marker, is_guardrail_refusal, is_rate_limited)
+    shape_failure_error, file_mutation_result_landed, has_failure_marker, is_guardrail_refusal, is_rate_limited,
+    is_service_unreachable)
 
 
 IDEMPOTENT_TOOL_NAMES = frozenset({
@@ -179,6 +180,8 @@ class ToolGuardrailDecision:
     tool_name: str = ""
     count: int = 0
     signature: ToolCallSignature | None = None
+    # The halted call's last result says its backend was unreachable (an outage, not a loop).
+    service_unreachable: bool = False
 
     @property
     def allows_execution(self) -> bool:
@@ -312,6 +315,8 @@ class ToolCallGuardrailController:
         # signature -> a mutating call succeeded since its last failure
         self._progress_since_failure: dict[ToolCallSignature, bool] = {}
         self._no_progress: dict[ToolCallSignature, tuple[str, int]] = {}
+        # signature -> its latest result said the backend was unreachable
+        self._unreachable: dict[ToolCallSignature, bool] = {}
         self._halt_decision: ToolGuardrailDecision | None = None
         # Identical-call streak: CONSECUTIVE identical (tool, args, result) calls; any different call or
         # result resets it, so re-reads after edits and varied polling are never flagged.
@@ -346,6 +351,7 @@ class ToolCallGuardrailController:
             message = _DECISION_MESSAGES[code].format(tool_name=tool_name, count=count, **fmt)
         decision = ToolGuardrailDecision(action, code, message, tool_name, count, signature)
         if decision.should_halt:
+            decision = replace(decision, service_unreachable=self._unreachable.get(signature, False))
             self._halt_decision = decision
         return decision
 
@@ -375,6 +381,9 @@ class ToolCallGuardrailController:
         signature = ToolCallSignature.from_call(tool_name, args)
         if failed is None:
             failed, _ = classify_tool_failure(tool_name, result)
+        # Only a failed call can be an outage: a command that succeeded while printing
+        # "connection refused" (reading a log) proves its backend works.
+        self._unreachable[signature] = bool(failed) and is_service_unreachable(result)
         warnings = self.config.warnings_enabled
 
         if failed:

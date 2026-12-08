@@ -83,6 +83,41 @@ def is_rate_limited(result: Any) -> bool:
     return isinstance(text, str) and bool(_RATE_LIMIT_RE.search(text))
 
 
+# Connect-level failures: the backend a tool fronts (a Docker-hosted browser, a local API) is
+# down or unreachable. Nothing about the call itself was wrong, so retrying once it is back works.
+_UNREACHABLE_RE = re.compile(
+    r"connection refused|econnrefused|failed to establish a new connection|"
+    r"(?:cannot|could not|can't|unable to) connect to|no route to host|network is unreachable|"
+    r"name or service not known|nodename nor servname|temporary failure in name resolution|"
+    r"is the docker daemon running",
+    re.IGNORECASE,
+)
+
+
+def is_service_unreachable(result: Any) -> bool:
+    """True when a tool result says the backend it calls could not be reached (connection refused,
+    DNS failure, a ``"status": "unavailable"`` report) — an outage, not a problem with the call."""
+    data = result
+    if isinstance(result, str):
+        try:
+            data = json.loads(result.strip())
+        except ValueError:
+            return bool(_UNREACHABLE_RE.search(result[:2000]))
+    if not isinstance(data, dict):
+        return False
+    if str(data.get("status", "")).lower() == "unavailable":
+        return True
+    error = data.get("error")
+    text = error.get("message") if isinstance(error, dict) else error
+    if not isinstance(text, str):
+        # A terminal result: the command's own report (a script printing a connection error).
+        output = data.get("output")
+        text = output[-2000:] if isinstance(output, str) else None
+        if text and re.search(r'"status"\s*:\s*"unavailable"', text):
+            return True
+    return isinstance(text, str) and bool(_UNREACHABLE_RE.search(text[:2000]))
+
+
 def shape_failure_error(data: dict) -> str | None:
     """Error text when a JSON-object result failed by SHAPE rather than by its top-level
     ``error``: a ``status`` of failed/error, or a ``results`` batch where EVERY item carries an
