@@ -4,7 +4,6 @@ import { Suspense } from "react";
 import { changeCampaignRunAction } from "@/app/actions/workspace";
 import { CampaignLibrary } from "@/components/campaign-library";
 import { roleLabel } from "@/components/design-system";
-import { OnboardingBanner } from "@/components/onboarding-banner";
 import { Loading } from "@/components/ui";
 import { campaignAgentIds, campaignLifecycleLabel } from "@/components/workspace-records";
 import { requireUser } from "@/lib/dal";
@@ -12,6 +11,7 @@ import { agentRole } from "@/lib/onboarding-progress";
 import { loadAgentWorkspace, readCampaignKanbanStatus } from "@/lib/server/agent-workspace";
 import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-setup";
 import "@/components/campaign-pages.css";
+import "@/components/onboarding-banner.css";
 import "@/components/workspace-document.css";
 import "./campaigns.css";
 
@@ -51,7 +51,7 @@ async function Dashboard() {
     <CampaignLibrary
       saved={saved}
       setup={isProjectSetupComplete(project) ? undefined : { needsRetry: project?.setup.status === "done" }}
-      onboarding={project?.setup.status === "done" && isProjectSetupComplete(project) ? <OnboardingBanner /> : undefined}
+      onboarding={project?.setup.status === "done" && isProjectSetupComplete(project)}
       error={error}
       changeRun={changeCampaignRunAction}
     />

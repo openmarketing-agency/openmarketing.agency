@@ -2,14 +2,16 @@
 
 "use client";
 
-import { useActionState, useState, type ReactNode } from "react";
+import { useActionState, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { ArrowRight, Bot, ClipboardList, Link2 } from "lucide-react";
 
 import type { changeCampaignRunAction } from "@/app/actions/workspace";
 import { campaignWord } from "@/app/onboarding/campaign-look";
 import { ClayWord, CrewStack, Cushion, type ClayTone } from "@/components/design-system";
+import { OnboardingBanner } from "@/components/onboarding-banner";
 import type { CampaignKanbanStatus } from "@/lib/server/agent-workspace";
+import type { OnboardingProgress } from "@/lib/server/onboarding-progress";
 import { Button } from "@/components/ui/button";
 
 export type SavedCampaignSummary = {
@@ -32,6 +34,12 @@ export type SavedCampaignSummary = {
 };
 
 type Filter = "all" | "running" | "paused";
+type Draft = "preparing" | "briefed" | "waiting";
+const draftText: Record<Draft, string> = {
+  preparing: "Your agents are preparing this campaign.",
+  briefed: "Its agents are briefed. It installs with the other campaigns.",
+  waiting: "Waiting its turn in onboarding.",
+};
 /** Pauses or resumes a campaign: the server action, passed down by the page. */
 type ChangeRun = typeof changeCampaignRunAction;
 
@@ -42,12 +50,15 @@ const newCampaign = "/dashboard?chat=new";
 
 export function CampaignLibrary({ setup, onboarding, error, saved, changeRun }: {
   setup?: { needsRetry: boolean };
-  onboarding?: ReactNode;
+  /** Onboarding is underway or just finished: show its progress, and which campaigns are still drafts. */
+  onboarding?: boolean;
   error?: string;
   saved?: SavedCampaignSummary[];
   changeRun?: ChangeRun;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
+  const [progress, setProgress] = useState<OnboardingProgress>();
+  const drafts = draftCampaigns(progress);
   const running = saved?.filter(({ status }) => status === "Running") ?? [];
   const shown = (saved ?? []).filter(({ status }) => filter === "all" || (filter === "running") === (status === "Running"));
   const tabs: { id: Filter; label: string; count: number }[] = [
@@ -72,7 +83,8 @@ export function CampaignLibrary({ setup, onboarding, error, saved, changeRun }: 
         </div>
       </header>
 
-      {onboarding}
+      {onboarding && <OnboardingBanner campaignNames={Object.fromEntries((saved ?? []).map(({ id, name }) => [id, name]))}
+        onProgress={setProgress} />}
       {setup && <ProjectSetup needsRetry={setup.needsRetry} />}
 
       {saved ? (
@@ -97,7 +109,8 @@ export function CampaignLibrary({ setup, onboarding, error, saved, changeRun }: 
           )}
           <div id="campaign-cards" className="camp-grid" role={saved.length ? "tabpanel" : undefined}>
             {shown.map((campaign) => (
-              <CampaignCard key={campaign.id} campaign={campaign} index={saved.indexOf(campaign)} changeRun={changeRun} />
+              <CampaignCard key={campaign.id} campaign={campaign} index={saved.indexOf(campaign)} changeRun={changeRun}
+                draft={drafts?.get(campaign.id)} />
             ))}
             <Link href={newCampaign} scroll={false} className="camp-new">
               <span className="camp-new-icon"><Plus size={28} /></span>
@@ -116,6 +129,26 @@ export function CampaignLibrary({ setup, onboarding, error, saved, changeRun }: 
   );
 }
 
+/**
+ * While onboarding sets up campaigns, each one is a draft until its briefing is done and every campaign is installed.
+ * Maps each draft to where it stands: being prepared now, briefed and waiting for the install, or waiting its turn.
+ * Undefined once onboarding has nothing left to prepare.
+ */
+export function draftCampaigns(progress: OnboardingProgress | undefined) {
+  if (!progress || progress.phase === "saved") return undefined;
+  const drafts = new Map<string, Draft>();
+  if (progress.phase !== "launching") {
+    for (const id of progress.campaignIds) drafts.set(id, "waiting");
+    return drafts;
+  }
+  const briefed = new Map(progress.launch.steps.filter(({ campaignId }) => campaignId).map(({ campaignId, state }) => [campaignId!, state]));
+  for (const id of progress.campaignIds) {
+    const state = briefed.get(id);
+    drafts.set(id, state === "running" || progress.launch.installing ? "preparing" : state === "done" ? "briefed" : "waiting");
+  }
+  return drafts;
+}
+
 function unique<T extends { id: string }>(items: (T | undefined)[] | undefined) {
   return [...new Map((items ?? []).filter((item): item is T => Boolean(item)).map((item) => [item.id, item])).values()];
 }
@@ -127,17 +160,23 @@ function Plus({ size }: { size: number }) {
   );
 }
 
-function CampaignCard({ campaign, index, changeRun }: { campaign: SavedCampaignSummary; index: number; changeRun?: ChangeRun }) {
+function CampaignCard({ campaign, index, changeRun, draft }: {
+  campaign: SavedCampaignSummary; index: number; changeRun?: ChangeRun; draft?: Draft;
+}) {
   const { name, description, agentCount, team, status, kanban } = campaign;
   const tone = tones[index % tones.length];
   const running = status === "Running";
   return (
-    <article className="camp-card">
+    <article className="camp-card" data-draft={draft}>
       <div className="camp-band" data-clay={tone}>
         <span className="camp-status">
-          {running
-            ? <span className="camp-pill" data-state="running"><span className="camp-live" />Running</span>
-            : <span className="camp-pill">{status}</span>}
+          {draft
+            ? <span className="camp-pill" data-state="draft">
+              {draft === "preparing" && <span className="ds-ring" style={{ "--ring-size": "11px" } as CSSProperties} aria-hidden="true" />}Draft
+            </span>
+            : running
+              ? <span className="camp-pill" data-state="running"><span className="camp-live" />Running</span>
+              : <span className="camp-pill">{status}</span>}
         </span>
         <span className="camp-hop"><span className="ds-wake"><ClayWord word={campaignWord(name, description)} tone={tone} /></span></span>
       </div>
@@ -147,10 +186,16 @@ function CampaignCard({ campaign, index, changeRun }: { campaign: SavedCampaignS
         {team?.length ? <CampaignTeam team={team} />
           : <span className="camp-crew">{agentCount === 0 ? "No agents yet" : `${agentCount} ${agentCount === 1 ? "agent" : "agents"}`}</span>}
         <TaskBar kanban={kanban} />
-        <div className="camp-actions">
-          {changeRun && campaign.revision ? <RunControl campaign={campaign} changeRun={changeRun} /> : null}
-          <Cushion asChild tone="navy" size="sm" className="camp-open"><Link href={"/campaigns/" + campaign.id}>Open campaign</Link></Cushion>
-        </div>
+        {draft ? (
+          <p className="camp-draft" role="status">
+            {draftText[draft]} You can open it once it’s set up.
+          </p>
+        ) : (
+          <div className="camp-actions">
+            {changeRun && campaign.revision ? <RunControl campaign={campaign} changeRun={changeRun} /> : null}
+            <Cushion asChild tone="navy" size="sm" className="camp-open"><Link href={"/campaigns/" + campaign.id}>Open campaign</Link></Cushion>
+          </div>
+        )}
       </div>
     </article>
   );

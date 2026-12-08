@@ -59,13 +59,28 @@ export function mergeActivity(feed: FeedItem[], activity: ResearchActivity | und
   return [...feed, ...actions].sort((a, b) => a.at - b.at);
 }
 
-export type LaunchProgress = { total: number; done: number; current: string[]; installing: boolean; problem: string };
+export type LaunchStep = {
+  key: string;
+  /** A short name for the step, such as "Design system"; a campaign's briefing names its campaign instead. */
+  label: string;
+  state: StepState;
+  /** The campaign a briefing step prepares. */
+  campaignId?: string;
+};
+
+export type LaunchProgress = {
+  total: number; done: number; current: string[]; installing: boolean; problem: string;
+  /** Every step of the second stage in board order: the brand's visuals, then a briefing per campaign. */
+  steps: LaunchStep[];
+};
 
 export type OnboardingView = {
   phase: OnboardingPhase;
   steps: ResearchStep[];
   feed: FeedItem[];
   launch: LaunchProgress;
+  /** The plan's campaigns, in order; they stay drafts until the second stage has set them up. */
+  campaignIds: string[];
   /** oma-agent is applying changes the user asked for; the plan can't be confirmed until it finishes. */
   revising: boolean;
 };
@@ -122,6 +137,7 @@ const launchCopy: Record<string, string> = {
   "design-system": "Building your design system",
   "playbook-refresh": "Refreshing your playbook with your visuals",
 };
+const launchLabels: Record<string, string> = { visuals: "Site visuals", "design-system": "Design system", "playbook-refresh": "Playbook" };
 function cardState(card: OnboardingCard | undefined): StepState {
   if (!card) return "waiting";
   if (card.status === "done") return "done";
@@ -195,7 +211,13 @@ function launchProgress(snapshot: OnboardingSnapshot): LaunchProgress {
   const blocked = cards.find(({ status }) => status === "blocked");
   const installing = snapshot.confirmed && done === expected.size && !snapshot.provisioningComplete && !snapshot.provisioningFailed;
   const problem = blocked ? problemOf(blocked) : snapshot.provisioningFailed ? "Campaign installation needs attention." : "";
-  return { total: expected.size, done, current, installing, problem };
+  const byKey = new Map(cards.map((card) => [card.key, card]));
+  const steps = [...expected.keys()].map((key): LaunchStep => {
+    const briefing = /^campaign-(\d+)$/.exec(key);
+    const campaignId = briefing ? snapshot.campaignIds[Number(briefing[1]) - 1] : undefined;
+    return { key, label: launchLabels[key] ?? `Campaign ${briefing?.[1]}`, state: cardState(byKey.get(key)), ...(campaignId ? { campaignId } : {}) };
+  });
+  return { total: expected.size, done, current, installing, problem, steps };
 }
 
 function phaseOf(snapshot: OnboardingSnapshot, steps: ResearchStep[]): OnboardingPhase {
@@ -211,7 +233,7 @@ export function onboardingView(snapshot: OnboardingSnapshot, site: string): Onbo
   const steps = researchSteps(snapshot, site);
   const launch = launchProgress(snapshot);
   const revising = !snapshot.confirmed && snapshot.cards.some(({ key, status }) => revisionCard.test(key) && status !== "done");
-  return { phase: phaseOf(snapshot, steps), steps, feed: researchFeed(snapshot, steps), launch, revising };
+  return { phase: phaseOf(snapshot, steps), steps, feed: researchFeed(snapshot, steps), launch, campaignIds: snapshot.campaignIds, revising };
 }
 
 /** Where a signed-in user with a delivered project link belongs. */

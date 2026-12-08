@@ -100,6 +100,21 @@
   color: var(--ds-ink);
 }
 .camp-live { width: 8px; height: 8px; border-radius: 50%; background: var(--ds-live); animation: camp-pulse 1.6s ease-out infinite; }
+/* A draft from onboarding: its clay word sits still and faded until the agents have set it up. */
+.camp-pill[data-state="draft"] { background: var(--clay-lemon); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--clay-lemon-shade); color: #5c4a12; }
+.camp-card[data-draft] .camp-hop { opacity: 0.55; filter: saturate(0.7); }
+.camp-card[data-draft="preparing"] .camp-hop { opacity: 0.8; }
+.camp-draft {
+  margin: auto 0 0;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
+  color: var(--ds-body);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
 
 .camp-hop { position: relative; display: block; transition: transform 0.25s var(--spring); }
 .camp-card:hover .camp-hop { transform: translateY(-8px); }

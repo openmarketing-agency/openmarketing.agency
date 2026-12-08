@@ -1,79 +1,113 @@
-/* The dashboard's onboarding status: research, a plan to review, campaigns being set up, or running. */
+/* The dashboard's onboarding status in clay: a coloured object, what's happening, and each step as a pebble. */
 
-@keyframes onboarding-banner-in {
-  from { opacity: 0; transform: translateY(-6px); }
-}
-@keyframes onboarding-banner-spin { to { transform: rotate(360deg); } }
-
-.onboarding-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 16px;
-  margin-bottom: 20px;
-  padding: 16px 18px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface);
-  box-shadow: var(--panel-shadow);
-  animation: onboarding-banner-in 360ms ease both;
-}
-.onboarding-banner[data-tone="ready"] { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); background: linear-gradient(90deg, var(--active), var(--surface)); }
-.onboarding-banner[data-tone="warning"] { border-color: color-mix(in srgb, var(--warning) 35%, var(--border)); background: var(--warning-soft); }
-.onboarding-banner[data-tone="done"] { border-color: color-mix(in srgb, var(--positive) 30%, var(--border)); background: var(--positive-soft); }
-.onboarding-banner-icon {
+.onb {
+  position: relative;
   display: grid;
-  flex: none;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  background: var(--active);
-  color: var(--accent);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px 20px;
+  margin-bottom: 26px;
+  padding: 18px 22px 18px 18px;
+  border-radius: 28px;
+  background: #fff;
+  box-shadow: var(--clay-card-shadow);
+  color: var(--ds-ink);
+  font-family: Figtree, system-ui, sans-serif;
+  animation: ds-rise 0.6s var(--spring) both;
 }
-.onboarding-banner[data-tone="warning"] .onboarding-banner-icon { background: #fff8; color: var(--warning); }
-.onboarding-banner .flow-spin { animation: onboarding-banner-spin 0.9s linear infinite; }
-.onboarding-banner-copy { display: grid; flex: 1 1 280px; gap: 3px; min-width: 0; }
-.onboarding-banner-copy h2 { font-size: 15px; }
-.onboarding-banner-copy p { color: var(--muted); font-size: 13.5px; }
-.onboarding-banner[data-tone="warning"] .onboarding-banner-copy p { color: var(--warning); }
-.onboarding-banner-meter { display: block; height: 5px; margin-top: 6px; overflow: hidden; border-radius: 999px; background: var(--raised); }
-.onboarding-banner-meter > span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, var(--palette-teal), var(--accent));
-  transform: scaleX(var(--fill, 0));
-  transform-origin: left;
-  transition: transform 900ms cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-.onboarding-banner-count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-.onboarding-banner-action {
+.onb-art {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 9px 14px;
-  border-radius: 10px;
-  background: var(--accent);
-  color: var(--surface);
-  font-weight: 600;
-  white-space: nowrap;
-  transition: background 160ms ease;
+  justify-content: center;
+  width: 84px;
+  height: 84px;
+  border-radius: 26px;
+  background: linear-gradient(180deg, var(--clay-top) 0%, var(--clay) 70%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -3px 0 rgba(10, 37, 48, 0.06), 0 8px 14px -10px var(--clay-shade);
 }
-.onboarding-banner-action:hover { background: var(--accent-hover); }
-.onboarding-banner-dismiss {
+.onb-art img { display: block; width: auto; max-width: 66px; height: 62px; object-fit: contain; }
+.onb-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.onb-eyebrow { color: var(--ds-muted); font-size: 12px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+.onb-copy h2 { margin: 0; font-family: var(--ds-display); font-size: 22px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+.onb-copy p { margin: 0; color: var(--ds-body); font-size: 14.5px; line-height: 1.45; }
+.onb[data-clay="peach"] .onb-copy p { color: #a33a1a; font-weight: 700; }
+.onb-action.ds-cushion { height: 44px; padding: 0 18px; border-radius: 13px; font-size: 14px; white-space: nowrap; }
+.onb-dismiss {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--muted);
+  border-radius: 11px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
+  color: var(--ds-muted);
   cursor: pointer;
 }
-.onboarding-banner-dismiss:hover { background: #0000000d; color: var(--text); }
+.onb-dismiss:hover { color: var(--ds-ink); }
 
+/* The steps: a row of pebbles, done ones in mint, the running one lit in the banner's colour. */
+.onb-steps {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.onb-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 12px 0 6px;
+  border-radius: 999px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
+  color: #6b7a80;
+  font-size: 13px;
+  font-weight: 700;
+  transition: background 0.3s ease, color 0.3s ease;
+}
+.onb-step-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onb-step-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e6e1d9;
+  box-shadow: inset 0 1px 2px rgba(10, 37, 48, 0.18);
+  color: #fff;
+}
+.onb-step[data-state="done"] { color: var(--ds-ink); }
+.onb-step[data-state="done"] .onb-step-mark {
+  background: radial-gradient(circle at 34% 28%, #e2f8ea 0%, var(--clay-mint) 55%, #84d0a3 100%);
+  box-shadow: inset 0 -2px 3px rgba(0, 0, 0, 0.08), inset 0 1px 2px rgba(255, 255, 255, 0.6), 0 3px 6px -3px rgba(40, 140, 90, 0.6);
+  color: #1f6b43;
+  animation: ds-pop 0.5s var(--spring) both;
+}
+.onb-step[data-state="running"] {
+  background: linear-gradient(180deg, var(--clay-top) 0%, var(--clay) 70%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -2px 0 rgba(10, 37, 48, 0.06), 0 6px 12px -8px var(--clay-shade);
+  color: var(--ds-ink);
+}
+.onb-step[data-state="running"] .onb-step-mark { background: #fff; box-shadow: 0 1px 2px rgba(10, 37, 48, 0.15); color: var(--ds-ink); }
+.onb-step[data-state="blocked"] { color: #a33a1a; }
+.onb-step[data-state="blocked"] .onb-step-mark { background: var(--clay-peach); box-shadow: none; color: #7a2a10; }
+
+@media (max-width: 700px) {
+  .onb { grid-template-columns: auto minmax(0, 1fr); padding: 16px; }
+  .onb-art { width: 64px; height: 64px; border-radius: 20px; }
+  .onb-art img { max-width: 50px; height: 46px; }
+  .onb-copy h2 { font-size: 19px; }
+  .onb-action { grid-column: 1 / -1; }
+  .onb-dismiss { position: absolute; top: 12px; right: 12px; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .onboarding-banner, .onboarding-banner * { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+  .onb, .onb-step[data-state="done"] .onb-step-mark { animation: none; }
 }
