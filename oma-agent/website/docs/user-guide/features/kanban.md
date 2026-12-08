@@ -609,6 +609,12 @@ read its exit status — books the same death the same way the gateway-embedded
 dispatcher does; a worker killed before it reaches that line is a plain
 `crashed` (`pid <n> not alive`).
 
+A turn the tool-loop guardrail stopped is unfinished too, so it never exits `0`:
+it exits `75` when the halted tool's backend was unreachable (connection refused,
+DNS failure — e.g. the Docker VM hosting the browser was stopped), so the card
+waits out the cooldown and resumes once the service is back, and `1` for any
+other halt.
+
 **Agent-side prevention:** Before the worker exits, Hermes injects up to two
 synthetic nudges when it detects the model is about to stop without a terminal
 board tool call. This catches the common case where the model narrates the next

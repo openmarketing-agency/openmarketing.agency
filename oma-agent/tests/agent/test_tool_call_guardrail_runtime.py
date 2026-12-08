@@ -510,3 +510,44 @@ def test_guardrail_halt_emits_final_response_through_stream_delta_callback():
     assert halt_text in text_deltas, (
         f"halt message was never streamed; callback only saw {deltas!r}"
     )
+
+
+_CAMOFOX_DOWN = json.dumps({
+    "error": "HTTPConnectionPool(host='127.0.0.1', port=9377): Max retries exceeded with url: /tabs "
+             "(Caused by NewConnectionError('Failed to establish a new connection: [Errno 61] Connection refused'))",
+    "success": False,
+})
+
+
+def _halted_turn(tool_result: str) -> dict:
+    agent = _make_agent("browser_snapshot", max_iterations=10, config=_hard_stop_config())
+    agent.client.chat.completions.create.side_effect = [
+        _mock_response(content="", finish_reason="tool_calls",
+                       tool_calls=[_mock_tool_call("browser_snapshot", "{}", f"c{i}")])
+        for i in range(1, 10)
+    ]
+    agent._disable_streaming = True
+    with (
+        patch("model_tools.handle_function_call", return_value=tool_result),
+        patch.object(agent, "_persist_session"),
+        patch.object(agent, "_save_trajectory"),
+        patch.object(agent, "_cleanup_task_resources"),
+    ):
+        result = agent.run_conversation("look at the page")
+    assert result["turn_exit_reason"] == "guardrail_halt"
+    return result
+
+
+@pytest.mark.parametrize("tool_result,worker_exit", [
+    # The browser's Docker VM was stopped: an outage, requeued without counting a failure.
+    (_CAMOFOX_DOWN, 75),
+    # A real loop is an honest failure, never a clean exit booked as a protocol violation.
+    (json.dumps({"error": "boom"}), 1),
+])
+def test_guardrail_halt_never_exits_clean_for_a_kanban_worker(tool_result, worker_exit):
+    from hermes_cli.turn_exit import turn_exit_code
+
+    result = _halted_turn(tool_result)
+    assert turn_exit_code(result, kanban_worker=True) == worker_exit
+    # Interactive surfaces keep the halt as an ordinary answered turn.
+    assert turn_exit_code(result, kanban_worker=False) == 0
