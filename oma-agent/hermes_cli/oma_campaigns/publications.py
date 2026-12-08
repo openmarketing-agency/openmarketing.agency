@@ -48,6 +48,9 @@ CAPTCHA_DIRECTORIES = ("skip", "ask")
 LISTING_FACTS = "listing-facts.json"
 _MAX_QUESTIONS = 8
 _MAX_ANSWER = 1000
+# The publication schema's own limits, checked first so a reviewer reads what to change.
+_MAX_EDIT_TEXT = 16000
+_MAX_EDIT_TITLE = 256
 # One wait for a person's step, inside the terminal tool's default 180-second limit; the publisher repeats it.
 PERSON_WAIT_SECONDS = 150
 _SELECT = """SELECT p.*, r.draft FROM publications p JOIN publication_revisions r
@@ -586,6 +589,45 @@ def post_publication_now(home: Path, campaign_id: str, publication_id: str, revi
     if status != "approved":
         raise PublicationError(409, "This publication is no longer awaiting approval or held for release.")
     return _edit_schedule(home, campaign_id, publication_id, revision, schedule_version, status, None)
+
+
+def edit_publication(home: Path, campaign_id: str, publication_id: str, revision: int, approver: str,
+                     text: str, title: str | None = None) -> dict:
+    """A reviewer's own wording for a post awaiting approval. It becomes the next revision, still awaiting approval,
+    with the same destination, account and release time, so the reviewer approves exactly what they wrote."""
+    directory, _config = _campaign(home, campaign_id)
+    if not isinstance(approver, str) or not 0 < len(approver) <= 128 or not approver.isprintable() or not approver.strip():
+        raise PublicationError(422, "A valid approver is required.")
+    if not isinstance(text, str) or not text.strip():
+        raise PublicationError(422, "Write the post before saving it.")
+    if len(text.strip()) > _MAX_EDIT_TEXT:
+        raise PublicationError(422, f"A post is at most {_MAX_EDIT_TEXT:,} characters.")
+    if title is not None and (not isinstance(title, str) or len(title.strip()) > _MAX_EDIT_TITLE):
+        raise PublicationError(422, f"A title is at most {_MAX_EDIT_TITLE} characters.")
+    if not campaign_data_exists(directory):
+        raise PublicationError(404, "Publication not found.")
+    with connect_campaign_data(directory, write=True) as conn:
+        row = _row(conn, publication_id)
+        _check_revision(row, revision)
+        if row["status"] != "pending_approval":
+            raise PublicationError(409, "This publication is no longer awaiting approval.")
+        draft = json.loads(row["draft"])
+        if draft["kind"] in SUBMISSION_KINDS:
+            raise PublicationError(409, "Listings are filled in from the brand details; answer their questions instead.")
+        content = {**draft["content"], "text": text.strip()}
+        if title is not None:
+            if title.strip():
+                content["title"] = title.strip()
+            else:
+                content.pop("title", None)
+        if content == draft["content"]:
+            raise PublicationError(422, "Change the wording before saving.")
+        payload, _ready, warnings = _prepare_draft({**draft, "content": content})
+        updated = row["revision"] + 1
+        conn.execute("UPDATE publications SET revision = ?, updated_at = ? WHERE id = ?", (updated, _now(), publication_id))
+        conn.execute("INSERT INTO publication_revisions VALUES (?, ?, ?)", (publication_id, updated, payload))
+        record = _view(_row(conn, publication_id))
+    return {**record, "warnings": warnings} if warnings else record
 
 
 def _routed_listing(draft: dict) -> bool:

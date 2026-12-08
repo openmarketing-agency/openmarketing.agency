@@ -264,3 +264,30 @@ def test_saving_from_an_agent_profile_returns_the_approval_link(bundle, clock, m
     assert publications.main(["save"]) == 0
     saved = json.loads(capsys.readouterr().out)
     assert saved["approval_url"] == f"https://oma.example.test/approvals/demo/{saved['id']}"
+
+
+def test_a_reviewer_rewords_a_post_before_approving_exactly_that_revision(bundle, clock):
+    from hermes_cli.oma_workspace.server import WorkspaceError, campaign_publications
+
+    home = setup_campaign(bundle, "approve")
+    saved = publications.save_publication(home, "demo", AUTHOR, POST)
+    edit = {"revision": 1, "approver": "operator", "text": "  Reworded copy  "}
+    edited = campaign_publications(home / "oma", "demo", publication_id=saved["id"], operation="edit", request=edit)
+    assert edited["revision"] == 2 and edited["status"] == "pending_approval"
+    assert edited["content"] == {**POST["content"], "text": "Reworded copy"}
+    assert edited["account"] == POST["account"] and edited["scheduled_at"] == saved["scheduled_at"]
+    assert edited["schedule_version"] == saved["schedule_version"]
+    with pytest.raises(WorkspaceError, match="changed"):
+        campaign_publications(home / "oma", "demo", publication_id=saved["id"], operation="edit", request=edit)
+    for bad, message in (({"text": "Reworded copy"}, "Change the wording"), ({"text": " "}, "Write the post"),
+                         ({"text": "x" * 16001}, "at most 16,000"), ({"text": "Other", "title": "t" * 257}, "at most 256"), ({"text": "Other", "unknown": 1}, "Invalid")):
+        with pytest.raises(WorkspaceError, match=message):
+            campaign_publications(home / "oma", "demo", publication_id=saved["id"], operation="edit",
+                                  request={"revision": 2, "approver": "operator", **bad})
+    with pytest.raises(publications.PublicationError, match="changed"):
+        publications.approve_publication(home, "demo", saved["id"], 1, "operator", schedule_version=saved["schedule_version"])
+    approved = publications.approve_publication(home, "demo", saved["id"], 2, "operator",
+                                                schedule_version=edited["schedule_version"])
+    assert approved["status"] == "approved" and approved["content"]["text"] == "Reworded copy"
+    with pytest.raises(publications.PublicationError, match="no longer awaiting approval"):
+        publications.edit_publication(home, "demo", saved["id"], 2, "operator", "Too late")

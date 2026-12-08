@@ -1720,8 +1720,8 @@ def campaign_publications(root, campaign_id, query="", *, publication_id=None, r
     if not available:
         raise WorkspaceError(503, "Campaign publications are unavailable in this agent image.")
     from hermes_cli.oma_campaigns.publications import (
-        PublicationError, answer_publication, approve_publication, change_publication_schedule, finish_person_step,
-        list_publications, post_publication_now,
+        PublicationError, answer_publication, approve_publication, change_publication_schedule, edit_publication,
+        finish_person_step, list_publications, post_publication_now,
     )
 
     try:
@@ -1741,6 +1741,8 @@ def campaign_publications(root, campaign_id, query="", *, publication_id=None, r
                 return answer_publication(*scope, **request)
             if operation == "person-done" and fields == {"revision", "approver"}:
                 return finish_person_step(*scope, **request)
+            if operation == "edit" and fields - {"title"} == {"revision", "approver", "text"}:
+                return edit_publication(*scope, **request)
             raise WorkspaceError(422, "Invalid publication update request.")
         params = parse_qs(query, keep_blank_values=True, max_num_fields=3)
         if set(params) - {"before", "limit", "id"} or any(len(values) != 1 for values in params.values()) or any(
@@ -2926,7 +2928,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             else:
                 self.reply(202, result)
             return
-        approval = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/(approve|schedule|post-now|answer|person-done)", self.path)
+        approval = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/(approve|schedule|post-now|answer|person-done|edit)", self.path)
         preview_asset = re.fullmatch(r"/workspace/previews/([a-z0-9-]{1,64})/([a-z0-9-]{1,64})", self.path)
         live_browser = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/browser", self.path)
         listing_account = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/account", self.path)
@@ -2951,7 +2953,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 raise WorkspaceError(415, "This update requires a JSON request.")
             if (task or preview_asset) and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "Task updates require a JSON request.")
-            request = self.read_update(16 * 1024 if approval and approval[3] == "answer"
+            request = self.read_update(128 * 1024 if approval and approval[3] == "edit"
+                                       else 16 * 1024 if approval and approval[3] == "answer"
                                        else 2048 if live_browser or listing_account or directory_browser
                                        else 1024 if approval or connection_refresh
                                        else 4096 if connection or integrations else 32 * 1024 if task else MAX_FILE_SIZE)
