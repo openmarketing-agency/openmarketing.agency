@@ -371,17 +371,15 @@ export function Trace({ row, campaignId, onBack }: { row: ActivityRow; campaignI
         <button type="button" className="cmp-q" onClick={onBack}><ArrowLeft size={15} aria-hidden="true" />Overview</button>
         <span className="cmp-trace-crumb">Activities <span aria-hidden="true">/</span> <strong>{who}{time && `, ${time}`}</strong></span>
       </div>
-      <article className="cmp-trace-card" aria-labelledby="cmp-trace-h">
+      <RunView path={`/api/campaigns/${encodeURIComponent(campaignId)}/activity`} labelledBy="cmp-trace-h"
+        fields={{ kind: entry.kind, profile: entry.profile, ref: entry.ref }} refresh={0} status={entry.status} head={
         <div className="cmp-trace-top">
           <CrewAvatar role={role} size={44} title={who} />
           <div><span className="cmp-trace-who">{who}</span><h2 id="cmp-trace-h" className="cmp-h2">{what}</h2></div>
           {live ? <span className="cmp-live"><i className="ds-live" />Running</span>
             : stuck ? <span className="cmp-wchip" data-bad="">Stuck</span>
               : <span className="cmp-done"><Check size={14} strokeWidth={3} aria-hidden="true" />Done</span>}
-        </div>
-        <RunView path={`/api/campaigns/${encodeURIComponent(campaignId)}/activity`}
-          fields={{ kind: entry.kind, profile: entry.profile, ref: entry.ref }} refresh={0} status={entry.status} />
-      </article>
+        </div>} />
     </div>
   );
 }

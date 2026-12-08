@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { duration, filterItems, runFacts } from "../components/campaign-run-view";
+import { batches, duration, filterItems, runFacts } from "../components/campaign-run-view";
 import type { CampaignActivityRunItem } from "../lib/server/campaign-activity";
 
 const step = (patch: Partial<Extract<CampaignActivityRunItem, { type: "step" }>>): CampaignActivityRunItem => ({
@@ -30,4 +30,19 @@ test("filters keep changes or problems and drop the narration", () => {
   assert.deepEqual(filterItems(items, "changes").map((item) => "label" in item && item.label), ["Wrote"]);
   assert.deepEqual(filterItems(items, "problems").map((item) => item.type), ["step", "problem"]);
   assert.equal(filterItems(items, "all").length, 5);
+});
+
+test("tool calls started at the same moment read as one batch", () => {
+  const items: CampaignActivityRunItem[] = [
+    step({ id: 1, at: 5 }),
+    step({ id: 2, at: 9, tool: "reddit_search" }),
+    step({ id: 3, at: 9, tool: "x_search" }),
+    step({ id: 4, at: 9, tool: "reddit_search" }),
+    { type: "note", id: 5, at: 9, text: "Sorting." },
+    step({ id: 6, at: 12 }),
+    step({ id: 7, at: null }),
+    step({ id: 8, at: null }),
+  ];
+  assert.deepEqual(batches(items).map((item) => Array.isArray(item) ? item.map((one) => "id" in one && one.id) : item.type),
+    ["step", [2, 3, 4], "note", "step", "step", "step"]);
 });
