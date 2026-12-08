@@ -1,10 +1,5 @@
-/** Passes the current campaign ID to the authenticated chat pane. */
+/** A campaign's own page holds its chat in its Overview (see the campaign page), so the side panel stays empty here. */
 
-import { Conversation, type ConversationParams } from "../../conversation";
-
-export default function CampaignConversationPage({ params, searchParams }: {
-  params: Promise<{ id: string }>;
-  searchParams: ConversationParams;
-}) {
-  return <Conversation searchParams={searchParams} campaignParams={params} />;
+export default function CampaignConversationPage() {
+  return null;
 }

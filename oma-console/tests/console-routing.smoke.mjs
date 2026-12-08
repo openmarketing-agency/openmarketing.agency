@@ -238,7 +238,10 @@ try {
   const researchStatus = "/api/workspace/layouts?kind=research&id=fixture&documentId=9876abcd1234def0";
   assert.equal((await request(researchStatus, { headers })).status, 503);
   await assertPage("/tasks", "Tasks unavailable", headers);
-  await assertPage("/campaigns/fixture?view=deploy", "Campaign chat", headers);
+  // A campaign's chat lives in its Overview, so the shell's side chat stays out of a campaign's page.
+  const campaignPage = await assertPage("/campaigns/fixture?view=deploy", "Loading campaign", headers);
+  assert.ok(!campaignPage.includes('id="workspace-conversation"'), "the side chat stays out of a campaign's page");
+  await assertPage("/campaigns/fixture/connect", "Campaign chat", headers);
   const lifecyclePath = "/api/campaigns/fixture/lifecycle";
   assert.ok([307, 401].includes((await request(lifecyclePath)).status));
   assert.equal((await request("/api/campaigns/bad!/lifecycle", { headers })).status, 404);

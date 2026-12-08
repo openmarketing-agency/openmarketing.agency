@@ -6,7 +6,7 @@
 
 "use client";
 
-import { useActionState, useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useActionState, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, ChevronDown, MessageSquare, Pencil, Send, Sparkles, TriangleAlert } from "lucide-react";
@@ -14,6 +14,7 @@ import { ArrowLeft, Check, ChevronDown, MessageSquare, Pencil, Send, Sparkles, T
 import type { commentOnTask, unblockTask } from "@/app/actions/tasks";
 import type { updateCampaignPublicationAction } from "@/app/actions/workspace";
 import { CrewAvatar, Cushion, logos, objects } from "@/components/design-system";
+import { CampaignChatContext, type ChatAbout } from "@/components/campaign-chat-context";
 import { RunView } from "@/components/campaign-run-view";
 import { PublicationEditor } from "@/components/publication-editor";
 import { useCampaignFeed } from "@/components/use-campaign-feed";
@@ -31,7 +32,17 @@ type UpdatePublication = typeof updateCampaignPublicationAction;
 /** The Tasks page's own actions, passed in so this client component never loads the server modules. */
 export type TaskActions = { comment: typeof commentOnTask; unblock: typeof unblockTask };
 
-export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, agents, update, blockers, tasks }: {
+const noCrew: string[] = [];
+
+/** What "Ask for changes" tells the agents about a draft: which one, and its words as the reviewer sees them. */
+export function draftAbout(item: CampaignPublication, key: number): ChatAbout {
+  const { title } = draftLabels(item);
+  const text = item.content.text.length > 4000 ? item.content.text.slice(0, 4000) + "…" : item.content.text;
+  return { key, label: title, prefix: `[About the draft "${title}" waiting for my approval in this campaign `
+    + `(publication ${item.id}, revision ${item.revision}). It reads:\n${text}\nWhat should change:]` };
+}
+
+export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, agents, update, blockers, tasks, chat, crew = noCrew }: {
   campaignId: string;
   publications: CampaignPublication[];
   publicationsError?: string;
@@ -42,14 +53,27 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
   /** The blocked tasks on the campaign's board, and how many more there are than shown. */
   blockers: { items: CampaignBlocker[]; more: number; error?: string };
   tasks: TaskActions;
+  /** The campaign's chat, held beside what needs the reviewer as "Ask the agents". */
+  chat?: ReactNode;
+  /** The campaign's agents by role label, the lead first, for the chat's faces. */
+  crew?: string[];
 }) {
   const [trace, setTrace] = useState<ActivityRow>();
+  const [expanded, setExpanded] = useState(false);
+  const [about, setAbout] = useState<ChatAbout>();
+  const chatRef = useRef<HTMLElement>(null);
   const waiting = waitingForYou(publications);
   const ask = listingAsk(publications);
   const issues = publicationIssues(publications);
+  const panel = useMemo(() => ({ crew, expanded, about, toggleExpanded: () => setExpanded((open) => !open) }), [crew, expanded, about]);
+  const askAbout = chat ? (item: CampaignPublication) => {
+    setAbout((previous) => draftAbout(item, (previous?.key ?? 0) + 1));
+    chatRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    // The chip and placeholder render first; then the person types what should change.
+    window.setTimeout(() => chatRef.current?.querySelector("textarea")?.focus({ preventScroll: true }), 60);
+  } : undefined;
 
-  if (trace) return <Trace row={trace} campaignId={campaignId} onBack={() => setTrace(undefined)} />;
-  return (
+  const main = trace ? <Trace row={trace} campaignId={campaignId} onBack={() => setTrace(undefined)} /> : (
     <div className="cmp-overview">
       {missingTools.length > 0 && <ToolsAlert campaignId={campaignId} tools={missingTools} />}
       {(blockers.items.length > 0 || blockers.error || issues.length > 0) &&
@@ -64,10 +88,23 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
         </div>
         {publicationsError && <p className="cmp-problem" role="alert">{publicationsError}</p>}
         {waiting.length > 0
-          ? <WaitingDeck key={waiting.map(({ id }) => id).join()} campaignId={campaignId} items={waiting} update={update} />
+          ? <WaitingDeck key={waiting.map(({ id }) => id).join()} campaignId={campaignId} items={waiting} update={update} onAsk={askAbout} />
           : !publicationsError && <CaughtUp />}
       </section>
-      <Activities campaignId={campaignId} agents={agents} onOpen={setTrace} />
+      {!chat && <Activities campaignId={campaignId} agents={agents} onOpen={setTrace} />}
+    </div>
+  );
+  if (!chat) return main;
+  // The chat keeps its place in the tree whatever the main column shows, so a conversation is never reset.
+  return (
+    <div className="cmp-overview">
+      <div className="cmp-ovg" data-trace={trace ? "" : undefined} data-expanded={expanded ? "" : undefined}>
+        <div className="cmp-ovg-main">{main}</div>
+        <aside ref={chatRef} className="cmp-chat" aria-label="Ask the agents">
+          <CampaignChatContext.Provider value={panel}>{chat}</CampaignChatContext.Provider>
+        </aside>
+      </div>
+      {!trace && !expanded && <Activities campaignId={campaignId} agents={agents} onOpen={setTrace} />}
     </div>
   );
 }
@@ -321,7 +358,9 @@ function PlatformMark({ platform, size }: { platform: string; size: number }) {
 }
 
 /** The drafts waiting for approval as a deck: one tab per draft, the chosen one open as a card. */
-function WaitingDeck({ campaignId, items, update }: { campaignId: string; items: CampaignPublication[]; update: UpdatePublication }) {
+function WaitingDeck({ campaignId, items, update, onAsk }: {
+  campaignId: string; items: CampaignPublication[]; update: UpdatePublication; onAsk?: (item: CampaignPublication) => void;
+}) {
   const [selected, setSelected] = useState(items[0].id);
   const index = Math.max(0, items.findIndex(({ id }) => id === selected));
   const current = items[index];
@@ -339,13 +378,15 @@ function WaitingDeck({ campaignId, items, update }: { campaignId: string; items:
       {left > 1 && <span aria-hidden="true" className="cmp-dlayer" data-depth="2" />}
       {left > 0 && <span aria-hidden="true" className="cmp-dlayer" data-depth="1" />}
       <DraftCard key={current.id} campaignId={campaignId} item={current} position={index + 1} total={items.length}
-        update={update} onDone={() => setSelected(items[index + 1]?.id ?? items[0].id)} />
+        update={update} onAsk={onAsk} onDone={() => setSelected(items[index + 1]?.id ?? items[0].id)} />
     </div>
   );
 }
 
-function DraftCard({ campaignId, item, position, total, update, onDone }: {
+function DraftCard({ campaignId, item, position, total, update, onDone, onAsk }: {
   campaignId: string; item: CampaignPublication; position: number; total: number; update: UpdatePublication; onDone: () => void;
+  /** Talk the draft over in the campaign's chat. */
+  onAsk?: (item: CampaignPublication) => void;
 }) {
   const router = useRouter();
   const [result, action, pending] = useActionState(update.bind(null, campaignId, item.id), {});
@@ -385,7 +426,7 @@ function DraftCard({ campaignId, item, position, total, update, onDone }: {
         <span className="cmp-dcard-buttons">
           <Cushion type="button" tone="white" className="cmp-act" disabled={pending || approved} onClick={() => { setEdited(""); setEditing(true); }}>
             <Pencil size={15} aria-hidden="true" />Edit</Cushion>
-          <Cushion asChild tone="white" className="cmp-act"><Link href={`${review}#approval-chat`}>Ask for changes</Link></Cushion>
+          {onAsk && <Cushion type="button" tone="white" className="cmp-act" disabled={pending || approved} onClick={() => onAsk(item)}>Ask for changes</Cushion>}
           {item.accountChoice === "choose"
             ? <Cushion asChild tone="navy" className="cmp-act"><Link href={review}>Choose account</Link></Cushion>
             : (

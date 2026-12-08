@@ -4,12 +4,13 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, useTransition, type CSSProperties } from "react";
-import { Pencil, Plus, RefreshCw, Send, X } from "lucide-react";
+import { Maximize2, Minimize2, Pencil, Plus, RefreshCw, Send, X } from "lucide-react";
 
 import { answerChatPrompt, readChatTurn, readOlderChatMessages, sendChatMessage, steerChatMessage, syncCompletedCampaignChat } from "@/app/actions/chat";
 import { maxChatMessageLength, type ActiveAgentRun, type AgentStatus, type ChatHistory, type ChatMessage } from "@/lib/agent-chat";
 import type { CampaignChanges } from "@/lib/server/agent-workspace";
 import { AgentActivity } from "./agent-activity";
+import { CampaignChatContext } from "./campaign-chat-context";
 import { ChatMessageText } from "./chat-message-text";
 import { ChatProgress } from "./chat-progress";
 import { useChatRunEvents, useChatSessionActivity } from "./chat-session-activity";
@@ -17,7 +18,7 @@ import { ChatErrorToastContext } from "./console-shell";
 import { HermesPrompt } from "./hermes-prompt";
 import "./hermes-chat.css";
 import "./workspace-document.css";
-import { CrewAvatar, Cushion } from "@/components/design-system";
+import { CrewAvatar, CrewStack, Cushion, objects } from "@/components/design-system";
 
 function runKey(threadId: string, campaignId?: string) {
   return "oma:run:" + (campaignId ?? "workspace") + ":" + threadId;
@@ -87,6 +88,14 @@ export function HermesChat({
   const [navigating, startTransition] = useTransition();
   const [draft, setDraft] = useState<string>();
   const [editing, setEditing] = useState(asset);
+  // On a campaign's Overview the chat is "Ask the agents"; "Ask for changes" there names the draft to talk about.
+  const panel = useContext(CampaignChatContext);
+  const [seenAbout, setSeenAbout] = useState(panel?.about?.key);
+  if (panel?.about && panel.about.key !== seenAbout) {
+    setSeenAbout(panel.about.key);
+    setEditing({ label: panel.about.label, prefix: panel.about.prefix });
+  }
+  const compact = Boolean(panel && !panel.expanded);
   const latestDraft = useRef<string | undefined>(undefined);
   const [older, setOlder] = useState<ChatMessage[]>([]);
   const [nextOffset, setNextOffset] = useState<number | null | undefined>(undefined);
@@ -320,8 +329,19 @@ export function HermesChat({
 
   const selectionListed = history.chats.some(({ id }) => id === history.active?.id);
   return (
-    <section className="runtime-chat" aria-labelledby={headingId} aria-busy={navigating || undefined}>
-      <header className="chat-page-heading">
+    <section className="runtime-chat" aria-labelledby={headingId} aria-busy={navigating || undefined} data-panel={panel ? "" : undefined} data-compact={compact || undefined}>
+      {panel ? <header className="chat-page-heading chat-ask-heading">
+        {/* Decorative clay object from public/. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={objects.posts.src ?? undefined} alt="" aria-hidden="true" className="chat-ask-art" />
+        <h2 id={headingId}>Ask the agents</h2>
+        <span className="chat-ask-status sr-only" role="status">{status.ready ? "Connected" : "Offline"}</span>
+        {panel.crew.length > 0 && <span className="chat-ask-crew"><CrewStack roles={panel.crew.slice(0, 5)} size={24} label={panel.crew.join(", ")} /></span>}
+        <button type="button" className="chat-ask-expand" onClick={panel.toggleExpanded}
+          aria-label={panel.expanded ? "Back to the campaign" : "Open the chat as a full page"} title={panel.expanded ? "Back to the campaign" : "Open full page"}>
+          {panel.expanded ? <Minimize2 size={16} strokeWidth={2.2} aria-hidden="true" /> : <Maximize2 size={16} strokeWidth={2.2} aria-hidden="true" />}
+        </button>
+      </header> : <header className="chat-page-heading">
         <div className="chat-identity">
           <CrewAvatar role="lead" size={44} title="oma-agent" />
           <div>
@@ -334,8 +354,8 @@ export function HermesChat({
             </p>
           </div>
         </div>
-      </header>
-      <div className="runtime-chat-history">
+      </header>}
+      {!compact && <div className="runtime-chat-history">
         <select className="ds-input" aria-label="Chat history" value={selectionListed ? history.active?.id : ""}
           disabled={navigating || sending || !history.chats.length} onChange={(event) => openChat(event.target.value)}>
           {!selectionListed && <option value="" disabled>{history.chats.length ? "New conversation" : "No saved chats"}</option>}
@@ -343,7 +363,7 @@ export function HermesChat({
         </select>
         <Cushion type="button" size="sm" disabled={navigating || sending || !(history.active || pending)}
           onClick={() => openChat("new")}><Plus size={16} aria-hidden="true" /> New chat</Cushion>
-      </div>
+      </div>}
       <AgentActivity showSetup={Boolean(history.active?.isProjectSetup)}>{({ summary, notices }) => <>
         {summary}
         <div className="runtime-messages" ref={transcript} role="log" aria-label="Conversation">
@@ -360,6 +380,7 @@ export function HermesChat({
           )}
           {messages.map(({ id, role, text }) => (
             <div key={id} className={"runtime-message" + (role === "user" ? " from-user" : role === "notification" ? " from-notification" : "")}>
+              {panel && role === "assistant" && <CrewAvatar role="lead" size={28} title="oma-agent" className="runtime-message-face" />}
               <strong>{role === "user" ? "You" : role === "notification" ? "Hermes notification" : "oma-agent"}</strong><ChatMessageText text={text} markdown={role !== "user"} />
             </div>
           ))}
@@ -369,7 +390,9 @@ export function HermesChat({
             <div key={id} className="runtime-message from-user"><strong>You</strong><ChatMessageText text={text} /></div>
           ))}
           {live?.updates.map(({ message, phase, seq }, index) => message && !messages.some(({ text }) => text === message) &&
-            <div key={phase === "writing" ? "writing" : seq ?? index} className="runtime-message"><strong>oma-agent</strong><ChatMessageText text={message} markdown /></div>)}
+            <div key={phase === "writing" ? "writing" : seq ?? index} className="runtime-message">
+              {panel && <CrewAvatar role="lead" size={28} title="oma-agent" className="runtime-message-face" />}
+              <strong>oma-agent</strong><ChatMessageText text={message} markdown /></div>)}
           {live?.children.map(({ id, status, label }) => <div key={id} className="runtime-message from-notification">
             <strong>Subagent {status}</strong>{label && <p>{label}</p>}
           </div>)}
@@ -404,10 +427,14 @@ export function HermesChat({
           const result = await answerChatPrompt(handle, { id, generation, kind, answer });
           return result.ok ? undefined : result.message;
         }} />}
-        {editing && <p className="chat-editing-asset">
-          <Pencil size={13} aria-hidden="true" /> Editing <strong>{editing.label}</strong>
-          <button type="button" onClick={() => setEditing(undefined)} aria-label="Stop editing this asset"><X size={13} aria-hidden="true" /></button>
-        </p>}
+        {editing && (panel
+          ? <p className="chat-editing-asset chat-about">About: <strong>{editing.label}</strong>
+            <button type="button" onClick={() => setEditing(undefined)} aria-label="Remove"><X size={13} aria-hidden="true" /></button>
+          </p>
+          : <p className="chat-editing-asset">
+            <Pencil size={13} aria-hidden="true" /> Editing <strong>{editing.label}</strong>
+            <button type="button" onClick={() => setEditing(undefined)} aria-label="Stop editing this asset"><X size={13} aria-hidden="true" /></button>
+          </p>)}
         <form className="runtime-form runtime-composer" onSubmit={(event) => { event.preventDefault(); void send(message.trim()); }}>
           <label className="sr-only" htmlFor={headingId + "-message"}>Message oma-agent</label>
           <div className="chat-compose-box">
@@ -418,8 +445,8 @@ export function HermesChat({
                   void send(message.trim());
                 }
               }}
-              placeholder={handle ? "Steer this turn…" : editing ? "What should change?" : "Message oma-agent…"}
-              maxLength={maxChatMessageLength} rows={1} required disabled={navigating} autoFocus={Boolean(editing)} />
+              placeholder={handle ? "Steer this turn…" : editing ? "What should change?" : panel ? "Ask the agents anything" : "Message oma-agent…"}
+              maxLength={maxChatMessageLength} rows={panel ? 2 : 1} required disabled={navigating} autoFocus={Boolean(editing)} />
             <Cushion className="chat-compose-send" tone={canSend && message.trim() ? "navy" : "idle"} disabled={!canSend || !message.trim()}
               aria-label={steering ? "Steering…" : handle ? "Steer" : campaignId ? "Send" : "Send message"}
               title={handle ? "Steer this turn" : "Send"}>

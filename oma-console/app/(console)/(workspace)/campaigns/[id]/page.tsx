@@ -10,10 +10,13 @@ import { CampaignDetail } from "@/components/campaign-detail";
 import { CampaignOverviewPanel } from "@/components/campaign-overview";
 import { CampaignAgentsPanel } from "@/components/campaign-agents";
 import { CampaignPlan } from "@/components/campaign-plan";
+import { roleLabel } from "@/components/design-system";
+import { Conversation, type ConversationParams } from "@/app/(console)/@conversation/conversation";
 import { campaignAgentIds, campaignLifecycleLabel, CampaignOverview } from "@/components/workspace-records";
 import { agentDisplayName } from "@/lib/agent-name";
 import { Loading } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
+import { agentRole } from "@/lib/onboarding-progress";
 import { publicationIssues, waitingForYou } from "@/lib/campaign-overview";
 import { unconnectedTools } from "@/lib/campaign-tools-view";
 import { listCampaignPublications, type CampaignPublication } from "@/lib/server/agent-publications";
@@ -29,13 +32,14 @@ import "./campaign.css";
 
 type Props = {
   params: Promise<{ id: string }>;
+  searchParams: ConversationParams;
 };
 
 export default function Page(props: Props) {
   return <Suspense fallback={<Loading label="Loading campaign…" />}><Detail {...props} /></Suspense>;
 }
 
-async function Detail({ params }: Props) {
+async function Detail({ params, searchParams }: Props) {
   const { id } = await params;
   if (!workspaceId.safeParse(id).success) notFound();
   await requireUser();
@@ -88,7 +92,11 @@ async function Detail({ params }: Props) {
       dashboard={<CampaignOverviewPanel campaignId={saved.id} publications={published.items} publicationsError={published.error}
         missingTools={tools ? unconnectedTools(tools).map(({ id: tool, name }) => ({ id: tool, name })) : []}
         agents={agentNames} update={updateCampaignPublicationAction}
-        blockers={blockers} tasks={{ comment: commentOnTask, unblock: unblockTask }} />}
+        blockers={blockers} tasks={{ comment: commentOnTask, unblock: unblockTask }}
+        // The campaign's own chat sits in its Overview, as "Ask the agents"; the console shell leaves it out here.
+        chat={<Conversation searchParams={searchParams} campaignParams={params} />}
+        crew={[...agents.filter((agent) => agent === saved.orchestrator), ...agents.filter((agent) => agent !== saved.orchestrator)]
+          .map((agent) => agent === saved.orchestrator ? "Team lead" : roleLabel(agentRole(agent)))} />}
       agentNames={agentNames}
       tone={campaignTone(records.campaigns.indexOf(saved))}
       waiting={attention}

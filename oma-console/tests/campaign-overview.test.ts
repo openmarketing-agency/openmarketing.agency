@@ -6,7 +6,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { CampaignOverviewPanel } from "../components/campaign-overview";
+import { CampaignOverviewPanel, draftAbout } from "../components/campaign-overview";
 import { activityDays, draftLabels, listingAsk, publicationIssues, waitingForYou, type CampaignBlocker } from "../lib/campaign-overview";
 import type { CampaignPublication } from "../lib/server/agent-publications";
 import type { CampaignActivityEntry } from "../lib/server/campaign-activity";
@@ -80,13 +80,14 @@ test("lays the agents' work out by day, newest first, with open sessions marked 
 });
 
 function render(publications: CampaignPublication[], missingTools: { id: string; name: string }[] = [],
-  blockers: { items: CampaignBlocker[]; more: number; error?: string } = { items: [], more: 0 }) {
+  blockers: { items: CampaignBlocker[]; more: number; error?: string } = { items: [], more: 0 }, chat?: ReturnType<typeof createElement>) {
   const noop = () => {};
   return renderToStaticMarkup(createElement(AppRouterContext.Provider, {
     value: { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: "test" },
   }, createElement(CampaignOverviewPanel, {
     campaignId: "launch", publications, missingTools, agents: { launch__publisher: "Pia" }, update: async () => ({}),
     blockers, tasks: { comment: async () => ({}), unblock: async () => ({}) },
+    chat, crew: ["Team lead", "Scout"],
   })));
 }
 
@@ -149,4 +150,18 @@ test("shows the campaign's blocked tasks with the reason and a reply, and held p
   assert.match(html, /IndieLineup needs its password[^]*?href="\/approvals\/launch\/l-pw"[^>]*>Add password</);
   assert.match(html, /2 more blocked tasks on the board\./);
   assert.match(html, /href="\/tasks\?board=campaign-launch"[^>]*>See all tasks</);
+});
+
+test("holds the campaign's chat beside what needs the reviewer, with Ask for changes pointed at it", () => {
+  const without = render([redditReply]);
+  assert.doesNotMatch(without, /cmp-chat|Ask for changes/, "no chat, no Ask for changes to send nowhere");
+  const html = render([redditReply], [], undefined, createElement("p", { id: "the-chat" }, "chat"));
+  assert.match(html, /<div class="cmp-ovg"><div class="cmp-ovg-main"><div class="cmp-overview">[^]*?<\/div><\/div><aside class="cmp-chat" aria-label="Ask the agents"><p id="the-chat">chat<\/p><\/aside><\/div><section class="cmp-activities"/,
+    "the chat sits beside the main column, and Activities run under both");
+  assert.match(html, /<button[^>]*class="ds-cushion cmp-act" type="button">Ask for changes<\/button>/);
+
+  const about = draftAbout(redditReply, 3);
+  assert.equal(about.label, "Reply in r/selfhosted");
+  assert.equal(about.key, 3);
+  assert.match(about.prefix, /^\[About the draft "Reply in r\/selfhosted" waiting for my approval in this campaign \(publication p-reddit, revision 3\)\. It reads:\nPresenton does this\.\nWhat should change:\]$/);
 });

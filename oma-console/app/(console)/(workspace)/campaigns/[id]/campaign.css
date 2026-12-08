@@ -165,6 +165,32 @@
 .cmp-alert span { color: var(--ds-body); font-size: 14px; line-height: 1.45; }
 .cmp-alert-go.ds-cushion { height: 38px; padding: 0 16px; border-radius: 13px; font-size: 14px; }
 
+/* What needs the reviewer on the left, "Ask the agents" on the right, and Activities across the page under both.
+   The chat card is as tall as the left column (at least 600px); its transcript scrolls inside it. */
+.cmp-ovg { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: stretch; }
+.cmp-ovg[data-trace] { align-items: start; }
+.cmp-ovg-main { min-width: 0; }
+.cmp-chat {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 600px;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.03), 0 14px 28px -20px rgba(10, 37, 48, 0.28), 0 2px 6px -3px rgba(10, 37, 48, 0.1), 0 0 0 1px rgba(10, 37, 48, 0.05);
+}
+.cmp-chat > * { position: absolute; inset: 16px 18px; }
+.cmp-ovg[data-trace] .cmp-chat { position: sticky; top: 16px; height: min(760px, calc(100dvh - 32px)); }
+.cmp-overview:has(> .cmp-ovg) { gap: 28px; }
+/* Taking the page: the chat alone, in one centred column. */
+.cmp-ovg[data-expanded] { grid-template-columns: minmax(0, 1fr); }
+.cmp-ovg[data-expanded] .cmp-ovg-main { display: none; }
+.cmp-ovg[data-expanded] .cmp-chat { width: min(820px, 100%); height: calc(100dvh - 220px); min-height: 520px; margin: 0 auto; }
+@media (max-width: 1100px) {
+  .cmp-ovg { grid-template-columns: minmax(0, 1fr); }
+  .cmp-chat, .cmp-ovg[data-trace] .cmp-chat { position: relative; top: auto; height: 560px; min-height: 0; }
+}
+@media (max-width: 520px) { .cmp-chat > * { inset: 14px 14px; } }
+
 /* Blocked: tasks that stopped for the reviewer and publications held on them, each a peach-rimmed card. */
 .cmp-blocked { display: flex; flex-direction: column; gap: 12px; }
 .cmp-blocked .cmp-section-head .cmp-link { align-self: center; }

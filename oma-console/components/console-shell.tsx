@@ -114,7 +114,9 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
     setSeenRequest(chatRequest);
     if (chatRequest) setMinimized(false);
   }
-  const hasConversation = Boolean(conversation) && pathname !== "/tasks" && pathname !== "/incidents";
+  // A campaign's own page holds its chat in the Overview, as "Ask the agents", so the shell leaves it out there.
+  const campaignPage = /^\/campaigns\/[^/]+$/.test(pathname);
+  const hasConversation = Boolean(conversation) && pathname !== "/tasks" && pathname !== "/incidents" && !campaignPage;
   const chatOpen = hasConversation && (mobilePane?.pathname === pathname ? mobilePane.chat : Boolean(chatLinked));
 
   function fold(next: boolean) {
