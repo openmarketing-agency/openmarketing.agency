@@ -12,11 +12,11 @@ export const metadata: Metadata = { title: "Create account" };
 async function Registration() {
   await connection();
   if (getDb().prepare("SELECT 1 FROM users WHERE slot = 1").get()) {
-    return <p className="settings-note" role="status">Registration is closed. Sign in with your existing account.</p>;
+    return <p className="auth-note" role="status">Registration is closed. Sign in with your existing account.</p>;
   }
   if (!loadSettings().registrationEnabled) {
     return (
-      <p className="settings-note" role="status">
+      <p className="auth-note" role="status">
         <span>
           Web registration is closed on this installation. Create the owner account on the host
           with <code>oma register --email you@example.com</code>, then sign in.
@@ -30,7 +30,7 @@ async function Registration() {
 export default function Page() {
   return (
     <AuthLayout register>
-      <Suspense fallback={<p role="status">Checking registration…</p>}>
+      <Suspense fallback={<p className="auth-note" role="status">Checking registration…</p>}>
         <Registration />
       </Suspense>
     </AuthLayout>

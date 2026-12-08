@@ -472,59 +472,7 @@ p {
   min-height: 72px;
   margin-inline: auto;
 }
-.workspace-entry-switch {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  justify-content: center;
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-.workspace-entry-switch a {
-  color: var(--accent);
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.auth-form {
-  margin-top: 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.auth-field label {
-  display: block;
-  font-size: 13px;
-  font-weight: 500;
-  margin-bottom: 8px;
-}
-.auth-field input {
-  width: 100%;
-  border: 1px solid var(--control);
-  border-radius: 6px;
-  padding: 12px 13px;
-  min-height: 44px;
-  background: var(--surface);
-  font-size: 14px;
-  color: var(--text);
-}
 input::placeholder, textarea::placeholder {
-  color: var(--muted);
-}
-.password-input {
-  position: relative;
-}
-.password-input input {
-  padding-right: 45px;
-}
-.password-input button {
-  position: absolute;
-  right: 5px;
-  top: 4px;
-  padding: 9px;
-  background: transparent;
-  border: 0;
   color: var(--muted);
 }
 .field-hint {
@@ -532,29 +480,6 @@ input::placeholder, textarea::placeholder {
   margin-top: 6px;
   font-size: 12px;
   color: var(--muted);
-}
-.password-rules {
-  display: grid;
-  gap: 3px;
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: 12px;
-  color: var(--muted);
-}
-.password-rules li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.password-rules li.met {
-  color: var(--positive);
-}
-.auth-submit {
-  width: 100%;
-  min-height: 44px;
-  justify-content: space-between;
-  margin-top: 4px;
 }
 
 .back-link {

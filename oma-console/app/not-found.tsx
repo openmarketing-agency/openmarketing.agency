@@ -1,19 +1,17 @@
 import Link from "next/link";
-import { Brand } from "@/components/brand";
-import "@/components/auth-layout.css";
-import { Button } from "@/components/ui/button";
+import { ArrowRight } from "lucide-react";
+
+import { EntryCard } from "@/components/auth-layout";
+import { Cushion } from "@/components/design-system";
 
 export default function NotFound() {
   return (
-    <div className="workspace-entry">
-      <header className="workspace-entry-bar"><Brand href="/" /></header>
-      <main id="main-content" tabIndex={-1} className="entry-form-panel entry-missing-page">
-        <h1>Page not found</h1>
-        <p>Check the address or return to your campaign workspace.</p>
-        <Button asChild><Link href="/dashboard">
-          Back to campaigns
-        </Link></Button>
-      </main>
-    </div>
+    <EntryCard>
+      <h1>Page not found</h1>
+      <p>Check the address or return to your campaign workspace.</p>
+      <Cushion asChild tone="navy"><Link href="/dashboard">
+        Back to campaigns<ArrowRight size={18} strokeWidth={2.6} aria-hidden="true" />
+      </Link></Cushion>
+    </EntryCard>
   );
 }

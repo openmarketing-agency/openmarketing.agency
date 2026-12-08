@@ -1,119 +1,105 @@
-/* Sets the rhythm and control sizing for account entry and standalone error pages. */
+/* Account entry and standalone pages: the harbour scene, a white clay card, and the workflow as glass pills. */
 
-.entry-form-panel {
-  width: min(100%, 460px);
-  margin: clamp(18px, 8vh, 84px) auto 0;
-  padding: clamp(20px, 4vw, 36px);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
+.auth-scene { display: flex; flex-direction: column; min-height: 100dvh; color: var(--ds-ink); font-family: Figtree, system-ui, sans-serif; }
+.auth-scene h1, .auth-scene h2 { font-family: var(--ds-display); }
+.auth-bar { position: relative; z-index: 3; display: flex; align-items: center; padding: 20px clamp(16px, 3vw, 40px); }
+.auth-main {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  padding: clamp(8px, 5vh, 56px) 16px 48px;
 }
-
-.entry-form-panel h1 {
-  font-size: clamp(2rem, 4vw, 2.75rem);
-  line-height: 1.06;
-  letter-spacing: -0.035em;
-  text-wrap: balance;
+.auth-main:focus { outline: none; }
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 440px);
+  padding: 30px 30px 24px;
+  border-radius: 28px;
+  box-sizing: border-box;
+  background: #fff;
+  box-shadow: 0 40px 80px -40px rgba(10, 37, 48, 0.45), var(--clay-card-shadow);
 }
+.auth-card h1 { margin: 0; font-size: clamp(30px, 4vw, 36px); font-weight: 800; line-height: 1.02; letter-spacing: -0.04em; text-wrap: balance; }
+.auth-lead, .auth-card > h1 + p { margin: 10px 0 0; color: var(--ds-body); font-size: 15px; line-height: 1.5; }
+.auth-card > .ds-cushion { align-self: flex-start; margin-top: 22px; }
+.auth-note { margin: 22px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--ds-well); box-shadow: var(--clay-well-shadow); color: var(--ds-body); font-size: 14px; line-height: 1.5; }
+.auth-note code { font-size: 13px; }
 
-.entry-form-panel h1 + p { margin-top: 10px; font-size: 15px; }
-.entry-form-panel .settings-note { margin-top: 20px; }
-.entry-form-panel .auth-form { margin-top: 26px; }
-.entry-form-panel .auth-field input { min-height: 46px; border-radius: var(--radius); font-size: 16px; caret-color: var(--accent); }
-.entry-form-panel .password-input input { padding-inline-end: 48px; }
+.auth-form { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
+.auth-form .ds-input { height: 48px; font-size: 16px; }
+.auth-form > .ds-problem { margin: 0; }
+.auth-submit.ds-cushion { justify-content: space-between; width: 100%; height: 50px; margin-top: 4px; padding: 0 18px; font-size: 15px; }
 
-.entry-form-panel .password-input button {
-  inset: 1px 1px auto auto;
+.password-input { position: relative; }
+.password-input .ds-input { width: 100%; padding-right: 50px; }
+.password-input button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
+  border: 0;
   padding: 0;
-  border-radius: var(--radius);
+  border-radius: 11px;
+  background: transparent;
+  color: var(--ds-muted);
+  cursor: pointer;
 }
+.password-input button:hover { color: var(--ds-ink); }
+.password-input button:focus-visible { outline: 2px solid var(--ds-link); outline-offset: -2px; }
+.password-rules { display: grid; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; color: var(--ds-faint); font-size: 12.5px; font-weight: 600; }
+.password-rules li { display: flex; align-items: center; gap: 7px; }
+.password-rules li.met { color: #1f6b45; }
 
-.entry-form-panel .password-input button:hover { color: var(--accent); }
-.entry-form-panel .password-input button:focus-visible { outline-offset: -3px; }
-.entry-form-panel .auth-submit { min-height: 46px; font-size: 14px; }
-.entry-form-panel .workspace-entry-switch { align-items: center; justify-content: flex-start; }
-.entry-form-panel .workspace-entry-switch a { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; }
-.entry-missing-page [data-slot="button"] { margin-top: 20px; }
+.auth-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 22px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid #eeeae4;
+  color: var(--ds-body);
+  font-size: 14px;
+}
+.auth-switch a { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; color: var(--ds-link); font-weight: 800; }
+.auth-switch a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.auth-workflow { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.auth-workflow li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px 8px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 14px -10px rgba(10, 37, 48, 0.5);
+}
+.auth-workflow li > div { display: flex; flex-direction: column; }
+.auth-workflow strong { font-size: 13px; font-weight: 800; }
+.auth-workflow li > div > span { color: var(--ds-muted); font-size: 12px; }
+.auth-workflow-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, var(--clay-top) 0%, var(--clay) 60%, var(--clay-deep) 100%);
+  box-shadow: inset 0 -2px 4px rgba(0, 0, 0, 0.08), inset 0 2px 3px rgba(255, 255, 255, 0.55);
+  color: var(--ds-ink);
+}
 
 @media (max-width: 520px) {
-  .entry-form-panel { margin-top: 15px; }
-}
-
-.account-entry {
-  display: grid;
-  grid-template-columns: minmax(0, .96fr) minmax(0, 1.04fr);
-  min-height: 100dvh;
-  background: var(--surface);
-}
-
-.account-entry-main {
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  align-items: center;
-  gap: 40px;
-  padding: 30px clamp(24px, 4vw, 64px);
-}
-
-.account-entry-main footer { color: var(--muted); font-size: 13px; }
-.account-form-panel.entry-form-panel {
-  width: min(100%, 390px);
-  margin: 0 auto;
-  padding: 0;
-  border: 0;
-}
-.account-form-panel h1 { font-size: clamp(2.1rem, 4vw, 3.125rem); }
-.account-form-panel .workspace-entry-switch { padding-top: 10px; }
-
-.account-workflow {
-  display: grid;
-  place-items: center;
-  margin: 14px 14px 14px 0;
-  padding: clamp(28px, 5vw, 78px);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--brand-soft-gray);
-  color: var(--text);
-}
-.account-workflow-content { width: min(100%, 32rem); }
-.account-workflow h2 {
-  font-size: clamp(2rem, 4.1vw, 3.375rem);
-  font-weight: 650;
-  letter-spacing: -.035em;
-  line-height: 1.06;
-  text-wrap: balance;
-}
-.account-workflow-content > p { max-width: 40ch; margin-top: 15px; font-size: 16px; }
-.account-workflow ol {
-  display: grid;
-  margin: 30px 0 0;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  list-style: none;
-}
-.account-workflow li { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
-.account-workflow li + li { border-top: 1px solid var(--border); }
-.account-workflow li strong { font-weight: 650; }
-.account-workflow li p { font-size: 13px; }
-.account-workflow-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 8px;
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-@media (max-width: 740px) {
-  .account-entry { grid-template-columns: minmax(0, 1fr); }
-  .account-entry-main { grid-template-rows: auto 1fr; gap: 32px; padding: 21px 23px 28px; }
-  .account-entry-main footer { display: none; }
-  .account-workflow { margin: 0 12px 12px; }
+  .auth-card { padding: 24px 20px 18px; border-radius: 24px; }
+  .auth-workflow { display: none; }
 }
