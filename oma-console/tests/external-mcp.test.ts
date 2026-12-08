@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { externalMcpAdminHeaders, WorkspaceRequestError } from "../lib/server/agent-workspace";
-import { externalMcpResponse } from "../lib/server/external-mcp-http";
+import { externalMcpCallbackResponse, externalMcpResponse } from "../lib/server/external-mcp-http";
 
 const origin = "http://localhost:3000";
 const url = `${origin}/api/external-mcps`;
@@ -77,4 +77,57 @@ test("registering an External MCP requires a nonblank name", async () => {
       async () => assert.fail("must reject missing names before contacting Workspace"));
     assert.equal(response.status, 422);
   }
+});
+
+test("OAuth authorization returns to the Console's own callback, never a client-named one", async (t) => {
+  const previous = process.env.OMA_APP_URL;
+  t.after(() => {
+    if (previous === undefined) delete process.env.OMA_APP_URL;
+    else process.env.OMA_APP_URL = previous;
+  });
+  const id = "workspace_" + "a".repeat(32);
+  const flow = { flow_id: "f".repeat(32), status: "authorization_required", authorization_url: "https://auth.example.test/authorize?state=s" };
+  const reply = { available: true, flow, endpoints: [{ id, name: "OAuth", url: "https://mcp.example.test/mcp", has_headers: false,
+    status: "not-tested", tool_count: null, auth: "oauth", authorized: false }] };
+  const sent: unknown[] = [];
+  const send = async (body?: object) => { sent.push(body); return reply; };
+
+  delete process.env.OMA_APP_URL;
+  const local = await externalMcpResponse(request({ action: "authorize", id }), owner, send);
+  assert.equal(local.status, 200);
+  assert.deepEqual((await local.json()).flow, flow);
+  process.env.OMA_APP_URL = "https://console.example.test/dashboard";
+  await externalMcpResponse(request({ action: "authorize", id }, "https://console.example.test"), owner, send);
+  assert.deepEqual(sent, [
+    { action: "authorize", id, redirect_uri: `${origin}/api/external-mcps/oauth/callback` },
+    { action: "authorize", id, redirect_uri: "https://console.example.test/api/external-mcps/oauth/callback" },
+  ]);
+  const named = await externalMcpResponse(request({ action: "authorize", id, redirect_uri: "https://evil.example.test/cb" }),
+    owner, async () => assert.fail("a client may not name the callback"));
+  assert.equal(named.status, 422);
+  // An OAuth registration carries no headers.
+  sent.length = 0;
+  await externalMcpResponse(request({ action: "register", name: "OAuth", url: "https://mcp.example.test/mcp", auth: "oauth" }), owner, send);
+  assert.deepEqual(sent, [{ action: "register", name: "OAuth", url: "https://mcp.example.test/mcp", auth: "oauth" }]);
+});
+
+test("the OAuth callback relays the provider's response to Workspace and returns to External MCPs", async () => {
+  const callback = (query: string) => new Request(`${origin}/api/external-mcps/oauth/callback?${query}`);
+  const sent: unknown[] = [];
+  const send = async (body?: object) => { sent.push(body); return { available: true, endpoints: [] }; };
+  const location = async (response: Promise<Response>) => {
+    const result = await response;
+    assert.equal(result.status, 303);
+    return result.headers.get("location");
+  };
+  assert.equal(await location(externalMcpCallbackResponse(callback("state=s1&code=c1&extra=x"), owner, send)), "/external-mcps?oauth=returned");
+  assert.deepEqual(sent, [{ action: "oauth-callback", state: "s1", code: "c1" }]);
+  assert.equal(await location(externalMcpCallbackResponse(callback("state=s1&error=access_denied"), owner, send)), "/external-mcps?oauth=denied");
+  assert.equal(await location(externalMcpCallbackResponse(callback("code=c1"), owner, send)), "/external-mcps?oauth=invalid");
+  assert.equal(await location(externalMcpCallbackResponse(callback("state=s1&code=c1"), async () => null, send)),
+    "/external-mcps?oauth=signed-out");
+  assert.equal(await location(externalMcpCallbackResponse(callback("state=s1&code=c1"), owner, async () => {
+    throw new WorkspaceRequestError(404, "This authorization expired.");
+  })), "/external-mcps?oauth=expired");
+  assert.equal(sent.length, 2);
 });

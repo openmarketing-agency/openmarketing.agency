@@ -5,6 +5,8 @@ import { request } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+// Relative: the owner bootstrap compiles this file for plain Node, without the `@/` alias.
+import { catalogError, modelCatalog, takesApiKey, type ModelCatalog } from "../model-catalog";
 
 export const workspaceId = z.string().max(64).regex(/^[a-z0-9]+(?:[-_][a-z0-9]+|__[a-z0-9]+)*$/);
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
@@ -141,6 +143,18 @@ const standaloneModels = z.object({
 });
 export type StandaloneModels = z.infer<typeof standaloneModels>;
 export type StandaloneModelResult = { models?: StandaloneModels; error?: string };
+
+/** This installation's Hermes providers and models; undefined when the agent predates the catalog.
+ *  `refresh` has the agent rediscover models live instead of serving its cache. */
+export async function loadModelCatalog(refresh = false): Promise<ModelCatalog | undefined> {
+  try {
+    const path = "/workspace/agents/model-catalog" + (refresh ? "?refresh=1" : "");
+    const parsed = modelCatalog.safeParse(await workspaceRequest(path));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const inventory = z.object({
   brands: z.array(brand), playbooks: z.array(playbook), campaigns: z.array(campaign), agents: z.array(agent),
@@ -297,7 +311,8 @@ export async function workspaceRequest(
   // Applying a brand rebuilds the WordPress theme and imports its logo through the host app manager.
   const timeout = path === "/workspace/apps/wordpress/brand" && method === "POST" ? 320_000
     : path.endsWith("/deploy") ? 130_000 : method === "POST" || path.endsWith("/lifecycle") ? 70_000
-    : path.endsWith("/tool-connections") ? 25_000 : 6_000;
+    : path === "/workspace/agents/model-catalog?refresh=1" ? 60_000
+    : path.endsWith("/tool-connections") || path === "/workspace/agents/model-catalog" ? 25_000 : 6_000;
   return new Promise((resolve, reject) => {
     const req = send({
       ...address, path, method,
@@ -433,14 +448,15 @@ const standaloneModelUpdate = z.object({
   revision,
   provider: modelProvider.transform((value) => value.toLowerCase()).refine(Boolean),
   modelId: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/),
-  baseUrl: requiredModelBaseUrl,
+  // Named providers default to their standard endpoint; custom endpoints need one.
+  baseUrl: modelBaseUrl.default(""),
   modelKey: keyValue.transform((value) => value.trim()).default(""),
   reasoningEffort,
   composioUrl: modelBaseUrl.default(""),
   composioKey: keyValue.transform((value) => value.trim()).default(""),
   /** Hosted installs whose gateway keys have no Composio prefix name the header; the setup form never sends it. */
   composioHeader: z.enum(["x-api-key", "x-consumer-api-key"]).optional(),
-});
+}).refine((value) => value.provider !== "custom" || Boolean(value.baseUrl), { path: ["baseUrl"] });
 const standaloneIds = ["default", "maintenance"] as const;
 /** Composio project keys (ak_) authenticate with x-api-key and consumer keys (ck_) with x-consumer-api-key. */
 function composioHeader(key: string) {
@@ -460,6 +476,7 @@ export function checkStandaloneModel(input: unknown, { requireKey = false } = {}
       : "Check the provider, model ID, reasoning effort, and API keys." };
   }
   const { composioHeader: namedHeader, ...update } = parsed.data;
+  // Hosted bootstrap always sends an API-key provider; Console checks sign-in providers against the catalog.
   if (requireKey && !update.modelKey) return { error: "Enter your provider API key to set up both agents." };
   if (update.composioKey && !update.composioUrl) return { error: "Enter the Composio MCP URL with its API key." };
   const header = update.composioKey ? namedHeader ?? composioHeader(update.composioKey) : undefined;
@@ -469,8 +486,14 @@ export function checkStandaloneModel(input: unknown, { requireKey = false } = {}
 
 /** Save the shared model, pass the key only to the two sync calls, and confirm both profiles. */
 export async function saveStandaloneModel(input: unknown, options: { requireKey?: boolean } = {}): Promise<StandaloneModelResult> {
-  const checked = checkStandaloneModel(input, options);
+  const checked = checkStandaloneModel(input);
   if (!checked.update) return { error: checked.error };
+  const catalog = await loadModelCatalog();
+  const invalid = catalogError(catalog, checked.update.provider, checked.update.modelKey);
+  if (invalid) return { error: invalid };
+  if (options.requireKey && !checked.update.modelKey && takesApiKey(catalog, checked.update.provider)) {
+    return { error: "Enter your provider API key to set up both agents." };
+  }
   const { modelKey, composioKey, composioUrl, composioHeader: header, ...settings } = checked.update;
   try {
     const { revisions } = standaloneRevisions.parse(await workspaceRequest("/workspace/agents/model", {
@@ -517,7 +540,10 @@ const campaignUpdate = z.object({
   baseUrl: modelBaseUrl,
   modelKey: keyValue.transform((value) => value.trim()),
 }).refine((input) =>
-  (!(input.provider || input.baseUrl || input.modelKey) || input.modelId) && (!input.modelKey || input.baseUrl),
+  // Named providers take their key without a base URL; custom endpoints need one.
+  (!(input.provider || input.baseUrl || input.modelKey) || input.modelId)
+  && (input.provider.toLowerCase() !== "custom" || input.baseUrl)
+  && (!input.modelKey || input.baseUrl || input.provider),
 );
 
 export type CampaignConfigurationResult = {
@@ -933,6 +959,11 @@ async function applyCampaignConfiguration(
     return { error: "Check the model fields and use HTTPS for the model base URL." };
   }
   const { modelKey, ...settings } = parsed.data;
+  // A base URL without a provider is a custom endpoint; check every other choice against the agent's catalog.
+  if (settings.provider && settings.provider !== "litellm-proxy") {
+    const invalid = catalogError(await loadModelCatalog(), settings.provider, modelKey);
+    if (invalid) return { error: invalid };
+  }
   const workspace = await loadAgentWorkspace();
   if (workspace.error) return { error: workspace.error };
   const campaign = workspace.records?.campaigns.find((item) => item.id === id);

@@ -6,11 +6,10 @@ fixed by the service, and runtime configuration and credentials stay private.
 
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import ExitStack, contextmanager
 from errno import ELOOP
 from hashlib import sha256
 from hmac import compare_digest
-from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.util import find_spec
 from io import StringIO
@@ -44,10 +43,12 @@ from .calendar import publication_calendar
 from .channels import ChannelSettingsError, read_channel_settings, update_channel_settings
 from .custom_mcp import MCPCheckError, check_tools, toolkit_connections
 from . import integration_bindings as bindings
-from . import external_mcp, managed_mcp
+from . import external_mcp, managed_mcp, model_catalog, provider_auth
 from . import previews, task_trace, wordpress_brand
-from .errors import WorkspaceError
+from .dashboard import request_local_dashboard
+from .errors import WorkspaceError, reply_with
 from .kanban_projection import progress_content, progress_task, progress_text, progress_timestamp
+from .model_catalog import MODEL_KEY
 from .monitoring_plan import plan_in_background, read_campaign_plan
 from .onboarding import (
     confirm_onboarding, onboarding_activity, onboarding_post_media, onboarding_posts, onboarding_progress, start_onboarding,
@@ -74,7 +75,6 @@ BRAND_ASSET_TYPES = {
     ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml",
     ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",
 }
-MODEL_KEY = "HERMES_MODEL_API_KEY"
 COMPOSIO_KEY = "COMPOSIO_API_KEY"
 # The default agent's Composio MCP server, entered during agent setup. The console picks the
 # header from the key prefix: ak_ (project key) uses x-api-key, ck_ (consumer key) x-consumer-api-key.
@@ -1182,7 +1182,9 @@ def validate_campaign_settings(update):
         or (update["baseUrl"] and not configuration_url(update["baseUrl"]))
 
         or (any(update[key] for key in ("provider", "baseUrl", "setModelKey")) and not update["modelId"])
-        or (update["setModelKey"] and not update["baseUrl"])
+        # Without a base URL, a key is staged under the named provider's own variable.
+        or (update["setModelKey"] and not update["baseUrl"]
+            and model_catalog.credential_env(update["provider"]) in (None, MODEL_KEY))
     ):
         raise WorkspaceError(422, "Check the campaign model and Composio URL fields.")
     if "integrations" not in update:
@@ -1202,6 +1204,10 @@ def update_campaign_configuration(root, campaign_id, update):
     if update["provider"] == "litellm-proxy":
         # Hermes calls an OpenAI-compatible proxy without a registered provider name "custom".
         update = {**update, "provider": "custom"}
+    named_key = None
+    if update["modelId"]:
+        named_key = model_catalog.staged_credential(
+            root.parent, update["provider"], set_key=update["setModelKey"] and not update["baseUrl"])
     with editable_record(root, "campaigns", campaign_id) as (record, source, mode):
         current = campaign_configuration(source)
         if update["revision"] != current["revision"]:
@@ -1225,14 +1231,21 @@ def update_campaign_configuration(root, campaign_id, update):
         elif update["setModelKey"] or any(update[key] != current[key] for key in fields):
             model = mapping(document.get("model"))
             changed_endpoint = any(update[key] != current[key] for key in ("provider", "baseUrl"))
-            if changed_endpoint and current["hasModelKey"] and not update["setModelKey"]:
+            keyless = not update["baseUrl"] and model_catalog.credential_env(update["provider"]) is None
+            if changed_endpoint and current["hasModelKey"] and not update["setModelKey"] and not keyless:
                 raise WorkspaceError(422, "Enter a model API key when changing the provider or base URL.")
             for key, yaml_key in fields.items():
                 if update[key]:
                     model[yaml_key] = update[key]
                 else:
                     model.pop(yaml_key, None)
-            if update["setModelKey"]:
+            if keyless:  # account sign-in or a keyless local provider
+                model.pop("api_key", None)
+                model.pop("key_env", None)
+            elif named_key:
+                model["api_key"] = "${" + named_key + "}"
+                model.pop("key_env", None)
+            elif update["setModelKey"]:
                 # The sync command imports this reference into each inheriting profile.
                 model["api_key"] = "${" + MODEL_KEY + "}"
                 model["key_env"] = MODEL_KEY
@@ -1459,21 +1472,6 @@ def load_standalone_models(root):
         return None
 
 
-def standalone_key_name(provider):
-    """Map a provider to the credential variable read by its Hermes runtime."""
-    if provider == "custom":
-        return MODEL_KEY
-    if provider == "openrouter":
-        return "OPENROUTER_API_KEY"
-
-    from hermes_cli.auth import PROVIDER_REGISTRY
-
-    config = PROVIDER_REGISTRY.get(provider) if isinstance(provider, str) else None
-    if config and config.auth_type == "api_key" and config.api_key_env_vars:
-        return config.api_key_env_vars[0]
-    raise WorkspaceError(422, "Choose an API-key provider. For OpenAI, choose OpenAI API.")
-
-
 def update_default_composio_server(document, url, header, credential_revision):
     """Save the default agent's router connection, migrating recognized older settings."""
     legacy = legacy_default_composio_router(document)
@@ -1513,8 +1511,9 @@ def update_standalone_model(root, request):
             or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}", request["modelId"])
             or len(request["provider"]) > 80
             or not re.fullmatch(r"[a-z0-9_.-]+(?:[:@][a-z0-9_.-]+)?", request["provider"])
-            or not configuration_url(request["baseUrl"])):
-        raise WorkspaceError(422, "Choose a provider and enter a model ID and a valid HTTPS provider base URL.")
+            or ((request["baseUrl"] or request["provider"] == model_catalog.CUSTOM)
+                and not configuration_url(request["baseUrl"]))):
+        raise WorkspaceError(422, "Choose a provider and enter a model ID. Custom endpoints need a valid HTTPS base URL.")
 
     from hermes_cli.oma_campaigns.settings import ENV_REFERENCE
 
@@ -1529,7 +1528,7 @@ def update_standalone_model(root, request):
         raise WorkspaceError(422, "Enter a valid HTTPS Composio MCP URL without a query string.")
     if "setComposioKey" in request and (composio_header not in COMPOSIO_HEADERS or not composio_url):
         raise WorkspaceError(422, "Enter the Composio MCP URL with an ak_ or ck_ API key.")
-    credential = standalone_key_name(request["provider"]) if request.get("setModelKey") else None
+    credential = model_catalog.staged_credential(root.parent, request["provider"], set_key=bool(request.get("setModelKey")))
     credential_revision = token_hex(16) if credential else None
     try:
         with standalone_model_files(root) as files:
@@ -1574,7 +1573,10 @@ def update_standalone_model(root, request):
                     model.yaml_add_eol_comment(f"Credential revision {credential_revision}", key="api_key")
                 model["default"] = request["modelId"]
                 model["provider"] = request["provider"]
-                model["base_url"] = request["baseUrl"]
+                if request["baseUrl"]:
+                    model["base_url"] = request["baseUrl"]
+                else:
+                    model.pop("base_url", None)
                 document["model"] = model
                 if reasoning is not None:
                     agent = document.setdefault("agent", {})
@@ -1630,7 +1632,9 @@ def sync_agent_configuration(root, agent_id, request):
                 raise WorkspaceError(422, "Include the staged revision to sync the agent’s model API key.")
             model = mapping(parse_record(source, agent_id).get("model"))
             provider = model.get("provider")
-            name = standalone_key_name(provider)
+            name = model_catalog.credential_env(provider)
+            if name is None:
+                raise WorkspaceError(422, "This provider signs in with an account, not an API key.")
             reference = model.get("api_key")
             staged_key = reference == "${" + name + "}" or (
                 provider != "custom" and reference is None and model.get("key_env") == name
@@ -1684,10 +1688,11 @@ def sync_campaign_configuration(root, campaign_id, request, *, deploy=False):
         except ValueError as error:
             raise WorkspaceError(422, str(error)) from None
         model = mapping(data.get("model"))
-        if MODEL_KEY in env and (
-            model.get("api_key") != "${" + MODEL_KEY + "}" or not configuration_url(model.get("base_url"))
-        ):
-            raise WorkspaceError(422, "Save a model URL with the API key before syncing.")
+        if MODEL_KEY in env:
+            name = MODEL_KEY if configuration_url(model.get("base_url")) else model_catalog.credential_env(model.get("provider"))
+            if name is None or model.get("api_key") != "${" + name + "}":
+                raise WorkspaceError(422, "Save the model provider with the API key before syncing.")
+            env = {**{key: value for key, value in env.items() if key != MODEL_KEY}, name: env[MODEL_KEY]}
         if COMPOSIO_KEY in env:
             raise WorkspaceError(422, "Set up the shared Composio router in Settings.")
         if request.get("prepareDeployment") or (not deploy and "env" not in request):
@@ -1886,27 +1891,6 @@ def campaign_directory_browser(root, campaign_id, request=None):
         raise WorkspaceError(422, "Choose on or off.")
     return _live_browser_call(campaign_id, directory_live.set_real_browser, root.parent, campaign_id,
                               request["real_browser"])
-
-
-def request_local_dashboard(home, path, method="GET", body=None, *, timeout=2):
-    """Call the same installation's dashboard without forwarding its session token."""
-    try:
-        with open_directory(home) as directory:
-            token, _ = read_file(directory, ".oma-dashboard-token")
-        port = int(os.environ.get("HERMES_DASHBOARD_PORT", "9119"))
-        with closing(HTTPConnection("127.0.0.1", port, timeout=timeout)) as connection:
-            connection.request(method, path, body=body, headers={
-                "X-Hermes-Session-Token": token.decode().strip(),
-                "Content-Type": "application/json",
-            })
-            response = connection.getresponse()
-            payload = response.read(2 * 1024 * 1024 + 1)
-            if len(payload) > 2 * 1024 * 1024:
-                raise ValueError("Dashboard response exceeds size limit.")
-            result = json.loads(payload)
-    except (OSError, HTTPException, ValueError, WorkspaceError, RecursionError):
-        raise WorkspaceError(503, "Could not reach the local agent dashboard.") from None
-    return response.status, result
 
 
 def read_kanban_dashboard(home, route):
@@ -2758,6 +2742,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return self.reply(200, {"status": "ok"})
         if self.path == external_mcp.ADMIN_PATH:
             return external_mcp.serve_admin(self)
+        if self.path in (model_catalog.PATH, model_catalog.PATH + "?refresh=1"):
+            refresh = self.path.endswith("?refresh=1")
+            return reply_with(self, lambda: model_catalog.catalog(self.server.root.parent, refresh=refresh))
         publication_list = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications(?:\?(.*))?", self.path)
         publication_calendar_query = re.fullmatch(r"/workspace/calendar\?(.*)", self.path)
         live_browser = re.fullmatch(r"/workspace/campaigns/([^/]+)/publications/([^/]+)/browser", self.path)
@@ -2965,6 +2952,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         handler = {
             external_mcp.ADMIN_PATH: lambda: external_mcp.serve_admin(self),
+            provider_auth.PATH: lambda: reply_with(self, lambda: provider_auth.update(
+                self.server.root.parent, self.read_update(1024))),
             "/workspace/analytics": self.post_analytics,
             "/workspace/documents/layout": self.post_document_layout,
             "/workspace/onboarding/start": self.post_onboarding,

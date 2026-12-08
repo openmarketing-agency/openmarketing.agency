@@ -12,15 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { CamofoxSettings } from "@/components/camofox-settings";
-
-const providers = [
-  ["openrouter", "OpenRouter"],
-  ["openai-api", "OpenAI API"],
-  ["openai-codex", "OpenAI Codex"],
-  ["anthropic", "Anthropic"],
-  ["gemini", "Google Gemini"],
-  ["custom", "Custom OpenAI-compatible provider"],
-];
+import { ModelPicker, pickerTakesKey, useModelCatalog } from "@/components/model-picker";
 
 const reasoningOptions = [
   ["", "Provider default"],
@@ -33,12 +25,6 @@ const reasoningOptions = [
   ["max", "Max"],
   ["ultra", "Ultra"],
 ] as const;
-
-// Shown as the base URL placeholder for providers with a well-known endpoint.
-const baseUrlExamples: Record<string, string> = {
-  openrouter: "https://openrouter.ai/api/v1",
-  "openai-api": "https://api.openai.com/v1",
-};
 
 /** One labelled control. A hint renders as `${id}-hint`, which the control references. */
 function Field({ id, label, hint, wide = false, children }: {
@@ -66,9 +52,13 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
     startTransition(() => router.refresh());
   }, [actionRevision, router]);
   const current = actionRevision !== supersededRevision ? result.models ?? models : models;
-  const [provider, setProvider] = useState(models.default.provider || models.maintenance.provider);
-  const [modelId, setModelId] = useState(models.default.modelId || models.maintenance.modelId);
-  const [baseUrl, setBaseUrl] = useState(models.default.baseUrl || models.maintenance.baseUrl);
+  const [selection, setSelection] = useState({
+    provider: models.default.provider || models.maintenance.provider,
+    modelId: models.default.modelId || models.maintenance.modelId,
+    baseUrl: models.default.baseUrl || models.maintenance.baseUrl,
+  });
+  const { catalog, failed, reload, refreshing: refreshingModels } = useModelCatalog();
+  const takesKey = pickerTakesKey(catalog, selection);
   const [reasoningEffort, setReasoningEffort] = useState<string>(models.default.reasoningEffort);
   const [composioUrl, setComposioUrl] = useState(models.composioUrl);
   // A saved key stays in the profile; ask again only for a new or changed URL.
@@ -98,32 +88,15 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
           <legend>Model</legend>
           <p className="standalone-model-intro">Both agents use this provider, model, and key.</p>
           <div className="standalone-model-grid">
-            <Field id="standalone-provider" label="Provider">
-              <Input id="standalone-provider" name="provider" list="standalone-providers" value={provider}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  if (next !== models.default.provider) setBaseUrl("");
-                  setProvider(next);
-                }} maxLength={80} placeholder="openrouter" required spellCheck={false} />
-              <datalist id="standalone-providers">
-                {providers.filter(([id]) => !setup || id !== "openai-codex")
-                  .map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-              </datalist>
-            </Field>
-            <Field id="standalone-model" label="Model ID">
-              <Input id="standalone-model" name="modelId" value={modelId} onChange={(event) => setModelId(event.target.value)}
-                maxLength={200} placeholder="deepseek/deepseek-v4.1-flash" required spellCheck={false} />
-            </Field>
-            <Field id="standalone-base-url" label="Provider base URL" wide>
-              <Input id="standalone-base-url" name="baseUrl" type="url" value={baseUrl}
-                onChange={(event) => setBaseUrl(event.target.value)} placeholder={baseUrlExamples[provider] ?? "https://provider.example.com/v1"}
-                maxLength={2048} required />
-            </Field>
-            <Field id="standalone-model-key" label="Provider API key"
-              hint={setup ? undefined : "Leave blank to keep the saved key."}>
-              <Input id="standalone-model-key" name="modelKey" type="password" autoComplete="new-password"
-                maxLength={4096} required={setup} aria-describedby={setup ? undefined : "standalone-model-key-hint"} />
-            </Field>
+            <ModelPicker idPrefix="standalone" catalog={catalog} failed={failed} reload={reload} refreshing={refreshingModels}
+              value={selection} onChange={setSelection} Field={Field} />
+            {takesKey ? (
+              <Field id="standalone-model-key" label="Provider API key"
+                hint={setup ? undefined : "Leave blank to keep the saved key."}>
+                <Input id="standalone-model-key" name="modelKey" type="password" autoComplete="new-password"
+                  maxLength={4096} required={setup} aria-describedby={setup ? undefined : "standalone-model-key-hint"} />
+              </Field>
+            ) : <input type="hidden" name="modelKey" value="" />}
             <Field id="standalone-reasoning" label="Reasoning effort">
               <NativeSelect id="standalone-reasoning" name="reasoningEffort"
                 value={reasoningEffort} onChange={(event) => setReasoningEffort(event.target.value)}>

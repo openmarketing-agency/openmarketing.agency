@@ -2232,6 +2232,16 @@ ol.workspace-copy-list {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   gap: 16px;
 }
+.campaign-model-field { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.campaign-model-field[data-wide] { grid-column: 1 / -1; }
+.campaign-model-field > p { color: var(--muted); font-size: 0.8125rem; }
+/* Account sign-in for a model provider, shared by agent settings and campaign overrides. */
+.model-sign-in { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.model-sign-in p { flex: 1 1 24ch; margin: 0; font-size: 0.875rem; }
+.model-sign-in a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.model-sign-in code { font-weight: 650; letter-spacing: 0.08em; }
+.model-other { margin-top: 8px; }
+.model-refresh { align-self: flex-start; height: auto; padding: 2px 0; }
 
 /* Scoped brand sources and documents use the workspace list and editor styles. */
 .workspace-source-list {
