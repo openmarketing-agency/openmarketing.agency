@@ -63,11 +63,30 @@ def _active(row):
     )
 
 
-def toolkit_connections(url, headers, toolkits, *, transport=None):
+COMPOSIO_SEARCH = "COMPOSIO_SEARCH_TOOLS"
+
+
+def _ready_without_account(result, wanted):
+    """The requested toolkits a COMPOSIO_SEARCH_TOOLS result reports as ready, such as ones needing no sign-in."""
+    import json
+
+    text = "".join(getattr(item, "text", "") for item in result.content)
+    data = json.loads(text) if text else {}
+    data = data.get("data", data) if isinstance(data, dict) else {}
+    rows = data.get("toolkit_connection_statuses") if isinstance(data, dict) else None
+    return {row["toolkit"].lower() for row in rows or []
+            if isinstance(row, dict) and isinstance(row.get("toolkit"), str)
+            and row["toolkit"].lower() in wanted and row.get("has_active_connection") is True}
+
+
+def toolkit_connections(url, headers, toolkits, *, names=None, transport=None):
     """Return {toolkit: True/False} for toolkits whose status Composio reported.
 
     Uses the read-only "list" action of COMPOSIO_MANAGE_CONNECTIONS, which looks toolkits up by
-    exact slug. (COMPOSIO_SEARCH_TOOLS is a semantic search and can omit a requested toolkit.)
+    exact slug. A toolkit that needs no sign-in has no accounts there, so the toolkits it reports
+    without an active account are also looked up with COMPOSIO_SEARCH_TOOLS, which says when a
+    toolkit is ready to use. That search is semantic and can omit a toolkit, so it only ever adds a
+    connection; ``names`` gives it each toolkit's display name to search for.
     """
     import anyio
     import httpx2
@@ -94,21 +113,33 @@ def toolkit_connections(url, headers, toolkits, *, transport=None):
                     async with ClientSession(*streams[:2]) as session:
                         await session.initialize()
                         # Only ever "list": the other actions create or remove connections.
-                        return await session.call_tool(COMPOSIO_CONNECTIONS, {
+                        result = await session.call_tool(COMPOSIO_CONNECTIONS, {
                             "toolkits": [{"name": toolkit, "action": "list"} for toolkit in wanted],
                         })
+                        if getattr(result, "is_error", getattr(result, "isError", False)):
+                            raise ValueError("Composio connection list failed.")
+                        statuses = {}
+                        for name, row in _connections_payload(result).items():
+                            toolkit = row.get("toolkit", name) if isinstance(row, dict) else None
+                            if isinstance(toolkit, str) and toolkit.lower() in wanted:
+                                statuses[toolkit.lower()] = _active(row)
+                        unresolved = [toolkit for toolkit in wanted if not statuses.get(toolkit)]
+                        if unresolved:
+                            # Its own deadline, so a slow search can't cost the list's answer.
+                            with anyio.move_on_after(8):
+                                try:
+                                    found = await session.call_tool(COMPOSIO_SEARCH, {"queries": [
+                                        {"use_case": f"use the {(names or {}).get(toolkit) or toolkit} toolkit"} for toolkit in unresolved
+                                    ]})
+                                    if not getattr(found, "is_error", getattr(found, "isError", False)):
+                                        statuses.update(dict.fromkeys(_ready_without_account(found, set(unresolved)), True))
+                                except Exception:
+                                    # The list already answered; the search only adds toolkits that need no sign-in.
+                                    pass
+                        return statuses
 
     try:
-        result = anyio.run(list_connections)
-        if getattr(result, "is_error", getattr(result, "isError", False)):
-            raise ValueError("Composio connection list failed.")
-        rows = _connections_payload(result)
+        return anyio.run(list_connections)
     except Exception:
         # Do not reflect the remote response, URL, or credentials to the console.
         raise MCPCheckError("Couldn’t check Composio connections. Check the Composio MCP URL and API key in Settings.") from None
-    statuses = {}
-    for name, row in rows.items():
-        toolkit = row.get("toolkit", name) if isinstance(row, dict) else None
-        if isinstance(toolkit, str) and toolkit.lower() in wanted:
-            statuses[toolkit.lower()] = _active(row)
-    return statuses

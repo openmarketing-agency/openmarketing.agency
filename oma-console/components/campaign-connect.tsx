@@ -12,7 +12,7 @@ import { ArrowRight, Check } from "lucide-react";
 
 import type { changeCampaignRunAction, saveCampaignIntegrationConnectionAction } from "@/app/actions/workspace";
 import { Cushion, logos, objects, type ClayTone } from "@/components/design-system";
-import { connectionForSource, localAppPreview, localReadiness, toolConnected } from "@/lib/campaign-tools-view";
+import { composioConnectUrl, connectionForSource, localAppPreview, localReadiness, toolConnected } from "@/lib/campaign-tools-view";
 import type { CampaignConfigurationResult, CampaignToolConnections, IntegrationBinding, ToolIntegration } from "@/lib/server/agent-workspace";
 
 type Save = typeof saveCampaignIntegrationConnectionAction;
@@ -20,7 +20,6 @@ type StartRun = typeof changeCampaignRunAction;
 type Way = "connect" | "self";
 export type ConnectCampaign = { id: string; name: string; revision?: string; installed: boolean; running: boolean };
 
-const composioConnect = "https://dashboard.composio.dev/~/org/connect";
 /** Each card's clay ring, in turn. */
 const tones: ClayTone[] = ["peach", "lilac", "sky", "mint", "lemon"];
 
@@ -214,7 +213,7 @@ function ConnectCard({ row, status, tone, campaignId, revision, busy, save, refr
       act: () => {
         // Choose Composio for this tool first, so it's used as soon as the account is signed in.
         if (composio) void choose(composio);
-        window.open(composioConnect, "_blank", "noopener,noreferrer");
+        window.open(composioConnectUrl(row), "_blank", "noopener,noreferrer");
         setSignedOut(true);
       },
     };

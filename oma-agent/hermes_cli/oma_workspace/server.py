@@ -2131,7 +2131,8 @@ def query_campaign_composio(root, slugs):
     if not COMPOSIO_STATUS_PROBE.acquire(timeout=2):
         return True, {}, "Another Composio connection check is running. Try again in a moment."
     try:
-        found = toolkit_connections(composio["url"], {composio["header"]: key}, [slug.lower() for slug in slugs])
+        names = {item["composio"].lower(): item.get("name") for item in integration_catalog().values() if item.get("composio")}
+        found = toolkit_connections(composio["url"], {composio["header"]: key}, [slug.lower() for slug in slugs], names=names)
     except MCPCheckError as error:
         return True, {}, str(error)
     finally:

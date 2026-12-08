@@ -11,7 +11,7 @@ import { Loading } from "@/components/ui";
 import { unconnectedTools } from "@/lib/campaign-tools-view";
 import { requireUser } from "@/lib/dal";
 import {
-  loadAgentWorkspace, readCampaignToolConnections, workspaceId, type CampaignToolConnections,
+  loadAgentWorkspace, refreshCampaignToolConnections, workspaceId, type CampaignToolConnections,
 } from "@/lib/server/agent-workspace";
 import "./connect.css";
 
@@ -38,7 +38,7 @@ async function Connect({ params }: Props) {
   }
   let tools: CampaignToolConnections | undefined;
   try {
-    tools = await readCampaignToolConnections(id);
+    tools = await refreshCampaignToolConnections(id);
   } catch {
     // The page checks again in the browser, and offers a retry if the agent can't answer.
   }

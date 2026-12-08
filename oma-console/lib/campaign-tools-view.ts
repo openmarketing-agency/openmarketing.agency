@@ -139,3 +139,9 @@ export function toolConnected(row: ToolIntegration, status: Pick<CampaignToolCon
 export function unconnectedTools(status: CampaignToolConnections) {
   return (status.integrations ?? []).filter((row) => !toolConnected(row, status));
 }
+
+/** Composio's Connect page, searched for the tool, so the user lands on the toolkit to sign in to. */
+export function composioConnectUrl(row: Pick<ToolIntegration, "name" | "composio">) {
+  const query = row.name.trim() || row.composio?.replace(/_/g, " ") || "";
+  return `https://dashboard.composio.dev/~/connect/apps?${new URLSearchParams({ q: query })}`;
+}

@@ -710,7 +710,7 @@ def test_selected_composio_failure_does_not_hide_running_wordpress(campaign, mon
         "apps": [{"app_id": "wordpress", "deployment": {"deployment_id": DEPLOYMENT, "state": "running",
                   "deployment_name": "Blog", "url": "https://blog.example.test"}}]})
 
-    def unavailable(_url, _headers, toolkits):
+    def unavailable(_url, _headers, toolkits, **_):
         assert toolkits == ["github", "wordpress_com"]
         raise server.MCPCheckError("Unavailable")
 
@@ -841,7 +841,8 @@ def test_composio_is_the_default_source_for_connected_toolkits(campaign, monkeyp
     reported = {"github": True, "google_search_console": True, "google_analytics": True, "gmail": False, "slack": True}
     probes = []
 
-    def check(_url, _headers, toolkits):
+    def check(_url, _headers, toolkits, *, names):
+        assert names["github"] == "GitHub"
         probes.append(toolkits)
         return {slug: reported[slug] for slug in toolkits if slug in reported}
 
@@ -973,3 +974,66 @@ def test_local_and_external_choices_require_a_declared_integration(campaign, man
     assert saved["integrations"] == ["gmail", "wordpress"]
     assert saved["integration_connections"] == {"wordpress": BINDING}
     assert len(managed_wordpress["posts"]) == len(managed_wordpress["probes"]) == 1
+
+
+def test_toolkit_connections_counts_a_toolkit_that_needs_no_sign_in(monkeypatch):
+    """Composio lists no accounts for a no-sign-in toolkit; its search says it's ready, and only that adds a connection."""
+    import contextlib
+
+    import mcp
+    import mcp.client.streamable_http as streamable_http
+    from hermes_cli.oma_workspace import custom_mcp
+
+    calls = []
+    listing = {"results": {
+        "gmail": {"toolkit": "gmail", "status": "active", "accounts": [{"status": "ACTIVE"}]},
+        "toolfound_mcp": {"toolkit": "toolfound_mcp", "status": "initiated", "accounts": []},
+        "bing_webmaster_tools": {"toolkit": "bing_webmaster_tools", "status": "initiated", "accounts": []},
+    }}
+    search = {"data": {"toolkit_connection_statuses": [
+        {"toolkit": "toolfound_mcp", "has_active_connection": True,
+         "status_message": "This toolkit does not require authentication. Tools are ready to use."},
+        {"toolkit": "bing_webmaster_tools", "has_active_connection": False},
+        # Semantic search also reports toolkits nobody asked about; they are ignored.
+        {"toolkit": "serpapi", "has_active_connection": True},
+    ]}}
+
+    class Session:
+        def __init__(self, *_):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def initialize(self):
+            pass
+
+        async def call_tool(self, name, arguments):
+            calls.append((name, arguments))
+            body = listing if name == custom_mcp.COMPOSIO_CONNECTIONS else search
+            return SimpleNamespace(is_error=False, structured_content=None, content=[SimpleNamespace(text=json.dumps(body))])
+
+    @contextlib.asynccontextmanager
+    async def streams(*_, **__):
+        yield (None, None, None)
+
+    monkeypatch.setattr(mcp, "ClientSession", Session)
+    monkeypatch.setattr(streamable_http, "streamable_http_client", streams)
+    names = {"toolfound_mcp": "Toolfound MCP", "bing_webmaster_tools": "Bing Webmaster Tools"}
+    result = custom_mcp.toolkit_connections("https://router.example.test/mcp", {"x-consumer-api-key": "ck_fixture"},
+                                            ["gmail", "toolfound_mcp", "bing_webmaster_tools"], names=names)
+    assert result == {"gmail": True, "toolfound_mcp": True, "bing_webmaster_tools": False}
+    # Only the toolkits the list didn't confirm are searched, by name, and only read-only actions are used.
+    assert calls[0] == (custom_mcp.COMPOSIO_CONNECTIONS, {"toolkits": [
+        {"name": slug, "action": "list"} for slug in ["bing_webmaster_tools", "gmail", "toolfound_mcp"]]})
+    assert calls[1] == (custom_mcp.COMPOSIO_SEARCH, {"queries": [
+        {"use_case": "use the Bing Webmaster Tools toolkit"}, {"use_case": "use the Toolfound MCP toolkit"}]})
+
+    # A failed search leaves the list's answer.
+    search.clear()
+    calls.clear()
+    assert custom_mcp.toolkit_connections("https://router.example.test/mcp", {}, ["gmail", "toolfound_mcp"]) == \
+        {"gmail": True, "toolfound_mcp": False}

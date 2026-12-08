@@ -10,12 +10,11 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { LocalApp } from "@/lib/apps";
 import { appsClient, appsError } from "@/lib/apps-client";
-import { campaignAppMissing, campaignInstallCandidate, connectionForSource, externalMcpChoices, localAppPreview, localReadiness, toolSourceLabels, toolSourceOptions, type ToolSourceSelection } from "@/lib/campaign-tools-view";
+import { campaignAppMissing, campaignInstallCandidate, composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, localReadiness, toolSourceLabels, toolSourceOptions, type ToolSourceSelection } from "@/lib/campaign-tools-view";
 import { appProgressTitle, useAppOperation } from "@/lib/use-app-operation";
 import type { CampaignToolConnections, ToolIntegration } from "@/lib/server/agent-workspace";
 
 const labels = toolSourceLabels;
-const dashboard = "https://dashboard.composio.dev/~/org/connect";
 
 function startLink(campaign: string, app: string) {
   return `/apps?${new URLSearchParams({ app, intent: "start", campaign })}`;
@@ -172,7 +171,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
         </div>
         <span className="inline-flex flex-wrap items-center gap-2">
           {needsComposioAuth && !editing && <Button asChild variant="outline" size="sm">
-            <a href={dashboard} target="_blank" rel="noreferrer">Open Composio Connect</a>
+            <a href={composioConnectUrl(row)} target="_blank" rel="noreferrer">Open Composio Connect</a>
           </Button>}
           <Button type="button" variant={needsComposioAuth && !editing ? "ghost" : "outline"} size="sm"
             disabled={!canEdit} aria-expanded={editing}
@@ -231,7 +230,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
         {source === "composio" && row.composio_instant && composioConnected !== true
           && <InstantSetupGuide open summary="Use this tool with Composio Instant" />}
         {source === "composio" && !row.composio_instant && <p>{composioState}. {status.configured
-          ? <a href={dashboard} target="_blank" rel="noreferrer">Open Composio Connect</a>
+          ? <a href={composioConnectUrl(row)} target="_blank" rel="noreferrer">Open Composio Connect</a>
           : <Link href="/settings#composio-url">Open Composio settings</Link>}</p>}
         {source === "external-mcp" && !externalChoices.length && <p className="campaign-integration-preview">
           No approved External MCPs. Open <Link href="/external-mcps" prefetch={false}>External MCPs</Link> to add one, then refresh connections.

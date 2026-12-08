@@ -3,7 +3,7 @@ import Module, { createRequire } from "node:module";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { connectionForSource, externalMcpChoices, localAppPreview, toolSourceOptions } from "../lib/campaign-tools-view";
+import { composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, toolSourceOptions } from "../lib/campaign-tools-view";
 import type { CampaignToolConnections, SavedCampaign, ToolIntegration } from "../lib/server/agent-workspace";
 
 const deployment = { instance_id: "host-1", app_id: "wordpress", deployment_id: "site-1", state: "running", url: "https://blog.test/" };
@@ -64,7 +64,11 @@ test("lists campaign integrations together and opens Composio Connect for missin
   const bound: ToolIntegration = { ...row, binding: { source: "composio" } };
   const reconnect = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: bound, status: missing }));
   assert.match(reconnect, />Not connected</);
-  assert.match(reconnect, /href="https:\/\/dashboard\.composio\.dev\/~\/org\/connect"[^>]*>Open Composio Connect<\/a>/);
+  assert.match(reconnect, /href="https:\/\/dashboard\.composio\.dev\/~\/connect\/apps\?q=WordPress"[^>]*>Open Composio Connect<\/a>/);
+  // Composio Connect opens searched for the tool, by its name or else its toolkit slug.
+  assert.equal(composioConnectUrl({ name: "Bing Webmaster Tools", composio: "bing_webmaster_tools" }),
+    "https://dashboard.composio.dev/~/connect/apps?q=Bing+Webmaster+Tools");
+  assert.equal(composioConnectUrl({ name: " ", composio: "toolfound_mcp" }), "https://dashboard.composio.dev/~/connect/apps?q=toolfound+mcp");
   assert.match(reconnect, />Change source<\/button>/);
 
   const connected = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: bound }));
