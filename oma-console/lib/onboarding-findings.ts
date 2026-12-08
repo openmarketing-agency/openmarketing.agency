@@ -14,8 +14,10 @@ export type PostPreview = {
   likes: number | null; comments: number | null; views: number | null; winner: boolean; media: string | null;
 };
 
-/** A drafted campaign: what it's for, and its agents with the lead first. */
-export type CampaignPreview = { id: string; name: string; description: string; team: { role: string; lead: boolean }[] };
+/** A drafted campaign: what it's for, its agents with the lead first, and the tools to connect before it runs. */
+export type CampaignPreview = {
+  id: string; name: string; description: string; team: { role: string; lead: boolean }[]; tools: string[];
+};
 
 export type Finding = {
   step: FindingStep;
@@ -259,15 +261,15 @@ export function brandFinding(brand: BrandRecord | undefined): Finding | null {
   const tags = verified(brand.channels);
   const launches = verified(brand.launches);
   const tools = (brand.signals ?? []).filter(({ status }) => status === "observed").map(({ label }) => platformName(label));
-  const points = [
-    launches.length ? `Launched on ${listOf(launches)}` : "",
-    tools.length ? `Your site uses ${listOf(tools)}` : "",
-  ].filter(Boolean);
-  if (!summary && !tags.length && !points.length) return null;
+  const groups = [
+    { label: "Launches", items: launches.length ? [`Launched on ${listOf(launches)}`] : [] },
+    { label: "On your site", items: tools.length ? [`Uses ${listOf(tools)}`] : [] },
+  ].filter(({ items }) => items.length);
+  if (!summary && !tags.length && !groups.length) return null;
   const name = brand.name.trim();
   return {
-    step: "brand", title: name ? `What ${name} does` : "Your brand", summary, tags,
-    groups: points.length ? [{ label: "", items: points }] : [], report: Boolean(brand.knowledge?.trim()),
+    step: "brand", title: name ? `What ${name} does` : "Your brand", summary, tags, groups,
+    report: Boolean(brand.knowledge?.trim()),
   };
 }
 

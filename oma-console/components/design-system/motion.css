@@ -1,0 +1,57 @@
+/* Motion: the springs and idle loops that make the clay feel alive. All of it stops for reduced motion. */
+
+@keyframes ds-spin { to { transform: rotate(360deg); } }
+@keyframes ds-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(46, 158, 98, 0.45); }
+  50% { box-shadow: 0 0 0 6px rgba(46, 158, 98, 0); }
+}
+@keyframes ds-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes ds-pop {
+  0% { opacity: 0; transform: scale(0.6) translateY(12px); }
+  60% { opacity: 1; transform: scale(1.06) translateY(-2px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes ds-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+@keyframes ds-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes ds-ripple { 0% { opacity: 0.7; transform: scale(0.4); } 100% { opacity: 0; transform: scale(1.6); } }
+@keyframes ds-shimmer { 0% { background-position: -420px 0; } 100% { background-position: 420px 0; } }
+@keyframes ds-sheen { from { background-position: 160% 0; } to { background-position: -60% 0; } }
+@keyframes ds-wake {
+  0% { transform: translateY(0); }
+  35% { transform: translateY(-18px) scale(1.04); }
+  70% { transform: translateY(0) scale(0.98, 1.02); }
+  100% { transform: translateY(0); }
+}
+@keyframes ds-beacon { 0% { box-shadow: 0 0 0 0 rgba(255, 181, 154, 0.75); } 100% { box-shadow: 0 0 0 14px rgba(255, 181, 154, 0); } }
+@keyframes ds-card-in { from { opacity: 0.35; transform: translateY(10px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes ds-bar-in { from { opacity: 0; transform: translateY(18px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes ds-slide-in { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: none; } }
+@keyframes ds-fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+.ds-rise { animation: ds-rise 0.6s var(--out) both; }
+.ds-pop { animation: ds-pop 0.5s var(--spring) both; }
+.ds-bob { animation: ds-bob 3.2s var(--soft) infinite; }
+.ds-sway { animation: ds-sway 3.4s var(--soft) infinite; transform-origin: 50% 90%; }
+.ds-wake { animation: ds-wake 0.6s var(--spring) both; transform-origin: 50% 100%; }
+.ds-card-in { animation: ds-card-in 0.55s var(--spring) both; }
+/* Children arrive one after another. */
+.ds-reveal > * { animation: ds-rise 0.6s var(--out) both; }
+.ds-reveal > :nth-child(2) { animation-delay: 0.08s; }
+.ds-reveal > :nth-child(3) { animation-delay: 0.16s; }
+.ds-reveal > :nth-child(4) { animation-delay: 0.24s; }
+.ds-reveal > :nth-child(5) { animation-delay: 0.32s; }
+.ds-reveal > :nth-child(n + 6) { animation-delay: 0.4s; }
+
+/* A loading line in place of text that hasn't arrived. */
+.ds-skeleton {
+  display: block;
+  height: 12px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #f1eee8 0%, #fbfaf7 40%, #f1eee8 80%) 0 0 / 840px 100%;
+  animation: ds-shimmer 1.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-sheen, .ds-rise, .ds-pop, .ds-bob, .ds-sway, .ds-wake, .ds-card-in, .ds-reveal > *, .ds-skeleton, .ds-ring, .ds-live { animation: none; }
+  .ds-cushion { transition: none; }
+}

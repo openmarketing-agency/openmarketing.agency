@@ -141,7 +141,10 @@ test("the brand preview shows the description, verified channels, launches, and 
   assert.deepEqual(finding, {
     step: "brand", title: "What Acme does", summary: "Acme makes foam clogs.",
     tags: ["Instagram", "LinkedIn", "Blog"],
-    groups: [{ label: "", items: ["Launched on Product Hunt", "Your site uses Google Tag Manager, Meta Pixel, Segment and 1 more"] }],
+    groups: [
+      { label: "Launches", items: ["Launched on Product Hunt"] },
+      { label: "On your site", items: ["Uses Google Tag Manager, Meta Pixel, Segment and 1 more"] },
+    ],
     report: false,
   });
   assert.equal(brandFinding({ name: "", description: "" }), null);
@@ -196,7 +199,7 @@ Every cup is a free tasting.
 `;
 
 test("the playbook card shows its focus, its priorities, and the drafted campaigns", () => {
-  const campaigns = [{ id: "c1", name: "Sampler launch", description: "Push the sampler.", team: [{ role: "Orchestrator", lead: true }] }];
+  const campaigns = [{ id: "c1", name: "Sampler launch", description: "Push the sampler.", team: [{ role: "Orchestrator", lead: true }], tools: [] }];
   const finding = playbookFinding({ name: "Hilltop Tea Playbook", description: "Win **home** tea drinkers.", strategy }, campaigns)!;
   assert.equal(finding.step, "playbook");
   assert.equal(finding.title, "Hilltop Tea Playbook");

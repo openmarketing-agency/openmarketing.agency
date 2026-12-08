@@ -4,12 +4,15 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { Scene } from "@/components/design-system";
 import { requireUser } from "@/lib/dal";
 import { requireAgentSetup } from "@/lib/server/agent-setup";
 import { onboardingHome } from "@/lib/server/onboarding-progress";
 import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-setup";
 
+import { OnboardingHeader } from "./onboarding-header";
 import { ProjectForm } from "./project-form";
+import "./link.css";
 
 export const metadata: Metadata = { title: "Get started" };
 
@@ -25,15 +28,18 @@ async function Start() {
 
 export default function OnboardingPage() {
   return (
-    <main id="main-content" tabIndex={-1} className="flow-start">
-      <div className="flow-start-copy flow-rise">
-        <p className="flow-eyebrow">Step 1 of 2</p>
-        <h1>Let’s get to know your brand</h1>
-        <p>Share your website or GitHub link. oma-agent researches your brand, your market, and your recent posts, then drafts a playbook and campaigns for you to review.</p>
-      </div>
-      <Suspense fallback={<div className="flow-start-form flow-skeleton" aria-busy="true" />}>
-        <Start />
-      </Suspense>
-    </main>
+    <Scene scene="harbour" className="flow-link-scene">
+      <OnboardingHeader current={1} />
+      <main id="main-content" tabIndex={-1} className="flow-start">
+        <div className="flow-start-copy ds-rise">
+          <h1>One link.<br /><span>We’ll do the reading.</span></h1>
+          <p>Point oma-agent at your website or GitHub repo. In about fifteen minutes you’ll have a read on your brand,
+            your market and your posts, and a plan waiting for your review.</p>
+        </div>
+        <Suspense fallback={<div className="flow-start-skeleton ds-skeleton" aria-busy="true" />}>
+          <Start />
+        </Suspense>
+      </main>
+    </Scene>
   );
 }

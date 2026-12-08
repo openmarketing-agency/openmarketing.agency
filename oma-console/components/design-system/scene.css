@@ -1,0 +1,42 @@
+/* Scenes: full-bleed backgrounds under a fine film grain. A scene's picture, when exported, sits on top of its gradient. */
+
+.ds-scene {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background-color: #e6f6f8;
+  background-image: var(--scene-image, none), var(--scene-fallback);
+  background-position: 50% var(--scene-focus, 50%), 0 0;
+  background-size: cover, 100% 100%;
+  background-repeat: no-repeat;
+}
+/* The grain paints over the background but under everything inside the scene. */
+.ds-scene::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.22;
+  mix-blend-mode: multiply;
+  background-size: 180px 180px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.04 0 0 0 0 0.14 0 0 0 0 0.19 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+/* Stand-ins for the canvas pictures: a pale sky over open water. */
+.ds-scene[data-scene="harbour"] {
+  --scene-focus: 72%;
+  --scene-fallback: radial-gradient(120% 60% at 50% 108%, #7fcfdd 0%, #a7e4ee 38%, transparent 70%),
+    linear-gradient(180deg, #f4fbfc 0%, #e6f6f8 48%, #c9edf2 74%, #a7e4ee 100%);
+}
+.ds-scene[data-scene="research"] {
+  --scene-focus: 49.5%;
+  --scene-fallback: radial-gradient(90% 80% at 50% 120%, #6fc3d4 0%, #a7e4ee 45%, transparent 75%),
+    linear-gradient(180deg, #eaf7f9 0%, #d3eff4 60%, #a7e4ee 100%);
+}
+/* Stand-in until the plan scene is exported: morning light over calm water. */
+.ds-scene[data-scene="plan"] {
+  --scene-focus: 42%;
+  --scene-fallback: radial-gradient(70% 55% at 50% 0%, #ffe6d9 0%, transparent 70%),
+    radial-gradient(110% 70% at 50% 115%, #7fcfdd 0%, #a7e4ee 40%, transparent 72%),
+    linear-gradient(180deg, #fdf3ec 0%, #f4ece5 42%, #d6eff3 70%, #a7e4ee 100%);
+}

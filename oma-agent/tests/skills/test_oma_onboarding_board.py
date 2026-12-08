@@ -278,6 +278,17 @@ def test_workspace_starts_a_real_board_and_confirms_only_after_research(tmp_path
     assert run(*board, "status", home)["awaiting_confirmation"]
     reviewed = request()
     assert reviewed["campaignIds"] == ["search"] and not reviewed["confirmed"]
+    assert request("/changes", {"text": " "}, status=400)["message"]
+    assert request("/changes", {"text": "Lead with email.", "author": "x"}, status=422)["message"]
+    revised = request("/changes", {"text": "Lead with email."})
+    assert "plan-revision-1" in {card["key"] for card in revised["cards"]}
+    revision = {card["key"]: card["id"] for card in run(*board, "status", home)["cards"]}["plan-revision-1"]
+    assert "being revised" in request("/confirm", {}, status=409)["message"]
+    subprocess.run(
+        [str(launcher), "kanban", "--board", "oma-onboarding", "complete", revision,
+         "--result", "Plan revised."],
+        capture_output=True, check=True,
+    )
     assert request("/confirm", {"startCampaigns": True}, status=422)["message"]
     assert request()["confirmed"] is False
     confirmed = request("/confirm", {})

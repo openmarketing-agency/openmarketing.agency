@@ -1,0 +1,335 @@
+/* Design-system primitives: the clay surfaces every screen is built from. Screens add layout; they don't restyle these. */
+
+/* A cushion: a soft clay gradient with a lit top edge, pressed in on click. Tones set the three colour stops. */
+.ds-cushion {
+  --cushion-top: #fff;
+  --cushion: #fff;
+  --cushion-shade: rgba(10, 37, 48, 0.18);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  background: linear-gradient(180deg, var(--cushion-top) 0%, var(--cushion) 55%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -2px 0 rgba(10, 37, 48, 0.06),
+    0 6px 12px -8px var(--cushion-shade), 0 1px 2px var(--cushion-shade);
+  color: var(--ds-ink);
+  font: inherit;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.12s ease, color 0.2s ease;
+}
+.ds-cushion:hover:not(:disabled, [aria-disabled="true"]) { transform: translateY(-1px); }
+.ds-cushion:active:not(:disabled, [aria-disabled="true"]) { transform: translateY(1.5px) scale(0.985); filter: brightness(0.97); }
+.ds-cushion:focus-visible { outline: 2px solid var(--ds-ink); outline-offset: 3px; }
+.ds-cushion:disabled, .ds-cushion[aria-disabled="true"] { cursor: not-allowed; }
+.ds-cushion[data-tone="white"] { font-weight: 700; }
+.ds-cushion[data-tone="navy"] { --cushion-top: var(--clay-navy-top); --cushion: var(--clay-navy); --cushion-shade: var(--clay-navy-shade); color: #fff; }
+.ds-cushion[data-tone="peach"] { --cushion-top: var(--clay-peach-top); --cushion: var(--clay-peach); --cushion-shade: var(--clay-peach-shade); }
+.ds-cushion[data-tone="mint"] { --cushion-top: var(--clay-mint-top); --cushion: var(--clay-mint); --cushion-shade: var(--clay-mint-shade); }
+.ds-cushion[data-tone="sky"] { --cushion-top: var(--clay-sky-top); --cushion: var(--clay-sky); --cushion-shade: var(--clay-sky-shade); }
+.ds-cushion[data-tone="lemon"] { --cushion-top: var(--clay-lemon-top); --cushion: var(--clay-lemon); --cushion-shade: var(--clay-lemon-shade); }
+.ds-cushion[data-tone="lilac"] { --cushion-top: var(--clay-lilac-top); --cushion: var(--clay-lilac); --cushion-shade: var(--clay-lilac-shade); }
+/* An inert cushion: white with greyed content, for an action that isn't available yet. */
+.ds-cushion[data-tone="idle"] { color: #a3adb1; cursor: not-allowed; }
+.ds-cushion[data-size="sm"] { height: 42px; padding: 0 16px; border-radius: 12px; font-size: 14px; }
+.ds-cushion[data-size="md"] { height: 46px; padding: 0 20px; border-radius: 14px; font-size: 15px; }
+.ds-cushion[data-size="round"] { width: 48px; height: 48px; padding: 0; border-radius: 50%; }
+
+/* A well: a surface pressed into the page, for tab strips, empty slots and quiet panels. */
+.ds-well {
+  border-radius: 16px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
+}
+
+/* A card: a white surface lifted off the page. */
+.ds-card {
+  overflow: hidden;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: var(--clay-card-shadow);
+}
+
+/* A pill: a short frosted label laid over a picture or a coloured band. */
+.ds-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 14px -10px rgba(10, 37, 48, 0.5);
+  color: var(--ds-ink);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ds-kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 1px 0 rgba(10, 37, 48, 0.18), 0 0 0 1px rgba(10, 37, 48, 0.08);
+  color: var(--ds-body);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Small capitals above a heading. */
+.ds-eyebrow {
+  color: var(--ds-muted);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* A spinner that takes its colour from the text around it. */
+.ds-ring {
+  display: inline-block;
+  flex: none;
+  width: var(--ring-size, 22px);
+  height: var(--ring-size, 22px);
+  border: 2px solid rgba(10, 37, 48, 0.16);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: ds-spin 0.9s linear infinite;
+}
+
+/* A green dot that pulses while something is live. */
+.ds-live {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ds-live);
+  animation: ds-pulse 1.8s ease-in-out infinite;
+}
+
+/* A link underlined by a rule, for quiet secondary routes such as "skip". */
+.ds-quiet-link {
+  padding: 0 0 2px;
+  border: 0;
+  border-bottom: 1.5px solid rgba(10, 37, 48, 0.25);
+  background: none;
+  color: var(--ds-body);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ds-quiet-link:hover { border-color: var(--ds-ink); color: var(--ds-ink); }
+/* Softer still, for a link inside a line of text. */
+.ds-quiet-link[data-tone="soft"] { border-color: #d9d5cd; color: var(--ds-muted); }
+
+/* Step pills: a frosted strip of numbered steps (StepPills). */
+.ds-steps {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 24px -16px rgba(10, 37, 48, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.6);
+}
+.ds-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 38px;
+  padding: 0 14px 0 7px;
+  border-radius: 999px;
+  color: var(--ds-body);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+a.ds-step:hover { background: rgba(255, 255, 255, 0.85); color: var(--ds-ink); }
+.ds-step[data-state="current"] {
+  background: #fff;
+  color: var(--ds-ink);
+  font-weight: 800;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 10px -6px rgba(10, 37, 48, 0.35);
+}
+.ds-step[data-state="locked"] { color: #6b7a80; cursor: not-allowed; }
+.ds-step-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: inset 0 1px 3px rgba(10, 37, 48, 0.18);
+  color: var(--ds-body);
+  font-size: 12px;
+  font-weight: 800;
+}
+.ds-step[data-state="current"] .ds-step-badge { background: var(--ds-ink); box-shadow: none; color: #fff; }
+.ds-step[data-state="done"] .ds-step-badge { background: linear-gradient(180deg, #e3f6ea, #cdefd9); box-shadow: none; color: var(--ds-ink); }
+@media (max-width: 760px) {
+  .ds-step-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .ds-step { padding: 0 9px; }
+}
+
+/* A frosted panel laid over a scene, for status lines. */
+.ds-glass {
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 26px -16px rgba(10, 37, 48, 0.5);
+}
+
+/* A tick on a mint square, for something finished. */
+.ds-tick {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--tick-size, 20px);
+  height: var(--tick-size, 20px);
+  border-radius: calc(var(--tick-size, 20px) * 0.34);
+  background: var(--clay-mint);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--clay-mint-shade);
+  color: var(--ds-ink);
+}
+
+/* A chip: a small white cushion naming a channel or a tool (ChannelChip). */
+.ds-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px 0 9px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -2px 0 rgba(10, 37, 48, 0.06),
+    0 6px 12px -8px rgba(10, 37, 48, 0.18), 0 1px 2px rgba(10, 37, 48, 0.18);
+  color: var(--ds-ink);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ds-chip img { display: block; flex: none; width: auto; max-width: 21px; height: 15px; }
+.ds-chip svg { flex: none; color: var(--ds-body); }
+.ds-chip-letter {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: var(--ds-ink);
+  color: #fff;
+  font-family: var(--ds-display);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+/* A band: the clay header of a card, in the colour `data-clay` picks. */
+.ds-band {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 92px;
+  padding: 0 22px;
+  background: var(--clay);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--clay-shade);
+}
+/* A sheen sweeping across a surface while work is under way. */
+.ds-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0) 35%, rgba(255, 255, 255, 0.6) 50%, rgba(255, 255, 255, 0) 65%) 0 0 / 260% 100%;
+  animation: ds-sheen 2.4s linear infinite;
+}
+
+/* A list with a glass bead before each item. */
+.ds-beads { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ds-beads > li { display: flex; gap: 12px; font-size: 15px; line-height: 1.5; }
+.ds-beads > li::before {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff 0%, #bfeaf1 40%, #6fc3d4 100%);
+  box-shadow: 0 2px 3px -1px rgba(10, 37, 48, 0.3);
+}
+
+/* An avatar: a clay face in a round frame (CrewAvatar), and a team of them overlapping (CrewStack). */
+.ds-avatar {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: var(--avatar-size, 30px);
+  height: var(--avatar-size, 30px);
+  overflow: hidden;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, var(--clay-top) 0%, var(--clay) 52%, var(--clay-deep) 100%);
+  box-shadow: 0 0 0 2px #fff, 0 4px 8px -4px rgba(10, 37, 48, 0.35);
+}
+.ds-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ds-crew { display: inline-flex; flex: none; align-items: center; }
+.ds-crew > .ds-avatar + .ds-avatar { margin-left: calc(var(--avatar-size, 30px) * -0.26); }
+
+/* A word pressed into clay (ClayWord): a lit lower edge, and the face shaded from deep to light. */
+.ds-clay-word {
+  position: relative;
+  display: inline-block;
+  font-family: var(--ds-display);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.012em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: filter 0.4s ease, opacity 0.4s ease;
+}
+.ds-clay-word[data-size="lg"] { font-size: 64px; }
+.ds-clay-word[data-size="md"] { font-size: 50px; }
+.ds-clay-word[data-size="sm"] { font-size: 40px; }
+.ds-clay-word[data-clay="peach"] { --word-1: #f4a285; --word-2: #e98a68; --word-3: #d7714f; }
+.ds-clay-word[data-clay="lilac"] { --word-1: #bbaaf6; --word-2: #a592ec; --word-3: #8c77db; }
+.ds-clay-word[data-clay="sky"] { --word-1: #8fd6e3; --word-2: #72c3d3; --word-3: #58aebf; }
+.ds-clay-word[data-clay="lemon"] { --word-1: #f4cc5e; --word-2: #e6b843; --word-3: #d2a12e; }
+.ds-clay-word[data-clay="mint"] { --word-1: #97d9b1; --word-2: #7cc898; --word-3: #62b37f; }
+.ds-clay-word-back { display: block; color: transparent; text-shadow: 0 2px 0 rgba(255, 255, 255, 0.75), 0 -1px 0 rgba(10, 37, 48, 0.1); }
+.ds-clay-word-face {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: linear-gradient(180deg, var(--word-3) 0%, var(--word-2) 32%, var(--word-1) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+/* A section heading in small capitals, a step above the eyebrow. */
+.ds-kicker {
+  color: var(--ds-muted);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}

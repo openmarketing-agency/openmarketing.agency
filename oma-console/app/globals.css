@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "../public/oma-brand.css";
+@import "../components/design-system/design-system.css";
 
 /* The console has a light palette, so dark variants need an explicit theme class. */
 @custom-variant dark (&:where(.dark, .dark *));

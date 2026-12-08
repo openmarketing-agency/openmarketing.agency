@@ -1,0 +1,57 @@
+/* Design-system tokens: the display face, the clay palette, the shared shadows and easing. Every screen reads these. */
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('/fonts/bricolage-grotesque-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('/fonts/bricolage-grotesque-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --ds-display: "Bricolage Grotesque", Figtree, system-ui, sans-serif;
+  --ds-ink: #0a2530;
+  --ds-body: #3e4d53;
+  --ds-muted: #56656b;
+  --ds-faint: #8a969b;
+  --ds-link: #0a6e7e;
+  --ds-well: #f4f2ee;
+  --ds-rule: #f0ede7;
+  --ds-live: #2e9e62;
+
+  /* Each clay colour: a top and bottom stop for cushions, and the tint its shadow takes. */
+  --clay-peach: #ffb59a;    --clay-peach-top: #ffd6c6;  --clay-peach-shade: rgba(214, 110, 74, 0.38);
+  --clay-sky: #a7e4ee;      --clay-sky-top: #d0f2f7;    --clay-sky-shade: rgba(40, 150, 170, 0.34);
+  --clay-mint: #aee6c4;     --clay-mint-top: #d3f3df;   --clay-mint-shade: rgba(40, 140, 90, 0.32);
+  --clay-lemon: #ffe18e;    --clay-lemon-top: #fff0bf;  --clay-lemon-shade: rgba(190, 150, 30, 0.34);
+  --clay-lilac: #d2c6ff;    --clay-lilac-top: #e7e0ff;  --clay-lilac-shade: rgba(110, 85, 210, 0.32);
+  --clay-navy: #2e5262;     --clay-navy-top: #4a6d7c;   --clay-navy-shade: rgba(10, 37, 48, 0.42);
+  /* The deepest stop, for round clay such as avatars and trail stops. */
+  --clay-peach-deep: #f39a78; --clay-sky-deep: #83d2e1; --clay-mint-deep: #8dd5aa;
+  --clay-lemon-deep: #f4cc5e; --clay-lilac-deep: #bbaaf6;
+
+  --clay-card-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.03), 0 14px 28px -20px rgba(10, 37, 48, 0.28),
+    0 2px 6px -3px rgba(10, 37, 48, 0.1), 0 0 0 1px rgba(10, 37, 48, 0.05);
+  --clay-well-shadow: inset 0 2px 5px rgba(10, 37, 48, 0.1), inset 0 1px 1px rgba(10, 37, 48, 0.06),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.9);
+  --spring: cubic-bezier(0.3, 1.6, 0.5, 1);
+  --soft: cubic-bezier(0.45, 0, 0.55, 1);
+  --out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* `data-clay` picks a clay colour for any surface that reads --clay, --clay-top, --clay-deep and --clay-shade. */
+[data-clay="peach"] { --clay: var(--clay-peach); --clay-top: var(--clay-peach-top); --clay-deep: var(--clay-peach-deep); --clay-shade: var(--clay-peach-shade); }
+[data-clay="sky"] { --clay: var(--clay-sky); --clay-top: var(--clay-sky-top); --clay-deep: var(--clay-sky-deep); --clay-shade: var(--clay-sky-shade); }
+[data-clay="mint"] { --clay: var(--clay-mint); --clay-top: var(--clay-mint-top); --clay-deep: var(--clay-mint-deep); --clay-shade: var(--clay-mint-shade); }
+[data-clay="lemon"] { --clay: var(--clay-lemon); --clay-top: var(--clay-lemon-top); --clay-deep: var(--clay-lemon-deep); --clay-shade: var(--clay-lemon-shade); }
+[data-clay="lilac"] { --clay: var(--clay-lilac); --clay-top: var(--clay-lilac-top); --clay-deep: var(--clay-lilac-deep); --clay-shade: var(--clay-lilac-shade); }

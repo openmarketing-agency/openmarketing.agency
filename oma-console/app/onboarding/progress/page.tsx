@@ -13,6 +13,7 @@ import { isProjectSetupComplete, readProjectSetup } from "@/lib/server/project-s
 
 import { ProgressView } from "./progress-view";
 import "@/components/workspace-document.css";
+import "./research.css";
 
 export const metadata: Metadata = { title: "Researching your brand" };
 
@@ -33,7 +34,7 @@ async function Progress() {
 
 export default function ProgressPage() {
   return (
-    <Suspense fallback={<main className="flow-progress" aria-busy="true"><div className="flow-skeleton flow-skeleton-tall" /></main>}>
+    <Suspense fallback={<div className="flow-research-hero ds-scene" data-scene="research" aria-busy="true" />}>
       <Progress />
     </Suspense>
   );

@@ -50,7 +50,8 @@ from .errors import WorkspaceError
 from .kanban_projection import progress_content, progress_task, progress_text, progress_timestamp
 from .monitoring_plan import plan_in_background, read_campaign_plan
 from .onboarding import (
-    confirm_onboarding, onboarding_activity, onboarding_post_media, onboarding_posts, onboarding_progress, start_onboarding,
+    confirm_onboarding, onboarding_activity, onboarding_post_media, onboarding_posts, onboarding_progress,
+    request_plan_changes, start_onboarding,
 )
 from .paths import MAX_FILE_SIZE, managed_path, open_directory, read_file, replace_file
 from .process import run_campaign_command
@@ -2969,6 +2970,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             "/workspace/documents/layout": self.post_document_layout,
             "/workspace/onboarding/start": self.post_onboarding,
             "/workspace/onboarding/confirm": self.post_onboarding,
+            "/workspace/onboarding/changes": self.post_onboarding,
             "/workspace/channels/whatsapp": self.post_whatsapp_link,
             "/workspace/apps/wordpress/brand": self.post_wordpress_brand,
         }.get(self.path)
@@ -3105,6 +3107,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 if not url or set(request) != {"url"}:
                     raise WorkspaceError(422, "Enter a website or GitHub link to start onboarding.")
                 result = start_onboarding(home, url)
+            elif self.path.endswith("/changes"):
+                text = mapping(request).get("text")
+                if not isinstance(text, str) or set(request) != {"text"}:
+                    raise WorkspaceError(422, "Describe the changes you want to the plan.")
+                result = request_plan_changes(home, "the console user", text)
             else:
                 if (not isinstance(request, dict) or request.keys() - {"startCampaigns"}
                         or request.get("startCampaigns", False) is not False):

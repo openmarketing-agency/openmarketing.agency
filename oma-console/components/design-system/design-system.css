@@ -1,0 +1,6 @@
+/* The design system, loaded once by app/globals.css. See components/design-system/README.md for how it's organized. */
+
+@import "./tokens.css";
+@import "./primitives.css";
+@import "./motion.css";
+@import "./scene.css";

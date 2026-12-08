@@ -66,6 +66,8 @@ export type OnboardingView = {
   steps: ResearchStep[];
   feed: FeedItem[];
   launch: LaunchProgress;
+  /** oma-agent is applying changes the user asked for; the plan can't be confirmed until it finishes. */
+  revising: boolean;
 };
 
 type StepCopy = { label: string; card: string; now: (site: string) => string; started: string; done: string };
@@ -110,6 +112,9 @@ const stepCopy: Record<StepId, StepCopy> = {
 };
 
 export const stepOrder: StepId[] = ["brand", "market", "search", "posts", "playbook", "campaigns"];
+
+/** The board card behind each step, which the research workers' activity is filed under. */
+export const stepCard = Object.fromEntries(stepOrder.map((id) => [id, stepCopy[id].card])) as Record<StepId, string>;
 
 /** Cards that `board.py confirm` adds once the user reviews the plan. */
 const launchCopy: Record<string, string> = {
@@ -199,10 +204,14 @@ function phaseOf(snapshot: OnboardingSnapshot, steps: ResearchStep[]): Onboardin
   return steps.every(({ state }) => state === "done") ? "review" : "researching";
 }
 
+/** Cards that the user's change requests add before confirmation, one per request. */
+const revisionCard = /^plan-revision-\d+$/;
+
 export function onboardingView(snapshot: OnboardingSnapshot, site: string): OnboardingView {
   const steps = researchSteps(snapshot, site);
   const launch = launchProgress(snapshot);
-  return { phase: phaseOf(snapshot, steps), steps, feed: researchFeed(snapshot, steps), launch };
+  const revising = !snapshot.confirmed && snapshot.cards.some(({ key, status }) => revisionCard.test(key) && status !== "done");
+  return { phase: phaseOf(snapshot, steps), steps, feed: researchFeed(snapshot, steps), launch, revising };
 }
 
 /** Where a signed-in user with a delivered project link belongs. */

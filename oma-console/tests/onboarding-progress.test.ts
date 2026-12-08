@@ -35,6 +35,16 @@ test("review requires all five cards, and the playbook card completes both prese
   assert.ok(view.feed.some(({ id, text }) => id === "campaigns:done" && text.startsWith("1 campaign drafted")));
 });
 
+test("a requested change holds the plan under revision until its card finishes", () => {
+  const reviewed = research.map((key) => card(key, "done", { completedAt: 50 }));
+  assert.equal(onboardingView({ ...initial, cards: reviewed }, "example.com").revising, false);
+  const revising = onboardingView({ ...initial, cards: [...reviewed, card("plan-revision-1", "running")] }, "example.com");
+  assert.equal(revising.phase, "review");
+  assert.equal(revising.revising, true);
+  const revised = onboardingView({ ...initial, cards: [...reviewed, card("plan-revision-1", "done")] }, "example.com");
+  assert.equal(revised.revising, false);
+});
+
 test("a plan drafted before the search foundation card existed reaches review without that step", () => {
   const legacy = ["brand-core", "market", "creatives-own", "playbook"].map((key) => card(key, "done", { completedAt: 50 }));
   const view = onboardingView({ ...initial, cards: legacy }, "example.com");

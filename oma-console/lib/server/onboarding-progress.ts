@@ -194,7 +194,8 @@ function campaignPreviews(records: AgentWorkspace, campaignIds: string[]): Campa
     const ids = [...campaign.agentIds.filter((agent) => agent === campaign.orchestrator),
       ...campaign.agentIds.filter((agent) => agent !== campaign.orchestrator)];
     return [{ id, name: campaign.name, description: campaign.description,
-      team: ids.map((agent) => ({ role: agentRole(agent), lead: agent === campaign.orchestrator })) }];
+      team: ids.map((agent) => ({ role: agentRole(agent), lead: agent === campaign.orchestrator })),
+      tools: (campaign.requiredIntegrations ?? []).map(({ name }) => name) }];
   });
 }
 
@@ -243,4 +244,9 @@ export async function confirmOnboarding() {
   if (!pausedConfirmation.safeParse(reply).success) {
     throw new WorkspaceRequestError(502, "oma-agent did not confirm paused campaign setup. Update the Agent and try again.");
   }
+}
+
+/** Sends the user's requested changes to the plan. oma-agent revises it before it can be confirmed. */
+export async function requestOnboardingChanges(text: string) {
+  await workspaceRequest("/workspace/onboarding/changes", { text }, "POST");
 }

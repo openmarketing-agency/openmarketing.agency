@@ -133,8 +133,12 @@ try {
   for (const path of ["/oma-wordmark.svg", "/favicon.ico", "/oma-brand.css"]) {
     assert.equal((await request(path)).status, 200, path);
   }
-  for (const suffix of ["", "-ext", "-italic", "-ext-italic"]) {
-    const path = `/fonts/figtree-latin${suffix}.woff2`;
+  const fonts = [
+    ...["", "-ext", "-italic", "-ext-italic"].map((suffix) => `figtree-latin${suffix}`),
+    ...["", "-ext"].map((suffix) => `bricolage-grotesque-latin${suffix}`),
+  ];
+  for (const font of fonts) {
+    const path = `/fonts/${font}.woff2`;
     const response = await request(path);
     assert.equal(response.status, 200, path);
     assert.equal(response.headers.get("content-type"), "font/woff2", path);

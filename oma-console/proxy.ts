@@ -39,7 +39,7 @@ function isPublic(pathname: string): boolean {
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
   // Sign-in, registration, and the API reference use these assets before a session exists.
-  if (pathname === "/oma-brand.css" || /^\/fonts\/figtree-latin(?:-ext)?(?:-italic)?\.woff2$/.test(pathname)) {
+  if (pathname === "/oma-brand.css" || /^\/fonts\/(?:figtree-latin(?:-ext)?(?:-italic)?|bricolage-grotesque-latin(?:-ext)?)\.woff2$/.test(pathname)) {
     return NextResponse.next();
   }
 

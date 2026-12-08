@@ -1,0 +1,119 @@
+/* Step 1, one link: a sea scene under the bar, a single underlined field, and a boat that sails as you type. */
+
+.flow-link-scene {
+  display: flex;
+  flex-direction: column;
+  min-height: max(100dvh, 860px);
+}
+
+.flow-start {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  width: min(100% - 32px, 1000px);
+  margin: 0 auto;
+  padding: 36px 0 200px;
+  text-align: center;
+}
+.flow-start h1 {
+  margin: 0;
+  font-size: clamp(2.5rem, 6vw, 3.5rem);
+  font-weight: 800;
+  line-height: 0.94;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+.flow-start h1 span { font-weight: 400; }
+.flow-start-copy p {
+  max-width: 560px;
+  margin: 20px auto 0;
+  color: var(--ds-body);
+  font-size: 16px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.flow-start-form { display: flex; flex-direction: column; align-items: center; width: min(100%, 600px); margin-top: 34px; }
+.flow-start-form[aria-busy="true"] { cursor: progress; }
+.flow-start-skeleton { width: min(100%, 600px); height: 60px; margin-top: 34px; border-radius: 12px; }
+
+.flow-link {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: 60px;
+  border-bottom: 2px solid rgba(10, 37, 48, 0.22);
+  transition: border-color 0.2s ease;
+}
+.flow-link:focus-within { border-color: var(--ds-ink); }
+.flow-link[data-invalid] { border-color: var(--negative); }
+.flow-link-scheme { color: var(--ds-faint); font-size: 19px; font-weight: 500; }
+.flow-link input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ds-ink);
+  font: inherit;
+  font-size: 22px;
+  font-weight: 600;
+}
+.flow-link input::placeholder { color: var(--ds-faint); }
+.flow-link input[readonly] { color: var(--ds-muted); }
+
+.flow-start-under {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding-top: 14px;
+  color: var(--ds-body);
+  font-size: 14px;
+  text-align: start;
+}
+.flow-start-hint { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 0; }
+.flow-start-hint .ds-quiet-link { margin-left: 4px; }
+.flow-start-hint strong { color: var(--ds-ink); }
+.flow-start-error { margin: 0; color: var(--negative); font-size: 14px; font-weight: 600; }
+.flow-start-key { display: inline-flex; align-items: center; gap: 8px; }
+.flow-skip { margin-top: 24px; }
+
+/* Positioned against the scene, not the form, so it can sail across the whole sea. */
+.flow-boat {
+  position: absolute;
+  left: var(--boat-x);
+  top: var(--boat-y);
+  transform: translate(-50%, -100%) scale(var(--boat-scale));
+  transform-origin: 50% 100%;
+  pointer-events: none;
+  transition: left 1s var(--spring), top 3s var(--soft), transform 3s var(--soft), opacity 0.6s ease;
+}
+.flow-boat img {
+  position: relative;
+  display: block;
+  height: 52px;
+  width: auto;
+  filter: drop-shadow(0 10px 8px rgba(10, 37, 48, 0.18));
+}
+.flow-wake {
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  width: 116px;
+  height: 24px;
+  margin-left: -58px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  animation: ds-ripple 2.6s var(--out) infinite;
+}
+.flow-wake + .flow-wake { animation-delay: 1.3s; }
+@media (prefers-reduced-motion: reduce) {
+  .flow-boat { transition: none; }
+  .flow-wake { animation: none; }
+}
