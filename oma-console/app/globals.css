@@ -2242,6 +2242,24 @@ ol.workspace-copy-list {
 .model-sign-in code { font-weight: 650; letter-spacing: 0.08em; }
 .model-other { margin-top: 8px; }
 .model-refresh { align-self: flex-start; height: auto; padding: 2px 0; }
+/* Claude subscription guide: install Claude Code, run `claude setup-token`, paste the token as the key. */
+.claude-guide { display: grid; gap: 10px; font-size: 0.875rem; }
+.claude-guide > p { margin: 0; }
+.claude-guide-choice { display: flex; flex-wrap: wrap; gap: 8px; }
+.claude-guide ol { display: grid; gap: 10px; margin: 0; padding-inline-start: 1.25rem; list-style: decimal; }
+.claude-guide li > .claude-command { margin-top: 6px; }
+.claude-guide code { font-family: var(--font-mono, ui-monospace, monospace); }
+.claude-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--raised);
+}
+.claude-command-label { flex: none; color: var(--muted); font-size: 0.75rem; }
+.claude-command code { flex: 1 1 auto; min-width: 0; overflow-x: auto; white-space: nowrap; }
 
 /* Scoped brand sources and documents use the workspace list and editor styles. */
 .workspace-source-list {

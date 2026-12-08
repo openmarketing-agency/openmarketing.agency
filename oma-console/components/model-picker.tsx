@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType, type Reac
 import { catalogRowFor, modelCatalog, type ModelCatalog, type ModelCatalogProvider, type SavedModel } from "@/lib/model-catalog";
 import type { ProviderAuthStarted, ProviderAuthStatus } from "@/lib/provider-auth";
 import { Button } from "@/components/ui/button";
+import { ClaudeSubscriptionGuide } from "@/components/claude-subscription";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
 
@@ -40,6 +41,16 @@ export function useModelCatalog() {
 export function pickerTakesKey(catalog: ModelCatalog | undefined, value: SavedModel) {
   const row = catalog && catalogRowFor(catalog, value);
   return !row || row.auth === "api_key";
+}
+
+/** Anthropic's key field also takes a Claude Code setup-token, which Hermes sends as subscription OAuth. */
+export function acceptsClaudeToken(row: ModelCatalogProvider | undefined) {
+  return row?.id === "anthropic";
+}
+
+/** The key field's label: Anthropic names the Claude token it also accepts. */
+export function keyFieldLabel(catalog: ModelCatalog | undefined, value: SavedModel, apiKeyLabel: string) {
+  return acceptsClaudeToken(catalog && catalogRowFor(catalog, value)) ? "API key or Claude token" : apiKeyLabel;
 }
 
 const SAVED = "__saved";
@@ -158,11 +169,17 @@ export function ModelPicker({ idPrefix, catalog, failed, reload, refreshing = fa
           <ProviderSignIn id={`${idPrefix}-sign-in`} row={row} onChanged={reload} />
         </Field>
       )}
+      {acceptsClaudeToken(row) && (
+        <Field id={`${idPrefix}-claude`} label="Claude subscription (optional)" wide>
+          <ClaudeSubscriptionGuide id={`${idPrefix}-claude`} />
+        </Field>
+      )}
     </>
   );
 }
 
 function providerLabel(row: ModelCatalogProvider) {
+  if (acceptsClaudeToken(row)) return `${row.name} · API key or Claude subscription`;
   if (row.auth === "account") return `${row.name} · ${row.signedIn ? "signed in" : "account sign-in"}`;
   return row.auth === "unsupported" ? `${row.name} · sign in on the agent host` : row.name;
 }

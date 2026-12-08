@@ -7,7 +7,7 @@ import { deployCampaignAction, saveCampaignSettingsAction } from "@/app/actions/
 import type { CampaignConfiguration } from "@/lib/server/agent-workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ModelPicker, pickerTakesKey, useModelCatalog } from "@/components/model-picker";
+import { keyFieldLabel, ModelPicker, pickerTakesKey, useModelCatalog } from "@/components/model-picker";
 
 function CampaignField({ id, label, hint, wide = false, children }: {
   id: string; label: string; hint?: string; wide?: boolean; children: ReactNode;
@@ -83,7 +83,7 @@ export function CampaignSettings({
           </div>
           {takesKey ? (
             <>
-              <label>Model API key
+              <label>{keyFieldLabel(catalog, selection, "Model API key")}
                 <Input name="modelKey" type="password" ref={modelKey} autoComplete="new-password" maxLength={4096}
                   aria-describedby="model-api-key-hint" />
               </label>

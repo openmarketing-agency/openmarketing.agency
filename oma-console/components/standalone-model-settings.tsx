@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { CamofoxSettings } from "@/components/camofox-settings";
-import { ModelPicker, pickerTakesKey, useModelCatalog } from "@/components/model-picker";
+import { keyFieldLabel, ModelPicker, pickerTakesKey, useModelCatalog } from "@/components/model-picker";
 
 const reasoningOptions = [
   ["", "Provider default"],
@@ -91,7 +91,7 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
             <ModelPicker idPrefix="standalone" catalog={catalog} failed={failed} reload={reload} refreshing={refreshingModels}
               value={selection} onChange={setSelection} Field={Field} />
             {takesKey ? (
-              <Field id="standalone-model-key" label="Provider API key"
+              <Field id="standalone-model-key" label={keyFieldLabel(catalog, selection, "Provider API key")}
                 hint={setup ? undefined : "Leave blank to keep the saved key."}>
                 <Input id="standalone-model-key" name="modelKey" type="password" autoComplete="new-password"
                   maxLength={4096} required={setup} aria-describedby={setup ? undefined : "standalone-model-key-hint"} />
