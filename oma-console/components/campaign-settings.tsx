@@ -2,11 +2,24 @@
 
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useRef, useState, type ReactNode } from "react";
 import { deployCampaignAction, saveCampaignSettingsAction } from "@/app/actions/workspace";
 import type { CampaignConfiguration } from "@/lib/server/agent-workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ModelPicker, pickerTakesKey, useModelCatalog } from "@/components/model-picker";
+
+function CampaignField({ id, label, hint, wide = false, children }: {
+  id: string; label: string; hint?: string; wide?: boolean; children: ReactNode;
+}) {
+  return (
+    <div className="campaign-model-field" data-wide={wide || undefined}>
+      <label htmlFor={id}>{label}</label>
+      {children}
+      {hint && <p id={id + "-hint"}>{hint}</p>}
+    </div>
+  );
+}
 
 export function CampaignSettings({
   campaignId, configuration, firstStart = false, canStart = true,
@@ -16,10 +29,13 @@ export function CampaignSettings({
   firstStart?: boolean;
   canStart?: boolean;
 }) {
-  const [provider, setProvider] = useState(configuration.provider);
-  const [modelId, setModelId] = useState(configuration.modelId);
-  const [baseUrl, setBaseUrl] = useState(configuration.baseUrl);
+  const [selection, setSelection] = useState({
+    provider: configuration.provider, modelId: configuration.modelId, baseUrl: configuration.baseUrl,
+  });
+  const { provider, modelId, baseUrl } = selection;
   const modelKey = useRef<HTMLInputElement>(null);
+  const { catalog, failed, reload } = useModelCatalog();
+  const takesKey = pickerTakesKey(catalog, selection);
   const [result, action, pending] = useActionState((firstStart ? deployCampaignAction : saveCampaignSettingsAction).bind(null, campaignId), {});
   const saved = configuration;
   const modelMatches = provider.trim() === saved.provider
@@ -27,10 +43,10 @@ export function CampaignSettings({
   const override = Boolean(saved.provider || saved.modelId || saved.baseUrl);
   const [editing, setEditing] = useState(false);
   const host = (() => { try { return saved.baseUrl ? new URL(saved.baseUrl).host : ""; } catch { return saved.baseUrl; } })();
+  const savedName = catalog?.providers.find((row) => row.provider === saved.provider && row.id !== "custom"
+    && (saved.provider !== "custom" || row.baseUrl === saved.baseUrl))?.name ?? saved.provider;
   function useDefaultModel() {
-    setProvider("");
-    setModelId("");
-    setBaseUrl("");
+    setSelection({ provider: "", modelId: "", baseUrl: "" });
     if (modelKey.current) modelKey.current.value = "";
   }
 
@@ -44,7 +60,7 @@ export function CampaignSettings({
         <div>
           <strong>{override ? saved.modelId || "Custom model" : "Default agent model"}</strong>
           <span>{override
-            ? [saved.provider, host, saved.hasModelKey ? "API key saved" : "No API key"].filter(Boolean).join(" · ")
+            ? [savedName, host, saved.hasModelKey ? "API key saved" : "No API key"].filter(Boolean).join(" · ")
             : "Uses the same model as the default agent. Set an override to run this campaign on a different one."}</span>
         </div>
         <Button type="button" variant="outline" aria-expanded={editing} aria-controls="campaign-model-form"
@@ -62,27 +78,21 @@ export function CampaignSettings({
             )}
           </div>
           <div className="campaign-model-fields">
-            <label>Provider
-              <Input name="provider" value={provider} onChange={(event) => setProvider(event.target.value)}
-                placeholder="custom" maxLength={80} spellCheck={false} />
-            </label>
-            <label>Model ID
-              <Input name="modelId" value={modelId} onChange={(event) => setModelId(event.target.value)}
-                placeholder="model-id" maxLength={200} spellCheck={false} />
-            </label>
+            <ModelPicker idPrefix="campaign-model" catalog={catalog} failed={failed} reload={reload}
+              value={selection} onChange={setSelection} Field={CampaignField} optional />
           </div>
-          <label>Base URL
-            <Input name="baseUrl" type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)}
-              placeholder="https://provider.example.com/v1" maxLength={2048} />
-          </label>
-          <label>Model API key
-            <Input name="modelKey" type="password" ref={modelKey} autoComplete="new-password" maxLength={4096}
-              aria-describedby="model-api-key-hint" />
-          </label>
-          <p id="model-api-key-hint">
-            {saved.hasModelKey ? "Leave blank to keep the saved key for this override."
-              : "Enter a key if your model override requires one."}
-          </p>
+          {takesKey ? (
+            <>
+              <label>Model API key
+                <Input name="modelKey" type="password" ref={modelKey} autoComplete="new-password" maxLength={4096}
+                  aria-describedby="model-api-key-hint" />
+              </label>
+              <p id="model-api-key-hint">
+                {saved.hasModelKey ? "Leave blank to keep the saved key for this override."
+                  : "Enter a key if your model override requires one."}
+              </p>
+            </>
+          ) : <input type="hidden" name="modelKey" value="" />}
         </fieldset>
         {result.error && <p className="form-error" role="alert">{result.error}</p>}
         {(result.state === "resumed" || (result.synced && modelMatches)) &&

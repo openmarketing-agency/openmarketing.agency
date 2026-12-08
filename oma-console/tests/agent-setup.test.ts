@@ -44,7 +44,8 @@ test("agent setup leaves submission available for browser validation before hydr
   for (const field of ["provider", "modelId", "baseUrl", "modelKey", "composioUrl", "composioKey"]) {
     const input = html.match(new RegExp(`<input(?=[^>]*name="${field}")[^>]*>`))?.[0];
     assert.ok(input, `Missing input for ${field}`);
-    assert.equal(/\brequired\b/.test(input), !field.startsWith("composio"), field);
+    // Named providers default to their standard endpoint, so only a custom provider needs a base URL.
+    assert.equal(/\brequired\b/.test(input), !field.startsWith("composio") && field !== "baseUrl", field);
   }
   assert.match(html, /<input(?=[^>]*name="modelId")[^>]*placeholder="deepseek\/deepseek-v4\.1-flash"/);
 
@@ -60,7 +61,7 @@ test("agent setup leaves submission available for browser validation before hydr
   }
 });
 
-test("requires a base URL and confirms the same reasoning effort on both agents", async (t) => {
+test("requires a valid base URL and confirms the same reasoning effort on both agents", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "oma-agent-setup-"));
   const socketPath = join(directory, "workspace.sock");
   const previous = process.env.OMA_WORKSPACE_SOCKET;
@@ -81,6 +82,15 @@ test("requires a base URL and confirms the same reasoning effort on both agents"
   let failMaintenance = false;
   const calls: { path?: string; body: unknown }[] = [];
   const server = createServer(async (request, response) => {
+    if (request.method === "GET" && request.url === "/workspace/agents/model-catalog") {
+      const row = { signedIn: false, canSignIn: false, models: [], needsBaseUrl: false, baseUrl: "" };
+      response.end(JSON.stringify({ providers: [
+        { ...row, id: "openrouter", name: "OpenRouter", provider: "openrouter", auth: "api_key" },
+        { ...row, id: "openai-codex", name: "OpenAI Codex", provider: "openai-codex", auth: "account", canSignIn: true },
+        { ...row, id: "custom", name: "Custom endpoint", provider: "custom", auth: "api_key", needsBaseUrl: true },
+      ] }));
+      return;
+    }
     if (request.method === "GET") {
       response.end(JSON.stringify({ brands: [], playbooks: [], campaigns: [], agents: [], skipped: 0, standaloneModels: native }));
       return;
@@ -111,9 +121,18 @@ test("requires a base URL and confirms the same reasoning effort on both agents"
 
   assert.ok((await saveStandaloneModel({ ...input, provider: "", modelId: "bad id" })).error);
   assert.ok((await saveStandaloneModel({ ...input, reasoningEffort: "show" })).error);
-  for (const baseUrl of ["", undefined, "http://openrouter.ai/api/v1", "https://user@openrouter.ai/api/v1"]) {
+  for (const baseUrl of ["http://openrouter.ai/api/v1", "https://user@openrouter.ai/api/v1"]) {
     assert.match((await saveStandaloneModel({ ...input, baseUrl })).error ?? "", /valid HTTPS provider base URL/);
   }
+  // Named providers default to their standard endpoint; a custom endpoint must name one.
+  for (const baseUrl of ["", undefined]) {
+    assert.match((await saveStandaloneModel({ ...input, provider: "custom", baseUrl })).error ?? "", /valid HTTPS provider base URL/);
+  }
+  // The provider comes from the agent's catalog; account providers sign in instead of taking a key.
+  assert.match((await saveStandaloneModel({ ...input, provider: "not-in-hermes" })).error ?? "", /Choose a provider from the list/);
+  const codex = { ...input, provider: "openai-codex", modelId: "gpt-5.5", baseUrl: "" };
+  assert.match((await saveStandaloneModel({ ...codex, modelKey })).error ?? "", /uses account sign-in, not an API key/);
+  assert.match((await saveStandaloneModel(codex, { requireKey: true })).error ?? "", /Sign in to OpenAI Codex first/);
   assert.ok((await saveStandaloneModel({ ...input, modelKey: "invalid\nkey" })).error);
   // Setup requires the provider key, but can skip Composio entirely.
   assert.match((await saveStandaloneModel(input, { requireKey: true })).error ?? "", /Enter your provider API key/);
