@@ -39,6 +39,10 @@ export const objects = {
   beacon: art("/design-system/objects/beacon.webp", "191da4f1c0e570322db87bd9b296a63a", true),
   /** A rope tied between two plugs, for connecting a campaign's tools. */
   connect: art("/design-system/objects/connect.webp", "fb860d90a24475c7272c5de2ac727ffc", true),
+  /** A lifebuoy, for something that needs rescuing, such as a tool that isn't connected. */
+  lifebuoy: art("/design-system/objects/lifebuoy.webp", "c8a06d51ed6e37e64a95bb3c8ad5db46", true),
+  /** A message in a bottle, for nothing left waiting. */
+  bottle: art("/design-system/objects/bottle.webp", "aa5da34da793531654f8568c15dfecb4", true),
 } satisfies Record<string, Art>;
 export type ObjectName = keyof typeof objects;
 
@@ -62,6 +66,7 @@ export const logos: Record<string, Art> = {
   youtube: art("/design-system/logos/youtube.svg", "619cf19130087f772beae875efa88a0f", true),
   github: art("/design-system/logos/github.svg", "cb7de31e84534de73ec31025c057d7b1", true),
   discord: art("/design-system/logos/discord.svg", "530c7ea4edb0cfa493059eb473e77a32", true),
+  reddit: art("/design-system/logos/reddit.svg", "269de794aa62e9942bb76e75ff92cf2c", true),
   ghost: art("/design-system/logos/ghost.svg", "991202cae1fb26ff2dcd339b60ad3224", true),
   wordpress: art("/design-system/logos/wordpress.svg", "e223752a9bea34fa2a608e4e6580175e", true),
   webflow: art("/design-system/logos/webflow.svg", "41e1a4adf9ede4aa7a3d279661d16b4b", true),

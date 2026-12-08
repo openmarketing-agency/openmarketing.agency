@@ -7,8 +7,8 @@ import Link from "next/link";
 import { ArrowRight, Bot, ClipboardList, Link2 } from "lucide-react";
 
 import type { changeCampaignRunAction } from "@/app/actions/workspace";
-import { campaignWord } from "@/app/onboarding/campaign-look";
-import { ClayWord, CrewStack, Cushion, type ClayTone } from "@/components/design-system";
+import { campaignTone, campaignWord } from "@/app/onboarding/campaign-look";
+import { ClayWord, CrewStack, Cushion } from "@/components/design-system";
 import { OnboardingBanner } from "@/components/onboarding-banner";
 import type { CampaignKanbanStatus } from "@/lib/server/agent-workspace";
 import type { OnboardingProgress } from "@/lib/server/onboarding-progress";
@@ -43,8 +43,6 @@ const draftText: Record<Draft, string> = {
 /** Pauses or resumes a campaign: the server action, passed down by the page. */
 type ChangeRun = typeof changeCampaignRunAction;
 
-/** Each card's clay colour, in turn, so neighbours never match. */
-const tones: ClayTone[] = ["lilac", "sky", "lemon", "peach", "mint"];
 
 const newCampaign = "/dashboard?chat=new";
 
@@ -164,7 +162,7 @@ function CampaignCard({ campaign, index, changeRun, draft }: {
   campaign: SavedCampaignSummary; index: number; changeRun?: ChangeRun; draft?: Draft;
 }) {
   const { name, description, agentCount, team, status, kanban } = campaign;
-  const tone = tones[index % tones.length];
+  const tone = campaignTone(index);
   const running = status === "Running";
   return (
     <article className="camp-card" data-draft={draft}>

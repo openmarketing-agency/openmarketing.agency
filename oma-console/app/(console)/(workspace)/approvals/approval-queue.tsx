@@ -7,6 +7,7 @@ import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, FileText, Mail, MessageSquare } from "lucide-react";
 import { useEffect, useState } from "react";
 import { approvalPath, approvalsPath } from "@/lib/console-links";
+import { platformLabels } from "@/lib/publication-labels";
 import type { CampaignPublication, CampaignPublicationGroup } from "@/lib/server/agent-publications";
 import { markdownText } from "@/lib/workspace-document";
 import { MarkdownContent } from "@/components/workspace-document";
@@ -17,17 +18,6 @@ import { directoryProgress, type DirectoryOwner } from "./directory-progress";
 import { LiveBrowser } from "./live-browser";
 import { Button } from "@/components/ui/button";
 
-const platformLabels: Record<string, string> = {
-  x: "X", twitter: "X", linkedin: "LinkedIn", discord: "Discord", facebook: "Facebook",
-  instagram: "Instagram", reddit: "Reddit", slack: "Slack", email: "Email", wordpress: "WordPress", ghost: "Ghost",
-  "toolfound-mcp": "Toolfound", azn8: "AZN8", "another-directory": "Another Directory",
-  curlship: "CurlShip", nowfound: "NowFound", "awesome-tools": "Awesome Tools", "saas-page": "SaaS Page",
-  "product-hunt": "Product Hunt", tinylaunch: "TinyLaunch", launchonit: "LaunchOnIt", devhunt: "DevHunt",
-  fazier: "Fazier", peerlist: "Peerlist Launchpad",
-  "shapeless-directory": "Shapeless Directory",
-  feedmystartup: "FeedMyStartup",
-  indielineup: "IndieLineup", theaitoolsdir: "TheAIToolsDir", thedevtoolsdir: "TheDevToolsDir",
-};
 const statusLabels: Partial<Record<string, string>> = {
   draft: "Draft", pending_approval: "Needs approval", approved: "Approved", queued: "Queued",
   publishing: "Publishing", published: "Published", failed: "Publishing failed",

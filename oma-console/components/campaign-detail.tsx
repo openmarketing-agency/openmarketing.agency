@@ -1,50 +1,60 @@
-/** Shows a saved campaign and manages its plan, tools, and agent settings. */
+/** Shows a saved campaign: its Overview first, then its plan, results, agents and setup. */
 
 "use client";
 
 import { useActionState, useEffect, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Megaphone, Pause, Play } from "lucide-react";
+import { Bot, ChartNoAxesColumn, LayoutGrid, Map as MapIcon, Pause, Play, Settings } from "lucide-react";
 
 import { changeCampaignRunAction } from "@/app/actions/workspace";
+import { campaignWord } from "@/app/onboarding/campaign-look";
 import { CampaignAgentSync, CampaignPlanEditor } from "@/components/campaign-editors";
-import { CampaignKanban } from "@/components/campaign-kanban";
 import { CampaignProgress } from "@/components/campaign-progress";
 import { CampaignModeSettings } from "@/components/campaign-mode-settings";
 import { CampaignSettings } from "@/components/campaign-settings";
 import { CampaignTools } from "@/components/campaign-tools";
+import { ClayWord, Cushion, type ClayTone } from "@/components/design-system";
 import { WorkspaceAnalytics } from "@/components/workspace-analytics";
 import { campaignLifecycleLabel } from "@/components/workspace-records";
 import type { CampaignKanbanStatus, SavedCampaign } from "@/lib/server/agent-workspace";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 
-const views = [
-  { id: "progress", label: "Progress" },
-  { id: "overview", label: "Plan" },
-  { id: "analytics", label: "Analytics" },
-  { id: "agents", label: "Agents" },
-  { id: "tools", label: "Tools" },
-  { id: "settings", label: "Run settings" },
-] as const;
+// The URL names stay as they were, so links the agent builds (?view=overview for the plan) keep working.
+const views = ["progress", "overview", "analytics", "agents", "tools", "settings", "activity"] as const;
+type View = typeof views[number];
 
-type View = typeof views[number]["id"];
+const tabs: { label: string; view: View; also?: View[]; icon: typeof LayoutGrid }[] = [
+  { label: "Overview", view: "progress", also: ["activity"], icon: LayoutGrid },
+  { label: "Plan", view: "overview", icon: MapIcon },
+  { label: "Results", view: "analytics", icon: ChartNoAxesColumn },
+  { label: "Agents", view: "agents", icon: Bot },
+  { label: "Setup", view: "tools", also: ["settings"], icon: Settings },
+];
 
 export function CampaignDetail({
   campaign,
   kanban,
   overview,
+  dashboard,
   agents,
   agentNames,
   agentToolsets,
+  tone,
+  waiting,
 }: {
   campaign: SavedCampaign;
   kanban: CampaignKanbanStatus;
+  /** The plan, shown on the Plan tab. */
   overview: ReactNode;
+  /** The Overview tab: what's waiting for the reviewer and the agents' activity. */
+  dashboard: ReactNode;
   agents: ReactNode;
   agentNames: Record<string, string>;
   agentToolsets: string[];
+  /** The campaign's clay colour, the same as its card on the dashboard. */
+  tone: ClayTone;
+  /** How many drafts wait for approval, shown on the Overview tab. */
+  waiting: number;
 }) {
   const query = useSearchParams();
   const router = useRouter();
@@ -82,10 +92,9 @@ export function CampaignDetail({
 
   const requestedView = query.get("view");
   const view: View = requestedView === "deploy" || requestedView === "mcp" ? "settings"
-    : views.find(({ id }) => id === requestedView)?.id
+    : views.find((id) => id === requestedView)
       ?? (requestedView === "team" || query.has("agent") ? "tools" : "progress");
   const path = "/campaigns/" + campaign.id;
-  const agentCount = Object.keys(agentNames).length;
   const [runResult, runAction, runPending] = useActionState(changeCampaignRunAction.bind(null, campaign.id), {});
   const installed = campaign.installationState === "installed";
   const deploymentState = campaignLifecycleLabel(campaign);
@@ -94,7 +103,7 @@ export function CampaignDetail({
   const { configuration, name, description } = campaign;
   // The server checks the selected sources at start; a legacy MCP record may no longer be active.
   const blocked = Boolean(campaign.integrationConfigInvalid);
-  const runLabel = running ? "Pause campaign" : installed ? "Resume campaign" : "Start campaign";
+  const runLabel = running ? "Pause" : installed ? "Resume" : "Start";
 
   function viewLink(nextView: View) {
     const params = new URLSearchParams(query.toString());
@@ -104,58 +113,51 @@ export function CampaignDetail({
   }
 
   return (
-    <div className="agent-playbook-page campaign-page campaign-detail">
-      <Link className="back-link" href="/dashboard">
-        <ArrowLeft size={14} aria-hidden="true" /> Campaigns
-      </Link>
-      <div className="campaign-detail-header">
-        <header className="campaign-heading campaign-identity">
-          <span className="playbook-mark"><Megaphone size={23} aria-hidden="true" /></span>
-          <div className="campaign-title">
-            <h1>{name}</h1>
-            <Badge variant="secondary" className="campaign-deployment-status" data-state={deploymentState}>{deploymentState}</Badge>
-            {campaign.version && <Badge variant="outline" className="version-label">v{campaign.version}</Badge>}
-          </div>
-          {description && <p>{description}</p>}
-          {view !== "progress" && <CampaignKanban status={kanban} />}
-        </header>
-        <div className="campaign-header-actions">
+    <div className="cmp-page campaign-detail">
+      <nav className="cmp-crumb" aria-label="Breadcrumb">
+        <Link href="/dashboard">Campaigns</Link> <span aria-hidden="true">/</span> <strong>{name}</strong>
+      </nav>
+      <div className="cmp-top">
+        <div className="cmp-head">
+          <span className="cmp-word" data-clay={tone}><span className="ds-wake"><ClayWord word={campaignWord(name, description)} tone={tone} /></span></span>
+          <h1>{name}</h1>
+          <span className="cmp-status" data-state={deploymentState}>
+            {running && <i className="ds-live" aria-hidden="true" />}{deploymentState}
+          </span>
           {configuration && (!running && blocked && !pausing && view !== "tools" ? (
-            <Button asChild><Link {...viewLink("tools")}>Set up required tools</Link></Button>
+            <Cushion asChild tone="navy" className="cmp-run"><Link {...viewLink("tools")}>Set up required tools</Link></Cushion>
           ) : (
-            <form action={runAction}>
+            <form action={runAction} className="cmp-run-form">
               <input type="hidden" name="revision" value={configuration.revision} />
               <input type="hidden" name="state" value={running ? "paused" : "resumed"} />
-              <Button variant={running ? "outline" : "default"}
+              <Cushion type="submit" tone={running || pausing ? "white" : "navy"} className="cmp-run"
                 disabled={runPending || pausing || (!running && blocked)}>
-                {running ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
+                {running ? <Pause size={15} strokeWidth={2.6} aria-hidden="true" /> : <Play size={15} strokeWidth={2.6} aria-hidden="true" />}
                 {runPending ? (running ? "Pausing…" : "Starting…") : pausing ? "Pausing…" : runLabel}
-              </Button>
+              </Cushion>
             </form>
           ))}
         </div>
+        {runResult.error && !runPending && <p className="cmp-problem" role="alert">{runResult.error}</p>}
+        {runResult.warning && !runResult.error && !runPending && <p className="cmp-warning" role="status">{runResult.warning}</p>}
+        <nav className="cmp-tabs" aria-label="Campaign sections">
+          {tabs.map(({ label, view: id, also, icon: Icon }) => {
+            const current = view === id || Boolean(also?.includes(view));
+            return (
+              <Link key={id} {...viewLink(id)} className="cmp-tab" aria-current={current ? "page" : undefined}>
+                <Icon size={17} strokeWidth={2.2} aria-hidden="true" />{label}
+                {id === "progress" && waiting > 0 && <span className="cmp-badge" aria-label={`${waiting} waiting`}>{waiting}</span>}
+              </Link>
+            );
+          })}
+        </nav>
       </div>
-      {runResult.error && !runPending && <p className="form-error" role="alert">{runResult.error}</p>}
-      {runResult.warning && !runResult.error && !runPending && (
-        <p className="form-warning" role="status">{runResult.warning}</p>
-      )}
-      {!running && !pausing && configuration && (
-        <p className="campaign-run-guide">
-          {campaign.integrationConfigInvalid ? "Fix the tool IDs before starting."
-            : installed ? "Resume when you’re ready for the agents to continue."
-            : "Starting sets up the agents and their Kanban board."}
-        </p>
-      )}
-      <nav className="campaign-tabs" aria-label="Campaign sections">
-        {views.map(({ id, label }) => (
-          <Link key={id} {...viewLink(id)}
-            aria-current={view === id ? "page" : undefined}>
-            {label}{id === "agents" && agentCount > 0 && <span className="campaign-tab-count">{agentCount}</span>}
-          </Link>
-        ))}
-      </nav>
 
-      {view === "progress" && <CampaignProgress campaign={campaign.id} agents={agentNames} kanban={kanban} />}
+      {view === "progress" && dashboard}
+      {view === "activity" && <>
+        <Link className="cmp-link" {...viewLink("progress")}>Back to Overview</Link>
+        <CampaignProgress campaign={campaign.id} agents={agentNames} kanban={kanban} />
+      </>}
       {view === "overview" && <>
         {configuration
           ? <CampaignPlanEditor campaign={campaign} revision={configuration.revision}>
@@ -168,6 +170,12 @@ export function CampaignDetail({
         {configuration && <CampaignAgentSync campaignId={campaign.id} revision={configuration.revision} />}
         {agents}
       </>}
+      {(view === "tools" || view === "settings") && (
+        <nav className="cmp-subtabs" aria-label="Setup sections">
+          <Link {...viewLink("tools")} aria-current={view === "tools" ? "page" : undefined}>Tools</Link>
+          <Link {...viewLink("settings")} aria-current={view === "settings" ? "page" : undefined}>Run settings</Link>
+        </nav>
+      )}
       {view === "tools" && <CampaignTools key={campaign.id} campaign={campaign} agentToolsets={agentToolsets}
         disabled={pausing || runPending || blocked} />}
       {view === "settings" && (configuration ? (

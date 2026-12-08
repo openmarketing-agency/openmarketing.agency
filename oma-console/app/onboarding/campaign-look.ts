@@ -12,6 +12,12 @@ export function campaignLook(index: number) {
   return looks[index % looks.length];
 }
 
+/** A saved campaign's clay colour, from its place in the workspace's list: its dashboard card and page share it. */
+const savedTones: ClayTone[] = ["lilac", "sky", "lemon", "peach", "mint"];
+export function campaignTone(index: number) {
+  return savedTones[Math.max(0, index) % savedTones.length];
+}
+
 // The first pattern that matches a campaign's name gives its word. Order matters: "AI search" is GEO, not SEO.
 const words: [RegExp, string][] = [
   [/\bai\b.*(search|answer|citation)|\bgeo\b|citation|llm/i, "GEO"],

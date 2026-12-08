@@ -1,0 +1,111 @@
+/** Verifies a campaign's Overview: what's waiting for the reviewer, the listing questions, and the activity timeline. */
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { CampaignOverviewPanel } from "../components/campaign-overview";
+import { activityDays, draftLabels, listingAsk, waitingForYou } from "../lib/campaign-overview";
+import type { CampaignPublication } from "../lib/server/agent-publications";
+import type { CampaignActivityEntry } from "../lib/server/campaign-activity";
+
+const base = {
+  revision: 3, scheduledAt: null, scheduleVersion: 1, scheduleEditable: false, scheduledHold: false, canPostNow: false,
+  awaitingPublisher: false, accountChoice: null, accountOptions: [], approval: null, result: null,
+  account: { id: "acct", displayName: "Presenton", handle: "presentonai", avatar: "" },
+  content: { text: "Presenton does this.", media: [] }, target: null,
+} as const;
+const publication = (fields: Record<string, unknown>) => ({ ...base, ...fields }) as unknown as CampaignPublication;
+
+const redditReply = publication({ id: "p-reddit", platform: "reddit", kind: "reply", status: "pending_approval",
+  target: { providerId: "t3", url: "https://www.reddit.com/r/selfhosted/comments/abc/x/", text: "Self-hosted alternative?", author: "kdelta" } });
+const xReply = publication({ id: "p-x", platform: "x", kind: "reply", status: "pending_approval",
+  target: { providerId: "1", url: "https://x.com/dana/status/1", text: "is there an AI slide generator…", author: "dana_ships" } });
+const blog = publication({ id: "p-blog", platform: "wordpress", kind: "post", status: "pending_approval",
+  content: { title: "How to make presentations with a local LLM", text: "Which model size you need…", media: [] } });
+const published = publication({ id: "p-old", platform: "x", kind: "post", status: "published" });
+const asking = (id: string, platform: string, questions: string[]) => publication({ id, platform, kind: "directory-listing", status: "failed",
+  needsInput: { message: "It filled what it found on presenton.ai.", questions } });
+const listed = publication({ id: "d-ph", platform: "product-hunt", kind: "directory-listing", status: "published" });
+const queued = publication({ id: "d-ih", platform: "indiehackers", kind: "directory-listing", status: "queued" });
+
+test("lists the drafts waiting for approval, oldest first, labelled where they go", () => {
+  // The workspace lists newest first.
+  const waiting = waitingForYou([blog, published, xReply, redditReply, asking("d-g2", "g2", ["Year founded"])]);
+  assert.deepEqual(waiting.map(({ id }) => id), ["p-reddit", "p-x", "p-blog"]);
+  assert.deepEqual(draftLabels(redditReply), { tab: "r/selfhosted", title: "Reply in r/selfhosted" });
+  assert.deepEqual(draftLabels(xReply), { tab: "@dana_ships", title: "Reply to @dana_ships" });
+  assert.deepEqual(draftLabels(blog), { tab: "WordPress", title: "How to make presentations with a local LLM" });
+});
+
+test("gathers the listings' questions once each, with every directory's state", () => {
+  assert.equal(listingAsk([listed, redditReply]), undefined, "nothing to ask");
+  const ask = listingAsk([listed, asking("d-g2", "g2", ["Year founded", "Contact email"]),
+    asking("d-alt", "alternativeto", ["Contact email"]), queued])!;
+  assert.deepEqual(ask.questions, ["Year founded", "Contact email"]);
+  assert.deepEqual(ask.listings.map(({ id, questions }) => [id, questions]),
+    [["d-g2", ["Year founded", "Contact email"]], ["d-alt", ["Contact email"]]]);
+  assert.deepEqual(ask.directories.map(({ name, state }) => `${name}:${state}`),
+    ["Product Hunt:done", "G2:you", "Alternativeto:you", "Indiehackers:queued"]);
+  assert.equal(ask.message, "It filled what it found on presenton.ai.");
+});
+
+const entry = (fields: Partial<CampaignActivityEntry>): CampaignActivityEntry => ({
+  kind: "session", category: "agent", profile: "launch__publisher", ref: "s1", parent: null, title: "", at: null,
+  status: "completed", messages: 4, tools: 2, ...fields,
+});
+
+test("lays the agents' work out by day, newest first, with open sessions marked as now", () => {
+  const now = new Date(2026, 11, 8, 12, 0);
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 30).getTime() / 1000;
+  const days = activityDays([
+    entry({ ref: "old", at: at(7, 9), title: "Checked yesterday's replies" }),
+    entry({ ref: "live", at: at(8, 11), status: "", profile: "launch__responder", title: "Drafting reply 4 of 5" }),
+    entry({ ref: "fail", at: at(8, 10), status: "error: sign-in expired", title: "Couldn't post the X reply" }),
+    entry({ ref: "chat", category: "chat", at: at(8, 11), title: "You asked about r/sysadmin" }),
+    entry({ ref: "log", kind: "task-log", at: at(8, 8), status: "", title: "" , category: "worker" }),
+  ], { "launch__publisher": "Publisher" }, now);
+  assert.deepEqual(days.map(({ label, rows }) => [label, rows.map(({ entry: { ref } }) => ref)]),
+    [["Today", ["live", "fail", "log"]], ["Yesterday", ["old"]]], "campaign chats stay in the chat panel");
+  const [live, fail, log] = days[0].rows;
+  assert.equal(live.time, "Now");
+  assert.equal(live.live, true);
+  assert.equal(live.who, "Responder", "an agent without a saved name goes by its role");
+  assert.equal(fail.stuck, true);
+  assert.equal(fail.who, "Publisher");
+  assert.equal(log.live, false, "only a session is live");
+  assert.equal(log.what, "Kanban task");
+});
+
+function render(publications: CampaignPublication[], missingTools: { id: string; name: string }[] = []) {
+  const noop = () => {};
+  return renderToStaticMarkup(createElement(AppRouterContext.Provider, {
+    value: { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: "test" },
+  }, createElement(CampaignOverviewPanel, {
+    campaignId: "launch", publications, missingTools, agents: {}, update: async () => ({}),
+  })));
+}
+
+test("shows what needs the reviewer: missing tools, listing questions and the draft deck", () => {
+  const html = render([blog, xReply, redditReply, asking("d-g2", "g2", ["Year founded"]), listed],
+    [{ id: "bing-webmaster-tools", name: "Bing Webmaster Tools" }]);
+  assert.match(html, /<strong>Bing Webmaster Tools isn’t connected<\/strong>[^]*?href="\/campaigns\/launch\/connect"[^>]*>Connect</);
+  assert.match(html, /Publisher needs a few details<\/strong><span>It filled what it found on presenton\.ai\.<\/span><\/div><span class="cmp-dq-count">1 needed<\/span>/);
+  assert.match(html, /<li class="cmp-dq-dir" data-state="done">Product Hunt<em>Listed<\/em><\/li>/);
+  assert.match(html, /<label for="[^"]+">Year founded<span class="cmp-dq-tag">Needed<\/span><\/label>/);
+  assert.equal(html.match(/role="tab"/g)?.length, 3);
+  assert.match(html, /aria-selected="true"[^>]*><img src="\/design-system\/logos\/reddit\.svg"[^>]*\/><span>r\/selfhosted<\/span>/);
+  assert.match(html, /<strong>Reply in r\/selfhosted<\/strong><span class="cmp-dcard-pos">1 of 3<\/span>/);
+  assert.match(html, /<strong>kdelta<\/strong><a href="https:\/\/www\.reddit\.com\/r\/selfhosted[^"]*"[^>]*>reddit\.com<\/a>/);
+  assert.match(html, /<strong>Presenton<\/strong> · @presentonai · your reply/);
+  assert.match(html, /href="\/approvals\/launch\/p-reddit"[^>]*>.*Edit</);
+  assert.match(html, /<input type="hidden" name="operation" value="approve"\/><input type="hidden" name="revision" value="3"\/>/);
+  assert.equal(html.match(/class="cmp-dlayer"/g)?.length, 2, "two more drafts stack under the card");
+  assert.match(html, /href="\/campaigns\/launch\?view=activity"[^>]*>See all activity</);
+
+  const empty = render([published]);
+  assert.doesNotMatch(empty, /cmp-alert|cmp-dq|role="tab"/);
+  assert.match(empty, /<strong>All caught up<\/strong>/);
+});

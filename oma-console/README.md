@@ -32,7 +32,7 @@ The database tests create isolated SQLite files in a temporary directory. First 
 
 The progress screen follows research cards until the plan is ready to review. Confirmation starts visuals, design, and campaign preparation. The Campaigns dashboard shows launch progress. The right-side chat panel shows the gateway’s public updates, reported usage, errors, and messages from earlier setup conversations. Chat history is scoped to the workspace or current campaign.
 
-The **Plan** tab shows the campaign’s goals and ordered steps. **Tools** shows the campaign’s declared integrations. Use **Change source** to choose among available sources. For Composio, authorize the account in **Composio Connect**, then use **Refresh connections**. A declared toolkit with an active account and no saved source can default to Composio. Use **Sync tools** to apply saved connections to the agents.
+A campaign opens on **Overview**: a tool that isn’t connected, the brand details its directory listings asked for, the drafts waiting for approval (approve, edit or ask for changes), and a timeline of the agents’ work whose sessions open as a trace; **See all activity** shows its tasks, schedules and sessions. The **Plan** tab shows the campaign’s goals and ordered steps, **Results** its analytics, and **Setup** its **Tools** and **Run settings**. **Tools** shows the campaign’s declared integrations. Use **Change source** to choose among available sources. For Composio, authorize the account in **Composio Connect**, then use **Refresh connections**. A declared toolkit with an active account and no saved source can default to Composio. Use **Sync tools** to apply saved connections to the agents.
 
 ## Console design system
 
@@ -168,7 +168,7 @@ Mode changes save to the campaign’s `config.yaml` and sync with the saved revi
 
 ## Generate analytics
 
-Open a campaign’s **Analytics** tab and select **Generate dashboard**. oma-agent’s default profile receives the campaign ID and a sample from the last 28 UTC days, including the complete `value` JSON for every sampled record. Generation reads up to 100 recent records within a prompt size limit. It needs at least one saved observation in that window; without one, the console refuses to generate or regenerate and keeps any saved dashboard. The console offers live bindings for scalar measurements found in those records, including fields nested inside objects and arrays. The model uses them to build charts, KPIs, or tables. The console validates the program and saves it with its generation details in SQLite.
+Open a campaign’s **Results** tab and select **Generate dashboard**. oma-agent’s default profile receives the campaign ID and a sample from the last 28 UTC days, including the complete `value` JSON for every sampled record. Generation reads up to 100 recent records within a prompt size limit. It needs at least one saved observation in that window; without one, the console refuses to generate or regenerate and keeps any saved dashboard. The console offers live bindings for scalar measurements found in those records, including fields nested inside objects and arrays. The model uses them to build charts, KPIs, or tables. The console validates the program and saves it with its generation details in SQLite.
 
 Select **Regenerate dashboard** to rebuild a saved layout from current observations, including after new sources or fields appear. The saved dashboard stays available if regeneration fails. Update the outer OMA image to use observation samples in generation.
 
