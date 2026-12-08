@@ -9,7 +9,6 @@ import { CircleAlert, LogOut, Maximize2, Menu, MessageSquare, Minimize2, Minus, 
 
 import { logoutAction } from "@/app/actions/auth";
 import { PreviewModal } from "@/components/preview-modal";
-import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { CrewAvatar, Cushion } from "@/components/design-system";
 import { chatMinimizedCookieValue } from "@/lib/chat-panel";
@@ -76,9 +75,9 @@ export function ConsoleShell(props: ConsoleProps) {
           <strong>Chat message failed</strong>
           <p>{chatError}</p>
         </div>
-        <Button type="button" variant="ghost" size="icon" aria-label="Dismiss chat error" onClick={() => setChatError("")}>
+        <button className="ds-icon-btn" type="button" aria-label="Dismiss chat error" onClick={() => setChatError("")}>
           <X aria-hidden="true" />
-        </Button>
+        </button>
       </div>}
     </ChatErrorToastContext.Provider>
   );
@@ -185,9 +184,9 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
           <div className="workbench-location">
             <Sheet open={navigationPath === pathname} onOpenChange={(open) => setNavigationPath(open ? pathname : undefined)}>
               <SheetTrigger asChild>
-                <Button type="button" variant="ghost" size="icon" className="workbench-menu" aria-label="Open navigation">
+                <button type="button" className="ds-icon-btn workbench-menu" aria-label="Open navigation">
                   <Menu aria-hidden="true" />
-                </Button>
+                </button>
               </SheetTrigger>
               <SheetContent side="left" className="workbench-drawer">
                 <SheetTitle className="sr-only">Console navigation</SheetTitle>

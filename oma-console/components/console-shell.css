@@ -408,7 +408,7 @@ button.workbench-chat-expand:not(.ds-cushion):hover { background: var(--ds-well)
 }
 .workbench-chat-toast > svg { margin-top: 2px; color: var(--negative); }
 .workbench-chat-toast p { margin-top: 3px; font-size: 0.875rem; line-height: 1.45; }
-.workbench-chat-toast [data-slot="button"] { width: 28px; height: 28px; }
+.workbench-chat-toast :is([data-slot="button"], .ds-icon-btn) { width: 28px; height: 28px; }
 /* The asset a new chat is editing, above the composer. */
 .workbench-chat .chat-editing-asset {
   display: flex; align-items: center; gap: 7px; margin: 0 16px -4px; padding: 7px 10px 7px 12px; border-radius: 12px;

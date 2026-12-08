@@ -18,7 +18,6 @@ import { HermesPrompt } from "./hermes-prompt";
 import "./hermes-chat.css";
 import "./workspace-document.css";
 import { CrewAvatar, Cushion } from "@/components/design-system";
-import { NativeSelect } from "@/components/ui/native-select";
 
 function runKey(threadId: string, campaignId?: string) {
   return "oma:run:" + (campaignId ?? "workspace") + ":" + threadId;
@@ -337,11 +336,11 @@ export function HermesChat({
         </div>
       </header>
       <div className="runtime-chat-history">
-        <NativeSelect aria-label="Chat history" value={selectionListed ? history.active?.id : ""}
+        <select className="ds-input" aria-label="Chat history" value={selectionListed ? history.active?.id : ""}
           disabled={navigating || sending || !history.chats.length} onChange={(event) => openChat(event.target.value)}>
           {!selectionListed && <option value="" disabled>{history.chats.length ? "New conversation" : "No saved chats"}</option>}
           {history.chats.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-        </NativeSelect>
+        </select>
         <Cushion type="button" size="sm" disabled={navigating || sending || !(history.active || pending)}
           onClick={() => openChat("new")}><Plus size={16} aria-hidden="true" /> New chat</Cushion>
       </div>

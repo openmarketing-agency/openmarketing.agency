@@ -7,7 +7,6 @@ import { Suspense } from "react";
 import { logoutAction } from "@/app/actions/auth";
 import { Brand } from "@/components/brand";
 import { StandaloneModelSettings } from "@/components/standalone-model-settings";
-import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/dal";
 import { needsAgentSetup } from "@/lib/server/agent-setup";
 import { loadAgentWorkspace } from "@/lib/server/agent-workspace";
@@ -36,7 +35,7 @@ export default function AgentSetupPage() {
     <div className="workspace-entry">
       <header className="workspace-entry-bar">
         <Brand href="/dashboard" />
-        <form action={logoutAction}><Button type="submit" variant="ghost">Sign out</Button></form>
+        <form action={logoutAction}><button className="ds-quiet" type="submit">Sign out</button></form>
       </header>
       <main id="main-content" tabIndex={-1} className="ds-page agent-setup" data-width="narrow">
         <header className="ds-page-head">
