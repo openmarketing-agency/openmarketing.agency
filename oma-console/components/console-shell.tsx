@@ -5,7 +5,7 @@
 import { createContext, Suspense, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { CircleAlert, LogOut, Menu, MessageSquare, Minus, PanelLeft, X } from "lucide-react";
+import { CircleAlert, LogOut, Maximize2, Menu, MessageSquare, Minimize2, Minus, PanelLeft, X } from "lucide-react";
 
 import { logoutAction } from "@/app/actions/auth";
 import { PreviewModal } from "@/components/preview-modal";
@@ -108,6 +108,8 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
   const [navigationPath, setNavigationPath] = useState<string>();
   const [mobilePane, setMobilePane] = useState<{ pathname: string; chat: boolean }>();
   const [minimized, setMinimized] = useState(Boolean(chatMinimized));
+  // Expanded: the chat takes the page, as "Ask the agents", until the person goes back. Desktop only.
+  const [expanded, setExpanded] = useState(false);
   const [seenRequest, setSeenRequest] = useState(chatRequest);
   if (chatRequest !== seenRequest) {
     setSeenRequest(chatRequest);
@@ -118,6 +120,7 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
 
   function fold(next: boolean) {
     setMinimized(next);
+    if (next) setExpanded(false);
     document.cookie = chatMinimizedCookieValue(next);
   }
   const inCampaignWorkspace = pathname.startsWith("/campaigns/") || pathname.startsWith("/workspace/");
@@ -174,7 +177,8 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
   }
 
   return (
-    <div className="workbench" data-chat-open={chatOpen} data-chat-minimized={hasConversation && minimized}>
+    <div className="workbench" data-chat-open={chatOpen} data-chat-minimized={hasConversation && minimized}
+      data-chat-expanded={hasConversation && !minimized && expanded || undefined}>
       <nav className="rail" aria-label="Main">{navigation()}</nav>
       <div className="workbench-stage">
         <header className="workbench-bar">
@@ -221,6 +225,13 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
                 <span className="workbench-chat-launcher-go" aria-hidden="true"><MessageSquare size={18} strokeWidth={2.2} /></span>
               </> : <Minus size={18} strokeWidth={2.4} aria-hidden="true" />}
             </button>
+            {!minimized && (expanded
+              ? <Cushion type="button" size="control" className="workbench-chat-expand" onClick={() => setExpanded(false)}>
+                <Minimize2 size={16} strokeWidth={2.4} aria-hidden="true" />{pathname.startsWith("/campaigns/") ? "Back to the campaign" : `Back to ${active?.label.toLowerCase() ?? "the page"}`}
+              </Cushion>
+              : <button type="button" className="workbench-chat-expand" aria-label="Expand chat" title="Expand chat" onClick={() => setExpanded(true)}>
+                <Maximize2 size={16} strokeWidth={2.4} aria-hidden="true" />
+              </button>)}
             <div id="workspace-conversation-body" className="workbench-chat-body">{conversation}</div>
           </aside>}
         </main>
