@@ -1,6 +1,6 @@
 /** Short previews of what each research step saved, shown on the progress screen while the rest of the research runs. */
 
-export type FindingStep = "brand" | "market" | "posts" | "playbook";
+export type FindingStep = "brand" | "market" | "search" | "posts" | "playbook";
 
 /** A labelled list of highlights, such as the market's key facts. */
 export type FindingGroup = { label: string; items: string[] };
@@ -19,6 +19,21 @@ export type CampaignPreview = {
   id: string; name: string; description: string; team: { role: string; lead: boolean }[]; tools: string[];
 };
 
+/** A keyword group from the search foundation: what buyers search for, and why. */
+export type SearchTheme = { name: string; intent: string; seeds: string[] };
+
+/** The search foundation's structured record, as oma-agent's `/workspace/onboarding/search` returns it. */
+export type SearchFoundation = {
+  asOf: string;
+  maturity: "new" | "growing" | "established" | "";
+  hosts: { host: string; searchConsole: string }[];
+  pages: { type: string; count: number | null }[];
+  keywordSource: string;
+  keywords: SearchTheme[];
+  competitors: string[];
+  gaps: string[];
+};
+
 export type Finding = {
   step: FindingStep;
   title: string;
@@ -27,6 +42,7 @@ export type Finding = {
   tags: string[];
   groups: FindingGroup[];
   stats?: MarketStat[];
+  themes?: SearchTheme[];
   posts?: PostPreview[];
   campaigns?: CampaignPreview[];
   /** The step saved a full report the screen can open in place. */
@@ -277,6 +293,40 @@ function listOf(items: string[]) {
   const shown = items.slice(0, 3);
   const more = items.length - shown.length;
   return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(", ");
+}
+
+const maturityLead = { new: "A new search presence", growing: "A growing search presence", established: "An established search presence" };
+const pageNames: Record<string, [string, string]> = { blog: ["Blog post", "Blog posts"], docs: ["Docs page", "Docs pages"] };
+
+/** "product", 11 → "Product pages". */
+function pageLabel(type: string, count: number) {
+  const [one, many] = pageNames[type] ?? [`${type[0].toUpperCase()}${type.slice(1)} page`, `${type[0].toUpperCase()}${type.slice(1)} pages`];
+  return count === 1 ? one : many;
+}
+
+/** The search foundation in brief: where the brand publishes, its pages by type, what buyers search, who ranks, and what to fix first. */
+export function searchFinding(record: SearchFoundation | null, report: boolean): Finding | null {
+  if (!record) return report ? { step: "search", title: "Your search footprint", summary: "", tags: [], groups: [], report } : null;
+  const hosts = record.hosts.map(({ host }) => host);
+  const verified = record.hosts.filter(({ searchConsole }) => searchConsole === "verified").length;
+  const unlinked = hosts.length > 0 && record.hosts.every(({ searchConsole }) => searchConsole === "not_covered" || searchConsole === "not_connected");
+  const coverage = unlinked ? "Search Console isn’t connected yet"
+    : verified > 0 && verified < hosts.length ? `Search Console covers ${verified} of ${hosts.length} sites` : "";
+  const source = record.keywordSource === "public_serp" ? "demand comes from public search results" : "";
+  const lead = `${record.maturity ? maturityLead[record.maturity] : "Your search presence"}${hosts.length ? ` on ${listOf(hosts)}` : ""}.`;
+  const detail = coverage && source ? `${coverage}, so ${source}.` : coverage ? `${coverage}.` : source ? `Demand comes from public search results.` : "";
+  const counts = new Map<string, number>();
+  for (const { type, count } of record.pages) if (count !== null) counts.set(type, (counts.get(type) ?? 0) + count);
+  const stats = [...counts].sort(([, a], [, b]) => b - a).slice(0, 3)
+    .map(([type, count]) => ({ value: String(count), label: pageLabel(type, count), note: "" }));
+  const themes = record.keywords.slice(0, 4).map(({ name, intent, seeds }) => ({
+    name, intent: intent ? intent[0].toUpperCase() + intent.slice(1) : "", seeds,
+  }));
+  const gaps = record.gaps.map((gap) => clip(gap, maxPoint)).slice(0, 3);
+  return {
+    step: "search", title: "Your search footprint", summary: clip(`${lead} ${detail}`.trim(), maxSummary),
+    tags: record.competitors.slice(0, 8), groups: gaps.length ? [{ label: "Fix first", items: gaps }] : [], stats, themes, report,
+  };
 }
 
 const priorities = /^(\d+[.)]?\s+)?priorit/i;

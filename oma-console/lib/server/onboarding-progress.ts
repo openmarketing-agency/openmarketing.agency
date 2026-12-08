@@ -3,7 +3,8 @@
 import { z } from "zod";
 
 import {
-  brandFinding, marketFinding, playbookFinding, postsFinding, type CampaignPreview, type Finding, type FindingStep, type PostPreview,
+  brandFinding, marketFinding, playbookFinding, postsFinding, searchFinding,
+  type CampaignPreview, type Finding, type FindingStep, type PostPreview, type SearchFoundation,
 } from "@/lib/onboarding-findings";
 import { agentRole, onboardingView, phaseHome, siteLabel, type OnboardingView, type ResearchActivity } from "@/lib/onboarding-progress";
 import { AgentChatError, getAgentRunProgress } from "./agent-chat";
@@ -36,6 +37,18 @@ const posts = z.object({
     views: z.number().int().nonnegative().nullable(), winner: z.boolean(),
     media: z.string().regex(/^media-\d{1,2}\.(?:jpe?g|png|webp)$/).nullable(),
   })).max(24),
+});
+const searchRecord = z.object({
+  foundation: z.object({
+    asOf: z.string().max(20),
+    maturity: z.enum(["new", "growing", "established", ""]),
+    hosts: z.array(z.object({ host: z.string().max(253), searchConsole: z.string().max(20) })).max(12),
+    pages: z.array(z.object({ type: z.string().max(20), count: z.number().int().nonnegative().nullable() })).max(24),
+    keywordSource: z.string().max(20),
+    keywords: z.array(z.object({ name: z.string().max(160), intent: z.string().max(20), seeds: z.array(z.string().max(80)).max(3) })).max(12),
+    competitors: z.array(z.string().max(253)).max(12),
+    gaps: z.array(z.string().max(300)).max(6),
+  }).nullable(),
 });
 const board = z.object({
   state: z.enum(["missing", "ready"]), cards: z.array(card).max(200), campaignIds: z.array(workspaceId).max(5),
@@ -156,6 +169,22 @@ function readPostPreviews(userId: string, attempt: number | null) {
 
 const settle = <T,>(value: Promise<T> | T, fallback: T) => Promise.resolve(value).catch(() => fallback);
 
+/** The search foundation's structured record, read once per attempt of the search step. */
+const searchRecords = new Map<string, Promise<SearchFoundation | null>>();
+
+function readSearchFoundation(userId: string, attempt: number | null) {
+  const key = `${userId}:${attempt ?? ""}`;
+  let record = searchRecords.get(key);
+  if (!record) {
+    record = workspaceRequest("/workspace/onboarding/search").then((reply) => searchRecord.safeParse(reply).data?.foundation ?? null);
+    // A missing record, or an agent without the route, is asked again on the next poll.
+    record.then((value) => { if (!value) searchRecords.delete(key); }, () => searchRecords.delete(key));
+    searchRecords.set(key, record);
+    if (searchRecords.size > 16) searchRecords.delete(searchRecords.keys().next().value!);
+  }
+  return record;
+}
+
 async function researchFindings(userId: string, progress: OnboardingProgress, records: AgentWorkspace, campaignIds: string[]): Promise<Finding[]> {
   const done = new Map(progress.steps.filter(({ state }) => state === "done").map((step) => [step.id, step]));
   const brand = records.brands[0];
@@ -163,10 +192,11 @@ async function researchFindings(userId: string, progress: OnboardingProgress, re
   const market = done.has("market") ? reportDocument(brand, "market") : undefined;
   const social = done.has("posts") ? reportDocument(brand, "posts") : undefined;
   const postsAttempt = done.get("posts")?.startedAt ?? null;
-  const [marketFound, postsFound, previews] = await Promise.all([
+  const [marketFound, postsFound, previews, searchFound] = await Promise.all([
     settle(market ? documentFinding(userId, brand.id, market.id, done.get("market")!.startedAt, marketFinding) : null, null),
     settle(social ? documentFinding(userId, brand.id, social.id, postsAttempt, postsFinding) : null, null),
     settle(done.has("posts") ? readPostPreviews(userId, postsAttempt) : [], []),
+    settle(done.has("search") ? readSearchFoundation(userId, done.get("search")!.startedAt) : null, null),
   ]);
   const postsCard = postsFound ?? (previews.length
     ? { step: "posts" as const, title: "Your social posts", summary: "", tags: [], groups: [] } : null);
@@ -174,6 +204,7 @@ async function researchFindings(userId: string, progress: OnboardingProgress, re
     done.has("brand") ? brandFinding(brand) : null,
     postsCard && { ...postsCard, posts: previews },
     marketFound,
+    done.has("search") ? searchFinding(searchFound, Boolean(reportDocument(brand, "search"))) : null,
     done.has("playbook") ? playbookFinding(playbookOf(records), done.has("campaigns") ? campaignPreviews(records, campaignIds) : []) : null,
   ].filter((finding): finding is Finding => finding !== null);
 }
@@ -200,8 +231,9 @@ function campaignPreviews(records: AgentWorkspace, campaignIds: string[]): Campa
 }
 
 /** The saved document behind a step's full report. */
-function reportDocument(brand: SavedBrand, step: "market" | "posts") {
-  return brand.documents?.find(({ title, path }) => step === "market" ? title === "Market report" : path === "research/own/creatives.md");
+function reportDocument(brand: SavedBrand, step: "market" | "search" | "posts") {
+  return brand.documents?.find(({ title, path }) => step === "market" ? title === "Market report"
+    : step === "search" ? title === "Search foundation" || path === "research/search.md" : path === "research/own/creatives.md");
 }
 
 /** The full report a finished step saved, as Markdown, or null when it isn't there yet. */

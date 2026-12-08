@@ -51,7 +51,7 @@ from .kanban_projection import progress_content, progress_task, progress_text, p
 from .monitoring_plan import plan_in_background, read_campaign_plan
 from .onboarding import (
     confirm_onboarding, onboarding_activity, onboarding_post_media, onboarding_posts, onboarding_progress,
-    request_plan_changes, start_onboarding,
+    onboarding_search, request_plan_changes, start_onboarding,
 )
 from .paths import MAX_FILE_SIZE, managed_path, open_directory, read_file, replace_file
 from .process import run_campaign_command
@@ -2734,6 +2734,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     profile_routes = {
         "/workspace/tasks": workspace_tasks, "/workspace/onboarding": onboarding_progress,
         "/workspace/onboarding/activity": onboarding_activity, "/workspace/onboarding/posts": onboarding_posts,
+        "/workspace/onboarding/search": onboarding_search,
     }
     post_media_path = re.compile(r"/workspace/onboarding/posts/([a-z]{1,20})/([A-Za-z0-9_-]{1,64})/(media-\d{1,2}\.(?:jpe?g|png|webp))")
 

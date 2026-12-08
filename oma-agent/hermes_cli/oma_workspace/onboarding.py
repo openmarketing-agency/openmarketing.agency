@@ -398,3 +398,70 @@ def onboarding_post_media(home: Path, platform: str, post: str, name: str) -> di
     if media_type is None:
         raise missing
     return {"mediaType": media_type, "content": b64encode(content).decode("ascii")}
+
+
+# The search foundation's structured record, for the progress screen's preview.
+
+MAX_SEARCH_RECORD = 256 * 1024
+SEARCH_MATURITY = {"new", "growing", "established"}
+SEARCH_COVERAGE = {"verified", "not_covered", "not_connected", "unknown"}
+SEARCH_INTENTS = {"informational", "commercial", "comparison", "transactional", "navigational", "local"}
+SEARCH_KEYWORD_SOURCES = {"search_console", "bing", "paid_provider", "public_serp"}
+SEARCH_PAGE_TYPES = {"home", "category", "product", "pricing", "feature", "landing", "comparison", "blog", "docs", "help",
+                     "location", "other"}
+
+
+def _entries(value: object, limit: int) -> list[dict]:
+    return [item for item in value if isinstance(item, dict)][:limit] if isinstance(value, list) else []
+
+
+def _mapping(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _one_of(value: object, allowed: set[str]) -> str:
+    return value if isinstance(value, str) and value in allowed else ""
+
+
+def onboarding_search(home: Path) -> dict:
+    """What the search foundation recorded: hosts and their coverage, pages by type, demand, who ranks, and the gaps.
+
+    `foundation` is null until `research/search/foundation.yaml` exists and reads as a mapping.
+    """
+    try:
+        with ExitStack() as stack:
+            folder = stack.enter_context(open_directory(home))
+            for name in ("oma", "brand", "research", "search"):
+                folder = stack.enter_context(open_directory(name, folder))
+            source, _ = read_file(folder, "foundation.yaml", max_size=MAX_SEARCH_RECORD)
+        data = safe_load(source)
+    except (FileNotFoundError, NotADirectoryError, WorkspaceError, ValueError, YAMLError, RecursionError):
+        return {"foundation": None}
+    except OSError as error:
+        if error.errno != errno.ELOOP:
+            raise
+        return {"foundation": None}
+    if not isinstance(data, dict):
+        return {"foundation": None}
+
+    pages = _mapping(data.get("pages"))
+    keywords = _mapping(data.get("keywords"))
+    gaps = data.get("gaps")
+    # Domains that rank for the most keyword groups first.
+    competitors = sorted(_entries(data.get("search_competitors"), 100),
+                         key=lambda entry: -len(entry["groups"]) if isinstance(entry.get("groups"), list) else 0)
+    return {"foundation": {
+        "asOf": _text(str(data.get("as_of") or ""), 20),
+        "maturity": _one_of(data.get("maturity"), SEARCH_MATURITY),
+        "hosts": [{"host": _text(prop.get("host"), 253), "searchConsole": _one_of(prop.get("search_console"), SEARCH_COVERAGE)}
+                  for prop in _entries(data.get("properties"), 12) if _text(prop.get("host"), 253)],
+        "pages": [{"type": _one_of(group.get("type"), SEARCH_PAGE_TYPES) or "other", "count": _count(group.get("count"))}
+                  for group in _entries(pages.get("groups"), 24)],
+        "keywordSource": _one_of(keywords.get("source"), SEARCH_KEYWORD_SOURCES),
+        "keywords": [{"name": _text(group.get("name"), 160), "intent": _one_of(group.get("intent"), SEARCH_INTENTS),
+                      "seeds": [_quoted(seed, 80) for seed in group.get("seeds") or [] if isinstance(seed, str)][:3]
+                      if isinstance(group.get("seeds"), list) else []}
+                     for group in _entries(keywords.get("groups"), 12) if _text(group.get("name"), 160)],
+        "competitors": [domain for entry in competitors if (domain := _text(entry.get("domain"), 253))][:12],
+        "gaps": [_text(gap, 300) for gap in gaps if _text(gap, 300)][:6] if isinstance(gaps, list) else [],
+    }}

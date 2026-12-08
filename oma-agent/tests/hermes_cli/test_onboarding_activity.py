@@ -112,3 +112,45 @@ def test_post_media_serves_only_verified_images_inside_the_post_folder(tmp_path)
         with pytest.raises(WorkspaceError) as error:
             onboarding_post_media(tmp_path, *args)
         assert error.value.status == 404
+
+
+def test_search_preview_reads_the_foundation_record_with_safe_fields(tmp_path):
+    from hermes_cli.oma_workspace.onboarding import onboarding_search
+
+    assert onboarding_search(tmp_path) == {"foundation": None}
+    folder = tmp_path / "oma" / "brand" / "research" / "search"
+    folder.mkdir(parents=True)
+    (folder / "foundation.yaml").write_text("""
+as_of: 2026-12-08
+maturity: new
+properties:
+  - {host: www.acme.example, role: storefront, search_console: verified}
+  - {host: blog.acme.example, role: blog, search_console: sideways}
+pages:
+  groups:
+    - {type: product, count: 11}
+    - {type: mystery, count: null}
+keywords:
+  source: public_serp
+  groups:
+    - {name: Everyday clogs, intent: commercial, seeds: [a, b, c, d]}
+    - {name: Sizing, intent: made_up, seeds: not-a-list}
+    - {intent: informational}
+search_competitors:
+  - {domain: once.example, groups: [Sizing]}
+  - {domain: twice.example, groups: [Sizing, Everyday clogs]}
+gaps: [No Search Console property covers the blog., 7]
+""")
+    found = onboarding_search(tmp_path)["foundation"]
+    assert found["asOf"] == "2026-12-08" and found["maturity"] == "new"
+    assert found["hosts"] == [{"host": "www.acme.example", "searchConsole": "verified"},
+                              {"host": "blog.acme.example", "searchConsole": ""}]
+    assert found["pages"] == [{"type": "product", "count": 11}, {"type": "other", "count": None}]
+    assert found["keywordSource"] == "public_serp"
+    assert found["keywords"] == [{"name": "Everyday clogs", "intent": "commercial", "seeds": ["a", "b", "c"]},
+                                 {"name": "Sizing", "intent": "", "seeds": []}]
+    assert found["competitors"] == ["twice.example", "once.example"]
+    assert found["gaps"] == ["No Search Console property covers the blog."]
+
+    (folder / "foundation.yaml").write_text("- not a mapping\n")
+    assert onboarding_search(tmp_path) == {"foundation": None}

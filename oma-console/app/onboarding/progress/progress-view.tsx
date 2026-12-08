@@ -37,8 +37,8 @@ const looks: Record<StepId, StepLook> = {
 };
 
 const reportLabel: Record<FindingStep, string> = {
-  brand: "Read the full brand profile", market: "Read the full market report", posts: "Read the full social analysis",
-  playbook: "Read the full strategy",
+  brand: "Read the full brand profile", market: "Read the full market report", search: "Read the full search report",
+  posts: "Read the full social analysis", playbook: "Read the full strategy",
 };
 
 const shownPosts = 6;
@@ -317,15 +317,55 @@ const firstSentence = /^(.{20,160}?[.!?])\s+(.+)$/s;
 
 /** What a finished step found. A step whose preview hasn't loaded says so instead. */
 function Findings({ id, finding }: { id: StepId; finding?: Finding }) {
-  if (id === "search") {
-    return <p>Saved your pages, the search demand around them, and who ranks. Every search campaign plans from it.</p>;
-  }
   if (!finding || (id === "campaigns" && !finding.campaigns?.length)) {
     return <p className="flow-step-promise">Saved. Preparing the preview…</p>;
   }
   if (id === "campaigns") return <CampaignRows campaigns={finding.campaigns!} />;
 
   const groups = finding.groups.filter(({ items }) => items.length);
+  if (id === "search") {
+    const tones: ClayTone[] = ["lilac", "sky", "lemon"];
+    return (
+      <>
+        <p className={finding.summary ? "flow-lead" : undefined}>
+          {finding.summary || "Saved your pages, the search demand around them, and who ranks. Every search campaign plans from it."}
+        </p>
+        {finding.stats && finding.stats.length > 0 && (
+          <Section label="Your pages">
+            <ul className="flow-grid">
+              {finding.stats.map((stat, index) => (
+                <li key={stat.label} className="flow-stat" data-clay={tones[index % tones.length]}>
+                  <strong>{stat.value}</strong><span>{stat.label}</span>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+        {finding.themes && finding.themes.length > 0 && (
+          <Section label="What buyers search for">
+            <ul className="flow-grid">
+              {finding.themes.map((theme) => (
+                <li key={theme.name} className="flow-fact flow-query ds-well">
+                  <strong>{theme.name}</strong>
+                  {(theme.intent || theme.seeds[0]) && (
+                    <span>{[theme.intent, theme.seeds[0] && `“${theme.seeds[0]}”`].filter(Boolean).join(" · ")}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+        {finding.tags.length > 0 && (
+          <Section label="Who ranks today">
+            <div className="flow-chips">{finding.tags.map((domain) => <ChannelChip key={domain} name={domain} />)}</div>
+          </Section>
+        )}
+        {groups.map((group) => <Section key={group.label} label={group.label}><Beads items={group.items} /></Section>)}
+        {finding.report && <FullReport step="search" />}
+      </>
+    );
+  }
+
   if (id === "brand") {
     const [, lead, rest] = firstSentence.exec(finding.summary) ?? [null, finding.summary, ""];
     return (

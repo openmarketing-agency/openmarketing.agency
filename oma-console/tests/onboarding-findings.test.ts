@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  brandFinding, clip, marketFinding, marketStats, platformName, plainText, playbookFinding, postsFinding,
+  brandFinding, clip, marketFinding, marketStats, platformName, plainText, playbookFinding, postsFinding, searchFinding,
 } from "../lib/onboarding-findings";
 import { phaseHome } from "../lib/onboarding-progress";
 
@@ -217,6 +217,40 @@ test("priorities written as a list, an empty strategy, and nothing saved", () =>
   assert.deepEqual(empty.groups, []);
   assert.equal(empty.report, false);
   assert.equal(playbookFinding(undefined, []), null);
+});
+
+test("the search card summarizes coverage, pages by type, demand, who ranks, and what to fix first", () => {
+  const finding = searchFinding({
+    asOf: "2026-12-08", maturity: "new",
+    hosts: [{ host: "www.precertly.site", searchConsole: "not_connected" }],
+    pages: [{ type: "home", count: 1 }, { type: "other", count: 5 }, { type: "blog", count: null }],
+    keywordSource: "public_serp",
+    keywords: [
+      { name: "Prior auth software for small practices", intent: "commercial", seeds: ["prior authorization software for small practices"] },
+      { name: "Brand and product name", intent: "navigational", seeds: [] },
+    ],
+    competitors: ["pabau.com", "honeyhealth.ai"],
+    gaps: ["Only one page is indexable.", "No Search Console property is connected.", "No blog host.", "No comparison page."],
+  }, true)!;
+  assert.equal(finding.step, "search");
+  assert.equal(finding.summary,
+    "A new search presence on www.precertly.site. Search Console isn’t connected yet, so demand comes from public search results.");
+  assert.deepEqual(finding.stats, [{ value: "5", label: "Other pages", note: "" }, { value: "1", label: "Home page", note: "" }]);
+  assert.deepEqual(finding.themes?.map(({ name, intent }) => [name, intent]),
+    [["Prior auth software for small practices", "Commercial"], ["Brand and product name", "Navigational"]]);
+  assert.deepEqual(finding.tags, ["pabau.com", "honeyhealth.ai"]);
+  assert.deepEqual(finding.groups, [{ label: "Fix first", items: ["Only one page is indexable.", "No Search Console property is connected.", "No blog host."] }]);
+  assert.equal(finding.report, true);
+});
+
+test("a search step without its record still offers the report, and with neither shows nothing", () => {
+  assert.deepEqual(searchFinding(null, true), { step: "search", title: "Your search footprint", summary: "", tags: [], groups: [], report: true });
+  assert.equal(searchFinding(null, false), null);
+  const partial = searchFinding({
+    asOf: "", maturity: "growing", keywordSource: "search_console", keywords: [], competitors: [], gaps: [], pages: [],
+    hosts: [{ host: "a.example", searchConsole: "verified" }, { host: "b.example", searchConsole: "not_covered" }],
+  }, false)!;
+  assert.equal(partial.summary, "A growing search presence on a.example, b.example. Search Console covers 1 of 2 sites.");
 });
 
 test("a ready plan is reviewed on the progress screen", () => {
