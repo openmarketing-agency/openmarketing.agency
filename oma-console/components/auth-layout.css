@@ -1,4 +1,4 @@
-/* Account entry and standalone pages: the harbour scene, a white clay card, and the workflow as glass pills. */
+/* Account entry and standalone pages: the harbour scene, a white card, and the workflow as glass pills. */
 
 .auth-scene { display: flex; flex-direction: column; min-height: 100dvh; color: var(--ds-ink); font-family: Figtree, system-ui, sans-serif; }
 .auth-scene h1, .auth-scene h2 { font-family: var(--ds-display); }
@@ -22,12 +22,12 @@
   border-radius: 28px;
   box-sizing: border-box;
   background: #fff;
-  box-shadow: 0 40px 80px -40px rgba(10, 37, 48, 0.45), var(--clay-card-shadow);
+  box-shadow: 0 40px 80px -40px rgba(10, 37, 48, 0.45), var(--harbor-card-shadow);
 }
 .auth-card h1 { margin: 0; font-size: clamp(30px, 4vw, 36px); font-weight: 800; line-height: 1.02; letter-spacing: -0.04em; text-wrap: balance; }
 .auth-lead, .auth-card > h1 + p { margin: 10px 0 0; color: var(--ds-body); font-size: 15px; line-height: 1.5; }
 .auth-card > .ds-cushion { align-self: flex-start; margin-top: 22px; }
-.auth-note { margin: 22px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--ds-well); box-shadow: var(--clay-well-shadow); color: var(--ds-body); font-size: 14px; line-height: 1.5; }
+.auth-note { margin: 22px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--ds-well); box-shadow: var(--harbor-well-shadow); color: var(--ds-body); font-size: 14px; line-height: 1.5; }
 .auth-note code { font-size: 13px; }
 
 .auth-form { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
@@ -94,7 +94,7 @@
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: radial-gradient(circle at 34% 28%, var(--clay-top) 0%, var(--clay) 60%, var(--clay-deep) 100%);
+  background: radial-gradient(circle at 34% 28%, var(--harbor-top) 0%, var(--harbor) 60%, var(--harbor-deep) 100%);
   box-shadow: inset 0 -2px 4px rgba(0, 0, 0, 0.08), inset 0 2px 3px rgba(255, 255, 255, 0.55);
   color: var(--ds-ink);
 }

@@ -29,15 +29,15 @@ function DocumentHeader({ title, subtitle, inline }: { title?: string; subtitle?
   return <CardHeader title={title} subtitle={subtitle} />;
 }
 
-/** Each callout tone carries its own clay object, as on the OpenUI clay Content board. */
+/** Each callout tone carries its own object, as on the OpenUI Content board. */
 const calloutObjects = {
   info: objects.lighthouse, success: objects.island, warning: objects.buoy, error: objects.lifebuoy, neutral: objects.bottle,
 } as const;
 
 type CalloutProps = { variant: keyof typeof calloutObjects; title: string; description: string; visible?: unknown };
 
-/** OpenUI's Callout with a clay object beside the text. A $visible binding still dismisses it after three seconds. */
-function ClayCallout({ props }: { props: CalloutProps }) {
+/** OpenUI's Callout with an object beside the text. A $visible binding still dismisses it after three seconds. */
+function HarborCallout({ props }: { props: CalloutProps }) {
   const field = useStateField("visible", props.visible as boolean | undefined);
   const timed = field.isReactive;
   const shown = timed ? String(field.value) === "true" : true;
@@ -64,7 +64,7 @@ const displayComponents: typeof openuiLibrary.components = {
   ...openuiLibrary.components,
   Callout: defineComponent({
     ...openuiLibrary.components.Callout,
-    component: ({ props }) => <ClayCallout props={props as CalloutProps} />,
+    component: ({ props }) => <HarborCallout props={props as CalloutProps} />,
   }),
   CardHeader: defineComponent({
     ...openuiLibrary.components.CardHeader,

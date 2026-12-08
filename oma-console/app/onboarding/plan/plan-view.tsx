@@ -15,7 +15,7 @@ import {
   confirmPlan, requestPlanChanges, type ChangesState, type ConfirmState,
 } from "@/app/actions/onboarding";
 import {
-  ChannelChip, ClayWord, CrewAvatar, CrewStack, Cushion, mascots, objects, roleLabel, Scene, type ClayTone, type ObjectName,
+  ChannelChip, HarborWord, CrewAvatar, CrewStack, Cushion, mascots, objects, roleLabel, Scene, type HarborTone, type ObjectName,
 } from "@/components/design-system";
 import type { CampaignPreview } from "@/lib/onboarding-findings";
 import type { OnboardingProgress } from "@/lib/server/onboarding-progress";
@@ -26,7 +26,7 @@ import { OnboardingHeader } from "../onboarding-header";
 import { useOnboardingProgress, useTabTitle } from "../use-onboarding-progress";
 
 /** The props that mark the priorities, in order. */
-const priorityLooks: { tone: ClayTone; object: ObjectName }[] = [
+const priorityLooks: { tone: HarborTone; object: ObjectName }[] = [
   { tone: "peach", object: "boat" }, { tone: "lilac", object: "wheel" }, { tone: "sky", object: "posts" }, { tone: "lemon", object: "lighthouse" },
 ];
 const campaignIdeas = ["Announce our next release", "Grow our community", "Win more demos"];
@@ -115,7 +115,7 @@ export function PlanView({ initial, site }: { initial: OnboardingProgress; site:
         <OnboardingHeader current={3} />
         <div className="flow-plan-head">
           <span className="ds-pill">
-            {/* eslint-disable-next-line @next/next/no-img-element -- a decorative clay object from public/ */}
+            {/* eslint-disable-next-line @next/next/no-img-element -- a decorative object from public/ */}
             <img src={objects.playbook.src ?? undefined} alt="" aria-hidden="true" />
             Your playbook for {site}
           </span>
@@ -138,8 +138,8 @@ export function PlanView({ initial, site }: { initial: OnboardingProgress; site:
                 const look = priorityLooks[index];
                 return (
                   <li key={item}>
-                    <span className="flow-plan-stop" data-clay={look.tone} aria-hidden="true">
-                      {/* eslint-disable-next-line @next/next/no-img-element -- a decorative clay object from public/ */}
+                    <span className="flow-plan-stop" data-tint={look.tone} aria-hidden="true">
+                      {/* eslint-disable-next-line @next/next/no-img-element -- a decorative object from public/ */}
                       <img src={objects[look.object].src ?? undefined} alt="" />
                     </span>
                     <strong>{item}</strong>
@@ -216,9 +216,9 @@ function CampaignCard({ campaign, index, mark, off, busy, onToggle }: {
   const tag = off ? "Removed in chat" : mark && markLabels[mark];
   return (
     <article className="flow-camp ds-card" data-off={off || undefined}>
-      <div className="flow-camp-tile" data-clay={look.tone}>
+      <div className="flow-camp-tile" data-tint={look.tone}>
         {tag && <span className="flow-camp-mark" data-kind={off ? "removed" : mark}><MessageSquare size={13} strokeWidth={2.6} aria-hidden="true" />{tag}</span>}
-        <span className="ds-wake"><ClayWord word={campaignWord(campaign.name)} tone={look.tone} /></span>
+        <span className="ds-wake"><HarborWord word={campaignWord(campaign.name)} tone={look.tone} /></span>
         {off && <span className="flow-camp-skip">Not added</span>}
         <button type="button" className="flow-camp-pick" aria-pressed={!off} disabled={busy}
           aria-label={off ? `Bring ${campaign.name} back into the plan` : `Take ${campaign.name} out of the plan`}
@@ -259,9 +259,9 @@ function CampaignCard({ campaign, index, mark, off, busy, onToggle }: {
 function DraftCard({ title }: { title: string }) {
   return (
     <article className="flow-camp ds-card ds-card-in">
-      <div className="flow-camp-tile" data-clay="lemon">
+      <div className="flow-camp-tile" data-tint="lemon">
         <span className="flow-camp-yours">Yours</span>
-        <span className="ds-wake"><ClayWord word={campaignWord(title)} tone="lemon" /></span>
+        <span className="ds-wake"><HarborWord word={campaignWord(title)} tone="lemon" /></span>
       </div>
       <div className="flow-camp-body">
         <h3>{title}</h3>

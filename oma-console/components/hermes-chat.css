@@ -8,7 +8,7 @@
   font-family: Figtree, system-ui, sans-serif;
 }
 
-/* The heading: the agent's clay face, the chat's name, and whether oma-agent is reachable. */
+/* The heading: the agent's face, the chat's name, and whether oma-agent is reachable. */
 .chat-page-heading {
   display: flex;
   justify-content: space-between;
@@ -62,7 +62,7 @@
   border: 0;
   border-radius: 12px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
   color: var(--ds-ink);
   font: inherit;
   font-size: 14px;
@@ -119,12 +119,12 @@
 .runtime-message.from-user {
   align-self: flex-end;
   border-radius: 20px 20px 6px 20px;
-  background: linear-gradient(180deg, var(--clay-sky-top) 0%, var(--clay-sky) 130%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 8px 16px -12px var(--clay-sky-shade);
+  background: linear-gradient(180deg, var(--harbor-sky-top) 0%, var(--harbor-sky) 130%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 8px 16px -12px var(--harbor-sky-shade);
 }
 .runtime-message.from-notification {
   border-radius: 16px;
-  background: linear-gradient(180deg, var(--clay-lemon-top) 0%, #fff7da 100%);
+  background: linear-gradient(180deg, var(--harbor-lemon-top) 0%, #fff7da 100%);
   box-shadow: inset 0 0 0 1px rgba(190, 150, 30, 0.18);
 }
 .runtime-message > strong {
@@ -169,7 +169,7 @@
   padding: 10px 14px;
   border-radius: 14px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
   color: var(--ds-body);
   font-size: 13px;
 }
@@ -202,7 +202,7 @@
   border: 0;
   border-radius: 14px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
   color: var(--ds-ink);
   font: inherit;
   font-size: 15px;
@@ -219,7 +219,7 @@
   padding: 6px 6px 6px 16px;
   border-radius: 18px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
 }
 .chat-compose-box:focus-within { outline: 2px solid var(--ds-ink); outline-offset: 2px; }
 .runtime-form .chat-compose-box textarea {
@@ -287,8 +287,8 @@
 .runtime-choice:has(input:not(:disabled)) { cursor: pointer; }
 .runtime-choice:has(input:not(:disabled)):hover { transform: translateY(-1px); }
 .runtime-choice:has(input:checked) {
-  background: linear-gradient(180deg, var(--clay-mint-top) 0%, var(--clay-mint) 140%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 6px 12px -8px var(--clay-mint-shade), 0 0 0 1.5px rgba(40, 140, 90, 0.45);
+  background: linear-gradient(180deg, var(--harbor-mint-top) 0%, var(--harbor-mint) 140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 6px 12px -8px var(--harbor-mint-shade), 0 0 0 1.5px rgba(40, 140, 90, 0.45);
 }
 .runtime-prompt textarea { margin-top: 6px; }
 .runtime-prompt-sent { margin: 0; color: var(--ds-muted); font-size: 13px; font-weight: 700; }
@@ -299,7 +299,7 @@
   padding: 10px 14px;
   border: 0;
   border-radius: 14px;
-  background: linear-gradient(180deg, var(--clay-peach-top) 0%, #ffe9e0 100%);
+  background: linear-gradient(180deg, var(--harbor-peach-top) 0%, #ffe9e0 100%);
   box-shadow: inset 0 0 0 1px rgba(214, 110, 74, 0.25);
   color: #8a3417;
   font-size: 13px;
@@ -312,7 +312,7 @@
   padding: 14px;
   border-radius: 14px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
   color: var(--ds-ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -334,7 +334,7 @@
   .runtime-choice { transition: none; }
 }
 
-/* "Ask the agents": the campaign's chat as its Overview holds it, drawn like the clay pass of that page.
+/* "Ask the agents": the campaign's chat as its Overview holds it, drawn like the rest of that page.
    It fills the card it sits in; the transcript scrolls and keeps its newest message at the bottom. */
 /* The card places it with insets alone; a height here would push the composer past the card's bottom. */
 .runtime-chat[data-panel] { gap: 14px; background: transparent; }

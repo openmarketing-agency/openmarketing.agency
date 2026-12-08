@@ -9,8 +9,8 @@ export type Art = { src: string | null; file: string; canvas: string };
 
 const art = (file: string, canvas: string, exported = false): Art => ({ src: exported ? file : null, file, canvas });
 
-/** The clay colours a picture or a surface can sit on. Their values live in tokens.css. */
-export type ClayTone = "peach" | "sky" | "mint" | "lemon" | "lilac";
+/** The colours a picture or a surface can sit on. Their values live in tokens.css. */
+export type HarborTone = "peach" | "sky" | "mint" | "lemon" | "lilac";
 
 /** Full-bleed backgrounds. Scenes without a picture fall back to the gradients in scene.css. */
 export const scenes = {
@@ -25,7 +25,7 @@ export const mascots = {
   boat: art("/design-system/mascots/boat.webp", "7142386b8b7627afb08d086ea8df8d42", true),
 } satisfies Record<string, Art>;
 
-/** Clay objects: one for each research step, and the props that mark priorities and campaigns. */
+/** Objects: one for each research step, and the props that mark priorities and campaigns. */
 export const objects = {
   brand: art("/design-system/objects/brand.webp", "715b9b9f1e7651410bccf7c6974117d1", true),
   market: art("/design-system/objects/market.webp", "abb5d7b2241fee4fd87d70d240e52dc2", true),
@@ -43,9 +43,9 @@ export const objects = {
   lifebuoy: art("/design-system/objects/lifebuoy.webp", "c8a06d51ed6e37e64a95bb3c8ad5db46", true),
   /** A message in a bottle, for nothing left waiting. */
   bottle: art("/design-system/objects/bottle.webp", "aa5da34da793531654f8568c15dfecb4", true),
-  /** A palm island, for something that went well, such as an approved post (the OpenUI clay success callout). */
+  /** A palm island, for something that went well, such as an approved post (the OpenUI success callout). */
   island: art("/design-system/objects/island.webp", "8bb56c0f0d5215d31bb356c49bef6c2d", true),
-  /** A striped marker buoy, for a limit to steer around (the OpenUI clay warning callout). */
+  /** A striped marker buoy, for a limit to steer around (the OpenUI warning callout). */
   buoy: art("/design-system/objects/buoy.webp", "6d2a9fe862b7ed025ca4f15c55653438", true),
   /** A spyglass, for something hidden from view, such as rows a filter left out. */
   spyglass: art("/design-system/objects/spyglass.webp", "0087ac9f705b355ead6618c1bbd738ae", true),
@@ -54,7 +54,7 @@ export const objects = {
 } satisfies Record<string, Art>;
 export type ObjectName = keyof typeof objects;
 
-/** The agents' faces, each on its own clay colour. */
+/** The agents' faces, each on its own colour. */
 export const crew = {
   lead: { art: art("/design-system/crew/lead.webp", "987382d20b6e7344428ac64d05f699b7", true), tone: "lemon" },
   researcher: { art: art("/design-system/crew/researcher.webp", "e8ac7320a3a09fb7e7b947c1786340d7", true), tone: "sky" },
@@ -64,7 +64,7 @@ export const crew = {
   outreach: { art: art("/design-system/crew/outreach.webp", "d11a46b6fa42ddcff84c2d35cd34b8a6", true), tone: "peach" },
   social: { art: art("/design-system/crew/social.webp", "81585477b39f85931bef115096415a23", true), tone: "lemon" },
   video: { art: art("/design-system/crew/video.webp", "a5c55a89787ef24aadc4630a02718ed7", true), tone: "lilac" },
-} satisfies Record<string, { art: Art; tone: ClayTone }>;
+} satisfies Record<string, { art: Art; tone: HarborTone }>;
 export type CrewName = keyof typeof crew;
 
 /** Whole-body versions of some crew faces, for where an agent stands on its own. Faces without one use the round face. */

@@ -83,7 +83,7 @@ export function RecordView(props: RecordViewProps) {
               : <header className="rec-edit-head">
                 <span className="record-cover-tile" aria-hidden="true">
                   {markUrl ? <Image src={markUrl} alt="" width={34} height={34} unoptimized />
-                    // Decorative clay object from public/.
+                    // Decorative object from public/.
                     // eslint-disable-next-line @next/next/no-img-element
                     : <img src={objects[brand ? "brand" : "playbook"].src ?? undefined} alt="" />}
                 </span>
@@ -147,11 +147,11 @@ export function RecordView(props: RecordViewProps) {
   );
 }
 
-/** A section's heading: its clay object, its name, and any action at the far end. */
+/** A section's heading: its object, its name, and any action at the far end. */
 function SectionHeading({ id, art, children, action }: { id: string; art: "brand" | "wheel"; children: ReactNode; action?: ReactNode }) {
   return (
     <div className="guide-heading rec-section-head">
-      {/* Decorative clay object from public/. */}
+      {/* Decorative object from public/. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={objects[art].src ?? undefined} alt="" aria-hidden="true" />
       <h2 id={id}>{children}</h2>

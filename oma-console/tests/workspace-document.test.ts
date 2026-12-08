@@ -92,7 +92,7 @@ test("unstructured, timed, and nested source lists stay prose in Reader", () => 
 test("research documents retain links in titles, field labels, palette attributions and phase headings", () => {
   const html = read([
     "# [Evidence](https://example.com/brief)", "",
-    "Palette: Ink #112233, Clay #445566, [Mint](https://example.com/mint) #778899.", "",
+    "Palette: Ink #112233, Terracotta #445566, [Mint](https://example.com/mint) #778899.", "",
     "## Identity", "- Forest #2F4A3A ([packaging](https://example.com/packaging))", "- Ember #D98E4A", "",
     "## Budget", "- **[Source](https://example.com/budget):** 100", "- **Total:** 200", "",
     "## Plan", "### Phase 1: [Interview](https://example.com/interview)", "Meet the buyer.", "### Phase 2", "Publish.",

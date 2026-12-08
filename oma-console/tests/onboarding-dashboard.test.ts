@@ -43,12 +43,12 @@ test("the setup banner lists each step by name, with briefings named after their
     "Site visuals:done", "Design system:done", "Playbook:done", "Launch Week:done", "Social Pulse:running", "Campaign 3:waiting",
     "Install campaigns:waiting",
   ]);
-  assert.match(html, /data-clay="lilac"/);
+  assert.match(html, /data-tint="lilac"/);
   assert.match(html, /<span class="sr-only">, in progress<\/span>/);
 
   const failed = renderToStaticMarkup(createElement(OnboardingStatus, {
     progress: progress({ done: 6, problem: "Campaign installation needs attention.", steps: steps.map((step) => ({ ...step, state: "done" })) }),
   }));
-  assert.match(failed, /data-clay="peach"[^]*<p>Campaign installation needs attention\.<\/p>[^]*href="\/tasks"/);
+  assert.match(failed, /data-tint="peach"[^]*<p>Campaign installation needs attention\.<\/p>[^]*href="\/tasks"/);
   assert.match(failed, /data-state="blocked">[^]*?Install campaigns/);
 });

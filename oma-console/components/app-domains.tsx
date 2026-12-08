@@ -3,7 +3,7 @@
 import { Globe, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 
-import { ClayDialog, Cushion } from "@/components/design-system";
+import { HarborDialog, Cushion } from "@/components/design-system";
 import type { AppDomainChange, AppDomains, LocalApp } from "@/lib/apps";
 import { appsClient, appsError } from "@/lib/apps-client";
 import { usePublicAccessPolling } from "@/lib/public-access-polling";
@@ -241,7 +241,7 @@ export function AppDomainsDialog({ app, onClose, restoreFocus }: {
     }
   }
 
-  return <ClayDialog title={<>Domains for {app.name}</>} busy={saving} onClose={onClose}
+  return <HarborDialog title={<>Domains for {app.name}</>} busy={saving} onClose={onClose}
     onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
     description="Every app gets a default address on this host. Add your own domain to make it public.">
     {loading && !domains && <p className="ds-note" role="status">Loading public routes…</p>}
@@ -254,5 +254,5 @@ export function AppDomainsDialog({ app, onClose, restoreFocus }: {
       </Cushion>
       <Cushion type="button" size="control" disabled={saving} onClick={onClose}>Done</Cushion>
     </div>
-  </ClayDialog>;
+  </HarborDialog>;
 }

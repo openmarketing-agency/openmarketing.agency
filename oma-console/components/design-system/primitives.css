@@ -1,6 +1,6 @@
-/* Design-system primitives: the clay surfaces every screen is built from. Screens add layout; they don't restyle these. */
+/* Design-system primitives: the surfaces every screen is built from. Screens add layout; they don't restyle these. */
 
-/* A cushion: a soft clay gradient with a lit top edge, pressed in on click. Tones set the three colour stops. */
+/* A cushion: a soft gradient with a lit top edge, pressed in on click. Tones set the three colour stops. */
 .ds-cushion {
   --cushion-top: #fff;
   --cushion: #fff;
@@ -27,12 +27,12 @@
 .ds-cushion:focus-visible { outline: 2px solid var(--ds-ink); outline-offset: 3px; }
 .ds-cushion:disabled, .ds-cushion[aria-disabled="true"] { cursor: not-allowed; }
 .ds-cushion[data-tone="white"] { font-weight: 700; }
-.ds-cushion[data-tone="navy"] { --cushion-top: var(--clay-navy-top); --cushion: var(--clay-navy); --cushion-shade: var(--clay-navy-shade); color: #fff; }
-.ds-cushion[data-tone="peach"] { --cushion-top: var(--clay-peach-top); --cushion: var(--clay-peach); --cushion-shade: var(--clay-peach-shade); }
-.ds-cushion[data-tone="mint"] { --cushion-top: var(--clay-mint-top); --cushion: var(--clay-mint); --cushion-shade: var(--clay-mint-shade); }
-.ds-cushion[data-tone="sky"] { --cushion-top: var(--clay-sky-top); --cushion: var(--clay-sky); --cushion-shade: var(--clay-sky-shade); }
-.ds-cushion[data-tone="lemon"] { --cushion-top: var(--clay-lemon-top); --cushion: var(--clay-lemon); --cushion-shade: var(--clay-lemon-shade); }
-.ds-cushion[data-tone="lilac"] { --cushion-top: var(--clay-lilac-top); --cushion: var(--clay-lilac); --cushion-shade: var(--clay-lilac-shade); }
+.ds-cushion[data-tone="navy"] { --cushion-top: var(--harbor-navy-top); --cushion: var(--harbor-navy); --cushion-shade: var(--harbor-navy-shade); color: #fff; }
+.ds-cushion[data-tone="peach"] { --cushion-top: var(--harbor-peach-top); --cushion: var(--harbor-peach); --cushion-shade: var(--harbor-peach-shade); }
+.ds-cushion[data-tone="mint"] { --cushion-top: var(--harbor-mint-top); --cushion: var(--harbor-mint); --cushion-shade: var(--harbor-mint-shade); }
+.ds-cushion[data-tone="sky"] { --cushion-top: var(--harbor-sky-top); --cushion: var(--harbor-sky); --cushion-shade: var(--harbor-sky-shade); }
+.ds-cushion[data-tone="lemon"] { --cushion-top: var(--harbor-lemon-top); --cushion: var(--harbor-lemon); --cushion-shade: var(--harbor-lemon-shade); }
+.ds-cushion[data-tone="lilac"] { --cushion-top: var(--harbor-lilac-top); --cushion: var(--harbor-lilac); --cushion-shade: var(--harbor-lilac-shade); }
 /* An inert cushion: white with greyed content, for an action that isn't available yet. */
 .ds-cushion[data-tone="idle"] { color: #a3adb1; cursor: not-allowed; }
 .ds-cushion[data-size="xs"] { gap: 6px; height: 34px; padding: 0 12px; border-radius: 11px; font-size: 13px; }
@@ -45,7 +45,7 @@
 .ds-well {
   border-radius: 16px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
 }
 
 /* A card: a white surface lifted off the page. */
@@ -53,7 +53,7 @@
   overflow: hidden;
   border-radius: 20px;
   background: #fff;
-  box-shadow: var(--clay-card-shadow);
+  box-shadow: var(--harbor-card-shadow);
 }
 
 /* A pill: a short frosted label laid over a picture or a coloured band. */
@@ -206,8 +206,8 @@ a.ds-step:hover { background: rgba(255, 255, 255, 0.85); color: var(--ds-ink); }
   width: var(--tick-size, 20px);
   height: var(--tick-size, 20px);
   border-radius: calc(var(--tick-size, 20px) * 0.34);
-  background: var(--clay-mint);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--clay-mint-shade);
+  background: var(--harbor-mint);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--harbor-mint-shade);
   color: var(--ds-ink);
 }
 
@@ -244,7 +244,7 @@ a.ds-step:hover { background: rgba(255, 255, 255, 0.85); color: var(--ds-ink); }
   font-weight: 800;
 }
 
-/* A band: the clay header of a card, in the colour `data-clay` picks. */
+/* A band: the header of a card, in the colour `data-tint` picks. */
 .ds-band {
   position: relative;
   overflow: hidden;
@@ -253,8 +253,8 @@ a.ds-step:hover { background: rgba(255, 255, 255, 0.85); color: var(--ds-ink); }
   gap: 16px;
   min-height: 92px;
   padding: 0 22px;
-  background: var(--clay);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--clay-shade);
+  background: var(--harbor);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--harbor-shade);
 }
 /* A sheen sweeping across a surface while work is under way. */
 .ds-sheen {
@@ -279,7 +279,7 @@ a.ds-step:hover { background: rgba(255, 255, 255, 0.85); color: var(--ds-ink); }
   box-shadow: 0 2px 3px -1px rgba(10, 37, 48, 0.3);
 }
 
-/* An avatar: a clay face in a round frame (CrewAvatar), and a team of them overlapping (CrewStack). */
+/* An avatar: a face in a round frame (CrewAvatar), and a team of them overlapping (CrewStack). */
 .ds-avatar {
   position: relative;
   display: inline-flex;
@@ -288,7 +288,7 @@ a.ds-step:hover { background: rgba(255, 255, 255, 0.85); color: var(--ds-ink); }
   height: var(--avatar-size, 30px);
   overflow: hidden;
   border-radius: 50%;
-  background: radial-gradient(circle at 34% 28%, var(--clay-top) 0%, var(--clay) 52%, var(--clay-deep) 100%);
+  background: radial-gradient(circle at 34% 28%, var(--harbor-top) 0%, var(--harbor) 52%, var(--harbor-deep) 100%);
   box-shadow: 0 0 0 2px #fff, 0 4px 8px -4px rgba(10, 37, 48, 0.35);
 }
 .ds-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -297,8 +297,8 @@ a.ds-step:hover { background: rgba(255, 255, 255, 0.85); color: var(--ds-ink); }
 .ds-crew { display: inline-flex; flex: none; align-items: center; }
 .ds-crew > .ds-avatar + .ds-avatar { margin-left: calc(var(--avatar-size, 30px) * -0.26); }
 
-/* A word pressed into clay (ClayWord): a lit lower edge, and the face shaded from deep to light. */
-.ds-clay-word {
+/* A word pressed into a tile (HarborWord): a lit lower edge, and the face shaded from deep to light. */
+.ds-harbor-word {
   position: relative;
   display: inline-block;
   font-family: var(--ds-display);
@@ -309,16 +309,16 @@ a.ds-step:hover { background: rgba(255, 255, 255, 0.85); color: var(--ds-ink); }
   white-space: nowrap;
   transition: filter 0.4s ease, opacity 0.4s ease;
 }
-.ds-clay-word[data-size="lg"] { font-size: 64px; }
-.ds-clay-word[data-size="md"] { font-size: 50px; }
-.ds-clay-word[data-size="sm"] { font-size: 40px; }
-.ds-clay-word[data-clay="peach"] { --word-1: #f4a285; --word-2: #e98a68; --word-3: #d7714f; }
-.ds-clay-word[data-clay="lilac"] { --word-1: #bbaaf6; --word-2: #a592ec; --word-3: #8c77db; }
-.ds-clay-word[data-clay="sky"] { --word-1: #8fd6e3; --word-2: #72c3d3; --word-3: #58aebf; }
-.ds-clay-word[data-clay="lemon"] { --word-1: #f4cc5e; --word-2: #e6b843; --word-3: #d2a12e; }
-.ds-clay-word[data-clay="mint"] { --word-1: #97d9b1; --word-2: #7cc898; --word-3: #62b37f; }
-.ds-clay-word-back { display: block; color: transparent; text-shadow: 0 2px 0 rgba(255, 255, 255, 0.75), 0 -1px 0 rgba(10, 37, 48, 0.1); }
-.ds-clay-word-face {
+.ds-harbor-word[data-size="lg"] { font-size: 64px; }
+.ds-harbor-word[data-size="md"] { font-size: 50px; }
+.ds-harbor-word[data-size="sm"] { font-size: 40px; }
+.ds-harbor-word[data-tint="peach"] { --word-1: #f4a285; --word-2: #e98a68; --word-3: #d7714f; }
+.ds-harbor-word[data-tint="lilac"] { --word-1: #bbaaf6; --word-2: #a592ec; --word-3: #8c77db; }
+.ds-harbor-word[data-tint="sky"] { --word-1: #8fd6e3; --word-2: #72c3d3; --word-3: #58aebf; }
+.ds-harbor-word[data-tint="lemon"] { --word-1: #f4cc5e; --word-2: #e6b843; --word-3: #d2a12e; }
+.ds-harbor-word[data-tint="mint"] { --word-1: #97d9b1; --word-2: #7cc898; --word-3: #62b37f; }
+.ds-harbor-word-back { display: block; color: transparent; text-shadow: 0 2px 0 rgba(255, 255, 255, 0.75), 0 -1px 0 rgba(10, 37, 48, 0.1); }
+.ds-harbor-word-face {
   position: absolute;
   top: 0;
   left: 0;

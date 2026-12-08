@@ -924,7 +924,7 @@
   padding: 20px 22px 22px;
   border-radius: 24px;
   background: #fff;
-  box-shadow: var(--clay-card-shadow);
+  box-shadow: var(--harbor-card-shadow);
 }
 /* The facts and outcome line up under the title, past the agent's face. */
 .run-sum { display: flex; flex-direction: column; gap: 14px; padding-left: 58px; }
@@ -1031,9 +1031,9 @@
   color: var(--ds-body);
 }
 .run-mark[data-tone="sky"] { background: linear-gradient(180deg, #a9d7ff 0%, #6aa8f0 100%); color: #fff; }
-.run-mark[data-tone="mint"] { background: linear-gradient(180deg, var(--clay-mint-top) 0%, var(--clay-mint-deep) 100%); color: #1f6b45; }
-.run-mark[data-tone="lemon"] { background: linear-gradient(180deg, var(--clay-lemon-top) 0%, var(--clay-lemon-deep) 100%); color: #5c4a12; }
-.run-mark[data-tone="peach"] { background: linear-gradient(180deg, var(--clay-peach-top) 0%, var(--clay-peach-deep) 100%); color: #6a3320; }
+.run-mark[data-tone="mint"] { background: linear-gradient(180deg, var(--harbor-mint-top) 0%, var(--harbor-mint-deep) 100%); color: #1f6b45; }
+.run-mark[data-tone="lemon"] { background: linear-gradient(180deg, var(--harbor-lemon-top) 0%, var(--harbor-lemon-deep) 100%); color: #5c4a12; }
+.run-mark[data-tone="peach"] { background: linear-gradient(180deg, var(--harbor-peach-top) 0%, var(--harbor-peach-deep) 100%); color: #6a3320; }
 .run-mark[data-tone="lilac"] { background: linear-gradient(180deg, #c9b8ff 0%, #8f74ef 100%); color: #fff; }
 .run-mark[data-tone="well"] { color: var(--ds-body); }
 .run-card, .run-box { min-width: 0; border-radius: 16px; background: #fff; box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.08), 0 3px 6px -4px rgba(10, 37, 48, 0.2); }

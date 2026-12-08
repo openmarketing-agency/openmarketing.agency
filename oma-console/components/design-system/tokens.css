@@ -1,4 +1,4 @@
-/* Design-system tokens: the display face, the clay palette, the shared shadows and easing. Every screen reads these. */
+/* Design-system tokens: the display face, the palette, the shared shadows and easing. Every screen reads these. */
 
 @font-face {
   font-family: "Bricolage Grotesque";
@@ -29,29 +29,29 @@
   --ds-rule: #f0ede7;
   --ds-live: #2e9e62;
 
-  /* Each clay colour: a top and bottom stop for cushions, and the tint its shadow takes. */
-  --clay-peach: #ffb59a;    --clay-peach-top: #ffd6c6;  --clay-peach-shade: rgba(214, 110, 74, 0.38);
-  --clay-sky: #a7e4ee;      --clay-sky-top: #d0f2f7;    --clay-sky-shade: rgba(40, 150, 170, 0.34);
-  --clay-mint: #aee6c4;     --clay-mint-top: #d3f3df;   --clay-mint-shade: rgba(40, 140, 90, 0.32);
-  --clay-lemon: #ffe18e;    --clay-lemon-top: #fff0bf;  --clay-lemon-shade: rgba(190, 150, 30, 0.34);
-  --clay-lilac: #d2c6ff;    --clay-lilac-top: #e7e0ff;  --clay-lilac-shade: rgba(110, 85, 210, 0.32);
-  --clay-navy: #2e5262;     --clay-navy-top: #4a6d7c;   --clay-navy-shade: rgba(10, 37, 48, 0.42);
-  /* The deepest stop, for round clay such as avatars and trail stops. */
-  --clay-peach-deep: #f39a78; --clay-sky-deep: #83d2e1; --clay-mint-deep: #8dd5aa;
-  --clay-lemon-deep: #f4cc5e; --clay-lilac-deep: #bbaaf6;
+  /* Each colour: a top and bottom stop for cushions, and the tint its shadow takes. */
+  --harbor-peach: #ffb59a;    --harbor-peach-top: #ffd6c6;  --harbor-peach-shade: rgba(214, 110, 74, 0.38);
+  --harbor-sky: #a7e4ee;      --harbor-sky-top: #d0f2f7;    --harbor-sky-shade: rgba(40, 150, 170, 0.34);
+  --harbor-mint: #aee6c4;     --harbor-mint-top: #d3f3df;   --harbor-mint-shade: rgba(40, 140, 90, 0.32);
+  --harbor-lemon: #ffe18e;    --harbor-lemon-top: #fff0bf;  --harbor-lemon-shade: rgba(190, 150, 30, 0.34);
+  --harbor-lilac: #d2c6ff;    --harbor-lilac-top: #e7e0ff;  --harbor-lilac-shade: rgba(110, 85, 210, 0.32);
+  --harbor-navy: #2e5262;     --harbor-navy-top: #4a6d7c;   --harbor-navy-shade: rgba(10, 37, 48, 0.42);
+  /* The deepest stop, for round pieces such as avatars and trail stops. */
+  --harbor-peach-deep: #f39a78; --harbor-sky-deep: #83d2e1; --harbor-mint-deep: #8dd5aa;
+  --harbor-lemon-deep: #f4cc5e; --harbor-lilac-deep: #bbaaf6;
 
-  --clay-card-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.03), 0 14px 28px -20px rgba(10, 37, 48, 0.28),
+  --harbor-card-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.03), 0 14px 28px -20px rgba(10, 37, 48, 0.28),
     0 2px 6px -3px rgba(10, 37, 48, 0.1), 0 0 0 1px rgba(10, 37, 48, 0.05);
-  --clay-well-shadow: inset 0 2px 5px rgba(10, 37, 48, 0.1), inset 0 1px 1px rgba(10, 37, 48, 0.06),
+  --harbor-well-shadow: inset 0 2px 5px rgba(10, 37, 48, 0.1), inset 0 1px 1px rgba(10, 37, 48, 0.06),
     inset 0 -1px 0 rgba(255, 255, 255, 0.9);
   --spring: cubic-bezier(0.3, 1.6, 0.5, 1);
   --soft: cubic-bezier(0.45, 0, 0.55, 1);
   --out: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-/* `data-clay` picks a clay colour for any surface that reads --clay, --clay-top, --clay-deep and --clay-shade. */
-[data-clay="peach"] { --clay: var(--clay-peach); --clay-top: var(--clay-peach-top); --clay-deep: var(--clay-peach-deep); --clay-shade: var(--clay-peach-shade); }
-[data-clay="sky"] { --clay: var(--clay-sky); --clay-top: var(--clay-sky-top); --clay-deep: var(--clay-sky-deep); --clay-shade: var(--clay-sky-shade); }
-[data-clay="mint"] { --clay: var(--clay-mint); --clay-top: var(--clay-mint-top); --clay-deep: var(--clay-mint-deep); --clay-shade: var(--clay-mint-shade); }
-[data-clay="lemon"] { --clay: var(--clay-lemon); --clay-top: var(--clay-lemon-top); --clay-deep: var(--clay-lemon-deep); --clay-shade: var(--clay-lemon-shade); }
-[data-clay="lilac"] { --clay: var(--clay-lilac); --clay-top: var(--clay-lilac-top); --clay-deep: var(--clay-lilac-deep); --clay-shade: var(--clay-lilac-shade); }
+/* `data-tint` picks a colour for any surface that reads --harbor, --harbor-top, --harbor-deep and --harbor-shade. */
+[data-tint="peach"] { --harbor: var(--harbor-peach); --harbor-top: var(--harbor-peach-top); --harbor-deep: var(--harbor-peach-deep); --harbor-shade: var(--harbor-peach-shade); }
+[data-tint="sky"] { --harbor: var(--harbor-sky); --harbor-top: var(--harbor-sky-top); --harbor-deep: var(--harbor-sky-deep); --harbor-shade: var(--harbor-sky-shade); }
+[data-tint="mint"] { --harbor: var(--harbor-mint); --harbor-top: var(--harbor-mint-top); --harbor-deep: var(--harbor-mint-deep); --harbor-shade: var(--harbor-mint-shade); }
+[data-tint="lemon"] { --harbor: var(--harbor-lemon); --harbor-top: var(--harbor-lemon-top); --harbor-deep: var(--harbor-lemon-deep); --harbor-shade: var(--harbor-lemon-shade); }
+[data-tint="lilac"] { --harbor: var(--harbor-lilac); --harbor-top: var(--harbor-lilac-top); --harbor-deep: var(--harbor-lilac-deep); --harbor-shade: var(--harbor-lilac-shade); }

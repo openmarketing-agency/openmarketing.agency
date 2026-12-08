@@ -3,7 +3,7 @@
 import { ArrowUpRight } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { ClayDialog, Cushion } from "@/components/design-system";
+import { HarborDialog, Cushion } from "@/components/design-system";
 import type { WordPressBrandPreview } from "@/lib/apps";
 import { appsClient, appsError } from "@/lib/apps-client";
 
@@ -69,7 +69,7 @@ export function AppBrandDialog({ onClose, restoreFocus }: { onClose: () => void;
   const colors = preview?.brand.colors;
   const deployment = preview?.deployment;
   const ready = deployment?.state === "running";
-  return <ClayDialog title="Brand design for WordPress" busy={applying} onClose={onClose}
+  return <HarborDialog title="Brand design for WordPress" busy={applying} onClose={onClose}
     onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
     description="Restyles the WordPress landing page and blog with your saved brand. Posts and pages are not changed.">
     {loading && <p className="ds-note" role="status">Reading the brand…</p>}
@@ -113,5 +113,5 @@ export function AppBrandDialog({ onClose, restoreFocus }: { onClose: () => void;
       <Cushion type="button" size="control" disabled={applying} onClick={onClose}>Close</Cushion>
       {!applied && <Cushion type="button" tone="navy" size="control" disabled={!ready || applying || loading} onClick={() => void apply()}>Apply brand design</Cushion>}
     </div>
-  </ClayDialog>;
+  </HarborDialog>;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { ClayDialog, Cushion } from "@/components/design-system";
+import { HarborDialog, Cushion } from "@/components/design-system";
 import type { AppOperation, LocalApp } from "@/lib/apps";
 import { AppsApiError, appsClient, appsError } from "@/lib/apps-client";
 import "./apps-manager.css";
@@ -61,7 +61,7 @@ export function InstallConfirm({ app, valid = true, onClose, onAccepted, restore
     }
   }
 
-  return <ClayDialog title={<>Install {app.name}?</>} busy={pending} onClose={close}
+  return <HarborDialog title={<>Install {app.name}?</>} busy={pending} onClose={close}
     onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
     description={<>This installs {app.name} and anything it needs on your OMA host. It won’t connect the app to any campaign.</>}>
     <form onSubmit={install} className="ds-group">
@@ -82,5 +82,5 @@ export function InstallConfirm({ app, valid = true, onClose, onAccepted, restore
         </Cushion>}
       </div>
     </form>
-  </ClayDialog>;
+  </HarborDialog>;
 }

@@ -1,8 +1,8 @@
-/** How a drafted campaign looks on the onboarding screens: its clay colour, its object, and a short word for its tile. */
+/** How a drafted campaign looks on the onboarding screens: its colour, its object, and a short word for its tile. */
 
-import type { ClayTone, ObjectName } from "@/components/design-system";
+import type { HarborTone, ObjectName } from "@/components/design-system";
 
-const looks: { tone: ClayTone; object: ObjectName }[] = [
+const looks: { tone: HarborTone; object: ObjectName }[] = [
   { tone: "peach", object: "boat" }, { tone: "lilac", object: "wheel" }, { tone: "sky", object: "posts" },
   { tone: "lemon", object: "lighthouse" }, { tone: "mint", object: "beacon" },
 ];
@@ -12,8 +12,8 @@ export function campaignLook(index: number) {
   return looks[index % looks.length];
 }
 
-/** A saved campaign's clay colour, from its place in the workspace's list: its dashboard card and page share it. */
-const savedTones: ClayTone[] = ["lilac", "sky", "lemon", "peach", "mint"];
+/** A saved campaign's colour, from its place in the workspace's list: its dashboard card and page share it. */
+const savedTones: HarborTone[] = ["lilac", "sky", "lemon", "peach", "mint"];
 export function campaignTone(index: number) {
   return savedTones[Math.max(0, index) % savedTones.length];
 }

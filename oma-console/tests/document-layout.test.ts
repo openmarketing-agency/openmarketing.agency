@@ -29,13 +29,13 @@ const composedProgram = [
   'guide = MarkDownRenderer("[guide](https://example.com/brand)")',
 ].join("\n");
 
-test("covers a record with its saved artwork, else its clay object, beside its mark and palette", () => {
+test("covers a record with its saved artwork, else its object, beside its mark and palette", () => {
   const render = (props: Partial<ComponentProps<typeof RecordCover>>) => renderToStaticMarkup(createElement(RecordCover, {
     kind: "brand", name: "Fernway", description: "Coffee subscriptions", ...props,
   }));
   assert.match(render({}), /src="\/design-system\/objects\/brand.webp"/);
   assert.match(render({ kind: "playbook" }), /src="\/design-system\/objects\/playbook.webp"/);
-  assert.doesNotMatch(render({}), /record-cover-tile/, "no mark, no tile: the clay object already says what this is");
+  assert.doesNotMatch(render({}), /record-cover-tile/, "no mark, no tile: the object already says what this is");
   const brand = { mark: "/api/workspace/brands/fernway/logos/mark", assetsHref: "/workspace/brands/fernway?view=assets",
     palette: [["Forest", "#2F5D50"]] as [string, string][] };
   const marked = render(brand);

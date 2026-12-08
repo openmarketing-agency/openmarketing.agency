@@ -4,7 +4,7 @@ import type { ThemeProviderProps } from "@openuidev/dashboard-library";
 
 /**
  * Lines draw in ink for the series that matters and deeper pastels for the rest. Bars, areas and their legend
- * swatches take the light clay pastels instead; workspace-analytics.css maps each series to its pastel.
+ * swatches take the light pastels instead; workspace-analytics.css maps each series to its pastel.
  */
 export const analyticsTheme: ThemeProviderProps["lightTheme"] = {
   page: "transparent", surface: "#fff", surfaceSubtle: "#fbf8f3",

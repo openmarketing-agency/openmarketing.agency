@@ -50,8 +50,8 @@ test("lists an agent-saved campaign without a bundled fallback", () => {
   assert.match(html, /Retail search/);
   assert.match(html, /href="\/campaigns\/seo"/);
   assert.doesNotMatch(html, /href="\/campaigns\/social-media"|Mission owner/);
-  // Each card is marked by its campaign's word in clay, as on the onboarding plan, not a picture.
-  assert.match(html, /class="camp-band" data-clay="lilac">.*<span class="ds-clay-word-face">SEO<\/span>/);
+  // Each card is marked by its campaign's word on a tile, as on the onboarding plan, not a picture.
+  assert.match(html, /class="camp-band" data-tint="lilac">.*<span class="ds-harbor-word-face">SEO<\/span>/);
   assert.doesNotMatch(html, /<img/);
 });
 
@@ -59,7 +59,7 @@ test("a campaign name no pattern knows takes its word from the description", () 
   const html = renderLibrary({
     saved: [{ ...summary, id: "pulse", name: "Presentation Pulse", description: "A daily newsletter on the presentation industry." }],
   });
-  assert.match(html, /<span class="ds-clay-word-face">Email<\/span>/);
+  assert.match(html, /<span class="ds-harbor-word-face">Email<\/span>/);
 });
 
 test("shows a campaign's crew as its agents' faces and a count", () => {

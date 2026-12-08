@@ -1,4 +1,4 @@
-/** Agents as clay faces: one face, or an overlapping stack of a team with its lead first. */
+/** Agents as faces: one face, or an overlapping stack of a team with its lead first. */
 
 import type { CSSProperties } from "react";
 
@@ -39,7 +39,7 @@ export function roleLabel(role: string) {
 export function CrewAvatar({ role, size = 30, className, title }: { role: string; size?: number; className?: string; title?: string }) {
   const face = crew[crewFace(role)];
   return (
-    <span className={cn("ds-avatar", className)} data-clay={face.tone} title={title ?? roleLabel(role)}
+    <span className={cn("ds-avatar", className)} data-tint={face.tone} title={title ?? roleLabel(role)}
       style={{ "--avatar-size": `${size}px` } as CSSProperties}>
       {/* Small decorative pictures from public/; next/image would add nothing here. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}

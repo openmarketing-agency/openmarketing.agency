@@ -333,7 +333,7 @@ export function HermesChat({
       {panel ? <header className="chat-page-heading chat-ask-heading">
         {/* Beside the page: the megaphone, the title, four faces and a button to take the page. Taking the page: a big
             title, the whole crew and "Back to overview", as the full-page design draws it. */}
-        {/* Decorative clay object from public/. */}
+        {/* Decorative object from public/. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {compact && <img src={objects.posts.src ?? undefined} alt="" aria-hidden="true" className="chat-ask-art" />}
         {compact ? <h2 id={headingId}>Ask the agents</h2> : <h1 id={headingId}>Ask the agents</h1>}

@@ -1,5 +1,5 @@
 /**
- * Connect a campaign's tools before it starts. Each tool is a clay card: connect it through Composio, run it on your own
+ * Connect a campaign's tools before it starts. Each tool is a card: connect it through Composio, run it on your own
  * server, or keep the External MCP it already uses. Every tool is needed; Start opens once they are all connected.
  */
 
@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Check } from "lucide-react";
 
 import type { changeCampaignRunAction, saveCampaignIntegrationConnectionAction } from "@/app/actions/workspace";
-import { Cushion, objects, type ClayTone } from "@/components/design-system";
+import { Cushion, objects, type HarborTone } from "@/components/design-system";
 import { ToolLogo } from "@/components/tool-logo";
 import { composioConnectUrl, localAppPreview, toolConnected, toolStep, toolVia, toolWay, type ToolWay } from "@/lib/campaign-tools-view";
 import { readToolsLaterCookie, toolsLaterCookieValue } from "@/lib/tools-later";
@@ -21,8 +21,8 @@ type Save = typeof saveCampaignIntegrationConnectionAction;
 type StartRun = typeof changeCampaignRunAction;
 export type ConnectCampaign = { id: string; name: string; revision?: string; installed: boolean; running: boolean };
 
-/** Each card's clay ring, in turn. */
-const tones: ClayTone[] = ["peach", "lilac", "sky", "mint", "lemon"];
+/** Each card's ring, in turn. */
+const tones: HarborTone[] = ["peach", "lilac", "sky", "mint", "lemon"];
 
 export function CampaignConnect({ campaign, initial, save, startRun }: {
   campaign: ConnectCampaign;
@@ -82,7 +82,7 @@ export function CampaignConnect({ campaign, initial, save, startRun }: {
       <main className="cnx-main">
         <div className="cnx-title">
           <span className="cnx-object" aria-hidden="true">
-            {/* A decorative clay object from public/; next/image would add nothing here. */}
+            {/* A decorative object from public/; next/image would add nothing here. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="ds-bob" src={objects.connect.src ?? undefined} alt="" />
             <span className="cnx-object-shadow" />
@@ -160,7 +160,7 @@ function StartControl({ campaign, revision, startRun, onStarted }: {
 }
 
 function ConnectCard({ row, status, tone, campaignId, revision, busy, save, refresh }: {
-  row: ToolIntegration; status: CampaignToolConnections; tone: ClayTone; campaignId: string; revision?: string;
+  row: ToolIntegration; status: CampaignToolConnections; tone: HarborTone; campaignId: string; revision?: string;
   busy: boolean; save: Save; refresh: () => Promise<void>;
 }) {
   const local = localAppPreview(row);
@@ -209,7 +209,7 @@ function ConnectCard({ row, status, tone, campaignId, revision, busy, save, refr
   return (
     <article className="cnx-card" data-on={done || undefined}>
       <span className="cnx-tile">
-        <span className="cnx-ring" data-clay={tone}><span className="cnx-ball"><ToolLogo row={row} letterClass="cnx-letter" /></span></span>
+        <span className="cnx-ring" data-tint={tone}><span className="cnx-ball"><ToolLogo row={row} letterClass="cnx-letter" /></span></span>
         {done && <span className="cnx-tick ds-pop" aria-hidden="true"><Check size={14} strokeWidth={3} /></span>}
       </span>
       <strong className="cnx-name">{name}</strong>

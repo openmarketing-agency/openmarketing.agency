@@ -1,4 +1,4 @@
-/** The design system's button: a clay cushion in one of the palette's tones. Pass `asChild` to give a link the same look. */
+/** The design system's button: a cushion in one of the palette's tones. Pass `asChild` to give a link the same look. */
 
 import { Slot } from "@radix-ui/react-slot";
 import type { ComponentProps } from "react";

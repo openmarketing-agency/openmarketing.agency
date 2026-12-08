@@ -19,7 +19,7 @@
   padding: 24px 26px;
   border-radius: 22px;
   background: #fff;
-  box-shadow: var(--clay-card-shadow);
+  box-shadow: var(--harbor-card-shadow);
   color: var(--ds-muted);
   font-size: 15px;
   line-height: 1.5;
@@ -37,7 +37,7 @@
   border-radius: 20px;
   box-sizing: border-box;
   background: #fff;
-  box-shadow: var(--clay-card-shadow);
+  box-shadow: var(--harbor-card-shadow);
   color: var(--ds-ink);
   text-decoration: none;
   transition: transform 0.25s var(--spring);
@@ -52,7 +52,7 @@
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  background: radial-gradient(circle at 34% 28%, var(--clay-lilac-top) 0%, var(--clay-lilac) 60%, var(--clay-lilac-deep) 100%);
+  background: radial-gradient(circle at 34% 28%, var(--harbor-lilac-top) 0%, var(--harbor-lilac) 60%, var(--harbor-lilac-deep) 100%);
   box-shadow: inset 0 -3px 5px rgba(0, 0, 0, 0.08), inset 0 2px 3px rgba(255, 255, 255, 0.55), 0 6px 12px -8px rgba(10, 37, 48, 0.5);
   color: var(--ds-ink);
 }

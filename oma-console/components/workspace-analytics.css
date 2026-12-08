@@ -118,13 +118,13 @@
    styles after ours, so overrides carry the page class for weight. ── */
 
 .analytics-canvas {
-  --clay-card: inset 0 -2px 0 rgba(10, 37, 48, 0.03), 0 14px 28px -20px rgba(10, 37, 48, 0.28), 0 2px 6px -3px rgba(10, 37, 48, 0.1), 0 0 0 1px rgba(10, 37, 48, 0.05);
-  --clay-sunk: inset 0 2px 5px rgba(10, 37, 48, 0.1), inset 0 1px 1px rgba(10, 37, 48, 0.06), inset 0 -1px 0 rgba(255, 255, 255, 0.9);
-  --clay-key: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 3px 6px -4px rgba(10, 37, 48, 0.4), 0 0 0 1px rgba(10, 37, 48, 0.06);
-  --clay-ball: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 3px 6px -3px rgba(10, 37, 48, 0.4), 0 0 0 1px rgba(10, 37, 48, 0.06);
-  --clay-tint: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 1px rgba(10, 37, 48, 0.03);
-  --clay-groove: #ece7df;
-  --clay-groove-shadow: inset 0 1px 2px rgba(10, 37, 48, 0.14);
+  --harbor-card: inset 0 -2px 0 rgba(10, 37, 48, 0.03), 0 14px 28px -20px rgba(10, 37, 48, 0.28), 0 2px 6px -3px rgba(10, 37, 48, 0.1), 0 0 0 1px rgba(10, 37, 48, 0.05);
+  --harbor-sunk: inset 0 2px 5px rgba(10, 37, 48, 0.1), inset 0 1px 1px rgba(10, 37, 48, 0.06), inset 0 -1px 0 rgba(255, 255, 255, 0.9);
+  --harbor-key: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 3px 6px -4px rgba(10, 37, 48, 0.4), 0 0 0 1px rgba(10, 37, 48, 0.06);
+  --harbor-ball: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 3px 6px -3px rgba(10, 37, 48, 0.4), 0 0 0 1px rgba(10, 37, 48, 0.06);
+  --harbor-tint: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 1px rgba(10, 37, 48, 0.03);
+  --harbor-groove: #ece7df;
+  --harbor-groove-shadow: inset 0 1px 2px rgba(10, 37, 48, 0.14);
   /* The light pastels bars, areas and their legend swatches take, one per series. */
   --bar-1: #a7e4ee; --bar-2: #ffb59a; --bar-3: #aee6c4; --bar-4: #d2c6ff;
   --bar-5: #ffe18e; --bar-6: #83d2e1; --bar-7: #cfc8bd; --bar-8: #f39a78;
@@ -163,7 +163,7 @@
   border: 0;
   border-radius: 16px;
   background: #eee9e1;
-  box-shadow: var(--clay-sunk);
+  box-shadow: var(--harbor-sunk);
   backdrop-filter: none;
 }
 .workspace-analytics .analytics-canvas :is(.openui-dashboard-filterbar-items, .openui-dashboard-filter-group) { gap: 8px; }
@@ -175,7 +175,7 @@
   border: 0;
   border-radius: 12px;
   background: #fff;
-  box-shadow: var(--clay-key);
+  box-shadow: var(--harbor-key);
   color: var(--ds-ink);
   font-size: 13.5px;
   font-weight: 700;
@@ -194,7 +194,7 @@
   border: 0;
   border-radius: 50%;
   background: #fff;
-  box-shadow: var(--clay-ball);
+  box-shadow: var(--harbor-ball);
   transform: none;
 }
 /* The chevron rides inside the ball. */
@@ -246,7 +246,7 @@
   text-align: start;
 }
 
-/* Cards: white clay cards on the tray, the title in the display face. */
+/* Cards: white cards on the tray, the title in the display face. */
 .workspace-analytics .analytics-canvas .openui-dashboard-row { gap: 16px; }
 .workspace-analytics .analytics-canvas .openui-dashboard-card {
   gap: 14px;
@@ -254,7 +254,7 @@
   border: 0;
   border-radius: 24px;
   background: #fff;
-  box-shadow: var(--clay-card);
+  box-shadow: var(--harbor-card);
 }
 .workspace-analytics .analytics-canvas .openui-dashboard-card-title {
   color: var(--ds-ink);
@@ -285,7 +285,7 @@
   border: 0;
   border-radius: 24px;
   background: #fff;
-  box-shadow: var(--clay-card);
+  box-shadow: var(--harbor-card);
 }
 .workspace-analytics .analytics-canvas .openui-dashboard-kpis-row { position: relative; gap: 0; }
 .workspace-analytics .analytics-canvas .openui-dashboard-kpis-row + .openui-dashboard-kpis-row { margin: 0; border: 0; }
@@ -299,8 +299,8 @@
   height: 3px;
   border: 0;
   border-radius: 3px;
-  background: var(--clay-groove);
-  box-shadow: var(--clay-groove-shadow);
+  background: var(--harbor-groove);
+  box-shadow: var(--harbor-groove-shadow);
 }
 .workspace-analytics .analytics-canvas .openui-dashboard-kpi-cell { position: relative; border: 0; }
 .workspace-analytics .analytics-canvas .openui-dashboard-kpi-cell + .openui-dashboard-kpi-cell::before {
@@ -313,8 +313,8 @@
   width: 3px;
   border: 0;
   border-radius: 3px;
-  background: var(--clay-groove);
-  box-shadow: var(--clay-groove-shadow);
+  background: var(--harbor-groove);
+  box-shadow: var(--harbor-groove-shadow);
 }
 /* Label on top, the figure with its change pill beside it, then what it is compared with. */
 .workspace-analytics .analytics-canvas .openui-dashboard-kpi-cell .openui-dashboard-kpi,
@@ -372,7 +372,7 @@
   padding: 0 9px 0 7px;
   border-radius: 999px;
   background: #f1ede6;
-  box-shadow: var(--clay-tint);
+  box-shadow: var(--harbor-tint);
   color: var(--ds-body);
   font-size: 12.5px;
   font-weight: 800;
@@ -389,7 +389,7 @@
   padding: 12px 12px 6px;
   border-radius: 18px;
   background: #f4f2ee;
-  box-shadow: var(--clay-sunk);
+  box-shadow: var(--harbor-sunk);
 }
 .workspace-analytics .analytics-canvas .recharts-cartesian-axis-tick-value { font-size: 11px; font-weight: 700; }
 .workspace-analytics .analytics-canvas .recharts-cartesian-grid line { stroke-dasharray: 2 5; stroke-width: 1.5; }
@@ -426,7 +426,7 @@
 /* A legend with one series repeats the card title. */
 .workspace-analytics .analytics-canvas .openui-dashboard-legend:not(:has(> :nth-child(2))) { display: none; }
 
-/* Query states: a soft paper well with a clay object. Nothing yet is an island, a filter that hid everything
+/* Query states: a soft paper well with an object. Nothing yet is an island, a filter that hid everything
    a spyglass, and a failed load a pufferfish. */
 .workspace-analytics .analytics-canvas .openui-dashboard-empty:not([data-state="loading"]) {
   display: flex;

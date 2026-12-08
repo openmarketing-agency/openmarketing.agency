@@ -83,7 +83,7 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
       {ask && <ListingQuestions key={ask.listings.map(({ id, revision }) => `${id}:${revision}`).join()} campaignId={campaignId} ask={ask} update={update} />}
       <section className="cmp-waiting" aria-labelledby="cmp-waiting-h">
         <div className="cmp-section-head">
-          {/* Decorative clay objects from public/; next/image would add nothing here. */}
+          {/* Decorative objects from public/; next/image would add nothing here. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={objects.boat.src ?? undefined} alt="" aria-hidden="true" className="cmp-head-art" style={{ height: 36 }} />
           <h2 id="cmp-waiting-h" className="cmp-h2">Waiting for you</h2>

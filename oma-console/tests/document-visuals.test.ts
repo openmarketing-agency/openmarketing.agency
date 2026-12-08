@@ -92,7 +92,7 @@ test("only comparable finite nonnegative literal amounts can share a scale", () 
   assert.match(mixed, /<strong>2 days<\/strong>/);
 });
 
-test("callouts carry the clay object for their tone and keep an error as an error", () => {
+test("callouts carry the object for their tone and keep an error as an error", () => {
   const html = render([
     'root = Stack([info, failed, plain])',
     'info = Callout("info", "Goal", "Ten helpful replies a week.")',

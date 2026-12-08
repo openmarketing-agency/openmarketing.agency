@@ -14,7 +14,7 @@ import { CampaignProgress } from "@/components/campaign-progress";
 import { CampaignModeSettings } from "@/components/campaign-mode-settings";
 import { CampaignSettings } from "@/components/campaign-settings";
 import { CampaignTools } from "@/components/campaign-tools";
-import { ClayWord, Cushion, type ClayTone } from "@/components/design-system";
+import { HarborWord, Cushion, type HarborTone } from "@/components/design-system";
 import { WorkspaceAnalytics } from "@/components/workspace-analytics";
 import { campaignLifecycleLabel } from "@/components/workspace-records";
 import type { CampaignKanbanStatus, SavedCampaign } from "@/lib/server/agent-workspace";
@@ -49,8 +49,8 @@ export function CampaignDetail({
   dashboard: ReactNode;
   agents: ReactNode;
   agentNames: Record<string, string>;
-  /** The campaign's clay colour, the same as its card on the dashboard. */
-  tone: ClayTone;
+  /** The campaign's colour, the same as its card on the dashboard. */
+  tone: HarborTone;
   /** How many drafts wait for approval, shown on the Overview tab. */
   waiting: number;
 }) {
@@ -123,7 +123,7 @@ export function CampaignDetail({
     <div className="cmp-page campaign-detail">
       <div className="cmp-top">
         <div className="cmp-head">
-          <span className="cmp-word" data-clay={tone}><span className="ds-wake"><ClayWord word={campaignWord(name, description)} tone={tone} /></span></span>
+          <span className="cmp-word" data-tint={tone}><span className="ds-wake"><HarborWord word={campaignWord(name, description)} tone={tone} /></span></span>
           <h1>{name}</h1>
           <span className="cmp-status" data-state={deploymentState}>
             {running && <i className="ds-live" aria-hidden="true" />}{deploymentState}

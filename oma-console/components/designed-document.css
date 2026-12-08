@@ -1,7 +1,7 @@
 /* Styles the OpenUI document canvas, its generation controls, and the saved prompt inspector. */
 
 @import "./document-visuals.css";
-@import "./openui-clay.css";
+@import "./openui-harbor.css";
 
 .designed-document { --document-tint: var(--accent); display: grid; gap: 12px; min-width: 0; }
 /* Brand pages keep the theme's ink and accent. A brand color can be too light to read as text or as a rule
@@ -62,7 +62,7 @@
   .designed-document-bar button { min-height: 44px; }
 }
 
-/* OpenUI's own tokens follow the clay palette, so anything the clay rules in openui-clay.css don't restyle still matches. */
+/* OpenUI's own tokens follow the palette, so anything the rules in openui-harbor.css don't restyle still matches. */
 .openui-document {
   container: document-design / inline-size;
   min-width: 0;
@@ -112,7 +112,7 @@
   --openui-shadow-s: none;
   --openui-shadow-m: none;
   --openui-shadow-l: none;
-  /* Clay type runs at the face's own spacing. */
+  /* Type runs at the face's own spacing. */
   --openui-text-body-default-heavy-letter-spacing: normal;
   --openui-text-body-default-letter-spacing: normal;
   --openui-text-body-lg-heavy-letter-spacing: normal;

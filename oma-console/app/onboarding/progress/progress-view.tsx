@@ -13,7 +13,7 @@ import { useActionState, useEffect, useId, useState, type CSSProperties, type Re
 
 import { retryProjectSetup } from "@/app/actions/project-setup";
 import {
-  ChannelChip, CrewStack, Cushion, mascots, objects, Scene, type ClayTone, type ObjectName,
+  ChannelChip, CrewStack, Cushion, mascots, objects, Scene, type HarborTone, type ObjectName,
 } from "@/components/design-system";
 import { MarkdownContent } from "@/components/workspace-document";
 import { remainingLabel, researchRemaining } from "@/lib/onboarding-eta";
@@ -25,7 +25,7 @@ import { campaignCount, campaignLook } from "../campaign-look";
 import { OnboardingHeader } from "../onboarding-header";
 import { useNow, useOnboardingProgress, useTabTitle } from "../use-onboarding-progress";
 
-type StepLook = { title: string; promise: string; tone: ClayTone; object: ObjectName };
+type StepLook = { title: string; promise: string; tone: HarborTone; object: ObjectName };
 
 const looks: Record<StepId, StepLook> = {
   brand: { title: "Your brand", promise: "What you sell, who it’s for, and where you show up", tone: "lemon", object: "brand" },
@@ -225,7 +225,7 @@ function Voyage({ steps, ready, started }: { steps: ResearchStep[]; ready: boole
 }
 
 function StepObject({ name, motion }: { name: ObjectName; motion: "ds-bob" | "ds-pop" }) {
-  // eslint-disable-next-line @next/next/no-img-element -- a decorative clay object from public/
+  // eslint-disable-next-line @next/next/no-img-element -- a decorative object from public/
   return <img className={`flow-step-object ${motion}`} src={objects[name].src ?? undefined} alt="" aria-hidden="true" />;
 }
 
@@ -237,7 +237,7 @@ function StepCard({ step, index, now, finding, source }: {
     return (
       <article key="waiting" className="flow-step ds-well ds-card-in" data-state="waiting">
         <span className="flow-step-thumb" aria-hidden="true">
-          {/* eslint-disable-next-line @next/next/no-img-element -- a decorative clay object from public/ */}
+          {/* eslint-disable-next-line @next/next/no-img-element -- a decorative object from public/ */}
           <img src={objects[look.object].src ?? undefined} alt="" />
         </span>
         <div className="flow-step-titles">
@@ -253,7 +253,7 @@ function StepCard({ step, index, now, finding, source }: {
   if (step.state === "running") {
     return (
       <article key="running" className="flow-step ds-card ds-card-in" data-state="running" aria-busy="true">
-        <header className="ds-band" data-clay={look.tone}>
+        <header className="ds-band" data-tint={look.tone}>
           <span className="ds-sheen" aria-hidden="true" />
           <StepObject name={look.object} motion="ds-bob" />
           <div className="flow-step-titles">
@@ -279,7 +279,7 @@ function StepCard({ step, index, now, finding, source }: {
   if (step.state === "blocked") {
     return (
       <article key="blocked" className="flow-step ds-card ds-card-in" data-state="blocked">
-        <header className="ds-band" data-clay={look.tone}>
+        <header className="ds-band" data-tint={look.tone}>
           <StepObject name={look.object} motion="ds-pop" />
           <div className="flow-step-titles">
             <span className="flow-step-number">{number(index)}</span>
@@ -297,7 +297,7 @@ function StepCard({ step, index, now, finding, source }: {
   const length = took(step);
   return (
     <article key="done" className="flow-step ds-card" data-state="done">
-      <header className="ds-band" data-clay={look.tone}>
+      <header className="ds-band" data-tint={look.tone}>
         <StepObject name={look.object} motion="ds-pop" />
         <div className="flow-step-titles">
           <span className="flow-step-number">{number(index)}</span>
@@ -324,7 +324,7 @@ function Findings({ id, finding }: { id: StepId; finding?: Finding }) {
 
   const groups = finding.groups.filter(({ items }) => items.length);
   if (id === "search") {
-    const tones: ClayTone[] = ["lilac", "sky", "lemon"];
+    const tones: HarborTone[] = ["lilac", "sky", "lemon"];
     return (
       <>
         <p className={finding.summary ? "flow-lead" : undefined}>
@@ -334,7 +334,7 @@ function Findings({ id, finding }: { id: StepId; finding?: Finding }) {
           <Section label="Your pages">
             <ul className="flow-grid">
               {finding.stats.map((stat, index) => (
-                <li key={stat.label} className="flow-stat" data-clay={tones[index % tones.length]}>
+                <li key={stat.label} className="flow-stat" data-tint={tones[index % tones.length]}>
                   <strong>{stat.value}</strong><span>{stat.label}</span>
                 </li>
               ))}
@@ -390,7 +390,7 @@ function Findings({ id, finding }: { id: StepId; finding?: Finding }) {
   if (id === "market") {
     const facts = groups.find(({ label }) => label === "Key facts")?.items ?? [];
     const meaning = groups.find(({ label }) => label !== "Key facts")?.items ?? [];
-    const tones: ClayTone[] = ["sky", "lemon", "lilac"];
+    const tones: HarborTone[] = ["sky", "lemon", "lilac"];
     return (
       <>
         {finding.summary && <p className="flow-lead">{finding.summary}</p>}
@@ -398,7 +398,7 @@ function Findings({ id, finding }: { id: StepId; finding?: Finding }) {
           <Section label="Market size">
             <ul className="flow-grid">
               {finding.stats.map((stat, index) => (
-                <li key={stat.label} className="flow-stat" data-clay={tones[index % tones.length]}>
+                <li key={stat.label} className="flow-stat" data-tint={tones[index % tones.length]}>
                   <strong>{stat.value}</strong><span>{stat.label}</span>{stat.note && <em>{stat.note}</em>}
                 </li>
               ))}
@@ -468,8 +468,8 @@ function CampaignRows({ campaigns }: { campaigns: CampaignPreview[] }) {
           const look = campaignLook(index);
           return (
             <li key={campaign.id}>
-              <span className="flow-campaign-tile" data-clay={look.tone} aria-hidden="true">
-                {/* eslint-disable-next-line @next/next/no-img-element -- a decorative clay object from public/ */}
+              <span className="flow-campaign-tile" data-tint={look.tone} aria-hidden="true">
+                {/* eslint-disable-next-line @next/next/no-img-element -- a decorative object from public/ */}
                 <img src={objects[look.object].src ?? undefined} alt="" />
               </span>
               <div>

@@ -6,7 +6,7 @@
   padding: 12px 14px;
   border-radius: 16px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
   color: var(--ds-body);
   scroll-margin-top: var(--workbench-header, 0px);
 }
@@ -48,8 +48,8 @@
 }
 
 .agent-activity-state[data-working="true"] {
-  background: linear-gradient(180deg, var(--clay-mint-top) 0%, var(--clay-mint) 140%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 4px 10px -8px var(--clay-mint-shade);
+  background: linear-gradient(180deg, var(--harbor-mint-top) 0%, var(--harbor-mint) 140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 4px 10px -8px var(--harbor-mint-shade);
   color: var(--ds-ink);
 }
 

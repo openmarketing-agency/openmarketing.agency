@@ -9,7 +9,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 
-export function ClayDialog({ title, description, onClose, busy = false, width, onCloseAutoFocus, children }: {
+export function HarborDialog({ title, description, onClose, busy = false, width, onCloseAutoFocus, children }: {
   title: ReactNode;
   description?: ReactNode;
   onClose: () => void;

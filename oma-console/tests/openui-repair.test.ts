@@ -74,7 +74,7 @@ const brand = [
   "",
   "- Forest `#2F5D50`: primary",
   "- Cream #FFF: backgrounds",
-  "- Clay rgb(217, 142, 74): accents",
+  "- Terracotta rgb(217, 142, 74): accents",
   "- Hex code for Moss: 6b8f71",
   "- Ink #171717CC: body text",
   "- Sky blue for links",
@@ -89,8 +89,8 @@ test("reads document colors in every common notation", () => {
 test("keeps grounded swatches, drops invented ones, and never fails the page over a color", () => {
   const swatches = (colors: string) => 'root = Stack([palette], "column", "xl")\npalette = ColorSwatches([' + colors + "])";
   const mixed = validateDocumentLayout(swatches(
-    '{name: "Forest", hex: "#2f5d50"}, {name: "Cream", hex: "#FFF"}, {name: "Clay", hex: "D98E4A"}, {name: "Sky", hex: "#87CEEB", usage: "Links"}'), brand);
-  assert.match(mixed, /\{name: "Forest", hex: "#2f5d50"\}, \{name: "Cream", hex: "#FFFFFF"\}, \{name: "Clay", hex: "#D98E4A"\}\]\)/);
+    '{name: "Forest", hex: "#2f5d50"}, {name: "Cream", hex: "#FFF"}, {name: "Terracotta", hex: "D98E4A"}, {name: "Sky", hex: "#87CEEB", usage: "Links"}'), brand);
+  assert.match(mixed, /\{name: "Forest", hex: "#2f5d50"\}, \{name: "Cream", hex: "#FFFFFF"\}, \{name: "Terracotta", hex: "#D98E4A"\}\]\)/);
   assert.doesNotMatch(mixed, /Sky|87CEEB/);
 
   // With no stated code left, the palette becomes a text list of the named colors.

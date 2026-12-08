@@ -3,7 +3,7 @@
 import { Lock } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 
-import { ClayDialog, Cushion } from "@/components/design-system";
+import { HarborDialog, Cushion } from "@/components/design-system";
 import type { AppConfig, LocalApp } from "@/lib/apps";
 import { appsClient, appsError } from "@/lib/apps-client";
 
@@ -167,7 +167,7 @@ export function AppConfigDialog({ app, onClose, restoreFocus }: {
   }
 
   const last = config?.last_config;
-  return <ClayDialog title={<>Settings for {app.name}</>} busy={saving} onClose={onClose}
+  return <HarborDialog title={<>Settings for {app.name}</>} busy={saving} onClose={onClose}
     onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
     description={<>Saved on this host and applied to {app.name} directly. Campaign agents can change these too, but they can’t read saved passwords.</>}>
     {loading && <p className="ds-note" role="status">Loading settings…</p>}
@@ -181,5 +181,5 @@ export function AppConfigDialog({ app, onClose, restoreFocus }: {
       <Cushion type="button" size="control" disabled={saving} onClick={onClose}>Close</Cushion>
       {config && !loading && <Cushion type="submit" form={formId} tone="navy" size="control" disabled={saving}>Save</Cushion>}
     </div>
-  </ClayDialog>;
+  </HarborDialog>;
 }

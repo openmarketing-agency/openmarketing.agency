@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, Download, LoaderCircle, RefreshCw } from "lucide-react";
 
-import { ClayDialog, Cushion, logos } from "@/components/design-system";
+import { HarborDialog, Cushion, logos } from "@/components/design-system";
 import type { AppInventory, AppOperation, AppPlanRequest, LocalApp } from "@/lib/apps";
 import { AppsApiError, appsClient, appsError, type AppPreview } from "@/lib/apps-client";
 import { appCardActions, appState, usedBy, type AppsSelection } from "@/lib/apps-view";
@@ -256,7 +256,7 @@ function AppReview({ choice, onClose, onAccepted }: {
     }
   }
 
-  return <ClayDialog title={title} busy={pending} onClose={onClose}
+  return <HarborDialog title={title} busy={pending} onClose={onClose}
     onCloseAutoFocus={(event) => { event.preventDefault(); focusAppsHeading(); }}
     description={choice.action === "remove" ? "The host will stop and remove this deployment without purging its data. Campaign connections must be switched or disconnected first."
       : choice.action === "init" ? "Review what OMA will configure on this host. Nothing changes until you start setup."
@@ -277,5 +277,5 @@ function AppReview({ choice, onClose, onAccepted }: {
         </Cushion>}
       </div>
     </form>
-  </ClayDialog>;
+  </HarborDialog>;
 }

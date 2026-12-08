@@ -1,4 +1,4 @@
-/* The campaigns page, drawn from "Navigation 4 · slim object rail": a large heading, a filter strip, and a clay card per campaign. Layout only; surfaces come from the design system. */
+/* The campaigns page, drawn from "Navigation 4 · slim object rail": a large heading, a filter strip, and a card per campaign. Layout only; surfaces come from the design system. */
 
 .camp-page {
   box-sizing: border-box;
@@ -36,7 +36,7 @@
   padding: 5px;
   border-radius: 999px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
 }
 .camp-tabs button {
   height: 40px;
@@ -64,7 +64,7 @@
   overflow: hidden;
   border-radius: 28px;
   background: #fff;
-  box-shadow: var(--clay-card-shadow);
+  box-shadow: var(--harbor-card-shadow);
   transition: transform 0.18s ease, box-shadow 0.18s ease;
 }
 .camp-card:hover { transform: translateY(-3px); }
@@ -77,9 +77,9 @@
   justify-content: center;
   height: 172px;
   padding-top: 18px;
-  background: linear-gradient(180deg, var(--clay-top) 0%, var(--clay) 55%);
+  background: linear-gradient(180deg, var(--harbor-top) 0%, var(--harbor) 55%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -2px 0 rgba(10, 37, 48, 0.06),
-    0 6px 12px -8px var(--clay-shade), 0 1px 2px var(--clay-shade);
+    0 6px 12px -8px var(--harbor-shade), 0 1px 2px var(--harbor-shade);
 }
 .camp-status { position: absolute; top: 16px; left: 16px; z-index: 3; }
 .camp-pill {
@@ -95,13 +95,13 @@
   font-weight: 800;
 }
 .camp-pill[data-state="running"] {
-  background: var(--clay-mint);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--clay-mint-shade);
+  background: var(--harbor-mint);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--harbor-mint-shade);
   color: var(--ds-ink);
 }
 .camp-live { width: 8px; height: 8px; border-radius: 50%; background: var(--ds-live); animation: camp-pulse 1.6s ease-out infinite; }
-/* A draft from onboarding: its clay word sits still and faded until the agents have set it up. */
-.camp-pill[data-state="draft"] { background: var(--clay-lemon); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--clay-lemon-shade); color: #5c4a12; }
+/* A draft from onboarding: its word sits still and faded until the agents have set it up. */
+.camp-pill[data-state="draft"] { background: var(--harbor-lemon); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--harbor-lemon-shade); color: #5c4a12; }
 .camp-card[data-draft] .camp-hop { opacity: 0.55; filter: saturate(0.7); }
 .camp-card[data-draft="preparing"] .camp-hop { opacity: 0.8; }
 .camp-draft {
@@ -109,7 +109,7 @@
   padding: 11px 14px;
   border-radius: 14px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
   color: var(--ds-body);
   font-size: 13.5px;
   font-weight: 600;
@@ -134,7 +134,7 @@
   overflow-wrap: normal;
 }
 .camp-crew { font-size: 14px; }
-/* The crew line: the agents' clay faces and how many there are. */
+/* The crew line: the agents' faces and how many there are. */
 .camp-team { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; color: var(--ds-ink); font-size: 14px; font-weight: 700; }
 .camp-note { color: var(--ds-muted); font-size: 14px; }
 .camp-error { margin: 0; color: #b0412a; font-size: 13px; font-weight: 600; }
@@ -149,9 +149,9 @@
   padding: 3px;
   border-radius: 999px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
 }
-.camp-bar > span { background: var(--clay); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--clay-shade); }
+.camp-bar > span { background: var(--harbor); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--harbor-shade); }
 .camp-bar > span:first-child { border-radius: 999px 0 0 999px; }
 .camp-bar > span:last-child { border-radius: 0 999px 999px 0; }
 .camp-bar > span:only-child { border-radius: 999px; }
@@ -161,8 +161,8 @@
   width: 10px;
   height: 10px;
   border-radius: 3px;
-  background: var(--clay);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--clay-shade);
+  background: var(--harbor);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--harbor-shade);
 }
 
 .camp-actions { display: flex; gap: 10px; margin-top: auto; padding-top: 6px; }
@@ -181,7 +181,7 @@
   min-height: 300px;
   border-radius: 28px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
   color: var(--ds-ink);
   font-size: 17px;
   text-align: center;
@@ -198,9 +198,9 @@
   width: 64px;
   height: 64px;
   border-radius: 20px;
-  background: linear-gradient(180deg, var(--clay-peach-top) 0%, var(--clay-peach) 55%);
+  background: linear-gradient(180deg, var(--harbor-peach-top) 0%, var(--harbor-peach) 55%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -2px 0 rgba(10, 37, 48, 0.06),
-    0 6px 12px -8px var(--clay-peach-shade), 0 1px 2px var(--clay-peach-shade);
+    0 6px 12px -8px var(--harbor-peach-shade), 0 1px 2px var(--harbor-peach-shade);
 }
 .camp-new-label { font-weight: 400; }
 .camp-new-hint { padding: 0 20px; color: var(--ds-muted); font-size: 14px; font-weight: 500; }

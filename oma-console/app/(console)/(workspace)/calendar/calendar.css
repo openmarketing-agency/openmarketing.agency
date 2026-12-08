@@ -1,4 +1,4 @@
-/* The publication calendar on the clay kit: a white month card, toned post chips, and the open post in its own card. */
+/* The publication calendar on the kit: a white month card, toned post chips, and the open post in its own card. */
 
 .calendar-page {
   display: grid;
@@ -35,7 +35,7 @@
   font-weight: 800;
 }
 .calendar-campaigns a:hover { color: var(--ds-ink); }
-.calendar-campaigns a[aria-current="page"] { background: var(--ds-well); box-shadow: var(--clay-well-shadow); color: var(--ds-ink); }
+.calendar-campaigns a[aria-current="page"] { background: var(--ds-well); box-shadow: var(--harbor-well-shadow); color: var(--ds-ink); }
 .calendar-campaigns a:focus-visible { outline: 2px solid var(--ds-link); outline-offset: 2px; }
 
 .calendar-note { margin: 0; color: var(--ds-muted); font-size: 13.5px; }
@@ -50,7 +50,7 @@
   padding: 14px;
   border-radius: 24px;
   background: #fff;
-  box-shadow: var(--clay-card-shadow);
+  box-shadow: var(--harbor-card-shadow);
 }
 .calendar-weekday { padding: 4px 8px 6px; color: var(--ds-faint); font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
 .calendar-day {
@@ -124,7 +124,7 @@
   padding: 18px 20px 20px;
   border-radius: 24px;
   background: #fff;
-  box-shadow: var(--clay-card-shadow);
+  box-shadow: var(--harbor-card-shadow);
 }
 .calendar-detail-heading { display: flex; align-items: center; justify-content: space-between; }
 .calendar-detail h2 { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; font-family: var(--ds-display); font-size: 19px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
@@ -142,7 +142,7 @@
 .calendar-schedule .ds-input { width: auto; max-width: 100%; height: 40px; }
 .calendar-schedule p { margin: 0; }
 
-.calendar-unscheduled { display: grid; gap: 10px; padding: 20px 22px; border-radius: 24px; background: #fff; box-shadow: var(--clay-card-shadow); }
+.calendar-unscheduled { display: grid; gap: 10px; padding: 20px 22px; border-radius: 24px; background: #fff; box-shadow: var(--harbor-card-shadow); }
 .calendar-unscheduled h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-family: var(--ds-display); font-size: 19px; font-weight: 800; }
 .calendar-unscheduled h2 span { padding: 1px 8px; border-radius: 999px; background: var(--ds-well); box-shadow: inset 0 1px 2px rgba(10, 37, 48, 0.08); color: var(--ds-body); font-family: Figtree, system-ui, sans-serif; font-size: 12px; font-weight: 800; }
 .calendar-unscheduled > p { margin: 0; color: var(--ds-muted); font-size: 14px; line-height: 1.5; }

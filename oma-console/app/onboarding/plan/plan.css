@@ -78,7 +78,7 @@
   width: 72px;
   height: 72px;
   border-radius: 50%;
-  background: radial-gradient(circle at 34% 28%, var(--clay-top) 0%, var(--clay) 60%, var(--clay-deep) 100%);
+  background: radial-gradient(circle at 34% 28%, var(--harbor-top) 0%, var(--harbor) 60%, var(--harbor-deep) 100%);
   box-shadow: inset 0 -4px 7px rgba(0, 0, 0, 0.08), inset 0 2px 3px rgba(255, 255, 255, 0.55), 0 0 0 6px #fff,
     0 12px 18px -10px rgba(10, 37, 48, 0.45);
   transition: transform 0.25s var(--spring);
@@ -99,8 +99,8 @@
   align-items: center;
   justify-content: center;
   height: 124px;
-  background: var(--clay);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--clay-shade);
+  background: var(--harbor);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 2px var(--harbor-shade);
 }
 .flow-camp-tile > .ds-wake { display: inline-block; }
 .flow-camp-yours {
@@ -217,7 +217,7 @@
   border: 2px dashed rgba(10, 37, 48, 0.2);
   border-radius: 20px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
   color: var(--ds-ink);
   font: inherit;
   text-align: center;
@@ -284,7 +284,7 @@
   border-radius: 24px;
   box-sizing: border-box;
   background: #fff;
-  box-shadow: var(--clay-card-shadow);
+  box-shadow: var(--harbor-card-shadow);
 }
 .flow-pc-head { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid #eeeae4; }
 .flow-pc-head > div { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
@@ -459,7 +459,7 @@
   border-radius: 14px;
   padding: 14px 16px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
   color: var(--ds-ink);
   font: inherit;
   font-size: 15px;

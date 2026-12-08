@@ -167,7 +167,7 @@ function AgentPage({ agent, team, campaign, context, link, onRefresh }: {
         </span>
       </div>
       <article className="agt-card agt-hero" aria-labelledby="agt-h">
-        <span className="agt-fig" data-clay={crew[crewFace(role)].tone}><CrewFigure role={role} height={112} /></span>
+        <span className="agt-fig" data-tint={crew[crewFace(role)].tone}><CrewFigure role={role} height={112} /></span>
         <div className="agt-hero-copy">
           <h2 id="agt-h" className="agt-h">{label}<Status status={current.status} pill /></h2>
           {agent.description && <p className="agt-d">{agent.description}</p>}

@@ -1,4 +1,4 @@
-/** The campaigns page: every saved campaign as a clay card, filtered by whether it's running. */
+/** The campaigns page: every saved campaign as a card, filtered by whether it's running. */
 
 "use client";
 
@@ -8,7 +8,7 @@ import { ArrowRight, Bot, ClipboardList, Link2 } from "lucide-react";
 
 import type { changeCampaignRunAction } from "@/app/actions/workspace";
 import { campaignTone, campaignWord } from "@/app/onboarding/campaign-look";
-import { ClayWord, CrewStack, Cushion } from "@/components/design-system";
+import { HarborWord, CrewStack, Cushion } from "@/components/design-system";
 import { OnboardingBanner } from "@/components/onboarding-banner";
 import type { CampaignKanbanStatus } from "@/lib/server/agent-workspace";
 import type { OnboardingProgress } from "@/lib/server/onboarding-progress";
@@ -165,7 +165,7 @@ function CampaignCard({ campaign, index, changeRun, draft }: {
   const running = status === "Running";
   return (
     <article className="camp-card" data-draft={draft}>
-      <div className="camp-band" data-clay={tone}>
+      <div className="camp-band" data-tint={tone}>
         <span className="camp-status">
           {draft
             ? <span className="camp-pill" data-state="draft">
@@ -175,7 +175,7 @@ function CampaignCard({ campaign, index, changeRun, draft }: {
               ? <span className="camp-pill" data-state="running"><span className="camp-live" />Running</span>
               : <span className="camp-pill">{status}</span>}
         </span>
-        <span className="camp-hop"><span className="ds-wake"><ClayWord word={campaignWord(name, description)} tone={tone} /></span></span>
+        <span className="camp-hop"><span className="ds-wake"><HarborWord word={campaignWord(name, description)} tone={tone} /></span></span>
       </div>
       <div className="camp-body">
         <h3>{name}</h3>
@@ -203,7 +203,7 @@ const kanbanMessages = {
   unavailable: "Status unavailable",
 };
 
-/** The campaign's agents as up to three clay faces and a count, such as "5 agents". */
+/** The campaign's agents as up to three faces and a count, such as "5 agents". */
 function CampaignTeam({ team }: { team: string[] }) {
   return (
     <span className="camp-team">
@@ -231,10 +231,10 @@ function TaskBar({ kanban }: { kanban?: CampaignKanbanStatus }) {
   return (
     <div className="camp-tasks">
       <div className="camp-bar" role="img" aria-label={parts.map(({ value, label }) => `${value} ${label}`).join(", ")}>
-        {parts.map(({ label, tone, value }) => <span key={label} data-clay={tone} style={{ flex: value }} />)}
+        {parts.map(({ label, tone, value }) => <span key={label} data-tint={tone} style={{ flex: value }} />)}
       </div>
       <div className="camp-legend" aria-hidden="true">
-        {parts.map(({ label, tone, value }) => <span key={label}><span data-clay={tone} />{value} {label}</span>)}
+        {parts.map(({ label, tone, value }) => <span key={label}><span data-tint={tone} />{value} {label}</span>)}
       </div>
     </div>
   );

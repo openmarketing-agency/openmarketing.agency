@@ -1,4 +1,4 @@
-/* Motion: the springs and idle loops that make the clay feel alive. All of it stops for reduced motion. */
+/* Motion: the springs and idle loops that make the screens feel alive. All of it stops for reduced motion. */
 
 @keyframes ds-spin { to { transform: rotate(360deg); } }
 @keyframes ds-pulse {

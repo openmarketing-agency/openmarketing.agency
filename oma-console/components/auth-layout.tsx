@@ -1,4 +1,4 @@
-/** Account access over the harbour: one clay card with the form, and what the workspace is for beneath it. */
+/** Account access over the harbour: one card with the form, and what the workspace is for beneath it. */
 
 import { ArrowRight, Bot, ClipboardCheck, Megaphone } from "lucide-react";
 import Link from "next/link";
@@ -33,7 +33,7 @@ export function AuthLayout({ register = false, children }: { register?: boolean;
         <ol className="auth-workflow" aria-label="Campaign workflow">
           {workflow.map(({ label, detail, icon: Icon, tone }) => (
             <li key={label}>
-              <span className="auth-workflow-icon" data-clay={tone}><Icon size={17} strokeWidth={2.4} aria-hidden="true" /></span>
+              <span className="auth-workflow-icon" data-tint={tone}><Icon size={17} strokeWidth={2.4} aria-hidden="true" /></span>
               <div><strong>{label}</strong><span>{detail}</span></div>
             </li>
           ))}

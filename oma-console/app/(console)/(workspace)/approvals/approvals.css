@@ -1,4 +1,4 @@
-/* The review queue and the paired draft editor and chat, on the clay kit: white cards, pressed-in wells, toned pills. */
+/* The review queue and the paired draft editor and chat, on the kit: white cards, pressed-in wells, toned pills. */
 
 .approvals-page {
   display: flex;
@@ -51,7 +51,7 @@
   padding: 14px 18px;
   border-radius: 20px;
   background: #fff;
-  box-shadow: var(--clay-card-shadow);
+  box-shadow: var(--harbor-card-shadow);
 }
 .approvals-count { display: flex; align-items: center; gap: 8px; color: var(--ds-ink); font-size: 13.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .approvals-filters,
@@ -65,7 +65,7 @@
 }
 .approvals-pending { margin-left: 4px; color: var(--ds-muted); font-weight: 600; }
 .approvals-filters label { display: grid; gap: 4px; color: var(--ds-muted); font-size: 13px; font-weight: 700; }
-.approvals-filters select { min-height: 40px; padding: 6px 10px; border: 0; border-radius: 12px; background: var(--ds-well); box-shadow: var(--clay-well-shadow); color: var(--ds-ink); font: inherit; font-size: 13.5px; cursor: pointer; }
+.approvals-filters select { min-height: 40px; padding: 6px 10px; border: 0; border-radius: 12px; background: var(--ds-well); box-shadow: var(--harbor-well-shadow); color: var(--ds-ink); font: inherit; font-size: 13.5px; cursor: pointer; }
 .approvals-filters select:focus-visible { outline: 2px solid var(--ds-link); outline-offset: 2px; }
 .approvals-page ::placeholder { color: #8a969b; }
 
@@ -97,7 +97,7 @@
   flex: 0 0 34px;
   height: 34px;
   border-radius: 50%;
-  background: radial-gradient(circle at 34% 28%, var(--clay-sky-top) 0%, var(--clay-sky) 60%, var(--clay-sky-deep) 100%);
+  background: radial-gradient(circle at 34% 28%, var(--harbor-sky-top) 0%, var(--harbor-sky) 60%, var(--harbor-sky-deep) 100%);
   color: var(--ds-ink);
 }
 .approval-draft-ident strong { display: block; font-size: 14px; font-weight: 800; overflow-wrap: anywhere; }
@@ -136,7 +136,7 @@
   padding: 28px 26px;
   border-radius: 22px;
   background: #fff;
-  box-shadow: var(--clay-card-shadow);
+  box-shadow: var(--harbor-card-shadow);
 }
 .approvals-empty p { margin: 0; color: var(--ds-muted); font-size: 15px; }
 .approvals-empty .ds-cushion { margin-top: 8px; }
@@ -151,7 +151,7 @@
 /* A campaign's own review: the draft beside a chat that edits it. */
 .approval-review-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(292px, 1fr); align-items: start; gap: 20px; }
 .approval-editor,
-.approval-chat { min-width: 0; border-radius: 22px; background: #fff; box-shadow: var(--clay-card-shadow); }
+.approval-chat { min-width: 0; border-radius: 22px; background: #fff; box-shadow: var(--harbor-card-shadow); }
 .approval-editor-heading,
 .approval-chat-heading { padding: 16px 20px 14px; border-bottom: 1px solid #eeeae4; }
 .approval-editor-heading { justify-content: space-between; }
@@ -261,7 +261,7 @@
 .approval-list { display: grid; gap: 20px; min-width: 0; }
 .publication-queue .approval-group { display: grid; gap: 10px; margin: 0; }
 .publication-queue .approval-group h2 { margin: 0; color: var(--ds-muted); font-size: 12px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
-.publication-queue .approval-group ul { display: grid; padding: 6px; border-radius: 22px; background: #fff; box-shadow: var(--clay-card-shadow); }
+.publication-queue .approval-group ul { display: grid; padding: 6px; border-radius: 22px; background: #fff; box-shadow: var(--harbor-card-shadow); }
 .publication-queue .approval-group li + li { margin-top: 2px; }
 .publication-queue .approval-group > .ds-cushion { justify-self: start; }
 .approval-list-item {
@@ -278,7 +278,7 @@
   cursor: pointer;
 }
 .approval-list-item:hover { background: #faf8f5; }
-.approval-list-item[aria-current] { background: var(--ds-well); box-shadow: var(--clay-well-shadow); }
+.approval-list-item[aria-current] { background: var(--ds-well); box-shadow: var(--harbor-well-shadow); }
 .approval-list-item:focus-visible { outline: 2px solid var(--ds-link); outline-offset: -2px; }
 .approval-list-text { display: grid; flex: 1; gap: 3px; min-width: 0; }
 .approval-list-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
@@ -296,7 +296,7 @@
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
-.approval-list-empty { margin: 0; padding: 14px 16px; border-radius: 16px; background: var(--ds-well); box-shadow: var(--clay-well-shadow); color: var(--ds-muted); font-size: 13.5px; }
+.approval-list-empty { margin: 0; padding: 14px 16px; border-radius: 16px; background: var(--ds-well); box-shadow: var(--harbor-well-shadow); color: var(--ds-muted); font-size: 13.5px; }
 
 .publication-review {
   position: sticky;
@@ -307,7 +307,7 @@
   max-height: calc(100dvh - var(--workbench-header, 0px) - 32px);
   border-radius: 24px;
   background: #fff;
-  box-shadow: var(--clay-card-shadow);
+  box-shadow: var(--harbor-card-shadow);
   overflow-wrap: anywhere;
 }
 .publication-review-empty { display: grid; justify-items: start; gap: 8px; padding: 28px 26px; }

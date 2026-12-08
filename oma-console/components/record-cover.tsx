@@ -1,6 +1,6 @@
 "use client";
 
-/** A brand or playbook's cover: a white clay card with its mark, name, description and palette, beside its artwork. */
+/** A brand or playbook's cover: a white card with its mark, name, description and palette, beside its artwork. */
 
 import Image from "next/image";
 import Link from "next/link";
@@ -57,7 +57,7 @@ export function RecordCover({ kind, name, description, artwork, mark, palette = 
     <header className="record-cover" data-kind={kind} data-art={showArtwork ? "shot" : showBoard ? "board" : "object"}>
       <div className="record-cover-copy">
         <div className="record-cover-id">
-          {/* The brand's own mark; without one, the artwork's clay object already says what this is. */}
+          {/* The brand's own mark; without one, the artwork's object already says what this is. */}
           {showMark && <span className="record-cover-tile" aria-hidden="true">
             <Image src={mark} alt="" width={34} height={34} unoptimized onError={() => setFailedMark(mark)} />
           </span>}
@@ -93,7 +93,7 @@ export function RecordCover({ kind, name, description, artwork, mark, palette = 
                 {board.font && <span className="record-board-type"><b>Aa</b>{board.font.name}</span>}
               </div>
             </div>
-            // Decorative clay object from public/.
+            // Decorative object from public/.
             // eslint-disable-next-line @next/next/no-img-element
             : <img src={object} alt="" className="record-cover-object" />}
       </div>

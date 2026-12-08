@@ -1,4 +1,4 @@
-/* The dashboard's onboarding status in clay: a coloured object, what's happening, and each step as a pebble. */
+/* The dashboard's onboarding status on the design kit: a coloured object, what's happening, and each step as a pebble. */
 
 .onb {
   position: relative;
@@ -10,7 +10,7 @@
   padding: 18px 22px 18px 18px;
   border-radius: 28px;
   background: #fff;
-  box-shadow: var(--clay-card-shadow);
+  box-shadow: var(--harbor-card-shadow);
   color: var(--ds-ink);
   font-family: Figtree, system-ui, sans-serif;
   animation: ds-rise 0.6s var(--spring) both;
@@ -22,15 +22,15 @@
   width: 84px;
   height: 84px;
   border-radius: 26px;
-  background: linear-gradient(180deg, var(--clay-top) 0%, var(--clay) 70%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -3px 0 rgba(10, 37, 48, 0.06), 0 8px 14px -10px var(--clay-shade);
+  background: linear-gradient(180deg, var(--harbor-top) 0%, var(--harbor) 70%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -3px 0 rgba(10, 37, 48, 0.06), 0 8px 14px -10px var(--harbor-shade);
 }
 .onb-art img { display: block; width: auto; max-width: 66px; height: 62px; object-fit: contain; }
 .onb-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .onb-eyebrow { color: var(--ds-muted); font-size: 12px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
 .onb-copy h2 { margin: 0; font-family: var(--ds-display); font-size: 22px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
 .onb-copy p { margin: 0; color: var(--ds-body); font-size: 14.5px; line-height: 1.45; }
-.onb[data-clay="peach"] .onb-copy p { color: #a33a1a; font-weight: 700; }
+.onb[data-tint="peach"] .onb-copy p { color: #a33a1a; font-weight: 700; }
 .onb-action.ds-cushion { height: 44px; padding: 0 18px; border-radius: 13px; font-size: 14px; white-space: nowrap; }
 .onb-dismiss {
   display: grid;
@@ -40,7 +40,7 @@
   border: 0;
   border-radius: 11px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
   color: var(--ds-muted);
   cursor: pointer;
 }
@@ -65,7 +65,7 @@
   padding: 0 12px 0 6px;
   border-radius: 999px;
   background: var(--ds-well);
-  box-shadow: var(--clay-well-shadow);
+  box-shadow: var(--harbor-well-shadow);
   color: #6b7a80;
   font-size: 13px;
   font-weight: 700;
@@ -86,19 +86,19 @@
 }
 .onb-step[data-state="done"] { color: var(--ds-ink); }
 .onb-step[data-state="done"] .onb-step-mark {
-  background: radial-gradient(circle at 34% 28%, #e2f8ea 0%, var(--clay-mint) 55%, #84d0a3 100%);
+  background: radial-gradient(circle at 34% 28%, #e2f8ea 0%, var(--harbor-mint) 55%, #84d0a3 100%);
   box-shadow: inset 0 -2px 3px rgba(0, 0, 0, 0.08), inset 0 1px 2px rgba(255, 255, 255, 0.6), 0 3px 6px -3px rgba(40, 140, 90, 0.6);
   color: #1f6b43;
   animation: ds-pop 0.5s var(--spring) both;
 }
 .onb-step[data-state="running"] {
-  background: linear-gradient(180deg, var(--clay-top) 0%, var(--clay) 70%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -2px 0 rgba(10, 37, 48, 0.06), 0 6px 12px -8px var(--clay-shade);
+  background: linear-gradient(180deg, var(--harbor-top) 0%, var(--harbor) 70%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -2px 0 rgba(10, 37, 48, 0.06), 0 6px 12px -8px var(--harbor-shade);
   color: var(--ds-ink);
 }
 .onb-step[data-state="running"] .onb-step-mark { background: #fff; box-shadow: 0 1px 2px rgba(10, 37, 48, 0.15); color: var(--ds-ink); }
 .onb-step[data-state="blocked"] { color: #a33a1a; }
-.onb-step[data-state="blocked"] .onb-step-mark { background: var(--clay-peach); box-shadow: none; color: #7a2a10; }
+.onb-step[data-state="blocked"] .onb-step-mark { background: var(--harbor-peach); box-shadow: none; color: #7a2a10; }
 
 @media (max-width: 700px) {
   .onb { grid-template-columns: auto minmax(0, 1fr); padding: 16px; }

@@ -7,14 +7,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
-import { Cushion, objects, type ClayTone, type ObjectName } from "@/components/design-system";
+import { Cushion, objects, type HarborTone, type ObjectName } from "@/components/design-system";
 import type { StepState } from "@/lib/onboarding-progress";
 import type { OnboardingProgress } from "@/lib/server/onboarding-progress";
 
 const pollMs = 5_000;
 
 type Step = { key: string; label: string; state: StepState };
-type Look = { tone: ClayTone; art: ObjectName; eyebrow: string };
+type Look = { tone: HarborTone; art: ObjectName; eyebrow: string };
 
 const looks = {
   research: { tone: "sky", art: "search", eyebrow: "Researching" },
@@ -133,9 +133,9 @@ function Banner({ look, title, text, count, steps, action, onDismiss }: {
   onDismiss?: () => void;
 }) {
   return (
-    <section className="onb" data-clay={look.tone} aria-live="polite" aria-label="Onboarding">
+    <section className="onb" data-tint={look.tone} aria-live="polite" aria-label="Onboarding">
       <span className="onb-art" aria-hidden="true">
-        {/* A decorative clay object from public/; next/image would add nothing here. */}
+        {/* A decorative object from public/; next/image would add nothing here. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className="ds-bob" src={objects[look.art].src ?? undefined} alt="" />
       </span>

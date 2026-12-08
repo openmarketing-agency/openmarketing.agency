@@ -1,13 +1,13 @@
 # Design system
 
 The console's design system, drawn on the "OMA Design System · Harbor" design canvas: Bricolage Grotesque
-headings over Figtree, pastel clay surfaces, and a few mascots that move. Screens are built from it in layers.
+headings over Figtree, pastel surfaces, and a few mascots that move. Screens are built from it in layers.
 
 | Layer | Where | Holds |
 | --- | --- | --- |
-| Tokens | `tokens.css` | Fonts, the ink and clay colours, shadows, easing. Nothing else defines a colour. |
-| Primitives | `primitives.css`, `motion.css`, `scene.css` | `ds-*` classes: cushion, well, card, pill, glass, tick, chip, band, sheen, beads, avatar, clay word, kbd, ring, live dot, quiet link, step pills, scenes, motion. `data-clay` picks a clay colour for any of them. |
-| Components | `*.tsx`, exported from `index.ts` | React parts with behaviour or variants: `Cushion`, `Scene`, `StepPills`, `CrewAvatar`, `CrewStack`, `ClayWord`, `ChannelChip`. |
+| Tokens | `tokens.css` | Fonts, the ink and colours, shadows, easing. Nothing else defines a colour. |
+| Primitives | `primitives.css`, `motion.css`, `scene.css` | `ds-*` classes: cushion, well, card, pill, glass, tick, chip, band, sheen, beads, avatar, word, kbd, ring, live dot, quiet link, step pills, scenes, motion. `data-tint` picks a colour for any of them. |
+| Components | `*.tsx`, exported from `index.ts` | React parts with behaviour or variants: `Cushion`, `Scene`, `StepPills`, `CrewAvatar`, `CrewStack`, `HarborWord`, `ChannelChip`. |
 | Art | `art.ts` → `public/design-system/` | Every picture by name, with the canvas blob it's exported from. |
 | Screens | next to their route, such as `app/onboarding/link.css`, `progress/research.css`, `plan/plan.css` | Layout only, prefixed by screen (`flow-*` for onboarding). |
 
