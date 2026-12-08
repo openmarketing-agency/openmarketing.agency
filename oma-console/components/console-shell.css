@@ -115,7 +115,7 @@
 .workbench-content, .workbench-single { scroll-margin-top: var(--workbench-header); }
 .workbench-content {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(20rem, 32%, 33rem);
+  grid-template-columns: minmax(0, 1fr) clamp(21rem, 32%, 34rem);
   align-items: start;
   min-width: 0;
 }
@@ -125,13 +125,18 @@
   container: workbench-main / inline-size;
   overflow-wrap: anywhere;
 }
+/* The chat: a white clay card floating at the right edge, mirroring the rail on the left. */
 .workbench-chat {
   position: sticky;
-  top: var(--workbench-header);
-  height: calc(100dvh - var(--workbench-header));
+  top: calc(var(--workbench-header) + 16px);
+  box-sizing: border-box;
+  height: calc(100dvh - var(--workbench-header) - 32px);
   min-width: 0;
-  border-inline-start: 1px solid var(--border);
-  background: var(--surface);
+  margin: 16px 16px 16px 0;
+  overflow: hidden;
+  border-radius: 28px;
+  background: #fff;
+  box-shadow: 0 24px 48px -24px rgba(10, 37, 48, 0.3), 0 2px 8px -4px rgba(10, 37, 48, 0.1), 0 0 0 1px rgba(10, 37, 48, 0.06);
   overflow-wrap: anywhere;
 }
 .workbench-chat .runtime-chat { height: 100%; }
@@ -145,8 +150,8 @@
 .workbench-chat-fold {
   position: absolute;
   z-index: 2;
-  top: 18px;
-  right: 16px;
+  top: 23px;
+  right: 18px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -160,18 +165,20 @@
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
-.workbench-chat-fold:hover { background: #f4f2ee; color: var(--ds-ink); }
+.workbench-chat-fold:hover { background: var(--ds-well); color: var(--ds-ink); }
 .workbench-chat-fold:focus-visible { outline: 2px solid var(--ds-ink); outline-offset: 2px; }
 
 /* Minimized: the chat folds into a strip at the right edge with a button to bring it back. It stays mounted. */
-.workbench[data-chat-minimized="true"] .workbench-content { grid-template-columns: minmax(0, 1fr) 64px; }
+/* The strip is as wide as the closed rail, so the page sits between two matching clay bars. */
+.workbench[data-chat-minimized="true"] .workbench-content { grid-template-columns: minmax(0, 1fr) 92px; }
 .workbench[data-chat-minimized="true"] .workbench-chat-body { display: none; }
 .workbench[data-chat-minimized="true"] .workbench-chat {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 14px;
-  padding-top: 16px;
+  height: auto;
+  padding: 16px 0 20px;
 }
 .workbench[data-chat-minimized="true"] .workbench-chat-fold {
   position: static;
@@ -220,7 +227,15 @@
   .workbench-menu svg { width: 20px; height: 20px; }
   .workbench-chat-toggle { min-height: 44px; }
   .workbench-content { display: block; }
-  .workbench-chat { position: static; display: none; border: 0; }
+  .workbench-chat {
+    position: static;
+    display: none;
+    height: calc(100dvh - var(--workbench-header));
+    margin: 0;
+    overflow: visible;
+    border-radius: 0;
+    box-shadow: none;
+  }
   .workbench[data-chat-open="true"] .workbench-content > .workbench-main { display: none; }
   .workbench[data-chat-open="true"] .workbench-chat { display: block; }
   /* Phones switch between the page and the chat with the top bar's button instead of minimizing. */
@@ -246,8 +261,8 @@
 .workbench-drawer .rail-account { margin-top: auto; }
 
 @media (max-width: 520px) {
-  .workbench-chat :is(.chat-page-heading, .runtime-chat-history, .runtime-messages, .runtime-composer) { padding-inline: 14px; }
-  .workbench-chat .runtime-message { max-width: 100%; padding-inline: 10px; }
+  .workbench-chat :is(.chat-page-heading, .runtime-chat-history, .runtime-messages) { padding-inline: 14px; }
+  .workbench-chat .runtime-message { max-width: 100%; }
 }
 
 /* Give the transcript and composer room to scroll when the keyboard or a short window reduces space. */
@@ -288,8 +303,10 @@
 .workbench-chat-toast [data-slot="button"] { width: 28px; height: 28px; }
 /* The asset a new chat is editing, above the composer. */
 .workbench-chat .chat-editing-asset {
-  display: flex; align-items: center; gap: 6px; margin: 0 0 6px; padding: 5px 8px; border: 1px solid var(--border);
-  border-radius: 7px; background: var(--raised); color: var(--muted); font-size: 12px;
+  display: flex; align-items: center; gap: 7px; margin: 0 16px -4px; padding: 7px 10px 7px 12px; border-radius: 12px;
+  background: linear-gradient(180deg, var(--clay-lilac-top) 0%, var(--clay-lilac) 160%); color: var(--ds-body); font-size: 13px; font-weight: 600;
 }
-.workbench-chat .chat-editing-asset strong { overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.workbench-chat .chat-editing-asset button { display: inline-flex; margin-left: auto; padding: 2px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.workbench-chat .chat-editing-asset strong { overflow: hidden; color: var(--ds-ink); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.workbench-chat .chat-editing-asset button {
+  display: inline-flex; margin-left: auto; padding: 4px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, 0.6); color: var(--ds-ink); cursor: pointer;
+}

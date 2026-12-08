@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import type { AgentPrompt as Prompt } from "@/lib/agent-chat";
-import { Button } from "@/components/ui/button";
+import { Cushion } from "@/components/design-system";
 import { Textarea } from "@/components/ui/textarea";
 
 export function HermesPrompt({ prompt, onAnswer, autoFocus = true }: {
@@ -62,8 +62,8 @@ export function HermesPrompt({ prompt, onAnswer, autoFocus = true }: {
           {prompt.description && <p>{prompt.description}</p>}
           <pre className="runtime-output">{prompt.command}</pre>
           <div className="runtime-actions">
-            <Button type="button" variant="outline" onClick={() => void answer("deny")}>Deny</Button>
-            <Button type="button" onClick={() => void answer("once")}>Approve once</Button>
+            <Cushion type="button" size="sm" onClick={() => void answer("deny")}>Deny</Cushion>
+            <Cushion type="button" size="sm" tone="navy" onClick={() => void answer("once")}>Approve once</Cushion>
           </div>
         </> : <>
           {prompt.choices.map((choice, index) => (
@@ -82,13 +82,13 @@ export function HermesPrompt({ prompt, onAnswer, autoFocus = true }: {
             <label>{prompt.multiSelect ? "Other answer (optional)" : "Your answer"}<Textarea name="other" rows={2} maxLength={16_000} /></label>
           )}
           <div className="runtime-actions">
-            <Button type="button" variant="outline" onClick={() => void answer("")}>Skip</Button>
-            <Button type="submit">Send answer</Button>
+            <Cushion type="button" size="sm" onClick={() => void answer("")}>Skip</Cushion>
+            <Cushion type="submit" size="sm" tone="navy">Send answer</Cushion>
           </div>
         </>}
       </fieldset>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {submitted && <p role="status">Response sent.</p>}
+      {error && <p className="form-error chat-error" role="alert">{error}</p>}
+      {submitted && <p className="runtime-prompt-sent" role="status">Response sent.</p>}
     </form>
   );
 }

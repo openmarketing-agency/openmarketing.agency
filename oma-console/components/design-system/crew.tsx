@@ -35,10 +35,10 @@ export function roleLabel(role: string) {
   return role.replace(acronyms, (word) => word.toUpperCase());
 }
 
-export function CrewAvatar({ role, size = 30, className }: { role: string; size?: number; className?: string }) {
+export function CrewAvatar({ role, size = 30, className, title }: { role: string; size?: number; className?: string; title?: string }) {
   const face = crew[crewFace(role)];
   return (
-    <span className={cn("ds-avatar", className)} data-clay={face.tone} title={roleLabel(role)}
+    <span className={cn("ds-avatar", className)} data-clay={face.tone} title={title ?? roleLabel(role)}
       style={{ "--avatar-size": `${size}px` } as CSSProperties}>
       {/* Small decorative pictures from public/; next/image would add nothing here. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}

@@ -10,7 +10,7 @@ import { retryProjectSetup } from "@/app/actions/project-setup";
 
 import type { AgentActivity as Snapshot } from "@/lib/agent-activity";
 import "./agent-activity.css";
-import { Button } from "@/components/ui/button";
+import { Cushion } from "@/components/design-system";
 
 type SetupStatus = NonNullable<Snapshot["setup"]>["status"];
 const setupStatus: Record<SetupStatus, string> = {
@@ -148,9 +148,9 @@ export function AgentActivity({ showSetup, children }: {
       {failureReason && <p className="agent-activity-error" role="alert">{failureReason}</p>}
       {(canRetry || retrying) && (
         <form action={retryAction} className="agent-activity-retry">
-          <Button type="submit" variant="outline" disabled={retrying}>
+          <Cushion type="submit" size="sm" disabled={retrying}>
             {retrying ? "Retrying setup…" : "Retry setup"}
-          </Button>
+          </Cushion>
         </form>
       )}
       {retryResult.error && <p className="agent-activity-error" role="alert">{retryResult.error}</p>}

@@ -3,8 +3,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { Bot, Pencil, Plus, RefreshCw, Send, X } from "lucide-react";
+import { useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, useTransition, type CSSProperties } from "react";
+import { Pencil, Plus, RefreshCw, Send, X } from "lucide-react";
 
 import { answerChatPrompt, readChatTurn, readOlderChatMessages, sendChatMessage, steerChatMessage, syncCompletedCampaignChat } from "@/app/actions/chat";
 import { maxChatMessageLength, type ActiveAgentRun, type AgentStatus, type ChatHistory, type ChatMessage } from "@/lib/agent-chat";
@@ -17,10 +17,8 @@ import { ChatErrorToastContext } from "./console-shell";
 import { HermesPrompt } from "./hermes-prompt";
 import "./hermes-chat.css";
 import "./workspace-document.css";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { CrewAvatar, Cushion } from "@/components/design-system";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Textarea } from "@/components/ui/textarea";
 
 function runKey(threadId: string, campaignId?: string) {
   return "oma:run:" + (campaignId ?? "workspace") + ":" + threadId;
@@ -325,16 +323,18 @@ export function HermesChat({
   return (
     <section className="runtime-chat" aria-labelledby={headingId} aria-busy={navigating || undefined}>
       <header className="chat-page-heading">
-        <div className="surface-heading">
-          <span className="playbook-mark"><Bot size={24} aria-hidden="true" /></span>
+        <div className="chat-identity">
+          <CrewAvatar role="lead" size={44} title="oma-agent" />
           <div>
             <h2 id={headingId}>{campaignId ? "Campaign chat" : "Workspace chat"}</h2>
-            <p>Default profile</p>
+            <p className="chat-subtitle">
+              <span className="chat-status" role="status" data-ready={status.ready}>
+                <span className={status.ready ? "ds-live" : "chat-status-dot"} aria-hidden="true" />{status.ready ? "Connected" : "Offline"}
+              </span>
+              <span aria-hidden="true">·</span> oma-agent, default profile
+            </p>
           </div>
         </div>
-        <Badge role="status" variant={status.ready ? "success" : "secondary"}>
-          <span className="chat-status-dot" aria-hidden="true" />{status.ready ? "Connected" : "Offline"}
-        </Badge>
       </header>
       <div className="runtime-chat-history">
         <NativeSelect aria-label="Chat history" value={selectionListed ? history.active?.id : ""}
@@ -342,18 +342,21 @@ export function HermesChat({
           {!selectionListed && <option value="" disabled>{history.chats.length ? "New conversation" : "No saved chats"}</option>}
           {history.chats.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
         </NativeSelect>
-        <Button type="button" variant="outline" disabled={navigating || sending || !(history.active || pending)}
-          onClick={() => openChat("new")}><Plus size={15} aria-hidden="true" /> New chat</Button>
+        <Cushion type="button" size="sm" disabled={navigating || sending || !(history.active || pending)}
+          onClick={() => openChat("new")}><Plus size={16} aria-hidden="true" /> New chat</Cushion>
       </div>
       <AgentActivity showSetup={Boolean(history.active?.isProjectSetup)}>{({ summary, notices }) => <>
         {summary}
         <div className="runtime-messages" ref={transcript} role="log" aria-label="Conversation">
           {notices}
-          {offset != null && <Button type="button" variant="outline" className="runtime-load-older" disabled={loadingOlder}
-            onClick={() => void loadOlder()}>{loadingOlder ? "Loading…" : "Load older messages"}</Button>}
+          {offset != null && <Cushion type="button" size="sm" className="runtime-load-older" disabled={loadingOlder}
+            onClick={() => void loadOlder()}>{loadingOlder ? "Loading…" : "Load older messages"}</Cushion>}
           {!messages.length && !pending && !handle && !history.error && !history.active?.isProjectSetup && (
             <div className="runtime-conversation-empty">
+              <span className="ds-wake"><CrewAvatar role="lead" size={72} title="oma-agent" /></span>
               <h3>{campaignId ? "What would you like to do with this campaign?" : "What would you like to work on?"}</h3>
+              <p>{campaignId ? "Ask oma-agent to change the plan, check results or draft the next post."
+                : "Ask oma-agent to plan a campaign, write something, or check how things are going."}</p>
             </div>
           )}
           {messages.map(({ id, role, text }) => (
@@ -388,14 +391,14 @@ export function HermesChat({
       {!status.ready ? (
         <div className="runtime-composer runtime-chat-offline">
           <p>{status.message}</p>
-          <Button variant="outline" disabled={navigating} onClick={() => startTransition(() => router.refresh())}>
+          <Cushion size="sm" disabled={navigating} onClick={() => startTransition(() => router.refresh())}>
             <RefreshCw size={16} aria-hidden="true" /> {navigating ? "Checking…" : "Check connection"}
-          </Button>
+          </Cushion>
         </div>
       ) : <>
         {pending && !handle && !sending && <div className="runtime-composer runtime-chat-offline">
-          <Button type="button" disabled={navigating}
-            onClick={() => void send(pending.text, true)}>Retry message</Button>
+          <Cushion type="button" size="sm" tone="navy" disabled={navigating}
+            onClick={() => void send(pending.text, true)}>Retry message</Cushion>
         </div>}
         {prompt && handle && <HermesPrompt key={prompt.id + ":" + prompt.generation} prompt={prompt} onAnswer={async (answer) => {
           const { id, generation, kind } = prompt;
@@ -408,18 +411,24 @@ export function HermesChat({
         </p>}
         <form className="runtime-form runtime-composer" onSubmit={(event) => { event.preventDefault(); void send(message.trim()); }}>
           <label className="sr-only" htmlFor={headingId + "-message"}>Message oma-agent</label>
-          <Textarea id={headingId + "-message"} value={message} onChange={(event) => setMessage(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                void send(message.trim());
-              }
-            }}
-            placeholder={handle ? "Steer this turn…" : editing ? "What should change?" : "Message oma-agent…"}
-            maxLength={maxChatMessageLength} rows={3} required disabled={navigating} autoFocus={Boolean(editing)} />
-          <Button disabled={!canSend || !message.trim()}>
-            <Send size={16} aria-hidden="true" /> {steering ? "Steering…" : handle ? "Steer" : campaignId ? "Send" : "Send message"}
-          </Button>
+          <div className="chat-compose-box">
+            <textarea id={headingId + "-message"} value={message} onChange={(event) => setMessage(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  void send(message.trim());
+                }
+              }}
+              placeholder={handle ? "Steer this turn…" : editing ? "What should change?" : "Message oma-agent…"}
+              maxLength={maxChatMessageLength} rows={1} required disabled={navigating} autoFocus={Boolean(editing)} />
+            <Cushion className="chat-compose-send" tone={canSend && message.trim() ? "navy" : "idle"} disabled={!canSend || !message.trim()}
+              aria-label={steering ? "Steering…" : handle ? "Steer" : campaignId ? "Send" : "Send message"}
+              title={handle ? "Steer this turn" : "Send"}>
+              {steering || sending ? <span className="ds-ring" style={{ "--ring-size": "16px" } as CSSProperties} aria-hidden="true" />
+                : <Send size={17} strokeWidth={2.2} aria-hidden="true" />}
+            </Cushion>
+          </div>
+          <p className="chat-compose-hint"><kbd className="ds-kbd">Enter</kbd> to send · <kbd className="ds-kbd">Shift</kbd> + <kbd className="ds-kbd">Enter</kbd> for a new line</p>
         </form>
       </>}
     </section>

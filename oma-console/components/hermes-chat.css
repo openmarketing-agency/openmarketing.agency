@@ -1,199 +1,335 @@
-/* Styles the transcript and composer for the shared workspace and campaign chat. */
+/* The transcript and composer for the shared workspace, campaign and Maintenance chats, built from the design system. */
 .runtime-chat {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: var(--surface);
+  background: #fff;
+  color: var(--ds-body);
+  font-family: Figtree, system-ui, sans-serif;
 }
+
+/* The heading: the agent's clay face, the chat's name, and whether oma-agent is reachable. */
 .chat-page-heading {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 18px 24px;
-  border-bottom: 1px solid var(--border);
+  padding: 18px 22px 14px;
 }
+.chat-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .chat-page-heading h2 {
-  font-size: 1.0625rem;
-  line-height: 1.15;
-  font-weight: 650;
+  margin: 0;
+  color: var(--ds-ink);
+  font-family: var(--ds-display);
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.1;
   letter-spacing: -0.025em;
 }
-.chat-page-heading p { margin-top: 4px; color: var(--muted); font-size: 0.8125rem; }
+.chat-page-heading p { margin: 3px 0 0; color: var(--ds-muted); font-size: 13px; font-weight: 600; }
 .chat-page-heading .playbook-mark { width: 42px; height: 42px; }
-.chat-status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.chat-subtitle { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chat-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ds-ink);
+  font-weight: 800;
+  white-space: nowrap;
+}
+.chat-status[data-ready="false"] { color: #a33a1a; }
+.chat-status .ds-live { width: 7px; height: 7px; }
+.chat-status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+/* Which conversation is open, and a new one. */
 .runtime-chat-history {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 10px 24px;
-  border-bottom: 1px solid var(--border);
+  padding: 0 22px 14px;
+  border-bottom: 1px solid var(--ds-rule);
 }
+.runtime-chat-history p { margin: 0; color: var(--ds-muted); font-size: 14px; font-weight: 600; }
 .runtime-chat-history [data-slot="native-select-wrapper"] { flex: 1 1 10rem; }
 .runtime-chat-history select {
   min-width: 0;
   max-width: 100%;
-  min-height: 40px;
-  padding: 6px 34px 6px 10px;
-  border: 1px solid var(--control);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
+  height: 42px;
+  padding: 0 36px 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
+  color: var(--ds-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
   text-overflow: ellipsis;
 }
-.runtime-chat-history [data-slot="button"] { flex: 0 0 auto; }
+.runtime-chat-history select:focus-visible { outline: 2px solid var(--ds-ink); outline-offset: 2px; }
+.runtime-chat-history [data-slot="native-select-icon"] { color: var(--ds-muted); }
+.runtime-chat-history .ds-cushion, .runtime-chat-history [data-slot="button"] { flex: 0 0 auto; }
 .runtime-load-older { align-self: center; }
 
-
+/* The transcript. */
 .runtime-messages {
   display: flex;
   flex-direction: column;
   flex: 1;
-  gap: 13px;
+  gap: 14px;
   min-height: min(34vh, 18rem);
   max-height: max(16rem, 49vh);
   overflow: auto;
-  padding: 18px 24px;
+  padding: 20px 22px;
 }
 .runtime-conversation-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 300px;
   margin: auto;
   text-align: center;
 }
 .runtime-messages:has(.agent-activity .runtime-prompt) > .runtime-conversation-empty { display: none; }
-.runtime-conversation-empty h3 { font-size: 1.125rem; font-weight: 650; }
-.runtime-conversation-empty p { margin-top: 5px; }
+.runtime-conversation-empty h3 {
+  margin: 0;
+  color: var(--ds-ink);
+  font-family: var(--ds-display);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.runtime-conversation-empty p { margin: 0; color: var(--ds-muted); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
+
+.runtime-message {
+  align-self: flex-start;
+  max-width: min(88%, 70ch);
+  padding: 12px 16px 13px;
+  border-radius: 20px 20px 20px 6px;
+  background: var(--ds-well);
+  color: var(--ds-ink);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.runtime-message.from-user {
+  align-self: flex-end;
+  border-radius: 20px 20px 6px 20px;
+  background: linear-gradient(180deg, var(--clay-sky-top) 0%, var(--clay-sky) 130%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 8px 16px -12px var(--clay-sky-shade);
+}
+.runtime-message.from-notification {
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--clay-lemon-top) 0%, #fff7da 100%);
+  box-shadow: inset 0 0 0 1px rgba(190, 150, 30, 0.18);
+}
+.runtime-message > strong {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--ds-muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.runtime-message.from-user > strong { color: #2f6f7b; }
+.runtime-message p {
+  color: var(--ds-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.runtime-message a { color: var(--ds-link); font-weight: 700; }
+.runtime-message code { padding: 1px 5px; border-radius: 6px; background: rgba(10, 37, 48, 0.07); font-size: 0.9em; }
+.runtime-message-toggle {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ds-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: underline;
+  text-decoration-color: rgba(10, 37, 48, 0.3);
+  text-underline-offset: 3px;
+}
+
+/* What the agent is doing right now: a quiet strip above the composer. */
 .runtime-progress {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 16px;
-  padding: 8px 24px;
-  background: var(--raised);
-  border-top: 1px solid var(--border);
-  font-size: 0.8125rem;
+  gap: 4px 14px;
+  margin: 0 16px 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
+  color: var(--ds-body);
+  font-size: 13px;
 }
+.runtime-progress p { margin: 0; }
 .runtime-progress-state {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--text);
-  font-weight: 600;
+  color: var(--ds-ink);
+  font-weight: 800;
 }
 .runtime-progress-state svg { flex: none; }
-.runtime-progress-time { color: var(--muted); }
+.runtime-progress-time { color: var(--ds-muted); }
 .runtime-progress-spinner { animation: spin 1.3s linear infinite; }
 .runtime-tool-activity { flex-basis: 100%; min-width: 0; }
-.runtime-tool-activity summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
-.runtime-tool-activity summary span { color: var(--muted); font-weight: 400; }
-.runtime-tool-activity ul { max-height: 7rem; overflow-y: auto; }
+.runtime-tool-activity summary { color: var(--ds-ink); cursor: pointer; font-weight: 700; overflow-wrap: anywhere; }
+.runtime-tool-activity summary span { color: var(--ds-muted); font-weight: 500; }
+.runtime-tool-activity ul { max-height: 7rem; margin: 6px 0 0; padding: 0; overflow-y: auto; list-style: none; }
 .runtime-tool-activity li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; overflow-wrap: anywhere; }
-.runtime-tool-activity li span:last-child { flex-shrink: 0; color: var(--muted); }
-.runtime-message {
-  align-self: flex-start;
-  max-width: min(86%, 70ch);
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--raised);
-}
-.runtime-message.from-user {
-  align-self: flex-end;
-  background: var(--accent-soft);
-}
-.runtime-message.from-notification {
-  border: 1px solid var(--border);
-  background: var(--surface);
-}
-.runtime-message > strong { font-size: 12px; }
-.runtime-message p {
-  color: var(--text);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.runtime-message-toggle {
-  margin-top: 6px;
-  cursor: pointer;
-  font-size: 0.8125rem;
-  font-weight: 650;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
+.runtime-tool-activity li span:last-child { flex-shrink: 0; color: var(--ds-muted); }
 
+/* The composer: a well the message is typed into, with the send cushion inside it. */
 .runtime-form { display: grid; gap: 8px; }
-.runtime-form label { font-weight: 500; }
+.runtime-form label { color: var(--ds-ink); font-size: 14px; font-weight: 700; }
 .runtime-form textarea {
   display: block;
   width: 100%;
   min-width: 0;
-  padding: 9px 11px;
-  color: var(--text);
-  border: 1px solid var(--control);
-  border-radius: 8px;
-  background: var(--surface);
+  padding: 11px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
+  color: var(--ds-ink);
+  font: inherit;
+  font-size: 15px;
   resize: vertical;
 }
-.runtime-composer {
-  padding: 15px 24px 20px;
-  border-top: 1px solid var(--border);
+.runtime-form textarea::placeholder { color: #7c8a8f; }
+.runtime-form textarea:focus-visible { outline: 2px solid var(--ds-ink); outline-offset: 2px; }
+.runtime-composer { padding: 12px 16px 16px; }
+.runtime-composer > [data-slot="button"], .runtime-composer > .ds-cushion { justify-self: end; }
+.chat-compose-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 6px 6px 16px;
+  border-radius: 18px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
 }
-.runtime-composer > [data-slot="button"] { justify-self: end; }
+.chat-compose-box:focus-within { outline: 2px solid var(--ds-ink); outline-offset: 2px; }
+.runtime-form .chat-compose-box textarea {
+  flex: 1;
+  min-height: 44px;
+  max-height: 180px;
+  padding: 11px 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  field-sizing: content;
+  line-height: 1.45;
+  resize: none;
+}
+.runtime-form .chat-compose-box textarea:focus-visible { outline: none; }
+.chat-compose-send.ds-cushion { width: 42px; height: 42px; padding: 0; border-radius: 13px; }
+.chat-compose-send[data-tone="idle"] { box-shadow: none; background: transparent; }
+.chat-compose-hint { margin: 0; padding-left: 4px; color: var(--ds-faint); font-size: 12px; font-weight: 600; }
+.chat-compose-hint .ds-kbd { height: 20px; padding: 0 6px; font-size: 11px; }
 .runtime-chat-offline {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   max-height: 50%;
   overflow: auto;
 }
-.runtime-chat-offline p { color: var(--muted); font-size: 0.875rem; }
-.runtime-prompt fieldset { display: grid; gap: 10px; border: 0; margin: 0; padding: 0; min-width: 0; }
-.runtime-prompt legend { font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; margin-bottom: 8px; }
+.runtime-chat-offline p { color: var(--ds-muted); font-size: 14px; }
+.runtime-chat-offline .ds-cushion { justify-self: start; }
+
+/* A question or approval the agent is waiting on. */
+.runtime-prompt fieldset { display: grid; gap: 8px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.runtime-prompt legend {
+  margin-bottom: 10px;
+  color: var(--ds-ink);
+  font-family: var(--ds-display);
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .runtime-prompt .runtime-choice {
   display: grid;
   grid-template-columns: 1rem minmax(0, 1fr);
   align-content: center;
   align-items: start;
   gap: 10px;
-  min-height: 44px;
-  padding: 9px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  min-height: 46px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.05), 0 6px 12px -8px rgba(10, 37, 48, 0.2), 0 0 0 1px rgba(10, 37, 48, 0.08);
+  color: var(--ds-ink);
+  font-size: 14px;
+  font-weight: 600;
   line-height: 1.45;
   overflow-wrap: anywhere;
+  transition: transform 0.12s ease, background 0.15s ease;
 }
 .runtime-prompt .runtime-choice input {
   width: 1rem;
   height: 1rem;
   margin: 2px 0 0;
-  accent-color: var(--accent);
+  accent-color: var(--ds-ink);
 }
 .runtime-choice:has(input:not(:disabled)) { cursor: pointer; }
-.runtime-choice:has(input:not(:disabled)):hover { background: var(--raised); }
-.runtime-choice:has(input:checked) { border-color: var(--accent); background: var(--active); }
-.runtime-prompt textarea { margin-top: 5px; }
-.runtime-actions { display: flex; gap: 10px; flex-wrap: wrap; }
-.chat-error { margin: 0 24px 12px; }
+.runtime-choice:has(input:not(:disabled)):hover { transform: translateY(-1px); }
+.runtime-choice:has(input:checked) {
+  background: linear-gradient(180deg, var(--clay-mint-top) 0%, var(--clay-mint) 140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 6px 12px -8px var(--clay-mint-shade), 0 0 0 1.5px rgba(40, 140, 90, 0.45);
+}
+.runtime-prompt textarea { margin-top: 6px; }
+.runtime-prompt-sent { margin: 0; color: var(--ds-muted); font-size: 13px; font-weight: 700; }
+.runtime-chat .ds-cushion:disabled:not([data-tone="idle"]) { opacity: 0.55; }
+.runtime-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.chat-error, .form-error.chat-error {
+  margin: 0 16px 10px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--clay-peach-top) 0%, #ffe9e0 100%);
+  box-shadow: inset 0 0 0 1px rgba(214, 110, 74, 0.25);
+  color: #8a3417;
+  font-size: 13px;
+  font-weight: 700;
+}
 .runtime-output {
   max-height: 24rem;
   overflow: auto;
   margin-top: 10px;
   padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--raised);
-  color: var(--text);
+  border-radius: 14px;
+  background: var(--ds-well);
+  box-shadow: var(--clay-well-shadow);
+  color: var(--ds-ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-
 @media (max-width: 520px) {
   .chat-page-heading,
   .runtime-chat-history,
-  .runtime-messages,
-  .runtime-progress,
-  .runtime-composer { padding-inline: 15px; }
+  .runtime-messages { padding-inline: 15px; }
+  .runtime-composer { padding-inline: 12px; }
+  .runtime-progress, .chat-error { margin-inline: 12px; }
+}
+/* Touch keyboards have no Shift + Enter to explain. */
+@media (pointer: coarse) {
+  .chat-compose-hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .runtime-progress-spinner { animation: none; }
+  .runtime-choice { transition: none; }
 }

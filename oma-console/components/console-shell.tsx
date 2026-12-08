@@ -11,6 +11,7 @@ import { logoutAction } from "@/app/actions/auth";
 import { PreviewModal } from "@/components/preview-modal";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Cushion } from "@/components/design-system";
 import { chatMinimizedCookieValue } from "@/lib/chat-panel";
 import "./console-shell.css";
 
@@ -198,11 +199,11 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
             {active && <span className="workbench-location-page">{active.label}</span>}
           </div>
           {hasConversation && (
-            <Button type="button" variant={chatOpen ? "default" : "outline"} className="workbench-chat-toggle"
+            <Cushion type="button" size="sm" tone={chatOpen ? "white" : "sky"} className="workbench-chat-toggle"
               aria-controls="workspace-conversation" aria-expanded={chatOpen} onClick={() => setMobilePane({ pathname, chat: !chatOpen })}>
-              {chatOpen ? <PanelLeft aria-hidden="true" /> : <MessageSquare aria-hidden="true" />}
+              {chatOpen ? <PanelLeft size={17} aria-hidden="true" /> : <MessageSquare size={17} aria-hidden="true" />}
               {chatOpen ? "Back to workspace" : "Open chat"}
-            </Button>
+            </Cushion>
           )}
         </header>
         <main id="main-content" tabIndex={-1} className={hasConversation ? "workbench-content" : "workbench-single"}>
