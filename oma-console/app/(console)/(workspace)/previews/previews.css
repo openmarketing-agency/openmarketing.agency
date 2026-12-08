@@ -1,89 +1,67 @@
-/* Styles the previews list and the sandboxed preview viewer. */
+/* The generated assets list and the sandboxed viewer, on the page kit. */
 
-.previews-page {
-  max-width: 1320px;
-  margin-inline: auto;
-}
-
-.previews-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px 20px;
-  margin-bottom: 22px;
-}
-
-.previews-heading h1 {
-  margin: 0;
-  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
-  font-weight: 650;
-  line-height: 1.15;
-  letter-spacing: -0.035em;
-  overflow-wrap: anywhere;
-}
-
-.previews-heading p {
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: 14px;
-}
-
+.previews-page { max-width: 1320px; }
+.previews-heading { flex-wrap: wrap; }
+.previews-heading h1 { overflow-wrap: anywhere; }
 .previews-back {
-  display: inline-block;
-  margin-bottom: 6px;
-  color: var(--muted);
-  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 10px;
+  color: var(--ds-link);
+  font-size: 13.5px;
+  font-weight: 800;
   text-decoration: none;
 }
-
-.previews-back:hover { color: var(--text); }
+.previews-back:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .previews-empty {
-  color: var(--muted);
-  font-size: 14px;
-}
-
-.previews-group { margin-bottom: 28px; }
-
-.previews-group h2 {
-  margin: 0 0 10px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-
-.previews-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
   margin: 0;
-  padding: 0;
-  list-style: none;
+  padding: 24px 26px;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: var(--clay-card-shadow);
+  color: var(--ds-muted);
+  font-size: 15px;
+  line-height: 1.5;
 }
 
+.previews-group { display: flex; flex-direction: column; gap: 12px; }
+.previews-group h2 { margin: 0; color: var(--ds-muted); font-size: 12px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+.previews-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
 .previews-card {
-  display: grid;
-  gap: 4px;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  text-decoration: none;
-}
-
-.previews-card:hover { border-color: var(--accent); }
-.previews-card span { color: var(--muted); font-size: 13px; }
-
-.previews-versions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 14px;
+  height: 100%;
+  padding: 16px 18px;
+  border-radius: 20px;
+  box-sizing: border-box;
+  background: #fff;
+  box-shadow: var(--clay-card-shadow);
+  color: var(--ds-ink);
+  text-decoration: none;
+  transition: transform 0.25s var(--spring);
 }
+.previews-card:hover { transform: translateY(-3px); }
+.previews-card:focus-visible { outline: 2px solid var(--ds-link); outline-offset: 2px; }
+.previews-ball {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, var(--clay-lilac-top) 0%, var(--clay-lilac) 60%, var(--clay-lilac-deep) 100%);
+  box-shadow: inset 0 -3px 5px rgba(0, 0, 0, 0.08), inset 0 2px 3px rgba(255, 255, 255, 0.55), 0 6px 12px -8px rgba(10, 37, 48, 0.5);
+  color: var(--ds-ink);
+}
+.previews-card-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.previews-card strong { overflow-wrap: anywhere; font-size: 15.5px; font-weight: 800; }
+.previews-card-text > span { color: var(--ds-muted); font-size: 13px; }
+
+.previews-versions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* Edit and delete controls under an asset's title. */
-.asset-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
-.asset-controls .form-error { flex-basis: 100%; margin: 4px 0 0; }
+.asset-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.asset-controls .ds-problem { flex-basis: 100%; margin: 4px 0 0; }

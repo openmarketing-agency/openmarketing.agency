@@ -33,7 +33,7 @@ async function Viewer({ params, searchParams }: Props) {
   const detail = await readAssetVersion(campaign, name, shown.version);
 
   return <>
-    <header className="previews-heading">
+    <header className="ds-page-head previews-heading">
       <div>
         <Link href={"/previews?" + new URLSearchParams({ campaign })} className="previews-back">{campaign}</Link>
         <h1>{shown.title}</h1>
@@ -51,7 +51,7 @@ async function Viewer({ params, searchParams }: Props) {
 }
 
 export default function PreviewPage(props: Props) {
-  return <div className="page-content previews-page">
+  return <div className="ds-page previews-page">
     <Suspense fallback={<Loading label="Loading asset…" />}><Viewer {...props} /></Suspense>
   </div>;
 }

@@ -1,6 +1,7 @@
 /** Lists the generated assets agents made for review, newest first, grouped by campaign. */
 
 import Link from "next/link";
+import { FileText } from "lucide-react";
 import { Suspense } from "react";
 
 import { Loading } from "@/components/ui";
@@ -30,7 +31,7 @@ async function List({ searchParams }: Props) {
   }
   const campaigns = [...new Set(previews.map((item) => item.campaign))];
   return <>
-    {error && <p role="alert" className="form-error">{error}</p>}
+    {error && <p role="alert" className="ds-problem">{error}</p>}
     {!error && !previews.length && <p className="previews-empty">
       No generated assets yet. When an agent makes a template, page or report for you to review, it appears here.
     </p>}
@@ -41,9 +42,12 @@ async function List({ searchParams }: Props) {
           const [latest] = item.versions;
           return <li key={item.name}>
             <Link href={previewPath(item.campaign, item.name)} className="previews-card" data-preview-page="">
-              <strong>{item.title}</strong>
-              <span>{item.name} · version {latest.version}{item.versions.length > 1 ? ` of ${item.versions.length}` : ""}</span>
-              <span>{seconds(latest.createdAt) !== undefined && <LocalTime at={seconds(latest.createdAt)!} />}</span>
+              <span className="previews-ball" aria-hidden="true"><FileText size={20} strokeWidth={2.2} /></span>
+              <span className="previews-card-text">
+                <strong>{item.title}</strong>
+                <span>{item.name} · version {latest.version}{item.versions.length > 1 ? ` of ${item.versions.length}` : ""}</span>
+                <span>{seconds(latest.createdAt) !== undefined && <LocalTime at={seconds(latest.createdAt)!} />}</span>
+              </span>
             </Link>
           </li>;
         })}
@@ -53,8 +57,8 @@ async function List({ searchParams }: Props) {
 }
 
 export default function PreviewsPage(props: Props) {
-  return <div className="page-content previews-page">
-    <header className="previews-heading">
+  return <div className="ds-page previews-page">
+    <header className="ds-page-head previews-heading">
       <div>
         <h1>Generated assets</h1>
         <p>Templates, pages and reports your agents made. Open one to review, edit or delete it.</p>

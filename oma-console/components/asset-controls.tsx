@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { Pencil, Trash2 } from "lucide-react";
 
 import { removeAsset } from "@/app/actions/assets";
-import { Button } from "@/components/ui/button";
+import { Cushion } from "@/components/design-system";
 import { assetEditHref, previewPath } from "@/lib/console-links";
 
 export function AssetControls({ campaign, name, version, versions }: {
@@ -32,15 +32,15 @@ export function AssetControls({ campaign, name, version, versions }: {
   }
 
   return <div className="asset-controls">
-    <Button asChild variant="outline" size="sm"><Link href={edit} data-preview-page="" scroll={false}>
-      <Pencil size={14} aria-hidden="true" /> Edit in chat</Link></Button>
-    {versions > 1 && <Button type="button" size="sm" variant={armed === "version" ? "destructive" : "ghost"} disabled={pending}
+    <Cushion asChild tone="navy" size="xs"><Link href={edit} data-preview-page="" scroll={false}>
+      <Pencil size={14} strokeWidth={2.4} aria-hidden="true" /> Edit in chat</Link></Cushion>
+    {versions > 1 && <Cushion type="button" size="xs" tone={armed === "version" ? "peach" : "white"} disabled={pending}
       onClick={() => remove("version")} onBlur={() => setArmed(undefined)}>
-      <Trash2 size={14} aria-hidden="true" />{armed === "version" ? `Delete v${version}?` : `Delete v${version}`}</Button>}
-    <Button type="button" size="sm" variant={armed === "asset" ? "destructive" : "ghost"} disabled={pending}
+      <Trash2 size={14} strokeWidth={2.4} aria-hidden="true" />{armed === "version" ? `Delete v${version}?` : `Delete v${version}`}</Cushion>}
+    <Cushion type="button" size="xs" tone={armed === "asset" ? "peach" : "white"} disabled={pending}
       onClick={() => remove("asset")} onBlur={() => setArmed(undefined)}>
-      <Trash2 size={14} aria-hidden="true" />{pending ? "Deleting…" : armed === "asset"
-        ? (versions > 1 ? `Delete all ${versions} versions?` : "Delete asset?") : "Delete asset"}</Button>
-    {error && <p role="alert" className="form-error">{error}</p>}
+      <Trash2 size={14} strokeWidth={2.4} aria-hidden="true" />{pending ? "Deleting…" : armed === "asset"
+        ? (versions > 1 ? `Delete all ${versions} versions?` : "Delete asset?") : "Delete asset"}</Cushion>
+    {error && <p role="alert" className="ds-problem">{error}</p>}
   </div>;
 }
