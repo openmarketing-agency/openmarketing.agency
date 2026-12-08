@@ -1642,6 +1642,7 @@ def sync_agent_configuration(root, agent_id, request):
             if not staged_key or (provider == "custom" and not configuration_url(model.get("base_url"))):
                 raise WorkspaceError(422, "Save the agent’s provider settings before syncing its API key.")
             supplied = env[MODEL_KEY]
+            model_catalog.check_claude_token(model, supplied)
             if name in env and env[name] != supplied:
                 raise WorkspaceError(422, "Two different values were supplied for the provider credential.")
             env = {key: value for key, value in env.items() if key != MODEL_KEY}
@@ -1692,6 +1693,7 @@ def sync_campaign_configuration(root, campaign_id, request, *, deploy=False):
             name = MODEL_KEY if configuration_url(model.get("base_url")) else model_catalog.credential_env(model.get("provider"))
             if name is None or model.get("api_key") != "${" + name + "}":
                 raise WorkspaceError(422, "Save the model provider with the API key before syncing.")
+            model_catalog.check_claude_token(model, env[MODEL_KEY])
             env = {**{key: value for key, value in env.items() if key != MODEL_KEY}, name: env[MODEL_KEY]}
         if COMPOSIO_KEY in env:
             raise WorkspaceError(422, "Set up the shared Composio router in Settings.")

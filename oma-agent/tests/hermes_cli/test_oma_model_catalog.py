@@ -97,3 +97,32 @@ def test_profiles_read_the_default_profiles_account_sign_in(tmp_path, monkeypatc
     with bind_profile_scope(profile, hydrate_secrets=False):
         state = auth._load_provider_state(auth._load_auth_store(), "openai-codex")
     assert state["tokens"]["access_token"] == "fixture"
+
+
+TOKEN = "sk-ant-oat01-not-a-real-token"
+
+
+@pytest.mark.parametrize("model", [
+    {"provider": "anthropic"},
+    {"provider": "anthropic", "base_url": "https://api.anthropic.com"},
+])
+def test_a_claude_token_is_accepted_on_anthropics_own_endpoint(model):
+    model_catalog.check_claude_token(model, TOKEN)
+
+
+@pytest.mark.parametrize("model", [
+    # A third-party Anthropic-compatible gateway would receive the token as x-api-key.
+    {"provider": "anthropic", "base_url": "https://gateway.example.com/anthropic"},
+    {"provider": "anthropic", "base_url": "https://api.anthropic.com.evil.example"},
+    {"provider": "custom", "base_url": "https://proxy.example.test/v1"},
+    {"provider": "openrouter"},
+])
+def test_a_claude_token_is_refused_anywhere_else(model):
+    with pytest.raises(WorkspaceError) as error:
+        model_catalog.check_claude_token(model, TOKEN)
+    assert error.value.status == 422
+
+
+def test_ordinary_keys_are_not_checked():
+    model_catalog.check_claude_token({"provider": "anthropic", "base_url": "https://gateway.example.com"}, "sk-ant-api03-x")
+    model_catalog.check_claude_token({"provider": "openrouter"}, "sk-or-v1-x")

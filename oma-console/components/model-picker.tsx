@@ -43,14 +43,21 @@ export function pickerTakesKey(catalog: ModelCatalog | undefined, value: SavedMo
   return !row || row.auth === "api_key";
 }
 
-/** Anthropic's key field also takes a Claude Code setup-token, which Hermes sends as subscription OAuth. */
-export function acceptsClaudeToken(row: ModelCatalogProvider | undefined) {
-  return row?.id === "anthropic";
+/** Anthropic's key field also takes a Claude Code setup-token, which Hermes sends as subscription OAuth.
+ *  Only on Anthropic's own endpoint: a gateway base URL would receive the token as an API key. */
+export function acceptsClaudeToken(row: ModelCatalogProvider | undefined, baseUrl = "") {
+  if (row?.id !== "anthropic") return false;
+  if (!baseUrl.trim()) return true;
+  try {
+    return new URL(baseUrl).hostname === "api.anthropic.com";
+  } catch {
+    return false;
+  }
 }
 
 /** The key field's label: Anthropic names the Claude token it also accepts. */
 export function keyFieldLabel(catalog: ModelCatalog | undefined, value: SavedModel, apiKeyLabel: string) {
-  return acceptsClaudeToken(catalog && catalogRowFor(catalog, value)) ? "API key or Claude token" : apiKeyLabel;
+  return acceptsClaudeToken(catalog && catalogRowFor(catalog, value), value.baseUrl) ? "API key or Claude token" : apiKeyLabel;
 }
 
 const SAVED = "__saved";
@@ -169,7 +176,7 @@ export function ModelPicker({ idPrefix, catalog, failed, reload, refreshing = fa
           <ProviderSignIn id={`${idPrefix}-sign-in`} row={row} onChanged={reload} />
         </Field>
       )}
-      {acceptsClaudeToken(row) && (
+      {acceptsClaudeToken(row, value.baseUrl) && (
         <Field id={`${idPrefix}-claude`} label="Claude subscription (optional)" wide>
           <ClaudeSubscriptionGuide id={`${idPrefix}-claude`} />
         </Field>
@@ -179,7 +186,7 @@ export function ModelPicker({ idPrefix, catalog, failed, reload, refreshing = fa
 }
 
 function providerLabel(row: ModelCatalogProvider) {
-  if (acceptsClaudeToken(row)) return `${row.name} · API key or Claude subscription`;
+  if (row.id === "anthropic") return `${row.name} · API key or Claude subscription`;
   if (row.auth === "account") return `${row.name} · ${row.signedIn ? "signed in" : "account sign-in"}`;
   return row.auth === "unsupported" ? `${row.name} · sign in on the agent host` : row.name;
 }
