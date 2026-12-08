@@ -27,23 +27,23 @@ test("host-disabled Domains shows configured aliases without edit or publication
 
 test("public routes show generated default hostnames and only configured aliases can be removed", () => {
   const html = render(routes);
-  assert.match(html, /Default hostname:.*wordpress\.localhost/);
-  assert.match(html, /Default hostname:.*media\.wordpress\.localhost/);
+  assert.match(html, /<b>Default address · web<\/b><span>wordpress\.localhost<\/span>/);
+  assert.match(html, /<b>Default address · media<\/b><span>media\.wordpress\.localhost<\/span>/);
   assert.match(html, /name="host"/);
-  assert.match(html, /Add alias/);
+  assert.match(html, /Add domain/);
   assert.match(html, /Remove alias news\.example\.test from web/);
   assert.doesNotMatch(html, /Remove alias [^"]*localhost/);
-  assert.match(html, /No aliases configured/);
+  assert.match(html, /No domains yet/);
 });
 
-test("the alias editor comes before the numbered publication step", () => {
+test("the domain editor comes before the publication step", () => {
   const html = render(routes, { mode: "direct" });
-  assert.match(html, /<h3[^>]*>.*?>1<\/span> Save an alias<\/h3>.*wordpress\.localhost.*news\.example\.test.*Add alias.*<h3[^>]*>.*?>2<\/span> Publish it<\/h3>.*Open Cloudflare DNS Records/);
+  assert.match(html, /wordpress\.localhost.*news\.example\.test.*Add domain.*<h3 class="ds-group-title">Publish it<\/h3>.*Open Cloudflare DNS Records/);
 });
 
 test("the editor distinguishes saved aliases from public DNS and HTTPS verification", () => {
   const html = render(routes, { mode: "direct" });
-  assert.match(html, /Saving an alias does not publish it or verify DNS or HTTPS/);
+  assert.match(html, /Saving a domain doesn’t publish it or check DNS or HTTPS/);
   assert.match(html, /<details\b[^>]*>.*exact alias.*Traefik listener shared with the Console.*<\/details>/);
 });
 
@@ -98,7 +98,7 @@ test("managed tunnels defer app publication to the controller", () => {
 
 test("Private only can save aliases but cannot publish them", () => {
   const html = render(routes, { mode: "local" });
-  assert.match(html, /<button\b(?![^>]*\sdisabled=)[^>]*type="submit">Add alias/);
+  assert.match(html, /<button\b(?![^>]*\sdisabled=)[^>]*type="submit">Add domain/);
   assert.match(html, /Private only.*Aliases can be saved but not published in this mode/);
   assert.doesNotMatch(html, /Open Cloudflare DNS Records|Open Cloudflare Tunnels/);
 });
@@ -143,9 +143,9 @@ test("mixed alias receipts keep publishing, automatic checking and manual fallba
   const read = await appsClient.domains({ app_id: "wordpress" });
   assert.deepEqual(read, payload);
   const html = render(read.routes, { mode: "direct" });
-  assert.match(html, /news\.example\.test<\/code><p[^>]*title="2026-11-30T08:00:00.000Z">Public access verified automatically/);
-  assert.match(html, /manual\.example\.test<\/code><p[^>]*>Public access confirmed/);
-  assert.match(html, /pending\.example\.test<\/code><p[^>]*>Pending verification.*Checking automatically/);
+  assert.match(html, /news\.example\.test<\/strong><span data-tone="good" title="2026-11-30T08:00:00.000Z">Public access verified automatically/);
+  assert.match(html, /manual\.example\.test<\/strong><span[^>]*>Public access confirmed/);
+  assert.match(html, /pending\.example\.test<\/strong><span>Pending verification.*Checking automatically/);
   const publication = html.split("Publish it")[1].split("Confirm public access")[0];
   assert.match(publication, /pending\.example\.test/);
   assert.doesNotMatch(publication, /news\.example\.test|manual\.example\.test|private\.localhost/);

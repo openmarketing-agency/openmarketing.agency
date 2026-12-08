@@ -80,4 +80,6 @@ export const logos: Record<string, Art> = {
   wordpress: art("/design-system/logos/wordpress.svg", "e223752a9bea34fa2a608e4e6580175e", true),
   webflow: art("/design-system/logos/webflow.svg", "41e1a4adf9ede4aa7a3d279661d16b4b", true),
   elevenlabs: art("/design-system/logos/elevenlabs.svg", "4c3a471c4bf03825722b655bc0300d01", true),
+  listmonk: art("/design-system/logos/listmonk.svg", "386f100dc595a054c54e6c0dbabf0957", true),
+  umami: art("/design-system/logos/umami.svg", "757f7b2b9b8a71d63c4cd1476ce0b205", true),
 };

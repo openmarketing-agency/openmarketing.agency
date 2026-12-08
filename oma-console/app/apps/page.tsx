@@ -5,6 +5,8 @@ import { Loading } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
 import { readAppsSelection } from "@/lib/apps-view";
 import { AppsManager } from "@/components/apps-manager";
+import { appUsage } from "@/lib/apps-view";
+import { loadAgentWorkspace } from "@/lib/server/agent-workspace";
 import "@/components/apps-manager.css";
 
 export const metadata = { title: "Apps" };
@@ -15,8 +17,8 @@ type Props = PageProps<"/apps">;
 
 async function SignedInApps({ searchParams }: Props) {
   const user = await requireUser();
-  const selection = readAppsSelection(await searchParams);
-  return <ConsoleShell email={user.email}><AppsManager selection={selection} /></ConsoleShell>;
+  const [selection, { records }] = await Promise.all([searchParams.then(readAppsSelection), loadAgentWorkspace()]);
+  return <ConsoleShell email={user.email}><AppsManager selection={selection} usage={records && appUsage(records.campaigns)} /></ConsoleShell>;
 }
 
 export default function AppsPage(props: Props) {

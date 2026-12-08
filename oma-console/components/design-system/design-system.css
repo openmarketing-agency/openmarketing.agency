@@ -2,5 +2,6 @@
 
 @import "./tokens.css";
 @import "./primitives.css";
+@import "./surfaces.css";
 @import "./motion.css";
 @import "./scene.css";

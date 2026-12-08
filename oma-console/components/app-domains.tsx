@@ -1,10 +1,9 @@
 "use client";
 
-import * as Dialog from "@radix-ui/react-dialog";
+import { Globe, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { ClayDialog, Cushion } from "@/components/design-system";
 import type { AppDomainChange, AppDomains, LocalApp } from "@/lib/apps";
 import { appsClient, appsError } from "@/lib/apps-client";
 import { usePublicAccessPolling } from "@/lib/public-access-polling";
@@ -31,10 +30,8 @@ function mayPublish(host: string) {
   return host.includes(".") && !host.endsWith(".localhost") && !/^\d+(?:\.\d+){3}$/.test(host);
 }
 
-function DomainStepTitle({ number, title }: { number: number; title: string }) {
-  return <h3 className="flex items-center gap-2 font-semibold">
-    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-secondary text-xs text-secondary-foreground">{number}</span>{` ${title}`}
-  </h3>;
+function DomainStepTitle({ title }: { title: string }) {
+  return <h3 className="ds-group-title">{title}</h3>;
 }
 
 function PublicationGuide({ mode, action, cloudflare, children }: {
@@ -46,9 +43,9 @@ function PublicationGuide({ mode, action, cloudflare, children }: {
   return <>
     <p><strong>{mode}:</strong> {action}</p>
     {cloudflare && <div><CloudflareDashboardLink page={cloudflare} /></div>}
-    {children && <details className="text-muted-foreground">
-      <summary className="w-fit cursor-pointer font-medium">Setup details</summary>
-      <div className="mt-2">{children}</div>
+    {children && <details className="ds-details">
+      <summary>Setup details</summary>
+      <div>{children}</div>
     </details>}
   </>;
 }
@@ -63,12 +60,12 @@ function DomainPublication({ hosting }: { hosting?: PublicationHosting }) {
     </PublicationGuide>;
     case "tunnel": return <PublicationGuide mode="Tunnel — your Cloudflare"
       action="Add a Published application route. Cloudflare creates DNS automatically when you save the route." cloudflare="tunnels">
-      <ol className="grid gap-1">
+      <ol className="ds-list">
         <li>In the Console’s tunnel, choose <strong>Routes → Add route → Published application</strong>. Set the full hostname to the exact alias you saved.</li>
         <li>Use the same Service URL as the Console{hosting.origin && <>: <code>{hosting.origin}</code></>}.</li>
         <li>Leave <strong>Path</strong> blank and <strong>HTTP Host Header</strong> unset so the origin receives the original hostname.</li>
       </ol>
-      <p className="mt-2">A same-zone wildcard route and DNS record can cover multiple aliases. Traefik still routes only exact configured aliases.</p>
+      <p>A same-zone wildcard route and DNS record can cover multiple aliases. Traefik still routes only exact configured aliases.</p>
     </PublicationGuide>;
     case "managed-tunnel": return <PublicationGuide mode="Managed tunnel" action={<>Run <code>oma console provision</code> after saving your aliases.</>}>
       <p>A compatible controller publishes the app hostnames on the same tunnel as the Console and manages their DNS.</p>
@@ -105,77 +102,70 @@ export function PublicDomainRoutes({ routes, hosting, disabled, editable = true,
     if (await onChange({ action: "add", route, host })) form.reset();
   }
 
-  return <div className="grid gap-5 text-sm">
-    <section className="grid gap-3">
-      {editable ? <DomainStepTitle number={1} title="Save an alias" /> :
-        <p className="text-muted-foreground">The host operator has disabled domain changes in the Console.</p>}
-      {routes.map(({ name, host, domains, public_access }, index) => {
-        const inputId = `${formId}-${index}`;
-        return <section className="grid gap-2 rounded-lg border border-border bg-card p-3" key={name} aria-label={`Public route ${name}`}>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <h4 className="font-semibold">{name}</h4>
-            <p className="text-xs text-muted-foreground">Default hostname: <code>{host}</code></p>
-          </div>
-          {domains.length > 0 ? <ul role="list" className="list-none! pl-0!" aria-label={`Configured aliases for ${name}`}>
-            {domains.map((alias) => {
-              const access = public_access?.find(({ host }) => host === alias);
-              return <li className="flex flex-wrap items-center justify-between gap-2" key={alias}>
-                <div className="min-w-0 break-words">
-                  <code>{!editable && access ? access.url : alias}</code>
-                  {access && <p className="text-xs text-muted-foreground" title={access.verified_at ?? access.confirmed_at}>
-                    {access.verified_at ? "Public access verified automatically" : access.confirmed_at ? "Public access confirmed" : "Pending verification"}
-                    {checksAliasAutomatically(access) && " · Checking automatically"}
-                  </p>}
-                </div>
-                {editable && <Button type="button" size="sm" variant="ghost" disabled={disabled}
-                  aria-label={`Remove alias ${alias} from ${name}`}
-                  onClick={() => void onChange({ action: "remove", route: name, host: alias })}>Remove</Button>}
-              </li>;
-            })}
-          </ul> : <p className="text-muted-foreground">No aliases configured.</p>}
-          {editable && <form onSubmit={(event) => void add(event, name)}>
-            <div className="flex flex-wrap gap-2">
-              <label className="sr-only" htmlFor={inputId}>Alias for {name}</label>
-              <Input className="flex-[1_1_11rem]" id={inputId} type="text" name="host" placeholder="app.example.com"
-                maxLength={254} autoCapitalize="none" autoComplete="off" spellCheck={false} required disabled={disabled} />
-              <Button type="submit" className="h-11" disabled={disabled}>Add alias</Button>
-            </div>
-          </form>}
-        </section>;
-      })}
-    </section>
-    {editable && showPublication && <section className="grid gap-2 border-t border-border pt-4">
-      <DomainStepTitle number={2} title="Publish it" />
-      <div className="grid gap-2 rounded-lg border border-border bg-muted/35 p-3">
-        {hosting?.mode !== "local" && publishable.length > 0 && <p>Aliases still to publish or verify: {publishable.map(({ route, host }, index) =>
-          <span key={`${route}/${host}`}>{index > 0 && ", "}<code className="break-words">{host}</code></span>)}.</p>}
-        <DomainPublication hosting={hosting} />
-      </div>
-      {hosting?.mode !== "local" && <p className="text-xs text-muted-foreground">Saving an alias does not publish it or verify DNS or HTTPS.</p>}
+  return <div className="ds-group apps-domains">
+    {!editable && <p className="ds-note">The host operator has disabled domain changes in the Console.</p>}
+    {routes.map(({ name, host, domains, public_access }, index) => {
+      const inputId = `${formId}-${index}`;
+      const named = routes.length > 1;
+      return <section className="ds-group" key={name} aria-label={`Public route ${name}`}>
+        <div className="ds-box"><div className="ds-kv"><b>{named ? `Default address · ${name}` : "Default address"}</b><span>{host}</span></div></div>
+        <h3 className="ds-group-title">{named ? `Your domains for ${name}` : "Your domains"}</h3>
+        {domains.length > 0 ? <ul role="list" className="apps-aliases" aria-label={`Configured aliases for ${name}`}>
+          {domains.map((alias) => {
+            const access = public_access?.find(({ host }) => host === alias);
+            return <li className="ds-item" key={alias}>
+              <span className="ds-ball" data-size="xs" aria-hidden="true"><Globe size={16} strokeWidth={2.2} /></span>
+              <div>
+                <strong>{!editable && access ? access.url : alias}</strong>
+                {access && <span data-tone={access.verified_at || access.confirmed_at ? "good" : undefined} title={access.verified_at ?? access.confirmed_at}>
+                  {access.verified_at ? "Public access verified automatically" : access.confirmed_at ? "Public access confirmed" : "Pending verification"}
+                  {checksAliasAutomatically(access) && " · Checking automatically"}
+                </span>}
+              </div>
+              {editable && <button type="button" className="ds-quiet" data-tone="danger" disabled={disabled}
+                aria-label={`Remove alias ${alias} from ${name}`}
+                onClick={() => void onChange({ action: "remove", route: name, host: alias })}>Remove</button>}
+            </li>;
+          })}
+        </ul> : <p className="ds-note">No domains yet.</p>}
+        {editable && <form className="ds-inline" onSubmit={(event) => void add(event, name)}>
+          <label className="sr-only" htmlFor={inputId}>Domain for {name}</label>
+          <input className="ds-input" id={inputId} type="text" name="host" placeholder="app.example.com"
+            maxLength={254} autoCapitalize="none" autoComplete="off" spellCheck={false} required disabled={disabled} />
+          <Cushion type="submit" tone="navy" size="control" disabled={disabled}>Add domain</Cushion>
+        </form>}
+      </section>;
+    })}
+    {editable && <p className="ds-note">Point the domain’s DNS at this host first. Saving a domain doesn’t publish it or check DNS or HTTPS.</p>}
+    {editable && showPublication && <section className="ds-box apps-publish">
+      <DomainStepTitle title="Publish it" />
+      {hosting?.mode !== "local" && publishable.length > 0 && <p>Still to publish or check: {publishable.map(({ route, host }, index) =>
+        <span key={`${route}/${host}`}>{index > 0 && ", "}<code>{host}</code></span>)}.</p>}
+      <DomainPublication hosting={hosting} />
     </section>}
-    {editable && pending.length > 0 && <section className="grid gap-2 border-t border-border pt-4">
-      <DomainStepTitle number={3} title="Confirm public access" />
+    {editable && pending.length > 0 && <section className="ds-box apps-publish">
+      <DomainStepTitle title="Confirm public access" />
       <p>From another network, open the exact address and check that it shows the expected app. For HTTPS, check that the certificate is valid.</p>
-      {pending.map(({ route, host, access }) => access && <form key={access.revision} className="grid gap-2 rounded-lg border border-border p-3"
+      {pending.map(({ route, host, access }) => access && <form key={access.revision} className="ds-item apps-confirm"
         onSubmit={(event) => {
           event.preventDefault();
           if (new FormData(event.currentTarget).has("visited")) void onChange({ action: "confirm-public-access", route, host, revision: access.revision });
         }}>
-        <a href={access.url} target="_blank" rel="noopener noreferrer" className="break-words underline">{access.url}</a>
-        <label className="flex items-start gap-2 text-sm">
-          <input name="visited" type="checkbox" required disabled={disabled} className="mt-1" />
-          I visited this address from another network and saw the expected app.
-        </label>
-        <Button type="submit" size="sm" variant="outline" disabled={disabled} aria-label={`Confirm public access for ${host}`} className="w-fit">
-          Confirm public access
-        </Button>
+        <div>
+          <a href={access.url} target="_blank" rel="noopener noreferrer">{access.url}</a>
+          <label className="ds-check">
+            <input name="visited" type="checkbox" required disabled={disabled} />
+            I visited this address from another network and saw the expected app.
+          </label>
+        </div>
+        <Cushion type="submit" size="xs" disabled={disabled} aria-label={`Confirm public access for ${host}`}>Confirm</Cushion>
       </form>)}
     </section>}
-    {aliases.some(({ access }) => access?.verified_at) && <p className="text-xs text-muted-foreground">
-      Automatically verified aliases are not continuously monitored.
+    {aliases.some(({ access }) => access?.verified_at) && <p className="ds-note">
+      Automatically verified domains are not continuously monitored.
     </p>}
-    {aliases.some(({ access }) => access?.confirmed_at && !access.verified_at) && <p className="text-xs text-muted-foreground">
-      Public access was manually confirmed and is not continuously monitored.
+    {aliases.some(({ access }) => access?.confirmed_at && !access.verified_at) && <p className="ds-note">
+      Confirmed public access is checked once and not continuously monitored.
     </p>}
   </div>;
 }
@@ -251,24 +241,18 @@ export function AppDomainsDialog({ app, onClose, restoreFocus }: {
     }
   }
 
-  return <Dialog.Root open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
-    <Dialog.Portal>
-      <Dialog.Overlay className="local-apps-overlay" />
-      <Dialog.Content className="local-apps-dialog" onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}>
-        <Dialog.Title>Domains for {app.name}</Dialog.Title>
-        <Dialog.Description className="text-sm">View the default hostnames and configured aliases.</Dialog.Description>
-        <div className="local-apps-domains">
-          {loading && <p role="status">Loading public routes…</p>}
-          {saving && <p role="status">Saving domain change…</p>}
-          {error && <p className="local-apps-note" role="alert">{error}</p>}
-          {notice && <p role="status">{notice}</p>}
-          {domains && !loading && <PublicDomainRoutes routes={domains.routes} hosting={hosting} disabled={saving} editable={domains.editable} onChange={save} />}
-          <div className="local-apps-actions">
-            <Button type="button" variant="outline" disabled={loading || saving} onClick={() => { cancelPolling(); void load(); }}>Refresh domains</Button>
-            <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Close</Button>
-          </div>
-        </div>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+  return <ClayDialog title={<>Domains for {app.name}</>} busy={saving} onClose={onClose}
+    onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
+    description="Every app gets a default address on this host. Add your own domain to make it public.">
+    {loading && !domains && <p className="ds-note" role="status">Loading public routes…</p>}
+    {error && <p className="ds-problem" role="alert">{error}</p>}
+    {domains && !loading && <PublicDomainRoutes routes={domains.routes} hosting={hosting} disabled={saving} editable={domains.editable} onChange={save} />}
+    <div className="ds-dialog-foot">
+      <p className={saving || notice ? "ds-saved" : "sr-only"} role="status">{saving ? "Saving…" : notice}</p>
+      <Cushion type="button" size="control" disabled={loading || saving} onClick={() => { cancelPolling(); void load(); }}>
+        <RefreshCw size={15} strokeWidth={2.4} aria-hidden="true" />Check again
+      </Cushion>
+      <Cushion type="button" size="control" disabled={saving} onClick={onClose}>Done</Cushion>
+    </div>
+  </ClayDialog>;
 }

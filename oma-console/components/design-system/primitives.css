@@ -35,6 +35,8 @@
 .ds-cushion[data-tone="lilac"] { --cushion-top: var(--clay-lilac-top); --cushion: var(--clay-lilac); --cushion-shade: var(--clay-lilac-shade); }
 /* An inert cushion: white with greyed content, for an action that isn't available yet. */
 .ds-cushion[data-tone="idle"] { color: #a3adb1; cursor: not-allowed; }
+.ds-cushion[data-size="xs"] { gap: 6px; height: 34px; padding: 0 12px; border-radius: 11px; font-size: 13px; }
+.ds-cushion[data-size="control"] { height: 40px; padding: 0 16px; border-radius: 13px; font-size: 14px; }
 .ds-cushion[data-size="sm"] { height: 42px; padding: 0 16px; border-radius: 12px; font-size: 14px; }
 .ds-cushion[data-size="md"] { height: 46px; padding: 0 20px; border-radius: 14px; font-size: 15px; }
 .ds-cushion[data-size="round"] { width: 48px; height: 48px; padding: 0; border-radius: 50%; }

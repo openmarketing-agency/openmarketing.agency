@@ -1,10 +1,9 @@
 "use client";
 
-import * as Dialog from "@radix-ui/react-dialog";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Lock } from "lucide-react";
+import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { ClayDialog, Cushion } from "@/components/design-system";
 import type { AppConfig, LocalApp } from "@/lib/apps";
 import { appsClient, appsError } from "@/lib/apps-client";
 
@@ -35,31 +34,43 @@ export function configValues(fields: Field[], form: FormData): { values: Record<
 }
 
 function ConfigInput({ field, disabled }: { field: Field; disabled: boolean }) {
+  const [replacing, setReplacing] = useState(false);
   const common = { id: `config-${field.name}`, name: field.name, disabled, "aria-describedby": field.help ? `config-${field.name}-help` : undefined };
   if (field.type === "select") {
-    return <select {...common} className="local-apps-select" defaultValue={field.value ?? field.default ?? ""}>
+    return <select {...common} className="ds-input" defaultValue={field.value ?? field.default ?? ""}>
       {!field.required && !field.default && <option value="">Not set</option>}
       {field.options?.map((option) => <option key={option} value={option}>{option}</option>)}
     </select>;
   }
   if (field.type === "boolean") {
-    return <input {...common} type="checkbox" defaultChecked={(field.value ?? field.default) === "true"} />;
+    return <input {...common} type="checkbox" className="apps-config-check" defaultChecked={(field.value ?? field.default) === "true"} />;
   }
   if (field.type === "password") {
-    return <Input {...common} type="password" autoComplete="new-password" spellCheck={false} maxLength={512}
-      placeholder={field.set ? "Saved. Leave blank to keep it." : ""} />;
+    // A saved password stays hidden until the owner chooses to replace it; blank keeps it.
+    if (field.set && !replacing) {
+      return <div className="ds-secret">
+        <Lock size={14} strokeWidth={2.4} aria-hidden="true" />Saved and hidden
+        <button type="button" className="ds-quiet" disabled={disabled} onClick={() => setReplacing(true)}>Replace</button>
+      </div>;
+    }
+    return <input {...common} className="ds-input" type="password" autoComplete="new-password" spellCheck={false} maxLength={512}
+      autoFocus={replacing} placeholder={field.set ? "Leave blank to keep the saved one" : ""} />;
   }
-  return <Input {...common} type={field.type === "number" ? "text" : field.type === "email" ? "email" : "text"}
+  return <input {...common} className="ds-input" type={field.type === "email" ? "email" : "text"}
     inputMode={field.type === "number" ? "numeric" : undefined} autoComplete="off" spellCheck={false} maxLength={512}
     defaultValue={field.value ?? ""} placeholder={field.default ?? ""} />;
 }
 
-export function AppConfigForm({ config, disabled, onSave }: {
+export function AppConfigForm({ config, disabled, onSave, id, children }: {
   config: AppConfig;
   disabled: boolean;
   onSave: (values: Record<string, string | null>) => Promise<boolean>;
+  id?: string;
+  /** Shown after the fields, before any error: the last time the settings were applied. */
+  children?: ReactNode;
 }) {
   const [error, setError] = useState<string>();
+  const [round, setRound] = useState(0);
   const groups = [...new Set(config.fields.map((field) => field.group ?? "Settings"))];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -70,23 +81,40 @@ export function AppConfigForm({ config, disabled, onSave }: {
     setError(undefined);
     if (await onSave(result.values)) {
       for (const input of form.querySelectorAll<HTMLInputElement>('input[type="password"]')) input.value = "";
+      // Saved passwords fold back to "Saved and hidden".
+      setRound((value) => value + 1);
     }
   }
 
-  return <form className="local-apps-domains local-apps-config-scroll" onSubmit={(event) => void submit(event)}>
-    {groups.map((group) => <section className="local-apps-plan" key={group} aria-label={group}>
-      <h3>{group}</h3>
-      {config.fields.filter((field) => (field.group ?? "Settings") === group).map((field) => <div className="local-apps-config-field" key={field.name}>
-        <label htmlFor={`config-${field.name}`}>{field.label}{field.required ? "" : " (optional)"}</label>
-        <ConfigInput field={field} disabled={disabled} />
-        {field.help && <p id={`config-${field.name}-help`}>{field.help}</p>}
-        {field.type === "password" && field.set && !field.required && <label>
-          <input type="checkbox" name={`${field.name}__clear`} disabled={disabled} /> Remove the saved {field.label.toLowerCase()}
-        </label>}
-      </div>)}
-    </section>)}
-    {error && <p className="local-apps-note" role="alert">{error}</p>}
-    <div className="local-apps-actions"><Button type="submit" disabled={disabled}>Save and apply</Button></div>
+  // Plain fields sit two to a row (a host and its port, two choices); a field with help, a password or a switch takes the row.
+  const half = (field: Field) => !field.help && !["password", "boolean"].includes(field.type);
+  return <form id={id} className="ds-group apps-config" onSubmit={(event) => void submit(event)}>
+    {groups.map((group) => {
+      const fields = config.fields.filter((field) => (field.group ?? "Settings") === group);
+      const rows: Field[][] = [];
+      for (const field of fields) {
+        const last = rows.at(-1);
+        if (half(field) && last?.length === 1 && half(last[0])) last.push(field);
+        else rows.push([field]);
+      }
+      return <section className="ds-group" key={group} aria-label={group}>
+        <h3 className="ds-group-title">{group}</h3>
+        {rows.map((row) => <div key={row[0].name} className={row.length > 1 ? "ds-two" : undefined}>
+          {row.map((field) => <div className="ds-field" key={`${field.name}-${round}`}>
+            {field.type === "boolean" ? <label className="ds-check"><ConfigInput field={field} disabled={disabled} />{field.label}</label> : <>
+              <label htmlFor={`config-${field.name}`}>{field.label}{field.required ? "" : <span className="apps-optional"> optional</span>}</label>
+              <ConfigInput field={field} disabled={disabled} />
+            </>}
+            {field.help && <small id={`config-${field.name}-help`}>{field.help}</small>}
+            {field.type === "password" && field.set && !field.required && <label className="ds-check apps-clear">
+              <input type="checkbox" name={`${field.name}__clear`} disabled={disabled} /> Remove the saved {field.label.toLowerCase()}
+            </label>}
+          </div>)}
+        </div>)}
+      </section>;
+    })}
+    {children}
+    {error && <p className="ds-problem" role="alert">{error}</p>}
   </form>;
 }
 
@@ -100,6 +128,7 @@ export function AppConfigDialog({ app, onClose, restoreFocus }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  const formId = useId();
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -138,27 +167,19 @@ export function AppConfigDialog({ app, onClose, restoreFocus }: {
   }
 
   const last = config?.last_config;
-  return <Dialog.Root open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
-    <Dialog.Portal>
-      <Dialog.Overlay className="local-apps-overlay" />
-      <Dialog.Content className="local-apps-dialog" onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}>
-        <Dialog.Title>Settings for {app.name}</Dialog.Title>
-        <Dialog.Description>
-          Saved on this host and applied to {app.name} directly. Campaign agents can change these settings too, but can’t read saved passwords.
-        </Dialog.Description>
-        <div className="local-apps-domains">
-          {loading && <p role="status">Loading settings…</p>}
-          {saving && <p role="status">Applying settings in {app.name}…</p>}
-          {error && <p className="local-apps-note" role="alert">{error}</p>}
-          {notice && <p role="status">{notice}</p>}
-          {last && !saving && <p>{last.ok ? "Last applied" : "Last attempt failed"} {new Date(last.at).toLocaleString()}
-            {last.by?.startsWith("agent:") ? ` by the agent ${last.by.slice(6)}` : last.by === "operator" ? " from the Console" : ""}.</p>}
-          {config && !loading && <AppConfigForm config={config} disabled={saving} onSave={save} />}
-          <div className="local-apps-actions">
-            <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Close</Button>
-          </div>
-        </div>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+  return <ClayDialog title={<>Settings for {app.name}</>} busy={saving} onClose={onClose}
+    onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
+    description={<>Saved on this host and applied to {app.name} directly. Campaign agents can change these too, but they can’t read saved passwords.</>}>
+    {loading && <p className="ds-note" role="status">Loading settings…</p>}
+    {error && <p className="ds-problem" role="alert">{error}</p>}
+    {config && !loading && <AppConfigForm id={formId} config={config} disabled={saving} onSave={save}>
+      {last && !saving && <p className="ds-note">{last.ok ? "Last applied" : "Last attempt failed"} {new Date(last.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+        {last.by?.startsWith("agent:") ? ` by the agent ${last.by.slice(6)}` : last.by === "operator" ? " from the Console" : ""}.</p>}
+    </AppConfigForm>}
+    <div className="ds-dialog-foot">
+      <p className={saving || notice ? "ds-saved" : "sr-only"} role="status">{saving ? `Applying in ${app.name}…` : notice}</p>
+      <Cushion type="button" size="control" disabled={saving} onClick={onClose}>Close</Cushion>
+      {config && !loading && <Cushion type="submit" form={formId} tone="navy" size="control" disabled={saving}>Save</Cushion>}
+    </div>
+  </ClayDialog>;
 }

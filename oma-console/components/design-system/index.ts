@@ -7,5 +7,6 @@ export { ChannelChip } from "./channel-chip";
 export { ClayWord } from "./clay-word";
 export { CrewAvatar, CrewFigure, CrewStack, crewFace, roleLabel } from "./crew";
 export { Cushion, type CushionSize, type CushionTone } from "./cushion";
+export { ClayDialog } from "./dialog";
 export { Scene } from "./scene";
 export { StepPills, type PillStep } from "./step-pills";

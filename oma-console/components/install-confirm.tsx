@@ -1,9 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { ClayDialog, Cushion } from "@/components/design-system";
 import type { AppOperation, LocalApp } from "@/lib/apps";
 import { AppsApiError, appsClient, appsError } from "@/lib/apps-client";
 import "./apps-manager.css";
@@ -63,30 +61,26 @@ export function InstallConfirm({ app, valid = true, onClose, onAccepted, restore
     }
   }
 
-  return <Dialog.Root open onOpenChange={(open) => { if (!open) close(); }}>
-    <Dialog.Portal>
-      <Dialog.Overlay className="local-apps-overlay" />
-      <Dialog.Content className="local-apps-dialog" onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}>
-        <Dialog.Title>Install {app.name}?</Dialog.Title>
-        <Dialog.Description>This installs {app.name} and any required dependencies on your OMA host. It won’t connect the app to any campaign.</Dialog.Description>
-        <form onSubmit={install}>
-          {!valid && <p role="alert">The campaign’s app status changed. Close this dialog and check the latest status.</p>}
-          {valid && confirmation === "new" && settings.map((setting) => <label key={setting.name}>{setting.name}
-            <Input name={setting.name} type={setting.secret ? "password" : "text"} required readOnly={pending}
-              autoComplete={setting.secret ? "new-password" : "off"} maxLength={4096} />
-            {setting.description && <small>{setting.description}</small>}
-          </label>)}
-          {error && <p className="local-apps-note" role="alert">{error}</p>}
-          <div className="local-apps-actions">
-            <Button type="button" variant="outline" onClick={close} disabled={pending}>
-              {!valid || confirmation === "expired" ? "Close" : "Cancel"}
-            </Button>
-            {valid && confirmation !== "expired" && <Button type="submit" disabled={pending}>
-              {pending ? "Starting installation…" : confirmation === "retry" ? "Retry confirmation" : "Install app"}
-            </Button>}
-          </div>
-        </form>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+  return <ClayDialog title={<>Install {app.name}?</>} busy={pending} onClose={close}
+    onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
+    description={<>This installs {app.name} and anything it needs on your OMA host. It won’t connect the app to any campaign.</>}>
+    <form onSubmit={install} className="ds-group">
+      {!valid && <p className="ds-warn" role="alert">The campaign’s app status changed. Close this dialog and check the latest status.</p>}
+      {valid && confirmation === "new" && settings.map((setting) => <div key={setting.name} className="ds-field">
+        <label htmlFor={`install-${setting.name}`}>{setting.name}</label>
+        <input id={`install-${setting.name}`} className="ds-input" name={setting.name} type={setting.secret ? "password" : "text"} required readOnly={pending}
+          autoComplete={setting.secret ? "new-password" : "off"} maxLength={4096} />
+        {setting.description && <small>{setting.description}</small>}
+      </div>)}
+      {error && <p className="ds-problem" role="alert">{error}</p>}
+      <div className="ds-dialog-foot">
+        <Cushion type="button" size="control" onClick={close} disabled={pending}>
+          {!valid || confirmation === "expired" ? "Close" : "Cancel"}
+        </Cushion>
+        {valid && confirmation !== "expired" && <Cushion type="submit" tone="navy" size="control" disabled={pending}>
+          {pending ? "Starting installation…" : confirmation === "retry" ? "Retry confirmation" : "Install app"}
+        </Cushion>}
+      </div>
+    </form>
+  </ClayDialog>;
 }

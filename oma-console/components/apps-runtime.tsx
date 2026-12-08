@@ -1,12 +1,12 @@
 "use client";
 
 import { ArrowRight, Boxes, Check, CircleAlert, Clock, LoaderCircle, Network, Package, Server, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Cushion } from "@/components/design-system";
 import type { AppOperation, AppProgress } from "@/lib/apps";
 import type { BrandFollowUp } from "@/lib/use-app-operation";
 
 export function RuntimeSetup({ busy, onReview }: { busy: boolean; onReview: () => void }) {
-  return <section className="local-apps-runtime" aria-labelledby="runtime-setup-title">
+  return <section className="ds-panel local-apps-runtime" aria-labelledby="runtime-setup-title">
     <div className="local-apps-runtime-intro">
       <span className="local-apps-icon"><Server aria-hidden="true" /></span>
       <div><span className="local-apps-eyebrow">One-time host setup</span>
@@ -24,7 +24,7 @@ export function RuntimeSetup({ busy, onReview }: { busy: boolean; onReview: () =
     </div>
     <div className="local-apps-runtime-footer">
       <p>Requires a running Docker Engine and Docker Compose on the host. This step won’t install any catalog apps.</p>
-      <Button type="button" disabled={busy} onClick={onReview}>Review runtime setup <ArrowRight aria-hidden="true" /></Button>
+      <Cushion type="button" tone="navy" size="control" disabled={busy} onClick={onReview}>Review runtime setup <ArrowRight size={16} strokeWidth={2.6} aria-hidden="true" /></Cushion>
     </div>
   </section>;
 }
@@ -52,11 +52,11 @@ export function OperationProgress({ operation, title, names, pollError, brand, o
     : operation.status === "running" ? (current?.status === "running" ? label(current) : "Working on the host…")
     : operation.status === "failed" && current?.status === "failed" ? `Failed at: ${label(current)}` : undefined;
   const Icon = operation.status === "failed" || pollError ? CircleAlert : operation.status === "succeeded" ? Check : operation.status === "queued" ? Clock : LoaderCircle;
-  return <section className="local-apps-progress" aria-label="Host operation" data-state={pollError ? "paused" : operation.status}>
+  return <section className="ds-panel local-apps-progress" aria-label="Host operation" data-state={pollError ? "paused" : operation.status}>
     <div className="local-apps-progress-heading">
       <span className="local-apps-icon"><Icon aria-hidden="true" className={active && !pollError && operation.status === "running" ? "local-apps-spin" : undefined} /></span>
       <div role="status"><h2>{title}</h2>{detail && <p>{detail}</p>}</div>
-      {!active && <Button type="button" variant="ghost" size="icon" aria-label="Dismiss operation result" onClick={onDismiss}><X aria-hidden="true" /></Button>}
+      {!active && <button type="button" className="ds-icon-btn" aria-label="Dismiss operation result" onClick={onDismiss}><X size={16} aria-hidden="true" /></button>}
     </div>
     {active && !pollError && <div className="local-apps-progress-track" aria-hidden="true"><span /></div>}
     {steps.length > 0 && <ol className="local-apps-steps" aria-label="Recent host steps">
@@ -71,8 +71,8 @@ export function OperationProgress({ operation, title, names, pollError, brand, o
     {operation.status === "failed" && <p role="alert" className="local-apps-progress-message">{operation.error ?? "Check the host app manager for details."}
       {current?.stage === "checking_host" && current.status === "failed" && " Check that Docker Engine is running, Compose is available, and the required port is free."}</p>}
     {pollError && <div className="local-apps-progress-message"><p role="alert">{pollError}</p><div className="local-apps-actions">
-      <Button type="button" variant="outline" onClick={onRetry}>Retry status</Button>
-      <Button type="button" variant="ghost" onClick={onDismiss}>Stop watching</Button>
+      <Cushion type="button" size="xs" onClick={onRetry}>Retry status</Cushion>
+      <button type="button" className="ds-quiet" onClick={onDismiss}>Stop watching</button>
     </div></div>}
     {brand && <p className="local-apps-progress-message" data-state={brand.status} role={brand.status === "failed" ? "alert" : "status"}>
       {brand.status === "applying" && <LoaderCircle size={16} aria-hidden="true" className="local-apps-spin" />}

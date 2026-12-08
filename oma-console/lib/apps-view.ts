@@ -37,3 +37,19 @@ export function appCardActions(state: string): AppAction[] {
   }
   return ["remove"];
 }
+
+/** The campaigns that use each app, by app id: those whose tools name it. An app no campaign names is missing. */
+export function appUsage(campaigns: { name: string; requiredIntegrations?: { id: string }[] }[]) {
+  const usage: Record<string, string[]> = {};
+  for (const { name, requiredIntegrations } of campaigns) {
+    for (const { id } of requiredIntegrations ?? []) (usage[id] ??= []).push(name);
+  }
+  return usage;
+}
+
+const list = new Intl.ListFormat("en-GB", { type: "conjunction" });
+
+/** Who uses an app: the campaigns whose tools name it. */
+export function usedBy(campaigns: string[]) {
+  return campaigns.length ? `Used by ${list.format(campaigns)}` : "Not used by a campaign yet";
+}

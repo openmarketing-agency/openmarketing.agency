@@ -1,14 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, LoaderCircle, RefreshCw, Server } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Download, LoaderCircle, RefreshCw } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { ClayDialog, Cushion, logos } from "@/components/design-system";
 import type { AppInventory, AppOperation, AppPlanRequest, LocalApp } from "@/lib/apps";
 import { AppsApiError, appsClient, appsError, type AppPreview } from "@/lib/apps-client";
-import { appCardActions, appState, type AppsSelection } from "@/lib/apps-view";
+import { appCardActions, appState, usedBy, type AppsSelection } from "@/lib/apps-view";
 import { appActionName, appActionTitle, appProgressTitle, type AppChoice, useAppOperation } from "@/lib/use-app-operation";
 import { OperationProgress, RuntimeSetup } from "./apps-runtime";
 import { AppBrandDialog } from "./app-brand";
@@ -20,7 +19,11 @@ function focusAppsHeading() {
   document.querySelector<HTMLHeadingElement>(".local-apps h1")?.focus();
 }
 
-export function AppsManager({ selection }: { selection: AppsSelection }) {
+export function AppsManager({ selection, usage }: {
+  selection: AppsSelection;
+  /** The campaigns that use each app, by app id; missing when the workspace couldn't be read. */
+  usage?: Record<string, string[]>;
+}) {
   const [inventory, setInventory] = useState<AppInventory>();
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState<string>();
@@ -71,77 +74,96 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
   const busy = loading || !!tracking || !!choice || !!domainApp;
   const setupInProgress = operation?.choice.action === "init" && Boolean(tracking);
   const choose = (next: AppChoice) => setChoice(next);
+  const used = (app: LocalApp) => usage && (usage[app.app_id] ?? []);
   return (
-    <div className="local-apps">
-      {selection.backHref && <Link href={selection.backHref} className="local-apps-back"><ArrowLeft size={16} aria-hidden="true" /> Back to campaign tools</Link>}
-      <header className="local-apps-heading">
-        <div><h1 tabIndex={-1}>Apps</h1><p>Install and manage apps that run on your OMA host.</p></div>
-        <Button type="button" variant="outline" disabled={busy} onClick={() => void load()}><RefreshCw aria-hidden="true" /> Refresh</Button>
+    <div className="ds-page local-apps">
+      {selection.backHref && <Link href={selection.backHref} className="ds-link-btn"><ArrowLeft size={16} aria-hidden="true" /> Back to the campaign’s setup</Link>}
+      <header className="ds-page-head">
+        <div><h1 tabIndex={-1}>Apps</h1><p>Install and manage the apps that run on your OMA host. Agents use them to publish, send and track.</p></div>
+        <Cushion type="button" size="control" disabled={busy} onClick={() => void load()}><RefreshCw size={16} strokeWidth={2.4} aria-hidden="true" /> Refresh</Cushion>
       </header>
-      {selection.invalid && <p className="local-apps-note" role="status">Some details in the Apps link are invalid. You can still manage local apps here.</p>}
-      {selection.backHref && <p className="local-apps-note">Installing or starting an app here does not connect it to your campaign. Return to campaign tools to connect it.</p>}
+      {selection.invalid && <p className="ds-warn" role="status">Some details in the Apps link are invalid. You can still manage local apps here.</p>}
+      {selection.backHref && <p className="ds-note">Installing or starting an app here doesn’t connect it to your campaign. Go back to the campaign’s setup to connect it.</p>}
       {operation && <OperationProgress operation={operation.receipt} title={appProgressTitle(operation.choice, operation.receipt.status)} names={names}
         pollError={pollError} brand={brand} onRetry={retry} onDismiss={() => {
           dismiss();
           if (tracking) void load();
         }} />}
-      {loading && !operation && <p role="status" className="local-apps-note">Checking local apps…</p>}
-      {unavailable && <section className="local-apps-note" role="alert"><h2>Local apps unavailable</h2><p>{unavailable}</p></section>}
+      {loading && !operation && !inventory && <p role="status" className="ds-note">Checking local apps…</p>}
+      {unavailable && <section className="ds-warn" data-tone="bad" role="alert"><strong>Local apps unavailable.</strong> {unavailable}</section>}
       {inventory && !inventory.initialized && !setupInProgress && <RuntimeSetup busy={busy} onReview={() => choose({ action: "init" })} />}
       {inventory?.initialized && <>
-        <section className="local-apps-runtime-status" aria-label="Apps runtime">
-          <span className="local-apps-icon"><Server aria-hidden="true" /></span>
-          <div><strong>Apps runtime</strong><p>Traefik · App routing{router ? ` · Version ${router.version}` : ""}</p></div>
-          <span className="local-apps-state" data-tone={routerState.tone}>{routerState.label}</span>
-        </section>
         {selection.appId && (!selected || (!selected.deployment && !selected.installable)) &&
-          <p className="local-apps-note" role="status">The requested app is not available in this host’s catalog.</p>}
+          <p className="ds-warn" role="status">The requested app is not available in this host’s catalog.</p>}
         {selection.intent === "start" && selected && !selected.deployment &&
-          <p className="local-apps-note" role="status">{selected.name} is not installed. Install it from the catalog before starting it.</p>}
-        <section aria-labelledby="installed-apps">
-          <h2 id="installed-apps">Installed</h2>
-          {installed.length === 0 && <p className="local-apps-note">No apps are installed. Choose one from the catalog to get started.</p>}
-          <div className="local-apps-grid">
+          <p className="ds-warn" role="status">{selected.name} is not installed. Install it from the catalog before starting it.</p>}
+        <section className="apps-section" aria-labelledby="installed-apps">
+          <div className="ds-section-head">
+            <h2 id="installed-apps">Installed</h2><span>{installed.length}</span>
+            <span className="apps-routing" title={router ? `Traefik ${router.version}` : undefined}>
+              App routing · <span data-tone={routerState.tone}>{routerState.label}</span>
+            </span>
+          </div>
+          {installed.length === 0 && <p className="ds-note">No apps are installed yet. Choose one from the catalog to get started.</p>}
+          <div className="ds-grid">
             {installed.map((app) => {
               const deployment = app.deployment!;
               const state = appState(deployment.state);
               const highlighted = app.app_id === selection.appId;
-              return <article className="local-apps-card" key={deployment.deployment_id} data-selected={highlighted || undefined}>
-                <div className="local-apps-card-heading"><h3>{app.name}</h3><span className="local-apps-state" data-tone={state.tone}>{state.label}</span></div>
-                <p>Version {deployment.version}</p>
-                <div className="local-apps-actions">
-                  {deployment.url && state.open && <Button asChild variant="outline"><a href={deployment.url} target="_blank" rel="noopener noreferrer">Open app <ArrowUpRight aria-hidden="true" /></a></Button>}
-                  <Button type="button" variant="outline" disabled={busy} onClick={(event) => {
+              const actions = appCardActions(deployment.state).filter((action) => action !== "init");
+              const campaigns = used(app);
+              return <article className="ds-panel apps-card" key={deployment.deployment_id} data-selected={highlighted || undefined}>
+                <div className="apps-card-head">
+                  <AppLogo app={app} />
+                  <div><strong>{app.name}</strong><span>Version {deployment.version}</span></div>
+                  <span className="ds-status" data-tone={statusTone[state.tone]}><i aria-hidden="true" />{state.label}</span>
+                </div>
+                {campaigns && <span className="ds-tag">{usedBy(campaigns)}</span>}
+                <div className="apps-card-actions">
+                  {deployment.url && state.open && <Cushion asChild tone="navy" size="xs">
+                    <a href={deployment.url} target="_blank" rel="noopener noreferrer">Open app <ArrowUpRight size={14} strokeWidth={2.6} aria-hidden="true" /></a>
+                  </Cushion>}
+                  <Cushion type="button" size="xs" disabled={busy} onClick={(event) => {
                     domainsTrigger.current = event.currentTarget;
                     setDomainApp(app);
-                  }}>Domains</Button>
-                  {app.configurable && <Button type="button" variant="outline" disabled={busy} onClick={(event) => {
+                  }}>Domains</Cushion>
+                  {app.configurable && <Cushion type="button" size="xs" disabled={busy} onClick={(event) => {
                     configTrigger.current = event.currentTarget;
                     setConfigApp(app);
-                  }}>Settings</Button>}
-                  {app.app_id === "wordpress" && deployment.state === "running" && <Button type="button" variant="outline" disabled={busy} onClick={(event) => {
+                  }}>Settings</Cushion>}
+                  {app.app_id === "wordpress" && deployment.state === "running" && <Cushion type="button" size="xs" disabled={busy} onClick={(event) => {
                     brandTrigger.current = event.currentTarget;
                     setBrandOpen(true);
-                  }}>Brand design</Button>}
-                  {appCardActions(deployment.state).map((action) => action !== "init" && <Button key={action} type="button"
-                    variant={highlighted && selection.intent === action ? "default" : action === "remove" ? "ghost" : "outline"}
-                    disabled={busy} onClick={() => choose({ action, app })}>{appActionName[action]}</Button>)}
+                  }}>Brand design</Cushion>}
                 </div>
+                {actions.length > 0 && <div className="ds-quiet-row">
+                  {actions.map((action) => <button key={action} type="button" className="ds-quiet"
+                    data-tone={action === "remove" ? "danger" : highlighted && selection.intent === action ? "link" : undefined}
+                    disabled={busy} onClick={() => choose({ action, app })}>{appActionName[action]}</button>)}
+                </div>}
               </article>;
             })}
           </div>
         </section>
-        <section aria-labelledby="catalog-apps">
-          <h2 id="catalog-apps">Catalog</h2>
-          {catalog.length === 0 && <p className="local-apps-note">This host’s catalog has no installable apps.</p>}
-          <div className="local-apps-grid">
+        <section className="apps-section" aria-labelledby="catalog-apps">
+          <div className="ds-section-head"><h2 id="catalog-apps">Catalog</h2><span>{catalog.length}</span></div>
+          {catalog.length === 0 && <p className="ds-note">This host’s catalog has no installable apps.</p>}
+          <div className="ds-grid">
             {catalog.map((app) => {
               const highlighted = app.app_id === selection.appId && !app.deployment;
-              return <article className="local-apps-card" key={app.app_id} data-selected={highlighted || undefined}>
-                <div className="local-apps-card-heading"><h3>{app.name}</h3>{app.deployment && <span className="local-apps-state">Installed</span>}</div>
-                <p>{app.description}</p><p>Catalog version {app.version}</p>
-                {!app.deployment && <div className="local-apps-actions"><Button type="button" variant={highlighted && selection.intent === "install" ? "default" : "outline"}
-                  disabled={busy} onClick={() => choose({ action: "install", app })}>Install</Button></div>}
+              const campaigns = used(app);
+              return <article className="ds-panel apps-card" data-catalog="" key={app.app_id} data-selected={highlighted || undefined}>
+                <div className="apps-card-head">
+                  <AppLogo app={app} />
+                  <div><strong>{app.name}</strong><span>Catalog version {app.version}</span></div>
+                  {app.deployment && <span className="ds-status" data-tone="plain">Installed</span>}
+                </div>
+                <p className="apps-card-desc">{app.description}</p>
+                <div className="apps-card-foot">
+                  <span>{campaigns ? usedBy(campaigns) : ""}</span>
+                  {!app.deployment && <Cushion type="button" tone="mint" size="xs" disabled={busy} data-highlight={highlighted && selection.intent === "install" || undefined}
+                    onClick={() => choose({ action: "install", app })}><Download size={14} strokeWidth={2.6} aria-hidden="true" />Install</Cushion>}
+                </div>
               </article>;
             })}
           </div>
@@ -167,6 +189,18 @@ export function AppsManager({ selection }: { selection: AppsSelection }) {
       }} />}
     </div>
   );
+}
+
+const statusTone: Record<string, "good" | "warn" | undefined> = { healthy: "good", warning: "warn" };
+
+function AppLogo({ app }: { app: Pick<LocalApp, "app_id" | "name"> }) {
+  const logo = logos[app.app_id]?.src;
+  return <span className="ds-ball" aria-hidden="true">
+    {/* App logos are small SVGs from the design system. */}
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    {logo ? <img src={logo} alt="" /> : <svg width="24" height="24" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" fill="none"
+      stroke="#C9C2B7" strokeWidth="2" strokeDasharray="3 3" /></svg>}
+  </span>;
 }
 
 function AppReview({ choice, onClose, onAccepted }: {
@@ -222,36 +256,26 @@ function AppReview({ choice, onClose, onAccepted }: {
     }
   }
 
-  return <Dialog.Root open onOpenChange={(open) => { if (!open && !pending) onClose(); }}>
-    <Dialog.Portal>
-      <Dialog.Overlay className="local-apps-overlay" />
-      <Dialog.Content className="local-apps-dialog" onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        focusAppsHeading();
-      }}>
-        <Dialog.Title>{title}</Dialog.Title>
-        <Dialog.Description>
-          {choice.action === "remove" ? "The host will stop and remove this deployment without purging its data. Campaign connections must be switched or disconnected first."
-            : choice.action === "init" ? "Review what OMA will configure on this host. Nothing changes until you start setup."
-            : "Preview the host changes, then confirm to apply them."}
-        </Dialog.Description>
-        <form onSubmit={submit}>
-          {preparing && <p className="local-apps-preview-loading" role="status"><LoaderCircle size={16} aria-hidden="true" className="local-apps-spin" /> Getting the plan from the host…</p>}
-          {plan && <div className="local-apps-plan" role="status"><h3>What will change</h3>
-            {plan.steps.length ? <ol>{plan.steps.map((step, index) => <li key={index}>{step}</li>)}</ol> : <p>The host has no additional steps to show.</p>}
-            {choice.action === "remove" && <p>No campaign connections were found. They will be checked again when you confirm.</p>}
-          </div>}
-          {error && <div className="local-apps-note" role="alert"><p>{error.text}</p>{error.campaigns?.length ? <ul>
-            {error.campaigns.map((campaign) => <li key={campaign.id}><Link href={`/campaigns/${campaign.id}?view=tools`}>{campaign.name}</Link></li>)}
-          </ul> : null}</div>}
-          <div className="local-apps-actions">
-            <Button type="button" variant="outline" onClick={onClose} disabled={pending}>Cancel</Button>
-            {!preparing && <Button type="submit" variant={plan && choice.action === "remove" ? "destructive" : "default"} disabled={pending}>
-              {pending ? (plan ? "Starting…" : "Preparing preview…") : plan ? (choice.action === "init" ? "Start setup" : "Confirm") : autoPreview ? "Retry preview" : "Preview changes"}
-            </Button>}
-          </div>
-        </form>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+  return <ClayDialog title={title} busy={pending} onClose={onClose}
+    onCloseAutoFocus={(event) => { event.preventDefault(); focusAppsHeading(); }}
+    description={choice.action === "remove" ? "The host will stop and remove this deployment without purging its data. Campaign connections must be switched or disconnected first."
+      : choice.action === "init" ? "Review what OMA will configure on this host. Nothing changes until you start setup."
+      : "Preview the host changes, then confirm to apply them."}>
+    <form onSubmit={submit} className="ds-group">
+      {preparing && <p className="ds-note apps-loading" role="status"><LoaderCircle size={16} aria-hidden="true" className="local-apps-spin" /> Getting the plan from the host…</p>}
+      {plan && <div className="ds-box" role="status"><h3 className="ds-group-title">What will change</h3>
+        {plan.steps.length ? <ol className="ds-list">{plan.steps.map((step, index) => <li key={index}>{step}</li>)}</ol> : <p className="ds-note">The host has no additional steps to show.</p>}
+        {choice.action === "remove" && <p className="ds-note">No campaign connections were found. They will be checked again when you confirm.</p>}
+      </div>}
+      {error && <div className="ds-warn" data-tone="bad" role="alert"><p>{error.text}</p>{error.campaigns?.length ? <ul className="ds-list">
+        {error.campaigns.map((campaign) => <li key={campaign.id}><Link href={`/campaigns/${campaign.id}?view=tools`}>{campaign.name}</Link></li>)}
+      </ul> : null}</div>}
+      <div className="ds-dialog-foot">
+        <Cushion type="button" size="control" onClick={onClose} disabled={pending}>Cancel</Cushion>
+        {!preparing && <Cushion type="submit" size="control" tone={plan && choice.action === "remove" ? "peach" : "navy"} disabled={pending}>
+          {pending ? (plan ? "Starting…" : "Preparing preview…") : plan ? (choice.action === "init" ? "Start setup" : "Confirm") : autoPreview ? "Retry preview" : "Preview changes"}
+        </Cushion>}
+      </div>
+    </form>
+  </ClayDialog>;
 }
