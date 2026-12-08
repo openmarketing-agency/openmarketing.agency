@@ -1,0 +1,84 @@
+"""The model picker offers exactly this installation's Hermes providers, models and sign-in flows."""
+
+from pathlib import Path
+
+import pytest
+
+from hermes_cli.oma_workspace import model_catalog
+from hermes_cli.oma_workspace.errors import WorkspaceError
+
+OPTIONS = {"providers": [
+    {"slug": "openrouter", "name": "OpenRouter", "auth_type": "api_key", "models": ["deepseek/deepseek-v4.1-flash"]},
+    {"slug": "openai-codex", "name": "OpenAI Codex", "auth_type": "oauth_external", "models": []},
+    {"slug": "qwen-oauth", "name": "Qwen", "auth_type": "oauth_external", "models": []},
+    {"slug": "custom", "name": "Custom endpoint", "models": []},
+    {"slug": "my-proxy", "name": "My proxy", "is_user_defined": True, "api_url": "https://proxy.example.test/v1",
+     "models": ["proxy-model"]},
+]}
+CARDS = {"providers": [
+    {"id": "openai-codex", "flow": "device_code", "status": {"logged_in": True}},
+    {"id": "qwen-oauth", "flow": "external", "status": {"logged_in": False}},
+]}
+
+
+@pytest.fixture
+def dashboard(monkeypatch):
+    calls = []
+
+    def fake(home, path, method="GET", body=None, *, timeout=2):
+        calls.append((path, method))
+        return 200, CARDS if path == "/api/providers/oauth" else OPTIONS
+
+    monkeypatch.setattr(model_catalog, "request_local_dashboard", fake)
+    return calls
+
+
+def test_catalog_lists_hermes_providers_with_their_sign_in_kind(dashboard, tmp_path):
+    rows = {row["id"]: row for row in model_catalog.catalog(tmp_path)["providers"]}
+    assert rows["openrouter"]["auth"] == "api_key"
+    assert rows["openrouter"]["models"] == ["deepseek/deepseek-v4.1-flash"]
+    codex = rows["openai-codex"]
+    assert (codex["auth"], codex["signedIn"], codex["canSignIn"], codex["provider"]) == (
+        "account", True, True, "openai-codex")
+    assert len(codex["models"]) >= 1  # filled from Hermes' static catalog
+    assert rows["qwen-oauth"]["auth"] == "unsupported"
+    assert rows["custom"]["needsBaseUrl"] is True and rows["custom"]["auth"] == "api_key"
+    assert ("/api/model/options?include_unconfigured=true", "GET") in dashboard
+
+
+def test_hermes_custom_providers_are_offered_as_custom_endpoints(dashboard, tmp_path):
+    rows = {row["id"]: row for row in model_catalog.catalog(tmp_path)["providers"]}
+    proxy = rows["my-proxy"]
+    assert (proxy["provider"], proxy["baseUrl"], proxy["models"], proxy["needsBaseUrl"]) == (
+        "custom", "https://proxy.example.test/v1", ["proxy-model"], True)
+
+
+def test_catalog_rejects_a_malformed_dashboard_reply(monkeypatch, tmp_path):
+    monkeypatch.setattr(model_catalog, "request_local_dashboard", lambda *a, **k: (200, {"providers": "nope"}))
+    with pytest.raises(WorkspaceError) as caught:
+        model_catalog.catalog(tmp_path)
+    assert caught.value.status == 502
+
+
+def test_credential_env_follows_the_hermes_registry():
+    assert model_catalog.credential_env("custom") == "HERMES_MODEL_API_KEY"
+    assert model_catalog.credential_env("openrouter") == "OPENROUTER_API_KEY"
+    assert model_catalog.credential_env("openai-codex") is None
+    assert model_catalog.account_provider("openai-codex") and not model_catalog.account_provider("openrouter")
+
+
+def test_profiles_read_the_default_profiles_account_sign_in(tmp_path, monkeypatch):
+    """Console signs in once, on the default profile; maintenance and campaign profiles reuse it."""
+    from agent.runtime_scope import bind_profile_scope
+    from hermes_cli import auth
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "user")
+    root = tmp_path / "oma-home"
+    profile = root / "profiles" / "maintenance"
+    profile.mkdir(parents=True)
+    (profile / "config.yaml").write_text("model: {provider: openai-codex, default: gpt-5.5}\n", encoding="utf-8")
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    auth._save_active_provider_state("openai-codex", {"tokens": {"access_token": "fixture", "refresh_token": "r"}})
+    with bind_profile_scope(profile, hydrate_secrets=False):
+        state = auth._load_provider_state(auth._load_auth_store(), "openai-codex")
+    assert state["tokens"]["access_token"] == "fixture"
