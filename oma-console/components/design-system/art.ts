@@ -47,6 +47,10 @@ export const objects = {
   island: art("/design-system/objects/island.webp", "8bb56c0f0d5215d31bb356c49bef6c2d", true),
   /** A striped marker buoy, for a limit to steer around (the OpenUI clay warning callout). */
   buoy: art("/design-system/objects/buoy.webp", "6d2a9fe862b7ed025ca4f15c55653438", true),
+  /** A spyglass, for something hidden from view, such as rows a filter left out. */
+  spyglass: art("/design-system/objects/spyglass.webp", "0087ac9f705b355ead6618c1bbd738ae", true),
+  /** A pufferfish, for something that went wrong, such as data that couldn't load. */
+  pufferfish: art("/design-system/objects/pufferfish.webp", "005519d7762696b22be51e215cfdc05d", true),
 } satisfies Record<string, Art>;
 export type ObjectName = keyof typeof objects;
 

@@ -4,7 +4,7 @@
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ThemeProvider, type ThemeProviderProps } from "@openuidev/dashboard-library";
+import { ThemeProvider } from "@openuidev/dashboard-library";
 import { Renderer, useRendererQuery } from "@openuidev/react-lang";
 import { RefreshCw, Sparkles } from "lucide-react";
 
@@ -16,6 +16,7 @@ import {
   type AnalyticsCollectorStatus, type AnalyticsView, type ObservationQueryResult,
 } from "@/lib/analytics";
 import { AnalyticsTooltips, analyticsLibrary } from "@/lib/analytics-library";
+import { analyticsTheme } from "@/lib/analytics-theme";
 
 const noTooltips: Record<string, string> = {};
 import { observationDashboard } from "@/lib/observation-dashboard";
@@ -23,47 +24,6 @@ import "./workspace-analytics.css";
 import { Cushion, objects } from "@/components/design-system";
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-const chartTint = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, var(--surface))`;
-
-// The design system's clay palette: white cards on the page, teal ink for the first series, then the clay tones.
-export const analyticsTheme: ThemeProviderProps["lightTheme"] = {
-  page: "transparent", surface: "#fff", surfaceSubtle: "#faf8f5",
-  border: "#eeeae4", borderStrong: "#d8d2c8", grid: "#e6e1d8",
-  ink: "var(--ds-ink)", inkSecondary: "var(--ds-muted)", inkMuted: "var(--ds-faint)",
-  accent: "var(--ds-link)", accentInk: "#fff",
-  series1: "#2f8ea0",
-  series2: "var(--clay-peach-deep)",
-  series3: "var(--clay-mint-deep)",
-  series4: "var(--clay-lemon-deep)",
-  series5: "var(--clay-lilac-deep)",
-  series6: "var(--clay-navy)",
-  series7: "var(--ds-faint)",
-  series8: "#c2522b",
-  mutedMark: "#d8d2c8",
-  // The last two steps have white labels. Keep the earlier tints light enough for dark labels.
-  seq1: chartTint("var(--accent)", 5), seq2: chartTint("var(--accent)", 15),
-  seq3: chartTint("var(--accent)", 26), seq4: chartTint("var(--accent)", 38),
-  seq5: chartTint("var(--accent)", 52), seq6: chartTint("var(--accent)", 66),
-  seq7: chartTint("var(--accent)", 80), seq8: chartTint("var(--accent)", 90),
-  seq9: "var(--accent)", seqInk7: "var(--text)", seqInk8: "var(--surface)", seqInk9: "var(--surface)",
-  div1: "var(--negative)", div2: chartTint("var(--negative)", 65),
-  div3: chartTint("var(--negative)", 45), div4: chartTint("var(--negative)", 22),
-  div5: "var(--raised)", div6: chartTint("var(--accent)", 22),
-  div7: chartTint("var(--accent)", 45), div8: chartTint("var(--accent)", 65),
-  div9: "var(--accent)", divInk1: "var(--surface)", divInk9: "var(--surface)",
-  good: "var(--positive)", goodMark: "var(--brand-green)",
-  bad: "var(--negative)", badMark: "var(--negative)",
-  warning: "var(--warning)", warningSoft: "var(--warning-soft)", warningMark: "var(--brand-amber)",
-  info: "var(--accent)", neutralSoft: "var(--raised)", mapLand: "var(--raised)",
-  radius: "24px", radiusMd: "18px", radiusSm: "10px",
-  spaceSm: "12px", spaceMd: "18px", spaceLg: "22px", spaceXl: "26px", space2xl: "36px",
-  // Flat fills read cleaner than the default dotted bar texture on the console palette.
-  barInk: "0", texInk: "0.18", areaWash: "0.12",
-  // Cards sit on the ground color like the console's document cards; tooltips float above them.
-  shadow: "inset 0 -2px 0 rgba(10, 37, 48, 0.03), 0 14px 28px -20px rgba(10, 37, 48, 0.28), 0 2px 6px -3px rgba(10, 37, 48, 0.1), 0 0 0 1px rgba(10, 37, 48, 0.05)",
-  shadowPop: "0 18px 36px -16px rgba(10, 37, 48, 0.45), 0 0 0 1px rgba(10, 37, 48, 0.06)",
-};
-
 async function requestAnalytics<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, { ...options, cache: "no-store" });
   if (response.redirected) throw new Error("Sign in again to use analytics.");
