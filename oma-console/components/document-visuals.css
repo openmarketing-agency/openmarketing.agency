@@ -22,10 +22,10 @@
 /* A chat pane or research sidebar can narrow a row even on a large screen. */
 @container document-row (min-width: 40rem) {
   .openui-document .doc-split-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  /* A hairline separates paired columns, so a shorter column reads as a sidebar rather than empty space. */
+  /* A groove separates paired columns, so a shorter column reads as a sidebar rather than empty space. */
   .openui-document .doc-split-column + .doc-split-column {
     padding-inline-start: clamp(1.25rem, 3cqi, 2rem);
-    border-inline-start: 1px solid var(--border);
+    border-inline-start: 4px solid #ece7df;
   }
   .openui-document [data-widths="wide-left"] > .doc-split-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
   .openui-document [data-widths="wide-right"] > .doc-split-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
@@ -38,151 +38,148 @@
   overflow-wrap: anywhere;
   container-type: inline-size;
 }
-/* Figure titles open a band like an InlineHeader does, with the same tint rule above the words. */
-.openui-document :is(.doc-visual-pair, .doc-visual-bars, .doc-visual-figures, .doc-visual-track) > figcaption::before {
-  content: "";
-  display: block;
-  width: 1.75rem;
-  height: 3px;
-  margin-bottom: .625rem;
-  border-radius: 2px;
-  background: var(--accent);
-}
-.openui-document .openui-card :is(.doc-visual-pair, .doc-visual-bars, .doc-visual-figures, .doc-visual-track) > figcaption::before { content: none; }
+/* Figure titles open a band in the display face, like an InlineHeader outside a card. */
 .openui-document :is(.doc-visual-pair, .doc-visual-bars, .doc-visual-figures, .doc-visual-track) > figcaption {
-  margin-block: 0 .95rem;
+  margin-block: 0 14px;
   color: var(--document-ink);
-  font-size: var(--document-band-heading, 1.5rem);
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -.03em;
+  font: 800 var(--document-band-heading, 22px)/1.2 "Bricolage Grotesque", Figtree, sans-serif;
+  letter-spacing: -.01em;
 }
+.openui-document .openui-card :is(.doc-visual-pair, .doc-visual-bars, .doc-visual-figures, .doc-visual-track) > figcaption { font-size: 16px; line-height: 1.3; }
+/* PullQuote: a lemon slab with the line in the display face. */
 .openui-document .doc-visual-quote {
-  --quote-surface: color-mix(in srgb, var(--document-tint, var(--accent)) 28%, var(--inverse-surface));
   display: grid;
-  gap: .65rem;
-  padding: clamp(1.25rem, 4.5cqi, 2.75rem);
-  border-radius: 2px 14px 14px 2px;
-  background: var(--quote-surface);
-  color: var(--inverse-text);
+  gap: 10px;
+  padding: clamp(20px, 4.5cqi, 36px);
+  border-radius: 24px;
+  background: linear-gradient(#fff8e2 0%, #fff2cc 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), inset 0 -2px 0 rgba(10, 37, 48, .04), 0 0 0 1px rgba(10, 37, 48, .03);
+  color: var(--document-ink);
 }
 .openui-document .doc-visual-quote-mark {
-  height: .66em;
-  color: var(--inverse-accent);
-  font: 700 3.6rem/.92 var(--font);
+  height: .62em;
+  color: #e3b23c;
+  font: 800 3.4rem/.9 "Bricolage Grotesque", Figtree, sans-serif;
 }
 .openui-document .doc-visual-quote blockquote {
   max-width: 36ch;
   margin: 0;
   color: inherit;
-  font-size: clamp(1.45rem, 5.1cqi, 3rem);
-  font-weight: 500;
-  line-height: 1.13;
-  letter-spacing: -.04em;
+  font: 800 clamp(1.4rem, 4.4cqi, 2.25rem)/1.15 "Bricolage Grotesque", Figtree, sans-serif;
+  letter-spacing: -.025em;
   text-wrap: pretty;
 }
 .openui-document .doc-visual-quote figcaption {
-  margin-top: .3rem;
-  color: var(--inverse-muted);
-  font-size: .86rem;
-  line-height: 1.4;
+  color: #6b5410;
+  font: 800 12px/1.3 var(--font);
+  letter-spacing: .08em;
+  text-transform: uppercase;
 }
+/* SideBySide: the first side in a pressed well, the second on a white card. */
 .openui-document .doc-visual-pair dl {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  gap: 12px;
   margin: 0;
-  border-block: 2px solid var(--document-line);
-  background: var(--document-wash);
 }
 .openui-document .doc-visual-pair dl > div {
   min-width: 0;
-  padding: clamp(.95rem, 3.3cqi, 1.7rem);
+  padding: 18px 20px;
+  border-radius: 22px;
+  background: #f4f2ee;
+  box-shadow: inset 0 2px 5px rgba(10, 37, 48, .1), inset 0 1px 1px rgba(10, 37, 48, .06), inset 0 -1px 0 rgba(255, 255, 255, .9);
 }
 .openui-document .doc-visual-pair dl > div + div {
-  border-inline-start: 1px solid var(--document-line);
-  background: var(--surface);
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, .03), 0 14px 28px -20px rgba(10, 37, 48, .28), 0 2px 6px -3px rgba(10, 37, 48, .1), 0 0 0 1px rgba(10, 37, 48, .05);
 }
 .openui-document .doc-visual-pair dt {
-  color: var(--document-ink);
-  font-size: .88rem;
-  font-weight: 650;
-  line-height: 1.3;
+  color: #56656b;
+  font: 800 12px/1.3 var(--font);
+  letter-spacing: .08em;
+  text-transform: uppercase;
 }
 .openui-document .doc-visual-pair dd {
-  margin: .65rem 0 0;
-  color: var(--text);
-  font-size: clamp(1rem, 2.5cqi, 1.25rem);
-  line-height: 1.45;
-  letter-spacing: -.02em;
+  margin: 8px 0 0;
+  color: #3e4d53;
+  font: 400 16px/1.55 var(--font);
   white-space: pre-line;
 }
+/* ComparisonBars: rows in a pressed plot, each bar a sky fill in a groove. */
 .openui-document .doc-visual-bars dl {
   display: grid;
-  gap: .85rem;
+  gap: 12px;
   margin: 0;
-  padding-block: 1rem;
-  border-block: 1px solid var(--document-line);
+  padding: 16px 18px;
+  border-radius: 22px;
+  background: #f4f2ee;
+  box-shadow: inset 0 2px 5px rgba(10, 37, 48, .1), inset 0 1px 1px rgba(10, 37, 48, .06), inset 0 -1px 0 rgba(255, 255, 255, .9);
 }
 .openui-document .doc-visual-bars dl > div {
   display: grid;
   grid-template-columns: minmax(5rem, 26%) minmax(1rem, 1fr) minmax(3.5rem, max-content);
   grid-template-areas: "label bar value";
   align-items: center;
-  gap: .8rem;
+  gap: 12px;
 }
-.openui-document .doc-visual-bars dt { grid-area: label; font-size: .95rem; line-height: 1.3; }
+.openui-document .doc-visual-bars dt { grid-area: label; color: #3e4d53; font: 700 14px/1.3 var(--font); }
 .openui-document .doc-visual-bars dd { display: contents; }
 .openui-document .doc-visual-bars strong {
   grid-area: value;
   justify-self: end;
   color: var(--document-ink);
-  font-size: 1rem;
+  font: 800 14.5px/1.25 var(--font);
   font-variant-numeric: tabular-nums;
-  line-height: 1.25;
 }
 .openui-document .doc-visual-bar-rail {
   grid-area: bar;
-  height: .8rem;
-  border-radius: 0 3px 3px 0;
-  background: var(--document-wash);
+  height: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #ece7df;
+  box-shadow: inset 0 2px 4px rgba(10, 37, 48, .12), inset 0 -1px 0 rgba(255, 255, 255, .9);
 }
 .openui-document .doc-visual-bar-rail i {
   display: block;
   height: 100%;
-  background: var(--document-ink);
   border-radius: inherit;
+  background: linear-gradient(#d0f2f7, #83d2e1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6);
 }
 
+/* KeyFigures: one pressed tile per figure, the number in the display face. */
 .openui-document .doc-visual-figures dl {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
-  gap: 1rem;
+  gap: 12px;
   margin: 0;
-  padding-block: 1rem;
-  border-block: 1px solid var(--document-line);
 }
 .openui-document .doc-visual-figures dl > div {
   min-width: 0;
-  padding-inline-start: .9rem;
-  border-inline-start: 3px solid var(--document-line);
+  padding: 16px;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, .03), 0 14px 28px -20px rgba(10, 37, 48, .28), 0 2px 6px -3px rgba(10, 37, 48, .1), 0 0 0 1px rgba(10, 37, 48, .05);
 }
-.openui-document .doc-visual-figures dt { color: var(--document-ink); font-size: .86rem; font-weight: 600; }
-.openui-document .doc-visual-figures dd { margin: .3rem 0 0; }
+.openui-document .doc-visual-figures dt {
+  color: #56656b;
+  font: 800 12px/1.3 var(--font);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.openui-document .doc-visual-figures dd { margin: 10px 0 0; }
 .openui-document .doc-visual-figures strong {
   display: block;
   color: var(--document-ink);
-  font-size: clamp(1.75rem, 5.5cqi, 3.1rem);
-  font-weight: 600;
-  line-height: 1.05;
-  letter-spacing: -.055em;
+  font: 800 clamp(1.75rem, 5cqi, 2.25rem)/1.05 "Bricolage Grotesque", Figtree, sans-serif;
+  letter-spacing: -.03em;
   font-variant-numeric: tabular-nums;
 }
 .openui-document .doc-visual-figures small {
   display: block;
-  margin-top: .45rem;
-  color: var(--text);
-  font-size: .9rem;
-  line-height: 1.35;
+  margin-top: 6px;
+  color: #56656b;
+  font: 400 13.5px/1.35 var(--font);
 }
 
 /* The rail follows the authored order and turns vertical when columns would squeeze the phase copy. */
@@ -190,53 +187,52 @@
 .openui-document .doc-visual-track li {
   position: relative;
   min-width: 0;
-  padding: 0 0 1.15rem 1.8rem;
+  padding: 0 0 1.15rem 2.1rem;
 }
 .openui-document .doc-visual-track li:not(:last-child)::before {
   content: "";
   position: absolute;
-  inset: .65rem auto -.65rem .28rem;
-  width: 2px;
-  background: var(--document-line);
+  inset: 1.4rem auto -.2rem .5rem;
+  width: 4px;
+  border-radius: 4px;
+  background: #ece7df;
+  box-shadow: inset 0 1px 2px rgba(10, 37, 48, .16);
 }
 .openui-document .doc-visual-track li::after {
   content: "";
   position: absolute;
-  top: .4rem;
+  top: .15rem;
   left: 0;
-  width: .7rem;
-  height: .7rem;
-  border: 2px solid var(--document-ink);
+  width: 1.25rem;
+  height: 1.25rem;
   border-radius: 50%;
-  background: var(--surface);
+  background: radial-gradient(circle at 34% 28%, #fff0bf 0%, #ffe18e 52%, #f4cc5e 100%);
+  box-shadow: inset 0 -3px 6px rgba(0, 0, 0, .1), inset 0 2px 3px rgba(255, 255, 255, .55), 0 6px 10px -6px rgba(190, 150, 30, .34), 0 0 0 2px #fff;
 }
 .openui-document .doc-visual-track small {
   display: block;
   margin-block: 0 .35rem;
-  color: var(--document-ink);
-  font-size: .82rem;
-  font-weight: 600;
-  line-height: 1.4;
+  color: #0a6e7e;
+  font: 800 12px/1.4 var(--font);
+  letter-spacing: .04em;
 }
 .openui-document .doc-visual-track strong {
   display: block;
-  font-size: 1.08rem;
-  line-height: 1.25;
-  letter-spacing: -.025em;
+  color: var(--document-ink);
+  font: 800 16px/1.3 var(--font);
 }
-.openui-document .doc-visual-track p { margin: .4rem 0 0; font-size: .95rem; line-height: 1.5; }
+.openui-document .doc-visual-track p { margin: .35rem 0 0; color: #3e4d53; font-size: 14px; line-height: 1.5; }
 @container (min-width: 38rem) {
   .doc-visual-track ol:not(:has(> :nth-child(5))) { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-  .openui-document .doc-visual-track ol:not(:has(> :nth-child(5))) > li { padding: 1.6rem 1rem 0 0; }
+  .openui-document .doc-visual-track ol:not(:has(> :nth-child(5))) > li { padding: 2rem 1rem 0 0; }
   .openui-document .doc-visual-track ol:not(:has(> :nth-child(5))) > li:not(:last-child)::before {
-    inset: .72rem 0 auto .35rem;
+    inset: .65rem -.15rem auto 1.6rem;
     width: auto;
-    height: 2px;
+    height: 4px;
   }
 }
 @container (max-width: 27rem) {
   .openui-document .doc-visual-pair dl { grid-template-columns: minmax(0, 1fr); }
-  .openui-document .doc-visual-pair dl > div + div { border-inline-start: 0; border-block-start: 1px solid var(--document-line); }
   .openui-document .doc-visual-bars dl > div {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "label value" "bar bar";

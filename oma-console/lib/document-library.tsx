@@ -2,11 +2,13 @@
 
 /** Defines the read-only OpenUI components available to the document design model and renderer. */
 
-import { createLibrary, defineComponent } from "@openuidev/react-lang";
-import { CardHeader, InlineHeader } from "@openuidev/react-ui";
+import { createLibrary, defineComponent, useStateField } from "@openuidev/react-lang";
+import { CardHeader, InlineHeader, MarkDownRenderer } from "@openuidev/react-ui";
 import { openuiLibrary } from "@openuidev/react-ui/genui-lib";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { z } from "zod/v4";
+
+import { objects } from "@/components/design-system/art";
 
 import { ComparisonBars, KeyFigures, PhaseTrack, PullQuote, SideBySide } from "./document-visuals";
 
@@ -27,8 +29,43 @@ function DocumentHeader({ title, subtitle, inline }: { title?: string; subtitle?
   return <CardHeader title={title} subtitle={subtitle} />;
 }
 
+/** Each callout tone carries its own clay object, as on the OpenUI clay Content board. */
+const calloutObjects = {
+  info: objects.lighthouse, success: objects.island, warning: objects.buoy, error: objects.lifebuoy, neutral: objects.bottle,
+} as const;
+
+type CalloutProps = { variant: keyof typeof calloutObjects; title: string; description: string; visible?: unknown };
+
+/** OpenUI's Callout with a clay object beside the text. A $visible binding still dismisses it after three seconds. */
+function ClayCallout({ props }: { props: CalloutProps }) {
+  const field = useStateField("visible", props.visible as boolean | undefined);
+  const timed = field.isReactive;
+  const shown = timed ? String(field.value) === "true" : true;
+  useEffect(() => {
+    if (!timed || !shown) return;
+    const timer = setTimeout(() => field.setValue(false), 3000);
+    return () => clearTimeout(timer);
+  }, [timed, shown, field]);
+  if (!shown) return null;
+  const tone = calloutObjects[props.variant] ? props.variant : "info";
+  const art = calloutObjects[tone];
+  return <div className={`openui-callout openui-callout-${tone}`} data-tone={tone}>
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    {art.src && <img className="openui-callout-object" src={art.src} alt="" aria-hidden="true" />}
+    <span className="openui-callout-text">
+      {props.title && <strong className="openui-callout-title">{props.title}</strong>}
+      {props.description && <span className="openui-callout-description"><MarkDownRenderer textMarkdown={props.description} /></span>}
+    </span>
+    {timed && <span className="openui-callout-drain" aria-hidden="true"><i /></span>}
+  </div>;
+}
+
 const displayComponents: typeof openuiLibrary.components = {
   ...openuiLibrary.components,
+  Callout: defineComponent({
+    ...openuiLibrary.components.Callout,
+    component: ({ props }) => <ClayCallout props={props as CalloutProps} />,
+  }),
   CardHeader: defineComponent({
     ...openuiLibrary.components.CardHeader,
     component: ({ props }) => <DocumentHeader title={props.title} subtitle={props.subtitle} />,

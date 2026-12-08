@@ -91,3 +91,18 @@ test("only comparable finite nonnegative literal amounts can share a scale", () 
   assert.doesNotMatch(mixed, /doc-visual-bar-rail/);
   assert.match(mixed, /<strong>2 days<\/strong>/);
 });
+
+test("callouts carry the clay object for their tone and keep an error as an error", () => {
+  const html = render([
+    'root = Stack([info, failed, plain])',
+    'info = Callout("info", "Goal", "Ten helpful replies a week.")',
+    'failed = Callout("error", "Could not post", "Reddit asked us to **slow down**.")',
+    'plain = Callout("neutral", "Note", "Drafts wait for you.")',
+  ].join("\n"));
+  assert.match(html, /<div class="openui-callout openui-callout-info" data-tone="info"><img class="openui-callout-object" src="\/design-system\/objects\/lighthouse\.webp"/);
+  assert.match(html, /data-tone="error"><img class="openui-callout-object" src="\/design-system\/objects\/lifebuoy\.webp/);
+  assert.match(html, /data-tone="neutral"><img class="openui-callout-object" src="\/design-system\/objects\/bottle\.webp/);
+  assert.match(html, /<strong class="openui-callout-title">Could not post<\/strong>/);
+  assert.match(html, /<strong>slow down<\/strong>/);
+  assert.doesNotMatch(html, /openui-callout-drain/);
+});

@@ -43,6 +43,10 @@ export const objects = {
   lifebuoy: art("/design-system/objects/lifebuoy.webp", "c8a06d51ed6e37e64a95bb3c8ad5db46", true),
   /** A message in a bottle, for nothing left waiting. */
   bottle: art("/design-system/objects/bottle.webp", "aa5da34da793531654f8568c15dfecb4", true),
+  /** A palm island, for something that went well, such as an approved post (the OpenUI clay success callout). */
+  island: art("/design-system/objects/island.webp", "8bb56c0f0d5215d31bb356c49bef6c2d", true),
+  /** A striped marker buoy, for a limit to steer around (the OpenUI clay warning callout). */
+  buoy: art("/design-system/objects/buoy.webp", "6d2a9fe862b7ed025ca4f15c55653438", true),
 } satisfies Record<string, Art>;
 export type ObjectName = keyof typeof objects;
 

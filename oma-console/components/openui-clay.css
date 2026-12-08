@@ -1,0 +1,651 @@
+/* OpenUI document components in the Harbor clay style. Each rule follows the OpenUI clay boards
+   (OMA Design System · Harbor, "OpenUI clay"): white cards with a soft drop, pressed wells, grooves for rules,
+   butter balls for numbers and the five status tones. Scoped to the document canvas. */
+
+.openui-document {
+  --clay-ink: #0a2530;
+  --clay-body: #3e4d53;
+  --clay-muted: #56656b;
+  --clay-link: #0a6e7e;
+  --clay-well: #f4f2ee;
+  --clay-row-rule: #f0ece6;
+  --clay-display: "Bricolage Grotesque", Figtree, sans-serif;
+  --clay-card-shadow: inset 0 -2px 0 rgba(10, 37, 48, .03), 0 14px 28px -20px rgba(10, 37, 48, .28), 0 2px 6px -3px rgba(10, 37, 48, .1), 0 0 0 1px rgba(10, 37, 48, .05);
+  --clay-sunk-shadow: inset 0 2px 5px rgba(10, 37, 48, .1), inset 0 1px 1px rgba(10, 37, 48, .06), inset 0 -1px 0 rgba(255, 255, 255, .9);
+  --clay-sheet-shadow: 0 0 0 1px rgba(10, 37, 48, .07), 0 10px 20px -18px rgba(10, 37, 48, .5);
+  --clay-ball-shadow: inset 0 -2px 0 rgba(10, 37, 48, .05), 0 3px 6px -3px rgba(10, 37, 48, .4), 0 0 0 1px rgba(10, 37, 48, .06);
+  --clay-raised-shadow: inset 0 1px 0 rgba(255, 255, 255, .65), inset 0 -2px 0 rgba(10, 37, 48, .06), 0 6px 12px -8px rgba(10, 37, 48, .18), 0 1px 2px rgba(10, 37, 48, .18);
+  --clay-tint-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), inset 0 -2px 0 rgba(10, 37, 48, .04), 0 0 0 1px rgba(10, 37, 48, .03);
+  --clay-butter: radial-gradient(circle at 34% 28%, #fff0bf 0%, #ffe18e 52%, #f4cc5e 100%);
+  --clay-butter-shadow: inset 0 -3px 6px rgba(0, 0, 0, .1), inset 0 2px 3px rgba(255, 255, 255, .55), 0 6px 10px -6px rgba(190, 150, 30, .34), 0 0 0 2px #fff;
+  --clay-groove: #ece7df;
+  --clay-groove-shadow: inset 0 1px 2px rgba(10, 37, 48, .16);
+  /* The page itself is one white clay card. */
+  border: 0;
+  border-radius: 30px;
+  background: #fff;
+  box-shadow: var(--clay-card-shadow);
+  color: var(--clay-ink);
+  letter-spacing: normal;
+}
+
+/* ---------- Layout ---------- */
+
+.openui-document .openui-card { gap: 16px; border: 0; color: var(--clay-ink); letter-spacing: normal; }
+/* OpenUI writes a Card's gap inline; its default ("m") is 16px on the clay boards. */
+.openui-document .openui-card[style*="gap: var(--openui-space-m)"] { gap: 16px !important; }
+.openui-document .openui-card.openui-card-card {
+  padding: 22px 24px;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: var(--clay-card-shadow);
+}
+.openui-document .openui-card.openui-card-sunk {
+  padding: 20px 22px;
+  border-radius: 22px;
+  background: var(--clay-well);
+  box-shadow: var(--clay-sunk-shadow);
+}
+.openui-document .openui-card.openui-card-clear { padding: 0; border-radius: 0; background: transparent; box-shadow: none; }
+
+.openui-document .openui-header { gap: 3px; margin: 0; }
+.openui-document .openui-header .openui-header-top-left {
+  color: var(--clay-ink);
+  font: 800 21px/1.2 var(--clay-display);
+  letter-spacing: -.015em;
+}
+.openui-document .openui-header .openui-header-bottom { color: var(--clay-muted); font: 400 14px/1.45 var(--font); }
+
+.openui-document .openui-inline-header { gap: 1px; }
+.openui-document .openui-inline-header .openui-inline-header-heading {
+  color: var(--clay-ink);
+  font: 800 16px/1.3 var(--clay-display);
+  letter-spacing: -.01em;
+  text-wrap: balance;
+}
+.openui-document .openui-inline-header .openui-inline-header-description { max-width: 70ch; color: var(--clay-muted); font: 400 13.5px/1.45 var(--font); letter-spacing: 0; }
+/* A heading that opens a band of the page, outside any card, reads as a section head. */
+.openui-document :not(.openui-card) > .openui-inline-header .openui-inline-header-heading { font-size: 22px; line-height: 1.2; }
+.openui-document :not(.openui-card) > .openui-inline-header .openui-inline-header-description { font-size: 14px; }
+
+.openui-document .openui-separator[data-orientation=horizontal] { height: 4px; border-radius: 4px; background: var(--clay-groove); box-shadow: var(--clay-groove-shadow); }
+.openui-document .openui-separator[data-orientation=vertical] { width: 4px; min-height: 40px; border-radius: 4px; background: var(--clay-groove); box-shadow: var(--clay-groove-shadow); }
+
+/* Tabs: a pressed tray; the open tab is a raised white key. */
+.openui-document .openui-tabs { display: flex; flex-direction: column; gap: 14px; }
+.openui-document .openui-tabs .openui-tabs-list-container { overflow: visible; }
+.openui-document .openui-tabs .openui-tabs-list-container::after,
+.openui-document .openui-tabs .openui-tabs-indicator { display: none; }
+.openui-document .openui-tabs .openui-tabs-list {
+  display: inline-flex;
+  flex: none;
+  width: auto;
+  max-width: 100%;
+  gap: 4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 15px;
+  background: var(--clay-well);
+  box-shadow: var(--clay-sunk-shadow);
+}
+.openui-document .openui-tabs .openui-tabs-trigger {
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--clay-muted);
+  font: 800 14px/1 var(--font);
+  letter-spacing: 0;
+  transition: background .2s, box-shadow .2s, color .2s;
+}
+.openui-document .openui-tabs .openui-tabs-trigger:not([data-state=active]):hover { border: 0; background: transparent; box-shadow: none; color: var(--clay-ink); }
+.openui-document .openui-tabs .openui-tabs-trigger[data-state=active] {
+  border: 0;
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, .06), 0 3px 6px -3px rgba(10, 37, 48, .4), 0 0 0 1px rgba(10, 37, 48, .04);
+  color: var(--clay-ink);
+  font: 800 14px/1 var(--font);
+}
+.openui-document .openui-tabs .openui-tabs-content { padding: 0; }
+.openui-document .openui-tabs .openui-tabs-content-inner { display: flex; flex-direction: column; gap: 14px; }
+
+/* Accordion: every item is its own white card with a chevron ball. */
+.openui-document .openui-accordion { display: flex; flex-direction: column; gap: 10px; }
+.openui-document .openui-accordion .openui-accordion-item {
+  overflow: hidden;
+  border: 0;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: var(--clay-card-shadow);
+}
+.openui-document .openui-accordion .openui-accordion-item .openui-accordion-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 54px;
+  padding: 0 12px 0 18px;
+  border: 0;
+  box-shadow: none;
+  color: var(--clay-ink);
+  font: 800 15px/1.3 var(--font);
+  letter-spacing: 0;
+  text-align: start;
+}
+.openui-document .openui-accordion .openui-accordion-item .openui-accordion-trigger[data-state=open] { min-height: 50px; }
+.openui-document .openui-accordion .openui-accordion-trigger:hover { background: transparent; }
+.openui-document .openui-accordion .openui-accordion-trigger-content { color: inherit; }
+.openui-document .openui-accordion .openui-accordion-trigger-icon {
+  flex: none;
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  padding: 7px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: var(--clay-ball-shadow);
+  color: var(--clay-body);
+  transition: transform .25s cubic-bezier(.3, 1.6, .5, 1);
+}
+.openui-document .openui-accordion .openui-accordion-content { color: var(--clay-body); }
+.openui-document .openui-accordion .openui-accordion-content-wrapper { gap: 12px; padding: 0 18px 18px; }
+
+/* Steps: butter balls joined by a groove. */
+.openui-document .openui-steps-container { min-width: 0; }
+.openui-document .openui-step-item { gap: 16px; }
+.openui-document .openui-step-item + .openui-step-item { margin-top: 0; }
+.openui-document .openui-step-number { padding: 4px 0 0; }
+.openui-document .openui-step-number .openui-step-number-inner {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  background: var(--clay-butter);
+  box-shadow: var(--clay-butter-shadow);
+  color: #5c4a12;
+  font: 800 16px/1 var(--clay-display);
+}
+.openui-document .openui-connector-line {
+  width: 4px;
+  margin-block: 2px -2px;
+  border-radius: 4px;
+  background: var(--clay-groove);
+  box-shadow: var(--clay-groove-shadow);
+}
+.openui-document .openui-step-content { min-width: 0; gap: 3px; padding-top: 13px; margin-bottom: 18px; }
+.openui-document .openui-step-item:last-child .openui-step-content { margin-bottom: 4px; }
+.openui-document .openui-step-title { color: var(--clay-ink); font: 800 16px/1.3 var(--font); }
+.openui-document .openui-step-details { align-items: flex-start; }
+.openui-document .openui-step-details .openui-markdown-renderer { font-size: 14px; line-height: 1.5; }
+
+/* ---------- Text ---------- */
+
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) {
+  max-width: 72ch;
+  color: var(--clay-body);
+  font: 400 15px/1.6 var(--font);
+  letter-spacing: 0;
+}
+.openui-document .openui-text-content-markdown { font-size: 16px; line-height: 1.55; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) :is(p, li) { color: inherit; font: inherit; letter-spacing: inherit; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) > :first-child { margin-top: 0; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) > :last-child { margin-bottom: 0; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) p { margin: 0 0 10px; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) p:last-child { margin-bottom: 0; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) :is(h1, h2, h3) {
+  margin: 16px 0 6px;
+  color: var(--clay-ink);
+  font: 800 18px/1.25 var(--clay-display);
+  letter-spacing: -.01em;
+}
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) :is(h4, h5, h6) { margin: 14px 0 4px; color: var(--clay-ink); font: 800 15px/1.4 var(--font); }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) :is(ul, ol) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding-left: 22px;
+}
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) li { margin: 0; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) li::marker { color: var(--clay-muted); font-weight: 800; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) strong { color: var(--clay-ink); font: inherit; font-weight: 800; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) a,
+.openui-document .openui-markdown-renderer-link { color: var(--clay-link); font-weight: 700; text-decoration: none; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) a:hover { color: #075561; text-decoration: underline; }
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) :not(pre) > code {
+  padding: 2px 6px;
+  border-radius: 7px;
+  background: #f1ede6;
+  box-shadow: inset 0 1px 2px rgba(10, 37, 48, .08);
+  color: var(--clay-ink);
+  font: 400 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.openui-document :is(.openui-text-content-markdown, .openui-markdown-renderer) blockquote {
+  margin: 0 0 10px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: linear-gradient(#fff8e2 0%, #fff2cc 100%);
+  box-shadow: var(--clay-tint-shadow);
+  color: var(--clay-body);
+}
+/* Headings, list cells and other single-line slots wrap their text in an inline renderer that takes its slot's type. */
+.openui-document .openui-inline-markdown-renderer,
+.openui-document .openui-inline-markdown-renderer .openui-markdown-renderer { max-width: none; color: inherit; font: inherit; letter-spacing: inherit; }
+
+/* TextContent sizes arrive as an inline font token. */
+.openui-document [style*="--openui-text-body-sm)"] .openui-text-content-markdown { color: var(--clay-muted); font-size: 13px; line-height: 1.5; }
+.openui-document [style*="--openui-text-body-lg)"] .openui-text-content-markdown { color: var(--clay-ink); font-size: 20px; font-weight: 600; line-height: 1.45; }
+.openui-document [style*="--openui-text-body-sm-heavy)"] .openui-text-content-markdown { color: var(--clay-ink); font-size: 13px; font-weight: 800; letter-spacing: .02em; line-height: 1.4; }
+.openui-document [style*="--openui-text-body-lg-heavy)"] .openui-text-content-markdown {
+  color: var(--clay-ink);
+  font: 800 32px/1.08 var(--clay-display);
+  letter-spacing: -.035em;
+}
+
+/* MarkDownRenderer on a card or in a well. */
+.openui-document .openui-markdown-renderer.openui-markdown-renderer-card { padding: 22px 24px; border-radius: 24px; background: #fff; box-shadow: var(--clay-card-shadow); }
+.openui-document .openui-markdown-renderer.openui-markdown-renderer-card-sunk { padding: 20px 22px; border-radius: 22px; background: var(--clay-well); box-shadow: var(--clay-sunk-shadow); }
+
+/* Callout: a tinted slab with its clay object. */
+.openui-document .openui-callout {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px 18px 16px 16px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 22px;
+  box-shadow: var(--clay-tint-shadow);
+}
+.openui-document .openui-callout[data-tone=info] { background: linear-gradient(#e4f7fa 0%, #cceff5 100%); color: #1b5966; }
+.openui-document .openui-callout[data-tone=success] { background: linear-gradient(#e5f8ec 0%, #d0f0dd 100%); color: #1f6b45; }
+.openui-document .openui-callout[data-tone=warning] { background: linear-gradient(#fff6da 0%, #ffeebd 100%); color: #6b5410; }
+.openui-document .openui-callout[data-tone=error] { background: linear-gradient(#ffe7de 0%, #ffd4c4 100%); color: #8a2e12; }
+.openui-document .openui-callout[data-tone=neutral] {
+  background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, .04), 0 0 0 1px rgba(10, 37, 48, .07);
+  color: var(--clay-ink);
+}
+.openui-document .openui-callout-object {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 2px rgba(10, 37, 48, .14));
+}
+.openui-document .openui-callout-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-top: 2px; }
+.openui-document .openui-callout .openui-callout-title { color: inherit; font: 800 16.5px/1.25 var(--clay-display); letter-spacing: -.01em; }
+.openui-document .openui-callout .openui-callout-description .openui-markdown-renderer { color: var(--clay-body); font-size: 14.5px; line-height: 1.5; }
+.openui-document .openui-callout-drain {
+  position: absolute;
+  right: 16px;
+  bottom: 7px;
+  left: 16px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: rgba(10, 37, 48, .07);
+}
+.openui-document .openui-callout-drain i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: rgba(10, 37, 48, .28);
+  transform-origin: left center;
+  animation: openui-clay-drain 3s linear forwards;
+}
+@keyframes openui-clay-drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+/* TextCallout: the quiet one, a soft tint and a coloured dot. */
+.openui-document .openui-text-callout {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 16px 13px;
+  border: 0;
+  border-radius: 16px;
+}
+.openui-document .openui-text-callout-content { gap: 3px; }
+.openui-document .openui-text-callout .openui-text-callout-content-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 800 14px/1.4 var(--font);
+  letter-spacing: 0;
+}
+.openui-document .openui-text-callout .openui-text-callout-content-title::before {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.openui-document .openui-text-callout .openui-text-callout-content-description { color: var(--clay-body); font: 400 14px/1.5 var(--font); letter-spacing: 0; }
+.openui-document .openui-text-callout-neutral { background: var(--clay-well); box-shadow: inset 0 1px 2px rgba(10, 37, 48, .06); }
+.openui-document .openui-text-callout-neutral .openui-text-callout-content-title { color: var(--clay-ink); }
+.openui-document .openui-text-callout-neutral .openui-text-callout-content-title::before { background: #fff; box-shadow: inset 0 0 0 2px #b9b2a7; }
+.openui-document .openui-text-callout-info { background: linear-gradient(#eaf9fb 0%, #d7f3f7 100%); box-shadow: var(--clay-tint-shadow); }
+.openui-document .openui-text-callout-info .openui-text-callout-content-title { color: #1b5966; }
+.openui-document .openui-text-callout-info .openui-text-callout-content-title::before { background: #83d2e1; box-shadow: inset 0 1px 1px rgba(255, 255, 255, .6), 0 1px 2px rgba(40, 150, 170, .34); }
+.openui-document .openui-text-callout-success { background: linear-gradient(#ebfaf1 0%, #dbf4e4 100%); box-shadow: var(--clay-tint-shadow); }
+.openui-document .openui-text-callout-success .openui-text-callout-content-title { color: #1f6b45; }
+.openui-document .openui-text-callout-success .openui-text-callout-content-title::before { background: #8dd5aa; box-shadow: inset 0 1px 1px rgba(255, 255, 255, .6), 0 1px 2px rgba(40, 140, 90, .32); }
+.openui-document .openui-text-callout-warning { background: linear-gradient(#fff8e2 0%, #fff2cc 100%); box-shadow: var(--clay-tint-shadow); }
+.openui-document .openui-text-callout-warning .openui-text-callout-content-title { color: #6b5410; }
+.openui-document .openui-text-callout-warning .openui-text-callout-content-title::before { background: #f4cc5e; box-shadow: inset 0 1px 1px rgba(255, 255, 255, .6), 0 1px 2px rgba(190, 150, 30, .34); }
+.openui-document .openui-text-callout-danger { background: linear-gradient(#ffede5 0%, #ffded2 100%); box-shadow: var(--clay-tint-shadow); }
+.openui-document .openui-text-callout-danger .openui-text-callout-content-title { color: #8a2e12; }
+.openui-document .openui-text-callout-danger .openui-text-callout-content-title::before { background: #f39a78; box-shadow: inset 0 1px 1px rgba(255, 255, 255, .6), 0 1px 2px rgba(214, 110, 74, .38); }
+
+/* ---------- Tables ---------- */
+
+.openui-document .openui-table-container {
+  overflow: hidden;
+  border: 0;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: var(--clay-sheet-shadow);
+}
+.openui-document .openui-table { width: 100%; border-collapse: collapse; font: 400 14px/1.45 var(--font); font-variant-numeric: tabular-nums; }
+.openui-document .openui-table .openui-table-head {
+  padding: 11px 14px;
+  border: 0;
+  background: var(--clay-well);
+  box-shadow: inset 0 -1px 0 rgba(10, 37, 48, .06);
+  white-space: nowrap;
+}
+.openui-document .openui-table .openui-table-head .openui-table-head-label {
+  color: var(--clay-muted);
+  font: 800 11.5px/1.3 var(--font);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.openui-document .openui-table .openui-table-cell {
+  min-width: 7rem;
+  padding: 10px 14px;
+  border-top: 1px solid var(--clay-row-rule);
+  color: var(--clay-ink);
+  vertical-align: middle;
+  white-space: normal;
+}
+.openui-document .openui-table .openui-table-body .openui-table-row:first-child .openui-table-cell { border-top: 0; }
+.openui-document .openui-table .openui-table-row:nth-child(even) { background: transparent; }
+.openui-document .openui-table .openui-table-body .openui-table-row:hover .openui-table-cell { background: #fdfbf8; }
+.openui-document .openui-table .openui-table-cell.openui-table-align-right { font-weight: 700; }
+
+/* ---------- Data display ---------- */
+
+.openui-document .openui-tag-block { display: flex; flex-wrap: wrap; gap: 6px; }
+.openui-document .openui-tag {
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 999px;
+  font: 700 13px/1 var(--font);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.openui-document .openui-tag.openui-tag-sm { height: 22px; padding: 0 8px; gap: 4px; font-size: 12px; }
+.openui-document .openui-tag.openui-tag-md { height: 28px; padding: 0 11px; gap: 6px; font-size: 13px; }
+.openui-document .openui-tag.openui-tag-lg { height: 34px; padding: 0 14px; gap: 7px; font-size: 14px; }
+.openui-document .openui-tag .openui-tag-icon svg { width: 14px; height: 14px; stroke-width: 2.4; }
+.openui-document .openui-tag.openui-tag-neutral { background: #fff; box-shadow: inset 0 -2px 0 rgba(10, 37, 48, .05), 0 2px 5px -3px rgba(10, 37, 48, .35), 0 0 0 1px rgba(10, 37, 48, .07); color: var(--clay-body); }
+.openui-document .openui-tag.openui-tag-info { background: linear-gradient(#def6f9 0%, #c1ecf3 100%); box-shadow: var(--clay-tint-shadow); color: #1b5966; }
+.openui-document .openui-tag.openui-tag-success { background: linear-gradient(#e0f7e9 0%, #c6eed6 100%); box-shadow: var(--clay-tint-shadow); color: #1f6b45; }
+.openui-document .openui-tag.openui-tag-warning { background: linear-gradient(#fff3cd 0%, #ffe8a7 100%); box-shadow: var(--clay-tint-shadow); color: #6b5410; }
+.openui-document .openui-tag.openui-tag-danger { background: linear-gradient(#ffe2d7 0%, #ffcbb8 100%); box-shadow: var(--clay-tint-shadow); color: #8a2e12; }
+
+/* EntityList: key and value rows on a white card; a pressed header and a footer under a groove. */
+.openui-document .openui-entity-list {
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: var(--clay-sheet-shadow);
+}
+.openui-document .openui-entity-list .openui-entity-list__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 16px;
+  border-top: 1px solid var(--clay-row-rule);
+  font: 400 14.5px/normal var(--font);
+}
+.openui-document .openui-entity-list .openui-entity-list__row:first-child { border-top: 0; }
+.openui-document .openui-entity-list .openui-entity-list__cell-left { flex: 0 1 auto; max-width: none; color: var(--clay-body); font: inherit; }
+.openui-document .openui-entity-list .openui-entity-list__cell-right {
+  flex: 0 1 auto;
+  max-width: none;
+  color: var(--clay-ink);
+  font: inherit;
+  font-weight: 700;
+  text-align: end;
+  white-space: normal;
+}
+.openui-document .openui-entity-list .openui-entity-list__cell-right--number { font-weight: 800; font-variant-numeric: tabular-nums; }
+.openui-document .openui-entity-list .openui-entity-list__row--header {
+  padding: 9px 16px;
+  border-top: 0;
+  background: var(--clay-well);
+  box-shadow: inset 0 -1px 0 rgba(10, 37, 48, .06);
+}
+.openui-document .openui-entity-list .openui-entity-list__row--header :is(.openui-entity-list__cell-left, .openui-entity-list__cell-right) {
+  color: var(--clay-muted);
+  font: 800 11.5px/1.3 var(--font);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.openui-document .openui-entity-list .openui-entity-list__row--footer { position: relative; padding-top: 14px; border-top: 0; background: #fcfaf7; }
+.openui-document .openui-entity-list .openui-entity-list__row--footer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 12px;
+  left: 12px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--clay-groove);
+  box-shadow: inset 0 1px 2px rgba(10, 37, 48, .14);
+}
+.openui-document .openui-entity-list .openui-entity-list__row--footer .openui-entity-list__cell-left { color: var(--clay-ink); font-weight: 800; }
+.openui-document .openui-entity-list .openui-entity-list__row--footer .openui-entity-list__cell-right { font: 800 17px/1.3 var(--clay-display); }
+.openui-document .openui-entity-list--small .openui-entity-list__row { padding: 7px 12px; font-size: 13px; }
+
+/* ListBlock: butter balls in front, the whole row lifts when it has an action. */
+.openui-document .openui-list-block { gap: 4px; min-width: 0; }
+.openui-document .openui-list-item-wrapper,
+.openui-document .openui-list-item-wrapper-with-action { gap: 0; padding: 0; border: 0; }
+.openui-document .openui-list-item {
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 16px;
+  color: var(--clay-ink);
+}
+.openui-document .openui-list-item-clickable { transition: background .15s; }
+.openui-document .openui-list-item-clickable:hover { background: #f4f1eb; }
+.openui-document .openui-list-item .openui-list-item-indicator {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  overflow: visible;
+  border-radius: 50%;
+  background: var(--clay-butter);
+  box-shadow: var(--clay-butter-shadow);
+}
+.openui-document .openui-list-item .openui-list-item-indicator:has(.openui-list-item-indicator-image) {
+  width: 46px;
+  height: 46px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #f1ede6;
+  box-shadow: 0 6px 10px -8px rgba(10, 37, 48, .6), 0 0 0 1px rgba(10, 37, 48, .06);
+}
+.openui-document .openui-list-item .openui-list-item-indicator-image { border-radius: 0; }
+.openui-document .openui-list-item .openui-list-item-indicator-number { color: #5c4a12; font: 800 13px/1 var(--clay-display); }
+.openui-document .openui-list-item-title { color: var(--clay-ink); font: 800 15px/1.3 var(--font); }
+.openui-document .openui-list-item-subtitle { color: var(--clay-muted); font: 400 13.5px/1.4 var(--font); }
+.openui-document .openui-list-block--small { gap: 4px; }
+.openui-document .openui-list-block--small .openui-list-item { gap: 10px; padding: 5px 8px; }
+.openui-document .openui-list-block--small .openui-list-item-indicator { width: 22px; height: 22px; }
+.openui-document .openui-list-block--small .openui-list-item-indicator-number { font-size: 11px; }
+.openui-document .openui-list-block--small .openui-list-item-title { font-size: 14px; }
+.openui-document .openui-list-block--small .openui-list-item-subtitle { font-size: 12.5px; }
+
+/* ---------- Card parts ---------- */
+
+/* Icon tiles: raised clay keys in the five tones. */
+.openui-document .openui-icon-tag { flex: none; box-sizing: border-box; }
+.openui-document .openui-icon-tag.openui-icon-tag--xs { width: 22px; height: 22px; border-radius: 8px; }
+.openui-document .openui-icon-tag.openui-icon-tag--s { width: 28px; height: 28px; border-radius: 10px; }
+.openui-document .openui-icon-tag.openui-icon-tag--m { width: 34px; height: 34px; border-radius: 12px; }
+.openui-document .openui-icon-tag.openui-icon-tag--l { width: 40px; height: 40px; border-radius: 13px; }
+.openui-document .openui-icon-tag.openui-icon-tag--xl { width: 48px; height: 48px; border-radius: 15px; }
+.openui-document .openui-icon-tag--xs svg { width: 12px; height: 12px; }
+.openui-document .openui-icon-tag--s svg { width: 14px; height: 14px; }
+.openui-document .openui-icon-tag--m svg { width: 16px; height: 16px; }
+.openui-document .openui-icon-tag--l svg { width: 18px; height: 18px; }
+.openui-document .openui-icon-tag--xl svg { width: 22px; height: 22px; }
+.openui-document .openui-icon-tag.openui-icon-tag--neutral { background: linear-gradient(#fff 0%, #fff 55%); box-shadow: var(--clay-raised-shadow); color: var(--clay-ink); }
+.openui-document .openui-icon-tag.openui-icon-tag--info { background: linear-gradient(#d0f2f7 0%, #a7e4ee 55%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65), inset 0 -2px 0 rgba(10, 37, 48, .06), 0 6px 12px -8px rgba(40, 150, 170, .34), 0 1px 2px rgba(40, 150, 170, .34); color: #174f5a; }
+.openui-document .openui-icon-tag.openui-icon-tag--success { background: linear-gradient(#d3f3df 0%, #aee6c4 55%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65), inset 0 -2px 0 rgba(10, 37, 48, .06), 0 6px 12px -8px rgba(40, 140, 90, .32), 0 1px 2px rgba(40, 140, 90, .32); color: #1a5c3b; }
+.openui-document .openui-icon-tag.openui-icon-tag--warning { background: linear-gradient(#fff0bf 0%, #ffe18e 55%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65), inset 0 -2px 0 rgba(10, 37, 48, .06), 0 6px 12px -8px rgba(190, 150, 30, .34), 0 1px 2px rgba(190, 150, 30, .34); color: #5c4a12; }
+.openui-document .openui-icon-tag.openui-icon-tag--danger { background: linear-gradient(#ffd6c6 0%, #ffb59a 55%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65), inset 0 -2px 0 rgba(10, 37, 48, .06), 0 6px 12px -8px rgba(214, 110, 74, .38), 0 1px 2px rgba(214, 110, 74, .38); color: #7a2610; }
+.openui-document .openui-icon-tag.openui-icon-tag--inverted { background: linear-gradient(#4a6d7c 0%, #2e5262 55%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65), inset 0 -2px 0 rgba(10, 37, 48, .06), 0 6px 12px -8px rgba(10, 37, 48, .42), 0 1px 2px rgba(10, 37, 48, .42); color: #fff; }
+
+.openui-document .openui-icon-text { align-items: center; gap: 12px; min-width: 0; }
+.openui-document .openui-icon-text--vertical { align-items: flex-start; gap: 10px; }
+.openui-document .openui-icon-text--horizontal .openui-icon-tag { margin-top: 0; }
+.openui-document .openui-icon-text__content { gap: 1px; }
+
+/* Text and BoldText: a line with an optional subtext; the bold one switches to the display face at lg. */
+.openui-document .openui-text-block { gap: 1px; }
+.openui-document .openui-text-block .openui-text-block__primary { color: var(--clay-ink); font: 400 14.5px/1.3 var(--font); letter-spacing: 0; }
+.openui-document .openui-text-block .openui-text-block__secondary { color: var(--clay-muted); font: 400 12.5px/1.35 var(--font); letter-spacing: 0; }
+.openui-document .openui-text-block--size-xs .openui-text-block__primary { font-size: 13px; }
+.openui-document .openui-text-block--size-xs .openui-text-block__secondary { font-size: 12px; }
+.openui-document .openui-text-block--size-md .openui-text-block__primary { font-size: 17px; }
+.openui-document .openui-text-block--size-md .openui-text-block__secondary { font-size: 13.5px; }
+.openui-document .openui-text-block--size-lg .openui-text-block__primary { font-size: 22px; letter-spacing: -.01em; }
+.openui-document .openui-text-block--size-lg .openui-text-block__secondary { font-size: 14px; }
+.openui-document .openui-text-block:is(.openui-text-block--highlight-text, .openui-text-block--highlight-number, .openui-text-block--highlight-text-number-subtext, .openui-text-block--title-text, .openui-text-block--number-title-text) .openui-text-block__primary { font-weight: 800; }
+.openui-document .openui-text-block--size-lg:is(.openui-text-block--highlight-text, .openui-text-block--highlight-number, .openui-text-block--highlight-text-number-subtext, .openui-text-block--title-text, .openui-text-block--number-title-text) .openui-text-block__primary {
+  font: 800 24px/1.3 var(--clay-display);
+  letter-spacing: -.02em;
+}
+.openui-document .openui-text-block--type-number .openui-text-block__primary { font-variant-numeric: tabular-nums; }
+.openui-document .openui-text-block .openui-text-block__secondary--positive { color: #1f6b45; font-weight: 800; }
+.openui-document .openui-text-block .openui-text-block__secondary--negative { color: #a8361b; font-weight: 800; }
+/* Inside an IconText the title is the label beside the tile. */
+.openui-document .openui-icon-text .openui-text-block .openui-text-block__primary { font-size: 14.5px; font-weight: 600; }
+.openui-document .openui-icon-text .openui-text-block .openui-text-block__secondary { font-size: 13px; }
+.openui-document .openui-icon-text--vertical .openui-text-block .openui-text-block__primary { font-size: 15.5px; }
+
+/* MetricIndicatorInline: display-face number, a trend pill, then the subtext. */
+.openui-document .openui-metric-indicator .openui-metric-indicator__row { align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+.openui-document .openui-metric-indicator .openui-metric-indicator__main-value {
+  color: var(--clay-ink);
+  font: 800 28px/1.05 var(--clay-display);
+  letter-spacing: -.03em;
+  font-variant-numeric: tabular-nums;
+}
+.openui-document .openui-metric-indicator .openui-metric-indicator__previous-value {
+  color: var(--clay-muted);
+  font: 700 16px/1.2 var(--font);
+  text-decoration: line-through 2px rgba(10, 37, 48, .35);
+}
+.openui-document .openui-metric-indicator .openui-metric-indicator__trend {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 4px;
+  height: 24px;
+  margin: 0;
+  padding: 0 9px 0 7px;
+  border-radius: 999px;
+  font: 800 12.5px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+  word-spacing: -.2em;
+}
+.openui-document .openui-metric-indicator .openui-metric-indicator__trend--success { background: linear-gradient(#e0f7e9 0%, #c6eed6 100%); box-shadow: var(--clay-tint-shadow); color: #1f6b45; }
+.openui-document .openui-metric-indicator .openui-metric-indicator__trend--danger { background: linear-gradient(#ffe2d7 0%, #ffcbb8 100%); box-shadow: var(--clay-tint-shadow); color: #8a2e12; }
+.openui-document .openui-metric-indicator .openui-metric-indicator__subtext { color: var(--clay-muted); font: 400 13.5px/1.35 var(--font); }
+
+/* ---------- Card blocks ---------- */
+
+.openui-document :is(.openui-value-card, .openui-overview-card, .openui-context-card, .openui-composite-card) {
+  box-sizing: border-box;
+  min-width: 0;
+  border: 0;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: var(--clay-card-shadow);
+  color: var(--clay-ink);
+}
+.openui-document :is(.openui-value-card--clickable, .openui-overview-card--clickable, .openui-context-card--clickable, .openui-composite-card--clickable) {
+  transition: transform .25s cubic-bezier(.3, 1.6, .5, 1), box-shadow .2s ease;
+}
+.openui-document :is(.openui-value-card--clickable, .openui-overview-card--clickable, .openui-context-card--clickable, .openui-composite-card--clickable):hover {
+  transform: translateY(-3px);
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, .03), 0 20px 30px -20px rgba(10, 37, 48, .45), 0 0 0 1px rgba(10, 37, 48, .06);
+}
+
+/* SnippetCardBlock: a label on the left, a value on the right. */
+.openui-document .openui-value-card { align-items: center; gap: 14px; padding: 14px 16px; }
+.openui-document .openui-value-card .openui-value-card__rhs { margin-inline-start: 0; color: var(--clay-ink); }
+.openui-document .openui-value-card .openui-value-card__rhs .openui-text-block { align-items: flex-end; text-align: end; }
+.openui-document .openui-value-card .openui-value-card__rhs .openui-text-block .openui-text-block__primary { font-size: 17px; }
+
+/* OverviewCardBlock: a heading on top and an inline metric under it. */
+.openui-document .openui-overview-card { padding: 16px; }
+.openui-document .openui-overview-card .openui-overview-card__vertical { gap: 12px; }
+
+/* ContextCardBlock: short context in the display face. */
+.openui-document .openui-context-card { min-height: 128px; padding: 16px 16px 18px; }
+.openui-document .openui-context-card.openui-context-card--variant-gray { background: var(--clay-well); box-shadow: var(--clay-sunk-shadow); }
+.openui-document .openui-context-card .openui-context-card__vertical { justify-content: space-between; gap: 12px; }
+.openui-document .openui-context-card .openui-context-card__title-text {
+  color: var(--clay-muted);
+  font: 800 12px/1.3 var(--font);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  opacity: 1;
+}
+.openui-document .openui-context-card .openui-context-card__body-text {
+  color: var(--clay-ink);
+  font: 800 15px/1.6 var(--clay-display);
+  letter-spacing: -.015em;
+}
+.openui-document .openui-context-card .openui-context-card__tag { background: transparent; }
+
+/* CompositeCardBlock: header, a stack of body parts, then a footer under a groove. */
+.openui-document .openui-composite-card { gap: 14px; padding: 16px; }
+.openui-document .openui-composite-card .openui-composite-card__header,
+.openui-document .openui-composite-card .openui-composite-card__body { gap: 12px; }
+.openui-document .openui-composite-card .openui-composite-card__footer { position: relative; padding-top: 14px; }
+.openui-document .openui-composite-card .openui-composite-card__footer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--clay-groove);
+  box-shadow: inset 0 1px 2px rgba(10, 37, 48, .14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .openui-document .openui-callout-drain i { animation: none; }
+  .openui-document :is(.openui-accordion-trigger-icon, .openui-value-card, .openui-overview-card, .openui-context-card, .openui-composite-card) { transition: none; }
+}
