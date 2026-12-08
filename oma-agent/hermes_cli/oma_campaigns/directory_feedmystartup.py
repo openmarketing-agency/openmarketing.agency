@@ -1,13 +1,18 @@
 """Send FeedMyStartup's approved article and two images through a pinned Gmail account.
 
-A Gmail Sent-folder match confirms the message was sent. Publication remains
-pending, and an uncertain send is reconciled with the same message ID.
+With a Composio project key, the exact MIME message (two image attachments, a fixed
+Message-ID) goes out through Proxy Execute. A key Proxy Execute refuses, such as a
+consumer key, sends through the same tool router OMA reads Gmail with: an HTML message
+that shows both images from their approved public URLs. A Gmail Sent-folder match,
+by Message-ID or by the product's own subject line, confirms the send either way, so
+an uncertain send is reconciled instead of repeated.
 """
 
 from base64 import urlsafe_b64encode
 from email.message import EmailMessage
 from email.policy import SMTP
 from hashlib import sha256
+from html import escape
 import json
 from pathlib import Path
 import re
@@ -115,6 +120,24 @@ def _mail_id(url: str, email: str) -> str:
     return digest + "@directory.openmarketing.agency"
 
 
+def _subject(url: str) -> str:
+    return "Startup submission for " + _host(url)
+
+
+def _html(url: str, name: str, details: dict) -> str:
+    paragraphs = [part.strip() for part in re.split(r"\n\s*\n", details["article"]) if part.strip()]
+    body = "".join("<p>" + escape(part).replace("\n", "<br>") + "</p>" for part in paragraphs)
+    images = "".join(f'<p><img src="{escape(image, quote=True)}" alt="{escape(name, quote=True)} image {index}" '
+                     f'style="max-width:100%"><br><a href="{escape(image, quote=True)}">{escape(image)}</a></p>'
+                     for index, image in enumerate(details["images"], 1))
+    return (f'<p>{escape(name)}<br><a href="{escape(url, quote=True)}">{escape(url)}</a></p>'
+            f"{body}{images}")
+
+
+class _ProxyRefused(Exception):
+    """Composio refused Proxy Execute before anything was sent."""
+
+
 class FeedMyStartupProvider(DirectoryGmail):
     """Send one reviewed editorial email via Composio's exact Gmail account proxy."""
 
@@ -134,7 +157,7 @@ class FeedMyStartupProvider(DirectoryGmail):
             config = None
         if (not key or not config or config.scheme != "https" or not config.hostname
                 or not (config.hostname == "composio.dev" or config.hostname.endswith(".composio.dev"))):
-            raise DirectoryProviderError("FeedMyStartup needs a hosted Composio project connection.", needs_action=True)
+            raise _ProxyRefused
         users = parse_qs(config.query).get("user_id", [])
         payload = {"connected_account_id": account_id, "endpoint": _GMAIL + ("/send" if raw else ""),
                    "method": "POST" if raw else "GET"}
@@ -171,24 +194,38 @@ class FeedMyStartupProvider(DirectoryGmail):
                     raise ValueError("Unexpected Gmail response.")
                 return data
         except PermissionError:
-            raise DirectoryProviderError("FeedMyStartup needs Gmail read and send access through Composio Proxy Execute.",
-                                         needs_action=True) from None
+            raise _ProxyRefused from None
         except (OSError, ValueError, httpx2.HTTPError, RecursionError):
             raise DirectoryProviderError("Composio did not confirm the FeedMyStartup mail operation.",
                                          may_have_written=raw is not None) from None
 
     def _find_sent(self, url: str, email: str, account_id: str) -> dict:
-        query = f"in:sent to:{_RECIPIENT} rfc822msgid:{_mail_id(url, email)}"
-        response = self._proxy(account_id, query=query)
-        messages = response.get("messages", [])
-        estimate = response.get("resultSizeEstimate")
-        if messages == [] and type(estimate) is int and estimate == 0 and not response.get("nextPageToken"):
+        query = (f'in:sent to:{_RECIPIENT} {{rfc822msgid:{_mail_id(url, email)} subject:"{_subject(url)}"}}')
+        response = self._execute("GMAIL_FETCH_EMAILS", {"user_id": "me", "query": query, "max_results": 2},
+                                 account=account_id)
+        messages = response.get("messages")
+        if messages == [] and not response.get("nextPageToken"):
             return {"status": "missing"}
-        if isinstance(messages, list) and len(messages) == 1 and estimate in (None, 1) and not response.get("nextPageToken"):
-            identifier = messages[0].get("id") if isinstance(messages[0], dict) else None
+        if isinstance(messages, list) and len(messages) == 1 and not response.get("nextPageToken"):
+            message = messages[0] if isinstance(messages[0], dict) else {}
+            identifier = message.get("messageId") or message.get("id")
             if isinstance(identifier, str) and _MESSAGE_ID.fullmatch(identifier):
                 return {"status": "queued", "submission_id": identifier}
         raise DirectoryProviderError("Gmail did not uniquely confirm the FeedMyStartup submission.")
+
+    def _send_through_router(self, account: str, url: str, email: str, name: str, details: dict) -> str:
+        try:
+            sent = self._execute("GMAIL_SEND_EMAIL", {
+                "user_id": "me", "from_email": email, "recipient_email": _RECIPIENT, "subject": _subject(url),
+                "body": _html(url, name, details), "is_html": True,
+            }, account=account)
+        except DirectoryProviderError:
+            raise DirectoryProviderError("Composio did not confirm the FeedMyStartup mail operation.",
+                                         may_have_written=True) from None
+        identifier = sent.get("id") or sent.get("messageId") or sent.get("message_id")
+        if not isinstance(identifier, str) or not _MESSAGE_ID.fullmatch(identifier):
+            raise DirectoryProviderError("Gmail did not return a safe FeedMyStartup send receipt.", may_have_written=True)
+        return identifier
 
     def status(self, url, submission_id=None, *, email, name, description, account_id=None) -> dict:
         """Check for the exact approved message in Gmail Sent without sending."""
@@ -205,14 +242,18 @@ class FeedMyStartupProvider(DirectoryGmail):
         message = EmailMessage(policy=SMTP)
         message["From"] = email
         message["To"] = _RECIPIENT
-        message["Subject"] = "Startup submission for " + _host(url)
+        message["Subject"] = _subject(url)
         message["Message-ID"] = "<" + _mail_id(url, email) + ">"
         message.set_content(f"{name}\n{url}\n\n{details['article']}")
         for index, image in enumerate(details["images"], 1):
             subtype, data = self._fetch_image(image)
             message.add_attachment(data, maintype="image", subtype=subtype, filename=f"image-{index}.{subtype}")
         raw = urlsafe_b64encode(message.as_bytes()).decode("ascii").rstrip("=")
-        sent = self._proxy(account, raw=raw)
+        try:
+            sent = self._proxy(account, raw=raw)
+        except _ProxyRefused:
+            # Nothing was sent: the key cannot use Proxy Execute. Send through the Gmail tool router instead.
+            return {"status": "queued", "submission_id": self._send_through_router(account, url, email, name, details)}
         identifier = sent.get("id")
         if not isinstance(identifier, str) or not _MESSAGE_ID.fullmatch(identifier):
             raise DirectoryProviderError("Gmail did not return a safe FeedMyStartup send receipt.", may_have_written=True)

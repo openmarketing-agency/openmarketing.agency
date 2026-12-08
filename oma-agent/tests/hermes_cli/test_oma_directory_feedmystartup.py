@@ -40,7 +40,26 @@ def workspace(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_approved_mime_uses_exact_mailbox_and_two_real_attachments(workspace):
+def _router(monkeypatch, sent=None, *, send=None):
+    """The Gmail tool router: Sent-folder lookups, and a send when Proxy Execute is refused."""
+    calls = []
+
+    def execute(_self, slug, arguments, *, account=None):
+        assert account == ACCOUNT
+        calls.append((slug, arguments))
+        if slug == "GMAIL_FETCH_EMAILS":
+            assert arguments["query"] == (f'in:sent to:contact@feedmystartup.com {{rfc822msgid:{feed._mail_id(URL, EMAIL)} '
+                                          'subject:"Startup submission for example.com"}')
+            return {"messages": [] if sent is None else sent}
+        assert slug == "GMAIL_SEND_EMAIL" and send is not None
+        return send(arguments)
+
+    monkeypatch.setattr(feed.FeedMyStartupProvider, "_execute", execute)
+    return calls
+
+
+def test_approved_mime_uses_exact_mailbox_and_two_real_attachments(workspace, monkeypatch):
+    router = _router(monkeypatch)
     calls = []
 
     def upstream(request):
@@ -49,11 +68,6 @@ def test_approved_mime_uses_exact_mailbox_and_two_real_attachments(workspace):
         payload = json.loads(request.content)
         assert payload["connected_account_id"] == ACCOUNT and payload["user_id"] == "workspace-fixture"
         calls.append(payload)
-        if payload["method"] == "GET":
-            q = payload["parameters"][0]["value"]
-            assert q == f"in:sent to:contact@feedmystartup.com rfc822msgid:{feed._mail_id(URL, EMAIL)}"
-            assert payload["endpoint"] == "https://gmail.googleapis.com/gmail/v1/users/me/messages"
-            return _reply({"resultSizeEstimate": 0})
         assert payload["endpoint"] == "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
         body = payload["body"]["raw"]
         decoded = urlsafe_b64decode(body + "=" * (-len(body) % 4))
@@ -72,42 +86,69 @@ def test_approved_mime_uses_exact_mailbox_and_two_real_attachments(workspace):
     assert provider.submit(URL, EMAIL, TITLE, DESCRIPTION, account_id=ACCOUNT) == {
         "status": "queued", "submission_id": "gmail-accepted-id",
     }
-    assert [item["method"] for item in calls] == ["GET", "POST"]
+    assert len(calls) == 1 and [slug for slug, _ in router] == ["GMAIL_FETCH_EMAILS"]
 
 
-def test_sent_reconciliation_and_duplicate_precheck_never_send(workspace):
-    calls = []
+@pytest.mark.parametrize("refusal", [_reply({}, code=401), _reply({}, status=403)])
+def test_a_key_proxy_execute_refuses_sends_through_the_gmail_router(workspace, monkeypatch, refusal):
+    sends = []
 
-    def upstream(request):
-        payload = json.loads(request.content)
-        calls.append(payload["method"])
-        return _reply({"messages": [{"id": "prior-id"}], "resultSizeEstimate": 1})
+    def send(arguments):
+        sends.append(arguments)
+        return {"id": "router-sent-id", "threadId": "thread"}
 
-    provider = feed.FeedMyStartupProvider(workspace, transport=httpx2.MockTransport(upstream))
+    router = _router(monkeypatch, send=send)
+    provider = feed.FeedMyStartupProvider(workspace, transport=httpx2.MockTransport(lambda _: refusal),
+                                         fetch_image=lambda url: ("png", PNG))
+    assert provider.submit(URL, EMAIL, TITLE, DESCRIPTION, account_id=ACCOUNT) == {
+        "status": "queued", "submission_id": "router-sent-id",
+    }
+    [arguments] = sends
+    assert arguments["recipient_email"] == "contact@feedmystartup.com" and arguments["from_email"] == EMAIL
+    assert arguments["subject"] == "Startup submission for example.com" and arguments["is_html"] is True
+    assert all(f'<img src="{image}"' in arguments["body"] for image in DETAILS["images"])
+    assert "Product notes describe the startup" in arguments["body"] and URL in arguments["body"]
+    assert [slug for slug, _ in router] == ["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"]
+
+
+def test_a_failed_router_send_is_uncertain(workspace, monkeypatch):
+    def send(_arguments):
+        raise DirectoryProviderError("A Composio directory action failed.")
+
+    _router(monkeypatch, send=send)
+    provider = feed.FeedMyStartupProvider(workspace, transport=httpx2.MockTransport(lambda _: _reply({}, code=401)),
+                                         fetch_image=lambda url: ("png", PNG))
+    with pytest.raises(DirectoryProviderError, match="did not confirm") as caught:
+        provider.submit(URL, EMAIL, TITLE, DESCRIPTION, account_id=ACCOUNT)
+    assert caught.value.may_have_written
+
+
+def test_sent_reconciliation_and_duplicate_precheck_never_send(workspace, monkeypatch):
+    router = _router(monkeypatch, sent=[{"messageId": "prior-id"}])
+    provider = feed.FeedMyStartupProvider(workspace, transport=httpx2.MockTransport(lambda _: pytest.fail("sent")))
     assert provider.status(URL, email=EMAIL, name=TITLE, description=DESCRIPTION, account_id=ACCOUNT) == {
         "status": "queued", "submission_id": "prior-id",
     }
     assert provider.submit(URL, EMAIL, TITLE, DESCRIPTION, account_id=ACCOUNT) == {"status": "existing"}
-    assert calls == ["GET", "GET"]
+    assert [slug for slug, _ in router] == ["GMAIL_FETCH_EMAILS", "GMAIL_FETCH_EMAILS"]
 
 
-@pytest.mark.parametrize("response", [
-    {"resultSizeEstimate": 3}, {"resultSizeEstimate": False},
-    {"messages": [{"id": "mail1"}, {"id": "mail2"}], "resultSizeEstimate": 2},
-])
-def test_ambiguous_lookup_does_not_send(workspace, response):
-    def upstream(request):
-        assert json.loads(request.content)["method"] == "GET"
-        return _reply(response)
+@pytest.mark.parametrize("sent", [[{"id": "mail1"}, {"id": "mail2"}], [{"threadId": "no-id"}], None])
+def test_ambiguous_lookup_does_not_send(workspace, monkeypatch, sent):
+    def execute(_self, slug, arguments, *, account=None):
+        assert slug == "GMAIL_FETCH_EMAILS"
+        return {"messages": sent} if sent is not None else {"resultSizeEstimate": 3}
 
-    provider = feed.FeedMyStartupProvider(workspace, transport=httpx2.MockTransport(upstream))
+    monkeypatch.setattr(feed.FeedMyStartupProvider, "_execute", execute)
+    provider = feed.FeedMyStartupProvider(workspace, transport=httpx2.MockTransport(lambda _: pytest.fail("sent")))
     with pytest.raises(DirectoryProviderError, match="did not uniquely confirm"):
         provider.submit(URL, EMAIL, TITLE, DESCRIPTION, account_id=ACCOUNT)
 
 
-def test_malformed_send_receipt_is_uncertain(workspace):
-    replies = iter([_reply({"resultSizeEstimate": 0}), _reply({"threadId": "not-a-message-id"})])
-    provider = feed.FeedMyStartupProvider(workspace, transport=httpx2.MockTransport(lambda _: next(replies)),
+def test_malformed_send_receipt_is_uncertain(workspace, monkeypatch):
+    _router(monkeypatch)
+    provider = feed.FeedMyStartupProvider(workspace,
+                                         transport=httpx2.MockTransport(lambda _: _reply({"threadId": "not-a-message-id"})),
                                          fetch_image=lambda _: ("png", PNG))
     with pytest.raises(DirectoryProviderError, match="safe .* send receipt") as caught:
         provider.submit(URL, EMAIL, TITLE, DESCRIPTION, account_id=ACCOUNT)
