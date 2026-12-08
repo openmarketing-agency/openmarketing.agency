@@ -32,7 +32,7 @@ The database tests create isolated SQLite files in a temporary directory. First 
 
 The progress screen follows research cards until the plan is ready to review. Confirmation starts visuals, design, and campaign preparation. The Campaigns dashboard shows launch progress. The right-side chat panel shows the gateway’s public updates, reported usage, errors, and messages from earlier setup conversations. Chat history is scoped to the workspace or current campaign.
 
-The **Plan** tab shows the campaign’s goals and ordered steps. **Tools** shows the campaign’s declared integrations. Use **Change source** to choose among available sources. For Composio, authorize the account in **Composio Connect**, then use **Refresh connections**. A declared toolkit with an active account and no saved source can default to Composio. Use **Sync tools** to apply saved connections to the agents. On the Campaigns dashboard, **Check AI search coverage** can propose a separate AI Search & Citations (GEO) campaign.
+The **Plan** tab shows the campaign’s goals and ordered steps. **Tools** shows the campaign’s declared integrations. Use **Change source** to choose among available sources. For Composio, authorize the account in **Composio Connect**, then use **Refresh connections**. A declared toolkit with an active account and no saved source can default to Composio. Use **Sync tools** to apply saved connections to the agents.
 
 ## Console design system
 

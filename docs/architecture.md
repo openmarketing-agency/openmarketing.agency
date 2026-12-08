@@ -186,8 +186,6 @@ The status strip above the chat composer uses the same run poll to show queueing
 
 OMA chat activity and background completion delivery are implemented in [the agent gateway](../oma-agent/gateway/oma_chat_delivery.py). The authored campaign plan is the source of work for new review jobs. Older saved task records remain readable for schedules that reference them.
 
-The dashboard action **Check AI search coverage** checks for a standalone AI Search & Citations campaign through `POST /workspace/campaign-suggestions`. For a search-priority brand with a verified site or blog and an uncovered GEO scope, the planner uses saved workspace facts to propose a separate campaign. The Workspace validates the four GEO steps and saves the proposal alongside the brand record for dashboard review. Repeated requests reuse the proposal while the source context matches. An existing dedicated campaign suppresses the suggestion. The check does not provision campaigns or modify onboarding records.
-
 ## 5. Apps and campaign tool connections
 
 **Apps** manages the same catalog and installations as `oma apps`. Each app-manager home has one installation slot per catalog app, displayed by its catalog name. Install, start, stop, restart, and non-purging remove are host app-manager operations; they do not connect an app to a campaign. Apps and Campaign Tools use the same install confirmation and live host progress, without displaying a separate plan. The Console uses an authenticated loopback bridge, while Workspace uses its own read-only inventory credential. Neither needs the Docker socket.

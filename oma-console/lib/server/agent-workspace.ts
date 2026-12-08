@@ -100,17 +100,6 @@ const campaignConfiguration = z.object({
 const toolkitSlug = z.string().regex(/^(?=[a-z0-9]|_[0-9])[a-z0-9_-]{1,128}$/);
 // Integrations with a Composio toolkit are connected in Composio; the others need a custom MCP endpoint.
 const campaignIntegration = z.object({ id: workspaceId, name: z.string(), slug: toolkitSlug.nullable() });
-const suggestionText = z.string().trim().min(1);
-const campaignSuggestion = z.object({
-  name: suggestionText, description: suggestionText, cadence: suggestionText,
-  goals: z.array(suggestionText).min(1),
-  tasks: z.array(z.object({
-    name: suggestionText, work: suggestionText, verification: suggestionText,
-    toolsets: strings, connectors: strings, fallback: z.string(),
-  })).min(1),
-});
-const campaignSuggestionReceipt = z.strictObject({ suggestion: campaignSuggestion.nullish() });
-const campaignSuggestionRequest = z.strictObject({});
 
 const campaign = record.extend({
   playbookId: z.string(), version: z.string(), orchestrator: z.string(), agentIds: strings,
@@ -146,7 +135,6 @@ const inventory = z.object({
   brands: z.array(brand), playbooks: z.array(playbook), campaigns: z.array(campaign), agents: z.array(agent),
   skipped: z.number().int().nonnegative(),
   standaloneModels: standaloneModels.optional(),
-  campaignSuggestion: campaignSuggestion.nullish().catch(undefined),
 });
 
 export type AgentWorkspace = z.infer<typeof inventory>;
@@ -166,7 +154,6 @@ export type WorkspaceEdit = "brands" | "playbooks" | "brand-knowledge";
 export type SavedPlaybook = z.infer<typeof playbook>;
 export type CampaignConfiguration = z.infer<typeof campaignConfiguration>;
 export type SavedCampaign = z.infer<typeof campaign>;
-export type CampaignSuggestion = z.infer<typeof campaignSuggestion>;
 export type RequiredIntegration = NonNullable<SavedCampaign["requiredIntegrations"]>[number];
 
 export type SavedAgent = z.infer<typeof agent>;
@@ -624,15 +611,6 @@ export async function refreshCampaignToolConnections(id: string): Promise<Campai
 function parseCampaignToolConnections(value: unknown): CampaignToolConnections {
   const result = toolConnections.safeParse(value);
   if (!result.success) throw new WorkspaceRequestError(502, "The agent workspace returned invalid tool connections.");
-  return result.data;
-}
-
-/** Ask the Workspace to check saved campaigns and save an AI search proposal when needed. */
-export async function requestCampaignSuggestion(input: unknown) {
-  const parsed = campaignSuggestionRequest.safeParse(input);
-  if (!parsed.success) throw new WorkspaceRequestError(422, "The campaign coverage check does not take any settings.");
-  const result = campaignSuggestionReceipt.safeParse(await workspaceRequest("/workspace/campaign-suggestions", parsed.data, "POST"));
-  if (!result.success) throw new WorkspaceRequestError(502, "Couldn’t confirm the saved GEO suggestion.");
   return result.data;
 }
 

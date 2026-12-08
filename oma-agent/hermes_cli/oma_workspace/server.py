@@ -509,7 +509,7 @@ def project(collection, source, directory, record_id=None, *, home):
     }
 
 
-def records(root, *, include_suggestion=True):
+def records(root):
     result = {collection: [] for collection in COLLECTIONS}
     singletons = {}
     skipped = 0
@@ -550,10 +550,7 @@ def records(root, *, include_suggestion=True):
                 campaign["playbookId"] = playbook["id"]
     for collection, record in singletons.items():
         result[collection] = [record, *(item for item in result[collection] if item["id"] != record["id"])]
-    response = {**result, "skipped": skipped}
-    if include_suggestion and (proposal := project_geo_suggestion(root, result["campaigns"])) is not None:
-        response["campaignSuggestion"] = proposal
-    return response
+    return {**result, "skipped": skipped}
 
 
 @contextmanager
@@ -817,80 +814,6 @@ TOOL_PLAN_REVIEW = (
 def _campaign_plan_steps(data):
     # Earlier refreshes inserted this synthetic step to direct agents to the legacy task list.
     return [step for step in strings(data.get("plans")) if step != TOOL_PLAN_REVIEW]
-
-
-GEO_SUGGESTION_FILE = ".geo-campaign-suggestion.json"
-
-
-def _geo_suggestion_source(brand):
-    try:
-        return read_file(brand, GEO_SUGGESTION_FILE)[0]
-    except FileNotFoundError:
-        return None
-
-
-def _geo_context_revision(context):
-    return sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
-
-
-def _saved_geo_suggestion(source, context):
-    from hermes_cli.oma_workspace.campaign_geo_suggestion import validate_geo_campaign_suggestion
-
-    if source is None or context is None:
-        return None
-    try:
-        envelope = json.loads(source)
-        if isinstance(envelope, dict) and envelope.get("context") == _geo_context_revision(context):
-            return validate_geo_campaign_suggestion(context, envelope.get("suggestion"))
-    except (ValueError, RecursionError):
-        pass  # An unreadable suggestion can be regenerated without affecting saved campaigns.
-    return None
-
-
-def project_geo_suggestion(root, campaigns):
-    try:
-        with open_directory(root) as workspace, open_directory("brand", workspace) as brand:
-            source = _geo_suggestion_source(brand)
-        if source is not None:
-            from hermes_cli.oma_workspace.campaign_geo_suggestion import geo_suggestion_context
-
-            return _saved_geo_suggestion(source, geo_suggestion_context(root.parent, campaigns))
-    except (OSError, WorkspaceError, ValueError):
-        pass  # Campaign inventory remains available if the optional proposal cannot be read.
-    return None
-
-
-def suggest_geo_campaign(root, request, edit_lock):
-    """Save a portfolio-level proposal without creating a campaign or altering onboarding."""
-    from hermes_cli.oma_workspace.campaign_geo_suggestion import (
-        generate_geo_campaign_suggestion,
-        geo_suggestion_context,
-        validate_geo_campaign_suggestion,
-    )
-
-    if request != {}:
-        raise WorkspaceError(422, "Campaign suggestions use saved workspace details.")
-    home = root.parent
-    with edit_lock:
-        context = geo_suggestion_context(home, records(root, include_suggestion=False)["campaigns"])
-        if context is None:
-            return {"suggestion": None}
-        with open_directory(root) as workspace, open_directory("brand", workspace) as brand:
-            source = _geo_suggestion_source(brand)
-        if (saved := _saved_geo_suggestion(source, context)) is not None:
-            return {"suggestion": saved}
-
-    try:
-        proposal = validate_geo_campaign_suggestion(context, generate_geo_campaign_suggestion(home, context))
-    except ValueError:
-        raise WorkspaceError(502, "OMA couldn’t generate a complete GEO campaign suggestion. Try again.") from None
-    updated = json.dumps({"context": _geo_context_revision(context), "suggestion": proposal}, ensure_ascii=False).encode()
-    with edit_lock:
-        if geo_suggestion_context(home, records(root, include_suggestion=False)["campaigns"]) != context:
-            raise WorkspaceError(409, "Campaign or brand details changed. Refresh before suggesting a GEO campaign.")
-        with open_directory(root) as workspace, open_directory("brand", workspace) as brand:
-            replace_file(brand, GEO_SUGGESTION_FILE, 0o600, updated, lambda: _geo_suggestion_source(brand) == source)
-    return {"suggestion": proposal}
 
 
 def ask_campaign_plan(root, campaign_id, request):
@@ -3012,10 +2935,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         activity = re.fullmatch(r"/workspace/campaigns/([^/]+)/activity", self.path)
         path = re.fullmatch(r"/workspace/(campaigns|agents)/([^/]+)/(sync|deploy|plan-chat|tool-connections)", self.path)
         shared_model = self.path == "/workspace/agents/model"
-        campaign_suggestion = self.path == "/workspace/campaign-suggestions"
         selection_import = self.path == "/workspace/tool-selections/import"
         task = self.task_path.fullmatch(self.path)
-        if not (shared_model or campaign_suggestion or selection_import or approval or connection or integrations
+        if not (shared_model or selection_import or approval or connection or integrations
                 or task or activity or preview_asset or live_browser or listing_account or directory_browser) and (
             not path or (path[1] == "agents" and path[3] != "sync")
         ):
@@ -3023,14 +2945,14 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         try:
             connection_refresh = path and path[3] == "tool-connections"
-            if (approval or connection or integrations or connection_refresh or campaign_suggestion or live_browser
+            if (approval or connection or integrations or connection_refresh or live_browser
                     or listing_account or directory_browser) and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "This update requires a JSON request.")
             if (task or preview_asset) and self.headers.get_content_type() != "application/json":
                 raise WorkspaceError(415, "Task updates require a JSON request.")
             request = self.read_update(16 * 1024 if approval and approval[3] == "answer"
                                        else 2048 if live_browser or listing_account or directory_browser
-                                       else 1024 if approval or connection_refresh or campaign_suggestion
+                                       else 1024 if approval or connection_refresh
                                        else 4096 if connection or integrations else 32 * 1024 if task else MAX_FILE_SIZE)
             if integrations:
                 result = update_campaign_integrations(self.server.root, integrations[1], request, self.server.edit_lock)
@@ -3073,14 +2995,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             elif path and path[1] == "agents":
                 with self.server.edit_lock:
                     result = sync_agent_configuration(self.server.root, path[2], request)
-            elif campaign_suggestion or (path and path[3] == "plan-chat"):
+            elif path and path[3] == "plan-chat":
                 if not self.server.plan_chat_lock.acquire(blocking=False):
-                    raise WorkspaceError(429, "A campaign suggestion is already running. Try again in a moment.")
+                    raise WorkspaceError(429, "A campaign plan answer is already running. Try again in a moment.")
                 try:
-                    if campaign_suggestion:
-                        result = suggest_geo_campaign(self.server.root, request, self.server.edit_lock)
-                    else:
-                        result = ask_campaign_plan(self.server.root, path[2], request)
+                    result = ask_campaign_plan(self.server.root, path[2], request)
                 finally:
                     self.server.plan_chat_lock.release()
             elif path:

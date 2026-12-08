@@ -62,21 +62,6 @@ test("a campaign name no pattern knows takes its word from the description", () 
   assert.match(html, /<span class="ds-clay-word-face">Email<\/span>/);
 });
 
-test("shows OMA’s GEO proposal outside the saved campaigns list", () => {
-  const html = renderLibrary({
-    saved: [{ ...summary, id: "technical-seo", name: "Technical SEO" }],
-    suggestion: {
-      name: "AI Search Visibility", description: "Measure citations across AI search surfaces.", goals: ["Track linked sources."],
-      cadence: "Weekly", tasks: [{ name: "Capture the baseline", work: "Run public queries.",
-        verification: "Save cited source URLs.", toolsets: ["web"], connectors: ["dataforseo"],
-        fallback: "Record citations from supported public surfaces." }],
-    },
-  });
-  assert.match(html, /Suggested GEO campaign.*AI Search Visibility.*Capture the baseline.*Save cited source URLs/);
-  assert.match(html, /\/campaigns\/technical-seo/);
-  assert.doesNotMatch(html, /href="\/campaigns\/ai-search/);
-});
-
 test("shows board task counts with the campaign lifecycle on its card", () => {
   const html = renderLibrary({
     changeRun,
@@ -247,12 +232,11 @@ test("shows the saved plan with an Edit plan action instead of a hidden form", (
   assert.doesNotMatch(pausedHtml, /Suggest tools from plan|Regenerate planned tasks/);
 });
 
-test("offers an independent AI search coverage check with saved campaigns", () => {
+test("offers no bulk tool-plan actions on the campaigns page", () => {
   const html = renderLibrary({
     saved: [{ ...summary, id: "seo", name: "Retail search", status: "Resumed" }],
   });
-  assert.match(html, />Check AI search coverage<\/button>/);
-  assert.doesNotMatch(html, /Suggest tools from paused plans|Regenerate paused tool plans/);
+  assert.doesNotMatch(html, /Suggest tools from paused plans|Regenerate paused tool plans|AI search coverage/);
 });
 
 test("derives readable agent names and initials from profile IDs", async () => {

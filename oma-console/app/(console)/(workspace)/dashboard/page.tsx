@@ -44,7 +44,6 @@ async function Dashboard() {
   return (
     <CampaignLibrary
       saved={saved}
-      suggestion={records?.campaignSuggestion ?? undefined}
       setup={isProjectSetupComplete(project) ? undefined : { needsRetry: project?.setup.status === "done" }}
       onboarding={project?.setup.status === "done" && isProjectSetupComplete(project) ? <OnboardingBanner /> : undefined}
       error={error}

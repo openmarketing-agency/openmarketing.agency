@@ -8,11 +8,9 @@ import { ArrowRight, Bot, ClipboardList, Link2 } from "lucide-react";
 
 import type { changeCampaignRunAction } from "@/app/actions/workspace";
 import { campaignWord } from "@/app/onboarding/campaign-look";
-import { CheckAiSearchCoverage } from "@/components/check-ai-search-coverage";
 import { ClayWord, Cushion, type ClayTone } from "@/components/design-system";
-import type { CampaignKanbanStatus, CampaignSuggestion } from "@/lib/server/agent-workspace";
+import type { CampaignKanbanStatus } from "@/lib/server/agent-workspace";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
 
 export type SavedCampaignSummary = {
   id: string;
@@ -40,12 +38,11 @@ const tones: ClayTone[] = ["lilac", "sky", "lemon", "peach", "mint"];
 
 const newCampaign = "/dashboard?chat=new";
 
-export function CampaignLibrary({ setup, onboarding, error, saved, suggestion, changeRun }: {
+export function CampaignLibrary({ setup, onboarding, error, saved, changeRun }: {
   setup?: { needsRetry: boolean };
   onboarding?: ReactNode;
   error?: string;
   saved?: SavedCampaignSummary[];
-  suggestion?: CampaignSuggestion;
   changeRun?: ChangeRun;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
@@ -67,7 +64,6 @@ export function CampaignLibrary({ setup, onboarding, error, saved, suggestion, c
           <p>Plan work, configure your agents, and review what’s ready to deploy.</p>
         </div>
         <div className="camp-head-actions">
-          {!!saved?.length && <CheckAiSearchCoverage />}
           <Cushion asChild tone="peach">
             <Link href={newCampaign} scroll={false}><Plus size={18} />New campaign</Link>
           </Cushion>
@@ -76,7 +72,6 @@ export function CampaignLibrary({ setup, onboarding, error, saved, suggestion, c
 
       {onboarding}
       {setup && <ProjectSetup needsRetry={setup.needsRetry} />}
-      {suggestion && <CampaignSuggestionCard suggestion={suggestion} />}
 
       {saved ? (
         <>
@@ -232,40 +227,4 @@ function ProjectSetup({ needsRetry }: { needsRetry: boolean }) {
       </ol>
     </section>
   );
-}
-
-function CampaignSuggestionCard({ suggestion }: { suggestion: CampaignSuggestion }) {
-  return <section className="max-w-3xl" aria-labelledby="geo-suggestion-heading">
-    <Card className="gap-4">
-      <CardHeader>
-        <h2 id="geo-suggestion-heading" className="text-sm font-medium text-muted-foreground">Suggested GEO campaign</h2>
-        <h3 className="text-lg font-semibold">{suggestion.name}</h3>
-        <p>{suggestion.description}</p>
-      </CardHeader>
-      <CardContent className="grid gap-3">
-        <div>
-          <h4 className="font-medium">Goals</h4>
-          <ul className="list-disc ps-5">
-            {suggestion.goals.map((goal) => <li key={goal}>{goal}</li>)}
-          </ul>
-        </div>
-        <p><strong>Review cadence</strong> {suggestion.cadence}</p>
-        <details>
-          <summary className="cursor-pointer font-medium">Review proposed tasks</summary>
-          <ol className="mt-3 grid gap-3 ps-5 list-decimal">
-            {suggestion.tasks.map(({ name, work, verification, toolsets, connectors, fallback }) => <li key={name}>
-              <div className="grid gap-1">
-                <h4 className="font-medium">{name}</h4>
-                <p>{work}</p>
-                <p className="text-sm"><strong>Evidence</strong> {verification}</p>
-                {toolsets.length > 0 && <p className="text-sm"><strong>Tools</strong> {toolsets.join(", ")}</p>}
-                {connectors.length > 0 && <p className="text-sm"><strong>Optional connectors</strong> {connectors.join(", ")}</p>}
-                {fallback && <p className="text-sm"><strong>Fallback</strong> {fallback}</p>}
-              </div>
-            </li>)}
-          </ol>
-        </details>
-      </CardContent>
-    </Card>
-  </section>;
 }
