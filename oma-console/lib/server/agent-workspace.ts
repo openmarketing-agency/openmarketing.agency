@@ -514,6 +514,8 @@ export type CampaignConfigurationResult = {
   staged?: boolean;
   configuration?: CampaignConfiguration;
   error?: string;
+  /** Set when the campaign started but some of its tools aren't connected yet. */
+  warning?: string;
   synced?: boolean;
   deployed?: boolean;
   state?: "paused" | "pausing" | "resumed";
@@ -614,10 +616,10 @@ function parseCampaignToolConnections(value: unknown): CampaignToolConnections {
   return result.data;
 }
 
-/** Check saved connections before a start. A campaign needs every one of its tools connected; there is no partial start. */
+/** Check saved connections before a start. A broken saved source blocks it; a tool that isn't connected only warns. */
 async function campaignToolReadiness(
   campaign: SavedCampaign, start: boolean,
-): Promise<{ error?: string }> {
+): Promise<{ error?: string; warning?: string }> {
   if (!start) return {};
   let tools: CampaignToolConnections | undefined;
   try {
@@ -644,8 +646,11 @@ async function campaignToolReadiness(
     }
   }
   const missing = unconnectedTools(tools);
-  if (missing.length) return { error: `Connect ${missing.map(({ name }) => name).join(", ")} before starting the campaign.` };
-  return {};
+  if (!missing.length) return {};
+  return {
+    warning: `Started without ${missing.map(({ name }) => name).join(", ")}. `
+      + "Tasks that need these tools may fail or give weaker results. Connect them in Tools for the best results.",
+  };
 }
 
 const catalogTool = z.object({
@@ -922,7 +927,7 @@ async function applyCampaignConfiguration(
   if (campaign.integrationConfigInvalid) {
     return { error: "Use a list of unique campaign integration IDs such as discord or facebook in config.yaml." };
   }
-  const { error: toolsError } = await campaignToolReadiness(campaign, start);
+  const { error: toolsError, warning } = await campaignToolReadiness(campaign, start);
   if (toolsError) return { error: toolsError };
   const path = "/workspace/campaigns/" + id;
   let stopped;
@@ -988,7 +993,7 @@ async function applyCampaignConfiguration(
           : "The campaign is still paused. Check its run settings before retrying.",
       };
     }
-    return { configuration, ...deployed, synced: true, state: lifecycle.state };
+    return { configuration, ...deployed, synced: true, state: lifecycle.state, ...(warning ? { warning } : {}) };
   } catch (error) {
     const detail = error instanceof WorkspaceRequestError && [409, 412].includes(error.status) ? " " + error.message : "";
     return { configuration: saved, ...(install ? { deployed: true } : {}),

@@ -247,3 +247,21 @@
   .cnx-card, .cnx-card:hover { transform: none; transition: none; }
   .cnx-card:hover .cnx-ball, .cnx-object-shadow, .cnx-pebble[data-on] { animation: none; }
 }
+
+/* Continue without the missing tools: a quiet underlined choice under Start. */
+.cnx-later {
+  margin-top: -12px;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--ds-body);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: #cfc8bd;
+  text-underline-offset: 3px;
+}
+.cnx-later:hover { color: var(--ds-ink); text-decoration-color: currentColor; }
+.cnx-later:focus-visible { outline: 2px solid var(--ds-ink); outline-offset: 2px; border-radius: 6px; }

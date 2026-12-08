@@ -13,6 +13,7 @@ import { ArrowRight, Check } from "lucide-react";
 import type { changeCampaignRunAction, saveCampaignIntegrationConnectionAction } from "@/app/actions/workspace";
 import { Cushion, logos, objects, type ClayTone } from "@/components/design-system";
 import { composioConnectUrl, connectionForSource, localAppPreview, localReadiness, toolConnected } from "@/lib/campaign-tools-view";
+import { readToolsLaterCookie, toolsLaterCookieValue } from "@/lib/tools-later";
 import type { CampaignConfigurationResult, CampaignToolConnections, IntegrationBinding, ToolIntegration } from "@/lib/server/agent-workspace";
 
 type Save = typeof saveCampaignIntegrationConnectionAction;
@@ -66,6 +67,13 @@ export function CampaignConnect({ campaign, initial, save, startRun }: {
   const rows = data?.integrations ?? [];
   const connected = data ? rows.filter((row) => toolConnected(row, data)) : [];
   const ready = Boolean(data) && connected.length === rows.length;
+  const missing = data ? rows.filter((row) => !toolConnected(row, data)) : [];
+
+  // Remember the choice, so opening this campaign goes straight to it; its Tools tab still lists what's missing.
+  function continueWithout() {
+    document.cookie = toolsLaterCookieValue(readToolsLaterCookie(document.cookie), campaign.id);
+    router.push(`/campaigns/${campaign.id}`);
+  }
   const revision = data?.revision ?? campaign.revision;
 
   return (
@@ -111,6 +119,11 @@ export function CampaignConnect({ campaign, initial, save, startRun }: {
               onStarted={() => router.push(`/campaigns/${campaign.id}`)} />
               : <span className="cnx-start-idle" aria-disabled="true">{startLabel(campaign)}</span>}
           </>
+        )}
+        {!ready && (data || status.error) && (
+          <button type="button" className="cnx-later" onClick={continueWithout}>
+            {missing.length === 1 ? `Continue without ${missing[0].name}` : "Continue without them"}
+          </button>
         )}
       </main>
     </div>

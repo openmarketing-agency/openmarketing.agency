@@ -261,6 +261,7 @@ function RunControl({ campaign, changeRun }: { campaign: SavedCampaignSummary; c
         {pending ? (running ? "Pausing…" : "Starting…") : pausing ? "Pausing…" : running ? "Pause" : installed ? "Resume" : "Start"}
       </Cushion>
       {result.error && !pending && <p className="camp-error" role="alert">{result.error}</p>}
+      {result.warning && !result.error && !pending && <p className="camp-note" role="status">{result.warning}</p>}
     </form>
   );
 }

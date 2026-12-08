@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { CampaignConnect } from "../components/campaign-connect";
 import { toolConnected, unconnectedTools } from "../lib/campaign-tools-view";
+import { readToolsLaterCookie, toolsLaterCampaigns, toolsLaterCookieValue } from "../lib/tools-later";
 import type { CampaignToolConnections, ToolIntegration } from "../lib/server/agent-workspace";
 
 const binding = { source: "oma-managed", instance_id: "inst_0123456789ab", app_id: "wordpress",
@@ -61,8 +62,9 @@ test("shows each needed tool with one way to connect it, and keeps Start shut un
   assert.match(html, /Ghost<\/strong><p class="cnx-caption">We set up Ghost on your own server\.<\/p><a [^>]*href="\/apps\?app=ghost&amp;intent=install&amp;campaign=launch"[^>]*>Install Ghost</);
   assert.doesNotMatch(html, /How to connect/, "a connected tool or a one-way tool has no switch");
   assert.match(html, /<span>1 of 3 connected<\/span>/);
-  assert.match(html, /<span class="cnx-start-idle" aria-disabled="true">Start campaign<\/span>/);
+  assert.match(html, /<span class="cnx-start-idle" aria-disabled="true">Start campaign<\/span><button type="button" class="cnx-later">Continue without them<\/button>/);
   assert.match(html, /src="\/design-system\/logos\/youtube\.svg"/);
+  assert.match(renderConnect({ initial: status([wordpress, youtube]) }), /class="cnx-later">Continue without YouTube</);
 
   // A tool that works both ways starts on Connect; Self-host would use the app already running on the server.
   const both = renderConnect({ initial: status([{ ...wordpress, binding: null, explicit: false }]) });
@@ -75,9 +77,22 @@ test("sends a missing Composio setup to Settings, and offers Start once every to
 
   const ready = renderConnect({ initial: status([wordpress]) });
   assert.match(ready, /<span>All set<\/span>/);
+  assert.doesNotMatch(ready, /cnx-later/, "nothing to continue without");
   assert.match(ready, /<input type="hidden" name="state" value="resumed"\/><button[^>]*class="ds-cushion cnx-start ds-pop"[^>]*>Start campaign/);
 
   const resume = renderConnect({ initial: status([wordpress]),
     campaign: { id: "launch", name: "Launch", revision: "a".repeat(64), installed: true, running: false } });
   assert.match(resume, />Resume campaign</);
+});
+
+test("remembers each campaign the user continued without its tools", () => {
+  assert.deepEqual(toolsLaterCampaigns(undefined), []);
+  const first = toolsLaterCookieValue(undefined, "launch");
+  assert.equal(first, "oma-tools-later=launch; Path=/; Max-Age=31536000; SameSite=Lax");
+  const value = readToolsLaterCookie(`oma-chat-minimized=1; ${first.split(";")[0]}`);
+  assert.equal(value, "launch");
+  const both = toolsLaterCookieValue(value, "social").split(";")[0].split("=")[1];
+  assert.deepEqual(toolsLaterCampaigns(both), ["launch", "social"]);
+  assert.deepEqual(toolsLaterCampaigns(toolsLaterCookieValue(both, "launch").split(";")[0].split("=")[1]), ["social", "launch"]);
+  assert.deepEqual(toolsLaterCampaigns("launch.Bad!.<x>.social"), ["launch", "social"], "only campaign IDs are read back");
 });
