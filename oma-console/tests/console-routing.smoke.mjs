@@ -187,7 +187,7 @@ try {
     body: JSON.stringify({ action: "register", name: "Fixture", url: "https://fixture.example.test/mcp" }),
   })).status, 403);
 
-  for (const path of ["/dashboard?chat=new", "/settings", "/settings/channels", "/approvals"]) {
+  for (const path of ["/dashboard", "/settings", "/settings/channels", "/approvals"]) {
     await assertPage(path, "Workspace chat", headers);
   }
   await assertPage("/settings", 'href="/settings/channels"', headers);
@@ -209,10 +209,14 @@ try {
   assert.match(dashboardPage, /src="\/oma-wordmark\.svg"/);
   assert.match(dashboardPage, /<nav class="rail" aria-label="Main">/);
   await assertPage("/dashboard", 'aria-label="Open navigation"', headers);
-  // The campaigns page fills the width until a link opens its chat, such as "New campaign".
-  assert.doesNotMatch(dashboardPage, /id="workspace-conversation"/);
-  await assertPage("/dashboard?chat=new", 'aria-controls="workspace-conversation" aria-expanded="true"', headers);
-  await assertPage("/dashboard?chat=new", 'aria-label="Close chat"', headers);
+  await assertPage("/dashboard", 'aria-controls="workspace-conversation" aria-expanded="false"', headers);
+  // The chat sits on the right and can be minimized; the server keeps it the way the user left it.
+  assert.match(dashboardPage, /data-chat-minimized="false"/);
+  assert.match(dashboardPage, /aria-controls="workspace-conversation-body" aria-expanded="true" aria-label="Minimize chat"/);
+  const minimizedPage = await assertPage("/dashboard", 'data-chat-minimized="true"', { cookie: headers.cookie + "; oma-chat-minimized=1" });
+  assert.match(minimizedPage, /aria-expanded="false" aria-label="Open chat"/);
+  // A link that asks for a chat, such as "New campaign", brings a minimized chat back.
+  await assertPage("/dashboard?chat=new", 'data-chat-minimized="false"', { cookie: headers.cookie + "; oma-chat-minimized=1" });
   await assertPage("/dashboard?setup=1", 'data-chat-open="true"', headers);
   const setupPage = await request("/dashboard?setup=1", { headers });
   assert.equal(setupPage.status, 200);

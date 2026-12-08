@@ -1,7 +1,9 @@
 import { Suspense, type ReactNode } from "react";
+import { cookies } from "next/headers";
 
 import { ConsoleShell } from "@/components/console-shell";
 import { Loading } from "@/components/ui";
+import { chatMinimizedCookie } from "@/lib/chat-panel";
 import { requireUser } from "@/lib/dal";
 import { requireAgentSetup } from "@/lib/server/agent-setup";
 
@@ -13,9 +15,11 @@ type Props = { children: ReactNode; conversation: ReactNode };
 async function AuthenticatedConsole({ children, conversation }: Props) {
   const user = await requireUser();
   requireAgentSetup(user.id);
+  const chatMinimized = (await cookies()).get(chatMinimizedCookie)?.value === "1";
   return (
     <ConsoleShell
       email={user.email}
+      chatMinimized={chatMinimized}
       conversation={<Suspense fallback={<Loading label="Loading chat…" />}>{conversation}</Suspense>}
     >
       {children}
