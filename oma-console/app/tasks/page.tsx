@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { Box, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDashed, Clock, ListTodo, MessageSquare, X } from "lucide-react";
+import { Box, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDashed, Clock, MessageSquare, X } from "lucide-react";
 import { ConsoleShell } from "@/components/console-shell";
 import { Loading } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
@@ -17,8 +17,7 @@ import { MarkdownContent } from "@/components/workspace-document";
 import { agentDisplayName, agentInitials } from "@/lib/agent-name";
 import "@/components/workspace-document.css";
 import "./tasks.css";
-import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Cushion } from "@/components/design-system";
 
 type Query = { board?: string | string[]; task?: string | string[] };
 export const instant = false;
@@ -60,9 +59,8 @@ async function Tasks({ searchParams }: { searchParams: Promise<Query> }) {
   const hasSelection = selection !== null && boards !== null;
   return (
     <ConsoleShell email={user.email}><div className="tasks-page" data-detail={hasSelection || undefined}>
-      <header className="tasks-heading">
-        <div className="tasks-title"><ListTodo size={24} aria-hidden="true" /><h1>Tasks</h1></div>
-        <p>Kanban tasks across all workspace boards.</p>
+      <header className="ds-page-head tasks-heading">
+        <div><h1>Tasks</h1><p>Kanban tasks across all workspace boards.</p></div>
       </header>
       {!boards ? <div className="tasks-empty" role="alert"><strong>Tasks unavailable</strong>
         <p>Couldn’t load Kanban tasks. Check that oma-agent is running, then refresh this page.</p>
@@ -76,11 +74,11 @@ async function Tasks({ searchParams }: { searchParams: Promise<Query> }) {
             <p>{total} {total === 1 ? "task" : "tasks"} <span aria-hidden="true">·</span> {visible.length} {visible.length === 1 ? "board" : "boards"}</p>
             {boards.length > 1 && <form action="/tasks">
               <label className="sr-only" htmlFor="task-board-filter">Filter by board</label>
-              <NativeSelect id="task-board-filter" name="board" defaultValue={filteredBoard?.slug ?? ""} key={filteredBoard?.slug ?? "all"}>
+              <select className="ds-input" id="task-board-filter" name="board" defaultValue={filteredBoard?.slug ?? ""} key={filteredBoard?.slug ?? "all"}>
                 <option value="">All boards</option>
                 {boards.map((board) => <option key={board.slug} value={board.slug}>{board.name}</option>)}
-              </NativeSelect>
-              <Button variant="outline" type="submit">Apply</Button>
+              </select>
+              <Cushion size="control" type="submit">Apply</Cushion>
             </form>}
           </div>
           {unread.length > 0 && <p className="tasks-warning" role="status">Couldn’t load {unread.map((board) => board.name).join(", ")}. The list may be incomplete.</p>}
@@ -158,7 +156,7 @@ async function TaskRuns({ board, id }: { board: string; id: string }) {
 }
 
 async function TaskPanel({ board, id, filter, boardName }: { board: string; id: string; filter?: string; boardName: string }) {
-  const close = <Button asChild variant="ghost" className="task-detail-close"><Link href={taskHref(filter)} scroll={false} aria-label="Close task details"><X size={18} aria-hidden="true" /></Link></Button>;
+  const close = <Link className="ds-icon-btn task-detail-close" href={taskHref(filter)} scroll={false} aria-label="Close task details"><X size={18} strokeWidth={2.4} aria-hidden="true" /></Link>;
   const detail = await readWorkspaceTask(board, id).then(
     (value) => ({ value }),
     (error: unknown) => ({ missing: error instanceof WorkspaceRequestError && error.status === 404 }),

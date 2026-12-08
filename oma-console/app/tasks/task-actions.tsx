@@ -4,8 +4,7 @@ import { startTransition, useActionState, useState } from "react";
 import { Archive, CircleCheck, Square, Unlock } from "lucide-react";
 import { commentOnTask, operateTask, unblockTask } from "@/app/actions/tasks";
 import { maxTaskComment, type TaskActionResult } from "@/lib/tasks";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { Cushion } from "@/components/design-system";
 
 type Operation = "stop" | "complete" | "archive";
 const operations: { action: Operation; label: string; busy: string; confirm: string; icon: typeof Square; when: (status: string) => boolean }[] = [
@@ -27,13 +26,13 @@ function TaskOperations({ board, id, status, busy }: { board: string; id: string
   return <div className="task-operations">
     <div className="task-action-buttons">
       {available.map(({ action, label, busy: busyLabel, confirm, icon: Icon }) =>
-        <Button key={action} type="button" variant={armed === action ? "default" : "ghost"} size="sm" disabled={busy || working}
+        <Cushion key={action} type="button" size="xs" tone={armed === action ? "navy" : "white"} disabled={busy || working}
           onClick={() => { if (armed !== action) { setArmed(action); return; } startTransition(() => run(action)); }}
           onBlur={() => setArmed((current) => current === action ? undefined : current)}>
           <Icon size={14} aria-hidden="true" />{working ? busyLabel : armed === action ? confirm : label}
-        </Button>)}
+        </Cushion>)}
     </div>
-    {result.error && <p className="form-error" role="alert">{result.error}</p>}
+    {result.error && <p className="ds-problem" role="alert">{result.error}</p>}
     {result.message && <p className="task-feedback" role="status">{result.message}</p>}
   </div>;
 }
@@ -50,19 +49,19 @@ export function TaskActions({ board, id, blocked, status }: { board: string; id:
     <div className="task-actions">
       <form action={submitComment}>
         <label htmlFor="task-comment">Add a comment</label>
-        <Textarea id="task-comment" name="comment" rows={2} required maxLength={maxTaskComment}
+        <textarea className="ds-input" id="task-comment" name="comment" rows={2} required maxLength={maxTaskComment}
           value={draft} onChange={(event) => setDraft(event.target.value)} disabled={posting || moving}
           placeholder="Share an update or explain what changed…" />
         <div className="task-action-buttons">
-          <Button type="submit" variant="outline" disabled={!draft.trim() || posting || moving}>
+          <Cushion type="submit" size="control" disabled={!draft.trim() || posting || moving}>
             {posting ? "Posting…" : "Post comment"}
-          </Button>
-          {blocked && <Button type="submit" form="task-unblock-form"
+          </Cushion>
+          {blocked && <Cushion type="submit" tone="navy" size="control" form="task-unblock-form"
             aria-describedby="task-unblock-help" disabled={moving || posting || Boolean(draft.trim())}>
             <Unlock size={15} aria-hidden="true" />{moving ? "Unblocking…" : "Unblock task"}
-          </Button>}
+          </Cushion>}
         </div>
-        {comment.error && <p className="form-error" role="alert">{comment.error}</p>}
+        {comment.error && <p className="ds-problem" role="alert">{comment.error}</p>}
         {comment.message && <p className="task-feedback" role="status">{comment.message}</p>}
       </form>
       {blocked && <>
@@ -70,7 +69,7 @@ export function TaskActions({ board, id, blocked, status }: { board: string; id:
         <p className="task-feedback" id="task-unblock-help">{draft.trim() ? "Post or clear your comment before unblocking."
           : "Open dependencies keep the task in To do."}</p>
       </>}
-      {unblock.error && <p className="form-error" role="alert">{unblock.error}</p>}
+      {unblock.error && <p className="ds-problem" role="alert">{unblock.error}</p>}
       {unblock.message && <p className="task-feedback" role="status">{unblock.message}</p>}
       <TaskOperations board={board} id={id} status={status} busy={posting || moving} />
     </div>
