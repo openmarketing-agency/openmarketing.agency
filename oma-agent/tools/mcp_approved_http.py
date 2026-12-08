@@ -7,7 +7,8 @@ import os
 from pathlib import Path
 import re
 import stat
-from urllib.parse import urlsplit
+
+import anyio
 
 from tools.mcp_tool_errors import _make_mcp_body_cap_transport
 
@@ -111,14 +112,27 @@ def _direct_transport(httpx):
 
 
 def approved_http_client(httpx, endpoint_id: str, endpoint: ApprovedEndpoint, *, transport=None,
-                         still_approved=None, secret_headers=None):
-    """Pin socket routing while retaining normal hostname TLS verification and HTTP Host."""
+                         still_approved=None, secret_headers=None, auth=None, resolve_other=None):
+    """Pin socket routing while retaining normal hostname TLS verification and HTTP Host.
+
+    ``resolve_other`` admits the OAuth discovery, registration and token requests an ``auth`` sends to
+    other HTTPS origins: it returns the public IPv4 address to pin, or raises ``ValueError``. Those
+    requests never carry ``secret_headers``."""
     url = httpx.URL(endpoint.url)
-    hostname = urlsplit(endpoint.url).hostname
     inner = _make_mcp_body_cap_transport(httpx, transport or _direct_transport(httpx), MAX_BODY)
 
     def operator_approved():
         return load_endpoints().get(endpoint_id) == endpoint
+
+    async def destination(request):
+        if request.url == url:
+            return endpoint.ip, secret_headers
+        if resolve_other is None or request.url.scheme != "https" or request.url.port not in (None, 443):
+            raise httpx.RequestError("External MCP destination is no longer approved.")
+        try:
+            return await anyio.to_thread.run_sync(resolve_other, str(request.url)), None
+        except ValueError:
+            raise httpx.RequestError("OAuth destination is not a public HTTPS address.") from None
 
     class PinnedTransport(httpx.AsyncBaseTransport):
         async def handle_async_request(self, request):
@@ -128,14 +142,17 @@ def approved_http_client(httpx, endpoint_id: str, endpoint: ApprovedEndpoint, *,
                 current = (still_approved or operator_approved)()
             except (ValueError, OSError):
                 current = False
-            if request.url != url or not current:
+            if not current:
                 raise httpx.RequestError("External MCP destination is no longer approved.")
-            request.headers["host"] = url.netloc.decode("ascii")
-            request.extensions["sni_hostname"] = hostname
-            request.url = url.copy_with(host=endpoint.ip)
-            if secret_headers:
-                request.headers.update(secret_headers)
-            response = await inner.handle_async_request(request)
+            ip, headers = await destination(request)
+            # Pin a copy: auth flows re-send the original request after a token exchange.
+            outbound = httpx.Request(request.method, request.url.copy_with(host=ip), headers=request.headers.copy(),
+                                     stream=request.stream,
+                                     extensions={**request.extensions, "sni_hostname": request.url.host})
+            outbound.headers["host"] = request.url.netloc.decode("ascii")
+            if headers:
+                outbound.headers.update(headers)
+            response = await inner.handle_async_request(outbound)
             if (300 <= response.status_code < 400
                     or response.headers.get("content-encoding", "identity").lower() != "identity"):
                 await response.aclose()
@@ -145,5 +162,5 @@ def approved_http_client(httpx, endpoint_id: str, endpoint: ApprovedEndpoint, *,
         async def aclose(self):
             await inner.aclose()
 
-    return httpx.AsyncClient(timeout=4, follow_redirects=False, trust_env=False,
+    return httpx.AsyncClient(timeout=4, follow_redirects=False, trust_env=False, auth=auth,
                              headers={"Accept-Encoding": "identity"}, transport=PinnedTransport())

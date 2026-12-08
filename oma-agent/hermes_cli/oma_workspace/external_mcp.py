@@ -1,7 +1,8 @@
 """Workspace-only registry and upstream transport for Console-registered MCPs."""
 
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import partial
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
 import json
 import logging
@@ -12,6 +13,7 @@ import re
 from secrets import compare_digest, token_hex
 import socket
 from threading import BoundedSemaphore, Lock, Thread, local
+from typing import Literal
 from urllib.parse import urlsplit
 
 
@@ -19,6 +21,7 @@ from hermes_cli.oma_campaigns.connection_state import WORKSPACE_ENDPOINT
 from tools.mcp_approved_http import MAX_BODY, ApprovedEndpoint, approved_http_client, approved_https_url, checked_auth_headers
 from utils import atomic_write_text
 
+from . import external_mcp_oauth
 from .errors import WorkspaceError
 from .integration_bindings import _read_private, private_directory
 
@@ -66,23 +69,35 @@ class Entry:
     headers: dict[str, str] = field(repr=False)
     status: str = "not-tested"
     tool_count: int | None = None
+    auth: Literal["headers", "oauth"] = "headers"
+    redirect_uri: str = ""
 
-    def public(self, endpoint_id: str) -> dict:
+    def public(self, endpoint_id: str, authorized: bool = False) -> dict:
         return {"id": endpoint_id, "name": self.name, "url": self.url, "has_headers": bool(self.headers),
-                "status": self.status, "tool_count": self.tool_count}
+                "status": self.status, "tool_count": self.tool_count, "auth": self.auth, "authorized": authorized}
 
 
-def _entry(name, url, headers, status="not-tested", tool_count=None) -> Entry:
+def _callback_ok(value) -> bool:
+    try:
+        return bool(external_mcp_oauth.redirect_uri(value))
+    except ValueError:
+        return False
+
+
+def _entry(name, url, headers, status="not-tested", tool_count=None, auth="headers", redirect_uri="") -> Entry:
     if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 120 or not name.isprintable()
             or not approved_https_url(url, (url,)) or status not in ("not-tested", "ready", "failed")):
         raise ValueError
     if (status == "ready" and (type(tool_count) is not int or tool_count <= 0)
             or status != "ready" and tool_count is not None):
         raise ValueError
+    if (auth not in ("headers", "oauth") or (auth == "oauth" and headers)
+            or not isinstance(redirect_uri, str) or (redirect_uri and not _callback_ok(redirect_uri))):
+        raise ValueError
     headers = checked_auth_headers(headers)
     if _contains_secret([name, url], headers):
         raise ValueError
-    return Entry(name.strip(), url, headers, status, tool_count)
+    return Entry(name.strip(), url, headers, status, tool_count, auth, redirect_uri)
 
 
 def _key(home: Path) -> str | None:
@@ -137,7 +152,9 @@ def _save(home: Path, records: dict[str, Entry]) -> None:
 
 
 def summary(home: Path) -> dict:
-    return {"available": available(home), "endpoints": [entry.public(key) for key, entry in sorted(entries(home).items())]}
+    return {"available": available(home), "endpoints": [
+        entry.public(key, entry.auth == "oauth" and external_mcp_oauth.authorized(home, key))
+        for key, entry in sorted(entries(home).items())]}
 
 
 def _lookup(host: str, result: Queue) -> None:
@@ -201,7 +218,8 @@ def _unchanged(home: Path, ident: str, entry: Entry) -> bool:
     return current is not None and (current.url, current.headers) == (entry.url, entry.headers)
 
 
-async def invoke(home: Path, ident: str, entry: Entry, method: str, params: dict, *, authorized=lambda: True) -> dict:
+async def invoke(home: Path, ident: str, entry: Entry, method: str, params: dict, *, authorized=lambda: True,
+                 timeout=None) -> dict:
     import anyio
     import httpx2
     from mcp import ClientSession
@@ -215,9 +233,12 @@ async def invoke(home: Path, ident: str, entry: Entry, method: str, params: dict
     if not permitted():
         raise ValueError("External MCP access is unavailable.")
     endpoint = ApprovedEndpoint(entry.name, entry.url, _resolve(entry.url))
-    with _private_diagnostics(), anyio.fail_after(8 if method == "tools/list" else 25):
-        async with approved_http_client(httpx2, ident, endpoint, still_approved=permitted,
-                                        secret_headers=entry.headers) as client:
+    with _private_diagnostics(), external_mcp_oauth.runtime_flow(ident), \
+            anyio.fail_after(timeout or (8 if method == "tools/list" else 25)):
+        auth = (external_mcp_oauth.provider(home, ident, entry.url, entry.redirect_uri)
+                if entry.auth == "oauth" else None)
+        async with approved_http_client(httpx2, ident, endpoint, still_approved=permitted, secret_headers=entry.headers,
+                                        auth=auth, resolve_other=_resolve if auth else None) as client:
             async with streamable_http_client(entry.url, http_client=client, max_sse_event_size=MAX_BODY) as streams:
                 async with ClientSession(*streams[:2]) as session:
                     await session.initialize()
@@ -248,11 +269,11 @@ def probe(home: Path, ident: str, entry: Entry) -> int:
     raise WorkspaceError(422, "The endpoint did not list tools. Check its URL, authentication, and Streamable HTTP support.")
 
 
-def _register(home: Path, request: dict) -> None:
-    if not {"action", "name", "url"} <= request.keys() <= {"action", "name", "url", "headers"}:
+def _register(home: Path, request: dict) -> dict:
+    if not {"action", "name", "url"} <= request.keys() <= {"action", "name", "url", "headers", "auth"}:
         raise WorkspaceError(422, "Enter an endpoint name and HTTPS URL.")
     try:
-        entry = _entry(request["name"], request["url"], request.get("headers", {}))
+        entry = _entry(request["name"], request["url"], request.get("headers", {}), auth=request.get("auth", "headers"))
     except ValueError:
         raise WorkspaceError(422, "Enter a valid name, public HTTPS URL, and optional authentication headers.") from None
     try:
@@ -265,41 +286,93 @@ def _register(home: Path, request: dict) -> None:
         if ident in records:
             raise WorkspaceError(409, "Could not allocate an endpoint ID. Try again.")
         _save(home, {**records, ident: entry})
+    return summary(home)
 
 
-def update(home: Path, request) -> dict:
-    if not isinstance(request, dict):
-        raise WorkspaceError(422, "Choose an External MCP action.")
-    action = request.get("action")
-    if action == "register":
-        _register(home, request)
-        return summary(home)
+def _endpoint(home: Path, request: dict, keys: set[str]) -> tuple[str, Entry]:
     ident = request.get("id")
-    if (action not in ("test", "revoke") or request.keys() != {"action", "id"}
-            or not isinstance(ident, str) or not WORKSPACE_ENDPOINT.fullmatch(ident)):
+    if request.keys() != keys or not isinstance(ident, str) or not WORKSPACE_ENDPOINT.fullmatch(ident):
         raise WorkspaceError(422, "Choose a registered endpoint and action.")
+    entry = entries(home).get(ident)
+    if entry is None:
+        raise WorkspaceError(404, "This endpoint was revoked or does not exist.")
+    return ident, entry
+
+
+def _record(home: Path, ident: str, **changes) -> Entry:
     with _REGISTRY_LOCK:
         records = entries(home)
-        entry = records.get(ident)
-        if entry is None:
-            raise WorkspaceError(404, "This endpoint was revoked or does not exist.")
-        if action == "revoke":
-            del records[ident]
-            _save(home, records)
-            return summary(home)
+        if ident not in records:
+            raise WorkspaceError(404, "This endpoint was revoked.")
+        records[ident] = replace(records[ident], **changes)
+        _save(home, records)
+        return records[ident]
+
+
+def _test(home: Path, request: dict) -> dict:
+    ident, entry = _endpoint(home, request, {"action", "id"})
     try:
         count, status = probe(home, ident, entry), "ready"
     except WorkspaceError as error:
         if error.status != 422:
             raise
         count, status = None, "failed"
+    _record(home, ident, status=status, tool_count=count)
+    return summary(home)
+
+
+def _revoke(home: Path, request: dict) -> dict:
+    ident, _ = _endpoint(home, request, {"action", "id"})
     with _REGISTRY_LOCK:
         records = entries(home)
-        if ident not in records:
-            raise WorkspaceError(404, "This endpoint was revoked.")
-        records[ident] = Entry(entry.name, entry.url, entry.headers, status, count)
+        if records.pop(ident, None) is None:
+            raise WorkspaceError(404, "This endpoint was revoked or does not exist.")
         _save(home, records)
-        return summary(home)
+    external_mcp_oauth.forget(home, ident)
+    return summary(home)
+
+
+def _authorize(home: Path, request: dict) -> dict:
+    import anyio
+
+    ident, entry = _endpoint(home, request, {"action", "id", "redirect_uri"})
+    if entry.auth != "oauth":
+        raise WorkspaceError(422, "This endpoint uses header authentication.")
+    try:
+        callback = external_mcp_oauth.redirect_uri(request["redirect_uri"])
+    except ValueError:
+        raise WorkspaceError(422, "Open Console from its HTTPS address to authorize this endpoint.") from None
+    if entry.redirect_uri != callback:
+        # A registered OAuth client is bound to its redirect URI; a new Console address needs a new client.
+        external_mcp_oauth.forget(home, ident)
+        entry = _record(home, ident, redirect_uri=callback)
+
+    def authorize():
+        count = len(anyio.run(partial(invoke, home, ident, entry, "tools/list", {}, timeout=330))["tools"])
+        _record(home, ident, status="ready" if count else "failed", tool_count=count or None)
+
+    return {**summary(home), "flow": external_mcp_oauth.begin(home, ident, callback, authorize)}
+
+
+def _oauth_status(home: Path, request: dict) -> dict:
+    ident, _ = _endpoint(home, request, {"action", "id", "flow_id"})
+    flow = external_mcp_oauth.status(request["flow_id"], ident)
+    return {**summary(home), "flow": flow}
+
+
+def _oauth_callback(home: Path, request: dict) -> dict:
+    external_mcp_oauth.deliver(request)
+    return summary(home)
+
+
+_ACTIONS = {"register": _register, "test": _test, "revoke": _revoke, "authorize": _authorize,
+            "oauth-status": _oauth_status, "oauth-callback": _oauth_callback}
+
+
+def update(home: Path, request) -> dict:
+    if not isinstance(request, dict) or request.get("action") not in _ACTIONS:
+        raise WorkspaceError(422, "Choose an External MCP action.")
+    return _ACTIONS[request["action"]](home, request)
 
 
 def serve_admin(handler) -> None:
