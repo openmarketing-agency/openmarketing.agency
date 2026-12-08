@@ -115,7 +115,7 @@
 .workbench-content, .workbench-single { scroll-margin-top: var(--workbench-header); }
 .workbench-content {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(21rem, 32%, 34rem);
+  grid-template-columns: minmax(0, 1fr) clamp(20rem, 27%, 25rem);
   align-items: start;
   min-width: 0;
 }

@@ -327,11 +327,11 @@ export function HermesChat({
           <CrewAvatar role="lead" size={44} title="oma-agent" />
           <div>
             <h2 id={headingId}>{campaignId ? "Campaign chat" : "Workspace chat"}</h2>
-            <p className="chat-subtitle">
+            <p className="chat-subtitle" title="oma-agent, default profile">
               <span className="chat-status" role="status" data-ready={status.ready}>
                 <span className={status.ready ? "ds-live" : "chat-status-dot"} aria-hidden="true" />{status.ready ? "Connected" : "Offline"}
               </span>
-              <span aria-hidden="true">·</span> oma-agent, default profile
+              <span className="sr-only">oma-agent, default profile</span>
             </p>
           </div>
         </div>
