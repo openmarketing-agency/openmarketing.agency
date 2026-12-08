@@ -13,8 +13,6 @@ import { InstantSetupGuide } from "@/components/campaign-tool-picker";
 import { Cushion } from "@/components/design-system";
 import { InstallConfirm } from "@/components/install-confirm";
 import { ToolLogo } from "@/components/tool-logo";
-import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
 import type { LocalApp } from "@/lib/apps";
 import { appsClient, appsError } from "@/lib/apps-client";
 import { campaignAppMissing, campaignInstallCandidate, composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, localReadiness, toolSourceLabels, toolSourceOptions, toolState, toolStep, toolVia, toolWay, type ToolSourceSelection } from "@/lib/campaign-tools-view";
@@ -216,10 +214,10 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
       )}
       {row.composio_instant && composioConnected !== true && status.configured && !editing && current?.source !== "composio"
         && <InstantSetupGuide summary="Turn on Composio Instant to use this tool" />}
-      {!editing && error && <p className="form-error" role="alert">{error}</p>}
+      {!editing && error && <p className="ds-problem" role="alert">{error}</p>}
       {editing && <div className="campaign-integration-panel">
         <label>Connection source
-          <NativeSelect ref={sourcePicker} value={sourceValue} disabled={!canEdit}
+          <select className="ds-input" ref={sourcePicker} value={sourceValue} disabled={!canEdit}
             onChange={(event) => {
               const value = event.currentTarget.value;
               const named = externalChoices.find(({ value: option }) => option === value);
@@ -237,7 +235,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
             {externalChoices.length > 0 && <optgroup label="External MCPs">
               {externalChoices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </optgroup>}
-          </NativeSelect>
+          </select>
         </label>
         <p className="campaign-integration-confirm">
           {hasSavedSource ? `${row.applied ? "Current source" : "Saved source"}: ${currentSource}.` : "No source chosen."} No connection
@@ -252,12 +250,12 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
           </p>}
           {local.state === "connected" && <p className="campaign-tools-status">This campaign already has a connection to this app.</p>}
           {check && (!availability ? <p role="status">Checking install availability…</p>
-            : availability.app ? <Button ref={installTrigger} type="button" size="sm" onClick={() => {
+            : availability.app ? <Cushion tone="navy" size="xs" ref={installTrigger} type="button" onClick={() => {
               if (availability.app) setInstallReview({ check, app: availability.app });
-            }}>Install</Button>
+            }}>Install</Cushion>
               : availability.error ? <div>
                 <p role="alert">{availability.error}</p>
-                <Button type="button" variant="outline" size="sm" onClick={() => setCheckAttempt((n) => n + 1)}>Retry check</Button>
+                <Cushion size="xs" type="button" onClick={() => setCheckAttempt((n) => n + 1)}>Retry check</Cushion>
               </div> : <p>Couldn’t confirm that this app is available to install. <Link href="/apps" prefetch={false}>Open Apps</Link></p>)}
           {local.state === "stopped" && <Link href={startLink(campaignId, row.id)} prefetch={false}>Start in Apps</Link>}
           {["uninitialized", "unhealthy", "no-url", "replaced", "unavailable"].includes(local.state) && <Link href="/apps" prefetch={false}>Open Apps</Link>}
@@ -271,7 +269,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
           No approved External MCPs. Open <Link href="/external-mcps" prefetch={false}>External MCPs</Link> to add one, then refresh connections.
         </p>}
         <p className={pending ? undefined : "sr-only"} role="status">{pending && waiting}</p>
-        {!pending && error && <p className="form-error" role="alert">{error}</p>}
+        {!pending && error && <p className="ds-problem" role="alert">{error}</p>}
         <button type="button" className="set-quiet set-remove" disabled={!canEdit || removing}
           onClick={() => void removeTool()}>{removing ? "Removing…" : `Remove ${row.name} from this campaign`}</button>
       </div>}

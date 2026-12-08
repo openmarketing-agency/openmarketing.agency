@@ -6,7 +6,6 @@ import { useActionState, useRef, useState } from "react";
 import { deployCampaignAction, saveCampaignSettingsAction } from "@/app/actions/workspace";
 import { Cushion } from "@/components/design-system";
 import type { CampaignConfiguration } from "@/lib/server/agent-workspace";
-import { Input } from "@/components/ui/input";
 
 export function CampaignSettings({
   campaignId, configuration, firstStart = false, canStart = true, running = false,
@@ -61,20 +60,20 @@ export function CampaignSettings({
               </p>
               <div className="set-fields">
                 <label>Provider
-                  <Input name="provider" value={provider} onChange={(event) => setProvider(event.target.value)}
+                  <input className="ds-input" name="provider" value={provider} onChange={(event) => setProvider(event.target.value)}
                     placeholder="custom" maxLength={80} spellCheck={false} />
                 </label>
                 <label>Model ID
-                  <Input name="modelId" value={modelId} onChange={(event) => setModelId(event.target.value)}
+                  <input className="ds-input" name="modelId" value={modelId} onChange={(event) => setModelId(event.target.value)}
                     placeholder="model-id" maxLength={200} spellCheck={false} />
                 </label>
               </div>
               <label>Base URL
-                <Input name="baseUrl" type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)}
+                <input className="ds-input" name="baseUrl" type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)}
                   placeholder="https://provider.example.com/v1" maxLength={2048} />
               </label>
               <label>Model API key
-                <Input name="modelKey" type="password" ref={modelKey} autoComplete="new-password" maxLength={4096}
+                <input className="ds-input" name="modelKey" type="password" ref={modelKey} autoComplete="new-password" maxLength={4096}
                   aria-describedby="model-api-key-hint" />
               </label>
               <p id="model-api-key-hint" className="set-fine">

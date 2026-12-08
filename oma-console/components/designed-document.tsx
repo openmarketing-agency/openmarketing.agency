@@ -7,11 +7,11 @@ import { BookOpen, LoaderCircle, PanelsTopLeft, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { DocumentReader } from "@/components/document-reader";
-import { Button } from "@/components/ui/button";
 import { DocumentCoverTitle, documentLibrary } from "@/lib/document-library";
 import type { DocumentRetryHint, DocumentTarget } from "@/lib/document-target";
 import type { DocumentLayout, DocumentLayoutState } from "@/lib/server/document-layout";
 import { parseWorkspaceDocument } from "@/lib/workspace-document";
+import { Cushion } from "@/components/design-system";
 
 type StreamEvent =
   | { type: "delta"; text: string }
@@ -200,9 +200,9 @@ export function DocumentDesignFallback({ markdown, name, error, retry, pending }
         <strong>Showing the saved document</strong>
         <p>{error}</p>
       </div>
-      <Button type="button" variant="outline" size="sm" onClick={retry}>
+      <Cushion size="xs" type="button" onClick={retry}>
         <RefreshCw size={14} aria-hidden="true" />Retry design
-      </Button>
+      </Cushion>
     </div>}
     <MarkdownPage markdown={markdown} name={name} />
   </>;
@@ -231,10 +231,10 @@ function DocumentPage(props: DocumentProps) {
         {(request || (layout && layout !== props.layout && !error)) && <span className={request ? "designed-document-progress" : "sr-only"} role="status">
           {request ? <><LoaderCircle size={15} aria-hidden="true" />{status}</> : "Visual layout ready."}
         </span>}
-        {showDesign && <Button type="button" variant="outline" size="sm" className="document-redesign"
+        {showDesign && <Cushion size="xs" type="button" className="document-redesign"
           disabled={!!request} onClick={() => start("regenerate")}>
           <RefreshCw size={14} aria-hidden="true" />Redesign
-        </Button>}
+        </Cushion>}
       </div>}
       {showDesign
         ? <DocumentCoverTitle value={name}>

@@ -53,7 +53,7 @@
   line-height: 1.55;
 }
 
-.record-heading > [data-slot="button"] { flex: none; }
+.record-heading > :is([data-slot="button"], .ds-cushion) { flex: none; }
 
 .record-tabs {
   display: flex;
@@ -138,7 +138,7 @@
   gap: 8px 16px;
 }
 
-.record-section-heading [data-slot="button"] { min-height: 36px; }
+.record-section-heading :is([data-slot="button"], .ds-cushion) { min-height: 36px; }
 
 .record-related {
   padding: 16px;

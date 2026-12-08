@@ -21,7 +21,7 @@ import "@openuidev/react-ui/components.css";
 import "@/components/designed-document.css";
 import "@/components/document-reader.css";
 import "@/components/workspace-visual-guide.css";
-import { Button } from "@/components/ui/button";
+import { Cushion } from "@/components/design-system";
 
 type Props = {
   params: Promise<{ collection: string; id: string }>;
@@ -95,9 +95,9 @@ async function RecordDetail({ params, searchParams }: Props) {
       style={brandAccent ? { "--guide-brand": brandAccent } as CSSProperties : undefined}>
       <div className="record-navigation-row">
         <Link className="back-link" href="/dashboard"><ArrowLeft size={14} aria-hidden="true" /> Campaigns</Link>
-        {record && !editing && <Button variant="ghost" size="sm" asChild><Link href={editPath}>
+        {record && !editing && <Cushion size="xs" asChild><Link href={editPath}>
           <Pencil size={14} aria-hidden="true" />{brand ? "Edit brand" : "Edit strategy"}
-        </Link></Button>}
+        </Link></Cushion>}
       </div>
       {record ? (
         <>
@@ -164,7 +164,7 @@ async function RecordDetail({ params, searchParams }: Props) {
         <header className="record-heading">
           <div>
             <h1>Workspace record unavailable</h1>
-            <p className="form-error" role="alert">{error}</p>
+            <p className="ds-problem" role="alert">{error}</p>
           </div>
         </header>
       )}
@@ -193,13 +193,13 @@ function RecordLinks({ heading, items, base }: { heading: string; items: { id: s
 
 function BrandKnowledge({ brand, path, layout }: { brand: SavedBrand; path: string; layout?: DocumentLayoutState }) {
   const heading = <div className="guide-heading"><h2 id="knowledge-heading">Brand knowledge</h2>
-    {brand.knowledgeRevision && <Button asChild variant="ghost" size="icon-sm"><Link href={path + "?edit=knowledge"}
-      aria-label="Edit brand knowledge" title="Edit brand knowledge"><Pencil size={15} aria-hidden="true" /></Link></Button>}
+    {brand.knowledgeRevision && <Cushion size="xs" asChild><Link href={path + "?edit=knowledge"}
+      aria-label="Edit brand knowledge" title="Edit brand knowledge"><Pencil size={15} aria-hidden="true" /></Link></Cushion>}
   </div>;
   return (
     <section className="record-structured" id="brand-knowledge" aria-labelledby="knowledge-heading">
       {brand.knowledgeFile !== undefined && !brand.knowledgeRevision
-        ? <>{heading}<p className="form-error">The saved brand knowledge file could not be read.</p></>
+        ? <>{heading}<p className="ds-problem">The saved brand knowledge file could not be read.</p></>
         : <DesignedDocument target={{ kind: "brand", id: brand.id }} {...layout}
           heading={heading}
           markdown={brand.knowledge} name={brand.name} empty="No brand knowledge saved yet." />}

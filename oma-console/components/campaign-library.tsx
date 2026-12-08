@@ -12,7 +12,6 @@ import { ClayWord, CrewStack, Cushion } from "@/components/design-system";
 import { OnboardingBanner } from "@/components/onboarding-banner";
 import type { CampaignKanbanStatus } from "@/lib/server/agent-workspace";
 import type { OnboardingProgress } from "@/lib/server/onboarding-progress";
-import { Button } from "@/components/ui/button";
 
 export type SavedCampaignSummary = {
   id: string;
@@ -272,9 +271,9 @@ function ProjectSetup({ needsRetry }: { needsRetry: boolean }) {
         <p>{needsRetry
           ? "Your project links are saved. Reopen setup to send them to oma-agent."
           : "Share a website or GitHub repository so oma-agent has context to plan your campaigns."}</p>
-        <Button asChild size="lg"><Link href="/onboarding">
+        <Cushion tone="navy" size="control" asChild><Link href="/onboarding">
           {needsRetry ? "Finish project setup" : "Set up your project"}<ArrowRight size={16} aria-hidden="true" />
-        </Link></Button>
+        </Link></Cushion>
       </div>
       <ol aria-label="Campaign workflow">
         <li><Link2 size={18} aria-hidden="true" />{needsRetry ? "Project links saved" : "Share your project links"}</li>

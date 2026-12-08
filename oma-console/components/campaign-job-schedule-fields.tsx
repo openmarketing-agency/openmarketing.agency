@@ -3,8 +3,6 @@
 "use client";
 
 import { useId, useState, useSyncExternalStore } from "react";
-import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
   isOneTimeSchedule, localScheduleInput, readScheduleDraft, scheduleFromDraft, scheduleUnits, scheduleWeekdays,
   type ScheduleDraft,
@@ -72,16 +70,16 @@ export function CampaignJobScheduleFields({ job, disabled }: {
     <input type="hidden" name="timezone" value={submittedTimezone} />
     <input type="hidden" name="repeat" value={repeatField} />
     <label className={labelClass}>Frequency
-      <NativeSelect value={draft.kind} onChange={(event) => {
+      <select className="ds-input" value={draft.kind} onChange={(event) => {
         const kind = event.target.value as ScheduleDraft["kind"];
         if (kind === "custom" && draft.kind === "once") setTimezone(submittedTimezone);
         setDraft(kind === initial.kind && schedule === job.schedule ? initial : changeKind(kind, draft, schedule));
       }}>
-        {scheduleOptions.map(({ kind, label }) => <NativeSelectOption key={kind} value={kind}>{label}</NativeSelectOption>)}
-      </NativeSelect>
+        {scheduleOptions.map(({ kind, label }) => <option key={kind} value={kind}>{label}</option>)}
+      </select>
     </label>
     {"time" in draft && <label className={labelClass}>Time of day
-      <Input type="time" required value={draft.time} onChange={(event) => setDraft({ ...draft, time: event.target.value })} />
+      <input className="ds-input" type="time" required value={draft.time} onChange={(event) => setDraft({ ...draft, time: event.target.value })} />
     </label>}
     {draft.kind === "weekly" && <fieldset className="grid gap-1.5" aria-describedby={dayError ? `${id}-days-error` : undefined}>
       <legend className="text-sm font-medium">Days of the week</legend>
@@ -99,26 +97,26 @@ export function CampaignJobScheduleFields({ job, disabled }: {
     </fieldset>}
     {draft.kind === "monthly" && <div className="grid gap-1.5">
       <label className={labelClass}>Day of the month
-        <Input type="number" required min={1} max={31} step={1} value={draft.date} aria-describedby={Number(draft.date) > 28 ? `${id}-month` : undefined}
+        <input className="ds-input" type="number" required min={1} max={31} step={1} value={draft.date} aria-describedby={Number(draft.date) > 28 ? `${id}-month` : undefined}
           onChange={(event) => setDraft({ ...draft, date: event.target.value })} />
       </label>
       {Number(draft.date) > 28 && <p id={`${id}-month`} className={helpClass}>Months without this day are skipped.</p>}
     </div>}
     {"amount" in draft && <div className="grid grid-cols-2 gap-3">
       <label className={labelClass}>{draft.kind === "delay" ? "Wait for" : "Run every"}
-        <Input type="number" required min={1} step={1} max={Number.MAX_SAFE_INTEGER} value={draft.amount}
+        <input className="ds-input" type="number" required min={1} step={1} max={Number.MAX_SAFE_INTEGER} value={draft.amount}
           onChange={(event) => setDraft({ ...draft, amount: event.target.value })} />
       </label>
       <label className={labelClass}>Unit
-        <NativeSelect value={draft.unit} onChange={(event) => setDraft({ ...draft, unit: event.target.value as keyof typeof scheduleUnits })}>
-          {Object.entries(scheduleUnits).map(([unit, label]) => <NativeSelectOption key={unit} value={unit}>{label}</NativeSelectOption>)}
-        </NativeSelect>
+        <select className="ds-input" value={draft.unit} onChange={(event) => setDraft({ ...draft, unit: event.target.value as keyof typeof scheduleUnits })}>
+          {Object.entries(scheduleUnits).map(([unit, label]) => <option key={unit} value={unit}>{label}</option>)}
+        </select>
       </label>
     </div>}
     {draft.kind === "delay" && <p className={helpClass}>The delay starts when the schedule is applied to the agent. The job can expire while the campaign is paused.</p>}
     {draft.kind === "once" && <div className="grid gap-1.5">
       <label className={labelClass}>Run date and time
-        <Input type="datetime-local" step={1} required value={localTime} aria-invalid={invalidLocalTime || undefined}
+        <input className="ds-input" type="datetime-local" step={1} required value={localTime} aria-invalid={invalidLocalTime || undefined}
           aria-describedby={`${id}-local-time${invalidLocalTime ? ` ${id}-local-error` : ""}`}
           ref={(input) => { input?.setCustomValidity(invalidLocalTime ? localTimeError : ""); }}
           onChange={(event) => setDraft({ ...draft, localTime: event.target.value })} />
@@ -128,7 +126,7 @@ export function CampaignJobScheduleFields({ job, disabled }: {
     </div>}
     {draft.kind === "custom" && <div className="grid gap-1.5">
       <label className={labelClass}>Schedule expression
-        <Input required value={draft.expression} className="font-mono" aria-describedby={`${id}-expression`}
+        <input required value={draft.expression} className="ds-input font-mono" aria-describedby={`${id}-expression`}
           onChange={(event) => setDraft({ ...draft, expression: event.target.value })} />
       </label>
       <p id={`${id}-expression`} className={helpClass}>
@@ -137,7 +135,7 @@ export function CampaignJobScheduleFields({ job, disabled }: {
     </div>}
     {("time" in draft || draft.kind === "once" || draft.kind === "custom") && <div className="grid gap-1.5">
       <label className={labelClass}>Time zone
-        <Input value={timezone} placeholder={draft.kind === "once" ? zone ?? "Use your time zone" : "Use agent time zone"}
+        <input className="ds-input" value={timezone} placeholder={draft.kind === "once" ? zone ?? "Use your time zone" : "Use agent time zone"}
           aria-describedby={`${id}-timezone`}
           autoCapitalize="none" autoCorrect="off" spellCheck={false}
           onChange={(event) => {
@@ -151,7 +149,7 @@ export function CampaignJobScheduleFields({ job, disabled }: {
     </div>}
     {!oneTime && <div className="grid gap-1.5">
       <label className={labelClass}>Total runs
-        <Input type="number" min={1} step={1} max={Number.MAX_SAFE_INTEGER} value={repeat}
+        <input className="ds-input" type="number" min={1} step={1} max={Number.MAX_SAFE_INTEGER} value={repeat}
           placeholder="Unlimited" aria-describedby={`${id}-repeat`} onChange={(event) => setRepeat(event.target.value)} />
       </label>
       <p id={`${id}-repeat`} className={helpClass}>Total runs for this schedule. Leave blank to repeat without a limit.</p>

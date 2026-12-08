@@ -12,12 +12,11 @@ import { CampaignJobEditor } from "./campaign-job-editor";
 import { KanbanBody } from "./kanban-body";
 import type { CampaignKanbanStatus } from "@/lib/server/agent-workspace";
 import type { CampaignProgressSnapshot, CampaignTask, CampaignTaskActivity } from "@/lib/server/campaign-progress";
-import { Button } from "@/components/ui/button";
 import { MarkdownContent } from "@/components/workspace-document";
 import { markdownText } from "@/lib/workspace-document";
 import { describeSchedule } from "@/lib/job-schedule";
 import { relativeTime } from "@/lib/relative-time";
-import { Input } from "@/components/ui/input";
+import { Cushion } from "@/components/design-system";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const groups = [
@@ -91,7 +90,7 @@ function TaskDetail({ path, refresh, agents }: { path: string; refresh: number; 
   if (!state) return <p role="status">Loading task activity…</p>;
   const task = state.data;
   return <>
-    {state.error && <p className="form-error" role="status">{state.error}</p>}
+    {state.error && <p className="ds-problem" role="status">{state.error}</p>}
     {task && <>
       <KanbanBody body={task.body} userSummary={task.userSummary} className="doc-compact campaign-progress-text" originalLabel="Original task description" />
       {task.blockReason && <p className="campaign-progress-warning"><strong>Blocked</strong> · {task.blockReason}</p>}
@@ -174,12 +173,12 @@ export function CampaignProgress({ campaign, agents, kanban }: {
             {state?.updatedAt && <> · updated {relativeTime(new Date(state.updatedAt))}</>}
           </p>
         </div>
-        <Button type="button" variant="outline" onClick={() => setRefresh((value) => value + 1)}>
+        <Cushion size="control" type="button" onClick={() => setRefresh((value) => value + 1)}>
           <RefreshCw size={15} aria-hidden="true" /> Refresh
-        </Button>
+        </Cushion>
       </header>
       {!state && <p role="status">Loading campaign progress…</p>}
-      {state?.error && <p className="form-error" role="status">{state.error}{snapshot ? " Showing the last available progress." : ""}</p>}
+      {state?.error && <p className="ds-problem" role="status">{state.error}{snapshot ? " Showing the last available progress." : ""}</p>}
       {kanban.state === "ready" && ((state?.error && !snapshot) || snapshot?.board.state === "unavailable") &&
         <CampaignKanban status={kanban} />}
       {snapshot && <>
@@ -203,7 +202,7 @@ export function CampaignProgress({ campaign, agents, kanban }: {
                 {filter !== "all" && <> · <button type="button" className="campaign-link-button" onClick={() => choose("all")}>Show all</button></>}</p>
               {tasks.length > 8 && <label className="search-box campaign-progress-search">
                 <Search size={15} aria-hidden="true" />
-                <Input type="search" value={query} placeholder="Search tasks or agents" aria-label="Search tasks"
+                <input className="ds-input" type="search" value={query} placeholder="Search tasks or agents" aria-label="Search tasks"
                   onChange={(event) => { setQuery(event.target.value); setPageSize(20); }} />
               </label>}
             </div>
@@ -234,8 +233,8 @@ export function CampaignProgress({ campaign, agents, kanban }: {
                 </li>;
               })}
             </ul>
-            {filtered.length > pageSize && <Button type="button" variant="outline"
-              onClick={() => setPageSize((size) => size + 20)}>Show {Math.min(20, filtered.length - pageSize)} more tasks</Button>}
+            {filtered.length > pageSize && <Cushion size="control" type="button"
+              onClick={() => setPageSize((size) => size + 20)}>Show {Math.min(20, filtered.length - pageSize)} more tasks</Cushion>}
           </>}
 
         <div className="campaign-progress-panels">

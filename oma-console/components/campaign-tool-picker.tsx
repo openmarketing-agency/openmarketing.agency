@@ -4,10 +4,8 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { updateCampaignToolAction } from "@/app/actions/workspace";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type { CatalogSearch, CatalogTool } from "@/lib/server/agent-workspace";
+import { Cushion } from "@/components/design-system";
 
 export const instantToolsDashboard = "https://dashboard.composio.dev/~/connect/apps?instant=true";
 const composioDashboard = "https://dashboard.composio.dev";
@@ -104,20 +102,20 @@ export function CampaignToolPicker({ campaignId, revision, added, disabled, onAd
     <div className="campaign-tool-picker">
       <div className="campaign-tool-picker-controls">
         <label htmlFor={inputId} className="sr-only">Search tools</label>
-        <Input id={inputId} type="search" autoFocus placeholder="Search tools, like Gmail, Firecrawl or Semrush"
+        <input className="ds-input" id={inputId} type="search" autoFocus placeholder="Search tools, like Gmail, Firecrawl or Semrush"
           value={query} maxLength={100} onChange={(event) => setQuery(event.currentTarget.value)} />
         <label className="campaign-tool-picker-filter">
           <input type="checkbox" checked={instantOnly} onChange={(event) => setInstantOnly(event.currentTarget.checked)} />
           Instant only
         </label>
-        <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>Done</Button>
+        <button className="ds-quiet" type="button" onClick={() => setOpen(false)}>Done</button>
       </div>
       <p className="campaign-tools-status">
         Tools marked Instant work without connecting an account once Composio Instant is on for your project.
       </p>
       <InstantSetupGuide open={instantOnly} />
-      {search.error && <p role="alert" className="form-error">{search.error}</p>}
-      {error && <p role="alert" className="form-error">{error}</p>}
+      {search.error && <p role="alert" className="ds-problem">{search.error}</p>}
+      {error && <p role="alert" className="ds-problem">{error}</p>}
       <p role="status" className={search.loading ? "campaign-tools-status" : "sr-only"}>{search.loading ? "Searching…" : ""}</p>
       {search.data && !search.loading && results.length === 0 && <p className="campaign-tools-status">No tools match this search.</p>}
       {results.length > 0 && <ul className="campaign-tool-picker-results">
@@ -126,13 +124,13 @@ export function CampaignToolPicker({ campaignId, revision, added, disabled, onAd
           <div>
             <strong className="campaign-tools-name">
               {tool.name}
-              {tool.instant && <Badge variant="success">Instant · no account needed</Badge>}
+              {tool.instant && <span className="ds-status" data-tone="good">Instant · no account needed</span>}
             </strong>
             <code className="campaign-tools-status">{tool.slug}</code>
           </div>
           {added.has(tool.id) ? <span className="campaign-tools-status">Added</span>
-            : <Button type="button" size="sm" disabled={disabled || !revision || Boolean(pending)}
-              onClick={() => void add(tool)}>{pending === tool.id ? "Adding…" : "Add"}</Button>}
+            : <Cushion tone="navy" size="xs" type="button" disabled={disabled || !revision || Boolean(pending)}
+              onClick={() => void add(tool)}>{pending === tool.id ? "Adding…" : "Add"}</Cushion>}
         </li>)}
       </ul>}
       {search.data && results.length < search.data.total && <p className="campaign-tools-status">

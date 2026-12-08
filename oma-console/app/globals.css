@@ -605,7 +605,7 @@ input::placeholder, textarea::placeholder {
   font-size: 13px;
   margin: 10px 0 20px;
 }
-.mcp-panel > [data-slot="button"] {
+.mcp-panel > :is([data-slot="button"], .ds-cushion) {
   width: 100%;
 }
 .setup-progress {
@@ -980,7 +980,7 @@ pre {
   .panel {
     padding: 20px;
   }
-  [data-slot="button"] {
+  :is([data-slot="button"], .ds-cushion) {
     min-height: 44px;
   }
   .tabs button {
@@ -1834,7 +1834,7 @@ pre {
     width: 42px;
     height: 42px;
   }
-  .agent-library-card-main > [data-slot="button"] {
+  .agent-library-card-main > :is([data-slot="button"], .ds-cushion) {
     margin: 8px 0 0 54px;
   }
   .agent-library-card h2 {
@@ -1871,7 +1871,7 @@ pre {
     grid-template-columns: 42px minmax(0, 1fr);
     align-items: start;
   }
-  .agent-library-card-main > [data-slot="button"] {
+  .agent-library-card-main > :is([data-slot="button"], .ds-cushion) {
     grid-column: 2;
     justify-self: start;
     margin: 8px 0 0;
@@ -2052,7 +2052,7 @@ ol.workspace-copy-list {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-.workspace-record-heading [data-slot="button"] {
+.workspace-record-heading :is([data-slot="button"], .ds-cushion) {
   flex-shrink: 0;
 }
 .workspace-overview .workspace-record-copy {

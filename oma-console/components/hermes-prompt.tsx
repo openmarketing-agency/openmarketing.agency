@@ -6,7 +6,6 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import type { AgentPrompt as Prompt } from "@/lib/agent-chat";
 import { Cushion } from "@/components/design-system";
-import { Textarea } from "@/components/ui/textarea";
 
 export function HermesPrompt({ prompt, onAnswer, autoFocus = true }: {
   prompt: Prompt;
@@ -79,7 +78,7 @@ export function HermesPrompt({ prompt, onAnswer, autoFocus = true }: {
             </label>
           )}
           {(prompt.choices.length === 0 || otherSelected || prompt.multiSelect) && (
-            <label>{prompt.multiSelect ? "Other answer (optional)" : "Your answer"}<Textarea name="other" rows={2} maxLength={16_000} /></label>
+            <label>{prompt.multiSelect ? "Other answer (optional)" : "Your answer"}<textarea className="ds-input" name="other" rows={2} maxLength={16_000} /></label>
           )}
           <div className="runtime-actions">
             <Cushion type="button" size="sm" onClick={() => void answer("")}>Skip</Cushion>
