@@ -16,7 +16,9 @@ import { approvalPath, approvalsPath, askAboutDraftPath } from "@/lib/console-li
 import { draftLabels } from "@/lib/campaign-overview";
 import { platformLabels, platformName } from "@/lib/publication-labels";
 import type { CampaignPublication, CampaignPublicationGroup } from "@/lib/server/agent-publications";
+import type { BlockedTasks } from "@/lib/server/blocked-tasks";
 import { markdownText } from "@/lib/workspace-document";
+import { BlockedTaskList } from "./blocked-tasks";
 import { PublicationApproval } from "./publication-approval";
 import { ListingQuestions } from "./listing-questions";
 import { ListingPassword, ListingSignIn } from "./listing-account";
@@ -350,13 +352,17 @@ function Chip({ pressed, onClick, children, count, hot }: {
   </button>;
 }
 
-export function ApprovalQueue({ groups, campaign, error, initial }: {
+export function ApprovalQueue({ groups, campaign, error, initial, blocked, focusTask }: {
   groups: CampaignPublicationGroup[];
   /** The campaign the page's address names: shown first, the others a click away. */
   campaign?: string;
   error?: string;
   /** The publication this page's own link names: open it, whatever its status. */
   initial?: { campaignId: string; publicationId: string };
+  /** Tasks stopped until someone answers them; they are answered here beside the drafts. */
+  blocked?: BlockedTasks;
+  /** The blocked task this page's own link names (`board/id`): scrolled to and marked. */
+  focusTask?: string;
 }) {
   const shown = groups.filter(({ items, error, skipped }) => items.length > 0 || error || skipped);
   const entries: Entry[] = shown.flatMap((group) => group.items.map((publication) => ({ campaignId: group.id, campaignName: group.name, publication })));
@@ -383,6 +389,8 @@ export function ApprovalQueue({ groups, campaign, error, initial }: {
   if (found >= 0 && found !== lastIndex) setLastIndex(found);
   const listPath = approvalsPath(chosen === "all" ? undefined : chosen);
   const multiple = shown.length > 1;
+  const blockedItems = (blocked?.items ?? []).filter((task) => chosen === "all" || task.campaign?.id === chosen);
+  const draftsWaiting = entries.filter(({ publication }) => awaitsReviewer(publication)).length;
 
   // The address bar always names what is open, so it can be copied and sent to someone.
   const show = useCallback((entry: Entry | undefined) => {
@@ -439,16 +447,18 @@ export function ApprovalQueue({ groups, campaign, error, initial }: {
         <img src={objects.boat.src ?? undefined} alt="" aria-hidden="true" className="aq-art" />
         <div>
           <h1>Approvals</h1>
-          <p>{entries.length ? waitingLine(entries.filter(({ publication }) => awaitsReviewer(publication)).length) : "Nothing goes out without you."}</p>
+          <p>{entries.length || blocked?.items.length ? waitingLine(draftsWaiting, (blocked?.items.length ?? 0) + (blocked?.more ?? 0))
+            : "Nothing goes out without you."}</p>
         </div>
       </header>
       {error && <p role="alert" className="ds-problem">{error}</p>}
+      {blocked && <BlockedTaskList blocked={blocked} items={blockedItems} focus={focusTask} />}
 
       {shown.length > 0 && <>
         <div className="aq-filters">
           {multiple && <div className="aq-chips" role="group" aria-label="Campaign">
             <Chip pressed={chosen === "all"} onClick={() => filter(() => { setChosen("all"); setPlatform("all"); window.history.replaceState(null, "", approvalsPath()); })}
-              count={entries.filter(({ publication }) => awaitsReviewer(publication)).length} hot>All campaigns</Chip>
+              count={draftsWaiting} hot>All campaigns</Chip>
             {shown.map((group) => {
               const pending = group.items.filter(awaitsReviewer).length;
               return <Chip key={group.id} pressed={chosen === group.id} count={pending || undefined} hot
@@ -524,14 +534,18 @@ export function ApprovalQueue({ groups, campaign, error, initial }: {
         </div>
       </>}
 
-      {!error && !shown.length && <CaughtUp stage="all" others={false} />}
+      {!error && !shown.length && !blockedItems.length && <CaughtUp stage="all" others={false} />}
     </div>
   );
 }
 
-function waitingLine(count: number) {
-  if (!count) return "You’re all caught up. Nothing goes out without you.";
-  return `${count} ${count === 1 ? "draft is" : "drafts are"} waiting for you. Nothing goes out without you.`;
+function waitingLine(drafts: number, tasks: number) {
+  if (!drafts && !tasks) return "You’re all caught up. Nothing goes out without you.";
+  const parts = [
+    drafts && `${drafts} ${drafts === 1 ? "draft" : "drafts"}`,
+    tasks && `${tasks} blocked ${tasks === 1 ? "task" : "tasks"}`,
+  ].filter(Boolean).join(" and ");
+  return `${parts} ${drafts + tasks === 1 ? "is" : "are"} waiting for you. Nothing goes out without you.`;
 }
 
 function CaughtUp({ stage, others, onAll }: { stage: Stage | "all"; others: boolean; onAll?: () => void }) {

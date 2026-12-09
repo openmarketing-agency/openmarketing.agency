@@ -426,6 +426,7 @@ def _compact_task_detail(conn: sqlite3.Connection, task: kanban_db.Task) -> dict
     ).fetchall()
     run_limits = {"profile": 100, "status": 40, "outcome": 40, "summary": 2000, "error": 1000}
     reason = None
+    block_event_id, block_options = None, []
     if task.status == "blocked":
         blocked = conn.execute(
             "SELECT * FROM task_events WHERE task_id = ? AND kind = 'blocked' ORDER BY created_at DESC, id DESC LIMIT 1",
@@ -433,9 +434,16 @@ def _compact_task_detail(conn: sqlite3.Connection, task: kanban_db.Task) -> dict
         ).fetchone()
         if blocked:
             reason = _compact_text((kanban_db.Event.from_row(blocked).payload or {}).get("reason"), 1000)
+        # The open blocker an answer must still match, and the answers it offers (none after an unblock).
+        latest = kanban_db.latest_block_event(conn, task_id)
+        block_event_id = latest["id"] if latest else 0
+        payload = json.loads(latest["payload"] or "{}") if latest and latest["kind"] == "blocked" else {}
+        options = payload.get("options") if isinstance(payload, dict) else None
+        block_options = [_compact_text(item, 80) for item in options if isinstance(item, str)] if isinstance(options, list) else []
     comments, omitted = _compact_comments(conn, task_id)
     return {
         "task": task_fields, "comments": comments, "comments_omitted": omitted, "block_reason": reason,
+        "block_event_id": block_event_id, "block_options": block_options,
         "events": [{**dict(row), "kind": _compact_text(row["kind"], 40)} for row in reversed(events)],
         "runs": [{key: _compact_text(row[key], run_limits[key]) if key in run_limits else row[key]
                   for key in row.keys()} for row in reversed(runs)],

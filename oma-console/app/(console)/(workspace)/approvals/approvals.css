@@ -522,6 +522,35 @@
 .aq-caught > img { flex: none; height: 64px; width: auto; }
 .aq-caught > div { display: grid; justify-items: start; gap: 6px; }
 
+/* Blocked tasks: stopped until the reviewer answers, above the drafts. */
+.aq-blocked { display: grid; gap: 12px; }
+.aq-blocked > h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ds-muted); font-size: 12px; font-weight: 800;
+  letter-spacing: 0.1em; text-transform: uppercase; }
+.aq-blocked-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 14px; }
+.aq-blocked-card { display: flex; flex-direction: column; border-radius: 22px; background: #fff; box-shadow: var(--harbor-card-shadow);
+  scroll-margin-top: 16px; }
+.aq-blocked-card[data-focused] { box-shadow: 0 0 0 2px var(--ds-link), var(--harbor-card-shadow); }
+.aq-blocked-card[data-done] { opacity: 0.75; }
+.aq-blocked-card h3 { min-width: 0; margin: 0; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.aq-blocked-icon { flex: none; color: #c2522b; }
+.aq-blocked-body { display: grid; gap: 12px; padding: 12px 18px 16px; }
+.aq-blocked-reason { margin: 0; color: var(--ds-body); font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.aq-blocked-comments { color: var(--ds-muted); font-size: 12.5px; font-weight: 600; }
+.aq-blocked-comments summary { width: fit-content; cursor: pointer; }
+.aq-blocked-comments ol { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.aq-blocked-comments li { display: grid; gap: 2px; padding: 8px 10px; border-radius: 12px; background: #faf8f5; }
+.aq-blocked-comments li strong { color: var(--ds-ink); }
+.aq-blocked-comments li span { color: var(--ds-body); font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; }
+.aq-blocked-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.aq-blocked-options .ds-cushion { height: auto; min-height: 40px; padding: 8px 14px; white-space: normal; text-align: left; }
+.aq-blocked-reply { display: grid; gap: 6px; }
+.aq-blocked-reply label { color: var(--ds-ink); font-size: 13px; font-weight: 800; }
+.aq-blocked-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.aq-blocked-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: var(--ds-link); font-size: 13px; font-weight: 800; }
+.aq-blocked-done { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: #2f6b3a; font-size: 14px; font-weight: 700; }
+.aq-blocked-body .ds-problem, .aq-blocked > .ds-problem { margin: 0; }
+.aq-blocked-more { margin: 0; color: var(--ds-muted); font-size: 13px; }
+
 @media (max-width: 900px) {
   .publication-queue[data-view="detail"] .aq-filters, .publication-queue[data-view="detail"] .approvals-heading { display: none; }
   .aq-card-head .publication-back { flex-basis: 100%; }

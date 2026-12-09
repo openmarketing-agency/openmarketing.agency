@@ -10,6 +10,7 @@ def test_each_screen_has_its_own_path():
     assert links.approvals_path() == "/approvals"
     assert links.approvals_path("newsletter") == "/approvals?campaign=newsletter"
     assert links.task_path("campaign-newsletter", "t_1") == "/tasks?task=campaign-newsletter%2Ft_1#task-detail"
+    assert links.blocked_task_path("campaign-newsletter", "t_1") == "/approvals?task=campaign-newsletter%2Ft_1"
     assert links.campaign_path("newsletter") == "/campaigns/newsletter"
     assert links.campaign_path("newsletter", "analytics") == "/campaigns/newsletter?view=analytics"
     assert links.chat_path("abc 1") == "/chat?chat=abc+1"

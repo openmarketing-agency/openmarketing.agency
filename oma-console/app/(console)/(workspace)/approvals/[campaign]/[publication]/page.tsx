@@ -18,8 +18,9 @@ type Props = { params: Promise<{ campaign: string; publication: string }> };
 async function Approval({ params }: Props) {
   await requireUser();
   const { campaign, publication } = await params;
-  const { groups, error } = await loadApprovalQueue({ campaign, publication });
-  return <ApprovalQueue groups={groups} campaign={campaign} error={error} initial={{ campaignId: campaign, publicationId: publication }} />;
+  const { groups, blocked, error } = await loadApprovalQueue({ campaign, publication });
+  return <ApprovalQueue groups={groups} campaign={campaign} error={error} blocked={blocked}
+    initial={{ campaignId: campaign, publicationId: publication }} />;
 }
 
 export default function ApprovalPage(props: Props) {

@@ -12,6 +12,8 @@ export const approvalPath = (campaignId: string, publicationId: string) => `/app
 export const approvalsPath = (campaignId?: string) => campaignId ? "/approvals?" + new URLSearchParams({ campaign: campaignId }) : "/approvals";
 /** One Kanban card, open in the task board. */
 export const taskPath = (board: string, taskId: string) => "/tasks?" + new URLSearchParams({ task: `${board}/${taskId}` }) + "#task-detail";
+/** One blocked Kanban card, open in Approvals where a person answers it. */
+export const blockedTaskPath = (board: string, taskId: string) => "/approvals?" + new URLSearchParams({ task: `${board}/${taskId}` });
 /** An asset's page with a new chat beside it, started with that asset to edit. */
 export const assetEditHref = (campaign: string, name: string, version: number) =>
   `${previewPath(campaign, name, version)}&${new URLSearchParams({ chat: "new", asset: `${campaign}/${name}/${version}` })}`;

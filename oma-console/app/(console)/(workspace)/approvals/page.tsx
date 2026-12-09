@@ -1,4 +1,4 @@
-/** Loads each accessible campaign’s publication previews for the authenticated approvals queue. */
+/** Loads each accessible campaign’s publication previews and every board's blocked tasks for the approvals queue. */
 
 import { Suspense } from "react";
 
@@ -13,15 +13,16 @@ import "@/components/native-preview.css";
 import "./approvals.css";
 
 export const metadata = { title: "Approvals" };
-type Props = { searchParams: Promise<{ campaign?: string | string[]; before?: string | string[] }> };
+type Props = { searchParams: Promise<{ campaign?: string | string[]; before?: string | string[]; task?: string | string[] }> };
 
 async function Queue({ searchParams }: Props) {
   await requireUser();
-  const { campaign, before } = await searchParams;
+  const { campaign, before, task } = await searchParams;
   const selection = typeof campaign === "string" ? campaign : undefined;
   const cursor = selection && typeof before === "string" && /^[1-9][0-9]{0,15}$/.test(before) ? Number(before) : undefined;
-  const { groups, error } = await loadApprovalQueue({ campaign: selection, before: cursor });
-  return <ApprovalQueue groups={groups} campaign={selection} error={error} />;
+  const { groups, blocked, error } = await loadApprovalQueue({ campaign: selection, before: cursor });
+  return <ApprovalQueue groups={groups} campaign={selection} error={error} blocked={blocked}
+    focusTask={typeof task === "string" ? task : undefined} />;
 }
 
 export default function ApprovalsPage(props: Props) {
