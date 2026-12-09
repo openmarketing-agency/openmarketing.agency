@@ -1095,7 +1095,7 @@ ideas:
   - SaaS
   - OSS
   section: Launches
-  example: show-hn-launch
+  example: launch-boards
   note: Never ask for upvotes, and never pay hunters.
 - id: 110
   name: Launch-worthiness review
@@ -1107,7 +1107,7 @@ ideas:
   - SaaS
   - OSS
   section: Launches
-  example: show-hn-launch
+  example: launch-boards
 - id: 111
   name: Show HN
   what: Drafts the post and first comment and tracks the thread; you post and reply.
@@ -1141,7 +1141,7 @@ ideas:
   - SaaS
   - OSS
   section: Launches
-  example: show-hn-launch
+  example: launch-boards
   note: Each site's rules apply; Hacker News posts are written by a person.
 - id: 152
   name: Free launch boards
@@ -1156,7 +1156,7 @@ ideas:
   - SaaS
   - OSS
   section: Launches
-  example: show-hn-launch
+  example: launch-boards
   note: You approve each launch. Never ask for upvotes, and never pay for placement.
 - id: 114
   name: Countdown teaser page

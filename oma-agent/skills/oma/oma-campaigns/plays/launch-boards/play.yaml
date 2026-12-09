@@ -1,0 +1,105 @@
+id: launch-boards
+version: 1
+name: Free Launch Boards
+summary: Launch the product on the free launch boards that fit it, one approved launch per board, with OMA signing in, booking the free launch day, following each launch to its day and sending the launch page.
+ideas: [152, 109, 110, 113]
+example: example.md
+
+fits:
+  product_types: [saas, devtool, oss, consumer_app, b2b]
+  stages: [launch, early, growth]
+  best_when:
+    - The product is live and people can sign up or try it today.
+    - There is a release, a new product or a meaningful feature to show.
+  avoid_when:
+    - The product is a store or a non-tech product that the boards' rules exclude.
+    - Nothing can be tried yet; plan a waitlist instead and launch once it can.
+
+outcome: "{audience} find {product} on launch boards, open its launch pages and go on to {conversion}."
+horizon: 8w
+time_to_signal: Launch-page visits and signups on each launch day; referral visits and backlinks within the following month.
+
+requires:
+  - {channel: product_hunt, mode: write, fallback: none, optional: true, note: "Product Hunt MCP, connected once in Campaign → Tools."}
+  - {channel: launch_directories, mode: write, fallback: none, note: "TinyLaunch, Toolfound and SaaS Page through their APIs; browser boards per the launch guide."}
+  - {channel: inbox, mode: read, fallback: none, note: "The connected Gmail inbox for sign-in codes and ownership email."}
+  - {channel: github, mode: write, fallback: none, optional: true, note: "A badge or domain-proof file, as a pull request saved for approval."}
+  - {channel: analytics, mode: read, fallback: research_only, optional: true}
+
+roster:
+  - role: orchestrator
+    does: Picks the boards that fit the product, orders them API boards first, spaces the launch days, and reports what each launch brought.
+    per_run: The launch plan with each board, its fit and its target launch day, or a review note with each live launch's page, visits and signups.
+    toolsets: [file, web, skills, memory, session_search, kanban, integrations]
+    reads: [analytics, inbox]
+    untrusted_input: true
+    skills: [launch, analytics]
+  - role: launch-writer
+    does: Writes each board's launch copy from verified brand facts in the board's fields, and saves it as a product-launch draft through OMA.
+    per_run: One product-launch draft per board, with every field the board asks for, saved for approval.
+    toolsets: [file, web, skills, memory, kanban]
+    untrusted_input: true
+    skills: [launch, copywriting, writing-style-and-tone, humanizer]
+  - role: designer
+    does: Prepares the logo, thumbnail and gallery images each board needs, at the sizes it asks for, from the brand assets and the live product.
+    per_run: The image set for one board, published as a campaign preview with each file's size noted for the writer.
+    toolsets: [file, web, skills, memory, kanban]
+    untrusted_input: false
+    skills: [design-and-templates, platform-specs-and-validation]
+  - role: publisher
+    does: Delivers each approved launch from its card, signs in with the listing inbox, books the free launch day, and records the launch page.
+    per_run: Every assigned launch submitted with its launch day and page recorded, or finished with the board's refusal and next step.
+    toolsets: [file, web, skills, memory, kanban, integrations]
+    reads: [inbox]
+    writes: [product_hunt, launch_directories, github]
+    untrusted_input: true
+    skills: []
+
+deliverables:
+  - {id: launch-plan, what: "Boards that fit, in order, with target launch days", cadence: once, owner: orchestrator, approval: none}
+  - {id: launch-draft, what: "One product-launch draft per board", cadence: per_event, owner: launch-writer, approval: per_item}
+  - {id: launch-images, what: "Logo, thumbnail and gallery images per board", cadence: per_event, owner: designer, approval: none}
+  - {id: launch-report, what: "Each live launch's page, visits, signups and backlinks", cadence: weekly, owner: orchestrator, approval: none}
+
+jobs:
+  - id: campaign-review
+    owner: orchestrator
+    cadence: daily
+    checks:
+      - Launch states from launch-list, and any launch that needs a person step or was refused
+      - The next board to draft once the previous launch is booked
+    max_items: 10
+  - id: launch-report
+    owner: orchestrator
+    cadence: weekly
+    checks:
+      - Visits, signups and new backlinks from each live launch page
+    max_items: 10
+
+kpis:
+  leading: [Launches booked, Launch pages live]
+  lagging: [Signups from launch pages, Referring domains from launch pages]
+  targets: after_baseline
+  baseline_weeks: 4
+
+limits:
+  launches_per_board: 1
+  product_hunt_launches_per_day: 2
+
+slots:
+  - {id: audience, required: true, source: playbook, ask: "Who the launches are for."}
+  - {id: product, required: true, source: brand, ask: "The product as the boards should name it."}
+  - {id: conversion, required: true, source: playbook, ask: "What visitors should do, such as start a free trial."}
+
+kickoff:
+  - {owner: orchestrator, task: "Check each board against the product, pick the ones that fit, and order them with target days."}
+  - {owner: designer, task: "Prepare the logo, thumbnail and gallery images for the first board."}
+  - {owner: launch-writer, task: "Write and save the launch draft for the first board."}
+
+plan:
+  - Launch on the first API board that fits, as soon as its draft is approved.
+  - Draft the next board once the previous launch is booked, API boards first, then browser boards.
+  - Record every launch page and send it to the person when it goes live.
+  - Report visits, signups and backlinks from each launch page.
+
+rules: rules.md

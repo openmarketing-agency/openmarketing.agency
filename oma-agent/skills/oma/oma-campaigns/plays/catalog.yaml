@@ -160,6 +160,31 @@ plays:
     human_posted: []
     api_posts_only: []
     path: plays/discord-community/play.yaml
+  - id: launch-boards
+    version: 1
+    name: Free Launch Boards
+    summary: Launch the product on the free launch boards that fit it, one approved launch per board, with OMA signing in, booking the free launch day, following each launch to its day and sending the launch page.
+    product_types:
+      - saas
+      - devtool
+      - oss
+      - consumer_app
+      - b2b
+    stages:
+      - launch
+      - early
+      - growth
+    horizon: 8w
+    core_channels:
+      - launch_directories
+      - inbox
+    optional_channels:
+      - product_hunt
+      - github
+      - analytics
+    human_posted: []
+    api_posts_only: []
+    path: plays/launch-boards/play.yaml
   - id: newsletter
     version: 1
     name: Newsletter
