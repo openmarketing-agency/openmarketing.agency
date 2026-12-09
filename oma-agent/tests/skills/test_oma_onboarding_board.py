@@ -65,7 +65,11 @@ if verb == "create":
     json.dump(state, open(state_path, "w"))
     print(json.dumps(task))
 elif verb == "list":
-    print(json.dumps([{k: v for k, v in t.items() if k != "key"} for t in state["tasks"]]))
+    print(json.dumps([{k: v for k, v in t.items() if k not in ("key", "events")} for t in state["tasks"]]))
+elif verb == "show":
+    task = next(t for t in state["tasks"] if t["id"] == rest[0])
+    print(json.dumps({"task": {k: v for k, v in task.items() if k not in ("key", "events")},
+                      "events": task.get("events", [])}))
 '''
 
 
@@ -220,6 +224,26 @@ def test_start_builds_the_first_stage_and_waits_without_scheduling_anything(boar
     board.finish(*first)
     status = json.loads(run("status", str(home), worker=False))
     assert status["stage"] == "first" and status["awaiting_confirmation"] is True
+
+
+@pytest.mark.platforms("posix")
+def test_status_gives_the_saved_url_and_each_blocked_cards_own_reason(board):
+    """A retry of ``start`` needs the saved URL, and a worker's block reason is not a dispatch failure."""
+    run, home = board.run, board.home
+    _start(run, home)
+    kanban = Path(board.env["FAKE_KANBAN_STATE"])
+    data = json.loads(kanban.read_text())
+    market = next(t for t in data["tasks"] if t["key"] == "onboarding:market")
+    market.update(status="blocked", events=[
+        {"kind": "blocked", "payload": {"reason": "An earlier reason."}}, {"kind": "unblocked", "payload": {}},
+        {"kind": "blocked", "payload": {"reason": "The market report site asks for a login."}}])
+    kanban.write_text(json.dumps(data))
+
+    status = json.loads(run("status", str(home), worker=False))
+    cards = {card["key"]: card for card in status["cards"]}
+    assert status["url"] == "https://brand.example/"
+    assert cards["market"]["block_reason"] == "The market report site asks for a login."
+    assert cards["brand-core"]["block_reason"] is None
 
 
 @pytest.mark.platforms("posix")
@@ -724,6 +748,9 @@ def test_provision_retries_job_sync_and_leaves_jobs_disabled_until_manual_resume
     assert "invalid schedule" in technical["error"]
     assert existing["lifecycle"] == "paused" and "error" not in existing
     assert (records / "existing/config.yaml").read_bytes() == prior_config
+    # "paused" in ``provisioned`` hides the failure, so status must also say why the campaign is not installed.
+    errors = json.loads(run("status", str(home), worker=False))["provision_errors"]
+    assert list(errors) == ["technical"] and "invalid schedule" in errors["technical"]
 
     owner_record = home / "oma/agents/technical__orchestrator/config.yaml"
     authored = yaml.load(owner_record.read_text())
@@ -731,6 +758,7 @@ def test_provision_retries_job_sync_and_leaves_jobs_disabled_until_manual_resume
     _write(owner_record, authored)
     result = json.loads(run("provision", str(home), worker=False))
     assert result["complete"]
+    assert json.loads(run("status", str(home), worker=False))["provision_errors"] == {}
     assert [item["lifecycle"] for item in result["campaigns"]] == ["paused", "paused"]
     jobs_file = home / "profiles/technical__orchestrator/cron/jobs.json"
     before = jobs_file.read_bytes()

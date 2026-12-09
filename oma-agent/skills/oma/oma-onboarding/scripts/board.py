@@ -852,7 +852,9 @@ def provision(graph: Graph, when_ready: bool) -> dict:
     results = [_install(graph, cid) for cid in ids]
     provisioned = {r["id"]: r["lifecycle"] or "unknown" if r["state"] == "installed" and "error" in r else r["state"]
                    for r in results}
-    _dump(graph.state_path, {**_load(graph.state_path), "provisioned": provisioned})
+    # An installed campaign whose sync failed reads as its lifecycle ("paused"), so keep the reason beside it.
+    errors = {r["id"]: r["error"] for r in results if "error" in r}
+    _dump(graph.state_path, {**_load(graph.state_path), "provisioned": provisioned, "provision_errors": errors})
     _end_job(graph)
     return {"campaigns": results, "complete": all(state == "installed" for state in provisioned.values())}
 
@@ -894,22 +896,32 @@ def merge_config(home: Path, fragment: Path) -> dict:
         lock.unlink(missing_ok=True)
 
 
+def _block_reason(graph: Graph, task_id: str) -> str | None:
+    """A worker's block reason is in the card's events; ``last_failure_error`` holds only dispatch and crash errors."""
+    shown = json.loads(_run_hermes(graph, "kanban", "--board", BOARD, "show", task_id, "--json"))
+    blocks = [event for event in shown.get("events") or [] if event.get("kind") == "blocked"]
+    return (blocks[-1].get("payload") or {}).get("reason") if blocks else None
+
+
 def status(graph: Graph) -> dict:
     existing = _ours(graph)
     cards = [{"key": key, "id": t["id"], "status": t["status"], "title": t["title"],
-              "failure": t.get("last_failure_error")} for key, t in existing.items()]
+              "failure": t.get("last_failure_error"),
+              "block_reason": _block_reason(graph, t["id"]) if t["status"] == "blocked" else None}
+             for key, t in existing.items()]
     counts: dict[str, int] = {}
     for item in cards:
         counts[item["status"]] = counts.get(item["status"], 0) + 1
     state = _load(graph.state_path)
-    return {"board": BOARD, "counts": counts, "cards": cards,
+    return {"board": BOARD, "url": state.get("url"), "counts": counts, "cards": cards,
             "first_stage_created": all(key in existing for key in _first_keys(existing)),
             "stage": "confirmed" if state.get("confirmed_at") else "first",
             "requested": [name for name, flag in (("competitors", "competitors_at"), ("ads", "ads_at")) if state.get(flag)],
             "awaiting_confirmation": (_first_done(existing) and _revisions_done(existing, state)
                                       and not state.get("confirmed_at")),
             "revisions": int(state.get("revisions") or 0),
-            "campaigns": state.get("campaigns", []), "provisioned": state.get("provisioned", {})}
+            "campaigns": state.get("campaigns", []), "provisioned": state.get("provisioned", {}),
+            "provision_errors": state.get("provision_errors", {})}
 
 
 # command -> (extra arguments, handler); ``brief`` prints Markdown, the rest JSON
