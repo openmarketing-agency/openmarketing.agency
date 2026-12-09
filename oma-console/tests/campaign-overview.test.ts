@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CampaignOverviewPanel, draftAbout } from "../components/campaign-overview";
 import type { ToolSyncNotice } from "../lib/campaign-tools-view";
 import { CampaignToolsContext, type CampaignToolsState } from "../lib/use-campaign-tools-state";
+import type { CampaignKanbanStatus } from "../lib/server/agent-workspace";
 import { activityDays, draftLabels, listingAsk, publicationIssues, waitingForYou, type CampaignBlocker } from "../lib/campaign-overview";
 import type { CampaignPublication } from "../lib/server/agent-publications";
 import type { CampaignActivityEntry } from "../lib/server/campaign-activity";
@@ -94,11 +95,11 @@ test("lays the agents' work out by day, newest first, with open sessions marked 
 
 function render(publications: CampaignPublication[], missingTools: { id: string; name: string }[] = [],
   blockers: { items: CampaignBlocker[]; more: number; error?: string } = { items: [], more: 0 }, chat?: ReturnType<typeof createElement>,
-  tools?: CampaignToolsState) {
+  tools?: CampaignToolsState, taskCounts?: CampaignKanbanStatus) {
   const noop = () => {};
   const panel = createElement(CampaignOverviewPanel, {
     campaignId: "launch", publications, missingTools, agents: { launch__publisher: "Pia" }, update: async () => ({}),
-    blockers, tasks: { comment: async () => ({}), unblock: async () => ({}) },
+    blockers, taskCounts, tasks: { comment: async () => ({}), unblock: async () => ({}) },
     chat, crew: ["Team lead", "Scout"],
   });
   return renderToStaticMarkup(createElement(AppRouterContext.Provider, {
@@ -129,6 +130,18 @@ test("the Overview follows the campaign's live tools: what to connect, changes w
   const failed = render([published], [], undefined, undefined,
     toolsState([], { kind: "failed", title: "Tool changes didn’t reach the agents", text: "Campaign stopped. Sync to try again.", sync: true }));
   assert.match(failed, /<strong>Tool changes didn’t reach the agents<\/strong><span>Campaign stopped\. Sync to try again\.<\/span><\/div><button[^>]*>Sync tools<\/button>/);
+});
+
+test("the Overview tallies every task quietly, each group opening the task list on it", () => {
+  const tally = render([published], [], undefined, undefined, undefined, { state: "ready", counts: { done: 4, todo: 2, blocked: 1 } });
+  assert.match(tally, /<nav class="cmp-tally" aria-label="Tasks"><span class="cmp-tally-h">Tasks<\/span>/);
+  assert.match(tally, /<a class="cmp-tally-group" href="\/campaigns\/launch\?view=tasks&amp;status=done"><i data-group="done" aria-hidden="true"><\/i>4 done<\/a>/);
+  assert.match(tally, /href="\/campaigns\/launch\?view=tasks&amp;status=todo">[^]*2 to do<\/a>[^]*status=attention">[^]*1 needs attention<\/a>/);
+  assert.match(tally, /<a class="cmp-link" href="\/campaigns\/launch\?view=tasks">All 7 tasks<\/a><\/nav>/);
+  assert.doesNotMatch(tally, /in progress/, "an empty group says nothing");
+  assert.match(render([published], [], undefined, undefined, undefined, { state: "ready", counts: {} }), /Tasks<\/span><span class="cmp-tally-none">None yet<\/span><\/nav>/);
+  assert.doesNotMatch(render([published], [], undefined, undefined, undefined, { state: "unavailable" }), /cmp-tally/,
+    "an unreadable board leaves the Overview as it was");
 });
 
 test("shows what needs the reviewer: missing tools, listing questions and the draft deck", () => {

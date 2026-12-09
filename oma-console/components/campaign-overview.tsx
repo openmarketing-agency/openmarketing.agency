@@ -24,11 +24,13 @@ import {
   activityDays, draftLabels, listingAsk, publicationIssues, waitingForYou,
   type ActivityRow, type CampaignBlocker, type ListingAsk, type PublicationIssue,
 } from "@/lib/campaign-overview";
-import { approvalPath, campaignPath } from "@/lib/console-links";
+import { approvalPath, campaignPath, campaignTasksPath } from "@/lib/console-links";
+import { taskTally } from "@/lib/campaign-task-groups";
 import { agentRole } from "@/lib/onboarding-progress";
 import { maxTaskComment, taskHref } from "@/lib/tasks";
 import { useCampaignToolsContext, type CampaignToolsState } from "@/lib/use-campaign-tools-state";
 import type { CampaignPublication } from "@/lib/server/agent-publications";
+import type { CampaignKanbanStatus } from "@/lib/server/agent-workspace";
 import type { CampaignActivityIndex } from "@/lib/server/campaign-activity";
 
 type UpdatePublication = typeof updateCampaignPublicationAction;
@@ -45,7 +47,7 @@ export function draftAbout(item: CampaignPublication, key: number): ChatAbout {
     + `(publication ${item.id}, revision ${item.revision}). It reads:\n${text}\nWhat should change:]` };
 }
 
-export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, connectHref, agents, update, blockers, tasks, chat, crew = noCrew, askDraft }: {
+export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, connectHref, agents, update, blockers, taskCounts, tasks, chat, crew = noCrew, askDraft }: {
   campaignId: string;
   publications: CampaignPublication[];
   publicationsError?: string;
@@ -57,6 +59,8 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
   update: UpdatePublication;
   /** The blocked tasks on the campaign's board, and how many more there are than shown. */
   blockers: { items: CampaignBlocker[]; more: number; error?: string };
+  /** How many tasks the board holds in each status, for the tally of done, in progress and to do. */
+  taskCounts?: CampaignKanbanStatus;
   tasks: TaskActions;
   /** The campaign's chat, held beside what needs the reviewer as "Ask the agents". */
   chat?: ReactNode;
@@ -115,6 +119,7 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
           ? <WaitingDeck key={waiting.map(({ id }) => id).join()} campaignId={campaignId} items={waiting} update={update} onAsk={askAbout} />
           : !publicationsError && <CaughtUp />}
       </section>
+      {taskCounts?.state === "ready" && <TaskTally campaignId={campaignId} counts={taskCounts.counts} />}
       {!chat && <Activities campaignId={campaignId} agents={agents} onOpen={setTrace} />}
     </div>
   );
@@ -473,6 +478,26 @@ function CaughtUp() {
       <img className="ds-bob" src={objects.bottle.src ?? undefined} alt="" aria-hidden="true" />
       <div><strong>All caught up</strong><span>Drafts that need your approval show up here.</span></div>
     </div>
+  );
+}
+
+/**
+ * Every task on the campaign's board in one quiet line: how many are done, in progress, to do and need attention,
+ * each opening the task list on that group. Blocked tasks already ask for the reviewer above; this is the rest.
+ */
+function TaskTally({ campaignId, counts }: { campaignId: string; counts: Record<string, number> }) {
+  const { total, groups } = taskTally(counts);
+  return (
+    <nav className="cmp-tally" aria-label="Tasks">
+      <span className="cmp-tally-h">Tasks</span>
+      {total === 0 ? <span className="cmp-tally-none">None yet</span>
+        : groups.map(({ id, label }) => (
+          <Link key={id} className="cmp-tally-group" href={campaignTasksPath(campaignId, id)} prefetch={false}>
+            <i data-group={id} aria-hidden="true" />{label}
+          </Link>
+        ))}
+      {total > 0 && <Link className="cmp-link" href={campaignTasksPath(campaignId)} prefetch={false}>All {total} tasks</Link>}
+    </nav>
   );
 }
 

@@ -151,6 +151,17 @@
 .cmp-head-art { display: block; flex: none; width: auto; }
 .cmp-live { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; white-space: nowrap; }
 
+/* The Overview's task tally: one quiet line under what waits for the reviewer, each count opening its tasks. */
+.cmp-tally { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; color: var(--ds-muted); font-size: 13px; font-weight: 700; }
+.cmp-tally-h { color: var(--ds-ink); font-weight: 800; }
+.cmp-tally-group { display: inline-flex; align-items: center; gap: 6px; color: inherit; text-decoration: none; }
+.cmp-tally-group:hover { color: var(--ds-ink); text-decoration: underline; }
+.cmp-tally-group i { width: 8px; height: 8px; border-radius: 50%; background: var(--harbor-sky-deep); }
+.cmp-tally-group i[data-group="done"] { background: var(--harbor-mint-deep); }
+.cmp-tally-group i[data-group="running"] { background: var(--harbor-lemon-deep); }
+.cmp-tally-group i[data-group="attention"] { background: var(--harbor-peach-deep); }
+.cmp-tally .cmp-link { margin-left: auto; align-self: center; font-size: 13px; }
+
 /* Something broke: a tool that isn't connected, or a publication that didn't go out. A peach pill, as drawn. */
 .cmp-alert, .cmp-block[data-kind="publication"] {
   display: flex;

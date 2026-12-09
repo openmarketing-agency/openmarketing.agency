@@ -11,6 +11,7 @@ import { CampaignKanban } from "./campaign-kanban";
 import { CampaignJobEditor } from "./campaign-job-editor";
 import { KanbanBody } from "./kanban-body";
 import type { CampaignKanbanStatus } from "@/lib/server/agent-workspace";
+import { taskGroup, taskGroups, type TaskGroup } from "@/lib/campaign-task-groups";
 import type { CampaignProgressSnapshot, CampaignTask, CampaignTaskActivity } from "@/lib/server/campaign-progress";
 import { MarkdownContent } from "@/components/workspace-document";
 import { markdownText } from "@/lib/workspace-document";
@@ -19,14 +20,7 @@ import { relativeTime } from "@/lib/relative-time";
 import { Cushion } from "@/components/design-system";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-const groups = [
-  { id: "all", label: "All tasks" },
-  { id: "running", label: "In progress" },
-  { id: "attention", label: "Needs attention" },
-  { id: "queued", label: "Queued" },
-  { id: "done", label: "Done" },
-] as const;
-type Group = typeof groups[number]["id"];
+type Group = "all" | TaskGroup;
 
 function label(value: string) {
   const names: Record<string, string> = {
@@ -35,12 +29,6 @@ function label(value: string) {
     claimed: "Agent started", completed: "Completed", gave_up: "Retries exhausted",
   };
   return Object.hasOwn(names, value) ? names[value] : (value ? value[0].toUpperCase() + value.slice(1).replaceAll("_", " ") : "Unknown");
-}
-
-function taskGroup(status: string): Exclude<Group, "all"> {
-  if (status === "running" || status === "done") return status;
-  if (status === "blocked" || status === "review" || status === "failed" || status === "triage") return "attention";
-  return "queued";
 }
 
 function agentName(agents: Record<string, string>, profile: string) {
@@ -63,13 +51,6 @@ function ago(value: number | string | null) {
   const date = toDate(value);
   return date && <time dateTime={date.toISOString()} title={dateFormat.format(date)}>{relativeTime(date)}</time>;
 }
-
-const summaryTiles: { id: Exclude<Group, "all">; label: string }[] = [
-  { id: "attention", label: "Needs attention" },
-  { id: "running", label: "In progress" },
-  { id: "queued", label: "Queued" },
-  { id: "done", label: "Done" },
-];
 
 const boardMessages = {
   unconfigured: "This campaign has no Kanban board yet. Starting a draft creates its board.",
@@ -123,14 +104,16 @@ function TaskDetail({ path, refresh, agents }: { path: string; refresh: number; 
   </>;
 }
 
-export function CampaignProgress({ campaign, agents, kanban }: {
+export function CampaignProgress({ campaign, agents, kanban, group }: {
   campaign: string;
   agents: Record<string, string>;
   kanban: CampaignKanbanStatus;
+  /** The group to open on, such as Done from the Overview's tally; all tasks when absent. */
+  group?: TaskGroup;
 }) {
   const path = "/api/campaigns/" + campaign + "/progress";
   const [refresh, setRefresh] = useState(0);
-  const [filter, setFilter] = useState<Group>("all");
+  const [filter, setFilter] = useState<Group>(group ?? "all");
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<string>();
   const [pageSize, setPageSize] = useState(20);
@@ -138,9 +121,9 @@ export function CampaignProgress({ campaign, agents, kanban }: {
   const state = useCampaignFeed<CampaignProgressSnapshot>(path, refresh);
   const snapshot = state?.data;
   const tasks = snapshot?.board.state === "ready" ? snapshot.board.tasks : [];
-  const totals = { all: tasks.length, running: 0, attention: 0, queued: 0, done: 0 };
+  const totals = { all: tasks.length, running: 0, attention: 0, todo: 0, done: 0 };
   for (const task of tasks) totals[taskGroup(task.status)]++;
-  const order = { attention: 0, running: 1, queued: 2, done: 3 };
+  const order = { attention: 0, running: 1, todo: 2, done: 3 };
   const search = query.trim().toLowerCase();
   const filtered = tasks.filter((task) => (filter === "all" || taskGroup(task.status) === filter)
     && (!search || (task.title + " " + agentName(agents, task.assignee)).toLowerCase().includes(search)))
@@ -188,7 +171,7 @@ export function CampaignProgress({ campaign, agents, kanban }: {
           </div>
           : <>
             <div className="campaign-progress-summary" role="group" aria-label="Filter tasks by status">
-              {summaryTiles.map(({ id: group, label: name }) => (
+              {taskGroups.map(({ id: group, label: name }) => (
                 <button key={group} type="button" data-group={group} aria-pressed={filter === group}
                   disabled={totals[group] === 0 && filter !== group}
                   onClick={() => choose(filter === group ? "all" : group)}>
@@ -198,7 +181,7 @@ export function CampaignProgress({ campaign, agents, kanban }: {
               ))}
             </div>
             <div className="campaign-progress-tools">
-              <p>{filter === "all" ? `All ${totals.all} tasks` : `${filtered.length} of ${totals.all} tasks · ${groups.find(({ id }) => id === filter)?.label}`}
+              <p>{filter === "all" ? `All ${totals.all} tasks` : `${filtered.length} of ${totals.all} tasks · ${taskGroups.find(({ id }) => id === filter)?.label}`}
                 {filter !== "all" && <> · <button type="button" className="campaign-link-button" onClick={() => choose("all")}>Show all</button></>}</p>
               {tasks.length > 8 && <label className="search-box campaign-progress-search">
                 <Search size={15} aria-hidden="true" />

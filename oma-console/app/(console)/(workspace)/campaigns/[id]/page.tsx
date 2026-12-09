@@ -100,7 +100,7 @@ async function Detail({ params, searchParams }: Props) {
         missingTools={tools ? unconnectedTools(tools).map(({ id: tool, name }) => ({ id: tool, name })) : []}
         connectHref={started ? campaignPath(saved.id, "tools") : `/campaigns/${saved.id}/connect`}
         agents={agentNames} update={updateCampaignPublicationAction} askDraft={typeof ask === "string" ? ask : undefined}
-        blockers={blockers} tasks={{ comment: commentOnTask, unblock: unblockTask }}
+        blockers={blockers} taskCounts={kanban} tasks={{ comment: commentOnTask, unblock: unblockTask }}
         // The campaign's own chat sits in its Overview, as "Ask the agents"; the console shell leaves it out here.
         chat={<Conversation searchParams={searchParams} campaignParams={params} />}
         crew={[...agents.filter((agent) => agent === saved.orchestrator), ...agents.filter((agent) => agent !== saved.orchestrator)]

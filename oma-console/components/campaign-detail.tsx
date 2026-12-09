@@ -19,14 +19,15 @@ import { HarborWord, Cushion, type HarborTone } from "@/components/design-system
 import { WorkspaceAnalytics } from "@/components/workspace-analytics";
 import { campaignLifecycleLabel } from "@/components/workspace-records";
 import { CampaignToolsContext, useCampaignToolsState } from "@/lib/use-campaign-tools-state";
+import { parseTaskGroup } from "@/lib/campaign-task-groups";
 import type { CampaignKanbanStatus, CampaignToolConnections, SavedCampaign } from "@/lib/server/agent-workspace";
 
 // The URL names stay as they were, so links the agent builds (?view=overview for the plan) keep working.
-const views = ["progress", "overview", "analytics", "agents", "tools", "settings", "activity"] as const;
+const views = ["progress", "overview", "analytics", "agents", "tools", "settings", "activity", "tasks"] as const;
 type View = typeof views[number];
 
 const tabs: { label: string; view: View; also?: View[]; icon: typeof LayoutGrid }[] = [
-  { label: "Overview", view: "progress", also: ["activity"], icon: LayoutGrid },
+  { label: "Overview", view: "progress", also: ["activity", "tasks"], icon: LayoutGrid },
   { label: "Plan", view: "overview", icon: MapIcon },
   { label: "Results", view: "analytics", icon: ChartNoAxesColumn },
   { label: "Agents", view: "agents", icon: Bot },
@@ -97,6 +98,8 @@ export function CampaignDetail({
   const view: View = requestedView === "deploy" || requestedView === "mcp" ? "settings"
     : views.find((id) => id === requestedView)
       ?? (requestedView === "team" || query.has("agent") ? "tools" : "progress");
+  // `?view=tasks&status=done` opens the task list on one group, such as from the Overview's tally.
+  const taskFilter = view === "tasks" ? parseTaskGroup(query.get("status")) : undefined;
   const path = "/campaigns/" + campaign.id;
   const [runResult, runAction, runPending] = useActionState(changeCampaignRunAction.bind(null, campaign.id), {});
   const installed = campaign.installationState === "installed";
@@ -170,9 +173,10 @@ export function CampaignDetail({
       </div>
 
       {view === "progress" && dashboard}
-      {view === "activity" && <>
+      {(view === "activity" || view === "tasks") && <>
         <Link className="cmp-link" {...viewLink("progress")}>Back to Overview</Link>
-        <CampaignProgress campaign={campaign.id} agents={agentNames} kanban={kanban} />
+        {/* Keyed by the group, so a link to another group opens on it. */}
+        <CampaignProgress key={taskFilter ?? "all"} campaign={campaign.id} agents={agentNames} kanban={kanban} group={taskFilter} />
       </>}
       {view === "overview" && <>
         {configuration
