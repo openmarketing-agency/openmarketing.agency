@@ -598,7 +598,7 @@ def test_notifier_delivers_block_loop_detected_triage_ping(tmp_path, monkeypatch
         kb._append_event(
             conn, tid, "block_loop_detected",
             {"reason": "needs credentials", "kind": "needs_input",
-             "recurrences": 2, "limit": kb.BLOCK_RECURRENCE_LIMIT},
+             "recurrences": 2, "limit": 2},
         )
     finally:
         conn.close()
@@ -668,7 +668,7 @@ def test_block_loop_owner_input_keeps_decision_wording():
         "reason": "Which API key should this use?",
         "kind": "needs_input",
         "recurrences": 2,
-        "limit": kb.BLOCK_RECURRENCE_LIMIT,
+        "limit": 2,
     }
     msg = _fmt_block_loop(payload)
     assert "needs a human decision" in msg
@@ -767,7 +767,7 @@ def test_block_loop_detected_wakes_the_origin_session(tmp_path, monkeypatch):
         kb._append_event(
             conn, tid, "block_loop_detected",
             {"reason": "needs credentials", "kind": "needs_input",
-             "recurrences": 2, "limit": kb.BLOCK_RECURRENCE_LIMIT},
+             "recurrences": 2, "limit": 2},
         )
     finally:
         conn.close()

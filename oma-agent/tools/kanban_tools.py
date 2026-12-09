@@ -422,14 +422,18 @@ def _require_dict_metadata(metadata: Any) -> None:
 
 
 def _block_options(value: Any, kind: Any) -> list[str] | None:
-    """The answers a ``needs_input`` block offers the human: 2-5 distinct one-line labels of at most 80 characters."""
+    """The answers a ``needs_input`` block offers the human: 1-5 distinct one-line labels of at most 80 characters.
+
+    Each label is a complete answer on its own; the person's pick reaches the worker as nothing but that label, so an
+    answer that needs details from them (a name, a URL, a bio) is left to their free-text reply, never an option.
+    """
     if value is None:
         return None
     _check(kind == "needs_input", "options are only for kind='needs_input'; omit them for other blockers")
     _check(isinstance(value, list) and all(isinstance(item, str) for item in value), "options must be a list of strings")
     labels = [" ".join(_redact(item).split()) for item in value]
-    _check(2 <= len(labels) <= 5 and all(0 < len(label) <= 80 for label in labels),
-           "options must hold 2-5 labels of 1-80 characters each")
+    _check(1 <= len(labels) <= 5 and all(0 < len(label) <= 80 for label in labels),
+           "options must hold 1-5 labels of 1-80 characters each")
     _check(len({label.casefold() for label in labels}) == len(labels), "options must be distinct")
     return labels
 

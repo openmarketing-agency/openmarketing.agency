@@ -30,10 +30,22 @@ def _status(board, task_id):
         return kb.get_task(conn, task_id).status
 
 
-def test_stop_parks_a_ready_task_until_unblocked(board):
+def test_stop_parks_a_ready_task_until_answered(board):
     task = _task(board)
     assert update_workspace_task(board, task, {"action": "stop", "author": "me@x.com"}) == {"status": "blocked"}
-    assert update_workspace_task(board, task, {"action": "unblock"})["status"] == "ready"
+    with connect_closing(board=board) as conn:
+        event = kb.latest_block_event(conn, task)["id"]
+    resumed = update_workspace_task(board, task, {
+        "action": "answer", "author": "me@x.com", "body": "Carry on.", "blockEvent": event})
+    assert resumed["status"] == "ready"
+
+
+def test_a_blocked_task_never_continues_without_an_answer(board):
+    task = _task(board)
+    update_workspace_task(board, task, {"action": "stop", "author": "me@x.com"})
+    with pytest.raises(WorkspaceError) as refused:
+        update_workspace_task(board, task, {"action": "unblock"})
+    assert refused.value.status == 422 and _status(board, task) == "blocked"
 
 
 def test_mark_done_and_archive(board):

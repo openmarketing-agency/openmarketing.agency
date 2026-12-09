@@ -99,7 +99,7 @@ function render(publications: CampaignPublication[], missingTools: { id: string;
   const noop = () => {};
   const panel = createElement(CampaignOverviewPanel, {
     campaignId: "launch", publications, missingTools, agents: { launch__publisher: "Pia" }, update: async () => ({}),
-    blockers, taskCounts, tasks: { comment: async () => ({}), unblock: async () => ({}) },
+    blockers, taskCounts, tasks: { answer: async () => ({}) },
     chat, crew: ["Team lead", "Scout"],
   });
   return renderToStaticMarkup(createElement(AppRouterContext.Provider, {
@@ -191,16 +191,21 @@ test("lists the publications held on the reviewer, newest first, and leaves out 
   assert.equal(issues[0].detail, "The X sign-in expired.");
 });
 
-test("shows the campaign's blocked tasks with the reason and a reply, and held publications linked to their page", () => {
+test("shows the campaign's blocked tasks with the reason, offered answers and a reply, and held publications linked to their page", () => {
   const reason = "I need the brand's pricing page URL before I can write the comparison.";
   const html = render([published, publication({ id: "l-pw", platform: "indielineup", kind: "directory-listing",
     status: "failed", needsPassword: { message: "The saved password was refused." } })], [],
-  { items: [{ board: "campaign-launch", id: "t_8f2a", title: "Write the comparison page", assignee: "launch__publisher", reason }], more: 2 });
+  { items: [{ board: "campaign-launch", id: "t_8f2a", title: "Write the comparison page", assignee: "launch__publisher", reason,
+    latest: "No edits were made yet. ".repeat(8).trim(),
+    block: { event: 7, options: ["Use /pricing", "Skip the comparison"] } }], more: 2 });
+  assert.match(html, /<div class="cmp-block-latest"><p><strong>Latest<\/strong> No edits were made yet\.[^<]*<\/p><\/div><button type="button" class="cmp-block-more">Show all<\/button>/,
+    "a long Latest is clamped on its text, and Show all opens it");
   assert.match(html, /<h2 id="cmp-blocked-h" class="cmp-h2">Blocked<\/h2><span class="cmp-count">4<\/span>/);
   assert.match(html, /<span class="cmp-block-who">Pia<span class="cmp-wchip" data-bad="">Blocked<\/span><\/span><strong class="cmp-block-title">Write the comparison page<\/strong>/);
   assert.match(html, new RegExp(`<p class="cmp-block-why">${reason.replace(/[.']/g, (c) => c === "." ? "\\." : "&#x27;")}<\/p>`));
-  assert.match(html, /href="\/approvals\?task=campaign-launch%2Ft_8f2a"[^>]*>Answer in Approvals</);
-  assert.match(html, />Continue<\/button>/);
+  assert.match(html, /role="group" aria-label="Answers the task offers">[^]*?>Use \/pricing<\/button>[^]*?>Skip the comparison<\/button>/);
+  assert.match(html, />Reply<\/button>/);
+  assert.doesNotMatch(html, />Continue<\/button>|Answer in Approvals/, "a blocked task continues only with an answer");
   assert.match(html, /IndieLineup needs its password[^]*?href="\/approvals\/launch\/l-pw"[^>]*>Add password</);
   assert.match(html, /2 more blocked tasks on the board\./);
   assert.match(html, /href="\/approvals\?campaign=launch"[^>]*>Open in Approvals</);

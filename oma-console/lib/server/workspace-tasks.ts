@@ -45,10 +45,6 @@ export async function operateWorkspaceTask(board: string, id: string, action: Ta
   return z.object({ status: z.string() }).parse(await workspaceRequest(taskPath(board, id), { action, author }, "POST"));
 }
 
-export async function unblockWorkspaceTask(board: string, id: string) {
-  return z.object({ status: z.string() }).parse(await workspaceRequest(taskPath(board, id), { action: "unblock" }, "POST"));
-}
-
 /** A person's answer to a blocked task, a picked option or their own instructions, then the task carries on. */
 export type BlockedTaskAnswer = { option: number } | { body: string };
 
