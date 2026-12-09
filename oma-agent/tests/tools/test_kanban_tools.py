@@ -559,8 +559,8 @@ def test_block_goal_mode_rejects_missing_kind(monkeypatch, tmp_path):
 
 
 def test_block_goal_mode_rejects_disallowed_kind(monkeypatch, tmp_path):
-    """`capability` / `transient` are valid kinds in general but must not
-    let a goal_mode worker exit the loop without going through the judge."""
+    """No kind but `dependency` / `needs_input` lets a goal_mode worker exit
+    the loop without going through the judge."""
     from tools import kanban_tools as kt
     from hermes_cli import kanban_db as kb
     from hermes_cli import kanban_db_connect as kbc
@@ -613,6 +613,22 @@ def test_block_dependency_without_open_parent_is_rekinded(worker_env):
     assert (d["ok"], d["status"], d["block_kind"]) == (True, "blocked", "needs_input")
     assert d["requested_kind"] == "dependency"
     assert "no parent is open" in d["note"]
+
+
+@pytest.mark.parametrize("kind", ["capability", "transient"])
+def test_block_tool_offers_only_dependency_and_needs_input(worker_env, kind):
+    """Workers block on another task or on a person; the board's other kinds stay CLI-only."""
+    from tools import kanban_tools as kt
+    from hermes_cli import kanban_db as kb
+    from hermes_cli import kanban_db_connect as kbc
+
+    d = json.loads(kt._handle_block({"reason": "stuck", "kind": kind, "user_summary": "Work is blocked."}))
+    assert "error" in d and "needs_input" in d["error"]
+    conn = kbc.connect()
+    try:
+        assert kb.get_task(conn, worker_env).status == "running"
+    finally:
+        conn.close()
 
 
 def test_heartbeat_extends_claim_expires(worker_env):

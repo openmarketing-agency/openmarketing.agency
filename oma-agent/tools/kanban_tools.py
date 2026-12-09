@@ -503,6 +503,9 @@ def _task_summary_dict(kb, conn, task) -> dict[str, Any]:
 # --- Goal-mode judge gate ---
 
 _GOAL_MODE_BLOCK_ALLOWED_KINDS = frozenset({"dependency", "needs_input"})
+# The kinds a worker may pass: waiting on another task, or on a person. The board also accepts
+# ``capability``/``transient`` (CLI, older rows); OMA folds both into ``needs_input``.
+_TOOL_BLOCK_KINDS = _GOAL_MODE_BLOCK_ALLOWED_KINDS
 
 
 def _goal_judge_available() -> bool:
@@ -873,10 +876,9 @@ def _handle_block(args: dict, **kw) -> str:
         _require_text(args, "reason", "reason is required — explain what input you need"))
     user_summary = _user_summary(args)
     kind = args.get("kind")
+    _check(kind is None or kind in _TOOL_BLOCK_KINDS, f"kind must be one of {sorted(_TOOL_BLOCK_KINDS)} (or omit it)")
     options = _block_options(args.get("options"), kind)
     with _board(args.get("board")) as (kb, conn):
-        _check(kind is None or kind in kb.VALID_BLOCK_KINDS,
-               f"kind must be one of {sorted(kb.VALID_BLOCK_KINDS)} (or omit it)")
         # The goal loop treats ANY blocked status as terminal, so kanban_block
         # would be an escape hatch around the completion judge: goal_mode tasks
         # may only block on genuine external blockers.
@@ -884,9 +886,8 @@ def _handle_block(args: dict, **kw) -> str:
         # kanban_block is a second exit path out of the goal loop — run_kanban_goal_loop() treats ANY
         # `blocked` status as terminal, identically to `done`, regardless of kind. Without this, a worker
         # that learns kanban_complete is gated can just call kanban_block(reason="anything") to escape the
-        # loop instead. Restrict goal_mode tasks to the kinds that represent a genuine external blocker the
-        # worker cannot resolve itself; `capability` and `transient` (or an unset kind) route back through
-        # kanban_complete, which the judge now gates.
+        # loop instead. Restrict goal_mode tasks to a typed kind (a genuine external blocker the worker
+        # cannot resolve itself); an unset kind routes back through kanban_complete, which the judge gates.
         task = kb.get_task(conn, tid)
         _check(not (task and task.goal_mode and kind not in _GOAL_MODE_BLOCK_ALLOWED_KINDS),
                f"goal_mode tasks can only block with kind in "
