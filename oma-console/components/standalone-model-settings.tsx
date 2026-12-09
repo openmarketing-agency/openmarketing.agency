@@ -65,7 +65,8 @@ export function StandaloneModelSettings({ models, setup = false }: { models: Sta
     startTransition(() => router.refresh());
   }, [actionRevision, router]);
   const current = actionRevision !== supersededRevision ? result.models ?? models : models;
-  const [selection, setSelection] = useState({
+  // Setup starts unselected: the agents' bootstrap model is a placeholder, not the operator's choice.
+  const [selection, setSelection] = useState(setup ? { provider: "", modelId: "", baseUrl: "" } : {
     provider: models.default.provider || models.maintenance.provider,
     modelId: models.default.modelId || models.maintenance.modelId,
     baseUrl: models.default.baseUrl || models.maintenance.baseUrl,
