@@ -44,6 +44,10 @@ Kinds are explained in `references/social-publishing.md`.
 | The comment was deleted, comments are off, or the person is restricted | not now | Finish with the error |
 | The media link isn't public, the file type is wrong, or processing failed | content | Finish with `next_step: revise` |
 | Not a professional account, not linked to a Facebook Page, or a permission is missing | setup | Finish with `next_step: reconnect` |
+| A comment reply or private reply is refused for a missing comment or messaging permission | not allowed | Hand the reply to a person this time; see [Connection limits](#connection-limits) |
+
+## Connection limits
+- Composio's managed Instagram app may not hold Meta's comment-management permission (`instagram_business_manage_comments`), so replies to comments, hiding comments and private replies can fail even though posting works (checked 2026-12-09). Reconnecting doesn't add it. The fix is a Composio auth config with the brand's own Meta app that has the permission approved; until then, posting stays automatic and the refused replies go to a person as one to-do.
 
 ## Public questions
 - Questions about price, stock, sizing, an order, a discount or a complaint get a short public reply that invites the person to message the brand. Don't answer them in full in public.
