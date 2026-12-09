@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { commentOnTask, unblockTask } from "@/app/actions/tasks";
-import { syncCampaignAgentsAction, updateCampaignPublicationAction } from "@/app/actions/workspace";
+import { updateCampaignPublicationAction } from "@/app/actions/workspace";
 import { campaignTone } from "@/app/onboarding/campaign-look";
 import { CampaignDetail } from "@/components/campaign-detail";
 import { CampaignOverviewPanel } from "@/components/campaign-overview";
@@ -99,10 +99,6 @@ async function Detail({ params, searchParams }: Props) {
       dashboard={<CampaignOverviewPanel campaignId={saved.id} publications={published.items} publicationsError={published.error}
         missingTools={tools ? unconnectedTools(tools).map(({ id: tool, name }) => ({ id: tool, name })) : []}
         connectHref={started ? campaignPath(saved.id, "tools") : `/campaigns/${saved.id}/connect`}
-        toolSync={started && tools?.revision ? {
-          revision: tools.revision, running: saved.lifecycleState === "resumed",
-          waiting: Boolean(tools.integrations?.some(({ applied }) => !applied)), sync: syncCampaignAgentsAction,
-        } : undefined}
         agents={agentNames} update={updateCampaignPublicationAction} askDraft={typeof ask === "string" ? ask : undefined}
         blockers={blockers} tasks={{ comment: commentOnTask, unblock: unblockTask }}
         // The campaign's own chat sits in its Overview, as "Ask the agents"; the console shell leaves it out here.

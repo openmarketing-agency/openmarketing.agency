@@ -167,16 +167,32 @@
 .cmp-alert strong { font-family: var(--ds-display); font-size: 17px; font-weight: 800; }
 .cmp-alert span { color: #6a3320; font-size: 14px; line-height: normal; }
 .cmp-alert-go.ds-cushion { height: 40px; padding: 0 16px; border-radius: 13px; font-size: 14px; }
-/* Saved tool changes the agents don't have yet: waiting, not broken, so lemon rather than peach. */
-.cmp-alert.cmp-sync-alert {
-  background: linear-gradient(180deg, var(--harbor-lemon-top) 0%, var(--harbor-lemon) 55%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -2px 0 rgba(10, 37, 48, 0.06), 0 1px 2px var(--harbor-lemon-shade);
+.cmp-alert .cmp-alert-held { margin-top: 4px; font-size: 13px; }
+.cmp-alert-held .ds-quiet-link { font-size: 13px; }
+
+/* The header's tools chip, beside the run state: syncing, a problem, or all connected. It opens the Setup tab. */
+.cmp-tools-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--harbor-top) 0%, var(--harbor) 55%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -2px 0 rgba(10, 37, 48, 0.06), 0 1px 2px var(--harbor-shade);
+  color: var(--ds-ink);
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
 }
-.cmp-sync-alert span { color: var(--ds-body); }
-.cmp-sync-note { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ds-body); font-size: 14px; }
-.cmp-sync-note svg { flex: none; animation: cmp-sync-spin 1.2s linear infinite; }
-@keyframes cmp-sync-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .cmp-sync-note svg { animation: none; } }
+.cmp-tools-chip:hover { filter: brightness(0.98); }
+.cmp-tools-chip:focus-visible { outline: 2px solid var(--ds-ink); outline-offset: 2px; }
+.cmp-tools-chip[data-tint="mint"] { color: #1f6b45; }
+.cmp-tools-chip[data-tint="peach"] { color: #6a3320; }
+.cmp-tools-chip[data-tint="sky"] svg { animation: cmp-tools-spin 1.2s linear infinite; }
+@keyframes cmp-tools-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cmp-tools-chip[data-tint="sky"] svg { animation: none; } }
 
 /* What needs the reviewer on the left, "Ask the agents" on the right, and Activities across the page under both.
    The chat card is as tall as the left column (at least 600px); its transcript scrolls inside it. */

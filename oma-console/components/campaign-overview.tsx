@@ -12,11 +12,11 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, ChevronDown, MessageSquare, Pencil, Send, TriangleAlert } from "lucide-react";
 
 import type { commentOnTask, unblockTask } from "@/app/actions/tasks";
-import type { syncCampaignAgentsAction, updateCampaignPublicationAction } from "@/app/actions/workspace";
+import type { updateCampaignPublicationAction } from "@/app/actions/workspace";
 import { CrewAvatar, Cushion, objects } from "@/components/design-system";
 import { CampaignChatContext, type ChatAbout } from "@/components/campaign-chat-context";
 import { RunView } from "@/components/campaign-run-view";
-import { CampaignToolSyncStatus } from "@/components/campaign-tool-sync";
+import { ToolSyncFailed } from "@/components/campaign-tool-sync";
 import { NativePreview, PlatformMark } from "@/components/native-preview";
 import { PublicationEditor } from "@/components/publication-editor";
 import { useCampaignFeed } from "@/components/use-campaign-feed";
@@ -27,6 +27,7 @@ import {
 import { approvalPath, campaignPath } from "@/lib/console-links";
 import { agentRole } from "@/lib/onboarding-progress";
 import { maxTaskComment, taskHref } from "@/lib/tasks";
+import { useCampaignToolsContext, type CampaignToolsState } from "@/lib/use-campaign-tools-state";
 import type { CampaignPublication } from "@/lib/server/agent-publications";
 import type { CampaignActivityIndex } from "@/lib/server/campaign-activity";
 
@@ -44,7 +45,7 @@ export function draftAbout(item: CampaignPublication, key: number): ChatAbout {
     + `(publication ${item.id}, revision ${item.revision}). It reads:\n${text}\nWhat should change:]` };
 }
 
-export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, connectHref, toolSync, agents, update, blockers, tasks, chat, crew = noCrew, askDraft }: {
+export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, connectHref, agents, update, blockers, tasks, chat, crew = noCrew, askDraft }: {
   campaignId: string;
   publications: CampaignPublication[];
   publicationsError?: string;
@@ -52,8 +53,6 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
   missingTools: { id: string; name: string }[];
   /** Where Connect goes: the connect step before the campaign runs, its Setup tab once it does. */
   connectHref?: string;
-  /** A started campaign's tool changes, so the Overview says when they wait to sync and syncs them when it can. */
-  toolSync?: { revision: string; running: boolean; waiting: boolean; sync: typeof syncCampaignAgentsAction };
   agents: Record<string, string>;
   update: UpdatePublication;
   /** The blocked tasks on the campaign's board, and how many more there are than shown. */
@@ -83,6 +82,9 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
     return () => window.clearTimeout(timer);
   }, []);
   const waiting = waitingForYou(publications);
+  // The campaign's live tools state, once its page has checked; the page's own check until then.
+  const tools = useCampaignToolsContext();
+  const missing = tools?.status.data ? tools.missing.map(({ id, name }) => ({ id, name })) : missingTools;
   const ask = listingAsk(publications);
   const issues = publicationIssues(publications);
   const panel = useMemo(() => ({ crew, expanded, about, toggleExpanded: () => setExpanded((open) => !open) }), [crew, expanded, about]);
@@ -95,10 +97,9 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
 
   const main = trace ? <Trace row={trace} campaignId={campaignId} onBack={() => setTrace(undefined)} /> : (
     <div className="cmp-overview">
-      {missingTools.length > 0 && <ToolsAlert href={connectHref ?? `/campaigns/${campaignId}/connect`} tools={missingTools} />}
-      {toolSync && <CampaignToolSyncStatus campaignId={campaignId} revision={toolSync.revision} started
-        running={toolSync.running} waiting={toolSync.waiting} missing={missingTools.map(({ name }) => name)}
-        sync={toolSync.sync} layout="overview" />}
+      {missing.length > 0 && <ToolsAlert href={connectHref ?? `/campaigns/${campaignId}/connect`} tools={missing}
+        held={tools?.notice?.kind === "waiting" ? tools : undefined} />}
+      <ToolSyncFailed />
       {(blockers.items.length > 0 || blockers.error || issues.length > 0) &&
         <Blocked campaignId={campaignId} blockers={blockers} issues={issues} agents={agents} tasks={tasks} />}
       {ask && <ListingQuestions key={ask.listings.map(({ id, revision }) => `${id}:${revision}`).join()} campaignId={campaignId} ask={ask} update={update} />}
@@ -258,7 +259,8 @@ function IssueRow({ campaignId, issue }: { campaignId: string; issue: Publicatio
   );
 }
 
-function ToolsAlert({ href, tools }: { href: string; tools: { id: string; name: string }[] }) {
+/** Tools that aren't connected. `held`: saved tool changes wait for them, and can sync now instead. */
+function ToolsAlert({ href, tools, held }: { href: string; tools: { id: string; name: string }[]; held?: CampaignToolsState }) {
   const names = tools.length === 1 ? tools[0].name : `${tools.length} tools`;
   return (
     <section className="cmp-alert" role="alert">
@@ -268,6 +270,10 @@ function ToolsAlert({ href, tools }: { href: string; tools: { id: string; name: 
         <strong>{tools.length === 1 ? `${names} isn’t connected` : `${names} aren’t connected`}</strong>
         <span>{tools.length === 1 ? "Connect it, or remove it from the campaign, to start or resume."
           : `${tools.map(({ name }) => name).join(", ")}. Connect them, or remove them from the campaign, to start or resume.`}</span>
+        {held && <span className="cmp-alert-held">
+          Your saved tool changes sync once {tools.length === 1 ? "it’s" : "they’re"} connected.{" "}
+          <button type="button" className="ds-quiet-link" disabled={held.applying} onClick={held.syncNow}>Sync now</button>
+        </span>}
       </div>
       <Cushion asChild tone="navy" className="cmp-alert-go"><Link href={href}>Connect</Link></Cushion>
     </section>

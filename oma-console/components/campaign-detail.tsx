@@ -7,16 +7,18 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Bot, ChartNoAxesColumn, LayoutGrid, Map as MapIcon, Pause, Play, Settings } from "lucide-react";
 
-import { changeCampaignRunAction } from "@/app/actions/workspace";
+import { changeCampaignRunAction, syncCampaignAgentsAction } from "@/app/actions/workspace";
 import { campaignWord } from "@/app/onboarding/campaign-look";
 import { CampaignAgentSync, CampaignPlanEditor } from "@/components/campaign-editors";
 import { CampaignProgress } from "@/components/campaign-progress";
 import { CampaignModeSettings } from "@/components/campaign-mode-settings";
 import { CampaignSettings } from "@/components/campaign-settings";
 import { CampaignTools } from "@/components/campaign-tools";
+import { ToolsChip } from "@/components/campaign-tool-sync";
 import { HarborWord, Cushion, type HarborTone } from "@/components/design-system";
 import { WorkspaceAnalytics } from "@/components/workspace-analytics";
 import { campaignLifecycleLabel } from "@/components/workspace-records";
+import { CampaignToolsContext, useCampaignToolsState } from "@/lib/use-campaign-tools-state";
 import type { CampaignKanbanStatus, CampaignToolConnections, SavedCampaign } from "@/lib/server/agent-workspace";
 
 // The URL names stay as they were, so links the agent builds (?view=overview for the plan) keep working.
@@ -54,7 +56,7 @@ export function CampaignDetail({
   tone: HarborTone;
   /** How many drafts wait for approval, shown on the Overview tab. */
   waiting: number;
-  /** The page's check of the campaign's tools, which the Setup tab starts from. */
+  /** The page's check of the campaign's tools, which the campaign's shared tools state starts from. */
   tools?: CampaignToolConnections;
 }) {
   const query = useSearchParams();
@@ -104,6 +106,11 @@ export function CampaignDetail({
   const { configuration, name, description } = campaign;
   // The server checks the selected sources at start; a legacy MCP record may no longer be active.
   const blocked = Boolean(campaign.integrationConfigInvalid);
+  // One check of the campaign's tools for every tab, which also syncs saved tool changes while the campaign is open.
+  const toolsState = useCampaignToolsState({ campaign, initial: tools, busy: runPending || pausing || blocked, sync: syncCampaignAgentsAction });
+  // Starting or resuming needs every tool connected; the server checks too, this says so before the click.
+  const toolsMissing = !running && toolsState.missing.length > 0;
+  const runBlocked = blocked || toolsMissing;
   const runLabel = running ? "Pause" : installed ? "Resume" : "Start";
 
   function viewLink(nextView: View) {
@@ -114,7 +121,7 @@ export function CampaignDetail({
   }
 
   return (
-    <>
+    <CampaignToolsContext.Provider value={toolsState}>
     {/* As drawn: the breadcrumb in a bar across the page, ruled off above the campaign. */}
     <header className="cmp-topbar">
       <nav className="cmp-crumb" aria-label="Breadcrumb">
@@ -131,14 +138,17 @@ export function CampaignDetail({
           <span className="cmp-status" data-state={deploymentState}>
             {running && <i className="ds-live" aria-hidden="true" />}{deploymentState}
           </span>
-          {configuration && (!running && blocked && !pausing && view !== "tools" ? (
-            <Cushion asChild tone="navy" className="cmp-run"><Link {...viewLink("tools")}>Set up required tools</Link></Cushion>
+          <ToolsChip tools={toolsState} href={viewLink("tools").href} />
+          {configuration && (!running && runBlocked && !pausing && view !== "tools" ? (
+            <Cushion asChild tone="navy" className="cmp-run"><Link {...viewLink("tools")}>
+              {blocked ? "Set up required tools" : `Connect tools to ${installed ? "resume" : "start"}`}
+            </Link></Cushion>
           ) : (
             <form action={runAction} className="cmp-run-form">
               <input type="hidden" name="revision" value={configuration.revision} />
               <input type="hidden" name="state" value={running ? "paused" : "resumed"} />
               <Cushion type="submit" tone={running || pausing ? "white" : "navy"} className="cmp-run"
-                disabled={runPending || pausing || (!running && blocked)}>
+                disabled={runPending || pausing || (!running && runBlocked)}>
                 {running ? <Pause size={15} strokeWidth={2.6} aria-hidden="true" /> : <Play size={15} strokeWidth={2.6} aria-hidden="true" />}
                 {runPending ? (running ? "Pausing…" : "Starting…") : pausing ? "Pausing…" : runLabel}
               </Cushion>
@@ -178,15 +188,15 @@ export function CampaignDetail({
       </>}
       {(view === "tools" || view === "settings") && (
         <div className="set-page">
-          <CampaignTools key={campaign.id} campaign={campaign} initial={tools} disabled={pausing || runPending || blocked} />
+          <CampaignTools key={campaign.id} campaign={campaign} disabled={pausing || runPending || blocked} />
           {configuration ? <>
             <CampaignSettings key={configuration.mode ?? "approve"} campaignId={campaign.id} configuration={configuration}
-              firstStart={!installed} canStart={!blocked && !runPending} running={running} />
+              firstStart={!installed} canStart={!runBlocked && !runPending} running={running} />
             <CampaignModeSettings campaignId={campaign.id} configuration={configuration} installed={installed} running={running} />
           </> : <p className="cmp-problem">Campaign settings are unavailable. Check the agent workspace and reload.</p>}
         </div>
       )}
     </div>
-    </>
+    </CampaignToolsContext.Provider>
   );
 }

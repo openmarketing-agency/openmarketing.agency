@@ -3,7 +3,9 @@ import Module, { createRequire } from "node:module";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { autoSyncDue, composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, maxAutoSyncs, needsConnectStep, toolSourceOptions, toolState, toolStep, toolSyncNotice, toolVia, toolWay } from "../lib/campaign-tools-view";
+import { TriangleAlert } from "lucide-react";
+import { ToolsChip } from "../components/campaign-tool-sync";
+import { autoSyncDue, composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, maxAutoSyncs, needsConnectStep, toolSourceOptions, toolState, toolStep, toolSyncNotice, toolsSummary, toolVia, toolWay } from "../lib/campaign-tools-view";
 import type { CampaignToolConnections, SavedCampaign, ToolIntegration } from "../lib/server/agent-workspace";
 
 const deployment = { instance_id: "host-1", app_id: "wordpress", deployment_id: "site-1", state: "running", url: "https://blog.test/" };
@@ -303,6 +305,25 @@ test("says whether saved tool changes are syncing, failed, or wait for a tool to
   assert.equal(failed?.kind, "failed");
   assert.equal(failed?.text, "Campaign stopped. Sync to try again.");
   assert.equal(failed?.sync, true);
+});
+
+test("the campaign header sums up its tools in one chip", () => {
+  const summary = (changes: Partial<Parameters<typeof toolsSummary>[0]>) => toolsSummary({ checked: true, total: 3, missing: 0, ...changes });
+  assert.equal(summary({ checked: false }), undefined, "nothing before the first check");
+  assert.equal(summary({ total: 0 }), undefined, "a campaign without tools");
+  assert.deepEqual(summary({}), { tone: "mint", label: "Tools connected" });
+  assert.deepEqual(summary({ total: 1 }), { tone: "mint", label: "Tool connected" });
+  assert.deepEqual(summary({ missing: 1 }), { tone: "peach", label: "1 tool not connected" });
+  assert.deepEqual(summary({ missing: 2 }), { tone: "peach", label: "2 tools not connected" });
+  const applying = { kind: "applying", title: "", text: "", sync: false } as const;
+  assert.deepEqual(summary({ missing: 2, notice: applying }), { tone: "sky", label: "Syncing tools…" }, "a sync shows first");
+  assert.deepEqual(summary({ notice: { ...applying, kind: "failed", sync: true } }), { tone: "peach", label: "Tool sync failed" });
+
+  const tools = { status: { loading: false, data: { ...status, revision: "a".repeat(64), integrations: [row] } }, missing: [row],
+    applying: false, refresh() {}, expectSignIn() {}, syncNow() {} };
+  assert.equal(renderToStaticMarkup(createElement(ToolsChip, { tools, href: "/campaigns/demo?view=tools" })),
+    "<a class=\"cmp-tools-chip\" data-tint=\"peach\" href=\"/campaigns/demo?view=tools\">"
+    + renderToStaticMarkup(createElement(TriangleAlert, { size: 13, strokeWidth: 2.6, "aria-hidden": "true" })) + "1 tool not connected</a>");
 });
 
 test("a started campaign, running or paused, opens without the connect step, whatever isn't connected", () => {

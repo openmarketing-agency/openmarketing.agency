@@ -230,13 +230,16 @@ export function autoSyncDue({ started, waiting, connected, revision, busy, apply
 
 const names = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
+/** What a started campaign says about its saved tool changes. */
+export type ToolSyncNotice = { kind: "applying" | "failed" | "waiting"; title: string; text: string; sync: boolean };
+
 /**
  * What a started campaign says about its saved tool changes: they're syncing (or about to), the sync failed, or they
  * wait because a tool isn't connected. Nothing once the agents have them, or before the first start.
  */
 export function toolSyncNotice({ started, waiting, connected, due, apply, running, missing }: {
   started: boolean; waiting: boolean; connected: boolean; due: boolean; apply: ToolsApply; running: boolean; missing: string[];
-}): { kind: "applying" | "failed" | "waiting"; title: string; text: string; sync: boolean } | undefined {
+}): ToolSyncNotice | undefined {
   if (!started || !waiting) return;
   if (apply.applying || due) {
     return { kind: "applying", title: "Syncing tool changes", sync: false,
@@ -253,6 +256,20 @@ export function toolSyncNotice({ started, waiting, connected, due, apply, runnin
         + "changes sync by themselves, or sync now." };
   }
   return { kind: "applying", title: "Syncing tool changes", sync: false, text: "Your tool changes sync in a moment." };
+}
+
+/**
+ * The campaign header's one-line account of its tools: syncing, a failed sync, how many aren't connected, or all
+ * connected. Nothing before the first check answers, or for a campaign without tools.
+ */
+export function toolsSummary({ checked, total, missing, notice }: {
+  checked: boolean; total: number; missing: number; notice?: ToolSyncNotice;
+}): { tone: "sky" | "peach" | "mint"; label: string } | undefined {
+  if (!checked || !total) return;
+  if (notice?.kind === "applying") return { tone: "sky", label: "Syncing tools…" };
+  if (notice?.kind === "failed") return { tone: "peach", label: "Tool sync failed" };
+  if (missing) return { tone: "peach", label: missing === 1 ? "1 tool not connected" : `${missing} tools not connected` };
+  return { tone: "mint", label: total === 1 ? "Tool connected" : "Tools connected" };
 }
 
 /** Composio's Connect page, searched for the tool, so the user lands on the toolkit to sign in to. */
