@@ -138,29 +138,56 @@ export type ActivityDay = { label: string; rows: ActivityRow[] };
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const day = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "short", day: "numeric" });
 const stuckReasons = /error|fail|timeout|timed out|crash|killed|interrupt/i;
-const categoryWork: Record<string, string> = {
-  agent: "Agent session", worker: "Kanban task", cron: "Scheduled run", delegated: "Delegated work", chat: "Campaign chat",
+/** The work a person follows: an agent's own sessions, its Kanban tasks and its scheduled runs. */
+const workCategories = new Set(["agent", "worker", "cron"]);
+/** What an untitled session was doing, in words, while it runs and once it's done. */
+const untitled: Record<string, [string, string]> = {
+  agent: ["Working on the campaign", "Worked on the campaign"],
+  worker: ["Working on a task", "Worked on a task"],
+  cron: ["Running a scheduled check", "Ran a scheduled check"],
 };
+const fileName = /^[\w.-]+\.(?:log|md|json|txt|ya?ml|py|ts|sh)(?:\.\d+)?$/i;
 
 /**
- * The agents' work as a timeline grouped by day, newest first. Campaign chats are left out: they're the
- * conversation in the chat panel, not the agents' work.
+ * Whether an activity entry is work a person would follow. Log files, campaign chats (they're the chat panel) and
+ * sessions an agent handed off to a helper (they show inside the session that started them) are left out.
  */
+export function isWork(entry: CampaignActivityEntry) {
+  return entry.kind === "session" && workCategories.has(entry.category) && !fileName.test(entry.title.trim());
+}
+
+/**
+ * A session's title as a person reads it. A scheduled command such as "oma:campaign-review · Dec 09 11:39" becomes
+ * "Campaign review" (the time is beside it already), and task IDs drop out: "Follow up on completed task t_6e20d499"
+ * reads "Follow up on completed task".
+ */
+export function activityText(entry: CampaignActivityEntry, live: boolean) {
+  const title = entry.title.trim().replace(/\s+/g, " ").replace(/ · [A-Z][a-z]{2} \d{1,2} \d{1,2}:\d{2}$/, "")
+    .replace(/\s*\bt_[0-9a-f]{6,}\b/g, "").trim();
+  const command = /^\/?[a-z0-9_-]+(?::[a-z0-9_-]+)+$/i.exec(title);
+  const words = command ? title.split(":").at(-1)!.replace(/[-_]+/g, " ") : title;
+  if (words) return words[0].toUpperCase() + words.slice(1);
+  const [running, done] = untitled[entry.category] ?? untitled.agent;
+  return live ? running : done;
+}
+
+/** The agents' work as a timeline grouped by day, newest first. */
 export function activityDays(entries: CampaignActivityEntry[], agents: Record<string, string>, now = new Date()): ActivityDay[] {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const days = new Map<string, ActivityRow[]>();
-  const sorted = entries.filter(({ category }) => category !== "chat").sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  const sorted = entries.filter(isWork).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
   for (const entry of sorted) {
     const at = entry.at === null ? null : new Date(entry.at * 1000);
     const start = at && new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
     const label = start === null ? "Earlier" : start === today ? "Today" : start === today - 86_400_000 ? "Yesterday" : day.format(at!);
-    const live = entry.kind === "session" && !entry.status;
-    const role = entry.profile ? agentRole(entry.profile) : "Team lead";
+    // A session without an end is running only while it's still active; one silent for half an hour has stopped.
+    const live = !entry.status && at !== null && now.getTime() - at.getTime() < 30 * 60_000;
+    const role = entry.profile && entry.profile !== "default" ? agentRole(entry.profile) : "Team lead";
     const row: ActivityRow = {
       entry, role, who: (entry.profile && agents[entry.profile]) || role,
       time: live ? "Now" : at ? clock.format(at) : "",
       live, stuck: stuckReasons.test(entry.status),
-      what: entry.title.trim() || categoryWork[entry.category] || "Session",
+      what: activityText(entry, live),
     };
     days.set(label, [...(days.get(label) ?? []), row]);
   }

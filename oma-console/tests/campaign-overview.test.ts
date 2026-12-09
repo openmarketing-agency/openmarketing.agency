@@ -58,25 +58,36 @@ const entry = (fields: Partial<CampaignActivityEntry>): CampaignActivityEntry =>
 });
 
 test("lays the agents' work out by day, newest first, with open sessions marked as now", () => {
-  const now = new Date(2026, 11, 8, 12, 0);
+  const now = new Date(2026, 11, 8, 11, 45);
   const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 30).getTime() / 1000;
   const days = activityDays([
     entry({ ref: "old", at: at(7, 9), title: "Checked yesterday's replies" }),
     entry({ ref: "live", at: at(8, 11), status: "", profile: "launch__responder", title: "Drafting reply 4 of 5" }),
     entry({ ref: "fail", at: at(8, 10), status: "error: sign-in expired", title: "Couldn't post the X reply" }),
     entry({ ref: "chat", category: "chat", at: at(8, 11), title: "You asked about r/sysadmin" }),
-    entry({ ref: "log", kind: "task-log", at: at(8, 8), status: "", title: "" , category: "worker" }),
+    entry({ ref: "helper", category: "delegated", at: at(8, 11), title: "Search r/selfhosted" }),
+    entry({ ref: "review", at: at(8, 9), category: "cron", title: "oma:campaign-review · Dec 08 09:30" }),
+    entry({ ref: "follow", category: "worker", at: at(8, 8), title: "Follow up on completed task t_6e20d499" }),
+    entry({ ref: "task", category: "worker", at: at(8, 8), title: "" }),
+    entry({ ref: "quiet", category: "cron", status: "", at: at(8, 7), title: "" }),
+    entry({ ref: "errors.log", kind: "profile-log", at: at(8, 11), status: "", title: "errors.log", category: "agent" }),
+    entry({ ref: "agent.log", kind: "profile-log", at: at(8, 11), status: "", title: "agent.log", category: "agent" }),
+    entry({ ref: "t1.log", kind: "task-log", at: at(8, 8), status: "", title: "t1 · worker log", category: "worker" }),
   ], { "launch__publisher": "Publisher" }, now);
   assert.deepEqual(days.map(({ label, rows }) => [label, rows.map(({ entry: { ref } }) => ref)]),
-    [["Today", ["live", "fail", "log"]], ["Yesterday", ["old"]]], "campaign chats stay in the chat panel");
-  const [live, fail, log] = days[0].rows;
+    [["Today", ["live", "fail", "review", "follow", "task", "quiet"]], ["Yesterday", ["old"]]],
+    "log files, campaign chats and helper sessions stay out of the feed");
+  const [live, fail, review, follow, task, quiet] = days[0].rows;
   assert.equal(live.time, "Now");
   assert.equal(live.live, true);
   assert.equal(live.who, "Responder", "an agent without a saved name goes by its role");
   assert.equal(fail.stuck, true);
   assert.equal(fail.who, "Publisher");
-  assert.equal(log.live, false, "only a session is live");
-  assert.equal(log.what, "Kanban task");
+  assert.equal(review.what, "Campaign review", "a command name reads as words");
+  assert.equal(follow.what, "Follow up on completed task", "task IDs drop out");
+  assert.equal(task.what, "Worked on a task");
+  assert.equal(quiet.live, false, "a session silent for hours has stopped, even without an end");
+  assert.equal(quiet.what, "Ran a scheduled check");
 });
 
 function render(publications: CampaignPublication[], missingTools: { id: string; name: string }[] = [],

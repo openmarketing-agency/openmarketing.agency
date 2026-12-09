@@ -565,63 +565,6 @@
 .campaign-progress-row { font-size: 0.875rem; }
 .campaign-progress-job-times { font-size: 0.8125rem; }
 
-.campaign-agent-activity {
-  display: grid;
-  gap: 14px;
-  margin-top: 22px;
-  padding: clamp(14px, 2.1vw, 22px);
-  min-width: 0;
-}
-.campaign-agent-activity .campaign-activity-entry { border-radius: 14px; font-size: 14px; font-weight: 600; text-decoration: none; }
-.campaign-agent-activity .campaign-activity-entry:hover:not(:disabled) { background: #faf8f5; color: var(--ds-ink); text-decoration: none; }
-.campaign-activity-controls, .campaign-activity-pager { display: flex; flex-wrap: wrap; gap: 8px 14px; }
-.campaign-activity-controls label { display: grid; flex: 1 1 11rem; gap: 5px; min-width: 0; font-size: 0.875rem; font-weight: 500; }
-.campaign-activity-loading { display: grid; gap: 8px; }
-.campaign-activity-entries { border-top: 1px solid var(--border); }
-.campaign-activity-entries > li { padding: 0; }
-.campaign-activity-entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 6px 12px;
-  width: 100%;
-  min-height: 52px;
-  padding: 10px 6px;
-  color: inherit;
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.campaign-activity-entry:focus-visible { outline-offset: -2px; }
-.campaign-activity-entry > span { min-width: 0; }
-.campaign-activity-entry > time { color: var(--muted); font-size: 0.8125rem; }
-.campaign-activity-detail { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
-.campaign-activity-detail > :is([data-slot="button"], .ds-cushion) { justify-self: start; }
-.campaign-activity-entry-heading { display: grid; gap: 4px; }
-.campaign-activity-entry-heading h3 { margin: 0; font-size: 1rem; }
-.campaign-activity-identity code { font-size: 0.8125rem; }
-.campaign-activity-messages > li { display: grid; gap: 8px; padding: 10px 0; }
-.campaign-activity-messages :is([data-slot="button"], .ds-cushion) { justify-self: start; }
-.campaign-activity-call summary { cursor: pointer; font-size: 0.875rem; }
-.campaign-activity-call[open] summary { margin-bottom: 6px; }
-.campaign-activity-log {
-  margin: 0;
-  padding: 12px;
-  max-height: 25rem;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--raised);
-  font-size: 0.8125rem;
-  line-height: 1.6;
-}
-@media (max-width: 650px) {
-  .campaign-activity-entry { grid-template-columns: minmax(0, 1fr) auto; }
-  .campaign-activity-entry > time { grid-row: 2; }
-  .campaign-activity-entry > svg { grid-column: 2; grid-row: 1 / span 2; }
-}
 
 /* Saved plan */
 .campaign-goal-list, .campaign-step-list { display: grid; gap: 10px; max-width: 72ch; margin: 0; padding: 0; list-style: none; font-size: 0.9375rem; line-height: 1.6; }
@@ -762,7 +705,6 @@
 
 /* Agent-written Markdown in task details and transcripts */
 .campaign-progress-text.doc-prose { white-space: normal; }
-.campaign-activity-markdown { max-height: 32rem; overflow: auto; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; }
 .campaign-coordinator { white-space: nowrap; }
 .campaign-job-editor { display: grid; justify-items: start; gap: 2px; }
 .campaign-job-editor > button { min-height: 44px; }
@@ -851,7 +793,7 @@
 .campaign-progress-row .campaign-progress-pill { color: var(--muted); }
 .campaign-progress-row .campaign-progress-pill:is([data-state="published"], [data-state="queued"], [data-state="approved"]) { color: var(--positive); background: var(--positive-soft); }
 .campaign-progress-row .campaign-progress-pill:is([data-state="failed"], [data-state="pending_approval"], [data-state="rejected"]) { color: var(--warning); background: var(--warning-soft); }
-.campaign-progress + .campaign-agent-activity { margin-top: 26px; }
+.campaign-progress + .cmp-activities { margin-top: 26px; }
 
 @container (max-width: 40rem) {
   .campaign-progress-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -887,9 +829,6 @@
 .campaign-integration-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--muted); font-size: 0.875rem; }
 .campaign-integration-panel a { text-decoration: underline; }
 
-.campaign-activity-log .campaign-log-warning { color: var(--warning); background: var(--warning-soft); }
-.campaign-activity-log .campaign-log-error { color: var(--negative); background: var(--negative-soft); font-weight: 600; }
-.campaign-activity-log .campaign-log-heading { font-weight: 600; }
 
 /* Campaign → Tools: search Composio and add a tool. */
 .campaign-tool-picker { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--ground); }

@@ -43,7 +43,9 @@ export const campaignActivityRun = z.object({
   truncated: z.boolean(),
 });
 
-const listQuery = z.strictObject({ category: category.optional(), agent: workspaceId.optional(), offset });
+// `sessions=1` asks for the agents' work only, without the runtime, cron and worker log files.
+const listQuery = z.strictObject({ category: category.optional(), agent: workspaceId.optional(), offset,
+  sessions: z.literal("1").transform(() => true).optional() });
 const detailQuery = z.strictObject({ kind, profile, ref: reference, offset, view: z.enum(["log", "message", "run"]).optional(),
   format: z.literal("raw").optional(),
   message: z.string().regex(/^\d{1,16}$/).transform(Number).pipe(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).optional(),

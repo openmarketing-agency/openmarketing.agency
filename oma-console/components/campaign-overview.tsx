@@ -465,7 +465,7 @@ function CaughtUp() {
 
 /** The agents' recent work, newest first and grouped by day; older days fold away. */
 function Activities({ campaignId, agents, onOpen }: { campaignId: string; agents: Record<string, string>; onOpen: (row: ActivityRow) => void }) {
-  const state = useCampaignFeed<CampaignActivityIndex>(`/api/campaigns/${encodeURIComponent(campaignId)}/activity?offset=0`, 0);
+  const state = useCampaignFeed<CampaignActivityIndex>(`/api/campaigns/${encodeURIComponent(campaignId)}/activity?offset=0&sessions=1`, 0);
   const days = state?.data ? activityDays(state.data.entries, agents) : [];
   return (
     <section className="cmp-activities" aria-labelledby="cmp-activities-h">
@@ -495,7 +495,7 @@ function Activities({ campaignId, agents, onOpen }: { campaignId: string; agents
   );
 }
 
-function ActivityLog({ rows, onOpen }: { rows: ActivityRow[]; onOpen: (row: ActivityRow) => void }) {
+export function ActivityLog({ rows, onOpen }: { rows: ActivityRow[]; onOpen: (row: ActivityRow) => void }) {
   return (
     <ol className="cmp-log">
       {rows.map((row) => {

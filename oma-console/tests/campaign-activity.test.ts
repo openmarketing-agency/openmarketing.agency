@@ -23,8 +23,9 @@ test("validates activity query shapes and rejects caller-supplied ownership", ()
   assert.deepEqual(campaignActivityQuery.parse({}), { offset: 0 });
   assert.deepEqual(campaignActivityQuery.parse({ category: "worker", agent: "fixture__writer", offset: "30" }),
     { category: "worker", agent: "fixture__writer", offset: 30 });
+  assert.deepEqual(campaignActivityQuery.parse({ sessions: "1" }), { offset: 0, sessions: true }, "the feed can ask for work only");
   for (const query of [
-    { legacySessions: [differentSession] }, { offset: "-1" }, { agent: "../other" },
+    { legacySessions: [differentSession] }, { offset: "-1" }, { agent: "../other" }, { sessions: "yes" },
     { kind: "session", ref: "a", profile: "default", view: "message" },
     { kind: "task-log", ref: "a", profile: "", view: "message", message: "1" },
   ]) assert.equal(campaignActivityQuery.safeParse(query).success, false);

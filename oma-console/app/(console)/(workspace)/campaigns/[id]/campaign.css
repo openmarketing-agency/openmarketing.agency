@@ -1217,3 +1217,9 @@
 @media (prefers-reduced-motion: reduce) {
   .cmp-dcard, .cmp-lrow[data-live] .cmp-ring, .cmp-lrow[data-stuck] .cmp-ring, .agt-dot[data-now], .agt-status i, .agt-pill i { animation: none; }
 }
+
+/* The full Activity view: the Overview's timeline with an agent picker and pages. */
+.cmp-activity-agent { margin-left: auto; }
+.cmp-activity-agent .ds-input { height: 36px; padding: 0 12px; font-size: 13.5px; font-weight: 700; }
+.cmp-activity-pages { display: flex; justify-content: center; gap: 8px; padding-top: 14px; }
+.cmp-activity-pages .ds-cushion { gap: 6px; }
