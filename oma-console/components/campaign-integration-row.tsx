@@ -88,7 +88,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
     if (!step) return;
     if (step.check) return refresh(true);
     if (step.composio) {
-      window.open(composioConnectUrl(row), "_blank", "noopener,noreferrer");
+      window.open(composioConnectUrl(), "_blank", "noopener,noreferrer");
       expectSignIn?.();
       setSignedOut(true);
     }
@@ -273,7 +273,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
         {source === "composio" && row.composio_instant && composioConnected !== true
           && <InstantSetupGuide open summary="Use this tool with Composio Instant" />}
         {source === "composio" && !row.composio_instant && <p>{composioState}. {status.configured
-          ? <a href={composioConnectUrl(row)} target="_blank" rel="noreferrer">Open Composio Connect</a>
+          ? <>In Composio, open Connect, then Apps, and choose {row.name}. <a href={composioConnectUrl()} target="_blank" rel="noreferrer">Open Composio</a></>
           : <Link href="/settings#composio-url">Open Composio settings</Link>}</p>}
         {source === "external-mcp" && !externalChoices.length && <p className="campaign-integration-preview">
           No approved External MCPs. Open <Link href="/external-mcps" prefetch={false}>External MCPs</Link> to add one, then refresh connections.

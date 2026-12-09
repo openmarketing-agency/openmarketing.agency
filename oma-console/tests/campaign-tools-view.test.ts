@@ -74,16 +74,14 @@ test("lists campaign integrations together and opens Composio Connect for missin
     ...props, row: { ...row, explicit: true }, status: missing,
   }));
   assert.doesNotMatch(optedOutWithoutAuth, /Sign in|>Not connected</);
-  // A saved Composio source whose account isn't signed in needs attention, and signing in opens Composio Connect.
+  // A saved Composio source whose account isn't signed in needs attention, and signing in opens the Composio dashboard.
   const bound: ToolIntegration = { ...row, binding: { source: "composio" } };
   const reconnect = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: bound, status: missing }));
-  assert.match(reconnect, /<span>Sign in to the WordPress account OMA should use, then come back here\. <button/);
+  assert.match(reconnect, /<span>In Composio, open Connect, then Apps, choose WordPress and sign in to the account OMA should use\. Then come back here\. <button/);
   assert.match(reconnect, />Needs attention</);
   assert.match(reconnect, /title="Sign in with WordPress">Reconnect<\/button>/);
-  // Composio Connect opens searched for the tool, by its name or else its toolkit slug.
-  assert.equal(composioConnectUrl({ name: "Bing Webmaster Tools", composio: "bing_webmaster_tools" }),
-    "https://dashboard.composio.dev/~/connect/apps?q=Bing+Webmaster+Tools");
-  assert.equal(composioConnectUrl({ name: " ", composio: "toolfound_mcp" }), "https://dashboard.composio.dev/~/connect/apps?q=toolfound+mcp");
+  // Composio's pages sit under the person's own workspace, which OMA doesn't know: link to the dashboard itself.
+  assert.equal(composioConnectUrl(), "https://dashboard.composio.dev");
 
   const connected = renderToStaticMarkup(createElement(CampaignIntegrationRow, { ...props, row: bound }));
   assert.match(connected, /<span>Connected through Composio<\/span>/);

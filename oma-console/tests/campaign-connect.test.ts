@@ -57,7 +57,7 @@ test("shows each needed tool with one way to connect it, and keeps Start shut un
   assert.match(html, /<h2 id="cnx-needed">Needed to start<\/h2>/);
   assert.equal(html.match(/<article class="cnx-card"/g)?.length, 3);
   // YouTube signs in through Composio; WordPress is already running on the user's server; Ghost installs there.
-  assert.match(html, /YouTube<\/strong><p class="cnx-caption">Sign in to the YouTube account OMA should use, then come back here\.<\/p><button[^>]*>Sign in with YouTube</);
+  assert.match(html, /YouTube<\/strong><p class="cnx-caption">In Composio, open Connect, then Apps, choose YouTube and sign in to the account OMA should use\. Then come back here\.<\/p><button[^>]*>Sign in with YouTube</);
   assert.match(html, /data-on="true"[^]*?WordPress<\/strong><p class="cnx-caption">Runs on your server · blog\.local<\/p><span class="cnx-done ds-cushion" data-tone="white">/);
   assert.match(html, /Ghost<\/strong><p class="cnx-caption">We set up Ghost on your own server\.<\/p><a [^>]*href="\/apps\?app=ghost&amp;intent=install&amp;campaign=launch"[^>]*>Install Ghost</);
   assert.doesNotMatch(html, /How to connect/, "a connected tool or a one-way tool has no switch");

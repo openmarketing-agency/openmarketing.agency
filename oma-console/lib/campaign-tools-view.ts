@@ -181,7 +181,7 @@ export function toolStep(row: ToolIntegration, status: CampaignToolConnections, 
       return { note: `Composio has no one-click sign-in for ${name}. Add your own ${name} credentials as a custom auth config in Composio, or remove ${name} from this campaign.`,
         label: "Add your own credentials", href: customAuthGuide };
     }
-    return { note: `Sign in to the ${name} account OMA should use, then come back here.`, label: `Sign in with ${name}`, binding, composio: true };
+    return { note: `In Composio, open Connect, then Apps, choose ${name} and sign in to the account OMA should use. Then come back here.`, label: `Sign in with ${name}`, binding, composio: true };
   }
   const local = localAppPreview(row);
   const apps = (intent: string) => `/apps?${new URLSearchParams({ app: row.id, intent, campaign: campaignId })}`;
@@ -279,8 +279,13 @@ export function toolsSummary({ checked, total, missing, notice }: {
   return { tone: "mint", label: total === 1 ? "Tool connected" : "Tools connected" };
 }
 
-/** Composio's Connect page, searched for the tool, so the user lands on the toolkit to sign in to. */
-export function composioConnectUrl(row: Pick<ToolIntegration, "name" | "composio">) {
-  const query = row.name.trim() || row.composio?.replace(/_/g, " ") || "";
-  return `https://dashboard.composio.dev/~/connect/apps?${new URLSearchParams({ q: query })}`;
+/**
+ * The Composio dashboard. Its pages sit under the person's own workspace (`/<workspace>/~/connect/apps/<toolkit>`),
+ * which OMA doesn't know, so link to the dashboard, which opens in their workspace, and name the page in words.
+ */
+export const composioDashboard = "https://dashboard.composio.dev";
+
+/** Where the person connects a tool in Composio. */
+export function composioConnectUrl() {
+  return composioDashboard;
 }

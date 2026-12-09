@@ -6,9 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { updateCampaignToolAction } from "@/app/actions/workspace";
 import type { CatalogSearch, CatalogTool } from "@/lib/server/agent-workspace";
 import { Cushion } from "@/components/design-system";
-
-export const instantToolsDashboard = "https://dashboard.composio.dev/~/connect/apps?instant=true";
-const composioDashboard = "https://dashboard.composio.dev";
+import { composioDashboard } from "@/lib/campaign-tools-view";
 
 /** Composio Instant is off by default for a project; guide the user through turning it on. */
 export function InstantSetupGuide({ open = false, summary = "How to turn on Composio Instant" }: { open?: boolean; summary?: string }) {
@@ -17,8 +15,8 @@ export function InstantSetupGuide({ open = false, summary = "How to turn on Comp
       <summary>{summary}</summary>
       <p>Instant tools run on Composio’s own accounts, so you don’t connect one. Composio turns Instant off by default.</p>
       <ol>
-        <li>In your Composio project, open <a href={instantToolsDashboard} target="_blank" rel="noreferrer">Instant apps</a> or
-          project Settings, and turn on <strong>Instant Toolkits</strong>.</li>
+        <li>In the <a href={composioDashboard} target="_blank" rel="noreferrer">Composio dashboard</a>, open your project’s
+          Instant apps under Connect, or project Settings, and turn on <strong>Instant Toolkits</strong>.</li>
         <li>Add prepaid balance under Billing in the <a href={composioDashboard} target="_blank" rel="noreferrer">Composio
           dashboard</a>. Each Instant call is charged to it, and calls stop when it runs out.</li>
         <li>Add the tool here and choose <strong>Composio</strong> as its source, then use Sync tools.</li>

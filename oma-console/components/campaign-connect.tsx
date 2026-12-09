@@ -195,7 +195,7 @@ function ConnectCard({ row, status, tone, campaignId, revision, busy, save, remo
     // Choosing Composio first means it's used as soon as the account is signed in.
     if (step.binding) void choose(step.binding);
     if (step.composio) {
-      window.open(composioConnectUrl(row), "_blank", "noopener,noreferrer");
+      window.open(composioConnectUrl(), "_blank", "noopener,noreferrer");
       expectSignIn();
       setSignedOut(true);
     }
