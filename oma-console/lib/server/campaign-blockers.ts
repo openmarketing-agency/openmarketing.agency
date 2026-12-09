@@ -42,7 +42,7 @@ export async function readCampaignBlockers(campaign: { id: string; board: string
         || detail?.userSummary?.trim() || firstParagraph(detail?.body) || blockedReason({ blockReason: "", failure: task.failure });
       const latest = detail && latestWord(detail);
       return { board: found.slug, id: task.id, title: task.title || "Untitled task", assignee: task.assignee, reason,
-        ...(latest && latest !== reason && { latest }) };
+        ...(latest && latest !== reason && { latest }), ...(detail?.block && { block: detail.block }) };
     }));
     return { items, more: Math.max(0, blocked.length - shown) };
   } catch {

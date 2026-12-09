@@ -12,13 +12,13 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { updateCampaignPublicationAction } from "@/app/actions/workspace";
 import { PublicationEditor } from "@/components/publication-editor";
 import { NativePreview, PlatformMark, characterBudget, previewKind } from "@/components/native-preview";
-import { approvalPath, approvalsPath, askAboutDraftPath } from "@/lib/console-links";
+import { approvalPath, approvalsPath, askAboutDraftPath, blockedTaskPath } from "@/lib/console-links";
 import { draftLabels } from "@/lib/campaign-overview";
 import { platformLabels, platformName } from "@/lib/publication-labels";
 import type { CampaignPublication, CampaignPublicationGroup } from "@/lib/server/agent-publications";
-import type { BlockedTasks } from "@/lib/server/blocked-tasks";
+import type { BlockedTask, BlockedTasks } from "@/lib/server/blocked-tasks";
 import { markdownText } from "@/lib/workspace-document";
-import { BlockedTaskList } from "./blocked-tasks";
+import { BlockedTaskItem, BlockedTaskReview, blockedTaskKey } from "./blocked-tasks";
 import { PublicationApproval } from "./publication-approval";
 import { ListingQuestions } from "./listing-questions";
 import { ListingPassword, ListingSignIn } from "./listing-account";
@@ -37,8 +37,14 @@ const isSubmission = ({ kind }: CampaignPublication) => kind === "directory-list
 const numberFormat = new Intl.NumberFormat("en");
 
 type Entry = { campaignId: string; campaignName: string; publication: CampaignPublication };
+/** One row of the list: a draft, or a blocked task that waits on the reviewer the same way. */
+type Item = Entry | { task: BlockedTask };
 
 const entryKey = ({ campaignId, publication }: { campaignId: string; publication: CampaignPublication }) => campaignId + "/" + publication.id;
+const itemKey = (item: Item) => "task" in item ? "task:" + blockedTaskKey(item.task) : entryKey(item);
+const taskAgo = ({ createdAt }: BlockedTask) => createdAt ? ago(new Date(createdAt * 1000).toISOString()) : "";
+/** Blocked tasks first, as the oldest things waiting on the reviewer, then the drafts. */
+const listItems = (tasks: BlockedTask[], drafts: Entry[]): Item[] => [...tasks.map((task) => ({ task })), ...drafts];
 const skipLabels = { paid: "Paid only · skipped", sign_in: "Google/GitHub sign-in only · skipped",
   broken: "Form broken · skipped", captcha: "CAPTCHA · later" } as const;
 const skipNotes = {
@@ -370,37 +376,45 @@ export function ApprovalQueue({ groups, campaign, error, initial, blocked, focus
   const named = initial?.campaignId ?? campaign;
   const [chosen, setChosen] = useState<string>(named && shown.some(({ id }) => id === named) ? named : "all");
   const inCampaign = entries.filter(({ campaignId }) => chosen === "all" || campaignId === chosen);
+  const blockedItems = (blocked?.items ?? []).filter((task) => chosen === "all" || task.campaign?.id === chosen);
   const [platform, setPlatform] = useState("all");
   const platforms = [...new Set(inCampaign.map(({ publication }) => publication.platform))];
   const onPlatform = inCampaign.filter(({ publication }) => platform === "all" || publication.platform === platform);
-  const count = (stage: Stage | "all") => stage === "all" ? onPlatform.length : onPlatform.filter(({ publication }) => stageOf(publication) === stage).length;
+  // A blocked task waits on the reviewer and is on no platform: it lists under "Waiting for you" and "All".
+  const tasksIn = (stage: Stage | "all") => platform === "all" && (stage === "waiting" || stage === "all") ? blockedItems : [];
+  const count = (stage: Stage | "all") => tasksIn(stage).length
+    + (stage === "all" ? onPlatform.length : onPlatform.filter(({ publication }) => stageOf(publication) === stage).length);
   const waiting = count("waiting");
+  const focused = focusTask ? blockedItems.find((task) => blockedTaskKey(task) === focusTask) : undefined;
   const [stage, setStage] = useState<Stage | "all">(linked ? stageOf(linked.publication) : waiting ? "waiting" : "all");
   // The list shows campaign by campaign, so stepping through it goes in the same order.
   const visible = shown.flatMap(({ id }) => order(onPlatform.filter(({ campaignId, publication }) =>
     campaignId === id && (stage === "all" || stageOf(publication) === stage)), stage));
-  const [active, setActive] = useState<string | undefined>(linked && entryKey(linked));
-  const [detail, setDetail] = useState(Boolean(linked));
-  // When the open draft leaves the list (it was approved), the one that took its place opens.
+  const tasks = tasksIn(stage);
+  const items = listItems(tasks, visible);
+  const [active, setActive] = useState<string | undefined>(linked ? entryKey(linked) : focused && itemKey({ task: focused }));
+  const [detail, setDetail] = useState(Boolean(linked || focused));
+  // When the open item leaves the list (it was approved or answered), the one that took its place opens.
   const [lastIndex, setLastIndex] = useState(0);
-  const found = visible.findIndex((entry) => entryKey(entry) === active);
-  const index = found >= 0 ? found : Math.min(lastIndex, visible.length - 1);
-  const current = index >= 0 ? visible[index] : undefined;
+  const found = items.findIndex((item) => itemKey(item) === active);
+  const index = found >= 0 ? found : Math.min(lastIndex, items.length - 1);
+  const current = index >= 0 ? items[index] : undefined;
   if (found >= 0 && found !== lastIndex) setLastIndex(found);
   const listPath = approvalsPath(chosen === "all" ? undefined : chosen);
   const multiple = shown.length > 1;
-  const blockedItems = (blocked?.items ?? []).filter((task) => chosen === "all" || task.campaign?.id === chosen);
   const draftsWaiting = entries.filter(({ publication }) => awaitsReviewer(publication)).length;
+  const tasksOf = (campaignId: string) => (blocked?.items ?? []).filter((task) => task.campaign?.id === campaignId).length;
 
   // The address bar always names what is open, so it can be copied and sent to someone.
-  const show = useCallback((entry: Entry | undefined) => {
-    window.history.replaceState(null, "", entry ? approvalPath(entry.campaignId, entry.publication.id) : listPath);
+  const show = useCallback((item: Item | undefined) => {
+    window.history.replaceState(null, "", !item ? listPath
+      : "task" in item ? blockedTaskPath(item.task.board, item.task.id) : approvalPath(item.campaignId, item.publication.id));
   }, [listPath]);
 
-  const open = useCallback((entry: Entry) => {
-    setActive(entryKey(entry));
+  const open = useCallback((item: Item) => {
+    setActive(itemKey(item));
     setDetail(true);
-    show(entry);
+    show(item);
   }, [show]);
 
   function filter(update: () => void) {
@@ -425,14 +439,14 @@ export function ApprovalQueue({ groups, campaign, error, initial, blocked, focus
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest("input, textarea, select, [contenteditable], dialog")) return;
       const step = event.key === "j" ? 1 : event.key === "k" ? -1 : 0;
-      const next = step && visible[index + step];
+      const next = step && items[index + step];
       if (!next) return;
       event.preventDefault();
       open(next);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [visible, index, open]);
+  }, [items, index, open]);
 
   const listGroups = chosen === "all" && multiple
     ? shown.map((group) => ({ group, items: visible.filter(({ campaignId }) => campaignId === group.id) }))
@@ -452,15 +466,15 @@ export function ApprovalQueue({ groups, campaign, error, initial, blocked, focus
         </div>
       </header>
       {error && <p role="alert" className="ds-problem">{error}</p>}
-      {blocked && <BlockedTaskList blocked={blocked} items={blockedItems} focus={focusTask} />}
+      {blocked?.error && <p role="alert" className="ds-problem">{blocked.error}</p>}
 
-      {shown.length > 0 && <>
-        <div className="aq-filters">
+      {(shown.length > 0 || blockedItems.length > 0) && <>
+        {shown.length > 0 && <div className="aq-filters">
           {multiple && <div className="aq-chips" role="group" aria-label="Campaign">
             <Chip pressed={chosen === "all"} onClick={() => filter(() => { setChosen("all"); setPlatform("all"); window.history.replaceState(null, "", approvalsPath()); })}
-              count={draftsWaiting} hot>All campaigns</Chip>
+              count={draftsWaiting + (blocked?.items.length ?? 0)} hot>All campaigns</Chip>
             {shown.map((group) => {
-              const pending = group.items.filter(awaitsReviewer).length;
+              const pending = group.items.filter(awaitsReviewer).length + tasksOf(group.id);
               return <Chip key={group.id} pressed={chosen === group.id} count={pending || undefined} hot
                 onClick={() => filter(() => { setChosen(group.id); setPlatform("all"); window.history.replaceState(null, "", approvalsPath(group.id)); })}>
                 {group.name}</Chip>;
@@ -481,10 +495,22 @@ export function ApprovalQueue({ groups, campaign, error, initial, blocked, focus
                 <PlatformMark platform={name} size={15} />{directoryName(name)}</Chip>)}
             </div>}
           </div>
-        </div>
+        </div>}
 
         <div className="approval-workspace">
-          <nav className="approval-list" aria-label="Drafts">
+          <nav className="approval-list" aria-label="Waiting items">
+            {tasks.length > 0 && <section className="approval-group" aria-labelledby="approval-group-blocked">
+              <h2 id="approval-group-blocked">Blocked tasks<span>{tasks.length + (blocked?.more ?? 0)}</span></h2>
+              <ul>
+                {tasks.map((task) => <li key={blockedTaskKey(task)}>
+                  <BlockedTaskItem task={task} when={taskAgo(task)} current={Boolean(current && "task" in current && current.task === task)}
+                    onOpen={() => open({ task })} />
+                </li>)}
+              </ul>
+              {(blocked?.more ?? 0) > 0 && <p className="aq-blocked-more">
+                {blocked?.more} more blocked {blocked?.more === 1 ? "task" : "tasks"}. Answer these first and the rest show up here.
+              </p>}
+            </section>}
             {listGroups.map(({ group, items }) => (
               <section className="approval-group" key={group.id} aria-labelledby={"approval-group-" + group.id}>
                 {(chosen === "all" && multiple) && <h2 id={"approval-group-" + group.id}>{group.name}<span>{items.length}</span></h2>}
@@ -520,15 +546,20 @@ export function ApprovalQueue({ groups, campaign, error, initial, blocked, focus
                   href={`/approvals?campaign=${group.id}&before=${group.nextCursor}`}>Older drafts</Link></Cushion>}
               </section>
             ))}
-            {!visible.length && <p className="approval-list-empty">{stage === "waiting" ? "Nothing waiting for you here." : "No drafts here."}</p>}
-            {visible.length > 1 && <p className="aq-keys" aria-hidden="true"><kbd>J</kbd> <kbd>K</kbd> to move through the list</p>}
+            {!items.length && <p className="approval-list-empty">{stage === "waiting" ? "Nothing waiting for you here." : "No drafts here."}</p>}
+            {items.length > 1 && <p className="aq-keys" aria-hidden="true"><kbd>J</kbd> <kbd>K</kbd> to move through the list</p>}
           </nav>
 
-          {current
+          {current && "task" in current
+            ? <BlockedTaskReview key={itemKey(current)} task={current.task} when={taskAgo(current.task)}
+              position={{ index, total: items.length }}
+              onMove={(step) => { const next = items[index + step]; if (next) open(next); }}
+              onBack={() => { setDetail(false); show(undefined); }} />
+            : current
             ? <PublicationReview key={entryKey(current)} campaignId={current.campaignId} publication={current.publication}
               campaignName={chosen === "all" && multiple ? current.campaignName : undefined}
-              position={{ index, total: visible.length }}
-              onMove={(step) => { const next = visible[index + step]; if (next) open(next); }}
+              position={{ index, total: items.length }}
+              onMove={(step) => { const next = items[index + step]; if (next) open(next); }}
               onBack={() => { setDetail(false); show(undefined); }} />
             : <CaughtUp stage={stage} others={entries.length > 0} onAll={() => filter(() => setStage("all"))} />}
         </div>

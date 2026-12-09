@@ -110,18 +110,25 @@ try:
                 assert [(item["author"], item["body"]) for item in detail["comments"]] == [
                     ("operator@example.test", "The brief is now approved."),
                 ]
-                assert request(address, path, {"action": "unblock"}) == (200, {"status": "ready"})
-                assert request(address, path, {"action": "unblock"})[0] == 409
+                assert request(address, path, {"action": "unblock"})[0] == 422, "a blocked task continues only with an answer"
+
+                def answer(body):
+                    event = request(address, path)[1]["block"]["event"]
+                    return {"action": "answer", "author": "operator@example.test", "body": body, "blockEvent": event}
+
+                go = answer("Go ahead.")
+                assert request(address, path, go) == (200, {"status": "ready", "answer": "Go ahead."})
+                assert request(address, path, go)[0] == 409
                 assert request(address, path)[1]["task"]["status"] == "ready"
                 with connect_closing(board=primary) as connection:
                     assert kanban_db.block_task(connection, blocked_task, reason="Waiting for the brief")
                     kanban_db.link_tasks(connection, task_id, blocked_task)
                 assert request(address, path)[1]["blockReason"] == "Waiting for the brief"
-                assert request(address, path, {"action": "unblock"}) == (200, {"status": "todo"})
+                assert request(address, path, answer("The brief is in.")) == (200, {"status": "todo", "answer": "The brief is in."})
                 with connect_closing(board=primary) as connection:
                     saved = kanban_db.get_task(connection, blocked_task)
                     assert saved is not None and saved.status == "todo"
-                    assert len(kanban_db.list_comments(connection, blocked_task)) == 1
+                    assert len(kanban_db.list_comments(connection, blocked_task)) == 3
             finally:
                 server.shutdown()
                 worker.join()
@@ -129,4 +136,4 @@ finally:
     for slug in boards:
         kanban_db.remove_board(slug, archive=False)
 
-print("Campaign and workspace task reads, comments, and dependency-aware unblocking passed")
+print("Campaign and workspace task reads, comments, and dependency-aware answering passed")

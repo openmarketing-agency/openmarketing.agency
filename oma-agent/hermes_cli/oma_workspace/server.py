@@ -2463,12 +2463,12 @@ def operate_workspace_task(conn, task, action, author):
 
     task_id = task.id
     if action == "stop":
-        # Stop the worker, then park the card so the dispatcher doesn't start it again. Unblock resumes it.
+        # Stop the worker, then park the card so the dispatcher doesn't start it again. An answer resumes it.
         if task.status not in {"running", "ready"}:
             raise WorkspaceError(409, "Only a running or ready task can be stopped.")
         if task.status == "running":
             kanban_db.reclaim_task(conn, task_id, reason=f"Stopped from the Console by {author}.")
-        if not kanban_db.block_task(conn, task_id, reason=f"Stopped from the Console by {author}. Unblock to resume."):
+        if not kanban_db.block_task(conn, task_id, reason=f"Stopped from the Console by {author}. Tell it how to continue to resume."):
             raise WorkspaceError(409, "This task changed before it could be stopped. Refresh and check its status.")
     elif action == "complete":
         if task.status not in {"running", "ready", "blocked", "review", "todo"}:
@@ -2494,11 +2494,11 @@ def update_workspace_task(slug, task_id, request, *, require_blocked=False):
     if not isinstance(request, dict):
         raise WorkspaceError(422, "Invalid task update.")
     comment = request.get("action") == "comment" and set(request) == {"action", "author", "body"}
-    unblock = request == {"action": "unblock"}
+    # A blocked task continues only with a person's answer (a picked option or their instructions), never bare.
     answer = request.get("action") in {"choose", "answer"}
     operator = request.get("action") in {"stop", "complete", "archive"} and set(request) == {"action", "author"}
     body, author = string(request.get("body")).strip(), string(request.get("author")).strip()
-    if not (unblock or answer or (comment and 0 < len(body) <= 4000 and 0 < len(author) <= 254)
+    if not (answer or (comment and 0 < len(body) <= 4000 and 0 < len(author) <= 254)
             or (operator and 0 < len(author) <= 254)):
         raise WorkspaceError(422, "Invalid task update.")
     if not kanban_db.board_exists(slug) or kanban_db.read_board_metadata(slug).get("archived"):
@@ -2523,14 +2523,7 @@ def update_workspace_task(slug, task_id, request, *, require_blocked=False):
                 raise WorkspaceError(404, "Task not found on this board.")
             if operator:
                 return operate_workspace_task(conn, task, request["action"], author)
-            if answer:
-                return answer_blocked_task(conn, task_id, request)
-            # Use the native unblock operation rather than forcing Ready: it rechecks dependencies
-            # and won't overwrite a task that another operator already resumed.
-            if task.status != "blocked" or not kanban_db.unblock_task(conn, task_id):
-                raise WorkspaceError(409, "This task is no longer blocked. Refresh the list and check its status.")
-            updated = kanban_db.get_task(conn, task_id)
-            return {"status": updated.status if updated else ""}
+            return answer_blocked_task(conn, task_id, request)
     except sqlite3.Error:
         raise WorkspaceError(503, "Could not confirm the task update. Refresh the list before retrying.") from None
 

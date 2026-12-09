@@ -207,12 +207,16 @@ KANBAN_BLOCK_SCHEMA = _schema(
         "options": {
             "type": "array",
             "items": {"type": "string", "maxLength": 80},
-            "minItems": 2,
+            "minItems": 1,
             "maxItems": 5,
             "description": (
-                "Only with kind='needs_input': the answers the human can pick from, as short labels "
+                "Only with kind='needs_input': the answers the human can pick with one click, as short labels "
                 "(e.g. ['Use the blue logo', 'Use the green logo']). Their pick resumes the task and "
-                "reaches you as a comment 'Chose: \"<label>\"'. Omit when the answer is open-ended."
+                "reaches you only as a comment 'Chose: \"<label>\"', so every label must be a complete answer. "
+                "Never offer an answer that needs details from them (a name, URL, bio, text to write): they "
+                "can always type their own reply instead, and that covers it. "
+                "One option is fine (e.g. ['Keep the brand byline']) when the alternative needs their details. "
+                "Omit when every answer is open-ended."
             ),
         },
     },

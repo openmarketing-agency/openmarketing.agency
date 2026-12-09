@@ -87,9 +87,15 @@ def test_a_stale_or_unknown_pick_changes_nothing(worker):
         assert not any(comment.body.startswith("Chose:") for comment in kb.list_comments(conn, worker))
 
 
+def test_a_single_complete_answer_can_be_offered(worker):
+    assert "error" not in _block(kind="needs_input", options=["Keep the brand byline"])
+    assert _detail(worker)[1]["block"]["options"] == ["Keep the brand byline"]
+
+
 @pytest.mark.parametrize("extra", [
     {"kind": "dependency", "options": CHOICES},
-    {"kind": "needs_input", "options": ["Only one"]},
+    {"kind": "needs_input", "options": []},
+    {"kind": "needs_input", "options": [f"Choice {n}" for n in range(6)]},
     {"kind": "needs_input", "options": ["Same", "same"]},
     {"kind": "needs_input", "options": ["x" * 81, "y"]},
 ])

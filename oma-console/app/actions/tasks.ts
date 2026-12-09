@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/dal";
 import { maxTaskComment, taskComment, taskStatusLabel, type TaskActionResult } from "@/lib/tasks";
 import { WorkspaceRequestError } from "@/lib/server/agent-workspace";
 import {
-  answerWorkspaceTask, operateWorkspaceTask, postTaskComment, unblockWorkspaceTask, type BlockedTaskAnswer, type TaskOperation,
+  answerWorkspaceTask, operateWorkspaceTask, postTaskComment, type BlockedTaskAnswer, type TaskOperation,
 } from "@/lib/server/workspace-tasks";
 
 const uncertainUpdate = "Couldn’t confirm the task update. Refresh the list before retrying.";
@@ -26,18 +26,6 @@ export async function commentOnTask(board: string, id: string, _previous: TaskAc
     await postTaskComment(board, id, body.data, user.email);
     revalidatePath("/tasks");
     return { message: "Comment posted." };
-  } catch (error) {
-    return { error: error instanceof WorkspaceRequestError && error.status < 500 ? error.message : uncertainUpdate };
-  }
-}
-
-/** Continue a blocked task without an answer. */
-export async function unblockTask(board: string, id: string): Promise<TaskActionResult> {
-  await requireUser();
-  try {
-    const { status } = await unblockWorkspaceTask(board, id);
-    revalidateTasks();
-    return { message: status ? `The task continues. Status: ${taskStatusLabel(status)}.` : "The task continues." };
   } catch (error) {
     return { error: error instanceof WorkspaceRequestError && error.status < 500 ? error.message : uncertainUpdate };
   }
@@ -64,7 +52,7 @@ export async function answerBlockedTask(board: string, id: string, blockEvent: n
 }
 
 const operated: Record<TaskOperation, string> = {
-  stop: "Task stopped. It waits in Approvals until you continue it.", complete: "Task marked done.", archive: "Task archived.",
+  stop: "Task stopped. It waits in Approvals until you tell it how to continue.", complete: "Task marked done.", archive: "Task archived.",
 };
 
 export async function operateTask(board: string, id: string, action: TaskOperation): Promise<TaskActionResult> {
