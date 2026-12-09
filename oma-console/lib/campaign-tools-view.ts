@@ -167,6 +167,11 @@ export type ToolStep = { note: string; label: string; href?: string; binding?: I
 /** Composio's guide to connecting a toolkit it has no managed sign-in for, with the person's own credentials. */
 export const customAuthGuide = "https://docs.composio.dev/docs/custom-auth-configs";
 
+/** Composio's page for one toolkit, which walks through creating the developer app and auth config for it. */
+export function toolkitAuthGuide(slug: string | null | undefined) {
+  return slug && /^[a-z0-9_]+$/.test(slug) ? `https://docs.composio.dev/toolkits/${slug}` : customAuthGuide;
+}
+
 export function toolStep(row: ToolIntegration, status: CampaignToolConnections, campaignId: string, way: ToolWay): ToolStep {
   const name = row.name;
   if (way === "connect") {
@@ -179,7 +184,7 @@ export function toolStep(row: ToolIntegration, status: CampaignToolConnections, 
     }
     if (row.connectable === false) {
       return { note: `Composio has no one-click sign-in for ${name}. Add your own ${name} credentials as a custom auth config in Composio, or remove ${name} from this campaign.`,
-        label: "Add your own credentials", href: customAuthGuide };
+        label: "Add your own credentials", href: toolkitAuthGuide(row.composio) };
     }
     return { note: `In Composio, open Connect, then Apps, choose ${name} and sign in to the account OMA should use. Then come back here.`, label: `Sign in with ${name}`, binding, composio: true };
   }

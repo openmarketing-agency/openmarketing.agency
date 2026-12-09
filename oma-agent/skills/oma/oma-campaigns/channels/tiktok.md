@@ -17,6 +17,11 @@ The publisher uses the campaign's authorized official connector and the account 
 - Captions are at most 2,200 characters. Links in captions don't work.
 - TikTok pulls media only from a domain or URL prefix verified in the connected app, so use a link the brand hosts there; preview files and other hosts are refused.
 
+## Connection
+Composio has no managed sign-in for TikTok, so the brand connects its own app once: a TikTok developer app with Content Posting API access, approved by TikTok for direct posting, with the brand's media domain verified, added in Composio as a custom auth config ([setup](https://docs.composio.dev/toolkits/tiktok)), then signed in from **Campaign → Tools**. After that, posting is as automatic as on any other connected channel.
+- Until it's connected, leave TikTok out of `integrations` (campaign creation refuses it) and say in the campaign proposal, once, that TikTok starts when the brand adds its app in Campaign → Tools. Put the effort on connected channels meanwhile; never create a card or a person step for the connection.
+- When a later review finds TikTok connected and added to the campaign, start its plan step then.
+
 ## When the platform says no
 Kinds are explained in `references/social-publishing.md`.
 

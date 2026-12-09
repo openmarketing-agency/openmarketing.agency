@@ -21,6 +21,11 @@ Checked 2026-11-23.
 - Posts over 280 characters need X Premium on the connected account; OMA warns when a draft is longer.
 - Links reduce reach: put the link in a reply to your own post.
 
+## Connection
+Composio has no managed sign-in for X, so the brand connects its own app once: an X developer app (a Web App, Automated App or Bot with OAuth 2.0), on an X API access level that allows the posting and reading the plan needs, added in Composio as a custom auth config ([setup](https://docs.composio.dev/toolkits/twitter)), then signed in from **Campaign → Tools**. After that, posting is as automatic as on any other connected channel.
+- Until it's connected, leave X out of `integrations` (campaign creation refuses it) and say in the campaign proposal, once, that X starts when the brand adds its app in Campaign → Tools. Put the effort on connected channels meanwhile; never create a card or a person step for the connection.
+- When a later review finds X connected and added to the campaign, start its plan step then.
+
 ## Profile
 - Name, bio, location, website, profile picture and header are set only through X's v1.1 profile endpoints (`account/update_profile`, `account/update_profile_image`, `account/update_profile_banner`), which need OAuth 1.0a user keys. Composio's X toolkit connects with OAuth 2.0 only and has no profile action, so these calls return 403 "You are not permitted to use OAuth2 on this endpoint" and no reconnect changes that (checked 2026-12-09).
 - Profile edits are therefore a person step: the exact text per field, the profile picture (400x400) and the header (1500x500).
