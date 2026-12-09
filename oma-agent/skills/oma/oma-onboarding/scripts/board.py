@@ -141,6 +141,8 @@ class Graph:
 def _yaml() -> YAML:
     yaml = YAML(typ="safe", pure=True)
     yaml.default_flow_style = False
+    # The writer wraps a plain key longer than the line width onto a second line, which no YAML reader accepts.
+    yaml.width = 4096
     return yaml
 
 
@@ -153,6 +155,12 @@ def _dump(path: Path, data: dict) -> None:
     temp = path.with_name(path.name + ".part")
     with temp.open("w", encoding="utf-8") as stream:
         _yaml().dump(data, stream)
+    # Every reader of this file (the Console's progress poll included) fails on unreadable YAML: keep the old file.
+    try:
+        _yaml().load(temp.read_text(encoding="utf-8"))
+    except YAMLError:
+        temp.unlink()
+        raise SystemExit(f"ERROR: {path.name} would not read back as YAML; the saved copy was kept") from None
     temp.replace(path)
 
 
@@ -665,6 +673,9 @@ def _workstream_problems(area: str, workstreams: object) -> list[str]:
         if not isinstance(decision, dict) or decision.get("decision") not in WORKSTREAM_DECISIONS:
             problems.append(f"{where}.{name} must be one of {', '.join(WORKSTREAM_DECISIONS)}")
             continue
+        if set(decision) - {"decision", "reason"}:
+            problems.append(f"{where}.{name} has only `decision` and `reason`; put the reason in double quotes")
+            continue
         selected += decision["decision"] == "selected"
         if decision["decision"] != "selected" and not _nonblank(decision.get("reason")):
             problems.append(f"{where}.{name} is {decision['decision']}; give its `reason`")
@@ -714,13 +725,29 @@ def _seo_problems(seo: object, plan: list[dict]) -> list[str]:
     return problems
 
 
+def _cut_text(value: object, where: str) -> list[str]:
+    """An unquoted comma inside ``{...}`` cuts text into a key with no value, and YAML loads that without an error."""
+    if isinstance(value, list):
+        return [problem for n, item in enumerate(value) for problem in _cut_text(item, f"{where}[{n}]")]
+    if not isinstance(value, dict):
+        return []
+    problems = []
+    for key, item in value.items():
+        if item is None and isinstance(key, str) and " " in key.strip():
+            problems.append(f"`{where}` has the text '{key[:60]}' as a key: put each name, description, rationale "
+                            "and reason in double quotes so its commas stay in the text")
+        else:
+            problems.extend(_cut_text(item, f"{where}.{key}"))
+    return problems
+
+
 def campaigns(graph: Graph, plan_path: Path, *, require_seo_coverage: bool = False) -> dict:
     """Save the playbook's campaigns as drafts in ``oma/campaigns/``: a name, a description, and the agents' roles."""
     proposal = _load(plan_path)
     plan = proposal.get("campaigns") if isinstance(proposal, dict) else None
     seo = proposal.get("seo") if isinstance(proposal, dict) else None
     comprehensive = isinstance(seo, dict) and seo.get("tier") == "comprehensive"
-    problems = _plan_problems(plan, MAX_CAMPAIGN_SLOTS if comprehensive else CAMPAIGN_SLOTS)
+    problems = _cut_text(proposal, "plan") or _plan_problems(plan, MAX_CAMPAIGN_SLOTS if comprehensive else CAMPAIGN_SLOTS)
     if not problems and (require_seo_coverage or "seo" in proposal):
         problems = _seo_problems(proposal.get("seo"), plan)
     if problems:
