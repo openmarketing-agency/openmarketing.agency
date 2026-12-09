@@ -496,6 +496,27 @@ test('enrollment enables an isolated connector before public Console provisionin
   } finally { enrollment(); }
 }));
 
+test.skipIf(process.geteuid?.() === 0)('the connector runs as root unless the daemon denies root the owner-only token', () => fixture(async f => {
+  const { oma, docker, calls } = f;
+  const initial = resolveNativeSettings({});
+  const edge = await enrolledFixture(f);
+  const enrollment = await edge.enroll();
+  const connectorUser = () => flag(calls.filter(call => call.includes('--token-file')).at(-1)!, '--user');
+  try {
+    await startEnrolledConnector(oma, docker, initial);
+    expect(connectorUser()).toBe('0:0');
+    const probe = calls.find(call => call[0] === 'run' && call.includes('head'))!;
+    expect(probe).toEqual(expect.arrayContaining(['--rm', '--network', 'none', '--cap-drop', 'ALL', '--read-only', HELPER_IMAGE]));
+    expect(flag(probe, '--user')).toBe('0:0');
+    await stopManagedConnector(oma, docker);
+    edge.denyRootTokenRead();
+    await startManagedConnector(oma, docker, initial);
+    expect(edge.running()).toBe(true);
+    expect(connectorUser()).toBe(`${process.geteuid!()}:${process.getegid!()}`);
+    expect(calls.some(call => call.includes(fixtureToken))).toBe(false);
+  } finally { enrollment(); }
+}));
+
 test('only matching applied platform-locked HTTPS can publish on the enrolled listener', () => fixture(async f => {
   const { oma, docker } = f;
   const initial = resolveNativeSettings({});
@@ -566,7 +587,7 @@ async function enrolledFixture({ oma, respond, networks }: ConnectorFixture) {
   let connector: { Id: string; Name: string; State: { Running: boolean; StartedAt: string } } | undefined;
   let namespace: { Id: string; Name: string } | undefined, peer: string;
   const logs: string[] = [], probedHosts: string[] = [];
-  let firewallDenied = false, unavailableChecks = 0, onReady: (() => void) | undefined;
+  let firewallDenied = false, rootTokenDenied = false, unavailableChecks = 0, onReady: (() => void) | undefined;
   respond(args => {
     const [command, verb, name] = args;
     if (command === 'ps') return { stdout: traefik.Id };
@@ -622,6 +643,7 @@ async function enrolledFixture({ oma, respond, networks }: ConnectorFixture) {
         ...(routed ? { RouterName: 'oma-enrolled-console@file' } : {}) }));
       return { code: 1 };
     }
+    if (command === 'run' && args.includes('head')) return rootTokenDenied ? { code: 1, stderr: 'head: /run/oma-cloudflared-token: Permission denied' } : {};
     if (command === 'run' && (args.includes('tar') || args.includes('sh'))) return {};
     if (command === 'run' && args.includes('NET_ADMIN')) return firewallDenied ? { code: 1, stderr: 'test firewall denied' } : {};
     if (command === 'logs') return { stdout: logs.join('\n') };
@@ -648,7 +670,7 @@ async function enrolledFixture({ oma, respond, networks }: ConnectorFixture) {
   return { staticFile, routeFile, reserve, probedHosts, running: () => !!connector, namespaceRunning: () => !!namespace,
     onReadiness: (callback: () => void) => { onReady = callback; },
     readyAfter: (failedChecks: number) => { unavailableChecks = failedChecks; }, allowFirewall: () => { firewallDenied = false; },
-    denyFirewall: () => { firewallDenied = true; }, async enroll() {
+    denyFirewall: () => { firewallDenied = true; }, denyRootTokenRead: () => { rootTokenDenied = true; }, async enroll() {
     const module = await import('../src/hosting-enrollment');
     const read = spyOn(module, 'readHostingEnrollment').mockReturnValue({ installationId: 'fixture-installation', provisioningUrl: 'https://hosting.example.test' });
     const token = spyOn(module, 'readHostingConnectorToken').mockReturnValue(fixtureToken);
