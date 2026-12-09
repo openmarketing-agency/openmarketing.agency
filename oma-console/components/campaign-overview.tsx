@@ -12,10 +12,11 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, ChevronDown, MessageSquare, Pencil, Send, TriangleAlert } from "lucide-react";
 
 import type { commentOnTask, unblockTask } from "@/app/actions/tasks";
-import type { updateCampaignPublicationAction } from "@/app/actions/workspace";
+import type { syncCampaignAgentsAction, updateCampaignPublicationAction } from "@/app/actions/workspace";
 import { CrewAvatar, Cushion, objects } from "@/components/design-system";
 import { CampaignChatContext, type ChatAbout } from "@/components/campaign-chat-context";
 import { RunView } from "@/components/campaign-run-view";
+import { CampaignToolSyncStatus } from "@/components/campaign-tool-sync";
 import { NativePreview, PlatformMark } from "@/components/native-preview";
 import { PublicationEditor } from "@/components/publication-editor";
 import { useCampaignFeed } from "@/components/use-campaign-feed";
@@ -43,7 +44,7 @@ export function draftAbout(item: CampaignPublication, key: number): ChatAbout {
     + `(publication ${item.id}, revision ${item.revision}). It reads:\n${text}\nWhat should change:]` };
 }
 
-export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, connectHref, agents, update, blockers, tasks, chat, crew = noCrew, askDraft }: {
+export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, connectHref, toolSync, agents, update, blockers, tasks, chat, crew = noCrew, askDraft }: {
   campaignId: string;
   publications: CampaignPublication[];
   publicationsError?: string;
@@ -51,6 +52,8 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
   missingTools: { id: string; name: string }[];
   /** Where Connect goes: the connect step before the campaign runs, its Setup tab once it does. */
   connectHref?: string;
+  /** A started campaign's tool changes, so the Overview says when they wait to sync and syncs them when it can. */
+  toolSync?: { revision: string; running: boolean; waiting: boolean; sync: typeof syncCampaignAgentsAction };
   agents: Record<string, string>;
   update: UpdatePublication;
   /** The blocked tasks on the campaign's board, and how many more there are than shown. */
@@ -93,6 +96,9 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
   const main = trace ? <Trace row={trace} campaignId={campaignId} onBack={() => setTrace(undefined)} /> : (
     <div className="cmp-overview">
       {missingTools.length > 0 && <ToolsAlert href={connectHref ?? `/campaigns/${campaignId}/connect`} tools={missingTools} />}
+      {toolSync && <CampaignToolSyncStatus campaignId={campaignId} revision={toolSync.revision} started
+        running={toolSync.running} waiting={toolSync.waiting} missing={missingTools.map(({ name }) => name)}
+        sync={toolSync.sync} layout="overview" />}
       {(blockers.items.length > 0 || blockers.error || issues.length > 0) &&
         <Blocked campaignId={campaignId} blockers={blockers} issues={issues} agents={agents} tasks={tasks} />}
       {ask && <ListingQuestions key={ask.listings.map(({ id, revision }) => `${id}:${revision}`).join()} campaignId={campaignId} ask={ask} update={update} />}

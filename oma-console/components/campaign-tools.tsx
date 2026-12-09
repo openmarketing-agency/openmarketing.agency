@@ -1,16 +1,17 @@
 /**
  * A campaign's connections on its Setup tab: each tool with how it's connected, and a way to add more. Once the
- * campaign has started, a saved change reaches its agents by itself: the tab syncs it shortly after the change.
+ * campaign has started, a saved change reaches its agents by itself while every tool is connected (see
+ * campaign-tool-sync), and otherwise waits for the person to connect the tool or sync.
  */
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { syncCampaignAgentsAction } from "@/app/actions/workspace";
-import { CampaignToolSync } from "@/components/campaign-editors";
 import { CampaignIntegrationRow } from "@/components/campaign-integration-row";
 import { CampaignToolPicker } from "@/components/campaign-tool-picker";
-import { autoSyncDue, maxAutoSyncs, type ToolsApply } from "@/lib/campaign-tools-view";
+import { CampaignToolSyncStatus } from "@/components/campaign-tool-sync";
+import { unconnectedTools } from "@/lib/campaign-tools-view";
 import { useCampaignTools, type CampaignToolsStatus } from "@/lib/use-campaign-tools";
 import type { CampaignToolConnections, SavedCampaign } from "@/lib/server/agent-workspace";
 
@@ -33,8 +34,6 @@ export function CampaignTools({ campaign, initial, disabled }: {
 }
 
 const list = new Intl.ListFormat("en-GB", { type: "conjunction" });
-/** Waits for a burst of changes to settle, so they reach the agents in one sync. */
-const settle = 1500;
 
 export function CampaignIntegrations({ campaign, status, disabled, refresh, expectSignIn }: {
   campaign: SavedCampaign;
@@ -48,32 +47,11 @@ export function CampaignIntegrations({ campaign, status, disabled, refresh, expe
   const revision = data?.revision ?? campaign.configuration?.revision;
   const started = campaign.installationState === "installed";
   const waiting = rows.some(({ applied }) => !applied);
-  const [apply, setApply] = useState<ToolsApply>({ applying: false, syncs: 0 });
-  if (!waiting && apply.syncs && !apply.applying) setApply({ applying: false, syncs: 0 });
-  const due = autoSyncDue({ started, waiting, revision, busy: loading || disabled || Boolean(error), apply });
-
-  useEffect(() => {
-    if (!due || !revision) return;
-    const timer = setTimeout(async () => {
-      const syncs = apply.syncs + 1;
-      setApply({ revision, applying: true, syncs });
-      const form = new FormData();
-      form.set("revision", revision);
-      let failed: string | undefined;
-      try {
-        failed = (await syncCampaignAgentsAction(campaign.id, {}, form)).error;
-      } catch {
-        failed = "Couldn’t confirm the sync.";
-      }
-      setApply({ revision, applying: false, error: failed, syncs });
-      refresh();
-    }, settle);
-    return () => clearTimeout(timer);
-  }, [due, revision, apply.syncs, campaign.id, refresh]);
-
-  const running = campaign.lifecycleState === "resumed";
-  const stuck = started && waiting && !apply.applying && (Boolean(apply.error) || apply.syncs >= maxAutoSyncs);
-  const busy = disabled || loading || Boolean(error) || apply.applying;
+  const missing = data ? unconnectedTools(data).map(({ name }) => name) : [];
+  const [syncing, setSyncing] = useState(false);
+  const busy = disabled || loading || Boolean(error) || syncing;
+  const syncStarted = useCallback(() => setSyncing(true), []);
+  const synced = useCallback(() => { setSyncing(false); refresh(); }, [refresh]);
 
   return (
     <section className="set-section" aria-labelledby="set-connections">
@@ -94,13 +72,9 @@ export function CampaignIntegrations({ campaign, status, disabled, refresh, expe
       )}
       {data?.integrations && !rows.length && !error && !campaign.integrationConfigInvalid
         && <p className="cmp-note">This campaign doesn’t use any tools yet.</p>}
-      {apply.applying && <p className="set-sync" role="status">
-        Applying your changes to the agents…{running && " The campaign pauses for a moment while they update."}
-      </p>}
-      {stuck && revision && <div className="set-sync" role="alert">
-        <span>{apply.error ?? "Some changes haven’t reached the agents yet."} Sync to apply them.</span>
-        <CampaignToolSync campaignId={campaign.id} revision={revision} disabled={busy} />
-      </div>}
+      {started && <CampaignToolSyncStatus campaignId={campaign.id} revision={revision} started={started}
+        running={campaign.lifecycleState === "resumed"} waiting={waiting} missing={missing} sync={syncCampaignAgentsAction}
+        busy={disabled || loading || Boolean(error)} onSyncStart={syncStarted} onSynced={synced} layout="setup" />}
       {!started && waiting && <p className="set-fine">Changes reach the agents when the campaign starts.</p>}
       <div className="set-more">
         <CampaignToolPicker campaignId={campaign.id} revision={data?.revision}

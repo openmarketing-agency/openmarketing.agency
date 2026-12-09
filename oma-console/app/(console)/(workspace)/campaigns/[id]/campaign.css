@@ -167,6 +167,16 @@
 .cmp-alert strong { font-family: var(--ds-display); font-size: 17px; font-weight: 800; }
 .cmp-alert span { color: #6a3320; font-size: 14px; line-height: normal; }
 .cmp-alert-go.ds-cushion { height: 40px; padding: 0 16px; border-radius: 13px; font-size: 14px; }
+/* Saved tool changes the agents don't have yet: waiting, not broken, so lemon rather than peach. */
+.cmp-alert.cmp-sync-alert {
+  background: linear-gradient(180deg, var(--harbor-lemon-top) 0%, var(--harbor-lemon) 55%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -2px 0 rgba(10, 37, 48, 0.06), 0 1px 2px var(--harbor-lemon-shade);
+}
+.cmp-sync-alert span { color: var(--ds-body); }
+.cmp-sync-note { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ds-body); font-size: 14px; }
+.cmp-sync-note svg { flex: none; animation: cmp-sync-spin 1.2s linear infinite; }
+@keyframes cmp-sync-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cmp-sync-note svg { animation: none; } }
 
 /* What needs the reviewer on the left, "Ask the agents" on the right, and Activities across the page under both.
    The chat card is as tall as the left column (at least 600px); its transcript scrolls inside it. */
@@ -990,8 +1000,6 @@
   font-size: 14px;
 }
 .set-sync > span { flex: 1; min-width: 14rem; }
-.set-sync-form { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.set-sync-form .workspace-save-status, .set-sync-form .form-error { margin: 0; font-size: 13px; }
 .set-more { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
 .set-more .campaign-tool-picker { flex-basis: 100%; }
 .set-fine { margin: 0; color: var(--ds-muted); font-size: 13px; }

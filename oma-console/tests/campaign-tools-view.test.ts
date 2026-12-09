@@ -3,7 +3,7 @@ import Module, { createRequire } from "node:module";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { autoSyncDue, composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, maxAutoSyncs, needsConnectStep, toolSourceOptions, toolState, toolStep, toolVia, toolWay } from "../lib/campaign-tools-view";
+import { autoSyncDue, composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, maxAutoSyncs, needsConnectStep, toolSourceOptions, toolState, toolStep, toolSyncNotice, toolVia, toolWay } from "../lib/campaign-tools-view";
 import type { CampaignToolConnections, SavedCampaign, ToolIntegration } from "../lib/server/agent-workspace";
 
 const deployment = { instance_id: "host-1", app_id: "wordpress", deployment_id: "site-1", state: "running", url: "https://blog.test/" };
@@ -271,17 +271,38 @@ test("an Instant Composio toolkit can be chosen without a connected account", ()
 
 test("a started campaign syncs a saved tool change once per revision, and stops for a retry when it won't take", () => {
   const due = (changes: Partial<Parameters<typeof autoSyncDue>[0]>) => autoSyncDue({
-    started: true, waiting: true, revision: "r1", busy: false, apply: { applying: false, syncs: 0 }, ...changes,
+    started: true, waiting: true, connected: true, revision: "r1", busy: false, apply: { applying: false, syncs: 0 }, ...changes,
   });
   assert.equal(due({}), true);
   assert.equal(due({ started: false }), false, "before the first start, Start applies the changes");
   assert.equal(due({ waiting: false }), false, "nothing waits for the agents");
+  assert.equal(due({ connected: false }), false, "a tool that isn't connected holds the change for the person");
   assert.equal(due({ busy: true }), false, "a check, a run change or a problem goes first");
   assert.equal(due({ apply: { applying: true, revision: "r1", syncs: 1 } }), false, "one sync at a time");
   assert.equal(due({ apply: { applying: false, revision: "r1", syncs: 1, error: "Failed" } }), false, "the same revision isn't retried by itself");
   assert.equal(due({ revision: "r2", apply: { applying: false, revision: "r1", syncs: 1 } }), true, "a new change syncs again");
   assert.equal(due({ revision: "r3", apply: { applying: false, revision: "r2", syncs: maxAutoSyncs } }), false,
     "syncs that leave changes waiting give way to the person");
+});
+
+test("says whether saved tool changes are syncing, failed, or wait for a tool to be connected", () => {
+  const idle = { applying: false, syncs: 0 };
+  const notice = (changes: Partial<Parameters<typeof toolSyncNotice>[0]>) => toolSyncNotice({
+    started: true, waiting: true, connected: true, due: false, apply: idle, running: true, missing: [], ...changes,
+  });
+  assert.equal(notice({ started: false }), undefined, "before the first start, Start applies them");
+  assert.equal(notice({ waiting: false }), undefined, "the agents have them");
+  assert.deepEqual(notice({ due: true }), { kind: "applying", title: "Syncing tool changes", sync: false,
+    text: "Applying your tool changes to the agents… The campaign pauses for a moment while they update." });
+  assert.equal(notice({ apply: { applying: true, revision: "r1", syncs: 1 }, running: false })?.text,
+    "Applying your tool changes to the agents…");
+  assert.deepEqual(notice({ connected: false, missing: ["GitHub"] }), { kind: "waiting", title: "Tool changes are waiting to sync",
+    sync: true, text: "GitHub isn’t connected yet. Connect it and the changes sync by themselves, or sync now." });
+  assert.match(notice({ connected: false, missing: ["GitHub", "Slack"] })?.text ?? "", /^GitHub and Slack aren’t connected yet\. Connect them/);
+  const failed = notice({ apply: { applying: false, revision: "r1", syncs: 1, error: "Campaign stopped." } });
+  assert.equal(failed?.kind, "failed");
+  assert.equal(failed?.text, "Campaign stopped. Sync to try again.");
+  assert.equal(failed?.sync, true);
 });
 
 test("a started campaign, running or paused, opens without the connect step, whatever isn't connected", () => {

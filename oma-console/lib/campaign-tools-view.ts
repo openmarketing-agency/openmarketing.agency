@@ -217,14 +217,42 @@ export const maxAutoSyncs = 2;
 export type ToolsApply = { revision?: string; applying: boolean; error?: string; syncs: number };
 
 /**
- * Whether the Setup tab should sync now: the campaign has started (before that, Start applies saved changes), the
- * agents haven't picked up a saved change, nothing else is busy, and this revision hasn't been synced already.
+ * Whether to sync a campaign's saved tool changes now: it has started (before that, Start applies them), the agents
+ * haven't picked up a change, every tool is connected (until then the change waits for the person), nothing else is
+ * busy, and this revision hasn't been synced already.
  */
-export function autoSyncDue({ started, waiting, revision, busy, apply }: {
-  started: boolean; waiting: boolean; revision?: string; busy: boolean; apply: ToolsApply;
+export function autoSyncDue({ started, waiting, connected, revision, busy, apply }: {
+  started: boolean; waiting: boolean; connected: boolean; revision?: string; busy: boolean; apply: ToolsApply;
 }) {
-  return started && waiting && Boolean(revision) && !busy && !apply.applying && apply.revision !== revision
+  return started && waiting && connected && Boolean(revision) && !busy && !apply.applying && apply.revision !== revision
     && apply.syncs < maxAutoSyncs;
+}
+
+const names = new Intl.ListFormat("en-GB", { type: "conjunction" });
+
+/**
+ * What a started campaign says about its saved tool changes: they're syncing (or about to), the sync failed, or they
+ * wait because a tool isn't connected. Nothing once the agents have them, or before the first start.
+ */
+export function toolSyncNotice({ started, waiting, connected, due, apply, running, missing }: {
+  started: boolean; waiting: boolean; connected: boolean; due: boolean; apply: ToolsApply; running: boolean; missing: string[];
+}): { kind: "applying" | "failed" | "waiting"; title: string; text: string; sync: boolean } | undefined {
+  if (!started || !waiting) return;
+  if (apply.applying || due) {
+    return { kind: "applying", title: "Syncing tool changes", sync: false,
+      text: `Applying your tool changes to the agents…${running ? " The campaign pauses for a moment while they update." : ""}` };
+  }
+  if (apply.error || apply.syncs >= maxAutoSyncs) {
+    return { kind: "failed", title: "Tool changes didn’t reach the agents", sync: true,
+      text: `${apply.error ?? "Some saved tool changes still haven’t reached the agents."} Sync to try again.` };
+  }
+  if (!connected) {
+    const one = missing.length === 1;
+    return { kind: "waiting", title: "Tool changes are waiting to sync", sync: true,
+      text: `${names.format(missing)} ${one ? "isn’t" : "aren’t"} connected yet. Connect ${one ? "it" : "them"} and the `
+        + "changes sync by themselves, or sync now." };
+  }
+  return { kind: "applying", title: "Syncing tool changes", sync: false, text: "Your tool changes sync in a moment." };
 }
 
 /** Composio's Connect page, searched for the tool, so the user lands on the toolkit to sign in to. */

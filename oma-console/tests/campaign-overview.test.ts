@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { CampaignOverviewPanel, draftAbout } from "../components/campaign-overview";
@@ -91,16 +91,31 @@ test("lays the agents' work out by day, newest first, with open sessions marked 
 });
 
 function render(publications: CampaignPublication[], missingTools: { id: string; name: string }[] = [],
-  blockers: { items: CampaignBlocker[]; more: number; error?: string } = { items: [], more: 0 }, chat?: ReturnType<typeof createElement>) {
+  blockers: { items: CampaignBlocker[]; more: number; error?: string } = { items: [], more: 0 }, chat?: ReturnType<typeof createElement>,
+  toolSync?: ComponentProps<typeof CampaignOverviewPanel>["toolSync"]) {
   const noop = () => {};
   return renderToStaticMarkup(createElement(AppRouterContext.Provider, {
     value: { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: "test" },
   }, createElement(CampaignOverviewPanel, {
-    campaignId: "launch", publications, missingTools, agents: { launch__publisher: "Pia" }, update: async () => ({}),
+    campaignId: "launch", publications, missingTools, toolSync, agents: { launch__publisher: "Pia" }, update: async () => ({}),
     blockers, tasks: { comment: async () => ({}), unblock: async () => ({}) },
     chat, crew: ["Team lead", "Scout"],
   })));
 }
+
+test("says on the Overview when tool changes wait to sync, and syncs them by itself once every tool is connected", () => {
+  const sync = async () => { assert.fail("Rendering must not sync"); };
+  const toolSync = { revision: "a".repeat(64), running: true, waiting: true, sync };
+  const github = [{ id: "github", name: "GitHub" }];
+  const held = render([published], github, undefined, undefined, toolSync);
+  assert.match(held, /<section class="cmp-alert cmp-sync-alert" role="alert"><div><strong>Tool changes are waiting to sync<\/strong>/);
+  assert.match(held, /GitHub isn’t connected yet\. Connect it and the changes sync by themselves, or sync now\.[^]*>Sync tools<\/button>/);
+  const ready = render([published], [], undefined, undefined, toolSync);
+  assert.match(ready, /<p class="cmp-sync-note" role="status">[^]*Applying your tool changes to the agents… The campaign pauses for a moment/);
+  assert.doesNotMatch(ready, /Sync tools|cmp-sync-alert/, "nothing to press while it syncs by itself");
+  assert.doesNotMatch(render([published], github, undefined, undefined, { ...toolSync, waiting: false }), /cmp-sync/,
+    "the agents have every change");
+});
 
 test("shows what needs the reviewer: missing tools, listing questions and the draft deck", () => {
   const html = render([blog, xReply, redditReply, asking("d-g2", "g2", ["Year founded"]), listed],

@@ -203,21 +203,6 @@ export function CampaignPlanEditor({ campaign, revision, children }: {
   </>;
 }
 
-/** Applies the saved tool choices to the agents, for when the automatic sync couldn't. */
-export function CampaignToolSync({ campaignId, revision, disabled }: {
-  campaignId: string; revision: string; disabled: boolean;
-}) {
-  const [result, action, pending] = useActionState(syncCampaignAgentsAction.bind(null, campaignId), {});
-  return (
-    <form className="set-sync-form" action={action}>
-      <input type="hidden" name="revision" value={revision} />
-      <Cushion type="submit" tone="navy" size="sm" disabled={disabled || pending}>{pending ? "Syncing tools…" : "Sync tools"}</Cushion>
-      <SaveMessage result={result} />
-    </form>
-  );
-}
-
-
 export function CampaignAgentSync({ campaignId, revision }: { campaignId: string; revision: string }) {
   const [result, action, pending] = useActionState(syncCampaignAgentsAction.bind(null, campaignId), {});
   return (
