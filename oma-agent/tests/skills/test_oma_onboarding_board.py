@@ -603,6 +603,33 @@ def test_automatic_proposal_records_search_decision_even_when_search_is_secondar
 
 
 @pytest.mark.platforms("posix")
+def test_unquoted_text_cut_at_a_comma_is_refused_before_anything_is_saved(board):
+    """YAML splits an unquoted `{reason: a, b c}` at the comma into a stray key and loads it without an error."""
+    home = board.home
+    plan = home / "plan.yaml"
+    coverage = {area: {"rationale": "Search is secondary to retention."}
+                for area in ("technical", "authority", "ai-search", "local")}
+    coverage["content"] = {"campaign": "search", "rationale": "Comparison pages bring qualified visitors.",
+                           "workstreams": {**_workstreams("content"), "refresh-consolidation": "REASON"}}
+    proposal = {"campaigns": [_scoped("search")], "seo": {"priority": False, "tier": "lean", "coverage": coverage}}
+    command = ("campaigns", str(home), str(plan), "--require-seo-coverage")
+    unquoted = ("{decision: deferred, reason: The brand has no approved case studies, testimonials or published "
+                "customer results that a journalist or a podcast host could cite in a story about the product}")
+    plan.write_text(json.dumps(proposal).replace('"REASON"', unquoted))
+    refused = board.cli(*command)
+    assert refused.returncode != 0
+    assert "double quotes" in refused.stderr
+    assert not (home / "oma/campaigns").exists() and not (home / "oma/brand/.onboarding.yaml").exists()
+
+    quoted = unquoted.replace("reason: The", 'reason: "The').replace("product}", 'product"}')
+    plan.write_text(json.dumps(proposal).replace('"REASON"', quoted))
+    assert [draft["id"] for draft in json.loads(board.run(*command))["drafts"]] == ["search"]
+    saved = YAML(typ="safe").load((home / "oma/brand/.onboarding.yaml").read_text())
+    reason = saved["seo_coverage"]["coverage"]["content"]["workstreams"]["refresh-consolidation"]["reason"]
+    assert reason.startswith("The brand") and reason.endswith("about the product")
+
+
+@pytest.mark.platforms("posix")
 def test_confirm_recovers_saved_review_without_rerunning_research(board):
     home = board.home
     result = subprocess.run(
@@ -651,6 +678,17 @@ def test_parallel_cards_merge_their_own_config_keys(board):
     assert merged["research"] == {"market_report": "research/market.md", "competitor_report": "research/competitors.md"}
     assert merged["logos"] == {"primary": "logos/a.png"} and merged["channels"]["blog"]["status"] == "verified"
     assert not (home / "oma/brand/.config.lock").exists()
+
+
+def test_a_key_longer_than_a_line_is_saved_so_the_file_still_reads(board):
+    """The YAML writer wrapped a long plain key onto a second line, and no YAML reader accepts that."""
+    home = board.home
+    key = "testimonials or published customer results that a journalist or a podcast host could cite in a story"
+    fragment = home / "press.yaml"
+    _write(fragment, {"research": {key: "research/press.md"}})
+    board.run("merge-config", str(home), str(fragment))
+    merged = YAML(typ="safe").load((home / "oma/brand/config.yaml").read_text())
+    assert merged["research"] == {key: "research/press.md"}
 
 
 def test_provision_uses_primary_plan_and_declared_integrations_without_a_tool_sidecar(board):
