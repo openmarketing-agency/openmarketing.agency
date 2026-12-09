@@ -26,6 +26,10 @@ export type CamofoxControl = {
   set(enabled: boolean, expected: boolean, report: ReportAppProgress): Promise<void>;
 };
 export type ConsoleDomainStatus = { url: string; applied: boolean; managed?: boolean };
+export type MaintenanceControl = {
+  status(): Promise<{ enabled: boolean }>;
+  set(enabled: boolean): Promise<{ enabled: boolean }>;
+};
 export type ConsoleDomainControl = {
   status(): Promise<ConsoleDomainStatus>;
   stage(url: string): Promise<ConsoleDomainStatus>;
@@ -186,12 +190,13 @@ const PLAN_TTL = 5 * 60_000, RECEIPT_TTL = 60 * 60_000, MAX_PLANS = 64, MAX_QUEU
 const opaqueId = () => randomBytes(16).toString('hex');
 
 /** Capabilities are process-local and belong to this listener's single configured backend. */
-export function serveHostAppManager({ port, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain, hosting,
+export function serveHostAppManager({ port, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain, hosting, maintenance,
   consolePolicy, incidentReader, incidentRecovery, now = () => performance.now() }: {
   port: number; operatorKey: string; inventoryKey: string; provisionKey?: string; adapter: AppManagerBackend; now?: () => number;
   camofox?: CamofoxControl;
   consoleDomain?: ConsoleDomainControl;
   hosting?: import('./hosting-settings').HostingSettingsControl;
+  maintenance?: MaintenanceControl;
   consolePolicy?: () => ConsoleEditPolicy;
   incidentReader?: { key: string; journal: IncidentReader };
   incidentRecovery?: { key: string; recover(id: string, ticket: string): Promise<CatalogRecoveryStatus> };
@@ -438,6 +443,16 @@ export function serveHostAppManager({ port, operatorKey, inventoryKey, provision
           })();
           try { return await consoleDomainWrite; } finally { consoleDomainWrite = undefined; }
         }
+      }
+      if (pathname === '/maintenance' && maintenance && canWrite) {
+        if (request.method === 'GET') return reply(await bounded(() => maintenance.status()));
+        if (request.method === 'POST') {
+          const input = await parseJson(request, 256);
+          if (!only(input, ['enabled']) || typeof input.enabled !== 'boolean') throw new AppBridgeError('invalid');
+          if (closing) throw new AppBridgeError('unavailable');
+          return reply(await maintenance.set(input.enabled));
+        }
+        throw new AppBridgeError('missing');
       }
       const domainApp = /^\/apps\/([a-z][a-z0-9-]{1,30})\/domains$/.exec(pathname)?.[1];
       const domains = adapter.domains;

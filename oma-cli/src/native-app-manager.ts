@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { Context, type DockerOptions } from './app-manager/core/context';
 import { inventory, migrateDeployments, type DeploymentTarget } from './app-manager/workspace-apps';
-import { AppBridgeError, defineCredentialAdapter, serveHostAppManager, wordpressCredentialSchema, type AppManagerBackend, type CamofoxControl, type ConsoleDomainControl } from './host-app-manager';
+import { AppBridgeError, defineCredentialAdapter, serveHostAppManager, wordpressCredentialSchema, type AppManagerBackend, type CamofoxControl, type ConsoleDomainControl, type MaintenanceControl } from './host-app-manager';
 import { loopbackRequest } from './native-agent';
 import { checkManagerHome, createAppOperations } from './native-app-operations';
 import { catalogMetadata } from './app-manager/catalog';
@@ -159,12 +159,13 @@ export function createNativeAppBackend(home: string, guard: (target: DeploymentT
   };
 }
 
-export function startNativeAppManager({ oma, ports, credentials, camofox, consoleDomain, hosting, docker, incidents, recoverIncident }: {
+export function startNativeAppManager({ oma, ports, credentials, camofox, consoleDomain, hosting, maintenance, docker, incidents, recoverIncident }: {
   oma: string; ports: { appManager: number; workspace: number };
   credentials: { operatorKey: string; inventoryKey: string; workspaceKey: string; provisionKey?: string; incidentKey?: string; recoveryKey?: string };
   camofox?: CamofoxControl;
   consoleDomain?: ConsoleDomainControl;
   hosting?: Parameters<typeof serveHostAppManager>[0]['hosting'];
+  maintenance?: MaintenanceControl;
   docker?: DockerOptions;
   incidents?: IncidentReader;
   recoverIncident?: NonNullable<Parameters<typeof serveHostAppManager>[0]['incidentRecovery']>['recover'];
@@ -172,7 +173,7 @@ export function startNativeAppManager({ oma, ports, credentials, camofox, consol
   const { operatorKey, inventoryKey, workspaceKey, provisionKey, incidentKey, recoveryKey } = credentials;
   if (provisionKey === workspaceKey || recoveryKey === workspaceKey) throw new Error('App-manager credential audiences must use different keys.');
   const adapter = createNativeAppBackend(join(oma, 'catalog-apps'), workspaceRemovalGuard(ports.workspace, workspaceKey), docker);
-  try { return serveHostAppManager({ port: ports.appManager, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain, hosting,
+  try { return serveHostAppManager({ port: ports.appManager, operatorKey, inventoryKey, provisionKey, adapter, camofox, consoleDomain, hosting, maintenance,
     consolePolicy: () => readConsoleEditPolicy(oma),
     incidentReader: incidents && incidentKey ? { key: incidentKey, journal: incidents } : undefined,
     incidentRecovery: recoverIncident && recoveryKey ? { key: recoveryKey, recover: recoverIncident } : undefined }); }

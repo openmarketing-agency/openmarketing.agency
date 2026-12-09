@@ -3,11 +3,13 @@ import Link from "next/link";
 import { ConsoleShell } from "@/components/console-shell";
 import { IncidentDetails, IncidentRow, MaintenanceTasksPanel } from "@/components/incidents-view";
 import { MaintenanceChat } from "@/components/maintenance-chat";
+import { MaintenanceToggle } from "@/components/maintenance-toggle";
 import { Loading } from "@/components/ui";
 import { Cushion } from "@/components/design-system";
 import { requireUser } from "@/lib/dal";
 import { incidentCursor, incidentId, incidentState } from "@/lib/incidents";
 import { ApiError } from "@/lib/server/common/api-error";
+import { readMaintenance } from "@/lib/server/apps-http";
 import { readIncident, readIncidentPage } from "@/lib/server/incidents-http";
 import { maintenanceTasks } from "@/lib/server/workspace-tasks";
 import "./incidents.css";
@@ -57,14 +59,14 @@ async function Journal({ selection }: { selection: Selection }) {
   </section>;
 }
 
-async function Detail({ id, selection }: { id: string; selection: Selection }) {
+async function Detail({ id, selection, chat }: { id: string; selection: Selection; chat: boolean }) {
   const result = await readIncident(id).then((incident) => ({ incident }), (error: unknown) => ({ missing: error instanceof ApiError && error.status === 404 }));
   return <section className="incidents-card" id="incident-detail" aria-labelledby="incident-detail-title">
     <div className="incidents-section-heading"><h2 id="incident-detail-title">Incident details</h2>
       <Link className="incident-link" href={href({ ...selection, incident: undefined })}>Close details</Link>
     </div>
     {"incident" in result ? <IncidentDetails incident={result.incident}
-      discussHref={href({ ...selection, discussion: result.incident.id }, "maintenance-chat")} />
+      discussHref={chat ? href({ ...selection, discussion: result.incident.id }, "maintenance-chat") : undefined} />
       : result.missing ? <p role="status">Incident not found.</p> : <HostUnavailable />}
   </section>;
 }
@@ -80,26 +82,31 @@ async function SignedInIncidents({ searchParams }: Props) {
     state: incidentState.safeParse(query.state).data, cursor: incidentCursor.safeParse(query.cursor).data,
     incident: incidentId.safeParse(query.incident).data, discussion: incidentId.safeParse(query.discussion).data,
   };
+  // The Maintenance chat is offered only while the host assigns incidents to the Maintenance agent.
+  const maintenance = await readMaintenance();
+  const chat = maintenance?.enabled === true;
   return <ConsoleShell email={user.email}>
     <div className="ds-page incidents-page">
       <header className="ds-page-head incidents-heading">
         <div>
           <h1>Incidents</h1>
-          <p>Review host incidents, track the Maintenance queue, and discuss diagnostics.</p>
+          <p>{chat ? "Review host incidents, track the Maintenance queue, and discuss diagnostics."
+            : "Review host incidents and track the Maintenance queue."}</p>
         </div>
       </header>
-      <div className="incidents-layout">
+      <div className="incidents-layout" data-chat={chat ? "on" : "off"}>
         <div className="incidents-stack">
+          <MaintenanceToggle enabled={maintenance?.enabled ?? null} />
           {selection.incident && <Suspense key={selection.incident} fallback={<Loading label="Loading incident details…" />}>
-            <Detail id={selection.incident} selection={selection} />
+            <Detail id={selection.incident} selection={selection} chat={chat} />
           </Suspense>}
           <Suspense key={`${selection.state ?? "all"}/${selection.cursor ?? "first"}`} fallback={<Loading label="Loading host incidents…" />}>
             <Journal selection={selection} />
           </Suspense>
           <Suspense fallback={<Loading label="Loading Maintenance board…" />}><Board /></Suspense>
         </div>
-        <MaintenanceChat key={selection.discussion ?? "general"} incidentId={selection.discussion}
-          generalHref={href({ ...selection, discussion: undefined }, "maintenance-chat")} />
+        {chat && <MaintenanceChat key={selection.discussion ?? "general"} incidentId={selection.discussion}
+          generalHref={href({ ...selection, discussion: undefined }, "maintenance-chat")} />}
       </div>
     </div>
   </ConsoleShell>;

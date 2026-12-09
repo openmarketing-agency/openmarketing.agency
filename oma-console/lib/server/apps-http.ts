@@ -13,6 +13,12 @@ const BINDING_ERROR = "Couldn’t verify campaign connections. Removal is blocke
 const CAMOFOX_PATH = "/apps/camofox";
 const CONSOLE_DOMAIN_PATH = "/console/domain";
 const HOSTING_PATH = "/console/hosting";
+const MAINTENANCE_PATH = "/maintenance";
+const maintenanceStatus = z.object({ enabled: z.boolean() });
+const MAINTENANCE_ERRORS: Record<number, string> = {
+  400: "The host rejected this Maintenance change.",
+  404: "This host doesn’t support switching Maintenance here. Update the OMA host runtime or run oma maintenance enable|disable on the host.",
+};
 const hostingInputMode = z.enum(["local", "direct", "external", "tunnel", "managed-tunnel"]);
 const hostingMode = z.enum([...hostingInputMode.options, "public-http"]);
 const hostingFields = {
@@ -290,6 +296,33 @@ export async function hostingResponse(request: Request, session: () => Promise<{
     if (error instanceof ConnectorOwnershipError) return json({ code: "CONNECTOR_OWNERSHIP_CONFLICT", error: error.detail }, 409);
     if (error instanceof ApiError && error.status !== 503) return json({ error: error.detail }, error.status);
     return json({ error: "Hosting settings are unavailable. Check that the OMA host app manager is running." }, 503);
+  }
+}
+
+/** Whether the Maintenance agent receives incidents; null when the host can’t say. */
+export async function readMaintenance(): Promise<{ enabled: boolean } | null> {
+  try { return await managerRequest(await appManager(), MAINTENANCE_PATH, maintenanceStatus, undefined, { errors: MAINTENANCE_ERRORS, timeoutMs: 5_000 }); }
+  catch { return null; }
+}
+
+export async function maintenanceResponse(request: Request, session: () => Promise<{ id: string } | null>) {
+  try {
+    if (!await session()) return json({ error: "Sign in to manage Maintenance." }, 401);
+    if (new URL(request.url).search) return json({ error: "This endpoint doesn’t take query parameters." }, 422);
+    if (request.method === "POST") {
+      if (!sameOriginPost(request)) return json({ error: "Change Maintenance from Incidents." }, 403);
+      if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+        return json({ error: "Send an application/json request." }, 415);
+      }
+      const input = z.strictObject({ enabled: z.boolean() }).safeParse(await readJson(request, 256));
+      if (!input.success) return json({ error: "Choose whether Maintenance is enabled." }, 422);
+      return json(await managerRequest(await appManager(), MAINTENANCE_PATH, maintenanceStatus, input.data, { errors: MAINTENANCE_ERRORS }));
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "Method not allowed." }, 405);
+    return json(await managerRequest(await appManager(), MAINTENANCE_PATH, maintenanceStatus, undefined, { errors: MAINTENANCE_ERRORS }));
+  } catch (error) {
+    if (error instanceof ApiError && error.status !== 503) return json({ error: error.detail }, error.status);
+    return json({ error: "Maintenance settings are unavailable. Check that the OMA host app manager is running." }, 503);
   }
 }
 
