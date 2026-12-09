@@ -28,12 +28,14 @@ import {
 } from "@/lib/server/agent-workspace";
 import "@/components/campaign-pages.css";
 import "@/components/publication-editor.css";
+import "@/components/native-preview.css";
 import "@/components/workspace-document.css";
 import "./campaign.css";
 
 type Props = {
   params: Promise<{ id: string }>;
-  searchParams: ConversationParams;
+  /** The chat's own parameters, and `ask`: a draft to open the chat on. */
+  searchParams: Promise<Awaited<ConversationParams> & { ask?: string | string[] }>;
 };
 
 export default function Page(props: Props) {
@@ -43,6 +45,7 @@ export default function Page(props: Props) {
 async function Detail({ params, searchParams }: Props) {
   const { id } = await params;
   if (!workspaceId.safeParse(id).success) notFound();
+  const { ask } = await searchParams;
   await requireUser();
   // Refreshing saves Composio for a toolkit that already works, such as one that needs no sign-in, so it runs before
   // the campaign is read and the page gets the revision that includes that choice.
@@ -96,7 +99,7 @@ async function Detail({ params, searchParams }: Props) {
       dashboard={<CampaignOverviewPanel campaignId={saved.id} publications={published.items} publicationsError={published.error}
         missingTools={tools ? unconnectedTools(tools).map(({ id: tool, name }) => ({ id: tool, name })) : []}
         connectHref={started ? campaignPath(saved.id, "tools") : `/campaigns/${saved.id}/connect`}
-        agents={agentNames} update={updateCampaignPublicationAction}
+        agents={agentNames} update={updateCampaignPublicationAction} askDraft={typeof ask === "string" ? ask : undefined}
         blockers={blockers} tasks={{ comment: commentOnTask, unblock: unblockTask }}
         // The campaign's own chat sits in its Overview, as "Ask the agents"; the console shell leaves it out here.
         chat={<Conversation searchParams={searchParams} campaignParams={params} />}

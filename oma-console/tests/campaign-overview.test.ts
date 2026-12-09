@@ -101,8 +101,9 @@ test("shows what needs the reviewer: missing tools, listing questions and the dr
   assert.equal(html.match(/role="tab"/g)?.length, 3);
   assert.match(html, /aria-selected="true"[^>]*><img src="\/design-system\/logos\/reddit\.svg"[^>]*\/><span>r\/selfhosted<\/span>/);
   assert.match(html, /<strong>Reply in r\/selfhosted<\/strong><span class="cmp-dcard-pos">1 of 3<\/span>/);
-  assert.match(html, /<strong>kdelta<\/strong><a href="https:\/\/www\.reddit\.com\/r\/selfhosted[^"]*"[^>]*>reddit\.com<\/a>/);
-  assert.match(html, /<strong>Presenton<\/strong> · @presentonai · your reply/);
+  // The reply is drawn as Reddit shows it: under the thread, in its community, from the account's handle.
+  assert.match(html, /aria-label="Preview on Reddit"[^]*<strong>r\/selfhosted<\/strong><span>· u\/kdelta<\/span>/);
+  assert.match(html, /<strong>u\/presentonai<\/strong> · your reply/);
   assert.match(html, /<button[^>]*class="ds-cushion cmp-act" type="button"><svg[^]*?<\/svg>Edit<\/button>/, "Edit opens the draft in place");
   assert.match(html, /<input type="hidden" name="operation" value="approve"\/><input type="hidden" name="revision" value="3"\/>/);
   assert.equal(html.match(/class="cmp-dlayer"/g)?.length, 2, "two more drafts stack under the card");
@@ -156,7 +157,7 @@ test("holds the campaign's chat beside what needs the reviewer, with Ask for cha
   const without = render([redditReply]);
   assert.doesNotMatch(without, /cmp-chat|Ask for changes/, "no chat, no Ask for changes to send nowhere");
   const html = render([redditReply], [], undefined, createElement("p", { id: "the-chat" }, "chat"));
-  assert.match(html, /<div class="cmp-ovg"><div class="cmp-ovg-main"><div class="cmp-overview">[^]*?<\/div><\/div><aside class="cmp-chat" aria-label="Ask the agents"><p id="the-chat">chat<\/p><\/aside><\/div><section class="cmp-activities"/,
+  assert.match(html, /<div class="cmp-ovg"><div class="cmp-ovg-main"><div class="cmp-overview">[^]*?<\/div><\/div><aside id="ask-the-agents" class="cmp-chat" aria-label="Ask the agents"><p id="the-chat">chat<\/p><\/aside><\/div><section class="cmp-activities"/,
     "the chat sits beside the main column, and Activities run under both");
   assert.match(html, /<button[^>]*class="ds-cushion cmp-act" type="button">Ask for changes<\/button>/);
 

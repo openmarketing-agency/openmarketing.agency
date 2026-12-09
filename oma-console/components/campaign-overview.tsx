@@ -9,13 +9,14 @@
 import { useActionState, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, ChevronDown, MessageSquare, Pencil, Send, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, MessageSquare, Pencil, Send, TriangleAlert } from "lucide-react";
 
 import type { commentOnTask, unblockTask } from "@/app/actions/tasks";
 import type { updateCampaignPublicationAction } from "@/app/actions/workspace";
-import { CrewAvatar, Cushion, logos, objects } from "@/components/design-system";
+import { CrewAvatar, Cushion, objects } from "@/components/design-system";
 import { CampaignChatContext, type ChatAbout } from "@/components/campaign-chat-context";
 import { RunView } from "@/components/campaign-run-view";
+import { NativePreview, PlatformMark } from "@/components/native-preview";
 import { PublicationEditor } from "@/components/publication-editor";
 import { useCampaignFeed } from "@/components/use-campaign-feed";
 import {
@@ -42,7 +43,7 @@ export function draftAbout(item: CampaignPublication, key: number): ChatAbout {
     + `(publication ${item.id}, revision ${item.revision}). It reads:\n${text}\nWhat should change:]` };
 }
 
-export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, connectHref, agents, update, blockers, tasks, chat, crew = noCrew }: {
+export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, connectHref, agents, update, blockers, tasks, chat, crew = noCrew, askDraft }: {
   campaignId: string;
   publications: CampaignPublication[];
   publicationsError?: string;
@@ -59,11 +60,25 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
   chat?: ReactNode;
   /** The campaign's agents by role label, the lead first, for the chat's faces. */
   crew?: string[];
+  /** A draft another page asked about ("Ask for changes" in Approvals): the chat opens on it. */
+  askDraft?: string;
 }) {
   const [trace, setTrace] = useState<ActivityRow>();
   const [expanded, setExpanded] = useState(false);
-  const [about, setAbout] = useState<ChatAbout>();
+  const [about, setAbout] = useState<ChatAbout | undefined>(() => {
+    const asked = chat && askDraft ? publications.find(({ id, status }) => id === askDraft && status === "pending_approval") : undefined;
+    return asked && draftAbout(asked, 1);
+  });
   const chatRef = useRef<HTMLElement>(null);
+  // Arriving to ask about a draft puts the person straight in the chat's box, the draft already named.
+  const arrivedAsking = useRef(Boolean(about));
+  useEffect(() => {
+    if (!arrivedAsking.current) return;
+    arrivedAsking.current = false;
+    chatRef.current?.scrollIntoView({ block: "center" });
+    const timer = window.setTimeout(() => chatRef.current?.querySelector("textarea")?.focus({ preventScroll: true }), 120);
+    return () => window.clearTimeout(timer);
+  }, []);
   const waiting = waitingForYou(publications);
   const ask = listingAsk(publications);
   const issues = publicationIssues(publications);
@@ -102,7 +117,7 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
     <div className="cmp-overview">
       <div className="cmp-ovg" data-trace={trace ? "" : undefined} data-expanded={expanded ? "" : undefined}>
         <div className="cmp-ovg-main">{main}</div>
-        <aside ref={chatRef} className="cmp-chat" aria-label="Ask the agents">
+        <aside ref={chatRef} id="ask-the-agents" className="cmp-chat" aria-label="Ask the agents">
           <CampaignChatContext.Provider value={panel}>{chat}</CampaignChatContext.Provider>
         </aside>
       </div>
@@ -349,17 +364,6 @@ function ListingQuestions({ campaignId, ask, update }: { campaignId: string; ask
 
 const directoryStates = { done: "Listed", you: "Needs you", queued: "Queued", failed: "Failed" } as const;
 
-function platformLogo(platform: string) {
-  const key = platform === "twitter" ? "x" : platform;
-  return (logos as Record<string, { src: string | null } | undefined>)[key]?.src ?? undefined;
-}
-
-function PlatformMark({ platform, size }: { platform: string; size: number }) {
-  const src = platformLogo(platform);
-  // eslint-disable-next-line @next/next/no-img-element
-  return src ? <img src={src} alt="" className="cmp-logo" style={{ height: size }} /> : <Sparkles size={size} aria-hidden="true" />;
-}
-
 /** The drafts waiting for approval as a deck: one tab per draft, the chosen one open as a card. */
 function WaitingDeck({ campaignId, items, update, onAsk }: {
   campaignId: string; items: CampaignPublication[]; update: UpdatePublication; onAsk?: (item: CampaignPublication) => void;
@@ -447,50 +451,6 @@ function DraftCard({ campaignId, item, position, total, update, onDone, onAsk }:
       </div>}
     </article>
   );
-}
-
-function host(url: string) {
-  return URL.parse(url)?.host.replace(/^www\./, "") ?? "";
-}
-
-/** The draft the way it will look where it's posted: the post it answers, then the reply, or the post itself. */
-function NativePreview({ item }: { item: CampaignPublication }) {
-  const { account, content, target, platform } = item;
-  const name = account.displayName || account.handle || platformLogoName(platform);
-  const media = content.media.find(({ kind, url }) => kind === "image" && url);
-  return (
-    <article className="cmp-native">
-      {target && (
-        <div className="cmp-native-target">
-          <div className="cmp-native-meta">
-            <PlatformMark platform={platform} size={18} />
-            {target.author && <strong>{target.author}</strong>}
-            {target.url && <a href={target.url} target="_blank" rel="noreferrer">{host(target.url)}</a>}
-          </div>
-          {target.text && <p>{target.text}</p>}
-        </div>
-      )}
-      <div className="cmp-native-post" data-reply={target ? "" : undefined}>
-        <span className="cmp-native-avatar" aria-hidden="true">
-          {/* Account pictures come from the publishing platform. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {account.avatar ? <img src={account.avatar} alt="" referrerPolicy="no-referrer" /> : name.slice(0, 1).toUpperCase()}
-        </span>
-        <div>
-          <span className="cmp-native-who"><strong>{name}</strong>{account.handle && account.displayName && <> · @{account.handle.replace(/^@/, "")}</>}
-            {target ? " · your reply" : ""}</span>
-          {content.title && <h3>{content.title}</h3>}
-          <p>{content.text}</p>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {media && <img className="cmp-native-media" src={media.url} alt={media.alt} referrerPolicy="no-referrer" />}
-        </div>
-      </div>
-    </article>
-  );
-}
-
-function platformLogoName(platform: string) {
-  return platform ? platform[0].toUpperCase() + platform.slice(1) : "Post";
 }
 
 function CaughtUp() {

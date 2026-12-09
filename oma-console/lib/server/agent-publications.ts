@@ -63,6 +63,7 @@ const publication = nativeCampaignPublication
       personStep: { url: httpsLink(value.person_step.url) || value.person_step.url, reason: value.person_step.reason,
         askedAt: value.person_step.asked_at } }),
     awaitingPublisher: value.status === "approved" && value.task_id === null,
+    createdAt: value.created_at,
     scheduledAt: value.scheduled_at ?? null, scheduleVersion: value.schedule_version ?? 0,
     scheduleEditable: value.schedule_editable ?? false, scheduledHold: value.scheduled_hold ?? false,
     canPostNow: value.can_post_now ?? false,

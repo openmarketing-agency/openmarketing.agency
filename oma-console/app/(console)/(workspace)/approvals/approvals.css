@@ -429,3 +429,112 @@
 .listing-account dt { color: var(--ds-muted); font-weight: 700; }
 .listing-account dd { margin: 0; overflow-wrap: anywhere; }
 .listing-account code { font-size: 13px; user-select: all; }
+
+/* The queue on the Harbor deck: filters as chips over a list of drafts and the open draft as the deck's card. */
+.publication-queue .approvals-heading { align-items: center; justify-content: flex-start; flex-wrap: nowrap; gap: 16px; }
+.aq-art { flex: none; height: 58px; width: auto; }
+.aq-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.aq-filter-row > * { min-width: 0; max-width: 100%; }
+.aq-filter-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.aq-filter-row .approval-filters { align-self: center; }
+.aq-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.aq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff 0%, #fbf9f6 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -2px 0 rgba(10, 37, 48, 0.06), 0 0 0 1px rgba(10, 37, 48, 0.07), 0 4px 8px -6px rgba(10, 37, 48, 0.35);
+  color: var(--ds-ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.aq-chip:hover { transform: translateY(-1px); }
+.aq-chip:focus-visible { outline: 2px solid var(--ds-link); outline-offset: 2px; }
+.aq-chip[aria-pressed="true"] {
+  background: linear-gradient(180deg, #4a6d7c 0%, #2e5262 55%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), inset 0 -3px 0 rgba(10, 37, 48, 0.25), 0 6px 12px -8px rgba(10, 37, 48, 0.7);
+  color: #fff;
+}
+.aq-chip-n { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: rgba(10, 37, 48, 0.07); font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; }
+.aq-chip-n[data-hot] { background: linear-gradient(180deg, #ffd0bd 0%, #ffb59a 100%); color: #6a3320; }
+.aq-chip[aria-pressed="true"] .aq-chip-n:not([data-hot]) { background: rgba(255, 255, 255, 0.18); }
+.aq-platforms .aq-chip { height: 32px; padding: 0 12px; font-size: 13px; }
+.aq-platforms .np-mark, .aq-platforms .np-tile { margin-left: -2px; }
+.aq-chip[aria-pressed="true"] .np-mark { filter: brightness(0) invert(1); }
+
+.publication-queue .approval-group h2 { display: flex; align-items: center; gap: 8px; }
+.publication-queue .approval-group h2 span { color: var(--ds-faint); letter-spacing: 0; }
+.aq-item-mark { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: #fff;
+  box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.08), 0 4px 8px -6px rgba(10, 37, 48, 0.4); }
+.approval-list-item[aria-current] .aq-item-mark { box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.1); }
+.aq-item-time { flex: none; color: var(--ds-faint); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.approval-list-text > .approval-status { height: 22px; padding: 0 8px; font-size: 11.5px; }
+.aq-keys { margin: 0; color: var(--ds-faint); font-size: 12px; font-weight: 600; }
+.aq-keys kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px; background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.08), 0 0 0 1px rgba(10, 37, 48, 0.1); color: var(--ds-ink); font: inherit; font-size: 11px; font-weight: 800; }
+
+/* The open draft: the deck's card, measured from the Overview's "Waiting for you". */
+.publication-review.aq-card {
+  border-radius: 22px;
+  box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.05), 0 30px 46px -30px rgba(10, 37, 48, 0.6), inset 0 -4px 0 rgba(10, 37, 48, 0.05);
+}
+.aq-card-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 16px 18px 0; }
+.aq-card-head h2 { min-width: 0; margin: 0; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.aq-card-when { color: #56656b; font-size: 13px; }
+.aq-card-head .publication-stepper { margin-left: auto; }
+.aq-card-head .publication-stepper > span { margin-right: 2px; color: #56656b; font-size: 13px; font-weight: 700; }
+.aq-card-head .publication-back { order: -1; }
+.aq-card-sub { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 0; padding: 8px 18px 0; color: var(--ds-muted); font-size: 12.5px; font-weight: 600; }
+.aq-card-sub > span + span::before { content: "·"; margin: 0 8px; color: var(--ds-faint); }
+.aq-card-sub .publication-view-toggle { margin-left: auto; }
+.aq-budget { font-variant-numeric: tabular-nums; }
+.aq-budget[data-over] { color: #b2401c; font-weight: 800; }
+.aq-card .publication-review-body { gap: 14px; padding: 14px 18px; }
+.aq-card .publication-copy-section { gap: 0; }
+.aq-problem { margin: 0; padding: 11px 14px; border-radius: 14px; background: #fff0ea; box-shadow: inset 0 0 0 1px rgba(194, 82, 43, 0.2); color: #8a3a1c;
+  font-size: 14px; line-height: 1.5; }
+.aq-card .publication-edited { display: inline-flex; align-items: center; gap: 6px; }
+
+.aq-card-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 4px 18px 14px; }
+.aq-card-buttons { display: contents; }
+.aq-card-actions .publication-approval { display: contents; }
+.aq-card-actions .publication-approval > p { order: -1; flex-basis: auto; margin-right: auto; color: var(--ds-body); font-size: 13px; }
+.aq-card-actions .publication-approval form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.aq-card-actions .publication-approval > form:has(input[type="datetime-local"]) { flex-basis: 100%; justify-content: flex-end; }
+.aq-card-actions .ds-problem, .aq-card-actions [role="status"] { flex-basis: 100%; margin: 0; text-align: right; }
+.aq-card-actions .ds-cushion { height: 42px; padding: 0 16px; border-radius: 13px; font-size: 14px; font-weight: 800; gap: 8px; }
+.aq-card-actions a.ds-cushion { display: inline-flex; align-items: center; color: var(--ds-ink); text-decoration: none; }
+
+.aq-card-details { flex: none; padding: 0 18px 12px; color: var(--ds-faint); font-size: 12.5px; font-weight: 600; }
+.aq-card-details summary { width: fit-content; cursor: pointer; }
+.aq-card-details summary:hover { color: var(--ds-ink); }
+.aq-card-details > div { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-top: 8px; }
+.aq-card-details a { display: inline-flex; align-items: center; gap: 4px; color: var(--ds-link); font-weight: 800; }
+
+.aq-caught { flex-direction: row; display: flex; align-items: center; gap: 18px; }
+.aq-caught > img { flex: none; height: 64px; width: auto; }
+.aq-caught > div { display: grid; justify-items: start; gap: 6px; }
+
+@media (max-width: 900px) {
+  .publication-queue[data-view="detail"] .aq-filters, .publication-queue[data-view="detail"] .approvals-heading { display: none; }
+  .aq-card-head .publication-back { flex-basis: 100%; }
+}
+@media (max-width: 640px) {
+  .aq-art { height: 44px; }
+  .aq-chips:not(.aq-platforms) { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 2px 16px 6px; scrollbar-width: none; }
+  .aq-card-sub .publication-view-toggle { margin-left: 0; }
+  .aq-card-actions { justify-content: stretch; }
+  .aq-card-actions .publication-approval > p { flex-basis: 100%; }
+  .aq-keys { display: none; }
+  .aq-filter-row .approval-filters { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .aq-filter-row .approval-filters button { flex: none; }
+  .aq-card-actions .publication-approval form:has(.publication-approve) { flex: 1 1 100%; }
+  .aq-card-actions .publication-approve.ds-cushion { flex: 1; justify-content: center; }
+}

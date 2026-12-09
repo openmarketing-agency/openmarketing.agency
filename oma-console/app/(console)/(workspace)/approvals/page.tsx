@@ -9,6 +9,7 @@ import { ApprovalQueue } from "./approval-queue";
 import { loadApprovalQueue } from "./load-queue";
 import "@/components/workspace-document.css";
 import "@/components/publication-editor.css";
+import "@/components/native-preview.css";
 import "./approvals.css";
 
 export const metadata = { title: "Approvals" };
@@ -20,7 +21,7 @@ async function Queue({ searchParams }: Props) {
   const selection = typeof campaign === "string" ? campaign : undefined;
   const cursor = selection && typeof before === "string" && /^[1-9][0-9]{0,15}$/.test(before) ? Number(before) : undefined;
   const { groups, error } = await loadApprovalQueue({ campaign: selection, before: cursor });
-  return <ApprovalQueue groups={groups} selected={Boolean(selection)} error={error} />;
+  return <ApprovalQueue groups={groups} campaign={selection} error={error} />;
 }
 
 export default function ApprovalsPage(props: Props) {

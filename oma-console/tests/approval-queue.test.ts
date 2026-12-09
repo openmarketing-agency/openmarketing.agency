@@ -19,7 +19,7 @@ function render(element: ReactElement) {
 
 function publication(id: string, status: CampaignPublication["status"], text: string): CampaignPublication {
   return {
-    id, revision: 2, status, platform: "linkedin", kind: "post", awaitingPublisher: false,
+    id, revision: 2, status, platform: "linkedin", kind: "post", awaitingPublisher: false, createdAt: "2035-01-01T08:00:00+00:00",
     account: { id: "acct-1", displayName: "Retail Co", handle: "", avatar: "" }, accountChoice: null, accountOptions: [],
     content: { text, media: [] }, target: null, approval: null, result: null,
     scheduledAt: null, scheduleVersion: 0, scheduleEditable: false, scheduledHold: false, canPostNow: false,
@@ -42,21 +42,22 @@ test("shows pending posts first with the full Markdown copy and the approval act
   });
   const { ApprovalQueue } = require(queuePath) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
   const html = render(createElement(ApprovalQueue, {
-    selected: false,
     groups: [{ id: "seo", name: "Retail search", skipped: 0, items: [
       publication("p1", "published", "Already live"),
       { ...publication("p2", "pending_approval", "**Launch day**\n\n- Free shipping\n- New arrivals"),
         scheduledAt: "2035-01-01T09:30:00+00:00", scheduleVersion: 1, scheduleEditable: true, canPostNow: true },
     ] }],
   }));
-  assert.match(html, /aria-pressed="true">Needs approval <span>1<\/span>/);
+  assert.match(html, /aria-pressed="true">Waiting for you <span>1<\/span>/);
   assert.doesNotMatch(html, /Already live/);
   assert.match(html, /<span class="approval-list-preview">Launch day Free shipping New arrivals<\/span>/);
-  assert.match(html, /<strong>Launch day<\/strong>/);
-  assert.match(html, /<li>Free shipping<\/li>/);
+  // LinkedIn posts the words as written, so the preview shows the asterisks it would show rather than bold type.
+  assert.match(html, /aria-label="Preview on LinkedIn"[^]*\*\*Launch day\*\*/);
+  assert.doesNotMatch(html, /<strong>Launch day<\/strong>/);
+  assert.match(html, /href="\/campaigns\/seo\?ask=p2#ask-the-agents"[^>]*>[^]*?Ask for changes/, "a pending post can be talked over in its campaign's chat");
   assert.match(html, /Approve and schedule/);
   assert.match(html, />Post now</);
-  assert.match(html, /Release time .*2035-01-01/);
+  assert.match(html, /Goes out <time dateTime="2035-01-01T09:30:00\+00:00">/);
   assert.match(html, /aria-pressed="false">Exact text/);
   assert.match(html, /class="ds-cushion publication-edit" type="button"><svg[^]*?<\/svg>Edit<\/button>/, "a pending post can be reworded");
 
@@ -188,8 +189,8 @@ test("asks for missing listing details and shows the publisher's tab when a CAPT
   assert.match(ahead, /This directory shows a bot check \(Cloudflare Turnstile\)/);
 
   const queue = render(createElement(ApprovalQueue, {
-    selected: false, groups: [{ id: "seo", name: "Listings", skipped: 0, items: [asking, solving] }] }));
-  assert.match(queue, /aria-pressed="true">Needs approval <span>2<\/span>/);
+    groups: [{ id: "seo", name: "Listings", skipped: 0, items: [asking, solving] }] }));
+  assert.match(queue, /aria-pressed="true">Waiting for you <span>2<\/span>/);
 });
 
 test("asks the reviewer to choose a connected account when none matches the brand", (t) => {
@@ -228,4 +229,61 @@ test("asks the reviewer to choose a connected account when none matches the bran
   assert.match(matched, /Posting from @clozvaa · Matches the brand/);
   assert.match(matched, /Instagram 24h window closed\. A person can still send this from the platform’s app\./);
   assert.doesNotMatch(matched, /<select/);
+});
+
+test("filters drafts by campaign and platform and draws each in its platform's own look", (t) => {
+  const require = createRequire(import.meta.url);
+  const actionsPath = require.resolve("../app/actions/workspace.ts");
+  const queuePath = require.resolve("../app/(console)/(workspace)/approvals/approval-queue.tsx");
+  const original = require.cache[actionsPath];
+  const actions = new Module(actionsPath);
+  actions.exports = { updateCampaignPublicationAction: async () => ({}) };
+  actions.loaded = true;
+  require.cache[actionsPath] = actions;
+  t.after(() => {
+    if (original) require.cache[actionsPath] = original;
+    else delete require.cache[actionsPath];
+    delete require.cache[queuePath];
+  });
+  const { ApprovalQueue, PublicationReview } = require(queuePath) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
+  const tweet = { ...publication("x1", "pending_approval", "Self-hosting guide: https://presenton.ai/docs/self-host/a-very-long-path"),
+    platform: "x", account: { id: "1", displayName: "Presenton", handle: "presentonai", avatar: "" },
+    target: { providerId: "9", url: "https://x.com/dana_ships/status/9", author: "@dana_ships", text: "is there an AI slide generator?" } };
+  const thread = { ...publication("r1", "pending_approval", "Depends how much AI you want in the loop."), platform: "reddit", kind: "reply" as const,
+    account: { id: "2", displayName: "", handle: "presenton_dev", avatar: "" },
+    target: { providerId: "t3", url: "https://www.reddit.com/r/selfhosted/comments/abc/x/", author: "kdelta", text: "Self-hosted alternative to Gamma?" } };
+  const posted = { ...publication("l1", "published", "Shipped"), createdAt: "2035-01-02T08:00:00+00:00" };
+  const queue = render(createElement(ApprovalQueue, {
+    campaign: "social",
+    groups: [
+      { id: "social", name: "Social & Community", skipped: 0, items: [tweet, thread] },
+      { id: "seo", name: "Retail search", skipped: 0, items: [posted] },
+      { id: "quiet", name: "No drafts", skipped: 0, items: [] },
+    ],
+  }));
+  // Campaigns with drafts get a chip with what waits on the reviewer; the one the address names is chosen.
+  assert.match(queue, /aria-pressed="false">All campaigns<span class="aq-chip-n" data-hot="true">2<\/span>/);
+  assert.match(queue, /aria-pressed="true">Social &amp; Community<span class="aq-chip-n" data-hot="true">2<\/span>/);
+  assert.match(queue, /aria-pressed="false">Retail search<\/button>/);
+  assert.doesNotMatch(queue, /No drafts/, "a campaign with nothing to review stays out of the filter");
+  assert.doesNotMatch(queue, /Shipped/, "another campaign's drafts stay out of the chosen campaign's list");
+  assert.match(queue, /role="group" aria-label="Platform"[^]*>All platforms<[^]*>X<span class="aq-chip-n">1<\/span>[^]*>Reddit<span/);
+  assert.match(queue, /aria-label="Preview on X"/);
+  assert.match(queue, /Replying to <span class="np-link">@dana_ships<\/span>/);
+  assert.match(queue, /presenton\.ai\/docs\/self-host\/a-v…/, "links show the way X shortens them");
+  assert.match(queue, /class="aq-budget">43 \/ 280</, "X counts a link as 23 characters");
+
+  const reply = render(createElement(PublicationReview, { campaignId: "social", publication: thread }));
+  assert.match(reply, /aria-label="Preview on Reddit"[^]*r\/selfhosted[^]*u\/presenton_dev<\/strong> · your reply/);
+
+  const long = render(createElement(PublicationReview, { campaignId: "social", publication: { ...tweet, target: null, content: { text: "word ".repeat(70), media: [] } } }));
+  assert.match(long, /class="aq-budget" data-over="true">350 \/ 280</);
+  assert.match(long, /X allows 280 characters and this is 350\. Edit it down before approving/);
+
+  const photo = render(createElement(PublicationReview, { campaignId: "social", publication: { ...tweet, platform: "instagram", target: null } }));
+  assert.match(photo, /aria-label="Preview on Instagram"[^]*Instagram posts need an image/);
+
+  const article = render(createElement(PublicationReview, { campaignId: "social", publication: {
+    ...publication("g1", "pending_approval", "## Setup\n\nRun it **locally**."), platform: "ghost", content: { title: "Local LLM slides", text: "## Setup\n\nRun it **locally**.", media: [] } } }));
+  assert.match(article, /aria-label="Preview as a blog article"[^]*<h3>Local LLM slides<\/h3>[^]*<strong>locally<\/strong>/, "a blog renders its Markdown");
 });

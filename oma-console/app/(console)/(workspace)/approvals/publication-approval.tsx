@@ -5,6 +5,7 @@
 import { startTransition, useActionState, useId, useState, useSyncExternalStore } from "react";
 import { updateCampaignPublicationAction } from "@/app/actions/workspace";
 import type { CampaignPublication } from "@/lib/server/agent-publications";
+import { Check } from "lucide-react";
 import { Cushion } from "@/components/design-system";
 
 const subscribe = () => () => {};
@@ -34,7 +35,7 @@ export function PublicationApproval({ campaignId, publication }: {
   );
   const instant = scheduledAt ? new Date(scheduledAt) : null;
   const displayTime = instant && zone && new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium", timeStyle: "long", timeZone: zone,
+    dateStyle: "medium", timeStyle: "short", timeZone: zone,
   }).format(instant);
   const reviewed = <>
     <input type="hidden" name="revision" value={revision} />
@@ -43,9 +44,9 @@ export function PublicationApproval({ campaignId, publication }: {
   </>;
   return <div className="publication-approval">
     {instant
-      ? <p>Release time ({zone ? `your local time · ${zone}` : "UTC"}): {" "}
-        <time dateTime={scheduledAt ?? undefined}>{displayTime || instant.toISOString()}</time></p>
-      : awaitingApproval && <p>No release time set.</p>}
+      ? <p>{awaitingApproval ? "Goes out" : "Release time"}{" "}
+        <time dateTime={scheduledAt ?? undefined}>{displayTime || instant.toISOString()}</time>{zone ? ` · your time (${zone})` : " UTC"}</p>
+      : awaitingApproval && <p>Goes out as soon as you approve it.</p>}
     {scheduleEditable && !editing && <Cushion size="control" type="button" disabled={!zone || pending} onClick={() => {
       setLocalTime(instant ? localInput(instant) : "");
       setInputError("");
@@ -83,7 +84,8 @@ export function PublicationApproval({ campaignId, publication }: {
         </select>
         <span> None of the connected accounts matches the brand name, so choose the one this goes out from.</span>
       </p>}
-      <Cushion tone="navy" size="control" type="submit" disabled={pending || editing}>{instant ? "Approve and schedule" : "Approve and queue"}</Cushion>
+      <Cushion tone="navy" size="sm" type="submit" className="publication-approve" disabled={pending || editing}>
+        <Check size={16} strokeWidth={2.6} aria-hidden="true" />{pending ? "Approving…" : instant ? "Approve and schedule" : "Approve and queue"}</Cushion>
     </form>}
     {canPostNow && <Cushion size="control" type="button" disabled={pending || editing} onClick={() => {
       const message = awaitingApproval

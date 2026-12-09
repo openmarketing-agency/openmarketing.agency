@@ -1,25 +1,28 @@
-/** Lists campaign publication previews beside a pinned review pane for the selected post. */
+/**
+ * The approvals queue: every campaign's drafts, filtered by campaign, by where they stand and by platform, beside the
+ * open draft drawn the way its platform will show it, with the actions to edit, talk it over or approve it.
+ */
 
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, FileText, Mail, MessageSquare, Pencil } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, ArrowUpRight, Check, ChevronLeft, ChevronRight, MessageSquare, Pencil } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { updateCampaignPublicationAction } from "@/app/actions/workspace";
 import { PublicationEditor } from "@/components/publication-editor";
-import { approvalPath, approvalsPath } from "@/lib/console-links";
-import { platformLabels } from "@/lib/publication-labels";
+import { NativePreview, PlatformMark, characterBudget, previewKind } from "@/components/native-preview";
+import { approvalPath, approvalsPath, askAboutDraftPath } from "@/lib/console-links";
+import { draftLabels } from "@/lib/campaign-overview";
+import { platformLabels, platformName } from "@/lib/publication-labels";
 import type { CampaignPublication, CampaignPublicationGroup } from "@/lib/server/agent-publications";
 import { markdownText } from "@/lib/workspace-document";
-import { MarkdownContent } from "@/components/workspace-document";
 import { PublicationApproval } from "./publication-approval";
 import { ListingQuestions } from "./listing-questions";
 import { ListingPassword, ListingSignIn } from "./listing-account";
 import { directoryProgress, type DirectoryOwner } from "./directory-progress";
 import { LiveBrowser } from "./live-browser";
-import { Cushion } from "@/components/design-system";
+import { Cushion, objects } from "@/components/design-system";
 
 const statusLabels: Partial<Record<string, string>> = {
   draft: "Draft", pending_approval: "Needs approval", approved: "Approved", queued: "Queued",
@@ -31,10 +34,9 @@ const kindLabels: Record<string, string> = { post: "Post", reply: "Reply", comme
 const isSubmission = ({ kind }: CampaignPublication) => kind === "directory-listing" || kind === "product-launch";
 const numberFormat = new Intl.NumberFormat("en");
 
-type Entry = { campaignId: string; publication: CampaignPublication };
-type Filter = "pending" | "all";
+type Entry = { campaignId: string; campaignName: string; publication: CampaignPublication };
 
-const entryKey = ({ campaignId, publication }: Entry) => campaignId + "/" + publication.id;
+const entryKey = ({ campaignId, publication }: { campaignId: string; publication: CampaignPublication }) => campaignId + "/" + publication.id;
 const skipLabels = { paid: "Paid only · skipped", sign_in: "Google/GitHub sign-in only · skipped",
   broken: "Form broken · skipped", captcha: "CAPTCHA · later" } as const;
 const skipNotes = {
@@ -78,9 +80,28 @@ const pillStatus = (publication: CampaignPublication) => {
 /** Waiting on the reviewer: a draft to approve, a listing's questions to answer, or a CAPTCHA in the browser. */
 const awaitsReviewer = ({ status, needsInput, needsPassword, personStep }: CampaignPublication) =>
   status === "pending_approval" || !!needsInput || !!needsPassword || !!personStep;
+
+/** Where a publication stands, for the page's tabs. */
+type Stage = "waiting" | "going" | "posted" | "missed";
+const stages: { id: Stage | "all"; label: string; always?: true }[] = [
+  { id: "waiting", label: "Waiting for you", always: true },
+  { id: "going", label: "On the way" },
+  { id: "posted", label: "Posted" },
+  { id: "missed", label: "Didn’t go out" },
+  { id: "all", label: "All", always: true },
+];
+function stageOf(publication: CampaignPublication): Stage {
+  if (awaitsReviewer(publication)) return "waiting";
+  if (publication.status === "published" || publication.alreadyListed || listingProgress(publication)?.owner === "done") return "posted";
+  if (publication.status === "failed" || publication.skipped || listingProgress(publication)?.owner === "oma-problem") return "missed";
+  return "going";
+}
+
 // Routed directories without a username and password: their routes keep no sign-in to show.
 const keylessRoutes = new Set(["toolfound-mcp", "another-directory", "curlship", "nowfound", "awesome-tools", "saas-page",
   "shapeless-directory", "feedmystartup", "indielineup", "theaitoolsdir", "thedevtoolsdir", "product-hunt", "tinylaunch"]);
+// These looks draw the post being answered themselves; the others show it above the preview.
+const drawsTarget = new Set(["x", "twitter", "reddit", "discord", "slack", "generic"]);
 
 const accountChoiceLabels: Record<string, string> = {
   only: "Only connected account", brand: "Matches the brand", chosen: "Chosen in Approvals",
@@ -97,18 +118,25 @@ function describe(publication: CampaignPublication) {
   const managedCms = platform === "wordpress" || platform === "ghost";
   const accountName = publication.accountChoice === "choose" ? "Choose an account"
     : account.displayName || account.handle || (managedCms ? platformLabels[platform] : account.id);
-  const platformName = platformLabels[platform] ?? platform.replaceAll("-", " ");
-  return { accountName, meta: `${platformName} · ${kindLabels[kind] ?? kind}` };
+  return { accountName, meta: `${directoryName(platform)} · ${kindLabels[kind] ?? kind}` };
 }
 
-function Avatar({ publication, size }: { publication: CampaignPublication; size: number }) {
-  const { account, platform, kind } = publication;
-  const Icon = platform === "email" ? Mail : kind === "reply" ? MessageSquare : FileText;
-  return <span className="publication-avatar" data-platform={platform} style={{ width: size, height: size, flexBasis: size }}>
-    {account.avatar
-      ? <Image src={account.avatar} alt="" width={size} height={size} referrerPolicy="no-referrer" unoptimized />
-      : <Icon aria-hidden="true" size={Math.round(size / 2)} />}
-  </span>;
+/** "5 min ago", worked out in the reviewer's browser. */
+function ago(iso: string | undefined) {
+  const time = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(time)) return "";
+  const minutes = Math.round((Date.now() - time) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 14) return `${days} ${days === 1 ? "day" : "days"} ago`;
+  return new Date(time).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function when(iso: string | null) {
+  return iso ? new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
 }
 
 function ReplyTarget({ target }: { target: NonNullable<CampaignPublication["target"]> }) {
@@ -126,8 +154,11 @@ function ReplyTarget({ target }: { target: NonNullable<CampaignPublication["targ
   </figure>;
 }
 
-/** Shows one publication in full, with the approval action kept in view while the copy scrolls. */
-export function PublicationReview({ campaignId, publication, position, onMove, onBack }: Entry & {
+/** Shows one publication as its platform will, with what it needs from the reviewer and the actions to take. */
+export function PublicationReview({ campaignId, campaignName, publication, position, onMove, onBack }: {
+  campaignId: string;
+  campaignName?: string;
+  publication: CampaignPublication;
   position?: { index: number; total: number };
   onMove?: (step: number) => void;
   onBack?: () => void;
@@ -142,52 +173,68 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
     router.refresh();
   }, [router]);
   const { account, content, target, result, status, id, revision, approval } = publication;
-  const editable = status === "pending_approval" && !isSubmission(publication);
+  const pending = status === "pending_approval";
+  const editable = pending && !isSubmission(publication);
   const structuredListing = isSubmission(publication) && !["toolfound-mcp", "curlship"].includes(publication.platform);
   const usesVerificationInbox = ["toolfound-mcp", "azn8", "nowfound"].includes(publication.platform);
   const { accountName, meta } = describe(publication);
-  const characters = [...content.text].length;
+  const { title } = draftLabels(publication);
   const progress = listingProgress(publication);
+  const budget = characterBudget(publication);
+  const look = previewKind(publication);
+  const characters = [...content.text].length;
+  const goesOut = when(publication.scheduledAt);
+  const asked = ago(publication.createdAt);
   return (
-    <article className="publication-review" id={`publication-${campaignId}-${id}`} aria-labelledby={`publication-${id}-title`}>
-      <header className="publication-review-heading">
+    <article className="publication-review aq-card" id={`publication-${campaignId}-${id}`} aria-labelledby={`publication-${id}-title`}>
+      <header className="aq-card-head">
         {onBack && <button type="button" className="publication-back" onClick={onBack}>
-          <ArrowLeft size={15} aria-hidden="true" /> All posts
+          <ArrowLeft size={15} aria-hidden="true" /> All drafts
         </button>}
-        <div className="publication-review-identity">
-          <Avatar publication={publication} size={40} />
-          <div className="publication-identity">
-            <h3 id={`publication-${id}-title`}>{content.title || accountName}</h3>
-            <p>{meta}{account.handle && account.handle !== accountName ? ` · ${account.handle}` : ""}</p>
-          </div>
-          <span className="approval-status" data-status={pillStatus(publication)}>{statusLabel(publication)}</span>
-        </div>
-        <div className="publication-review-actions">
-          {position && onMove && position.total > 1 && <div className="publication-stepper">
-            <Cushion size="xs" className="publication-step" type="button" aria-label="Previous post" disabled={position.index === 0}
-              onClick={() => onMove(-1)}><ChevronLeft size={16} aria-hidden="true" /></Cushion>
-            <span>{position.index + 1} of {position.total}</span>
-            <Cushion size="xs" className="publication-step" type="button" aria-label="Next post" disabled={position.index === position.total - 1}
-              onClick={() => onMove(1)}><ChevronRight size={16} aria-hidden="true" /></Cushion>
-          </div>}
-        </div>
-        {status === "pending_approval" && publication.directoryTermsUrl && <p>
+        <PlatformMark platform={publication.platform} size={18} />
+        <h2 id={`publication-${id}-title`}>{content.title && isSubmission(publication) ? content.title : title}</h2>
+        {asked && <span className="aq-card-when" suppressHydrationWarning>drafted {asked}</span>}
+        {goesOut && <span className="aq-card-when" suppressHydrationWarning>· goes out {goesOut}</span>}
+        {!pending && <span className="approval-status" data-status={pillStatus(publication)}>{statusLabel(publication)}</span>}
+        {position && onMove && position.total > 1 && <div className="publication-stepper">
+          <span>{position.index + 1} of {position.total}</span>
+          <Cushion size="xs" className="publication-step" type="button" aria-label="Previous draft" disabled={position.index === 0}
+            onClick={() => onMove(-1)}><ChevronLeft size={16} aria-hidden="true" /></Cushion>
+          <Cushion size="xs" className="publication-step" type="button" aria-label="Next draft" disabled={position.index === position.total - 1}
+            onClick={() => onMove(1)}><ChevronRight size={16} aria-hidden="true" /></Cushion>
+        </div>}
+      </header>
+
+      <div className="aq-card-sub">
+        <span>{meta}</span>
+        {campaignName && <span>{campaignName}</span>}
+        {publication.accountChoice && publication.accountChoice !== "choose"
+          ? <span className="publication-account-choice">
+            Posting from {account.handle ? `@${account.handle.replace(/^@/, "")}` : account.displayName || account.id} ·{" "}
+            {accountChoiceLabels[publication.accountChoice]}
+          </span>
+          : accountName && !isSubmission(publication) && <span>{publication.accountChoice === "choose" ? accountName : `Posting as ${accountName}`}</span>}
+        {budget
+          ? <span className="aq-budget" data-over={budget.over || undefined}>{numberFormat.format(budget.used)} / {numberFormat.format(budget.limit)}</span>
+          : content.text && <span>{numberFormat.format(characters)} {characters === 1 ? "character" : "characters"}</span>}
+        {content.text && !editing && !structuredListing && <div className="publication-view-toggle" role="group" aria-label="Copy view">
+          <button type="button" aria-pressed={!plain} onClick={() => setPlain(false)}>Preview</button>
+          <button type="button" aria-pressed={plain} onClick={() => setPlain(true)}>Exact text</button>
+        </div>}
+      </div>
+
+      <div className="publication-review-body" role="region" aria-label="Publication content" tabIndex={0}>
+        {pending && publication.directoryTermsUrl && <p>
           Approving this submission accepts the{" "}
           <a href={publication.directoryTermsUrl} target="_blank" rel="noreferrer">directory terms</a>.
         </p>}
-        {/* Approving while the copy is being reworded would approve the old words. */}
-        {!editing && (status === "pending_approval" || publication.scheduledAt) && <PublicationApproval
-          key={`${revision}:${publication.scheduleVersion}:${status}`} campaignId={campaignId} publication={publication} />}
-      </header>
-
-      <div className="publication-review-body" role="region" aria-label="Publication content" tabIndex={0}>
-        {target && ((publication.platform === "wordpress" && publication.kind === "post") || isSubmission(publication)
+        {target && ((look === "blog" && publication.kind === "post") || isSubmission(publication)
           ? <figure className="publication-target"><figcaption>
             {isSubmission(publication) ? "Product website" : "Destination"}{target.author ? `: ${target.author}` : ""}
             {target.url && <a href={target.url} target="_blank" rel="noreferrer">{target.url} <ArrowUpRight size={13} aria-hidden="true" /></a>}
-            {!target.url && !target.author && ": WordPress site"}
+            {!target.url && !target.author && `: ${directoryName(publication.platform)} site`}
           </figcaption></figure>
-          : <ReplyTarget target={target} />)}
+          : (plain || !drawsTarget.has(look)) && <ReplyTarget target={target} />)}
         {isSubmission(publication) && <p>
           {usesVerificationInbox ? "Verification inbox" : publication.kind === "product-launch" ? "Maker email" : "Listing contact"} {account.id}
         </p>}
@@ -226,97 +273,129 @@ export function PublicationReview({ campaignId, publication, position, onMove, o
           {publication.alreadyListed.url && <> <a href={publication.alreadyListed.url} target="_blank" rel="noreferrer">
             View the listing <ArrowUpRight size={13} aria-hidden="true" /></a></>}
         </p>}
-        {publication.accountChoice && publication.accountChoice !== "choose" && <p className="publication-account-choice">
-          Posting from {account.handle ? `@${account.handle.replace(/^@/, "")}` : account.displayName || account.id} ·{" "}
-          {accountChoiceLabels[publication.accountChoice]}
-        </p>}
         {publication.platformWait && <p role="status">
           Waiting for the platform ({publication.platformWait.waits} of 3): {publication.platformWait.reason}
         </p>}
-        {publication.deliveryIssue && <p role="status">
+        {publication.deliveryIssue && <p role="status" className="aq-problem">
           {publication.deliveryIssue.error}
           {publication.deliveryIssue.nextStep && ` ${nextStepLabels[publication.deliveryIssue.nextStep]}`}
+        </p>}
+        {budget?.over && <p role="status" className="aq-problem">
+          {platformName(publication.platform)} allows {numberFormat.format(budget.limit)} characters and this is{" "}
+          {numberFormat.format(budget.used)}. Edit it down before approving, or it may be refused.
         </p>}
         {editing && <section className="publication-copy-section" aria-label="Edit the copy">
           <PublicationEditor campaignId={campaignId} item={publication} update={updateCampaignPublicationAction}
             onSaved={saved} onCancel={() => setEditing(false)} />
         </section>}
-        {edited && !editing && <p role="status" className="publication-edited">{edited}</p>}
-        {content.text && !editing && <section className="publication-copy-section" aria-label="Post copy">
-          <div className="publication-copy-toolbar">
-            <span>{numberFormat.format(characters)} {characters === 1 ? "character" : "characters"}</span>
-            {editable && <Cushion size="xs" type="button" className="publication-edit" onClick={() => { setEdited(""); setEditing(true); }}>
-              <Pencil size={14} aria-hidden="true" />Edit</Cushion>}
-            {!structuredListing && <div className="publication-view-toggle" role="group" aria-label="Copy view">
-              <button type="button" aria-pressed={!plain} onClick={() => setPlain(false)}>Formatted</button>
-              <button type="button" aria-pressed={plain} onClick={() => setPlain(true)}>Exact text</button>
-            </div>}
-          </div>
-          {plain || structuredListing
-            ? <pre className="publication-copy-plain">{content.text}</pre>
-            : <MarkdownContent className="doc-compact publication-copy" text={content.text} plain />}
-        </section>}
-        {content.media.length > 0 && (
-          <ul className="publication-media" aria-label="Publication media">
-            {content.media.map(({ assetId, kind: mediaKind, url, alt }, index) => (
-              <li key={`${index}-${assetId}`}>
-                {url && mediaKind === "image" && <a href={url} target="_blank" rel="noreferrer">
-                  <Image src={url} alt={alt} width={640} height={360} referrerPolicy="no-referrer" unoptimized />
-                </a>}
-                {url ? (mediaKind !== "image" && <a href={url} target="_blank" rel="noreferrer">
-                  Open attachment {index + 1} <ArrowUpRight size={13} aria-hidden="true" />
-                </a>) : <p>Attachment {index + 1} · {assetId}</p>}
+        {edited && !editing && <p role="status" className="publication-edited"><Check size={15} strokeWidth={3} aria-hidden="true" />{edited}</p>}
+        {(content.text || content.media.length > 0) && !editing && (plain || structuredListing && !content.text
+          ? <section className="publication-copy-section" aria-label="Exact text">
+            <pre className="publication-copy-plain">{content.text}</pre>
+            {content.media.length > 0 && <ul className="publication-media" aria-label="Publication media">
+              {content.media.map(({ assetId, url, alt }, index) => <li key={`${index}-${assetId}`}>
+                {url ? <a href={url} target="_blank" rel="noreferrer">Open attachment {index + 1} <ArrowUpRight size={13} aria-hidden="true" /></a>
+                  : <p>Attachment {index + 1} · {assetId}</p>}
                 {alt && <p>{alt}</p>}
-              </li>
-            ))}
-          </ul>
-        )}
+              </li>)}
+            </ul>}
+          </section>
+          : <section className="publication-copy-section" aria-label="Preview"><NativePreview item={publication} /></section>)}
       </div>
 
-      <footer className="publication-review-footer">
-        {account.id && <span>Account ID {account.id}</span>}
-        <span>Revision {revision}</span>
-        {result?.url && <a href={result.url} target="_blank" rel="noreferrer">View published item <ArrowUpRight size={13} aria-hidden="true" /></a>}
-        {result?.providerId && <span>Published ID {result.providerId}</span>}
-        {approval?.approvedAt && (
-          <span>{approval.source === "automatic" ? "Automatically approved" : `Approved by ${approval.approvedBy}`} · <time dateTime={approval.approvedAt}>
-            {approval.approvedAt.slice(0, 10)}
-          </time></span>
-        )}
-      </footer>
+      {!editing && (editable || pending || publication.scheduledAt) && <footer className="aq-card-actions">
+        {editable && <span className="aq-card-buttons">
+          <Cushion size="sm" type="button" className="publication-edit" onClick={() => { setEdited(""); setEditing(true); }}>
+            <Pencil size={15} aria-hidden="true" />Edit</Cushion>
+          <Cushion size="sm" asChild><Link href={askAboutDraftPath(campaignId, id)}>
+            <MessageSquare size={15} aria-hidden="true" />Ask for changes</Link></Cushion>
+        </span>}
+        {(pending || publication.scheduledAt) && <PublicationApproval
+          key={`${revision}:${publication.scheduleVersion}:${status}`} campaignId={campaignId} publication={publication} />}
+      </footer>}
+
+      <details className="aq-card-details">
+        <summary>Details</summary>
+        <div>
+          {account.id && <span>Account ID {account.id}</span>}
+          <span>Revision {revision}</span>
+          {result?.url && <a href={result.url} target="_blank" rel="noreferrer">View published item <ArrowUpRight size={13} aria-hidden="true" /></a>}
+          {result?.providerId && <span>Published ID {result.providerId}</span>}
+          {approval?.approvedAt && (
+            <span>{approval.source === "automatic" ? "Automatically approved" : `Approved by ${approval.approvedBy}`} · <time dateTime={approval.approvedAt}>
+              {approval.approvedAt.slice(0, 10)}
+            </time></span>
+          )}
+        </div>
+      </details>
     </article>
   );
 }
 
-export function ApprovalQueue({ groups, selected, error, initial }: {
+/** Waiting drafts go oldest first, by when they go out or else when they were drafted; the rest newest first. */
+function order(entries: Entry[], stage: Stage | "all") {
+  if (stage !== "waiting") return entries;
+  const at = ({ publication }: Entry) => Date.parse(publication.scheduledAt ?? publication.createdAt ?? "") || 0;
+  return [...entries].sort((a, b) => at(a) - at(b));
+}
+
+function Chip({ pressed, onClick, children, count, hot }: {
+  pressed: boolean; onClick: () => void; children: ReactNode; count?: number; hot?: boolean;
+}) {
+  return <button type="button" className="aq-chip" aria-pressed={pressed} onClick={onClick}>
+    {children}{count !== undefined && <span className="aq-chip-n" data-hot={hot || undefined}>{count}</span>}
+  </button>;
+}
+
+export function ApprovalQueue({ groups, campaign, error, initial }: {
   groups: CampaignPublicationGroup[];
-  selected: boolean;
+  /** The campaign the page's address names: shown first, the others a click away. */
+  campaign?: string;
   error?: string;
   /** The publication this page's own link names: open it, whatever its status. */
   initial?: { campaignId: string; publicationId: string };
 }) {
   const shown = groups.filter(({ items, error, skipped }) => items.length > 0 || error || skipped);
-  const entries: Entry[] = shown.flatMap((group) => group.items.map((publication) => ({ campaignId: group.id, publication })));
-  const pending = entries.filter(({ publication }) => awaitsReviewer(publication)).length;
+  const entries: Entry[] = shown.flatMap((group) => group.items.map((publication) => ({ campaignId: group.id, campaignName: group.name, publication })));
   const linked = initial && entries.find((entry) => entry.campaignId === initial.campaignId && entry.publication.id === initial.publicationId);
-  const [filter, setFilter] = useState<Filter>(pending && (!linked || awaitsReviewer(linked.publication)) ? "pending" : "all");
+  const named = initial?.campaignId ?? campaign;
+  const [chosen, setChosen] = useState<string>(named && shown.some(({ id }) => id === named) ? named : "all");
+  const inCampaign = entries.filter(({ campaignId }) => chosen === "all" || campaignId === chosen);
+  const [platform, setPlatform] = useState("all");
+  const platforms = [...new Set(inCampaign.map(({ publication }) => publication.platform))];
+  const onPlatform = inCampaign.filter(({ publication }) => platform === "all" || publication.platform === platform);
+  const count = (stage: Stage | "all") => stage === "all" ? onPlatform.length : onPlatform.filter(({ publication }) => stageOf(publication) === stage).length;
+  const waiting = count("waiting");
+  const [stage, setStage] = useState<Stage | "all">(linked ? stageOf(linked.publication) : waiting ? "waiting" : "all");
+  // The list shows campaign by campaign, so stepping through it goes in the same order.
+  const visible = shown.flatMap(({ id }) => order(onPlatform.filter(({ campaignId, publication }) =>
+    campaignId === id && (stage === "all" || stageOf(publication) === stage)), stage));
   const [active, setActive] = useState<string | undefined>(linked && entryKey(linked));
   const [detail, setDetail] = useState(Boolean(linked));
-  const visible = entries.filter(({ publication }) => filter === "all" || awaitsReviewer(publication));
-  const current = visible.find((entry) => entryKey(entry) === active) ?? visible[0];
-  const index = current ? visible.indexOf(current) : -1;
-  const listPath = approvalsPath(selected ? initial?.campaignId ?? shown[0]?.id : undefined);
+  // When the open draft leaves the list (it was approved), the one that took its place opens.
+  const [lastIndex, setLastIndex] = useState(0);
+  const found = visible.findIndex((entry) => entryKey(entry) === active);
+  const index = found >= 0 ? found : Math.min(lastIndex, visible.length - 1);
+  const current = index >= 0 ? visible[index] : undefined;
+  if (found >= 0 && found !== lastIndex) setLastIndex(found);
+  const listPath = approvalsPath(chosen === "all" ? undefined : chosen);
+  const multiple = shown.length > 1;
 
   // The address bar always names what is open, so it can be copied and sent to someone.
-  function show(entry: Entry | undefined) {
+  const show = useCallback((entry: Entry | undefined) => {
     window.history.replaceState(null, "", entry ? approvalPath(entry.campaignId, entry.publication.id) : listPath);
-  }
+  }, [listPath]);
 
-  function open(entry: Entry) {
-    if (!awaitsReviewer(entry.publication)) setFilter("all");
+  const open = useCallback((entry: Entry) => {
     setActive(entryKey(entry));
     setDetail(true);
     show(entry);
+  }, [show]);
+
+  function filter(update: () => void) {
+    update();
+    setActive(undefined);
+    setLastIndex(0);
   }
 
   // Links from before approvals had their own URL point at "/approvals#publication-<campaign>-<id>".
@@ -328,81 +407,139 @@ export function ApprovalQueue({ groups, selected, error, initial }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // J and K step through the list while nothing is being typed; the arrow keys keep scrolling the page.
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("input, textarea, select, [contenteditable], dialog")) return;
+      const step = event.key === "j" ? 1 : event.key === "k" ? -1 : 0;
+      const next = step && visible[index + step];
+      if (!next) return;
+      event.preventDefault();
+      open(next);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [visible, index, open]);
+
+  const listGroups = chosen === "all" && multiple
+    ? shown.map((group) => ({ group, items: visible.filter(({ campaignId }) => campaignId === group.id) }))
+      .filter(({ group, items }) => items.length || group.error || group.skipped)
+    : shown.filter(({ id }) => chosen === "all" || id === chosen).map((group) => ({ group, items: visible }));
+
   return (
     <div className="page-content approvals-page publication-queue" data-view={detail && current ? "detail" : "list"}>
       <header className="approvals-heading">
-        <div><h1>Approvals</h1><p>Review the exact publication before queuing the campaign’s publisher.</p></div>
-        {selected && <Cushion size="control" asChild><Link href="/approvals">All campaigns</Link></Cushion>}
+        {/* Decorative object from public/; next/image would add nothing here. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={objects.boat.src ?? undefined} alt="" aria-hidden="true" className="aq-art" />
+        <div>
+          <h1>Approvals</h1>
+          <p>{entries.length ? waitingLine(entries.filter(({ publication }) => awaitsReviewer(publication)).length) : "Nothing goes out without you."}</p>
+        </div>
       </header>
       {error && <p role="alert" className="ds-problem">{error}</p>}
 
       {shown.length > 0 && <>
-        <div className="approval-filters" role="group" aria-label="Show publications">
-          <button type="button" aria-pressed={filter === "pending"} onClick={() => setFilter("pending")}>
-            Needs approval <span>{pending}</span>
-          </button>
-          <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
-            All <span>{entries.length}</span>
-          </button>
+        <div className="aq-filters">
+          {multiple && <div className="aq-chips" role="group" aria-label="Campaign">
+            <Chip pressed={chosen === "all"} onClick={() => filter(() => { setChosen("all"); setPlatform("all"); window.history.replaceState(null, "", approvalsPath()); })}
+              count={entries.filter(({ publication }) => awaitsReviewer(publication)).length} hot>All campaigns</Chip>
+            {shown.map((group) => {
+              const pending = group.items.filter(awaitsReviewer).length;
+              return <Chip key={group.id} pressed={chosen === group.id} count={pending || undefined} hot
+                onClick={() => filter(() => { setChosen(group.id); setPlatform("all"); window.history.replaceState(null, "", approvalsPath(group.id)); })}>
+                {group.name}</Chip>;
+            })}
+          </div>}
+          <div className="aq-filter-row">
+            <div className="approval-filters" role="group" aria-label="Show drafts">
+              {stages.filter(({ id, always }) => always || count(id) > 0).map(({ id, label }) => (
+                <button key={id} type="button" aria-pressed={stage === id} onClick={() => filter(() => setStage(id))}>
+                  {label} <span>{count(id)}</span>
+                </button>
+              ))}
+            </div>
+            {platforms.length > 1 && <div className="aq-chips aq-platforms" role="group" aria-label="Platform">
+              <Chip pressed={platform === "all"} onClick={() => filter(() => setPlatform("all"))}>All platforms</Chip>
+              {platforms.map((name) => <Chip key={name} pressed={platform === name} onClick={() => filter(() => setPlatform(name))}
+                count={inCampaign.filter(({ publication }) => publication.platform === name).length}>
+                <PlatformMark platform={name} size={15} />{directoryName(name)}</Chip>)}
+            </div>}
+          </div>
         </div>
 
         <div className="approval-workspace">
-          <nav className="approval-list" aria-label="Publications">
-            {shown.map((group) => {
-              const items = visible.filter(({ campaignId }) => campaignId === group.id);
-              return <section className="approval-group" key={group.id} aria-labelledby={"approval-group-" + group.id}>
-                <h2 id={"approval-group-" + group.id}>{group.name}</h2>
+          <nav className="approval-list" aria-label="Drafts">
+            {listGroups.map(({ group, items }) => (
+              <section className="approval-group" key={group.id} aria-labelledby={"approval-group-" + group.id}>
+                {(chosen === "all" && multiple) && <h2 id={"approval-group-" + group.id}>{group.name}<span>{items.length}</span></h2>}
+                {!(chosen === "all" && multiple) && <h2 id={"approval-group-" + group.id} className="sr-only">{group.name}</h2>}
                 {group.error && <p role="alert" className="ds-problem">{group.error}</p>}
                 {group.skipped > 0 && <p role="alert" className="ds-problem">
                   {group.skipped} {group.skipped === 1 ? "publication has" : "publications have"} unreadable preview data.
                 </p>}
-                {items.length > 0 ? <ul>
+                {items.length > 0 && <ul>
                   {items.map((entry) => {
                     const { publication } = entry;
-                    const { accountName, meta } = describe(publication);
-                    const preview = publication.content.title || markdownText(publication.content.text)
+                    const { title } = draftLabels(publication);
+                    const preview = markdownText(publication.content.text)
                       || (publication.content.media.length ? `${publication.content.media.length} attachment${publication.content.media.length === 1 ? "" : "s"}` : "");
+                    const label = statusLabel(publication);
                     return <li key={publication.id}>
                       <button type="button" className="approval-list-item" aria-current={entry === current || undefined}
                         onClick={() => open(entry)}>
-                        <Avatar publication={publication} size={32} />
+                        <span className="aq-item-mark"><PlatformMark platform={publication.platform} size={18} /></span>
                         <span className="approval-list-text">
                           <span className="approval-list-title">
-                            <strong>{accountName}</strong>
-                            <span className="approval-status" data-status={pillStatus(publication)}>{statusLabel(publication)}</span>
+                            <strong>{isSubmission(publication) && publication.content.title ? publication.content.title : title}</strong>
+                            <time className="aq-item-time" dateTime={publication.createdAt} suppressHydrationWarning>{ago(publication.createdAt)}</time>
                           </span>
-                          <span className="approval-list-meta">{meta}</span>
+                          {label !== "Needs approval" && <span className="approval-status" data-status={pillStatus(publication)}>{label}</span>}
                           {preview && <span className="approval-list-preview">{preview}</span>}
                         </span>
                       </button>
                     </li>;
                   })}
-                </ul> : !group.error && <p className="approval-list-empty">
-                  {filter === "pending" ? "Nothing waiting for approval." : "No publications."}
-                </p>}
-                {group.nextCursor && <Cushion size="control" asChild><Link
-                  href={`/approvals?campaign=${group.id}&before=${group.nextCursor}`}>Older publications</Link></Cushion>}
-              </section>;
-            })}
+                </ul>}
+                {group.nextCursor && (chosen === group.id || !multiple) && <Cushion size="control" asChild><Link
+                  href={`/approvals?campaign=${group.id}&before=${group.nextCursor}`}>Older drafts</Link></Cushion>}
+              </section>
+            ))}
+            {!visible.length && <p className="approval-list-empty">{stage === "waiting" ? "Nothing waiting for you here." : "No drafts here."}</p>}
+            {visible.length > 1 && <p className="aq-keys" aria-hidden="true"><kbd>J</kbd> <kbd>K</kbd> to move through the list</p>}
           </nav>
 
           {current
-            ? <PublicationReview key={entryKey(current)} {...current}
+            ? <PublicationReview key={entryKey(current)} campaignId={current.campaignId} publication={current.publication}
+              campaignName={chosen === "all" && multiple ? current.campaignName : undefined}
               position={{ index, total: visible.length }}
               onMove={(step) => { const next = visible[index + step]; if (next) open(next); }}
               onBack={() => { setDetail(false); show(undefined); }} />
-            : <div className="publication-review publication-review-empty">
-              <h2>{filter === "pending" ? "All caught up" : "No publications"}</h2>
-              <p>{filter === "pending" ? "Nothing is waiting for approval right now." : "Publications will appear here."}</p>
-              {filter === "pending" && entries.length > 0 && <Cushion size="control" type="button" onClick={() => setFilter("all")}>Show all publications</Cushion>}
-            </div>}
+            : <CaughtUp stage={stage} others={entries.length > 0} onAll={() => filter(() => setStage("all"))} />}
         </div>
       </>}
 
-      {!error && !shown.length && <div className="approvals-empty">
-        <h2>No publications to review</h2>
-        <p>Publication drafts submitted by your campaign agents will appear here.</p>
-      </div>}
+      {!error && !shown.length && <CaughtUp stage="all" others={false} />}
     </div>
   );
+}
+
+function waitingLine(count: number) {
+  if (!count) return "You’re all caught up. Nothing goes out without you.";
+  return `${count} ${count === 1 ? "draft is" : "drafts are"} waiting for you. Nothing goes out without you.`;
+}
+
+function CaughtUp({ stage, others, onAll }: { stage: Stage | "all"; others: boolean; onAll?: () => void }) {
+  return <div className="publication-review publication-review-empty aq-caught">
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    <img className="ds-bob" src={objects.bottle.src ?? undefined} alt="" aria-hidden="true" />
+    <div>
+      <h2>{stage === "waiting" ? "All caught up" : others ? "Nothing here" : "No drafts yet"}</h2>
+      <p>{stage === "waiting" ? "Drafts that need your approval show up here."
+        : others ? "Nothing matches these filters." : "Drafts from your campaigns’ agents show up here for review before they go out."}</p>
+      {stage !== "all" && others && onAll && <Cushion size="control" type="button" onClick={onAll}>Show every draft</Cushion>}
+    </div>
+  </div>;
 }

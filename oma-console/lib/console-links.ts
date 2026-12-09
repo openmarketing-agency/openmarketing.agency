@@ -19,6 +19,9 @@ export const assetEditHref = (campaign: string, name: string, version: number) =
 export const taskRunPath = (board: string, taskId: string, runId: number) => `/tasks/${part(board)}/${part(taskId)}/runs/${runId}`;
 /** A campaign, on one of its tabs. */
 export const campaignPath = (campaignId: string, view?: string) => `/campaigns/${part(campaignId)}` + (view ? "?" + new URLSearchParams({ view }) : "");
+/** A campaign's Overview with its chat opened on one draft, for "Ask for changes" from elsewhere. */
+export const askAboutDraftPath = (campaignId: string, publicationId: string) =>
+  `/campaigns/${part(campaignId)}?` + new URLSearchParams({ ask: publicationId }) + "#ask-the-agents";
 /** One chat conversation. */
 export const chatPath = (chatId: string) => "/chat?" + new URLSearchParams({ chat: chatId });
 /** A published preview, such as a newsletter template, at its newest version or the one given. */

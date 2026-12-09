@@ -9,6 +9,7 @@ import { ApprovalQueue } from "../../approval-queue";
 import { loadApprovalQueue } from "../../load-queue";
 import "@/components/workspace-document.css";
 import "@/components/publication-editor.css";
+import "@/components/native-preview.css";
 import "../../approvals.css";
 
 export const metadata = { title: "Approval" };
@@ -18,7 +19,7 @@ async function Approval({ params }: Props) {
   await requireUser();
   const { campaign, publication } = await params;
   const { groups, error } = await loadApprovalQueue({ campaign, publication });
-  return <ApprovalQueue groups={groups} selected error={error} initial={{ campaignId: campaign, publicationId: publication }} />;
+  return <ApprovalQueue groups={groups} campaign={campaign} error={error} initial={{ campaignId: campaign, publicationId: publication }} />;
 }
 
 export default function ApprovalPage(props: Props) {

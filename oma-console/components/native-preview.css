@@ -1,0 +1,185 @@
+/* Drafts as their platform draws them. Each look follows its platform's type and spacing inside one white card. */
+
+.np {
+  overflow: hidden;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.1);
+  color: #0f1419;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px;
+  line-height: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.np p, .np h3 { margin: 0; }
+.np-link { color: #1d9bf0; }
+
+.np-mark { display: block; flex: none; width: auto; max-width: 24px; }
+.np-mark-any { color: #6b7a80; }
+.np-tile { display: inline-grid; flex: none; place-items: center; border-radius: 28%; color: #fff; }
+.np-tile svg { width: 64%; height: 64%; }
+.np-tile-letter { font-family: system-ui, sans-serif; font-size: 0.8em; font-weight: 800; line-height: 1; }
+.np-tile[data-tone="instagram"] { background: radial-gradient(circle at 30% 107%, #fdf497 0%, #fd5949 45%, #d6249f 60%, #285aeb 90%); }
+.np-tile[data-tone="facebook"] { border-radius: 50%; background: #1877f2; font-size: inherit; }
+.np-tile[data-tone="slack"] { background: #4a154b; }
+.np-tile[data-tone="email"] { background: #2e5262; }
+
+.np-face {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--ds-ink, #0a2530);
+  color: #fff;
+  font-family: var(--ds-display, system-ui);
+  font-weight: 800;
+}
+.np-face[data-square] { border-radius: 8px; }
+.np-face img { width: 100%; height: 100%; object-fit: cover; }
+.np-face-blank { background: linear-gradient(135deg, #cfd9de, #aab8c2); }
+
+.np-media { display: grid; gap: 2px; overflow: hidden; border-radius: 16px; box-shadow: 0 0 0 1px #cfd9de; }
+.np-media[data-count="2"], .np-media[data-count="3"], .np-media[data-count="4"] { grid-template-columns: 1fr 1fr; }
+.np-media[data-count="3"] img:first-child { grid-row: span 2; }
+.np-media img { display: block; width: 100%; height: 100%; max-height: 360px; object-fit: cover; }
+.np-media[data-count="1"] img { height: auto; }
+.np-files { color: #536471; font-size: 13px; }
+
+.np-fold-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; white-space: pre-wrap; }
+.np-fold-text[data-open] { display: block; }
+.np-fold-more { margin-top: 2px; padding: 0; border: 0; background: none; color: #536471; font: inherit; font-weight: 600; cursor: pointer; }
+.np-fold-more:hover { text-decoration: underline; }
+.np-act { display: inline-flex; align-items: center; gap: 6px; }
+
+/* X: a reply hangs off the post it answers by a grey thread line. */
+.np-x-row { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 0 16px 14px; }
+.np-x-row:first-child { padding-top: 14px; }
+.np-x-row[data-parent] { padding-bottom: 6px; }
+.np-x-rail { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.np-x-rail i { flex: 1; width: 2px; min-height: 12px; background: #cfd9de; }
+.np-x-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.np-x-row[data-parent] .np-x-body { padding-bottom: 12px; }
+.np-x-who { overflow: hidden; color: #536471; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.np-x-who strong { color: #0f1419; font-weight: 700; }
+.np-x-replying { color: #536471; font-size: 14px; }
+.np-x-text { font-size: 15px; line-height: 21px; white-space: pre-wrap; }
+.np-x-media { margin-top: 8px; }
+.np-x-acts { display: flex; gap: 40px; padding-top: 6px; color: #536471; font-size: 13px; }
+
+/* Reddit: the thread on top, the reply under it on a faint band with the comment rail. */
+.np-reddit { color: #0f1a1c; }
+.np-reddit-post { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; }
+.np-reddit-meta { display: flex; align-items: center; gap: 8px; color: #576f76; font-size: 12px; }
+.np-reddit-meta strong { color: #0f1a1c; }
+.np-reddit-post h3 { font-size: 17px; font-weight: 700; line-height: 1.3; }
+.np-reddit-thread { color: #2a3c42; font-size: 14px; line-height: 21px; }
+.np-reddit-post .np-fold-text { color: #2a3c42; font-size: 14px; line-height: 21px; }
+.np-reddit-reply { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 10px; padding: 12px 16px 14px; border-top: 1px solid #edeff1; background: #fafbfb; }
+.np-reddit-rail { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.np-reddit-rail i { flex: 1; width: 2px; border-radius: 2px; background: #e5ebee; }
+.np-reddit-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.np-reddit-who { color: #576f76; font-size: 12px; }
+.np-reddit-who strong { color: #0f1a1c; }
+.np-reddit-text { font-size: 14px; line-height: 1.55; white-space: pre-wrap; }
+.np-reddit-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.np-reddit-acts span { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px; background: #e5ebee;
+  font-size: 12px; font-weight: 700; }
+
+/* LinkedIn and Facebook: a feed card with the author on top and the reactions underneath. */
+.np-feed { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; }
+.np-feed-head { display: flex; align-items: center; gap: 8px; padding: 0 16px; }
+.np-feed-head > div { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.np-feed-head strong { font-size: 14px; font-weight: 600; }
+.np-feed-head > div > span { display: inline-flex; align-items: center; gap: 4px; color: #666; font-size: 12px; }
+.np-feed-more { flex: none; color: #666; }
+.np-feed-context { padding: 0 16px; color: #666; font-size: 13px; }
+.np-feed-title { padding: 0 16px; font-size: 16px; font-weight: 700; }
+.np-feed-text { padding: 0 16px; }
+.np-feed-text .np-fold-text { font-size: 14px; line-height: 20px; }
+.np-feed-text .np-fold-more { color: #666; font-size: 14px; }
+.np-feed-media { border-radius: 0; box-shadow: none; }
+.np-feed-acts { display: flex; justify-content: space-around; padding: 4px 8px 6px; border-top: 1px solid #e8e8e8; color: #666; font-size: 14px; font-weight: 600; }
+.np-feed-acts .np-act { padding: 8px 10px; }
+.np-linkedin { font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; color: rgba(0, 0, 0, 0.9); }
+.np-linkedin .np-link { color: #0a66c2; font-weight: 600; }
+.np-facebook { color: #050505; }
+.np-facebook .np-feed-head strong { font-size: 15px; }
+.np-facebook .np-feed-text .np-fold-text { font-size: 15px; line-height: 20px; }
+.np-facebook .np-link { color: #385898; }
+.np-facebook .np-feed-acts { color: #65676b; font-size: 15px; }
+
+/* Instagram: a square photo between the handle and the caption. */
+.np-instagram { color: #000; font-size: 14px; }
+.np-ig-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.np-ig-head strong { flex: 1; font-size: 14px; font-weight: 600; }
+.np-ig-ring { display: inline-grid; padding: 2px; border-radius: 50%; background: linear-gradient(45deg, #feda75, #fa7e1e, #d62976, #962fbf, #4f5bd5); }
+.np-ig-ring .np-face { box-shadow: 0 0 0 2px #fff; }
+.np-ig-photo { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: #efefef; }
+.np-ig-empty { display: grid; place-content: center; justify-items: center; gap: 8px; color: #8e8e8e; font-size: 13px; font-weight: 600; }
+.np-ig-acts { display: flex; gap: 14px; padding: 10px 12px 6px; }
+.np-ig-save { margin-left: auto; }
+.np-ig-caption { padding: 0 12px 12px; }
+.np-ig-caption .np-fold-text { line-height: 18px; }
+.np-ig-caption strong { font-weight: 600; }
+.np-instagram .np-link { color: #00376b; }
+.np-ig-caption .np-fold-more { color: #737373; font-weight: 400; }
+
+/* Discord and Slack: one message in the channel. */
+.np-chat { padding: 12px 16px 14px; }
+.np-chat-quote { margin-bottom: 8px; padding-left: 10px; border-left: 4px solid #d4d7dc; color: #5c5e66; font-size: 14px; white-space: pre-wrap; }
+.np-chat-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
+.np-chat-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.np-chat-who { display: flex; align-items: baseline; gap: 8px; }
+.np-chat-who span { color: #5c5e66; font-size: 12px; }
+.np-chat-text { white-space: pre-wrap; }
+.np-discord { color: #313338; font-family: "gg sans", "Noto Sans", system-ui, sans-serif; }
+.np-discord .np-chat-who strong { color: #060607; font-size: 16px; font-weight: 600; }
+.np-discord .np-chat-text { font-size: 16px; line-height: 1.375; }
+.np-discord .np-link { color: #006ce7; }
+.np-slack { color: #1d1c1d; font-family: Lato, system-ui, sans-serif; }
+.np-slack .np-chat-who strong { font-size: 15px; font-weight: 900; }
+.np-slack .np-chat-who span { color: #616061; }
+.np-slack .np-chat-text { font-size: 15px; line-height: 1.4667; }
+.np-slack .np-link { color: #1264a3; }
+
+/* Email: the sender, the subject, then the message. */
+.np-email-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px 0; }
+.np-email-head > div { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.np-email-head strong { font-size: 14px; }
+.np-email-head > div > span, .np-email-when { color: #5f6368; font-size: 12px; }
+.np-email-when { flex: none; }
+.np-email-subject { padding: 12px 18px 0; font-size: 20px; font-weight: 600; line-height: 1.3; }
+.np-email-body { padding: 10px 18px 16px; }
+.np-email-body .np-fold-text { white-space: normal; }
+
+/* A blog article or a directory page in a browser window. */
+.np-blog-bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: #f1f3f4; }
+.np-blog-bar i { width: 9px; height: 9px; flex: none; border-radius: 50%; background: #d5d9dc; }
+.np-blog-bar span { flex: 1; overflow: hidden; height: 24px; margin-left: 6px; padding: 0 10px; border-radius: 999px; background: #fff; color: #5f6368;
+  font-size: 12px; line-height: 24px; text-overflow: ellipsis; white-space: nowrap; }
+.np-blog-cover { display: block; width: 100%; height: 170px; object-fit: cover; }
+.np-blog-page { display: flex; flex-direction: column; gap: 8px; padding: 18px 24px 22px; }
+.np-blog-eyebrow { color: #6b7280; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.np-blog-page h3 { font-family: Georgia, "Times New Roman", serif; font-size: 26px; font-weight: 700; line-height: 1.2; }
+.np-blog-body .np-fold-text { white-space: normal; }
+.np-blog-foot { color: #6b7280; font-size: 13px; }
+.np-prose.doc-prose { max-width: none; color: #374151; font-family: Georgia, "Times New Roman", serif; font-size: 16px; line-height: 1.55; }
+.np-email .np-prose.doc-prose { color: #202124; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; }
+.np-blog-body .np-fold-more, .np-email-body .np-fold-more, .np-listing-text .np-fold-more { margin-top: 8px; color: #1d4ed8; font-weight: 700; }
+
+.np-listing-card { display: flex; align-items: center; gap: 12px; padding: 16px 18px 6px; }
+.np-listing-logo { display: grid; flex: none; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: linear-gradient(135deg, #2e5262, #0a2530);
+  color: #fff; font-family: var(--ds-display, system-ui); font-size: 22px; font-weight: 800; }
+.np-listing-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.np-listing-copy strong { font-size: 17px; }
+.np-listing-copy span { color: #6b7280; font-size: 13px; }
+.np-listing-tag { flex: none; padding: 4px 10px; border-radius: 999px; background: #eef2ff; color: #3730a3; font-size: 12px; font-weight: 700; }
+.np-listing-text { padding: 8px 18px 16px; }
+.np-listing-text pre { margin: 0; color: #374151; font: inherit; font-size: 14px; line-height: 1.55; white-space: pre-wrap; }
+.np-listing > .np-media { margin: 0 18px 16px; }
+
+/* Feed posts keep the width their app gives them, so a photo or a long update reads at its real size. */
+.np-instagram { width: 100%; max-width: 470px; margin-inline: auto; }
+.np-linkedin, .np-facebook { width: 100%; max-width: 555px; margin-inline: auto; }
