@@ -39,6 +39,7 @@ import argparse
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 import datetime as dt
+import io
 import json
 import os
 from pathlib import Path
@@ -149,10 +150,20 @@ def _load(path: Path) -> dict:
 
 
 def _dump(path: Path, data: dict) -> None:
+    stream = io.StringIO()
+    _yaml().dump(data, stream)
+    text = stream.getvalue()
+    # ruamel folds a long plain mapping key over several lines, which no YAML reader accepts.
+    # The Console reads this file on every poll, so never replace it with one it can't parse.
+    try:
+        reloaded = _yaml().load(text)
+    except YAMLError:
+        reloaded = None
+    if reloaded != data:
+        raise SystemExit(f"ERROR: refusing to save {path.name}: the data does not survive a YAML round trip")
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".part")
-    with temp.open("w", encoding="utf-8") as stream:
-        _yaml().dump(data, stream)
+    temp.write_text(text, encoding="utf-8")
     temp.replace(path)
 
 
@@ -664,6 +675,10 @@ def _workstream_problems(area: str, workstreams: object) -> list[str]:
             decision = {"decision": decision}
         if not isinstance(decision, dict) or decision.get("decision") not in WORKSTREAM_DECISIONS:
             problems.append(f"{where}.{name} must be one of {', '.join(WORKSTREAM_DECISIONS)}")
+            continue
+        if extra := sorted(map(str, set(decision) - {"decision", "reason"})):
+            # An unquoted comma inside a flow mapping `{reason: a, b}` splits the reason into a stray key.
+            problems.append(f"{where}.{name} has unexpected fields {', '.join(extra)}; quote a `reason` that contains a comma")
             continue
         selected += decision["decision"] == "selected"
         if decision["decision"] != "selected" and not _nonblank(decision.get("reason")):

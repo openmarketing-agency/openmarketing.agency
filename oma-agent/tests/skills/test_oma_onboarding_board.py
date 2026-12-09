@@ -557,6 +557,32 @@ def test_search_priority_requires_independent_campaigns_without_write_access(boa
 
 
 @pytest.mark.platforms("posix")
+def test_workstream_decision_split_by_an_unquoted_comma_is_refused(board):
+    """`{decision: deferred, reason: a, b}` parses `b` as a stray key; saved, it made `.onboarding.yaml` unreadable."""
+    home = board.home
+    plan = home / "plan.yaml"
+    authority = _workstreams("authority")
+    authority["link-gap"] = {"decision": "deferred", "reason": "The brand has no approved case studies",
+                             "testimonials or first-party dataset to anchor a data-led PR asset; revisit once a "
+                             "customer-approved data asset exists.": None}
+    coverage = {
+        "content": {"campaign": "guides", "rationale": "Search demand is comparison-led.", "workstreams": _workstreams("content")},
+        "technical": {"campaign": "site-checks", "rationale": "The site is public.", "workstreams": _workstreams("technical")},
+        "authority": {"campaign": "press", "rationale": "Roundups link to competitors.", "workstreams": authority},
+        "ai-search": {"campaign": "guides", "rationale": "The guides need citation sampling.",
+                      "workstreams": _workstreams("ai-search")},
+        "local": {"rationale": "The product sells online only."},
+    }
+    proposal = {"campaigns": [_scoped("guides"), _scoped("site-checks"), _scoped("press")],
+                "seo": {"priority": True, "tier": "standard", "coverage": coverage}}
+    _write(plan, proposal)
+    refused = board.cli("campaigns", str(home), str(plan), "--require-seo-coverage")
+    assert refused.returncode != 0
+    assert "link-gap has unexpected fields" in refused.stderr
+    assert not (home / "oma/campaigns").exists()
+
+
+@pytest.mark.platforms("posix")
 def test_automatic_proposal_records_search_decision_even_when_search_is_secondary(board):
     home = board.home
     plan = home / "plan.yaml"
