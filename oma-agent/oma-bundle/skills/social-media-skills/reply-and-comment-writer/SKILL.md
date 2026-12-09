@@ -72,6 +72,9 @@ DM questions into content. See `references/dms-hard-cases-and-safety.md`.
   never generic "Thanks so much! 🙌".
 - **Adds something** every time (a question, a fix, an insight) — no canned filler.
 - Matches the **comment type** and the **goal**; concise and human.
+- **Short and to the point.** Lead with the answer; most replies are 1–3 sentences, and a Reddit
+  answer is 2–4 short sentences, about 80 words at most. Cut restating the question, background,
+  hedging, recaps and sign-offs; one concrete detail beats a paragraph of context.
 
 ## Hard cases & safety (always apply)
 
@@ -100,6 +103,7 @@ system). It does **not** publish — engagement is posted by the human.
 
 - Did I **read the voice** and make every reply sound like the brand (no generic filler)?
 - Did I **match the comment type** and **add value**, and note the **golden hour** for replies?
+- Is every reply **as short as it can be** — answer first, no restating, background or sign-off?
 - For others' posts, did I require **value-adding** comments (never "great post"/self-promo)?
 - Did I **de-escalate** complaints, **not feed** trolls, and route real crises out?
 - Did I keep it **advisory** (draft → human posts; no WoopSocial inbox), **genuine** (no automation/

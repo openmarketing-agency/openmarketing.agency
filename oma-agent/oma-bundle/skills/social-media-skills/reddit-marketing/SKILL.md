@@ -43,6 +43,14 @@ Reddit runs on credibility. Earn the right to be cited. (Depth: `references/the-
 - **D — Disclose & defer to the sub:** disclose affiliation (FTC + sub rules), read every
   subreddit's sidebar/wiki, defer to mods.
 
+## Write short, to-the-point comments
+The comment that answers fastest wins on Reddit; long comments get skimmed, then skipped.
+- **Answer in the first sentence.** Then add only what the asker needs to act on it.
+- **2–4 short sentences, about 80 words at most.** Use a short list only for steps.
+- **One concrete detail beats a paragraph:** a code, a rule, a dated number with its source.
+- **Cut:** restating the question, background, hedging, recaps, sign-offs.
+- **Sound like a person in the thread:** plain words, no headings or bold in a comment.
+
 ## Reframe the common ask
 "Post my content to Reddit for traffic" → Reddit is **not a distribution channel.** Link-drops
 get removed and accounts banned. Reframe to: audit how AI represents you → contribute genuinely
@@ -81,5 +89,6 @@ For the platforms WoopSocial *does* support (the current list lives in
 
 ## Definition of done
 A reframed, representation-first plan in the brand's voice; CRED applied; affiliation disclosed;
-subreddit rules respected; evidence-led drafts the human can post; zero automation, alts, or
+subreddit rules respected; short, to-the-point, evidence-led drafts (answer first, about 80 words at
+most); zero automation, alts, or
 vote manipulation; no fabricated metrics; AI-exposure audited per engine.

@@ -7,7 +7,8 @@ The publisher may post or reply through the Reddit connector using the Reddit ac
 
 ## Rules
 - Read and save each subreddit's rules before the first contribution: self-promotion, links, AI-written content and flair. Re-check monthly.
-- Answer the question fully first, so the reply is still useful with the product removed.
+- Keep comments short and to the point. Put the answer in the first sentence, then add only what the asker needs to act on it: 2 to 4 short sentences, about 80 words at most, with a short list only for steps. Cut restating the question, background, hedging, recaps and sign-offs. One concrete detail (a code, a rule, a dated number with its source) beats a paragraph of context. Write like a person in the thread: plain words, no headings or bold.
+- The answer stays useful with the product removed.
 - Disclose the affiliation whenever the product or a competitor comes up, for example "I work on this".
 - Where a subreddit bans AI-written or AI-assisted text outright, OMA provides notes and facts only, or skips the subreddit. Never use a humanizer to pass off text there.
 - A rule against "AI slop", spam or low-effort posts is a quality rule, not a ban on AI-assisted writing. The writer's `humanizer` pass and a specific, sourced answer that is complete without the product meet it, and the reply goes through Approvals like any other. Don't hand it to a person to rewrite.
