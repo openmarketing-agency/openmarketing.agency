@@ -76,7 +76,7 @@ SEO_WORKSTREAMS = {
     "ai-search": (("question-set", "citation-baseline", "source-gaps", "eligibility", "answer-assets",
                    "entity-consistency", "resample"), ("native-reports", "referral-tracking")),
     "authority": (("mentions-baseline", "link-targets", "link-gap", "unlinked-mentions", "listings", "reviews-profiles"),
-                  ("digital-pr", "podcasts", "journalist-requests", "partnerships")),
+                  ("digital-pr", "podcasts", "journalist-requests", "partnerships", "launch-boards")),
     "local": (("profile-audit", "nap-consistency", "location-pages", "reviews", "map-sampling"), ("multi-location",)),
 }
 WORKSTREAM_DECISIONS = ("selected", "deferred", "not_applicable")

@@ -21,6 +21,9 @@ Run `hermes --run-module hermes_cli.oma_campaigns launches` for the current list
 
 ## Plan the launches
 
+Launch boards belong to the campaign that owns Authority (its `launch-boards` workstream, worked play `launch-boards`), or to a launch campaign of their own when search isn't a priority. Consider them for any product people can try now, whatever the audience: each launch also earns a permanent page and a backlink.
+
+
 1. **Pick the boards that fit.** Leave Fazier out: it signs in only with Google. Every other board takes software. DevHunt takes developer tools only. Product Hunt's homepage criteria exclude commerce sites and off-topic non-tech products. Leave a board out when the product doesn't fit, and say why in the plan.
 2. **Declare what they need.** Add to the campaign's `integrations`: `gmail` for every board, `product-hunt-mcp` for Product Hunt (or note the direct connection), `toolfound-mcp` for Toolfound. Give the publisher the `browser` toolset when any browser board is in the plan.
 3. **Order them.** API boards first (Product Hunt, TinyLaunch, Toolfound, SaaS Page), then the browser boards. Product Hunt allows at most two launches a day per account and needs an account at least a week old with the maker's real name and photo; check that before planning a date.

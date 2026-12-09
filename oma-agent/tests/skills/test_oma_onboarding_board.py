@@ -833,6 +833,8 @@ def test_owned_seo_areas_decide_every_required_workstream_before_drafts_are_save
     proposal = _search_program("standard", campaigns, owners)
     proposal["seo"]["coverage"]["content"]["workstreams"].update(
         {"refresh-consolidation": {"decision": "deferred", "reason": "Only nine posts exist."}, "glossary": "selected"})
+    # Free launch boards are an optional Authority workstream, so a launch doesn't need a campaign of its own.
+    proposal["seo"]["coverage"]["authority"]["workstreams"]["launch-boards"] = "selected"
     _write(plan, proposal)
     assert [draft["id"] for draft in json.loads(board.run(*command))["drafts"]] == ["content", "site-health", "authority"]
 

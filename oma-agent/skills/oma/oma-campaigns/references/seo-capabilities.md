@@ -11,7 +11,7 @@ Give every external target exactly one write owner. The five areas split the wor
 | **Content & Commercial Pages** | The copy, metadata, headings, page-level internal links and images of owned pages: blog, product and category pages, feature, pricing, landing, comparison and alternatives pages, glossary, and docs meant to rank | Templates, site code, AI answer assets, third-party sites |
 | **Technical SEO & Site Health** | Template and site code, `robots.txt`, sitemaps, redirects, canonicals, structured-data code, performance fixes, URL and site architecture, hreflang, product feeds, search property settings | Page copy, outreach |
 | **AI Search & Citations (GEO)** | The question set, AI-answer measurement, and a named set of answer assets (a brand facts page, an FAQ or knowledge hub, comparison data tables, an optional `llms.txt`) | Pages Content owns, third-party sites |
-| **Authority & Digital PR** | Outreach, third-party listings and directories, review-platform profiles, external brand profiles (Wikidata, Crunchbase, marketplaces), partner pages | Owned pages |
+| **Authority & Digital PR** | Outreach, third-party listings and directories, launch boards, review-platform profiles, external brand profiles (Wikidata, Crunchbase, marketplaces), partner pages | Owned pages |
 | **Local SEO & Maps** | Business profiles, location pages, local listings and citations | Everything outside its locations |
 
 When one campaign finds work another owns, it sends a handoff brief (below) instead of editing that target.
@@ -61,6 +61,7 @@ Every area a campaign owns lists its workstreams in the proposal's `seo.coverage
 | authority | `listings` | ★ | Directories and listings that fit the business |
 | authority | `reviews-profiles` | ★ | Review collection on the right platform and accurate external brand profiles |
 | authority | `digital-pr`, `podcasts`, `journalist-requests`, `partnerships` | | A data-led PR asset, show appearances, expert quotes, partner pages |
+| authority | `launch-boards` | | One approved launch per free launch board that fits a product people can try now (Product Hunt, TinyLaunch, Toolfound, SaaS Page and the browser boards), each with its own launch page and backlink; the worked play is `launch-boards` |
 | local | `profile-audit`, `nap-consistency`, `location-pages`, `reviews`, `map-sampling` | ★ | Profile accuracy, name, address and phone across listings, location pages with LocalBusiness markup (code through Technical), review replies and collection, map rank from fixed points |
 | local | `multi-location` | | Rolling the same work out across many locations |
 
@@ -136,7 +137,7 @@ Keep URL, device, test source, time, and result with each observation. Total Blo
 
 ## 3. Authority & Digital PR
 
-Owns earned backlinks, company-level mentions, relevant directories, review platforms, external brand profiles, partnerships, and PR. The first result is a public mentions baseline and a verified prospect list with the owned page each placement should point to, or a reviewable pitch or directory package. Use attributable public brand and product facts for prelaunch drafts and record evidence gaps. Report live placements, relevant referring domains to target pages, reviews, and observable referrals where measured. The worked play is `authority-building`.
+Owns earned backlinks, company-level mentions, relevant directories, launch boards, review platforms, external brand profiles, partnerships, and PR. The first result is a public mentions baseline and a verified prospect list with the owned page each placement should point to, or a reviewable pitch or directory package. Use attributable public brand and product facts for prelaunch drafts and record evidence gaps. Report live placements, relevant referring domains to target pages, reviews, and observable referrals where measured. The worked play is `authority-building`.
 
 | Task | Actions | Skills |
 | --- | --- | --- |
