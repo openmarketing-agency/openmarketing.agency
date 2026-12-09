@@ -38,14 +38,15 @@ function ToolLogo({ tool }: { tool: CatalogTool }) {
     onError={() => setBroken(true)} />;
 }
 
-export function CampaignToolPicker({ campaignId, revision, added, disabled, onAdded }: {
+/** The search for tools to add; the Connections header's Add tool button opens it, and Done closes it. */
+export function CampaignToolPicker({ campaignId, revision, added, disabled, onAdded, onClose }: {
   campaignId: string;
   revision?: string;
   added: ReadonlySet<string>;
   disabled: boolean;
   onAdded: () => void;
+  onClose: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [instantOnly, setInstantOnly] = useState(false);
   const [search, setSearch] = useState<Search>({ loading: false });
@@ -55,7 +56,6 @@ export function CampaignToolPicker({ campaignId, revision, added, disabled, onAd
   const inputId = useId();
 
   useEffect(() => {
-    if (!open) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setSearch((previous) => ({ ...previous, loading: true, error: undefined }));
@@ -73,7 +73,7 @@ export function CampaignToolPicker({ campaignId, revision, added, disabled, onAd
       }
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [open, query, instantOnly]);
+  }, [query, instantOnly]);
 
   async function add(tool: CatalogTool) {
     if (!revision || saving.current) return;
@@ -92,11 +92,6 @@ export function CampaignToolPicker({ campaignId, revision, added, disabled, onAd
     }
   }
 
-  if (!open) {
-    return <button type="button" className="set-quiet" disabled={disabled || !revision}
-      onClick={() => { setError(undefined); setOpen(true); }}>Add a tool</button>;
-  }
-
   const results = search.data?.results ?? [];
   return (
     <div className="campaign-tool-picker">
@@ -108,7 +103,7 @@ export function CampaignToolPicker({ campaignId, revision, added, disabled, onAd
           <input type="checkbox" checked={instantOnly} onChange={(event) => setInstantOnly(event.currentTarget.checked)} />
           Instant only
         </label>
-        <button className="ds-quiet" type="button" onClick={() => setOpen(false)}>Done</button>
+        <button className="ds-quiet" type="button" onClick={onClose}>Done</button>
       </div>
       <p className="campaign-tools-status">
         Tools marked Instant work without connecting an account once Composio Instant is on for your project.

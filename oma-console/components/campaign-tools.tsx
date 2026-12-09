@@ -5,9 +5,12 @@
 
 "use client";
 
+import { useState } from "react";
+import { Plus } from "lucide-react";
 import { CampaignIntegrationRow } from "@/components/campaign-integration-row";
 import { CampaignToolPicker } from "@/components/campaign-tool-picker";
 import { SetupSyncNotice } from "@/components/campaign-tool-sync";
+import { Cushion } from "@/components/design-system";
 import { useCampaignToolsContext } from "@/lib/use-campaign-tools-state";
 import type { CampaignToolsStatus } from "@/lib/use-campaign-tools";
 import type { SavedCampaign } from "@/lib/server/agent-workspace";
@@ -35,13 +38,24 @@ export function CampaignIntegrations({ campaign, status, disabled, refresh, expe
   const started = campaign.installationState === "installed";
   const waiting = rows.some(({ applied }) => !applied);
   const busy = disabled || loading || Boolean(error);
+  const [adding, setAdding] = useState(false);
+  const canAdd = !busy && Boolean(data?.revision) && !campaign.integrationConfigInvalid;
 
   return (
     <section className="set-section" aria-labelledby="set-connections">
-      <div className="set-head">
-        <h2 id="set-connections" className="cmp-h2">Connections</h2>
-        {rows.length > 0 && <span>This campaign uses {list.format(rows.map(({ name }) => name))}.</span>}
+      <div className="set-head set-head-split">
+        <div className="set-head">
+          <h2 id="set-connections" className="cmp-h2">Connections</h2>
+          {rows.length > 0 && <span>This campaign uses {list.format(rows.map(({ name }) => name))}.</span>}
+        </div>
+        {/* Adding is the section's own action, so it sits in its header rather than under every tool. */}
+        <Cushion type="button" tone="white" className="set-add" disabled={!canAdd} aria-expanded={adding}
+          onClick={() => setAdding(!adding)}>
+          <Plus size={16} strokeWidth={2.6} aria-hidden="true" />Add tool
+        </Cushion>
       </div>
+      {adding && <CampaignToolPicker campaignId={campaign.id} revision={data?.revision}
+        added={new Set(rows.map(({ id }) => id))} disabled={!canAdd} onAdded={refresh} onClose={() => setAdding(false)} />}
       {campaign.integrationConfigInvalid && <p role="alert" className="cmp-problem">
         Ask campaign chat to check the saved tool configuration before syncing or starting.
       </p>}
@@ -58,9 +72,6 @@ export function CampaignIntegrations({ campaign, status, disabled, refresh, expe
       {started && <SetupSyncNotice />}
       {!started && waiting && <p className="set-fine">Changes reach the agents when the campaign starts.</p>}
       <div className="set-more">
-        <CampaignToolPicker campaignId={campaign.id} revision={data?.revision}
-          added={new Set(rows.map(({ id }) => id))}
-          disabled={busy || !data || Boolean(campaign.integrationConfigInvalid)} onAdded={refresh} />
         <button type="button" className="set-quiet" disabled={loading} onClick={() => refresh(true)}>
           {loading && data ? "Checking…" : "Check again"}
         </button>

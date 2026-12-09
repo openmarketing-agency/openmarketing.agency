@@ -965,6 +965,10 @@
 .set-section { display: flex; flex-direction: column; gap: 10px; }
 .set-head { display: flex; flex-direction: column; gap: 2px; }
 .set-head > span { color: var(--ds-muted); font-size: 14px; }
+/* Connections' header: the title on the left, Add tool on the right. */
+.set-head.set-head-split { flex-direction: row; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.set-head-split > .set-head { flex: 1; min-width: 0; }
+.set-section .ds-cushion.set-add { flex: none; gap: 6px; }
 .set-list { margin: 0; padding: 0; list-style: none; }
 .set-tool { border-top: 1px solid #eeeae4; transition: background 0.15s ease; }
 .set-tool:first-child { border-top: 0; }
@@ -992,7 +996,7 @@
 .set-status[data-state="connected"] i { background: #2e9e62; }
 .set-status:is([data-state="attention"], [data-state="missing"]) { color: #8a3a1c; }
 .set-status:is([data-state="attention"], [data-state="missing"]) i { background: #e07650; }
-.set-actions { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 16px; min-width: 110px; }
+.set-actions { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 12px; min-width: 150px; }
 .set-quiet {
   padding: 0;
   border: 0;
@@ -1009,8 +1013,26 @@
 .set-quiet:focus-visible { outline: 2px solid #0a6e7e; outline-offset: 3px; border-radius: 4px; }
 .set-section .ds-cushion { height: 36px; padding: 0 16px; border-radius: 13px; font-size: 14px; font-weight: 800; text-decoration: none; }
 .set-again { margin: -6px 0 12px 54px; }
-.set-again, .set-remove { padding: 0; border: 0; background: none; color: #0a6e7e; cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; }
-.set-remove { color: #a33a1a; }
+.set-again { padding: 0; border: 0; background: none; color: #0a6e7e; cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; }
+/* Each tool's remove button: always shown, a muted bin that turns peach on hover so it reads as removal. */
+.set-remove {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: #f4f1ec;
+  color: var(--ds-muted);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.set-remove:hover:not(:disabled) { background: #ffe4d8; color: #a33a1a; }
+.set-remove:focus-visible { outline: 2px solid #0a6e7e; outline-offset: 2px; }
+.set-remove:disabled { opacity: 0.5; cursor: default; }
 .set-tool > .campaign-instant-guide { margin: -6px 0 12px 54px; }
 .set-tool > .cmp-problem, .set-tool > .set-saved { margin: -6px 0 12px; }
 .set-tool .campaign-integration-panel, .set-tool .local-apps-progress { margin: 0 0 16px 54px; }

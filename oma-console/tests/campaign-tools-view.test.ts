@@ -107,7 +107,10 @@ test("lists campaign integrations together and opens Composio Connect for missin
   assert.match(combined, /<h2 id="set-connections" class="cmp-h2">Connections<\/h2><span>This campaign uses WordPress and GitHub\.<\/span>/);
   assert.match(combined, /WordPress.*GitHub.*Not connected.*Sign in with GitHub/);
   assert.equal(combined.match(/<strong>GitHub<\/strong>/g)?.length, 1);
-  assert.match(combined, />Add a tool<\/button>/);
+  assert.match(combined, /<button data-tone="white"[^>]*class="ds-cushion set-add" type="button" aria-expanded="false">[^]*?Add tool<\/button>/);
+  assert.ok(combined.indexOf("Add tool") < combined.indexOf("set-list"), "Add tool sits in the header, above the tools");
+  assert.equal(combined.match(/<button type="button" class="set-remove"[^>]*aria-label="Remove (WordPress|GitHub) from this campaign"/g)?.length, 2,
+    "every tool shows its remove button");
   assert.match(combined, /class="set-quiet"[^>]*>Check again<\/button>/);
   assert.doesNotMatch(combined, /Sync tools/, "nothing waits to sync, and syncing is automatic");
   assert.doesNotMatch(combined, /doesn’t use any tools/);

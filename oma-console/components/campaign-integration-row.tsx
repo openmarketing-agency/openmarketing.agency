@@ -1,12 +1,13 @@
 /**
- * One tool on a campaign's Setup tab: its logo, how it's connected, its status and the step that connects it. Manage
- * opens every way to connect it (Composio, your own server or an External MCP) and removes it.
+ * One tool on a campaign's Setup tab: its logo, how it's connected, its status, the step that connects it and a button
+ * that removes it. Manage opens every way to connect it (Composio, your own server or an External MCP).
  */
 
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
+import { Trash2 } from "lucide-react";
 import { saveCampaignIntegrationConnectionAction, updateCampaignToolAction } from "@/app/actions/workspace";
 import { OperationProgress } from "@/components/apps-runtime";
 import { InstantSetupGuide } from "@/components/campaign-tool-picker";
@@ -209,6 +210,12 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
                 : state === "attention" ? "Reconnect" : "Connect"}
             </Cushion>
           ))}
+          {/* Always in view: a tool the person doesn't want is removed, and the campaign can start without it. */}
+          <button type="button" className="set-remove" disabled={!canEdit || removing} onClick={() => void removeTool()}
+            aria-label={`Remove ${row.name} from this campaign`} title="Remove from campaign">
+            {removing ? <span className="ds-ring" style={{ "--ring-size": "14px" } as CSSProperties} aria-hidden="true" />
+              : <Trash2 size={16} strokeWidth={2.2} aria-hidden="true" />}
+          </button>
         </span>
       </div>
       {signedOut && step?.composio && !editing && (
@@ -273,8 +280,6 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
         </p>}
         <p className={pending ? undefined : "sr-only"} role="status">{pending && waiting}</p>
         {!pending && error && <p className="ds-problem" role="alert">{error}</p>}
-        <button type="button" className="set-quiet set-remove" disabled={!canEdit || removing}
-          onClick={() => void removeTool()}>{removing ? "Removing…" : `Remove ${row.name} from this campaign`}</button>
       </div>}
       {operation && <OperationProgress operation={operation.receipt} title={appProgressTitle(operation.choice, operation.receipt.status)}
         names={new Map([[row.id, row.name], ["traefik", "Traefik"]])} pollError={pollError} brand={brand} onRetry={retry} onDismiss={() => {
