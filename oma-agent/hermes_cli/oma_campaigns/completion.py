@@ -55,6 +55,9 @@ def queue_completion_follow_up(conn: sqlite3.Connection, task_id: str) -> None:
               "a missing prerequisite, keep independent work moving and put the exact human input or access needed "
               "on a Blocked card. Use `kanban_block` with `needs_input` if this card owns the decision; otherwise "
               "reuse the affected card or create one linked Blocked card. Do not leave a human decision only in a summary. "
+              "Do not wait on a missing tool connection: once a card blocked only on one has waited 24 hours with no "
+              "answer or connection, comment the fallback, unblock it to run with the connected tools, note the gap "
+              "in your review, and do not ask for that connection again until it is connected. "
               "If nothing is due or existing work covers it, say why. Do not approve or send a publication here; "
               "use the normal OMA publication workflow."),
         assignee=orchestrator, created_by=_FOLLOW_UP_AUTHOR, workspace_kind="scratch",

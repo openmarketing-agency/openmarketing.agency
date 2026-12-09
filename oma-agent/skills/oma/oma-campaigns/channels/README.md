@@ -19,6 +19,21 @@ If the exact destination is inaccessible, conflicting, or still ambiguous after 
 
 If the team cannot resolve the blocker, put only the affected action in **Blocked / Needs input** on its existing card. If that card can't isolate the blocked action, reuse or create one linked card for the same action and prerequisite, with a stable idempotency key. Include what was checked, the precise question or access action for the person who can resolve it, and a link to the draft, target, or relevant settings (for example, **Campaign → Tools** for a connection). Don't ask for secrets or duplicate a decision already waiting in OMA. Keep independent channels, drafting, and writing that doesn't require analytics moving. Neither route overrides permissions or platform, venue, or budget rules.
 
+## Don't wait on a missing connection
+
+A tool the operator hasn't connected, such as Bing Webmaster Tools, Search Console or analytics, is a gap to report, not a reason to stop. Ask once, then after 24 hours work with what is connected.
+
+1. **Ask once.** Block only the action that needs the connection, as above. Name the tool, say what it adds, and link **Campaign → Tools**. Keep every other card moving.
+2. **Fall back after 24 hours.** On every run, the orchestrator checks the cards blocked only on a missing connection. If the tool is still not connected and nobody has answered 24 hours after the card was blocked, the orchestrator adds a `kanban_comment` with the fallback and unblocks the card with `kanban_unblock`. The assignee then does the action with the connected tools and its own `web`, `browser` and `file` tools. It records what the missing tool would have added as unmeasured or skipped and keeps the evidence it did gather. For example:
+   - **No Search Console or Bing data:** use public search results and the bundled SEO helpers, and mark volumes and clicks as unmeasured.
+   - **No Bing inbound links:** use `web_search`, `web_extract` and any connected backlink provider.
+   - **No Bing URL submission:** rely on the sitemap and internal links, and note the submission as skipped.
+   - **No analytics:** record the metric as unmeasured.
+3. **Don't ask again.** After the fallback, mention the missing connection in one line of the review note and the orchestrator's saves. Don't create another Blocked card for it unless the person asks or the plan changes.
+4. **Use it once it's connected.** When a later run finds the tool connected, queue the work it unlocks once. For example, backfill the baseline, submit the URLs published while it was missing, and start the measured series from that date.
+
+The fallback never replaces a destination the user named, a publication's approval, a payment, a password or other secret, a write or send that needs the missing account (save the draft instead), or a play channel whose `fallback` is `none`. Those stay blocked until a person acts, and the work around them keeps moving.
+
 Each social file also lists the formats and media the platform accepts, what to do when the platform says no, and how to handle public questions. OMA checks saved posts against `hermes_cli/oma_campaigns/schemas/platform-rules.json`; keep both in step. The [social publishing guide](../references/social-publishing.md) covers account choice, media sourcing and retries for every platform.
 
 **Cadence is a planning default.** Suggested posting frequencies are starting points; adapt them to the campaign, audience, capacity, and venue. Treat actual provider limits, consent, and budget rules separately: those still apply at delivery.

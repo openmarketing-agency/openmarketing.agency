@@ -46,7 +46,7 @@ roster:
     skills: [seo-content, seo-content-brief, copywriting, humanizer]
   - role: publisher
     does: Publishes approved answer assets, checks the rendered page, and submits the changed URL to Bing.
-    per_run: Each approved asset delivered or packaged for assisted delivery, with the live render checked and the Bing submission recorded.
+    per_run: Each approved asset delivered or packaged for assisted delivery, with the live render checked and the Bing submission recorded, or recorded as skipped while Bing is not connected.
     toolsets: [file, web, skills, memory, kanban, integrations]
     writes: [site]
     untrusted_input: false
