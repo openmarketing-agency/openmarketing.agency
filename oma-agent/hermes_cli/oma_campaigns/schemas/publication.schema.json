@@ -6,7 +6,7 @@
   "required": ["kind", "content"],
   "properties": {
     "platform": {"type": "string", "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*(?![\\s\\S])", "maxLength": 64},
-    "kind": {"enum": ["post", "reply", "directory-listing", "product-launch"]},
+    "kind": {"enum": ["post", "reply", "directory-listing", "product-launch", "pull-request"]},
     "scheduled_at": {
       "type": "string",
       "description": "Optional release instant with explicit UTC or numeric offset (for example 2035-01-01T09:30:00+05:45)."
@@ -67,6 +67,19 @@
         "properties": {
           "platform": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,99}$"},
           "target": {"required": ["url"]},
+          "content": {"required": ["title"], "not": {"required": ["media"]}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"kind": {"const": "pull-request"}}},
+      "then": {
+        "required": ["platform", "account", "target"],
+        "description": "A change to a repository: account.id is owner/repo, target.id the base branch and target.url the repository page; content.title is the pull request title and content.text its description, including the exact change.",
+        "properties": {
+          "platform": {"const": "github"},
+          "account": {"properties": {"id": {"pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"}}},
+          "target": {"required": ["url"], "properties": {"url": {"pattern": "^https://github\\.com/[^\\s]+$"}}},
           "content": {"required": ["title"], "not": {"required": ["media"]}}
         }
       }

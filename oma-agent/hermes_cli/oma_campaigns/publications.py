@@ -35,6 +35,8 @@ from hermes_cli.sqlite_safe_read import connect_tracked
 _ID = re.compile(r"[a-f0-9]{32}")
 _OFFSET_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])")
 _MAX_DRAFT_BYTES = 96 * 1024
+# A repository change: it goes through approval like any publication, then the publisher opens the pull request.
+PULL_REQUEST_KIND = "pull-request"
 MAX_DELIVERY_WAITS = 3
 _MAX_WAIT = timedelta(days=7)
 _SCHEDULE_GRACE = timedelta(minutes=15)
@@ -715,8 +717,10 @@ def _web_listing_body(publication_id: str, revision: int, captcha: str = "skip")
             "When the free tier "
             "needs a badge or backlink on the product site, sign in first and open the submit page, and make sure "
             "nothing else blocks the listing (sign-in, free tier, phone or payment step); only then take the exact "
-            "badge code, open a pull request that adds it to the site's repository through the connected GitHub "
-            f"tools, never a direct push, link the pull request on this task, and hold with `{command} retry` until "
+            "badge code, save the change that adds it to the site's repository as a `pull-request` publication "
+            f"with `{command} save` (channels/github.md: it goes through approval and the publisher opens it from "
+            "its own card, never a direct push), record its publication ID on this task, and hold with "
+            f"`{command} retry` until "
             "the badge is live on the site. Then sign in again with the same account and submit. Without a GitHub "
             "connection, finish with `error` giving the exact badge code and `next_step` `manual`. "
             f"{_captcha_guidance(command, publication_id, revision, 'the directory', captcha)}Never pay and never ask whether to pay: when the directory offers only a paid "
@@ -742,8 +746,10 @@ def _web_launch_body(publication_id: str, revision: int, platform: str, captcha:
             f"{_listing_form_guidance(command, name)}Choose only the free launch, on the earliest free launch day or "
             "week unless the copy names one; never pay, boost, or buy a placement, and never ask anyone for upvotes or "
             "comments. When the free launch needs a badge or backlink on the product site, sign in first and open the "
-            "launch form, and make sure nothing else blocks it; only then open a pull request that adds the badge "
-            "through the connected GitHub tools, never a direct push, link it on this task, and hold with "
+            "launch form, and make sure nothing else blocks it; only then save the badge change as a "
+            f"`pull-request` publication with `{command} save` (channels/github.md: it goes through approval and "
+            "the publisher opens it from its own card, never a direct push), record its publication ID on this "
+            "task, and hold with "
             f"`{command} retry` until the person merged it and the badge is live. Then sign in again and submit. "
             f"{_captcha_guidance(command, publication_id, revision, name, captcha)}When the board needs something only the person can "
             "do (a verified profile, an account rule), finish with `error` saying exactly what and `next_step` "
@@ -763,10 +769,29 @@ def _saas_page_key_setup() -> str:
             "Never write the key anywhere else. Then ")
 
 
+def _pull_request_body(publication_id: str, revision: int) -> str:
+    command = "hermes --run-module hermes_cli.oma_campaigns.publications"
+    return (f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
+            f"Claim it with `{command} claim {publication_id} {revision}`. The saved `account.id` is the repository "
+            "(owner/repo), `target.id` the base branch, `content.title` the pull request title and `content.text` "
+            "its description with the exact change. With the campaign's connected GitHub tools, create a new branch "
+            "from the base branch, commit exactly the approved change and nothing else, and open the pull request "
+            "with the approved title and description. Never push to the base branch, never merge the pull request, "
+            "and never change the approved files, title or description; a different change needs a new revision "
+            "saved for approval. If GitHub is not connected, the repository is unreachable or the change no longer "
+            "applies to the base branch, open nothing and finish with `error` saying why and `next_step` `revise` "
+            f"(or `reconnect` for access). Finish with `{command} finish {publication_id} {revision}` and JSON "
+            "`{claim_token, result}` on stdin, `result` being `{provider_id, url}`: the pull request number and its "
+            "GitHub link. Merging stays with the repository's owner.")
+
+
 def _task_body(publication_id: str, revision: int, *, directory_listing: bool = False, web_listing: bool = False,
-               launch_platform: str | None = None, listing_platform: str | None = None, captcha: str = "skip") -> str:
+               launch_platform: str | None = None, listing_platform: str | None = None, captcha: str = "skip",
+               pull_request: bool = False) -> str:
     command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     intro = f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
+    if pull_request:
+        return _pull_request_body(publication_id, revision)
     if web_listing and launch_platform:
         return _web_launch_body(publication_id, revision, launch_platform, captcha)
     if web_listing:
@@ -828,6 +853,9 @@ def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, rev
         elif directory_listing:
             title, summary = (f"Submit directory listing {publication_id}",
                               "Submit the approved directory listing and record the result.")
+        elif view["kind"] == PULL_REQUEST_KIND:
+            title, summary = (f"Open pull request {publication_id}",
+                              "Open the approved pull request on its repository and record its link.")
         else:
             title, summary = (f"Publish publication {publication_id}",
                               "Publish the approved revision to its saved destination and verify delivery.")
@@ -837,7 +865,8 @@ def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, rev
                 title=title,
                 body=_task_body(publication_id, revision, directory_listing=directory_listing, web_listing=web_listing,
                                 launch_platform=launch, listing_platform=view["platform"],
-                                captcha=config.get("captcha_directories", "skip")),
+                                captcha=config.get("captcha_directories", "skip"),
+                                pull_request=view["kind"] == PULL_REQUEST_KIND),
                 user_summary=summary,
                 idempotency_key=f"oma-publication:{publication_id}:{revision}",
                 publication_hold=_waiting(_schedule(row)),
@@ -1320,7 +1349,10 @@ def main(argv=None) -> int:
                "an explicit UTC offset; the current time for a reply or anything urgent. It is shown on the campaign "
                "calendar and OMA holds delivery until then. "
                "Choose one connected destination as account per save. Without an account, OMA saves a draft. "
-               "To publish to more than one account, submit a separate publication for each. Replies also require a target.")
+               "To publish to more than one account, submit a separate publication for each. Replies also require a target. "
+               "A pull request is kind pull-request on platform github: account {id: owner/repo}, target {id: base "
+               "branch, url: the repository page}, content.title the pull request title and content.text its "
+               "description with the exact change. OMA opens it only after approval.")
     save.add_argument("--id")
     save.add_argument("--revision", type=int)
     commands.add_parser("show", help="Read a saved publication or draft by ID").add_argument("id")

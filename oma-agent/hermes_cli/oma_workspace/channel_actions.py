@@ -52,9 +52,10 @@ class ChannelActions:
         from hermes_cli.oma_campaigns.publications import review_pending_publication
 
         preview = review_pending_publication(self.home, campaign, publication)
-        if preview.get("kind") in ("directory-listing", "product-launch") and len(preview["content"]["text"]) > _PREVIEW_LIMIT:
+        if preview.get("kind") in ("directory-listing", "product-launch", "pull-request") and len(preview["content"]["text"]) > _PREVIEW_LIMIT:
             suffix = f" {console_url}{approval_path(campaign, publication)}" if console_url else ""
-            what = "product launch" if preview.get("kind") == "product-launch" else "directory submission"
+            what = {"product-launch": "product launch", "pull-request": "pull request"}.get(
+                str(preview.get("kind", "")), "directory submission")
             return f"Open Approvals in OMA to review the full {what} and attachments." + suffix
         now = monotonic()
         item = _Confirmation(
@@ -117,6 +118,8 @@ def _review_message(preview: dict, item: _Confirmation, console_url: str) -> str
     if target:
         if preview.get("kind") in ("directory-listing", "product-launch"):
             lines.append("Product website: " + _chat_text(target.get("url"), 160))
+        elif preview.get("kind") == "pull-request":
+            lines.append("Repository: " + _chat_text(f"{target.get('url')} · into {target.get('id')}", 160))
         else:
             lines.append("Reply target: " + _chat_text(target.get("id") or target.get("url"), 160))
     scheduled = preview.get("scheduled_at")

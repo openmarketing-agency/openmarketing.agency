@@ -461,9 +461,13 @@ class OmaNotifications:
             lines = [f"{item.label} · revision {revision}",
                      f"Destination: {platform} · {destination}", f"Release time: {release}"]
             if target:
-                label = ("Product website" if review.get("kind") in ("directory-listing", "product-launch")
-                         else "Reply target")
-                lines.append(f"{label}: " + detail_text(target.get("url") or target.get("id") or ""))
+                draft_kind = review.get("kind")
+                label = ("Product website" if draft_kind in ("directory-listing", "product-launch")
+                         else "Repository" if draft_kind == "pull-request" else "Reply target")
+                place = target.get("url") or target.get("id") or ""
+                if draft_kind == "pull-request":
+                    place = f"{place} · into {target.get('id', '')}"
+                lines.append(f"{label}: " + detail_text(place))
             if terms := review.get("directory_terms_url"):
                 lines.append("Approving accepts the directory terms at " + detail_text(terms))
             if content.get("media"):

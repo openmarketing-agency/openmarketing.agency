@@ -24,7 +24,7 @@ plans:
   - "Architecture (technical-auditor): recommend moving the docs from northwind-atlas.docsplatform.io to northwindatlas.com/docs with redirects, or adding its own Search Console property; the operator decides."
   - "Crawl and index (technical-auditor): compare robots.txt, sitemaps, canonicals and noindex on the sample; inspect the sample in Search Console."
   - "Rendering and markup (technical-auditor): server-render the pricing table and add Organization, WebSite, Breadcrumb and SoftwareApplication markup matching the visible facts."
-  - "Fixes (publisher): open scoped pull requests in the connected repository with a pass criterion each; re-check the live pages after merge."
+  - "Fixes (technical-auditor, publisher): save each scoped fix as a pull request for approval, with a pass criterion; once approved the publisher opens it in the connected repository, and the live pages are re-checked after merge."
   - "Monitor (technical-auditor): re-run the same sample weekly and after each release; queue regressions on this board."
   - "Handoffs: thin or duplicate docs pages go to the Content campaign's handoff folder."
 ```

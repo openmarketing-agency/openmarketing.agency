@@ -39,7 +39,7 @@ roster:
     untrusted_input: true
     skills: [seo, seo-technical, seo-site-audit, seo-sitemap, seo-google, seo-images, schema, site-architecture]
   - role: publisher
-    does: Turns approved fix briefs into a scoped pull request or reviewable patch, submits changed sitemaps, and re-runs the pass criterion on the live site.
+    does: Opens approved fixes as pull requests from their OMA cards (or delivers a reviewable patch), submits changed sitemaps, and re-runs the pass criterion on the live site.
     per_run: Each approved fix delivered as a pull request, patch or operator handoff, with the live re-check recorded against its pass criterion.
     toolsets: [file, web, skills, memory, kanban, integrations]
     writes: [site]

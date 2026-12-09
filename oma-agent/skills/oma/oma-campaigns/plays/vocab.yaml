@@ -80,7 +80,7 @@ channels:
   github:
     name: GitHub repository
     write_policy: api
-    note: Issues, discussions, README and releases. Write means pull requests and approved comments, never direct pushes to the default branch.
+    note: Issues, discussions, README and releases. Write means pull requests saved for approval and approved comments, never direct pushes to the default branch.
   search_console:
     name: Google Search Console
     write_policy: api

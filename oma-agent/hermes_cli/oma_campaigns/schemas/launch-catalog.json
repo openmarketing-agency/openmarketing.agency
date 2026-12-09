@@ -165,7 +165,7 @@
       "person_steps": ["Merge the badge pull request"],
       "badge": "https://fazier.com/api/v1/public/badges/launch_badges.svg?badge_type=launched",
       "copy": {"text": "Approved fields as JSON: tagline, description, logo_url, screenshot_urls, pricing"},
-      "rules": ["Fazier's terms require the maker's legal name and a genuine photo.", "Never push the badge to the default branch: open a pull request."],
+      "rules": ["Fazier's terms require the maker's legal name and a genuine photo.", "Never push the badge to the default branch: save a pull request for approval."],
       "evidence": {"checked_on": "2026-12-07", "url": "https://fazier.com/submit"}
     },
     {
