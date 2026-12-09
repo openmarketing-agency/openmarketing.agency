@@ -40,6 +40,7 @@ from tools.mcp_approved_http import DIRECT_MCP_ENV_PREFIX, POLICY_KEY, load_endp
 
 from . import DEFAULT_WORKSPACE_PORT
 from .calendar import publication_calendar
+from .blocked_tasks import answer_blocked_task, blocker, task_block_reason
 from .channels import ChannelSettingsError, read_channel_settings, update_channel_settings
 from .custom_mcp import MCPCheckError, check_tools
 from . import integration_bindings as bindings
@@ -2413,14 +2414,6 @@ def campaign_task_activity(root, campaign_id, task_id):
         ],
     }
 
-def task_block_reason(task, result):
-    if task.get("status") != "blocked":
-        return ""
-    if "block_reason" in result:
-        return progress_content(result["block_reason"], 1000)
-    return next((progress_content(mapping(event.get("payload")).get("reason"), 1000)
-                 for event in reversed(objects(result.get("events"))) if event.get("kind") == "blocked"), "")
-
 
 def workspace_task_trace(home, slug, task_id, run_id=None):
     from hermes_cli import kanban_db
@@ -2447,7 +2440,7 @@ def workspace_task_detail(home, slug, task_id):
     return {
         "task": progress_task(task), "body": progress_content(task.get("body"), 6000),
         "userSummary": progress_content(task.get("user_summary"), 6000) or None,
-        "blockReason": task_block_reason(task, result),
+        **blocker(task, result),
         "commentsOmitted": result.get("comments_omitted", 0),
         "comments": [
             {"id": item["id"], "author": progress_content(item.get("author"), 254),
@@ -2496,9 +2489,10 @@ def update_workspace_task(slug, task_id, request, *, require_blocked=False):
         raise WorkspaceError(422, "Invalid task update.")
     comment = request.get("action") == "comment" and set(request) == {"action", "author", "body"}
     unblock = request == {"action": "unblock"}
+    answer = request.get("action") in {"choose", "answer"}
     operator = request.get("action") in {"stop", "complete", "archive"} and set(request) == {"action", "author"}
     body, author = string(request.get("body")).strip(), string(request.get("author")).strip()
-    if not (unblock or (comment and 0 < len(body) <= 4000 and 0 < len(author) <= 254)
+    if not (unblock or answer or (comment and 0 < len(body) <= 4000 and 0 < len(author) <= 254)
             or (operator and 0 < len(author) <= 254)):
         raise WorkspaceError(422, "Invalid task update.")
     if not kanban_db.board_exists(slug) or kanban_db.read_board_metadata(slug).get("archived"):
@@ -2523,6 +2517,8 @@ def update_workspace_task(slug, task_id, request, *, require_blocked=False):
                 raise WorkspaceError(404, "Task not found on this board.")
             if operator:
                 return operate_workspace_task(conn, task, request["action"], author)
+            if answer:
+                return answer_blocked_task(conn, task_id, request)
             # Use the native unblock operation rather than forcing Ready: it rechecks dependencies
             # and won't overwrite a task that another operator already resumed.
             if task.status != "blocked" or not kanban_db.unblock_task(conn, task_id):

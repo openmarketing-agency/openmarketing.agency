@@ -204,6 +204,17 @@ KANBAN_BLOCK_SCHEMA = _schema(
                 "The others surface to a human. Omit only if none apply."
             ),
         },
+        "options": {
+            "type": "array",
+            "items": {"type": "string", "maxLength": 80},
+            "minItems": 2,
+            "maxItems": 5,
+            "description": (
+                "Only with kind='needs_input': the answers the human can pick from, as short labels "
+                "(e.g. ['Use the blue logo', 'Use the green logo']). Their pick resumes the task and "
+                "reaches you as a comment 'Chose: \"<label>\"'. Omit when the answer is open-ended."
+            ),
+        },
     },
     ["reason", "user_summary"],
 )

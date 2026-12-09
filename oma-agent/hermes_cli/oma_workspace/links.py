@@ -38,6 +38,11 @@ def task_path(board: str, task_id: str) -> str:
     return "/tasks?" + urlencode({"task": f"{board}/{task_id}"}) + "#task-detail"
 
 
+def blocked_task_path(board: str, task_id: str) -> str:
+    """One blocked Kanban card, open in Approvals where a person answers it."""
+    return "/approvals?" + urlencode({"task": f"{board}/{task_id}"})
+
+
 def task_run_path(board: str, task_id: str, run_id: int | str) -> str:
     """One run of a Kanban card: what the agent thought and did."""
     return f"/tasks/{_part(board)}/{_part(task_id)}/runs/{_part(str(run_id))}"
@@ -97,6 +102,7 @@ _KINDS = {
     "approval": (approval_path, ("campaign", "publication")),
     "approvals": (approvals_path, ("campaign",)),
     "task": (task_path, ("board", "task")),
+    "blocked": (blocked_task_path, ("board", "task")),
     "run": (task_run_path, ("board", "task", "run")),
     "campaign": (campaign_path, ("campaign", "view")),
     "chat": (chat_path, ("chat",)),

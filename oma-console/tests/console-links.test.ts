@@ -3,13 +3,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { approvalPath, approvalsPath, assetEditHref, campaignPath, chatPath, previewPath, taskPath, taskRunPath } from "../lib/console-links";
+import { approvalPath, approvalsPath, assetEditHref, blockedTaskPath, campaignPath, chatPath, previewPath, taskPath, taskRunPath } from "../lib/console-links";
 
 test("each screen has the same path the agent builds", () => {
   assert.equal(approvalPath("newsletter", "a".repeat(32)), "/approvals/newsletter/" + "a".repeat(32));
   assert.equal(approvalsPath(), "/approvals");
   assert.equal(approvalsPath("newsletter"), "/approvals?campaign=newsletter");
   assert.equal(taskPath("campaign-newsletter", "t_1"), "/tasks?task=campaign-newsletter%2Ft_1#task-detail");
+  assert.equal(blockedTaskPath("campaign-newsletter", "t_1"), "/approvals?task=campaign-newsletter%2Ft_1");
   assert.equal(campaignPath("newsletter"), "/campaigns/newsletter");
   assert.equal(campaignPath("newsletter", "analytics"), "/campaigns/newsletter?view=analytics");
   assert.equal(chatPath("abc 1"), "/chat?chat=abc+1");

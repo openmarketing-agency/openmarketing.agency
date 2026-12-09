@@ -5,12 +5,15 @@
 
 import { listCampaignPublications, readCampaignPublication, type CampaignPublicationGroup } from "@/lib/server/agent-publications";
 import { loadAgentWorkspace, WorkspaceRequestError } from "@/lib/server/agent-workspace";
+import { readBlockedTasks } from "@/lib/server/blocked-tasks";
 
 export async function loadApprovalQueue({ campaign, before, publication }: {
   campaign?: string; before?: number; publication?: string;
 }) {
   const { records, error } = await loadAgentWorkspace();
   const campaigns = records?.campaigns ?? [];
+  // Blocked tasks wait on a person too, so they are answered here beside the drafts.
+  const blocked = readBlockedTasks(campaigns);
   let missing = false;
   const groups = await Promise.all(campaigns.map(async ({ id, name }): Promise<CampaignPublicationGroup> => {
     const chosen = id === campaign;
@@ -34,5 +37,5 @@ export async function loadApprovalQueue({ campaign, before, publication }: {
   }));
   const notFound = campaign && !campaigns.some(({ id }) => id === campaign) ? "Campaign not found."
     : missing ? "This approval link doesn’t match a publication in the campaign anymore." : undefined;
-  return { groups, error: error ?? notFound };
+  return { groups, blocked: await blocked, error: error ?? notFound };
 }
