@@ -239,6 +239,23 @@ export async function publicAppAccessTargets(ctx: Context): Promise<PublicAccess
   return pending;
 }
 
+/** Every published alias of a running app with the identity its public route returns, for liveness probes. */
+export async function publicAppProbes(ctx: Context): Promise<{ origin: string; identity: string }[]> {
+  if (!await appAliasTarget(ctx)) return [];
+  const { instance_id } = await ctx.config();
+  const probes: { origin: string; identity: string }[] = [];
+  for (const app of await ctx.apps()) {
+    if (app.id === 'traefik' || app.desired_state !== 'running' || !app.manifest.routes.some(route => !route.private && app.domains[route.name]?.length)) continue;
+    const snapshot = await domainSnapshot(ctx, app);
+    for (const route of snapshot.routes) {
+      const definition = app.manifest.routes.find(item => item.name === route.name)!;
+      const identity = appPublicIdentity(instance_id, app, definition);
+      for (const alias of route.public_access ?? []) probes.push({ origin: alias.url, identity });
+    }
+  }
+  return probes;
+}
+
 export async function confirmDomainAccess(ctx: Context, id: string, input: DomainConfirmation): Promise<DomainSnapshot> {
   return recordDomainAccess(ctx, id, input);
 }
