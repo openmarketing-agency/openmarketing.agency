@@ -23,7 +23,8 @@
       "name": "X", "channel": "x",
       "post": {"media": "optional", "media_kinds": ["image", "video"], "max_media": 4, "soft_max_text": 280,
                "max_text": 25000, "soft_max_text_note": "Over 280 characters needs X Premium on the connected account.",
-               "formats": "Text, up to 4 images, or 1 video or GIF; a thread is several posts."},
+               "thread": true,
+               "formats": "Text, up to 4 images, or 1 video or GIF; a thread is one publication with a line holding only --- between posts."},
       "reply": {"max_text": 25000, "soft_max_text": 280},
       "links": "downranked",
       "messages": {"first_contact": false, "note": "DMs only to people who asked and whose settings allow them."}
@@ -58,7 +59,8 @@
       "name": "Threads", "channel": "threads",
       "post": {"media": "optional", "media_kinds": ["image", "video"], "max_media": 20, "max_text": 500,
                "public_media_url": true,
-               "formats": "Text, an image, a video or a carousel."},
+               "thread": true,
+               "formats": "Text, an image, a video or a carousel; a chain is one publication with a line holding only --- between posts."},
       "reply": {"max_text": 500},
       "links": "clickable",
       "messages": {"api": false}

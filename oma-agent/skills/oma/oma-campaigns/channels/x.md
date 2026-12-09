@@ -17,7 +17,7 @@ Checked 2026-11-23.
 - Automated replies to people who didn't ask: 0.
 
 ## Formats and media
-- Text, up to 4 images, or 1 video or GIF. A thread is several posts.
+- Text, up to 4 images, or 1 video or GIF. A thread is several posts: save it as one publication with a line containing only `---` between posts, and the publisher posts the opener and replies to each previous post in order. A link meant for the first reply goes after a `---` line too.
 - Posts over 280 characters need X Premium on the connected account; OMA warns when a draft is longer.
 - Links reduce reach: put the link in a reply to your own post.
 

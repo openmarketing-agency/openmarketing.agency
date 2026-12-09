@@ -39,6 +39,10 @@ Pick the media that serves the brief and works with the tools at hand. These are
 - Label AI-made media where the platform requires it, and note each file's source in the task.
 - For delivery, use an approved public HTTPS asset link in `content.media` with `alt_text`. If you can't make or host media, adapt to a text format where the channel allows it; otherwise save the copy and a specific media handoff so the work can continue. Write the caption for the chosen format and platform.
 
+## Threads and first replies
+
+A thread on X or Threads, or a post whose link belongs in the first reply, is one publication: put a line containing only `---` between the posts. OMA checks each post against the platform's limit. The publisher posts the first part, then each next part as a reply to the previous one, from the same account, and records the first post's URL. If a later part fails, it records what went out and retries only the rest; it never reposts a part that is live.
+
 ## When the platform says no
 
 Every refusal is one of five kinds:

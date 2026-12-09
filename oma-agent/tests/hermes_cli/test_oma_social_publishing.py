@@ -75,6 +75,17 @@ def test_valid_and_unknown_platform_drafts_pass_with_advice_only():
     assert platform_rules.check(_post("reddit", title="A question")) == ([], [])
 
 
+def test_a_thread_is_checked_post_by_post():
+    chain = "\n---\n".join(["z" * 400] * 3)
+    assert platform_rules.check(_post("threads", chain)) == ([], [])
+    errors, _ = platform_rules.check(_post("threads", "\n---\n".join(["z" * 400, "z" * 600])))
+    assert errors == ["Threads posts are at most 500 characters; post 2 of the thread has 600."]
+    assert platform_rules.check(_post("x", "\n---\n".join(["y" * 270] * 4))) == ([], [])
+    # Platforms without threads still measure the whole text.
+    errors, _ = platform_rules.check(_post("telegram", "\n---\n".join(["t" * 3000] * 2)))
+    assert errors and "this has" in errors[0]
+
+
 def test_every_platform_has_a_channel_file_that_covers_formats_refusals_and_public_questions():
     for platform, rule in platform_rules.rules().items():
         text = (CHANNELS / f"{rule['channel']}.md").read_text(encoding="utf-8")

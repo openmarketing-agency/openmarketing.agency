@@ -7,6 +7,8 @@ import re
 
 _RULES = Path(__file__).with_name("schemas") / "platform-rules.json"
 _HASHTAG = re.compile(r"(?<![\w&])#\w+")
+# A thread is one publication whose posts are separated by a line holding only "---".
+_THREAD_BREAK = re.compile(r"\n[ \t]*---[ \t]*\n")
 _MEDIA_WORDS = {"image": "an image", "video": "a video", "document": "a document"}
 
 
@@ -68,10 +70,13 @@ def check(draft: dict) -> tuple[list[str], list[str]]:
         if hashtags > limits.get("max_hashtags", hashtags):
             errors.append(f"{name} allows at most {limits['max_hashtags']} hashtags; this has {hashtags}.")
     limit = limits.get("max_text_with_media") if media and limits.get("max_text_with_media") else limits.get("max_text")
-    if limit and len(text) > limit:
-        what = "captions with media" if limit == limits.get("max_text_with_media") else f"{kind}s"
-        errors.append(f"{name} {what} are at most {limit:,} characters; this has {len(text):,}.")
+    parts = _THREAD_BREAK.split(text) if limits.get("thread") else [text]
+    for number, part in enumerate(parts, 1):
+        if limit and len(part) > limit:
+            what = "captions with media" if limit == limits.get("max_text_with_media") else f"{kind}s"
+            subject = f"post {number} of the thread" if len(parts) > 1 else "this"
+            errors.append(f"{name} {what} are at most {limit:,} characters; {subject} has {len(part):,}.")
     soft = limits.get("soft_max_text")
-    if soft and len(text) > soft and not errors:
+    if soft and any(len(part) > soft for part in parts) and not errors:
         warnings.append(limits.get("soft_max_text_note") or f"{name} {kind}s usually stay under {soft} characters.")
     return errors, warnings
