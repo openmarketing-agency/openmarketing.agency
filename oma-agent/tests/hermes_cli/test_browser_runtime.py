@@ -130,3 +130,60 @@ def test_termux_hint_never_mentions_npm(homes, monkeypatch):
     monkeypatch.setattr(runtime, "is_termux", lambda: True)
     hint = browser_runtime.chromium_missing_hint()
     assert "pkg install" in hint and "npm" not in hint and "npx" not in hint
+
+
+@pytest.mark.platforms("posix")
+def test_child_processes_launch_hermes_chromium_never_the_users_browser(homes, monkeypatch):
+    """Lighthouse and Puppeteer find a browser through CHROME_PATH / PUPPETEER_EXECUTABLE_PATH; without them
+    they start the user's installed Chrome, which on macOS asks for a keychain the agent's HOME doesn't have."""
+    import subprocess
+
+    from tools.environments.local import build_subprocess_env
+
+    binary, _ = _fake_pm_chromium(homes / "tools")
+    binary.write_text('#!/bin/sh\nprintf "%s\\n" "$0" "$@"\n', encoding="utf-8")  # echoes how it was started
+    env = build_subprocess_env({"PATH": os.environ.get("PATH", ""), "HERMES_HOME": str(homes / "home"),
+                                "CHROME_PATH": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"})
+    script = env["CHROME_PATH"]
+    assert env["PUPPETEER_EXECUTABLE_PATH"] == script
+    assert script.startswith(str(homes / "home")), "the inherited path to the user's Chrome is replaced"
+
+    started = subprocess.run([script, "--headless=new", "about:blank"], capture_output=True, text=True, check=True)
+    assert started.stdout.splitlines() == [str(binary), "--use-mock-keychain", "--password-store=basic",
+                                           "--headless=new", "about:blank"]
+
+
+@pytest.mark.platforms("posix")
+def test_child_browser_refuses_rather_than_falling_back_when_none_is_installed(homes):
+    import subprocess
+
+    env = {"HERMES_HOME": str(homes / "home")}
+    browser_runtime.pin_child_browser(env)
+    refused = subprocess.run([env["CHROME_PATH"], "about:blank"], capture_output=True, text=True)
+    assert refused.returncode == 1
+    assert "hermes pm install chromium" in refused.stderr and "user's own browser is never used" in refused.stderr
+
+    # Installing Hermes's Chromium later rewrites the script once the remembered answer expires.
+    binary, _ = _fake_pm_chromium(homes / "tools")
+    browser_runtime._child_browser_cache.clear()
+    browser_runtime.pin_child_browser(env)
+    assert str(binary) in open(env["CHROME_PATH"], encoding="utf-8").read()
+
+
+@pytest.mark.platforms("posix")
+def test_child_browser_never_breaks_a_spawn_or_falls_back_to_the_users_browser(homes):
+    """A home the script can't be written to still gets a browser that isn't the user's, and no error."""
+    unwritable = homes / "read-only"
+    unwritable.mkdir()
+    unwritable.chmod(0o500)
+    try:
+        env = {"HERMES_HOME": str(unwritable)}
+        browser_runtime.pin_child_browser(env)
+        assert env["CHROME_PATH"] == "/usr/bin/false"
+        browser_runtime._child_browser_cache.clear()
+        binary, _ = _fake_pm_chromium(homes / "tools")
+        browser_runtime.pin_child_browser(env)
+        assert env["CHROME_PATH"] == str(binary)
+    finally:
+        unwritable.chmod(0o700)
+    assert "CHROME_PATH" not in (lone := {}) and browser_runtime.pin_child_browser(lone) is None and lone == {}

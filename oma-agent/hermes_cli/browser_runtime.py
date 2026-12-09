@@ -89,3 +89,77 @@ def chromium_missing_hint() -> str:
         return ("No Chromium found: pm builds none for this platform. Install your distribution's "
                 "chromium package, or set browser.executable_path.")
     return "Chromium is not installed: run `hermes pm install chromium`."
+
+
+# --- The browser a child process's own launcher starts ---
+# Tools the agent runs from its terminal bring their own Chrome launchers: Lighthouse (chrome-launcher)
+# reads CHROME_PATH and Puppeteer reads PUPPETEER_EXECUTABLE_PATH, and without them each picks the user's
+# installed Google Chrome, under the agent's HOME, where macOS finds no keychain and asks the user.
+CHILD_BROWSER_ENV = ("CHROME_PATH", "PUPPETEER_EXECUTABLE_PATH")
+# The packaged Chromium's no-keychain flags, as the browser tool passes them (``browser_launcher``).
+_CHILD_BROWSER_FLAGS = ("--use-mock-keychain", "--password-store=basic")
+
+
+def child_browser_script(executable: str | None) -> str:
+    """The launcher script those tools run: Hermes's own Chromium with the no-keychain flags, or, when
+    none is installed, a refusal that names the fix. It never falls back to the user's browser."""
+    import shlex
+
+    if executable:
+        flags = " ".join(_CHILD_BROWSER_FLAGS)
+        return ("#!/bin/sh\n# Hermes's own Chromium for browser tools the agent runs; never the user's browser.\n"
+                f"exec {shlex.quote(executable)} {flags} \"$@\"\n")
+    # A fixed line: chromium_missing_hint() reads the profile's config, which a child env must not wait on.
+    hint = "Hermes's Chromium is not installed: run `hermes pm install chromium`. The user's own browser is never used."
+    return f"#!/bin/sh\necho {shlex.quote(hint)} >&2\nexit 1\n"
+
+
+# Resolving pm's Chromium reads its facts (~100 ms), too slow for every terminal command, and the script
+# only changes when Chromium is installed or upgraded: both are remembered per home for a few minutes.
+_CHILD_BROWSER_TTL_S = 300.0
+_child_browser_cache: dict[str, tuple[float, str]] = {}  # home -> (resolved at, launcher path to export)
+# What a child launcher runs when no script can be written and no Chromium is installed: a refusal.
+_REFUSE = "/usr/bin/false"
+
+
+def _child_browser_target(home: str) -> str:
+    """Write the launcher script for *home* and return its path, or, when the script can't be written,
+    Hermes's Chromium itself (no keychain flags, but still never the user's browser) or a refusal."""
+    try:
+        executable = chromium_executable(allow_override=False)
+    except Exception:  # unreadable pm facts must not break every terminal command; refuse instead
+        executable = None
+    script = Path(home) / "cache" / "browser" / "bin" / "chromium"
+    text = child_browser_script(executable)
+    try:
+        if not script.is_file() or script.read_text(encoding="utf-8") != text:
+            script.parent.mkdir(parents=True, exist_ok=True)
+            staged = script.with_name(f".chromium.{os.getpid()}")
+            staged.write_text(text, encoding="utf-8")
+            staged.chmod(0o755)
+            os.replace(staged, script)
+    except OSError:  # a read-only or missing home: export the binary directly rather than fail the spawn
+        return executable or _REFUSE
+    return str(script)
+
+
+def pin_child_browser(env: dict[str, str]) -> None:
+    """Point the browser launchers a child process may run at Hermes's own Chromium, never the user's.
+
+    Sets every name in :data:`CHILD_BROWSER_ENV` to the launcher script under the child's
+    ``HERMES_HOME``, replacing whatever the base carried. The ``browser.executable_path`` pin is not
+    consulted: it may name the user's own browser. A child without an absolute ``HERMES_HOME`` is left alone, and
+    nothing here raises: building a child's environment must not fail over a browser it may never start.
+    POSIX only; Windows launchers read the same names but cannot run the script."""
+    home = env.get("HERMES_HOME")
+    if os.name != "posix" or not home or not os.path.isabs(home):  # a relative home would land in the cwd
+        return
+    import time
+
+    now = time.monotonic()
+    cached = _child_browser_cache.get(home)
+    if cached is None or now - cached[0] > _CHILD_BROWSER_TTL_S:
+        cached = (now, _child_browser_target(home))
+        _child_browser_cache[home] = cached
+    for name in CHILD_BROWSER_ENV:
+        env[name] = cached[1]

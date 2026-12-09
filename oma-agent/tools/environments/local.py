@@ -247,6 +247,8 @@ def _apply_profile_home(env: dict) -> None:
     except Exception:
         pass
     apply_subprocess_home_env(env)
+    from hermes_cli.browser_runtime import pin_child_browser
+    pin_child_browser(env)  # a Chrome launcher the child runs (Lighthouse, Puppeteer) gets Hermes's, never the user's
 
 
 def _inject_session_context_env(env: dict) -> None:
