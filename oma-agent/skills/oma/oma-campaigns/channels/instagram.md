@@ -28,6 +28,9 @@ The publisher, through the official Instagram API on a professional (business or
 - Music from Instagram's library can't be added through the API. Use audio that is in the video file and that the brand owns or licenses, or none.
 - Stories posted through the API have no stickers or links.
 
+## Profile
+- The API can't set the profile picture, name, bio or link. Profile edits are a person step in the Instagram app: the exact text per field and the picture file.
+
 ## When the platform says no
 Kinds are explained in `references/social-publishing.md`.
 

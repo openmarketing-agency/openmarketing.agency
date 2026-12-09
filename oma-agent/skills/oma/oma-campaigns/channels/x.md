@@ -21,11 +21,16 @@ Checked 2026-11-23.
 - Posts over 280 characters need X Premium on the connected account; OMA warns when a draft is longer.
 - Links reduce reach: put the link in a reply to your own post.
 
+## Profile
+- Name, bio, location, website, profile picture and header are set only through X's v1.1 profile endpoints (`account/update_profile`, `account/update_profile_image`, `account/update_profile_banner`), which need OAuth 1.0a user keys. Composio's X toolkit connects with OAuth 2.0 only and has no profile action, so these calls return 403 "You are not permitted to use OAuth2 on this endpoint" and no reconnect changes that (checked 2026-12-09).
+- Profile edits are therefore a person step: the exact text per field, the profile picture (400x400) and the header (1500x500).
+
 ## When the platform says no
 Kinds are explained in `references/social-publishing.md`.
 
 | What happens | Kind | What to do |
 |---|---|---|
+| 403 "not permitted to use OAuth2 on this endpoint" (profile edits) | not allowed | Hand it to a person ([Profile](#profile)); never ask for OAuth 1.0a |
 | A rate limit or a posting cap | wait | `retry` with the platform's reset time |
 | Duplicate or near-duplicate post | content | Finish with `next_step: revise` |
 | The author limited who can reply | not now | Finish with the error; don't retry |

@@ -30,6 +30,14 @@ If the exact destination is inaccessible, conflicting, or still ambiguous after 
 
 If the team cannot resolve the blocker, put only the affected action in **Blocked / Needs input** on its existing card. If that card can't isolate the blocked action, reuse or create one linked card for the same action and prerequisite, with a stable idempotency key. Include what was checked, the precise question or access action for the person who can resolve it, and a link to the draft, target, or relevant settings (for example, **Campaign → Tools** for a connection). Don't ask for secrets or duplicate a decision already waiting in OMA. Keep independent channels, drafting, and writing that doesn't require analytics moving. Neither route overrides permissions or platform, venue, or budget rules.
 
+### Ask only for a reconnect the Console can do
+
+Reconnecting in **Campaign → Tools** signs the account in again through the connector's standard sign-in. That fixes an expired or revoked token, a disconnected account or the wrong account. It can't add an OAuth scope the standard sign-in doesn't grant, or switch to another auth method (for example Reddit's `modconfig` scope or X's OAuth 1.0a): the Console has no scope or method choice. When a refusal names such a scope or method, treat the action as one no connected tool can do:
+
+- Never ask a person to reconnect "with" a scope or auth method, or list extra scopes for a reconnect.
+- If the plan needs the action, make it a person step with the exact text and files; otherwise skip it and note the gap.
+- Record the refusal in your saves so later runs don't call that endpoint again.
+
 ## A missing connection is never a blocker
 
 A tool the operator hasn't connected, such as Search Console, Bing Webmaster Tools, analytics or a backlink provider, never blocks a card. The campaign's Overview and **Campaign → Tools** already show the person every declared tool that isn't connected, so don't create a card or ask for it.
@@ -64,6 +72,8 @@ Correcting the brand's own facts where the brand owns the profile or listing is 
 - the change is in the campaign's plan, such as Authority's external profiles or AI Search's entity-consistency fixes.
 
 Find each venue's correction channel yourself, in this order: its edit page signed in with the account OMA keeps or the connected account; its own claim or correction form; then its support address from the help pages, written to from the connected mailbox with the exact correction and the brand's evidence. Read every change back and record it. Only an action no connected tool or route can do (for example, an Instagram bio, which has no API) becomes a person step, with the exact text and the file to upload.
+
+Social profile fields (picture, banner, name, bio, link) on X, Reddit and Instagram are such actions through OMA's connectors ([X](x.md#profile), [Reddit](reddit.md#profile), [Instagram](instagram.md#profile)). Plan them as one person step from the start: one card with each platform's exact text per field and its files. Don't try the connectors first. Once the person says it's done, check each profile logged out and record the audit.
 
 The rules above never replace a destination the user named, a publication's approval, a pull request's merge decision, a payment, a password or other secret, or a play channel whose `fallback` is `none`. A write or send that needs an account that isn't connected keeps its draft. The work around them keeps moving.
 

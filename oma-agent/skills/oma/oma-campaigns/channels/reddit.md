@@ -22,11 +22,16 @@ The publisher may post or reply through an authorized Reddit connector using the
 - Text, link, image or video posts, only in a subreddit that allows that type. Every post has a title of at most 300 characters.
 - Many subreddits require flair, minimum karma or account age. Check before drafting.
 
+## Profile
+- A user profile's display name, About text, avatar, banner and links are settings of its profile subreddit (`u_<name>`), and changing them or uploading its images needs the `modconfig` scope. Composio's standard Reddit sign-in doesn't grant it, so the calls return 403 `insufficient_scope`, and reconnecting in Campaign → Tools can't add it (checked 2026-12-09).
+- Profile edits are therefore a person step on the profile's edit page: the exact text per field and the image files.
+
 ## When the platform says no
 Kinds are explained in `references/social-publishing.md`.
 
 | What happens | Kind | What to do |
 |---|---|---|
+| 403 `insufficient_scope` for a scope the standard sign-in doesn't grant (such as `modconfig`) | not allowed | Hand it to a person or skip it; never ask for a reconnect with that scope |
 | "You're doing that too much, try again in N minutes" | wait | `retry` after N minutes |
 | Removed by AutoModerator or moderators (check the post is visible when logged out) | content | Finish with `next_step: revise`; don't repost |
 | Karma, age or flair requirement not met | setup | Finish with the error and pick another subreddit |

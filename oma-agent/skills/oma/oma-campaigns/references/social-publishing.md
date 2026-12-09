@@ -47,9 +47,9 @@ Every refusal is one of five kinds:
 |---|---|---|
 | wait | Rate limit, daily or monthly cap, media still processing, slow mode | Run `publications retry <id> <revision>` with `retry_at` from the platform's reset time and the reason. OMA holds the card and releases it then, at most 3 times. Never wait or loop inside a run. |
 | not now | Closed messaging window, private reply already sent, replies limited by the author | Don't retry. Finish with `error` and `next_step: manual` when a person can still send it from the app, or `wait_for_message` when a new message from the person reopens the window |
-| not allowed | Messaging someone who never contacted the brand, DMs turned off, an action the API doesn't offer | Don't send. Reply publicly where that fits, or hand the material to a person |
+| not allowed | Messaging someone who never contacted the brand, DMs turned off, an action the API doesn't offer, a scope or auth method the connector's sign-in can't grant (X profile edits need OAuth 1.0a; Reddit's need `modconfig`) | Don't send. Reply publicly where that fits, or hand the material to a person |
 | content | Duplicate post, wrong media format, rejected by policy, removed by moderators | Finish with `next_step: revise` so the campaign revises it |
-| setup | Missing permission, wrong account type, unaudited app, expired token | Finish with `next_step: reconnect` and name the action in Campaign → Tools |
+| setup | Missing permission, wrong account type, unaudited app, expired token | Finish with `next_step: reconnect` and name the action in Campaign → Tools, only when signing in again there can fix it ([reconnects](../channels/README.md#ask-only-for-a-reconnect-the-console-can-do)) |
 
 An unclear outcome, such as a timeout, is checked on the platform before anything else. Never send twice.
 
