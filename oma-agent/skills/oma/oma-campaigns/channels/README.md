@@ -21,10 +21,10 @@ If the team cannot resolve the blocker, put only the affected action in **Blocke
 
 ## Don't wait on a missing connection
 
-A tool the operator hasn't connected, such as Bing Webmaster Tools, Search Console or analytics, is a gap to report, not a reason to stop. Ask once, then after 24 hours work with what is connected.
+A tool the operator hasn't connected, such as Bing Webmaster Tools, Search Console or analytics, is a gap to report, not a reason to stop. Ask once, keep working on everything else, and after 1 hour work with what is connected.
 
-1. **Ask once.** Block only the action that needs the connection, as above. Name the tool, say what it adds, and link **Campaign → Tools**. Keep every other card moving.
-2. **Fall back after 24 hours.** On every run, the orchestrator checks the cards blocked only on a missing connection. If the tool is still not connected and nobody has answered 24 hours after the card was blocked, the orchestrator adds a `kanban_comment` with the fallback and unblocks the card with `kanban_unblock`. The assignee then does the action with the connected tools and its own `web`, `browser` and `file` tools. It records what the missing tool would have added as unmeasured or skipped and keeps the evidence it did gather. For example:
+1. **Ask once, then keep going.** Block only the action that needs the connection, as above. Name the tool, say what it adds, and link **Campaign → Tools**. Don't wait on that card: queue the campaign's next independent steps in the same run, and don't make other cards depend on the blocked one.
+2. **Fall back after 1 hour.** On every run, the orchestrator checks the cards blocked only on a missing connection. If the tool is still not connected and nobody has answered 1 hour after the card was blocked, the orchestrator adds a `kanban_comment` with the fallback and unblocks the card with `kanban_unblock`. The assignee then does the action with the connected tools and its own `web`, `browser` and `file` tools. It records what the missing tool would have added as unmeasured or skipped and keeps the evidence it did gather. For example:
    - **No Search Console or Bing data:** use public search results and the bundled SEO helpers, and mark volumes and clicks as unmeasured.
    - **No Bing inbound links:** use `web_search`, `web_extract` and any connected backlink provider.
    - **No Bing URL submission:** rely on the sitemap and internal links, and note the submission as skipped.
