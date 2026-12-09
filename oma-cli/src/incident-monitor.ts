@@ -105,7 +105,9 @@ export function incidentMonitor(journal: Journal, warn: (message: string) => voi
       warn('Maintenance board delivery is pending. Check the Maintenance profile and board, then run oma doctor.');
     } finally { publishing = false; }
   }
-  async function run({ signal, blocked, probe, probeCore, publish }: { signal: AbortSignal; blocked(): boolean;
+  async function run({ signal, blocked, delivering = () => true, probe, probeCore, publish }: { signal: AbortSignal; blocked(): boolean;
+    /** False while Maintenance is disabled: keep recording, but hand nothing to the Maintenance agent. */
+    delivering?(): boolean;
     probe(): Promise<CatalogHealthSample | null>; probeCore(): Promise<CoreHealthSample>;
     publish(incident: Incident): Promise<string | null> }) {
     let nextSample = 0, nextPrune = 0;
@@ -125,7 +127,7 @@ export function incidentMonitor(journal: Journal, warn: (message: string) => voi
             } else { observe(null); observeCore(null); }
           }
           if (signal.aborted) break;
-          if (!blocked()) await deliver(publish);
+          if (!blocked() && delivering()) await deliver(publish);
           if (at >= nextPrune) { journal.prune(at); nextPrune = at + 60 * 60_000; }
         } else { observe(null); observeCore(null); }
       } catch { warn('The OMA incident journal could not be updated. Check host storage and permissions.'); }

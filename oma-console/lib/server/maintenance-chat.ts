@@ -5,6 +5,7 @@ import type { MaintenanceHistory } from "../maintenance-chat";
 import { AgentChatError, maintenanceGateway } from "./agent-chat";
 import { ApiError, forbidden, unauthorized } from "./common/api-error";
 import { apiResponse, empty, json, readJson, sameOriginPost } from "./http";
+import { readMaintenance } from "./apps-http";
 import { readIncident } from "./incidents-http";
 
 const thread = { incidentId: incidentId.optional() };
@@ -60,6 +61,9 @@ export function maintenanceChatResponse(request: Request, getOperator: () => Pro
     const parsed = requestBody.safeParse(await readJson(request, 100 * 1024));
     if (!parsed.success) throw invalid();
     const input = parsed.data;
+    if (input.action === "send" && (await readMaintenance())?.enabled === false) {
+      throw new ApiError(409, "Maintenance is disabled. Enable it on the Incidents page to chat with the Maintenance agent.");
+    }
     try {
       const agent = await maintenanceGateway(user.id, input.incidentId);
       if (input.action === "send") {
