@@ -17,6 +17,7 @@ from hermes_cli.config import atomic_config_write, read_user_config_raw
 from hermes_cli.config_backend import require_file_tooling
 from hermes_cli.kanban_db_connect import _dispatch_tick_lock, connect_closing
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _install_lock, _status, ensure_analyst
+from hermes_cli.oma_campaigns.plan_review import on_resume as review_plan_on_resume
 from hermes_cli.oma_campaigns.role_jobs import AWAITING_ACTIVATION
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.source import DEFAULT_CAMPAIGN_MODE, _member, campaign_role_id, read_mapping
@@ -214,6 +215,7 @@ def set_lifecycle(home: Path, campaign_id: str, target: str) -> dict:
             if mode in ("yolo", "approve"):
                 _activate_new_jobs(profiles)
             _prepare_recurring_jobs(profiles)
+        config = review_plan_on_resume(home, config, status["kanban_board"])
         atomic_config_write(path, {**config, "lifecycle_state": "resumed"})
     rescan_gateway_profiles(home)
     return {"id": campaign_id, "state": "resumed"}

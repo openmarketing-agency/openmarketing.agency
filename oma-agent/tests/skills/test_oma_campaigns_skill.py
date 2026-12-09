@@ -961,13 +961,16 @@ def test_install_generated_records_without_bundle_campaigns(bundle, capsys):
     config_path = source / "campaigns" / "demo" / "config.yaml"
     assert set(config_path.parent.iterdir()) == {config_path}
     saved = config_path.read_bytes()
-    assert read_mapping(config_path) == {
+    installed = read_mapping(config_path)
+    assert installed.pop("plan_tools_reviewed_at")
+    assert installed == {
         "id": "demo", "name": "Demo", "description": "Test team.",
         "goals": ["Measure demand"], "plans": ["Review evidence"],
         "integrations": [],
         "agents": list(DEMO_ROSTER),
         "orchestrator": "demo__orchestrator", "kanban_board": "campaign-demo",
         "kanban_board_name": "Demo", "installation_state": "installed", "lifecycle_state": "paused",
+        "plan_tools_reviewed": {},
     }
     assert record["agents"] == list(DEMO_ROSTER)
     for agent_id in DEMO_ROSTER:

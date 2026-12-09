@@ -67,6 +67,28 @@
       "pattern": "^[a-f0-9]{32}(?![\\s\\S])",
       "readOnly": true
     },
+    "plan_tools_reviewed": {
+      "type": "object",
+      "description": "The tools, with each one's connection source, that the plan was last reviewed against. A resume after they change asks the orchestrator to review the plan.",
+      "propertyNames": {
+        "$ref": "#/properties/id",
+        "maxLength": 64
+      },
+      "additionalProperties": {
+        "enum": [
+          null,
+          "composio",
+          "external-mcp",
+          "oma-managed"
+        ]
+      },
+      "readOnly": true
+    },
+    "plan_tools_reviewed_at": {
+      "type": "string",
+      "format": "date-time",
+      "readOnly": true
+    },
     "integration_categories": {
       "type": "array",
       "uniqueItems": true,

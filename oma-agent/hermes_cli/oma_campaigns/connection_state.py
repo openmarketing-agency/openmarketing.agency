@@ -1,6 +1,7 @@
 """Canonical saved campaign integration selections and managed routing policy."""
 
 from collections.abc import Mapping
+from datetime import datetime
 from hashlib import sha256
 import json
 import re
@@ -10,6 +11,9 @@ from tools.mcp_approved_http import POLICY_KEY, approved_https_url, checked_auth
 
 CONNECTIONS = "integration_connections"
 APPLIED = "integration_connections_applied"
+# The tools ({id: source}) the plan was last reviewed against, and when.
+PLAN_TOOLS = "plan_tools_reviewed"
+PLAN_TOOLS_AT = "plan_tools_reviewed_at"
 EXTERNAL_PREFIX = "oma-external-"
 MANAGED_MCP = "_oma_managed_mcp_servers"
 IDENTIFIER = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -136,6 +140,11 @@ def route_digest(campaign: Mapping) -> str:
 
 def routing_applied(campaign: Mapping) -> bool:
     return CONNECTIONS not in campaign or campaign.get(APPLIED) == route_digest(campaign)
+
+
+def plan_review_fields(campaign: Mapping, now: datetime) -> dict:
+    """Mark the campaign's plan as reviewed against the tools it selects now."""
+    return {PLAN_TOOLS: effective_sources(campaign), PLAN_TOOLS_AT: now.isoformat(timespec="seconds")}
 
 
 def validate_routing(campaign: Mapping) -> dict[str, str | None]:

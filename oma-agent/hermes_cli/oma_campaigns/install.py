@@ -1,6 +1,7 @@
 """Provision campaigns using the existing campaign and agent records."""
 
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from functools import partial
 import shutil
 import sqlite3
@@ -20,7 +21,7 @@ from hermes_cli.config_credential_values import refuse_redacted_env_value
 from hermes_cli.config_defaults import DEFAULT_CONFIG
 from hermes_cli.config_home import OMA_CAMPAIGN_SKILL
 from hermes_cli.oma_campaigns.bundle import HUMANIZER_SKILL, bundle_dir, seed_analytics_skills, seed_humanizer
-from hermes_cli.oma_campaigns.connection_state import role_routing
+from hermes_cli.oma_campaigns.connection_state import plan_review_fields, role_routing
 from hermes_cli.oma_campaigns.defaults import agent_defaults, snapshot
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.role_skills import write_skill_inventory
@@ -716,7 +717,8 @@ def _install(home: Path, campaign_id: str, *, definition: dict | None = None) ->
         if reports_keys:
             current.update({"all-keys": sorted(all_keys), "available-keys": sorted(all_keys - missing_keys)})
         current.setdefault("kanban_board_name", board_metadata["name"])
-        completed = {**current, "installation_state": "installed"}
+        # A new campaign's plan was written for the tools it starts with.
+        completed = {**current, "installation_state": "installed", **plan_review_fields(current, datetime.now(UTC))}
         result = _verify_fresh_install(home, campaign_id, completed)
         atomic_config_write(config_path, completed)
         return result

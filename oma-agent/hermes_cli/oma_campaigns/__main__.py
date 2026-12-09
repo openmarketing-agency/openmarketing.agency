@@ -12,6 +12,7 @@ from hermes_cli.oma_campaigns.integrations import brand_candidates
 from hermes_cli.oma_campaigns.lifecycle import set_lifecycle, set_mode
 from hermes_cli.oma_campaigns.collectors import collector_status, run_collectors, save_collector, try_collector
 from hermes_cli.oma_campaigns.monitoring import read_plan
+from hermes_cli.oma_campaigns.plan_review import plan_tools, save_plan
 from hermes_cli.oma_campaigns.schema import KINDS, validate_record
 from hermes_cli.oma_campaigns.source import campaign_role_id, read_mapping
 from hermes_constants import get_default_hermes_root, get_hermes_home
@@ -26,6 +27,21 @@ def _analytics_home(campaign_id: str, *, write: bool) -> Path:
             or not analyst_profile(profile)):
         raise ValueError("Use the installed Analyst profile for this campaign.")
     return home
+
+
+def _plan_campaign(campaign_id: str | None) -> tuple[Path, str]:
+    """The default profile names the campaign; a campaign profile must be that campaign's orchestrator."""
+    profile = get_hermes_home().resolve()
+    if profile == get_default_hermes_root(home=profile).resolve():
+        if not campaign_id:
+            raise ValueError("Name the campaign.")
+        return default_home(), campaign_id
+    from .publications import _agent_campaign
+
+    home, own, agent_id = _agent_campaign()
+    if campaign_id not in (None, own) or agent_id != campaign_role_id(own, "orchestrator"):
+        raise ValueError("Only the campaign's orchestrator reviews its plan.")
+    return home, own
 
 
 def _stdin_code() -> str:
@@ -168,6 +184,12 @@ def main(argv=None) -> int:
     mode = commands.add_parser("mode", help="Change the automation policy of a stopped campaign")
     mode.add_argument("id")
     mode.add_argument("mode", choices=("yolo", "approve", "control"))
+    commands.add_parser("plan-tools", help="Read the campaign's tools, what changed since its plan was reviewed, "
+                        "and the plan").add_argument("id", nargs="?")
+    plan_save = commands.add_parser("plan-save", help="Save the reviewed plan from stdin ({\"plans\": [...]} or {})")
+    plan_save.add_argument("id", nargs="?")
+    plan_save.add_argument("--reviewed", required=True, help="tools_digest from plan-tools")
+    plan_save.add_argument("--revision", required=True, help="plans_revision from plan-tools")
     captcha = commands.add_parser("captcha-directories",
                                   help="Skip directories with a CAPTCHA (default), or ask a person to clear each one")
     captcha.add_argument("id")
@@ -339,6 +361,18 @@ def main(argv=None) -> int:
             result = (start_submission(home, campaign_id, agent_id, args.publication_id, args.revision)
                       if args.command.endswith("-submit") else submission_status(home, campaign_id, args.publication_id))
             print(json.dumps(result, indent=2))
+            return 0
+        if args.command in {"plan-tools", "plan-save"}:
+            home, campaign_id = _plan_campaign(args.id)
+            if args.command == "plan-tools":
+                result = plan_tools(home, campaign_id)
+            else:
+                try:
+                    payload = json.loads(sys.stdin.read(128 * 1024))
+                except ValueError:
+                    raise ValueError('Supply {"plans": [...]} or {} as JSON on stdin.') from None
+                result = save_plan(home, campaign_id, args.reviewed, args.revision, payload)
+            print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0
         writes = ("analytics-save", "analytics-collector-save", "analytics-collector-test", "analytics-collect")
         home = (_analytics_home(args.id, write=args.command in writes)

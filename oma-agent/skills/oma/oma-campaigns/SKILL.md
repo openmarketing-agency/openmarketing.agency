@@ -39,7 +39,9 @@ From the default OMA profile, run campaign commands in `terminal` with the prefi
 | `create <definition.yaml>` | Provision a new campaign, its team, and an empty Kanban board. Leaves it paused. |
 | `install <id>` | Provision a legacy saved definition as a paused campaign. |
 | `configure <id>` | Fill missing routing on a verified installation; does not change its roster. |
-| `lifecycle <id> resumed` | Resume an installed campaign using its saved model. Does not verify connection access. |
+| `lifecycle <id> resumed` | Resume an installed campaign using its saved model. Does not verify connection access. If the tools changed since the plan was last reviewed, OMA queues one plan-review card for the orchestrator. |
+| `plan-tools <id>` | Read the campaign's tools, what changed since its plan was last reviewed, the plan, `tools_digest` and `plans_revision`. |
+| `plan-save <id> --reviewed <tools_digest> --revision <plans_revision>` | Save `{"plans": [...]}` (or `{}` if the plan already fits) from stdin and mark the plan reviewed for the current tools. Refuses if the tools or plan changed since `plan-tools`. |
 
 | `scripts/plays.py` arguments | Purpose |
 | --- | --- |
@@ -99,6 +101,7 @@ Only when requested. Read back `status <id>` and verify the installation, board,
 
 - The examples are not installable templates. A play's role list, cadence, and prerequisites are drafting inputs, not new campaign fields.
 - Editing goals or plans does not authorize running work or changing the installed roster or schedules.
+- After adding or removing an installed campaign's tools, revise the plan steps that depend on them with `plan-tools` and `plan-save` in the same turn; change goals only when the user asks.
 - Neither a saved integration declaration nor successful read-only access proves write capability. Missing analytics limits what you can measure, not what you can write from verified facts.
 - Swipe-library copies are research evidence. Use cleared assets, obtain a cleared original independently, or make a new asset instead.
 
