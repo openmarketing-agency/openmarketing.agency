@@ -61,7 +61,7 @@ def test_a_picked_answer_resumes_the_task_and_reaches_the_worker(worker):
 
 
 def test_own_instructions_continue_a_task_without_options(worker):
-    assert "error" not in _block(kind="capability")
+    assert "error" not in _block(kind="needs_input")
     event = _detail(worker)[1]["block"]["event"]
     instructions = "Skip the logo for now and post the text only."
     answered = update_workspace_task(BOARD, worker, {
@@ -88,7 +88,7 @@ def test_a_stale_or_unknown_pick_changes_nothing(worker):
 
 
 @pytest.mark.parametrize("extra", [
-    {"kind": "capability", "options": CHOICES},
+    {"kind": "dependency", "options": CHOICES},
     {"kind": "needs_input", "options": ["Only one"]},
     {"kind": "needs_input", "options": ["Same", "same"]},
     {"kind": "needs_input", "options": ["x" * 81, "y"]},
