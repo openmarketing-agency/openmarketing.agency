@@ -90,6 +90,9 @@ export const logos: Record<string, Art> = {
   elevenlabs: art("/design-system/logos/elevenlabs.svg", "4c3a471c4bf03825722b655bc0300d01", true),
   listmonk: art("/design-system/logos/listmonk.svg", "386f100dc595a054c54e6c0dbabf0957", true),
   umami: art("/design-system/logos/umami.svg", "757f7b2b9b8a71d63c4cd1476ce0b205", true),
+  // Raster marks taken from each app's own release: OpenScreen's app icon (MIT) and Shlink's favicon (MIT).
+  openscreen: art("/design-system/logos/openscreen.png", "b40c0e7e72cfa2145297551f45378ef8", true),
+  shlink: art("/design-system/logos/shlink.png", "869693d6c0958679709b6adcc9b4a17a", true),
   openrouter: art("/design-system/logos/openrouter.svg", "b7b542f8e2edaafd1446ad1755ea4e0b", true),
   whatsapp: art("/design-system/logos/whatsapp.svg", "660a8d4ef7cdb7255d35cdce5bcb431a", true),
   telegram: art("/design-system/logos/telegram.svg", "a3774d532c15561e8c102a2055dd1e33", true),
