@@ -57,6 +57,8 @@ function statusLabel(publication: CampaignPublication) {
   if (progress) return progress.label;
   if (awaitingPublisher) return "Approved · waiting for publisher";
   if (scheduledHold) return "Approved · scheduled";
+  if (publication.kind === "pull-request" && status === "published") return "Pull request open · merge it or ask OMA to";
+  if (publication.kind === "pull-request" && status === "publishing") return "Opening the pull request";
   return statusLabels[status] ?? status.replaceAll("_", " ");
 }
 
