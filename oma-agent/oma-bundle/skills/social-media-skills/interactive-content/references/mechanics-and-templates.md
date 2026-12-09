@@ -7,7 +7,7 @@
 | Emoji slider | one drag | nuanced feeling ("how excited?") | native sticker (human adds) |
 | Quiz | a tap + payoff | teach via play, myth-busting | native sticker / feed "guess in comments" |
 | Question box (scoped AMA) | typing | depth, connection, content engine | native sticker; answers batched into a series |
-| This-or-that | one comment | genuine debate | feed post (WoopSocial publishes) |
+| This-or-that | one comment | genuine debate | feed post (OMA publishes) |
 | Caption-this | creative comment | fun, community energy | feed post |
 | Add-Yours / challenge | create + post | UGC, community threads | native sticker / hashtag challenge (route rights to ugc-and-influencer) |
 | Live AMA / Q&A | attendance | trust, real-time connection | native live (human runs; livestream-and-realtime) |
@@ -41,5 +41,5 @@ feeding a week of content.
 ## Never
 Run filler polls with no job · leave a loop unclosed · post a bare "AMA" · rig or fabricate results · astroturf
 questions from fake accounts · punish wrong quiz answers · fabricate quiz facts · harvest sensitive data via
-casual polls (answers aren't anonymous) · expose an individual's answer without consent · claim WoopSocial
+casual polls (answers aren't anonymous) · expose an individual's answer without consent · claim OMA
 attaches stickers or auto-DMs · dress a Story poll up as research.

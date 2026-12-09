@@ -46,6 +46,6 @@ NOTE: consented/owned avatar only — never a real non-consenting person's liken
 ```
 
 Both: read brand-profile + voice-builder first; portable brief (no vendor lock-in); generated clips
-are cutaways the human assembles; finished video → scheduling-and-queue → WoopSocial; AI disclosed.
+are cutaways the human assembles; finished video → scheduling-and-queue → OMA; AI disclosed.
 Consumers of these briefs: reels-script (veo-prompt-pack), tiktok-script, youtube-shorts,
 youtube-long-form, cross-platform-repurposing.

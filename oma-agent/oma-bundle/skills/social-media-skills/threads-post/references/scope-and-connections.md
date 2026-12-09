@@ -1,12 +1,12 @@
 # Scope, distinctions + connections
 
 threads-post is a **format-execution skill** — it writes a Threads-native conversation post (built to earn
-replies) **and** carries the WoopSocial Threads publish facts. The agent writes the **post + topic tag +
-media direction + reply angles**; **WoopSocial publishes/schedules the single post**; the **replying that
+replies) **and** carries the OMA Threads publish facts. The agent writes the **post + topic tag +
+media direction + reply angles**; **OMA publishes/schedules the single post**; the **replying that
 drives reach is human**.
 
 ## Honest scope (never violate)
-- **WoopSocial publishes ONE Threads post** (`content.text` ≤500 chars + optional MEDIA_LIBRARY image/
+- **OMA publishes ONE Threads post** (`content.text` ≤500 chars + optional MEDIA_LIBRARY image/
   video, raw-bytes upload). **No `postType`, no `link` field** (links go inline), **no polls / voice notes
   / GIFs** (native-app only), and **no native multi-post chain** (the content array is a single item).
 - **No reply/engagement surface** → the **replying that actually drives Threads reach is a human job**
@@ -17,9 +17,9 @@ drives reach is human**.
   — native analytics only. **Verify-quarterly** (`references/threads-2026-reality.md`).
 
 ## Distinct from its siblings
-- **threads-post (this)** — the **Threads-native conversation post** + the WoopSocial Threads publish facts.
+- **threads-post (this)** — the **Threads-native conversation post** + the OMA Threads publish facts.
 - **thread-writer** — the **multi-post chain**; a user who says "write a thread" means that, not this.
-  This skill produces ONE Threads post (and WoopSocial can't chain — single content item).
+  This skill produces ONE Threads post; a chain is one publication split by `---` lines.
 - **x-growth** — the **sibling text platform with a different culture**: X is real-time/credit-metered with
   **links pushed to the reply**; Threads is conversation/reply-driven with **links rewarded inline.** Don't
   cross-post the same text.
@@ -30,9 +30,9 @@ drives reach is human**.
 ## Where this connects
 - **Reads first:** `brand-profile` (niche/voice), `goals-and-kpis` (replies / profile visits / follower growth).
 - **Copy:** `hook-writer` (the take/question), `caption-writer` (the line + reply prompt), `brand-profile` (voice).
-- **Media (external to WoopSocial):** `image-prompt`/`ideogram`/`nano-banana` (a supporting photo), the `video`
+- **Media (external to OMA):** `image-prompt`/`ideogram`/`nano-banana` (a supporting photo), the `video`
   cluster (short clip).
-- **Publish:** `scheduling-and-queue → WoopSocial` (single Threads post to a velocity window),
+- **Publish:** `scheduling-and-queue → OMA` (single Threads post to a velocity window),
   `platform-specs-and-validation` (validate + the field rules), `content-calendar` (cadence).
 - **Engage/measure:** `community-management` (the reply work), `analytics-and-reporting` (replies/reach/
   profile-visits readout), `experimentation-and-ab-testing` (A/B hooks/post times). **Replies + polls/voice stay native.**

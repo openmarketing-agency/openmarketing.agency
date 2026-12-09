@@ -4,7 +4,7 @@
 Record (separate tracks; quiet room; SquadCast/Zoom import) → transcribe → accuracy pass (names/jargon) → Studio
 Sound once per source → text edit (tangents out, Underlord filler+silence pass, restructure) → listen-through
 verify → multicam + captions + layout → export long-form → clip set + show notes + chapters from the same
-transcript → WoopSocial.
+transcript → OMA.
 
 ## The credit-aware checklist (post-Sept-2025 pricing)
 Import only what you'll edit (media minutes count everything) ✓ · Studio Sound once per source, not per revision
@@ -43,4 +43,4 @@ offered.
 Skip the transcript accuracy pass · edit by ear what you could edit as text (or ship a text edit you never
 listened to) · clone anyone else's voice · Overdub full paragraphs · flip a guest's meaning or strip clip context
 · run Studio Sound per revision · import media you won't edit · trust blog tier-numbers over the in-app meter ·
-claim WoopSocial edits media.
+claim OMA edits media.

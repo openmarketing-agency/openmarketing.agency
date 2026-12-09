@@ -1,13 +1,13 @@
 # Scope, distinctions + connections
 
 creator-monetization is the **revenue-portfolio layer** — it chooses and sequences a creator's income
-streams, designs the offers, and plans how to promote them. The agent **advises + drafts**; **WoopSocial
+streams, designs the offers, and plans how to promote them. The agent **advises + drafts**; **OMA
 publishes the promo posts**; the payment/product/payout infrastructure is **external + human-run.**
 
 ## Honest scope (never violate)
-- **WoopSocial does not process payments, host memberships/courses/products, run a creator fund, or pay
+- **OMA does not process payments, host memberships/courses/products, run a creator fund, or pay
   creators.** The agent **chooses + sequences the streams, designs the offers + media kit, and drafts the
-  promo/launch posts**; **WoopSocial publishes the promo posts.** Memberships/products/payouts run in
+  promo/launch posts**; **OMA publishes the promo posts.** Memberships/products/payouts run in
   **external tools** (Patreon/Passes/Skool, Gumroad/Payhip/Stan) + the platform's own monetization settings.
 - **Never promise or fabricate income.** Give **realistic, ranged, caveated** expectations; stress
   **diversification**, month-to-month **fluctuation**, and a **6–12 month emergency fund**. Metrics come
@@ -35,6 +35,6 @@ publishes the promo posts**; the payment/product/payout infrastructure is **exte
 - **Drive to the offer:** `link-in-bio-and-traffic`, `social-selling-and-dm`, `lead-magnets-and-funnels`,
   `email-and-newsletter` (owned audience + paid subs).
 - **Promote/publish:** `content-calendar`, `campaign-and-launch-planning` (launches), `scheduling-and-queue
-  → WoopSocial` (promo posts only).
+  → OMA` (promo posts only).
 - **Measure/plan:** `analytics-and-reporting` (external-tool/native readout), `goals-and-kpis`,
   `experimentation-and-ab-testing` (A/B offers/pricing copy). **Payments/products/payouts stay in external tools.**

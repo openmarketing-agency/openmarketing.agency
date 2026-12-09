@@ -8,9 +8,9 @@ description: >-
   about creator mode or a professional/business account, or wants their account to convert better.
   Reads brand-profile, voice, audience, and social-strategy first. Treats the profile as a
   conversion landing page — 3-second clarity, searchable-field keywords, a who/what/why bio with one
-  CTA, a goal-matched link, and specs for the visuals, pinned posts, and highlights. Advisory:
-  produces a ready-to-apply per-platform spec (WoopSocial publishes posts/media; it does not edit
-  profile fields). Judges results via native profile insights, not WoopSocial analytics.
+  CTA, a goal-matched link, and specs for the visuals, pinned posts, and highlights. Produces the
+  finished per-platform kit; where the platform's API can't set profile fields (X, Reddit and
+  Instagram through OMA's connectors), the kit is one person to-do with every field's text and file. Judges results via native profile insights, not the campaign's analytics.
 metadata:
   version: 1.0.0
 license: MIT
@@ -32,13 +32,17 @@ Two commitments:
 2. **Every element has a job.** The name field is *searchable*. The link is the *conversion
    mechanism*. The banner is *prime real estate*. "Filled in" isn't optimized.
 
-> Scope: this skill is **advisory** — it produces a ready-to-apply spec. **WoopSocial publishes posts
-> and media; it does not edit profile fields**, so the user applies the spec in each app.
+> Scope: this skill produces the **finished profile kit**: each field's exact text, the image files at
+> each platform's size, and where to set them. OMA's connectors can't set profile fields on X, Reddit
+> or Instagram (`channels/<platform>.md` § Profile), so the kit goes to a person as one to-do:
+> "Update the profiles on …", with everything on the card, then OMA checks the profiles logged out.
 
 ## Step 0 — Read the foundation
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 
 Load the brand profile, the social strategy, the audience profile, the voice. The profile is positioning
@@ -92,7 +96,7 @@ across platforms; **re-fit** the bio per platform (limits, searchable fields). S
 - Is the **link matched to the goal** (not a junk drawer)?
 - Are **pinned/highlights/banner** specced (not left default/stock)?
 - Is it **niched** (not "for everyone")?
-- Is it delivered as an **advisory spec**, with **no fabricated proof** and **no analytics claims**?
+- Is it delivered as **one to-do with every field and file on it**, with **no fabricated proof** and **no analytics claims**?
 
 ## Edge cases & pushback
 
@@ -102,8 +106,8 @@ across platforms; **re-fit** the bio per platform (limits, searchable fields). S
 - **"Appeal to everyone"** → niche down; for-everyone converts no one.
 - **Stock-photo banner** → a banner brief carrying value prop/proof/CTA.
 - **New account, no proof** → clarity + specificity + niche; never fabricate numbers/testimonials.
-- **"Just change it for me"** → can't edit profiles via WoopSocial; deliver the spec to apply.
-- **"Which bio performs best?"** → native profile insights / the 3-second test; no WoopSocial
+- **"Just change it for me"** → can't edit profiles via OMA; deliver the spec to apply.
+- **"Which bio performs best?"** → native profile insights / the 3-second test; no OMA
   analytics.
 
 ## Related skills

@@ -3,7 +3,7 @@
 The publish config is the **most controllable reach/SEO layer** of a TikTok video — the caption is search,
 duet/stitch are free distribution, the cover wins discovery, disclosure keeps you safe. REACH configures
 the publish AND writes the search caption. **The video FILE is an input** (filmed by a human or made by the
-video skills); **WoopSocial publishes via `postType=VIDEO`** and auto-discloses AI on TikTok.
+video skills); **OMA publishes via `postType=VIDEO`** and auto-discloses AI on TikTok.
 
 ## R — Rank the caption (caption = search)
 - **Lead-load the primary keyword** in the first ~100 chars (the actual topic, not a teaser), then a
@@ -15,11 +15,11 @@ video skills); **WoopSocial publishes via `postType=VIDEO`** and auto-discloses 
 
 ## A — Attract with the cover
 - Set a **clickable cover frame** — a legible **title card** that wins the **profile grid + search.**
-  WoopSocial sets the `cover` image as the video's **cover/thumbnail** (1080×1920, key text centred).
+  OMA sets the `cover` image as the video's **cover/thumbnail** (1080×1920, key text centred).
 
 ## C — Confirm disclosure (truthfully)
 - **`isBrandedContent`** (third-party paid) / **`isYourBrand`** (own products) set **truthfully**; **#ad
-  up front.** AI content → WoopSocial **auto-discloses on TikTok**, but **prohibited AI uses** (fake
+  up front.** AI content → OMA **auto-discloses on TikTok**, but **prohibited AI uses** (fake
   endorsements, unlabeled deepfakes of real people) **stay prohibited.** **Branded content can't be private.**
 
 ## H — Handle mode + specs + validate

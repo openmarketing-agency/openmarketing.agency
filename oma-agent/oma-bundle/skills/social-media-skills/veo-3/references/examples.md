@@ -52,8 +52,8 @@ high-contrast, 9:16." (→ `reels-script` writes the rest of the script around i
 - **No real people / no IP** — no real identifiable individuals, copyrighted characters, or brand
   styles you don't own.
 - **Verify** every clip for artifacts before publishing.
-- **Prompt craft only** — API/model IDs/async flow + the *generate → upload to WoopSocial Media →
-  attach* path live in `tools/integrations/veo.md`; WoopSocial doesn't generate video.
+- **Prompt craft only** — API/model IDs/async flow + the *generate → upload to the campaign's media →
+  attach* path live in `tools/integrations/veo.md`; OMA doesn't generate video.
 
 ---
 

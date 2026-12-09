@@ -81,7 +81,7 @@ posts in TikTok's voice:
 - **TikTok / Reels / Shorts:** faster, looser, more playful, sound-on energy.
 - **Instagram:** visual-led, warmer, lifestyle register.
 - **Threads / X-casual:** conversational, reactive, opinionated.
-- **Reddit / community (advisory only — not a WoopSocial publishing platform):** drop the
+- **Reddit / community (published from the connected Reddit account):** drop the
   marketing voice entirely; be a helpful peer or don't post.
 
 Record only the shifts that matter for the platforms this brand actually uses.

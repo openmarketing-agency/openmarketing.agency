@@ -2,13 +2,13 @@
 
 Threads rewards **conversation, velocity, and consistency** — and the single biggest lever is **replying
 more than you post.** TALKS structures the account strategy. The agent **strategizes + drafts the original
-posts + can draft suggested replies**; **WoopSocial publishes the original posts**; the **reply flywheel,
+posts + can draft suggested replies**; **OMA publishes the original posts**; the **reply flywheel,
 Communities, DMs, dashboards, and analytics are human/native.**
 
 ## T — Talk more than you post
 - **Mosseri's #1 lever:** **reply much more than you post.** Your **own replies count**; **leap into
   relevant conversations fast.** *This reply flywheel is the engine — and it's run by a human/
-  `community-management` (no reply surface in WoopSocial).*
+  `community-management` (no reply surface in OMA).*
 
 ## A — Anchor one niche/angle
 - **One sharp value promise**; **niche consistency** (1–2 areas) → the **interest-graph** algorithm

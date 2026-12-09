@@ -1,7 +1,7 @@
 # The METER framework — measure what maps to goals, then act
 
 Most reporting drowns in vanity metrics and changes nothing. METER turns native platform data into
-**decisions**: measure what maps to your goals, read it honestly, and close the loop. WoopSocial
+**decisions**: measure what maps to your goals, read it honestly, and close the loop. OMA
 post analytics covers **TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky**; everything else comes from **native dashboards** (the agent
 interprets; it never fabricates).
 
@@ -12,14 +12,14 @@ interprets; it never fabricates).
   (Targets themselves: `goals-and-kpis` / `social-strategy`.)
 
 ## E — Extract
-- For **TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky**, the first source is **WoopSocial post analytics** (lifetime views, impressions,
+- For **TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky**, the first source is **the campaign's post analytics** (lifetime views, impressions,
   unique impressions, likes, reactions, comments, shares, saves, clicks; LinkedIn Pages engagement
   rate). Snapshots, not a date range, and reading a post does not refresh them.
-- **Bluesky** post counts come from WoopSocial — it still has no rich native dashboard. Use UTM links
-  and qualitative reads for what WoopSocial doesn't store.
+- **Bluesky** post counts come from OMA — it still has no rich native dashboard. Use UTM links
+  and qualitative reads for what OMA doesn't store.
 - **X, Threads, and Reddit**, plus watch time, retention, CTR, traffic sources, story exits, follower
   counts, and profile visits, still come from the **native dashboard**.
-- Add **GA4 + UTM** for off-platform conversions. Never invent a figure. A missing WoopSocial field is
+- Add **GA4 + UTM** for off-platform conversions. Never invent a figure. A missing OMA field is
   a gap, not a zero.
 
 ## T — Trim to the signal
@@ -43,7 +43,7 @@ interprets; it never fabricates).
 ## The analytics brief a request should fill
 ```
 GOAL + KPIs: goal → 1 primary + 2 supporting; measurement window
-SOURCE: WoopSocial post analytics for the covered platforms; native dashboards + GA4/UTM otherwise
+SOURCE: the campaign's post analytics for the covered platforms; native dashboards + GA4/UTM otherwise
 SIGNAL: the platform-specific signal metric + the funnel stack (not vanity)
 EVALUATE: vs own trend + vertical; sample size; causation; attribution caveat
 REPORT: outcomes first → why → 3 recommendations; cadence tier

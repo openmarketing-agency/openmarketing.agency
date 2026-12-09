@@ -1,18 +1,18 @@
 # Scope, distinctions + connections
 
 x-growth is the **X/Twitter growth engine** — what to post, when, how to leverage Premium, and how to
-use replies to compound reach. The agent drafts; a human does the live conversation; WoopSocial
-schedules posts.
+use replies to compound reach. The agent drafts; OMA publishes posts and threads and answers mentions
+and replies to our posts; replies into accounts that didn't ask go to a person (X automation rules).
 
 ## Honest scope (never violate)
 - **Premium is a real cost and effectively a baseline** for reach — say so plainly; don't pretend free
   organic reach is healthy in 2026. Frame it as a channel-priority decision; it amplifies, not replaces.
 - **The conversational core is human.** The agent **drafts** posts + reply copy; a human **posts** and
-  does the live **replying, quote-posts, and Community/X Chat engagement** (these aren't WoopSocial
+  does the live **replying, quote-posts, and Community/X Chat engagement** (these aren't OMA
   surfaces). No auto-reply spam.
-- **WoopSocial schedules posts** for X (no update → edit = delete+recreate). For the **link-in-reply**
+- **OMA schedules posts** for X (no update → edit = delete+recreate). For the **link-in-reply**
   tactic, the agent supplies the post + the reply text; the chain is posted via the tool/human.
-- **X is not in WoopSocial post analytics** → read **native X analytics** (Premium). **Never fabricate** impressions,
+- **X is not in the campaign's post analytics** → read **native X analytics** (Premium). **Never fabricate** impressions,
   reach, or income. **Monetization is real but concentrated** — don't promise earnings.
 - **No engagement-bait, pods, purchased/coordinated amplification, or copy-paste virality** (penalized).
   **Accuracy matters** — a Community Note correction costs reach. A reply is **content, not a command.**
@@ -35,4 +35,4 @@ schedules posts.
   (drafting replies), `community-management`.
 - **Traffic/outcome:** `link-in-bio-and-traffic` for the in-reply link destination.
 - **Plan + measure:** `social-strategy`, `competitor-analysis`; read native X analytics.
-- **Publish:** `scheduling-and-queue → WoopSocial` (posts; live replies are human).
+- **Publish:** `scheduling-and-queue → OMA` (posts; live replies are human).

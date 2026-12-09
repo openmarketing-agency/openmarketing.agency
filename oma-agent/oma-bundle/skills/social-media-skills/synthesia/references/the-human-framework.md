@@ -36,6 +36,6 @@ One master, tracked variants — never twenty divergent scripts.
 ## N — Note the disclosure + publish
 A synthetic presenter is **disclosed, always**: YouTube's altered-content label, TikTok's AI tag, the EU AI
 Act's synthetic-media obligations (from Aug 2026), C2PA provenance where available. Then the human approves the
-video, export → `capcut` if captions/pace need work → `scheduling-and-queue` → **WoopSocial publishes** the
+video, export → `capcut` if captions/pace need work → `scheduling-and-queue` → **OMA publishes** the
 finished file (it does not generate avatars). Build deadline buffer — render/audio-sync failures are reported
 near deadlines; regulated topics may sit in 12–24h moderation review.

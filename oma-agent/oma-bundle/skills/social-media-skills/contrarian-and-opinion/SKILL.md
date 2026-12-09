@@ -6,7 +6,7 @@ description: >-
   someone wants a POV, a hot take, an "unpopular opinion", a contrarian angle, an opinion piece, or
   to stop sounding like everyone else and build thought leadership. Uses the STAND framework. Reads
   brand-profile + voice-builder first. The agent argues the human's OWN opinion with evidence; the
-  human owns the stance and the live debate; WoopSocial publishes. Never manufactures a stance,
+  human owns the stance and the live debate; OMA publishes. Never manufactures a stance,
   controversy, or ragebait; no strawmen, punching down, or defamation; opinion stays clearly opinion
   and factual claims must be true. Distinct from hook-writer (the opening-line mechanic this feeds),
   educational-content-and-how-to (teaches a process), storytelling-and-narrative (narrative vs
@@ -17,7 +17,7 @@ version: 1.0.0
 # contrarian-and-opinion
 
 The **point-of-view content type** — stake a belief you actually hold, target the idea, argue it, steelman the
-other side, then declare it and engage. The **format writers** turn the argument into cuts, **WoopSocial
+other side, then declare it and engage. The **format writers** turn the argument into cuts, **OMA
 publishes**, and the **human owns the stance** and the live debate.
 
 ## The POV: a real stance is rare and valuable — the counterfeits both fail
@@ -35,6 +35,8 @@ the pile-on. Opinion is never a license for misinformation, defamation, or punch
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — the positions the brand/founder actually holds.
 2. **voice-builder** — how to deliver a spicy take in the brand's voice without being a jerk.
@@ -66,7 +68,7 @@ real takes come from, the genuine-vs-ragebait line, the post shape, and two work
 
 ## Honest scope (never violate)
 - **The agent** articulates, sharpens, and **argues the human's genuinely-held** opinion (evidence + steelman +
-  voice); the **human owns the stance + the reputational call** and engages the live debate; **WoopSocial
+  voice); the **human owns the stance + the reputational call** and engages the live debate; **OMA
   publishes**. It does **NOT** manufacture a stance/controversy, generate ragebait, or decide whether to publish.
 - **Never** produce manufactured outrage, strawmen, punching-down, harassment, defamation, or misinformation
   dressed as opinion; **opinion stays clearly opinion** and any factual claim must be **true and sourced**;
@@ -87,7 +89,7 @@ Pulls evidence from: **data-and-original-research**, **social-proof-and-testimon
 founder**. Feeds: **hook-writer** (the take as hook), **thread-writer** + **caption-writer** + **reels-script**
 (the argument as cuts), **reply-and-comment-writer** + **community-management** (good-faith engagement),
 **social-strategy** (where POV fits the mix), **crisis-and-moderation** (if it escalates). Publishes via: the
-format writer's output → **scheduling-and-queue → WoopSocial** (human engages the debate). Measure with: native +
+format writer's output → **scheduling-and-queue → OMA** (debate replies via reply-and-comment-writer). Measure with: native +
 **analytics-and-reporting** on saves/shares + comment depth + profile visits/follows — never engagement-bait,
 never a fabricated controversy.
 
@@ -97,7 +99,7 @@ targeting the idea/practice and punching up or sideways (never down), earned wit
 inside true and sourced), steelmanning the strongest opposing view, and declared as one specific unhedged claim
 that's clearly opinion and invites genuine debate (no engagement-bait, no strawman); framed in the brand voice,
 atomized into the right format-writer cuts, with a good-faith engagement + de-escalation plan; the human owns the
-stance and the publish decision, WoopSocial publishes, and it's measured on saves/shares + comment depth + follows
+stance and the publish decision, OMA publishes, and it's measured on saves/shares + comment depth + follows
 rather than outrage; defamation, punching-down, YMYL, and opinion-vs-fact handled; **nothing manufactured, no
 ragebait, no strawman, no fabricated controversy**; and correctly distinguished from hook-writer, educational-
 content-and-how-to, storytelling-and-narrative, and behind-the-scenes-and-founder.

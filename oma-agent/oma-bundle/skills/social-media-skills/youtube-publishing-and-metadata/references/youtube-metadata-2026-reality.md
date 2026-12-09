@@ -44,7 +44,7 @@ you there. Don't oversell metadata as a guarantee.
   Save-to-playlist, etc. **Set it truthfully** — **mislabeling has legal consequences** (FTC). Never flip
   it to keep comments/ads on genuinely kids' content. This is compliance, not a reach lever.
 
-## WoopSocial gaps (honest)
+## OMA gaps (honest)
 **No thumbnail field** in the YouTube fields → the **thumbnail is a native Studio step** (and it's a major
 CTR lever, so don't skip it). **No A/B title testing** (native Studio Test & Compare). **No update endpoint** → edit =
 delete+recreate before publish; **post-publish metadata edits happen in Studio.** Shorts vs long-form: a

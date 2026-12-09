@@ -44,5 +44,5 @@ KEEP: no crowd; verify hands in cut 2. DISCLOSURE: "AI-assisted video".
 Both: read brand-profile + voice-builder first; image-to-video / references to hold identity; ~15s
 planned (multi-shot, not one long take); **audio = guide track → ai-voiceover**; captions via
 captions-and-clipping; Draft Mode to iterate; consent + disclosure handled. Publish →
-scheduling-and-queue → WoopSocial. Talking-head → heygen/synthesia; edit-grade control → runway
+scheduling-and-queue → OMA. Talking-head → heygen/synthesia; edit-grade control → runway
 (tool, via ai-video).

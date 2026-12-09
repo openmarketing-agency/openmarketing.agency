@@ -52,10 +52,10 @@ consumers into collaborators and advocates, and doubles as social proof. (Sourci
 Live Q&As, AMAs, launches, and shared events create real-time connection and a reason to show up
 together — community happens fastest when people are in the same place at the same time.
 
-## How WoopSocial helps (honestly)
+## How OMA helps (honestly)
 
-WoopSocial can **schedule the community content** — the recurring ritual posts, prompts, spotlights, and
+OMA can **schedule the community content** — the recurring ritual posts, prompts, spotlights, and
 AMA announcements — via `scheduling-and-queue`, so the cadence actually holds. Consider a **"community"
 content pillar** (→ `content-pillars`). But the **conversations, the space, and the relationships are
-run by the human in-platform** — WoopSocial doesn't manage a group or an inbox (see
+run by the human in-platform** — OMA doesn't manage a group or an inbox (see
 `superfans-and-honest-scope.md`).

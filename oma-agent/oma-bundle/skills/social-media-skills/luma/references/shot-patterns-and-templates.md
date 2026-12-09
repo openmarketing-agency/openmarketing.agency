@@ -18,7 +18,7 @@ orbit / handheld]. Style: [cinematic reference]." One shot per brief. Draft it, 
 2. Canonical reference set: brand-true stills (flux/Photon), character refs if any (Ray3).
 3. Per shot: draft iterations → winner → Hi-Fi master; keyframe end/start frames to match cuts.
 4. Assemble + pace in capcut; sound in post (ai-music-and-sound / licensed); captions.
-5. Drift review side-by-side → human approval → WoopSocial.
+5. Drift review side-by-side → human approval → OMA.
 
 ## The credit-budget worksheet (before subscribing)
 Shots needed/mo × ~3 attempts × per-shot rate (model + resolution + SDR/HDR) = credit need. Check the current
@@ -42,4 +42,4 @@ expectation set, brand-true.
 Render iterations in HDR · skip Draft Mode · promise a one-generation "film" · chain Extends past quality ·
 ship a silent clip as finished · assume free/cheap tiers cover client work · forget Luma's marketing
 license-back on your clips · use an unpermitted likeness or fake-event footage of real entities · treat one
-review's tier table as fact · claim WoopSocial generates video.
+review's tier table as fact · claim OMA generates video.

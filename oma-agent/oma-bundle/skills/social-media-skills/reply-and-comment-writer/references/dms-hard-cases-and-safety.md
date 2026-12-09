@@ -37,11 +37,10 @@ community and your energy.
 
 ## Safety & honesty (critical for an AI agent)
 
-- **Advisory — WoopSocial has no engagement surface.** WoopSocial publishes and schedules **posts**; it
-  has **no comment/DM/inbox/social-listening capability.** It **cannot pull comments or DMs, and cannot
-  post replies.** So this skill is advisory: the **user pastes/forwards** the comment or DM, the agent
-  **drafts** the reply in-voice, and the **user reviews and posts** it. Never imply WoopSocial can
-  manage engagement.
+- **Automatic, through OMA.** The scheduled activity check reads new comments, mentions and DMs through
+  the connected accounts; the agent **drafts** each reply in-voice and saves it as an OMA `reply`
+  publication; the publisher sends it from the same account after Approvals. Where the platform's API
+  can't reply or message (`channels/<platform>.md`), the exact reply goes to a person as one to-do.
 - **No automation, no fake engagement.** Do not auto-reply at scale, mass-comment across accounts, run
   engagement bots, or generate fake interactions. Platforms (and people) **detect AI/automated comments
   and block, report, and penalize them** — and it destroys trust. The agent **assists a human's genuine

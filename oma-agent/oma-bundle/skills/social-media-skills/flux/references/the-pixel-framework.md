@@ -41,4 +41,4 @@ composition is right and refine by editing, and review campaign sets **side-by-s
 Before shipping: rights confirmed for the variant actually used ✓ · no unpermitted likeness or cloned trade
 dress ✓ · **AI-disclosure** where platform/region requires (EU AI Act; C2PA — the API already signs provenance
 metadata; never strip it) ✓ · brand QA (color, type, alt text) ✓ → export → `scheduling-and-queue` →
-**WoopSocial publishes** the finished image (it does not generate media).
+**OMA publishes** the finished image (it does not generate media).

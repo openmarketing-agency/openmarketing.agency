@@ -2,7 +2,7 @@
 
 The planned counterpart to `trend-jacking`. The agent **maps the moments + gates fit/authenticity + tiers +
 plans the angle/lead-time + feeds the content-calendar**; big commercial moments → `campaign-and-launch-
-planning`; **WoopSocial schedules the planned content ahead.**
+planning`; **OMA schedules the planned content ahead.**
 
 ## D — Decide the moments that matter
 - Build **YOUR brand's** moment calendar from the 500+ out there: seasons, retail anchors, **relevant**
@@ -25,7 +25,7 @@ planning`; **WoopSocial schedules the planned content ahead.**
   reactivity.)
 
 ## S — Slot it in + measure
-- Feed the **`content-calendar`**; **schedule ahead via WoopSocial**; leave **~50% open** for reactive
+- Feed the **`content-calendar`**; **schedule ahead via OMA**; leave **~50% open** for reactive
   (`trend-jacking`); **measure vs the moment's goal** (engagement vs sales); **quarterly** review
   planned-vs-actual. Never fabricate.
 
@@ -36,5 +36,5 @@ FIT: brand/audience/goal match? "why us, why this moment?"  -> if no real answer
 TIER: 1 commercial/fun | 2 authentic-alignment-required | 3 cultural/solemn (non-promotional)  | brand-safety: safe/sensitive/caution
 ANGLE + FORMAT + CHANNEL (one date -> several formats); beyond "happy [day]"
 LEAD TIME: major 8-12 wks / minor 2-4 wks; multi-week series for big moments (-> campaign-and-launch-planning + paid)
-SLOT (WoopSocial): schedule ahead via content-calendar; GOAL + how measured. Leave ~50% open for trend-jacking.
+SLOT (OMA): schedule ahead via content-calendar; GOAL + how measured. Leave ~50% open for trend-jacking.
 ```

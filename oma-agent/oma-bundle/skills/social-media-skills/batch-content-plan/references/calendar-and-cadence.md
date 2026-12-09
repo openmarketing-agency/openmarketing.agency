@@ -47,7 +47,7 @@ Order matters across the period, not just the count:
 
 Suggest posting times from general principles — post when the audience is active, respect time
 zones, weekday business hours for B2B, evenings/weekends for some consumer audiences. **State
-clearly that these are general suggestions, not the user's own best times.** WoopSocial stores
+clearly that these are general suggestions, not the user's own best times.** OMA stores
 lifetime post metrics for the covered platforms, but that is not a timing model, so the suggestion
 isn't personalized. Don't present generic timing as if it were the user's data.
 

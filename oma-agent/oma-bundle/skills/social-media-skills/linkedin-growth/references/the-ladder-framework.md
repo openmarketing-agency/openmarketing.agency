@@ -25,7 +25,7 @@ Every post's job ends at a **profile visit**; the profile converts it or wastes 
 - Leave **5–10 substantive comments/day** — add a data point, a counterpoint, a lived example;
   never "Great post!". Your headline travels with every comment into *their* audience.
 - Comment early on fresh posts from large accounts. Drafts → `reply-and-comment-writer`; the daily
-  block → `engagement-routine`. A human posts them — no automation.
+  block → `engagement-routine`. The API can't comment on others' posts, so they are a person to-do.
 
 ## D — Drive the golden hour
 - The first **60–90 minutes** decide initial distribution. Post in the audience's window (weekday

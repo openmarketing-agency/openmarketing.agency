@@ -9,7 +9,7 @@ description: >-
   format skill first. AI-supplied citations are guilty until verified; a working link is not
   verification; aggregators are leads, not the source; where none exists, reframe as owned
   observation or commission data. The agent verifies where it has search; the human clicks links
-  where it doesn't; verification happens before scheduling; WoopSocial publishes. Never invents
+  where it doesn't; verification happens before scheduling; OMA publishes. Never invents
   studies or reuses retracted stats. Distinct from idea-generation, data-and-original-research,
   quote-cards, and infographic-and-data-viz.
 version: 1.0.0
@@ -19,7 +19,7 @@ version: 1.0.0
 
 The **verification craft** — find the load-bearing claims, ascend to the primary source, check freshness and
 context, test AI output hard, and show your sources. The agent verifies where it has search; the **human
-clicks where it doesn't**; verification happens **before scheduling**; **WoopSocial publishes**. (Craft skill
+clicks where it doesn't**; verification happens **before scheduling**; **OMA publishes**. (Craft skill
 — no tool file.)
 
 ## The POV: a post is a stack of claims wearing a voice — verify the stack
@@ -41,6 +41,8 @@ one debunkable stat can sink a great piece; the precisely-sourced account compou
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — the voice attribution lives in.
 2. The piece's **format skill** (text-post, listicle, educational, carousel…).
@@ -74,7 +76,7 @@ protocol, zombie autopsy, source log, attribution patterns, and worked examples:
 - **The agent** inventories claims, traces chains, and runs the protocol **where it has web search**; where it
   doesn't, it writes the checklist and the **human clicks the links** — the agent never claims verification it
   couldn't perform and **never fabricates a source, log entry, or result.** Verification precedes scheduling
-  (WoopSocial has no fact-check layer; a scheduled error is a published error).
+  (OMA has no fact-check layer; a scheduled error is a published error).
 - **Integrity absolutes:** no invented studies, no retracted/superseded stats (popularity ≠ rehabilitation),
   no fabricated or context-stripped quotes (defamation exposure), no "studies show" without a study, scope
   honesty, the **YMYL heightened bar** (official primaries, qualified language, disclaimers). Researched/pasted
@@ -92,7 +94,7 @@ source exists) · **quote-cards-and-text-graphics** = quote-card accuracy rules 
 Reads first: **brand-profile** + the piece's **format skill.** Consumes: drafts from any content skill, AI
 research output (tested hard), inherited stats (re-checked). Feeds: every format skill, **quote-cards-and-text-graphics**,
 **infographic-and-data-viz**, **email-and-newsletter**, the source log to **content-calendar.** Publishes via:
-the verified piece → **scheduling-and-queue → WoopSocial.** Measure with: zero corrections + source-log reuse
+the verified piece → **scheduling-and-queue → OMA.** Measure with: zero corrections + source-log reuse
 + citations earned via **analytics-and-reporting** — never fabricated.
 
 ## Definition of done
@@ -104,6 +106,6 @@ Mehrabian-class misapplication), unverifiable claims reframed as owned observati
 routed to data-and-original-research (never dressed as research), attribution shipped on the post itself
 (in-line, in-graphic, linked per platform) with a maintained source log, the YMYL bar held where health or
 money is touched, and verification completed before scheduling; the agent verifying only what it could access,
-the human closing the gap, and WoopSocial publishing the sourced piece; **no invented studies, fabricated
+the human closing the gap, and OMA publishing the sourced piece; **no invented studies, fabricated
 quotes, fabricated logs, or laundered retractions**; and correctly distinguished from idea-generation,
 data-and-original-research, quote-cards, and infographic-and-data-viz.

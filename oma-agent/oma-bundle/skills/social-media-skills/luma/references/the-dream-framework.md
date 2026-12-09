@@ -37,4 +37,4 @@ Before anything ships: **commercial tier confirmed** (free = watermarked non-com
 is Plus-level — verify in-app) ✓ · **Luma's license-back understood** (they may use your generations in
 marketing; Enterprise for NDA/privacy) ✓ · **no unpermitted likeness**, no photoreal fake events targeting real
 entities ✓ · **AI-disclosure** where platform/region requires (EU AI Act; C2PA) ✓ · then the human judges the
-final clip and **WoopSocial publishes** the finished file (it does not generate video).
+final clip and **OMA publishes** the finished file (it does not generate video).

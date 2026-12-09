@@ -37,6 +37,8 @@ scratch. That makes the rules specific, and different from Reels:
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 
 Load the brand profile and the voice. Voice carries into the spoken script and the caption. Carry
 guardrails and compliance rules.
@@ -82,12 +84,12 @@ three). Use keyword + niche hashtags, not generic high-volume ones. Hand the cap
 Default to **native filming** for faces/voices (it out-trusts AI on TikTok). For **faceless niches,
 b-roll, or unfilmable concepts**, use the bundled Veo prompt pack
 (`references/veo-prompt-pack.md`; API layer in `tools/integrations/veo.md`) — generated
-"native/handheld," not glossy. **AI-disclosure** is auto on TikTok via WoopSocial.
+"native/handheld," not glossy. **AI-disclosure** is auto on TikTok via OMA.
 
 ## Step 8 — Hand off
 
 - **Caption →** `caption-writer`.
-- **Schedule →** `scheduling-and-queue` (upload the video to WoopSocial Media, then schedule).
+- **Schedule →** `scheduling-and-queue` (upload the video to the campaign's media, then schedule).
 
 ## Quality bar — self-check
 

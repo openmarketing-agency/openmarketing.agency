@@ -8,8 +8,8 @@
 - **The human verifies by ear and approves** — pacing, tone, and whether a cut is fair don't live in the
   transcript; the agent never fabricates "that cut sounds great," and the human owns the final cut of anyone
   else's words.
-- **WoopSocial publishes** the finished exports (episode clips, social cuts) (measurement: the platforms' native analytics). It does
-  **not** edit media, host podcasts, or judge a cut. Podcast distribution (RSS hosts) is outside WoopSocial —
+- **OMA publishes** the finished exports (episode clips, social cuts) (measurement: the platforms' native analytics). It does
+  **not** edit media, host podcasts, or judge a cut. Podcast distribution (RSS hosts) is outside OMA —
   the human publishes there; route strategy to `podcast-and-audiograms`.
 - **The voice spine:** Overdub is **consent-verified, own-voice-only** — never clone a guest, competitor, or
   public figure; never fabricate words into a real person's mouth; **AI-disclosure** for synthetic speech where
@@ -36,7 +36,7 @@
   (captions/layout).
 - **Feeds:** captions-and-clipping / opus-clip (the master for clipping), capcut (short-form styling),
   text-post-and-microblog (the written cut), email-and-newsletter (show notes), youtube-publishing-and-metadata.
-- **Publishes via:** exports → scheduling-and-queue → **WoopSocial** (social); RSS host (podcast — human).
+- **Publishes via:** exports → scheduling-and-queue → **OMA** (social); RSS host (podcast — human).
 - **Tool file:** `tools/integrations/descript.md` (API/MCP layer, plan gates, the voice-consent spine).
 - **Measure with:** native + analytics-and-reporting on listen-through/watch-through + clip performance — never
   fabricated.

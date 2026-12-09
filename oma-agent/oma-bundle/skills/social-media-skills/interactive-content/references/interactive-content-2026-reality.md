@@ -32,9 +32,9 @@ specific asks beat vague ones; the loop is the value) are stable.
 
 ## The honest tool reality (ground truth — stable)
 **Native interactive elements are native-only.** Poll/quiz/question/Add-Yours stickers, live AMAs, and
-interactive video elements are added **in the platform apps**; WoopSocial **cannot attach them**, does not
+interactive video elements are added **in the platform apps**; OMA **cannot attach them**, does not
 auto-DM voters, and cannot read sticker results (the human reads native results). The honest split: the **agent
-designs** the mechanic, questions, and copy; **WoopSocial publishes** the feed-post versions (a this-or-that
+designs** the mechanic, questions, and copy; **OMA publishes** the feed-post versions (a this-or-that
 image, a "comment your answer" post, a challenge announcement); the **human adds stickers + runs live elements
 in-app** and reports results back.
 

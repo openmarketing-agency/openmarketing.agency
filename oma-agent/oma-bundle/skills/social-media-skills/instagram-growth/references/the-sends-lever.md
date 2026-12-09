@@ -57,7 +57,7 @@ Sends don't work alone:
 
 ## Measure it honestly
 
-Track **saves and shares** in **WoopSocial post analytics**, and **sends per reach** plus **watch
-time** in **native Instagram Insights** (WoopSocial doesn't store those). Use it to learn *which*
+Track **saves and shares** in **the campaign's post analytics**, and **sends per reach** plus **watch
+time** in **native Instagram Insights** (OMA doesn't store those). Use it to learn *which*
 content people share, then make more of that. Don't
-present any of this as data WoopSocial supplies.
+present any of this as data OMA supplies.

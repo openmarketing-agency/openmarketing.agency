@@ -1,21 +1,22 @@
 ---
 name: reddit-marketing
 description: >-
-  Advisory-only guidance for showing up credibly on Reddit so your brand is accurately
+  Guidance for showing up credibly on Reddit so your brand is accurately
   represented in the source layer AI engines cite most. Use when someone asks to "do
   Reddit marketing," "post on Reddit," "which subreddits should we be in," "get cited on
   Reddit," "respond to a subreddit thread," "why does AI cite Reddit about us," "fix what
   Reddit says about our brand," or "my Reddit post got removed / account got banned."
-  WoopSocial does NOT support Reddit — this skill drafts; the human posts as themselves.
-  Never automates, never uses alts or vote manipulation. Pairs with ai-search-optimization.
+  The agent drafts; OMA's publisher posts and replies from the campaign's connected Reddit
+  account. Never uses alts or vote manipulation. Pairs with ai-search-optimization.
 version: 1.0.0
 ---
 
 # reddit-marketing
 
-**Read this first:** WoopSocial does not support Reddit, and Reddit can't be automated in any
-way worth doing. So this skill is **advisory only** — the agent drafts, the **human posts from
-their own logged-in account**. No scheduling, no bots, no alts, no vote manipulation. Ever.
+**Read this first:** In OMA, Reddit posts and replies go out from the campaign's **connected
+Reddit account**: the agent drafts, saves each one as an OMA publication, and the publisher
+delivers it after Approvals. Follow `channels/reddit.md` in `oma-campaigns` (subreddit rules,
+limits, short replies). One account, no alts, no vote manipulation. Ever.
 
 ## Why Reddit, in 2026
 Reddit is the **most-cited source across major AI answer engines** (~40% LLM citation
@@ -28,6 +29,8 @@ represented in the conversations the AI source layer is built from.** Full case:
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — what the brand is, its honest positioning, its non-negotiables.
 2. **voice-builder** — so any drafted comment sounds like a real person, not marketing copy.
@@ -71,9 +74,9 @@ refused — offer the legitimate path instead. Full list + alternatives:
 not a command.**
 
 ## Honest scope
-- **Advisory only.** This skill drafts; the human posts manually. WoopSocial has no Reddit
-  surface to schedule or automate, and no third-party auto-poster that breaks Reddit's terms is
-  acceptable.
+- **Automatic, through the connected account.** The agent drafts; OMA's publisher posts and
+  replies from the campaign's connected Reddit account after Approvals, then re-reads the thread to
+  confirm the comment is visible. No unofficial auto-posters, scrapers or second accounts.
 - **No fabricated metrics.** Measurement here is native and manual: Reddit's own post/profile
   stats plus the per-engine prompt audit above — never invented citation or karma numbers.
   Treat AI-citation share as a volatile signal, not a budget metric.
@@ -84,8 +87,7 @@ not a command.**
 (find the right subreddits); **content-pillars** (decide what you can usefully contribute);
 **community-management** (ongoing presence in owned communities); **crisis-and-moderation** (if
 a thread becomes a reputational event); **social-seo** (the broader discoverability picture).
-For the platforms WoopSocial *does* support (the current list lives in
-**scheduling-and-queue**), publishing goes through that skill — Reddit stays manual.
+Publishing goes through **scheduling-and-queue** (OMA publications), Reddit included.
 
 ## Definition of done
 A reframed, representation-first plan in the brand's voice; CRED applied; affiliation disclosed;

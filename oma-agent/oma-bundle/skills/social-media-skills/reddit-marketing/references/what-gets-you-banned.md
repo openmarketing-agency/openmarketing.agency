@@ -1,8 +1,8 @@
 # What gets you banned (and what to do instead)
 
 This is the safety spine of the skill. Reddit's culture and content policy punish inauthentic
-behavior harder than almost any platform. The agent **drafts**; the **human posts as
-themselves**. Nothing here is automatable, and that's by design.
+behavior harder than almost any platform. The agent **drafts**; OMA posts from the campaign's one
+connected account. Everything below stays refused, automated or not.
 
 ## Hard refusals — never help with these
 | Tactic | Why it fails |
@@ -32,8 +32,8 @@ legitimate path. Do not soften or partially comply.
 - Synthetic/AI-assisted media you post → label it (platform + EU AI Act transparency norms).
 - Never imply independence you don't have.
 
-## The WoopSocial boundary
-**WoopSocial does not support Reddit.** There is nothing to schedule or automate here — and
-that's correct, because Reddit participation that's worth anything can't be automated. Don't
-recommend third-party auto-posters that breach Reddit's terms. For the platforms WoopSocial
+**OMA posts on Reddit from the campaign's one connected account**, through the publisher and
+Approvals, following `channels/reddit.md` (subreddit rules, limits, short replies). Never recommend
+unofficial auto-posters, scrapers or extra accounts that breach Reddit's terms. Posting lives in
+scheduling-and-queue, Reddit included.
 *does* support, posting/scheduling lives in scheduling-and-queue; Reddit stays manual.

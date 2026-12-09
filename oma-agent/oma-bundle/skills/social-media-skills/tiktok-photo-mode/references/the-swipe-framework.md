@@ -1,9 +1,9 @@
 # The SWIPE framework — a Photo Mode carousel that earns completion
 
 Photo Mode wins on **completion rate**, the primary signal TikTok applies to carousels — so every choice
-serves "make them swipe to the end." SWIPE builds the carousel AND sets the WoopSocial PHOTO publish
+serves "make them swipe to the end." SWIPE builds the carousel AND sets the OMA PHOTO publish
 config. The agent writes the **plan + overlay copy + caption + config**; the **images are made by a human
-or an image skill**, and **WoopSocial publishes the native PHOTO post**.
+or an image skill**, and **OMA publishes the native PHOTO post**.
 
 ## S — Stop the scroll on slide 1
 - Slide 1 is the **thumbnail**: a bold visual or text-overlay **hook** (provocative question/claim) that
@@ -22,13 +22,13 @@ or an image skill**, and **WoopSocial publishes the native PHOTO post**.
 - **Reward on the final slide** (best insight/punchline); deliver any upfront promise; then **one clear
   CTA** (save / comment / follow). Put a **question in the caption** (+comments); **don't beg for likes**.
 
-## E — Equip the publish config (WoopSocial PHOTO)
+## E — Equip the publish config (OMA PHOTO)
 - Set the TikTok PHOTO fields: **`postType=PHOTO`**, **`privacyLevel`** (from the account's platform-inputs),
   **`allowComment`**, **`autoAddMusic`** (applies to PHOTO), and the disclosure flags **`isYourBrand` /
   `isBrandedContent`** set **truthfully**. (`allowDuet`/`allowStitch` are required by the API but **ignored
   for PHOTO**; there's **no `cover`** for photos.) Choose **`DIRECT_POST`** vs **`MEDIA_UPLOAD`** (inbox-to-
   finish). Add **1–2 hashtags** + **text overlays** (TikTok SEO). **Validate before publish.** AI images →
-  WoopSocial auto-discloses on TikTok.
+  OMA auto-discloses on TikTok.
 
 ## The carousel brief a request should fill
 ```
@@ -36,6 +36,6 @@ ANGLE: swipeable content type + niche fit; the goal/KPI
 SLIDE 1: the hook (visual + overlay) + the payoff promise
 SLIDES 2-n: one idea each, progressive reveal, cliffhangers (5-7 slides, 9:16 1080x1920, centred)
 LAST SLIDE: reward/punchline + one CTA; caption question; 1-2 hashtags + overlay keywords
-PUBLISH (WoopSocial PHOTO): privacyLevel + allowComment + autoAddMusic + truthful isYourBrand/isBrandedContent + postMode; validate
-IMAGES + METRICS: images made by human/image skill (not WoopSocial); native analytics (never fabricated)
+PUBLISH (OMA PHOTO): privacyLevel + allowComment + autoAddMusic + truthful isYourBrand/isBrandedContent + postMode; validate
+IMAGES + METRICS: images made by human/image skill (not OMA); native analytics (never fabricated)
 ```

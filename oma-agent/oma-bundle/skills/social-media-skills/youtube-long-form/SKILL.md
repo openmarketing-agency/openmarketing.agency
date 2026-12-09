@@ -5,7 +5,7 @@ description: >-
   YouTube channel," "get more views on my videos," "plan/script a YouTube video," "improve my
   CTR or retention," "why did my video flop," or wants a long-form strategy. Produces packaging
   concepts + scripts; the human films/edits/designs the thumbnail; publishing routes through
-  scheduling-and-queue -> WoopSocial; analytics and session features live in YouTube Studio.
+  scheduling-and-queue -> OMA; analytics and session features live in YouTube Studio.
   The opposite engine from, and sibling to, youtube-shorts.
 version: 1.0.0
 ---
@@ -21,6 +21,8 @@ more). It's **decoupled** from Shorts, though the Short→long click-through is 
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — niche, positioning, non-negotiables.
 2. **voice-builder** — so the script and packaging sound like the channel (not generic narration).
@@ -55,15 +57,15 @@ script** with description, chapters (Search), and captions. Worked examples + di
 ## Publishing + tools (wired)
 Produces packaging/scripts; **does not publish or measure directly**. Full wiring:
 `references/publishing-sessions-and-tools.md`.
-- **Publish via scheduling-and-queue → WoopSocial** (`tools/integrations/woopsocial.md`; MCP
+- **Publish via scheduling-and-queue → OMA** (`tools/integrations/oma.md`; MCP
   `…/mcp`, REST `…/v1`). YouTube supported; **validate; no edit (delete + recreate)**.
-- **Studio, not WoopSocial, owns** end screens/playlists/series, A/B testing, and **all analytics**
+- **Studio, not OMA, owns** end screens/playlists/series, A/B testing, and **all analytics**
   (CTR/AVD/retention/traffic sources) — read them **natively**.
 - **Assets:** thumbnails via ideogram / nano-banana (image-prompt); B-roll via veo-3 / ai-video;
   cut Shorts from the long-form via captions-and-clipping.
 
 ## Honest scope (never violate)
-- Produces packaging + scripts; the human films/edits/designs the thumbnail; WoopSocial schedules;
+- Produces packaging + scripts; the human films/edits/designs the thumbnail; OMA schedules;
   Studio measures + holds session features.
 - **No fabricated metrics** — never invent a CTR, AVD, retention %, or view count.
 - **No manipulation:** no bought views (no real AVD; risks standing), no clickbait/packaging
@@ -84,5 +86,5 @@ Publish: **scheduling-and-queue**.
 A packaging-first plan (title + thumbnail concept) and a shootable script in the channel's voice;
 CHAIN applied; cold-open that pays off the promise; retention structure with no padding; the three
 diagnostic numbers named; an explicit NEXT for session contribution; description + chapters for
-Search; publishing routed to scheduling-and-queue → WoopSocial; analytics + session features read/
+Search; publishing routed to scheduling-and-queue → OMA; analytics + session features read/
 set natively in Studio; AI disclosure where relevant; no fabricated metrics, no manipulation.

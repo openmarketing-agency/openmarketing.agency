@@ -47,7 +47,7 @@ those visitors often convert well.
   check referrals); report only what an actual audit or tool returns.
 - **Set probabilistic expectations.** GEO **influences the odds** of being cited; it doesn't guarantee
   it. Engines change, citations decay, and results lag.
-- **No WoopSocial analytics.** WoopSocial publishes social content; it has **no AI-visibility surface.**
+- **No the campaign's analytics.** OMA publishes social content; it has **no AI-visibility surface.**
   All measurement here is the manual audit + third-party tools + referral analytics.
 
 ## What to track over time

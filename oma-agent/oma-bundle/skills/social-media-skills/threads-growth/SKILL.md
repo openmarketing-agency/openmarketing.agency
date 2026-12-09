@@ -6,9 +6,9 @@ description: >-
   cadence, or set a Threads strategy. Threads is conversation-first, and the #1 growth lever is
   Mosseri's "reply more than you post": replies are weighted heaviest and first-hour engagement
   velocity is the top ranking factor. Uses the TALKS framework. Reads brand-profile + goals-and-kpis
-  first. The agent strategizes the channel + drafts original posts (published via WoopSocial) and
+  first. The agent strategizes the channel + drafts original posts (published via OMA) and
   suggested replies; BUT the reply flywheel is human/community-management (no reply surface in
-  WoopSocial), and Communities/DMs/dashboards/analytics are native. No engagement-bait, original not
+  OMA), and Communities/DMs/dashboards/analytics are native. No engagement-bait, original not
   recycled, positive tone, metrics never fabricated, growth compounds over 60-90 days. Distinct from
   threads-post (the single-post craft) and community-management (the reply execution); uses Threads
   as a discovery funnel into instagram-growth.
@@ -19,7 +19,7 @@ version: 1.0.0
 
 The **account-strategy keystone** above `threads-post` — set the conversation-first channel strategy (niche,
 cadence, the reply-more-than-post engine, format mix, the Threads→IG funnel, metrics). The agent
-**strategizes + drafts the original posts + can draft suggested replies**; **WoopSocial publishes the
+**strategizes + drafts the original posts + can draft suggested replies**; **OMA publishes the
 original posts**; the **reply flywheel, Communities, DMs, dashboards, and analytics are human/native.**
 
 ## The POV: conversation-first — grow by replying more than you post
@@ -28,12 +28,14 @@ Instagram** — a **conversation-first, positive** platform where dunks and nega
 defining lever is **Mosseri's "reply much more than you post":** replies are weighted heaviest, your **own
 replies count**, and **first-hour engagement velocity is the #1 ranking factor.** It's an **interest graph**
 (For You surfaces new accounts), so small accounts can break out — but growth **compounds over 60–90 days.**
-WoopSocial publishes the original posts; the **reply flywheel is human.**
+OMA publishes the original posts; the **reply flywheel is human.**
 
 ## Read these first
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — niche/voice.
 2. **goals-and-kpis** — the growth goal + metric.
@@ -65,10 +67,10 @@ mix, the funnel recipe, the metrics dashboard + worked examples: `references/gro
 
 ## Honest scope (never violate)
 - **The agent** sets the strategy, **drafts the original posts**, and **can draft suggested replies.**
-- **WoopSocial publishes ONE** Threads post (text + media, ≤500 chars, one topic tag in the text) on a
+- **OMA publishes ONE** Threads post (text + media, ≤500 chars, one topic tag in the text) on a
   **schedule** — the bridge for **original posts.**
 - **The reply flywheel — the #1 growth lever — is human/`community-management`** (no reply surface in
-  WoopSocial). **Communities, DMs, the Account Status dashboard, Threads analytics, and "Dear Algo" are
+  OMA). **Communities, DMs, the Account Status dashboard, Threads analytics, and "Dear Algo" are
   native.**
 - **No engagement-bait** (downranked); **original, not recycled** (prioritized); **positive tone**
   (negativity throttled); an **IG following ≠ automatic Threads success**; **never fabricate metrics**;
@@ -87,7 +89,7 @@ Reads first: **brand-profile**, **goals-and-kpis**. Routes craft to: **threads-p
 **caption-writer**/**hook-writer** (lines), **nano-banana**/**ideogram** (the +60% photo), **community-management**
 (the reply flywheel + Communities/DMs). Funnels to: **instagram-growth** (conversion),
 **cross-platform-repurposing**/**content-recycling** (repurpose top posts in 24–72h),
-**link-in-bio-and-traffic**. Publishes via: **scheduling-and-queue → WoopSocial** (original posts) +
+**link-in-bio-and-traffic**. Publishes via: **scheduling-and-queue → OMA** (original posts) +
 **platform-specs-and-validation**. Measures with: native **Threads analytics** + **analytics-and-reporting**.
 The reply flywheel, Communities, DMs, dashboards + analytics stay human/native.
 
@@ -96,7 +98,7 @@ A conversation-first strategy built on replying more than posting, with one shar
 interest-graph classification; a first-hour velocity plan (post when awake, stay to reply, one topic tag); an
 original, positive format mix (photos/video over text-only, one tag) routed to threads-post for the craft; a
 sustainable 3–5/week cadence with a 60–90 day horizon and a Threads→Instagram funnel; metrics defined (reach,
-replies ÷ reach, follower growth) and read from native analytics; the original posts published via WoopSocial
+replies ÷ reach, follower growth) and read from native analytics; the original posts published via OMA
 while the reply flywheel, Communities, DMs, dashboards, and analytics stay human/native; no engagement-bait,
 no recycled content, nothing fabricated, no overnight promises; correctly distinguished from threads-post and
 community-management.

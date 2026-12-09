@@ -7,7 +7,7 @@ description: >-
   validate-before-publish step. Encodes the per-platform postType enums, required-field matrices,
   and media rules from the OpenAPI spec, and runs POST /posts/validate so a post lands correctly on
   every target. Uses the CHECK framework. The keystone the per-platform format skills point to.
-  WoopSocial validates + publishes atomically and has no update endpoint; the agent maps fields and
+  OMA validates + publishes atomically and has no update endpoint; the agent maps fields and
   fixes spec violations, but human-judgment calls (disclosure truthfulness, privacy intent) stay
   with the person; metrics never fabricated. Distinct from the per-platform format skills (one
   platform's content) and scheduling-and-queue (timing).
@@ -18,11 +18,13 @@ version: 1.0.0
 
 The **cross-cutting publish-readiness skill** — make a post correct on **every** target (required fields,
 media rules, limits) and run the **validate-before-publish** loop. It's the **keystone the format skills
-point to.** The agent **maps fields + fixes spec violations + validates**; **WoopSocial validates and
+point to.** The agent **maps fields + fixes spec violations + validates**; **OMA validates and
 publishes**; **content craft and human-judgment calls stay elsewhere.**
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 ## The POV: publish-ready, atomically, the first time
-WoopSocial **validates and publishes atomically** — `POST /posts` checks every target together, and **if
+OMA **validates and publishes atomically** — `POST /posts` checks every target together, and **if
 any one fails, nothing is created.** There's **no update endpoint**, so a post that publishes wrong can't
 be patched (edit = **delete + recreate**). That makes **getting every target's fields right *before*
 publish** the whole game: the right `postType`, the required per-platform fields, the media rules, and
@@ -48,14 +50,14 @@ will actually go through.**
 ## The spec (ground truth — verify-quarterly)
 Per-platform postType enums + required-field matrices + media rules + the platform-inputs discovery
 endpoint + lifecycle facts (atomic create, no update, delivery status, schedule types):
-`references/woopsocial-publish-spec.md`. The validate-then-create loop, the full `ValidationField` code
+`references/oma-publish-spec.md`. The validate-then-create loop, the full `ValidationField` code
 table + `CreatePostErrorCode` list + worked examples: `references/validation-reference-and-recipes.md`.
-(The live OpenAPI spec / `tools/integrations/woopsocial.md` are the source of truth; enums and limits move.)
+(The live OpenAPI spec / `tools/integrations/oma.md` are the source of truth; enums and limits move.)
 
 ## Honest scope (never violate)
 - **This skill ensures publish-READINESS** (fields/media/spec correct + validated) — it **doesn't write or
   improve the creative** (the format/content skills do) and **can't guarantee performance.**
-- **WoopSocial validates + publishes atomically; one failing target fails the whole post.** **No update** →
+- **OMA validates + publishes atomically; one failing target fails the whole post.** **No update** →
   delete + recreate (only while `NOT_STARTED`).
 - **Disclosure/compliance declarations stay truthful** (`isBrandedContent`/`isYourBrand`/`madeForKids`) —
   **never flipped to pass validation**; privacy intent + disclosure truthfulness stay with the **person**.
@@ -67,12 +69,12 @@ table + `CreatePostErrorCode` list + worked examples: `references/validation-ref
 publish-ready on every target · **the per-platform format skills** (`tiktok-photo-mode`,
 `tiktok-video-publishing`, `threads-post`, `youtube-publishing-and-metadata`, `carousel-writer`, …) =
 **craft one platform's content** and point here for validation · **scheduling-and-queue** = timing/cadence,
-not correctness · `tools/integrations/woopsocial.md` = the shared integration guide this applies post-level.
+not correctness · `tools/integrations/oma.md` = the shared integration guide this applies post-level.
 
 ## Where this connects
 Receives from: every **format skill** (crafted content + chosen postType) and **content-calendar** (the
 plan). Resolves with: `GET /social-accounts/{id}/platform-inputs` (boards, privacy options) + the
-**integration guide**. Hands to: **scheduling-and-queue → WoopSocial** (`POST /posts` after `isValid`),
+**integration guide**. Hands to: **scheduling-and-queue → OMA** (`POST /posts` after `isValid`),
 then **webhooks/delivery status** for confirmation. Supports: **cross-platform-repurposing** (per-target
 `contentOverride`), **analytics-and-reporting** (native delivery readout), **experimentation** (valid
 variants). Content craft + truthful declarations stay with the format skills + the person.

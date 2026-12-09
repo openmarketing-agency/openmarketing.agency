@@ -50,4 +50,4 @@ CLEAN export. BRIDGE: pin the full webinar (youtube-long-form). DISCLOSURE: AI-e
 
 Both: read brand-profile + voice-builder first; human-selected self-contained clips; captioned for
 mute; watermark-free; hook/caption handed to the platform writer; publish via scheduling-and-queue →
-WoopSocial. Generative B-roll → veo-3 / ai-video; narration → ai-voiceover; avatars → heygen.
+OMA. Generative B-roll → veo-3 / ai-video; narration → ai-voiceover; avatars → heygen.

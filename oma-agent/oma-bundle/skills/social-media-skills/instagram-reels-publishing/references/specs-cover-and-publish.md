@@ -27,18 +27,18 @@ Design so it reads on the grid AND in the 9:16 feed. CAN'T be edited after uploa
 ## Publishable vs native
 | Element | Where |
 |---|---|
-| postType: REEL | **WoopSocial** |
-| The video file (9:16) | **WoopSocial** (made by a video tool/creator) |
-| Caption (keyword-first) | **WoopSocial** (from instagram-seo) |
-| Cover (REEL-only field) | **WoopSocial** (designed by an image tool) |
-| Schedule | **WoopSocial** |
+| postType: REEL | **OMA** |
+| The video file (9:16) | **OMA** (made by a video tool/creator) |
+| Caption (keyword-first) | **OMA** (from instagram-seo) |
+| Cover (REEL-only field) | **OMA** (designed by an image tool) |
+| Schedule | **OMA** |
 | Trending audio | native / in-app (IG licensed library -- not via API) |
 | Share-to-Feed toggle | native / in-app |
 | Collaborator / product tags | native / in-app |
 | Media-quality setting | native / in-app |
 | Reel Insights | native |
 
-## WoopSocial publish block
+## OMA publish block
 ```
 platform: INSTAGRAM | postType: REEL | media: the 9:16 video | content.text: the keyword caption | cover: custom image (REEL-only)
 Schedule it. Validate (9:16, <=4GB, MP4/MOV) via platform-specs-and-validation. Add trending audio + Share-to-Feed in-app.
@@ -48,15 +48,15 @@ Schedule it. Validate (9:16, <=4GB, MP4/MOV) via platform-specs-and-validation. 
 ```
 Asset: a 45-sec 1080x1920 H.264 Reel, no watermark. Hook text top-center (clear of the 250px), CTA mid-lower (above the
 350px). Custom cover in ideogram: bold 5-word title in the 3:4-safe center. Caption keyword-first (from instagram-seo).
-WoopSocial publishes postType REEL + video + caption + cover, scheduled. I add the trending sound + Share-to-Feed in-app.
+OMA publishes postType REEL + video + caption + cover, scheduled. I add the trending sound + Share-to-Feed in-app.
 ```
 
 ## Worked example 2 - product brand (warm studio voice)
 ```
 A 9:16 product Reel -- we double-check it's 1080x1920 and the TikTok watermark is gone before anything else. Key shots stay
-centered so the 3:4 grid crop stays clean. A custom cover (nano-banana) reads on the grid. WoopSocial publishes the postType REEL,
+centered so the 3:4 grid crop stays clean. A custom cover (nano-banana) reads on the grid. OMA publishes the postType REEL,
 video, keyword caption + cover on schedule (validated via platform-specs-and-validation); we add the trending audio + product tags natively.
 ```
 
-Both: 9:16 spec-clean + safe-zone-aware; a custom grid-safe cover (can't edit after); keyword caption; WoopSocial
+Both: 9:16 spec-clean + safe-zone-aware; a custom grid-safe cover (can't edit after); keyword caption; OMA
 publishes postType REEL + video + caption + cover, while trending audio + toggles + tags stay native/in-app.

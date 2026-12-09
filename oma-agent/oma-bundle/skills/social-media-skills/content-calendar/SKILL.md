@@ -38,6 +38,8 @@ content skills → scheduler.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 
 Load the social strategy, the content pillars, and the brand profile. If pillars don't exist,
 route to `content-pillars` or derive lightweight provisional ones — the calendar must map to themes,
@@ -99,7 +101,7 @@ filled **sample week** to make it concrete. Then:
 - **Too rigid** ("lock 90 days, no gaps") → reserve reactive slots; a fully-locked calendar can't
   ride trends.
 - **"Just give me 20 post ideas"** → that's `batch-content-plan`; offer the recurring skeleton here.
-- **"Build it around our best times/top performers"** → WoopSocial post analytics are lifetime
+- **"Build it around our best times/top performers"** → the campaign's post analytics are lifetime
   counts, not a best-time model. Route top performers to `analytics-and-reporting`; don't claim data-driven timing.
 - **No pillars/strategy yet** → route to `content-pillars` / `social-strategy` or derive provisional
   pillars; don't float free.

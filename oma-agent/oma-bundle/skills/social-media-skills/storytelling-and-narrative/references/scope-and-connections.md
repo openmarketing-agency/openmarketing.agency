@@ -1,7 +1,7 @@
 # Scope, distinctions + connections
 
 storytelling-and-narrative is the **narrative-craft layer** — find the real story, structure the arc, anchor
-it in specifics, land the meaning, and shape it to the format. It **feeds the format writers**; **WoopSocial
+it in specifics, land the meaning, and shape it to the format. It **feeds the format writers**; **OMA
 publishes**; serialized arcs map into the **content-calendar.**
 
 ## Honest scope (never violate)
@@ -9,7 +9,7 @@ publishes**; serialized arcs map into the **content-calendar.**
   hero, brand as guide), **anchors specifics**, **tunes the emotion/meaning**, and **shapes it to the format.**
 - It **routes** format mechanics to the **format writers** (`reels-script`, `carousel-writer`,
   `linkedin-post-writer`, `thread-writer`, `caption-writer`), the opening to `hook-writer`, and the visual to
-  the **image tools**/`design-and-templates`. **WoopSocial publishes**; **serialized arcs map into the
+  the **image tools**/`design-and-templates`. **OMA publishes**; **serialized arcs map into the
   `content-calendar`.**
 - **Never fabricate a story or testimonial** (truth + consent — real ones → `social-proof-and-testimonials`/
   `ugc-and-influencer`). **Authenticity over polish.** **Not every post needs a story** (forcing it =
@@ -36,5 +36,5 @@ publishes**; serialized arcs map into the **content-calendar.**
   `content-calendar` (serialized arcs), `image-prompt`/`design-and-templates` (the visual of the beat).
 - **Pulls true material from:** `social-proof-and-testimonials`, `ugc-and-influencer`,
   `behind-the-scenes-and-founder`, `audience-research`.
-- **Publishes via:** the format writer's output → `scheduling-and-queue → WoopSocial`. **Measure with:** native
+- **Publishes via:** the format writer's output → `scheduling-and-queue → OMA`. **Measure with:** native
   + `analytics-and-reporting` on **saves/shares/comments/profile visits** (never fabricated).

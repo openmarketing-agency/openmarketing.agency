@@ -49,4 +49,4 @@ FOLLOW: answer replies personally; quote the best question with the full answer.
 
 Both: read brand-profile + voice-builder first; native + contestable; link in reply; first-hour
 engagement; replies into bigger niche accounts; verified facts. Threads → `thread-writer`; schedule
-posts via `scheduling-and-queue → WoopSocial`; live replies are human.
+posts via `scheduling-and-queue → OMA`; live replies are human.

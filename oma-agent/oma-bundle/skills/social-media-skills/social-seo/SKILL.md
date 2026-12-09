@@ -10,7 +10,7 @@ description: >-
   are the lever. Covers per-platform indexed surfaces, keyword research via autocomplete + native
   analytics (never fabricates volumes), the triple-mention technique, topical clusters, and the
   profile as a search asset. Routes hashtags to hashtag-strategy; hands the AI-search/LLM-citation
-  (GEO) layer to ai-search-optimization. Measures via native search insights, not WoopSocial analytics.
+  (GEO) layer to ai-search-optimization. Measures via native search insights, not the campaign's analytics.
 metadata:
   version: 1.0.0
 license: MIT
@@ -40,6 +40,8 @@ Four truths shape everything:
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 
 Load the brand profile and the audience profile (their exact search language matters). Get the **platform(s)**
@@ -88,7 +90,7 @@ lens; both matter. Public profiles/content are increasingly **Google-indexable**
 
 Track **discoverability**: impressions from search, the search terms that found you, profile visits
 from non-followers, saves, evergreen-post growth — via **native platform search analytics** (+ Search
-Console/UTMs). **No WoopSocial analytics.** For getting cited by **AI search/LLMs (GEO)**, hand off to
+Console/UTMs). **No the campaign's analytics.** For getting cited by **AI search/LLMs (GEO)**, hand off to
 `ai-search-optimization` — related but separate.
 
 ## Orchestration map
@@ -107,7 +109,7 @@ growth pillar) · `ai-search-optimization` (GEO hand-off) · `scheduling-and-que
   payoff?
 - Did I treat the **profile as a search asset**, route hashtags to `hashtag-strategy`, and **hand GEO**
   to `ai-search-optimization`?
-- **Native-search-insights** measurement, **no WoopSocial analytics**, **searchability not guaranteed
+- **Native-search-insights** measurement, **no the campaign's analytics**, **searchability not guaranteed
   rankings**?
 
 ## Edge cases & pushback
@@ -119,7 +121,7 @@ growth pillar) · `ai-search-optimization` (GEO hand-off) · `scheduling-and-que
 - **"I optimized one post, done"** → build a cluster; one post rarely owns a query.
 - **"Just use trending hashtags"** → hashtags categorize, keywords get found → `hashtag-strategy`.
 - **"Make ChatGPT/Google-AI cite me"** → that's GEO → `ai-search-optimization`.
-- **"Which post ranks best?"** → native platform search insights; no WoopSocial analytics.
+- **"Which post ranks best?"** → native platform search insights; no the campaign's analytics.
 - **Clever-but-vague title** → keep the searchable phrase; add intrigue after the keyword.
 
 ## Related skills

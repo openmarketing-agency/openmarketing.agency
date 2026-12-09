@@ -24,7 +24,7 @@
 [ ] Disclosure? only if money/free product changed hands (then it's a sponsorship)
 ```
 
-## Outreach pitch template (human sends it — no DM surface in WoopSocial)
+## Outreach pitch template (sent by email from the connected mailbox; platforms forbid cold DMs through the API)
 ```
 Hi [Name] - I'm [you], I make [niche] for [audience]. Love your [specific recent piece].
 Our audiences overlap but don't compete, and we're a similar size. Idea: [specific low-risk format].
@@ -39,14 +39,14 @@ check out [Partner] — they cover [their specialty]." Both sides use the same C
 ## Worked example 1 — joint giveaway, two complementary brands (blunt indie-founder voice)
 ```
 FIT: you (meal-prep, 8k) + a complementary non-competing kitchenware maker (~6k). PLAN agreed pre-launch:
-follow both + tag a friend to win a combined prize; both post the same day; one CTA. WoopSocial publishes
+follow both + tag a friend to win a combined prize; both post the same day; one CTA. OMA publishes
 each side's OWN giveaway post to their own account on the schedule. Track followers/source. No payment -> no #ad.
 ```
 
 ## Worked example 2 — guest swap, first collab (warm studio voice)
 ```
 FIT: two bookkeeping-adjacent creators, similar size, shared values. Low-risk first format: a guest Q&A each
-way. Agreed up front: who hosts, upload dates, the CTA, what each says. Each records their own; WoopSocial
+way. Agreed up front: who hosts, upload dates, the CTA, what each says. Each records their own; OMA
 publishes each creator's own teaser + episode post, partner mentioned in the title. Reviewed subs/source after.
 ```
 

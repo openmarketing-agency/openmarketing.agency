@@ -2,7 +2,7 @@
 
 Groups are the **10–30× Page-reach goldmine** — but only if you run them as a **community, not a broadcast.**
 TRIBE structures the play. The agent **designs the strategy + drafts the group posts + drafts the Page/
-cross-channel content that drives joins**; **WoopSocial publishes the Page + cross-channel funnel content
+cross-channel content that drives joins**; **OMA publishes the Page + cross-channel funnel content
 (not group posts)**; **in-group posting, admin, and moderation are human/native → `community-management`.**
 
 ## T — Treat it as a community asset, not a broadcast
@@ -23,7 +23,7 @@ cross-channel content that drives joins**; **WoopSocial publishes the Page + cro
   ~20–23% conversion / **$3–15K/mo.** The community is the product.
 
 ## E — Extend from the Page (and keep the group native)
-- **WoopSocial publishes the Page + cross-channel content that drives joins** (the funnel). The **in-group
+- **OMA publishes the Page + cross-channel content that drives joins** (the funnel). The **in-group
   posting, admin, membership questions, moderation + Group analytics are human/native** →
   `community-management` + `crisis-and-moderation`.
 
@@ -33,5 +33,5 @@ ASSET: niche + keyword-rich name + Private(Visible) + 2-3 membership questions +
 ENGAGE: daily varied posts + polls + short video; respond in the first 30-60 min; no sell first 30 days; no ghosting
 GROW: email/social invites (30%/40%) + admin partnerships + lead magnet + ads to join link + genuine cross-posting (200-500/mo; no automation/bots)
 MONETIZE: value first -> trust -> sales; warm niche -> offers/coaching/membership (never fabricate revenue)
-PUBLISH (WoopSocial): the PAGE + cross-channel posts that drive joins -- NOT group posts. In-group posting/admin/moderation native -> community-management.
+PUBLISH (OMA): the PAGE + cross-channel posts that drive joins -- NOT group posts. In-group posting/admin/moderation native -> community-management.
 ```

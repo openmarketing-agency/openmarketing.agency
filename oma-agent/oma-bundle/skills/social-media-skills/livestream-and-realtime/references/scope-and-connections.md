@@ -1,18 +1,18 @@
 # Scope, distinctions + connections
 
 livestream-and-realtime plans, promotes, runs, and repurposes **live/realtime moments.** The agent **plans the
-live + schedules the promo + advises the live playbook + plans the repurpose**; **WoopSocial schedules the
+live + schedules the promo + advises the live playbook + plans the repurpose**; **OMA schedules the
 promo + publishes the repurposed clips**; **the broadcast + realtime engagement + live shopping are native/
 human.**
 
 ## Honest scope (never violate)
 - **The agent** plans the **format/platform + run-of-show**, **writes + schedules the pre-live promo**,
   **advises the live-engagement playbook** (the human runs the broadcast), and **plans the repurposing.**
-- **WoopSocial** schedules the **promo posts** + publishes the **repurposed clips/replay.** It does **NOT**
+- **OMA** schedules the **promo posts** + publishes the **repurposed clips/replay.** It does **NOT**
   broadcast/run the live (native — IG/TikTok/YouTube/LinkedIn/X), do **realtime comments/moderation**, or run
   **live shopping.**
 - The **live broadcast + realtime engagement + live shopping** are **native/human.** **Never fabricate viewer
-  numbers; never buy fake live views.** **Promote-before + repurpose-after is where WoopSocial adds value.**
+  numbers; never buy fake live views.** **Promote-before + repurpose-after is where OMA adds value.**
   **Verify-quarterly** (thresholds/features).
 
 ## Distinct from its siblings
@@ -30,7 +30,7 @@ human.**
 
 ## Where this connects
 - **Reads first:** `brand-profile` (voice/goal), the **live's goal + audience.**
-- **Promo + repurpose via:** `scheduling-and-queue → WoopSocial` (schedule the promo; publish the clips).
+- **Promo + repurpose via:** `scheduling-and-queue → OMA` (schedule the promo; publish the clips).
 - **Repurposing routes to:** `captions-and-clipping` (clips), `content-recycling` /
   `cross-platform-repurposing` (replay + reuse), `youtube-publishing-and-metadata` (the replay as a video).
 - **Capture routes to:** `social-selling-and-dm` / `lead-magnets-and-funnels` (keyword-to-DM intent).

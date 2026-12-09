@@ -2,7 +2,7 @@
 
 facebook-groups is the **Groups-as-organic-surface strategy** — build a niche group as a community asset
 (10–30× Page reach) and grow it value-first. The agent **designs the strategy + drafts the group posts +
-drafts the Page/cross-channel content that drives joins**; **WoopSocial publishes the Page + cross-channel
+drafts the Page/cross-channel content that drives joins**; **OMA publishes the Page + cross-channel
 funnel content (not group posts)**; **in-group posting, admin, and moderation are human/native →
 `community-management`.**
 
@@ -10,8 +10,8 @@ funnel content (not group posts)**; **in-group posting, admin, and moderation ar
 - **The agent** designs the group strategy (niche, name/privacy/questions, content calendar, growth levers,
   moderation SOPs, value-first monetization), **drafts the group posts**, and **drafts the Page/cross-channel
   content that drives joins.**
-- **WoopSocial does NOT post to Groups.** The **`FACEBOOK` platform is the Page** (postType TEXT_ONLY/IMAGE/
-  VIDEO/REEL/STORY + optional link/locationId) — **there is no Group target.** **WoopSocial publishes the
+- **OMA does NOT post to Groups.** The **`FACEBOOK` platform is the Page** (postType TEXT_ONLY/IMAGE/
+  VIDEO/REEL/STORY + optional link/locationId) — **there is no Group target.** **OMA publishes the
   Page + cross-channel content that funnels people to JOIN the group.**
 - **Native/human (→ `community-management` + `crisis-and-moderation`):** in-group **posting**, **admin**,
   **membership questions**, **moderation**, and **Group analytics.**
@@ -35,11 +35,11 @@ funnel content (not group posts)**; **in-group posting, admin, and moderation ar
 - **Reads first:** `brand-profile` (niche/voice), `goals-and-kpis` (community vs leads vs membership).
 - **Routes execution to:** `community-management` (in-group engagement + admin), `crisis-and-moderation`
   (moderation), `reply-and-comment-writer` (the replies).
-- **Funnels from / to:** `facebook-strategy` (the **Page** that drives joins — what WoopSocial publishes),
+- **Funnels from / to:** `facebook-strategy` (the **Page** that drives joins — what OMA publishes),
   `lead-magnets-and-funnels`/`email-and-newsletter` (capture via membership questions), `creator-monetization`
   (offers to the warm audience), `link-in-bio-and-traffic` (the join link), `caption-writer`/`reels-script`/
   `nano-banana` (the Page + group content).
-- **Publishes via:** `scheduling-and-queue → WoopSocial` — **the Page + cross-channel join-funnel content
+- **Publishes via:** `scheduling-and-queue → OMA` — **the Page + cross-channel join-funnel content
   only** (the group itself is native). **Measures with:** native **Group Insights** + `analytics-and-
   reporting` (acceptance, retention, engaged members). **In-group posting, admin, moderation + analytics stay
   native/human.**

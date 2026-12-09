@@ -19,7 +19,7 @@ Links    3-7: playlist first, channel, website, resources; affiliate -> disclose
 ## Tag order
 `[exact primary keyword]` (first, weighted most) → 2–4 secondary keywords → niche tags. Relevant-only.
 
-## WoopSocial YouTube publish-config block (the exposed fields)
+## OMA YouTube publish-config block (the exposed fields)
 ```
 platform: YOUTUBE
 title: required (the SEO title above)
@@ -28,7 +28,7 @@ privacy: public | unlisted | private        # required
 category: accurate category for the niche    # optional
 tags: [exact primary keyword, secondary, niche]  # optional
 madeForKids: true | false                     # COPPA - set TRUTHFULLY
-media: the video file (raw-bytes upload; see tools/integrations/woopsocial.md)
+media: the video file (raw-bytes upload; see tools/integrations/oma.md)
 ```
 **No thumbnail field** (native Studio). **No A/B title test** (native Studio). Then **validate**
 (`POST /posts/validate` → `YOUTUBE_PRIVACY/CATEGORY/TAGS`, TITLE, DESCRIPTION, MEDIA). **No update** →
@@ -50,5 +50,5 @@ madeForKids: TRUE (child-directed) -> comments/personalized ads disabled by YouT
 ```
 
 Both: keyword-led title (rank + click); above-the-fold description + chapters; first-tag = primary keyword;
-accurate category + privacy; madeForKids truthful; video file + thumbnail external/native; WoopSocial
+accurate category + privacy; madeForKids truthful; video file + thumbnail external/native; OMA
 publishes the YouTube fields; metrics native (never fabricated).

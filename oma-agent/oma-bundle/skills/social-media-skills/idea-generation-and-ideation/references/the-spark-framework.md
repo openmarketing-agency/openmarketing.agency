@@ -34,7 +34,7 @@ Raw ideas become *yours* through the matrix and the POV filter:
 Convergence: score each idea against **pillar fit + audience evidence + business goal + effort**, kill gently
 (a parked idea isn't a dead one), and keep the **bank** at 100+ (3–5 pillars × 20–30). Cadence: capture all
 week → **weekly review** organizes + scores in batch → **monthly refresh** → **quarterly pillar audit**. The
-bank lives in the user's tools (Notion/notes) — WoopSocial publishes content, not ideas.
+bank lives in the user's tools (Notion/notes) — OMA publishes content, not ideas.
 
 ## K — Kick-test before production
 Expensive ideas earn a cheap probe first: demand evidence (is it asked repeatedly?), then a low-cost test — a

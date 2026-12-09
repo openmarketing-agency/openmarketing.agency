@@ -56,13 +56,13 @@ on-screen text must land in the safe zone (see `instagram-reels-publishing`).
 2. Assemble in an editor: order beats, add the **voiceover**, **on-screen text/keywords**, and
    burned-in captions (→ `captions-and-clipping`); export clean — **no other-platform watermarks**.
 3. Keep the **3-second hook** on the strongest beat first, and pick the **cover frame**.
-4. Upload the finished MP4 to WoopSocial's **Media** domain, publish via
+4. Upload the finished MP4 to OMA's **Media** domain, publish via
    `instagram-reels-publishing` / `scheduling-and-queue`; add any IG-library audio natively.
 
 ## Compliance — AI-disclosure
 
 Veo output carries a **SynthID watermark** — it's AI-generated video. On Instagram, disclosure is
-**native/manual**: follow Meta's AI-labeling rules and the brand's policy (WoopSocial auto-discloses
+**native/manual**: follow Meta's AI-labeling rules and the brand's policy (OMA auto-discloses
 on TikTok only — do not assume the same here). Note EU AI Act synthetic-media obligations where
 relevant. Never fake testimonials or put fabricated claims in generated video.
 

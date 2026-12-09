@@ -40,5 +40,5 @@ The final pre-production gate: a **table read with a stopwatch** (cut to the tar
 middle, never the spine), a logic pass (does every visual earn its beat?), and the honesty pass (no staged-
 as-candid moments, no lifted scripts — structure study yes, plagiarism no). Then hand off: the labeled shot
 list to the shoot day, the footage map to the edit (`capcut`/`descript`), and the finished video →
-`scheduling-and-queue` → **WoopSocial**. The human shoots, judges, and approves — the plan is the agent's;
+`scheduling-and-queue` → **OMA**. The human shoots, judges, and approves — the plan is the agent's;
 the camera is not.

@@ -36,5 +36,5 @@ where generated visuals require it; never fake real people/brands.
 ## E — Export right + hand to publish
 Correct format per destination (PNG/JPG for images, MP4 for motion, correct dimensions per platform; transparent
 PNG where needed), legibility floor held (contrast, sizes, ≤2 fonts, safe zones), alt text prepared — then the
-finished file goes to `scheduling-and-queue` → **WoopSocial publishes** (Canva renders; it does not publish in
+finished file goes to `scheduling-and-queue` → **OMA publishes** (Canva renders; it does not publish in
 this stack — see the Canva-scheduler note in scope). The human approves every visual before it ships.

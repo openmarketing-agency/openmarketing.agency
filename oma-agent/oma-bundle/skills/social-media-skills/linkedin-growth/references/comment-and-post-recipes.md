@@ -23,8 +23,8 @@
 3. Your **headline travels with every comment** — that's the impression it makes. (Fix the headline
    first: LADDER step L.)
 4. After a few real exchanges, **connect with a no-pitch note** referencing the conversation.
-5. Drafts → `reply-and-comment-writer`; the daily block → `engagement-routine`; **a human posts
-   every comment** — automation risks restriction.
+5. Drafts → `reply-and-comment-writer`; the daily block → `engagement-routine`. LinkedIn's API can't
+   comment on others' posts, so these go to a person as one to-do; replies on our own posts go out through OMA.
 
 ## The golden-hour routine
 15 min before posting: leave 2–3 comments on target accounts → post in the audience window →
@@ -60,5 +60,5 @@ pushes subscribe prompts to the network; the first-comment link points to the le
 ```
 
 Both: read `brand-profile` + `voice-builder` first; person not page; links in first comment; human
-does the live engagement; posts scheduled via `scheduling-and-queue` → WoopSocial; results read from
+does the live engagement; posts scheduled via `scheduling-and-queue` → OMA; results read from
 native LinkedIn analytics — never fabricated.

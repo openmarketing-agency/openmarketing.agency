@@ -19,11 +19,11 @@ TAG     one primary topic tag (not a pile of hashtags)
 MEDIA   optional photo/video (out-engages text-only); inline link if it adds value (no first-comment tax)
 ```
 
-## WoopSocial Threads publish block (what the API exposes)
+## OMA Threads publish block (what the API exposes)
 ```
 platform: THREADS
 content.text: the post (respect Threads' 500-char limit; validate catches overflow -> CONTENT/DESCRIPTION)
-content.media: optional MEDIA_LIBRARY image/video (raw-bytes upload; see tools/integrations/woopsocial.md)
+content.media: optional MEDIA_LIBRARY image/video (raw-bytes upload; see tools/integrations/oma.md)
 schedule: SCHEDULE_FOR_LATER -> a velocity window (or PUBLISH_NOW)
 ```
 **No `postType`, no `link` field (put links in the text), no poll/voice/GIF** (native-app only). **Single
@@ -35,16 +35,16 @@ human (`community-management`).
 ```
 POST: "unpopular opinion: most 'AI strategy' decks are a feature list with a logo on top. nobody's shipped anything.
 what's one AI thing your team actually uses every day?" TAG: AI. MEDIA: none. SCHEDULE: 8am peak.
-REPLY PLAN: answer every reply in the first hour with a follow-up question. WoopSocial publishes the single post.
+REPLY PLAN: answer every reply in the first hour with a follow-up question. OMA publishes the single post.
 ```
 
 ## Worked example 2 — question + photo (warm studio voice)
 ```
 POST: "tax season starts in the chaos drawer, every time. show me your receipt situation - be honest. ours is... a shoebox."
 + photo of the shoebox. TAG: smallbusiness. inline link to a free checklist (rewarded, inline). SCHEDULE: lunchtime.
-REPLY PLAN: reply warmly to each, ask one follow-up. Single post via WoopSocial; replies are human.
+REPLY PLAN: reply warmly to each, ask one follow-up. Single post via OMA; replies are human.
 ```
 
 Both: a real reason to reply; human voice (no bait/promo); one topic tag; optional media + inline link;
-scheduled to a velocity window; single post via WoopSocial; the reply work is human; metrics from native
+scheduled to a velocity window; single post via OMA; the reply work is human; metrics from native
 analytics (never fabricated).

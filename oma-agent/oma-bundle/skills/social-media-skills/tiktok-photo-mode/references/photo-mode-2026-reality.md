@@ -29,7 +29,7 @@ though slides are static. So **slide 1 and the last slide matter most**, and eve
   the caption, the top-left the profile.
 - **5–7 slides** is the sweet spot (native max **35**); shorter, punchier wins ("5 steps" not 15).
 - **Native Photo Mode beats an MP4 "slideshow"** — uploaded as a native photo post it's treated
-  differently and gets the best organic reach. (WoopSocial's `postType=PHOTO` posts native photo mode.)
+  differently and gets the best organic reach. (OMA's `postType=PHOTO` posts native photo mode.)
 
 ## Structure for completion
 **Slide 1 = the thumbnail/hook** (bold visual or text-overlay question/claim; promise a payoff). Then

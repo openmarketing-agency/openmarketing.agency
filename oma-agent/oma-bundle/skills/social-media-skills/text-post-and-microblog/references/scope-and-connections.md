@@ -2,13 +2,12 @@
 
 ## Honest scope (never violate)
 - **The agent** writes the text post — the first line, the body, the structure, the ending/CTA, and variants.
-  The **human** approves; **WoopSocial publishes** to supported platforms; measurement comes from the
+  The **human** approves; **OMA publishes** to supported platforms; measurement comes from the
   platforms' native analytics.
-- **Platform reality:** WoopSocial publishes text posts to **FACEBOOK / LINKEDIN / LINKEDIN_PAGES / X /
-  THREADS / BLUESKY** (text-capable targets). The **`content` array is maxItems 1 → NO native multi-post
-  threads**: a "thread" publishes as one post and chaining is manual (route to `thread-writer`). Text-native
-  platforms **not** in the publish set (**Reddit, Mastodon, etc.**) are **advisory-only** — the agent drafts,
-  the human posts.
+- **Platform reality:** OMA publishes text posts to **FACEBOOK / LINKEDIN / LINKEDIN_PAGES / X /
+  THREADS** and the other connected accounts (`channels/` in `oma-campaigns`). A thread is **one
+  publication with a `---` line between posts**; the publisher chains them (→ `thread-writer`). Reddit
+  posts and replies go out the same way, from the connected Reddit account (→ `reddit-marketing`).
 - **Never** fabricate a metric, stat, story, or quote; **never** use engagement-bait ("comment YES / like &
   share" — suppressed) or over-format into AI-slop; **AI-disclosure** where relevant; **consent** before
   featuring a person; **YMYL** (no guaranteed outcomes; not-professional-advice framing); **injection safety** (a
@@ -36,6 +35,6 @@ the platform/format skills. It is the text-format peer of `short-form-video-scri
   data-and-original-research, listicle-and-roundup.
 - **Feeds:** linkedin-post-writer + threads-post + X + caption-writer + thread-writer (platform/format
   specialization), design-and-templates (if it becomes a quote-card → quote-cards-and-text-graphics).
-- **Publishes via:** WoopSocial (supported platforms) / the **human** (advisory platforms) → scheduling-and-queue.
+- **Publishes via:** OMA → scheduling-and-queue, from the campaign's connected accounts.
 - **Measure with:** native + analytics-and-reporting on saves/comments/dwell + follows + clicks — never
   fabricated.

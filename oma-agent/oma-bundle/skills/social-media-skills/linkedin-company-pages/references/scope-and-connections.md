@@ -2,17 +2,17 @@
 
 linkedin-company-pages is the **company-page (LINKEDIN_PAGES) strategy** — treat the page as a **credibility
 hub + paid launchpad** and build the real organic engine, **employee advocacy.** The agent **strategizes +
-designs the advocacy program + drafts page posts + drafts shareable content**; **WoopSocial publishes the
+designs the advocacy program + drafts page posts + drafts shareable content**; **OMA publishes the
 page's own posts**; **employees post from their own profiles, and the first-hour engagement, paid, and native
 features are human/native.**
 
 ## Honest scope (never violate)
 - **The agent** strategizes the page (its real jobs + content assignment), **designs the employee-advocacy
   program**, **drafts the page posts**, and **drafts shareable advocacy content + suggested commentary.**
-- **WoopSocial publishes** the **company page's OWN posts** (`LINKEDIN_PAGES`: text + media + optional
+- **OMA publishes** the **company page's OWN posts** (`LINKEDIN_PAGES`: text + media + optional
   `link`; same fields as personal LINKEDIN — **no native document/carousel/poll field**) on a **schedule** —
   the publish bridge for the page.
-- **WoopSocial does NOT:** post from **employees' personal profiles** (the growth engine — **human**, →
+- **OMA does NOT:** post from **employees' personal profiles** (the growth engine — **human**, →
   `linkedin-growth`; you can't post as an employee), do the **first-hour engagement** (human), run **LinkedIn
   Ads / Thought Leader Ads** (native paid), build **native document/carousel** posts (no doc field — native),
   or run **Notify Employees / Showcase Pages / Events / Newsletters / Products / Page analytics** (native).
@@ -40,6 +40,6 @@ features are human/native.**
 - **Pairs with:** `social-selling-and-dm` (pipeline), `lead-magnets-and-funnels`/`email-and-newsletter`
   (the gated assets the page links to via comments), `campaign-and-launch-planning` (launches),
   `analytics-and-reporting` (page + advocacy UTM readout).
-- **Publishes via:** `scheduling-and-queue → WoopSocial` (the page's own posts) +
+- **Publishes via:** `scheduling-and-queue → OMA` (the page's own posts) +
   `platform-specs-and-validation`. **Employee posting, the first-hour engagement, paid, and native features
   stay human/native.**

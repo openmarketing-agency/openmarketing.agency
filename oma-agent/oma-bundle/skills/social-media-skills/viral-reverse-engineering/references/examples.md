@@ -57,7 +57,7 @@ false principle. To find what's actually transferable, let's tear down several p
 **Teardown (from visible signals):** the standout was a contrarian hook + a practical-value
 share-trigger (people sent it to colleagues). **But** one post is an anecdote — repeat the
 *mechanism* (contrarian + useful) across a few more and see if it holds before declaring it your
-formula. (No WoopSocial analytics — judged from native insights you pulled.)
+formula. (No the campaign's analytics — judged from native insights you pulled.)
 
 ---
 

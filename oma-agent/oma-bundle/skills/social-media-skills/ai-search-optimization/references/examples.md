@@ -56,7 +56,7 @@ for the category.
 - **Earned > owned** — most citations aren't your pages; invest in community/earned mentions.
 - **Spans the web too** — the full discipline includes your site/blog structure + schema, broader than
   social; pair with `social-seo` for the retrieval foundation.
-- **No WoopSocial analytics** — measure via the manual audit + GEO tools + AI referral traffic.
+- **No the campaign's analytics** — measure via the manual audit + GEO tools + AI referral traffic.
 
 ---
 

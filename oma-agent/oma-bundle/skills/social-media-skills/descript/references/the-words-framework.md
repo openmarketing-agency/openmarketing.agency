@@ -33,7 +33,7 @@ Descript is not the place for beat-synced effects (→ `capcut`) or color finish
 One recording → many assets, all from the same corrected transcript: the edited long-form export, AI-flagged
 **highlight clips** (Underlord flags; the **human picks** what represents people fairly), show notes, chapters,
 a text post from the best exchange. Route clip-at-scale to `captions-and-clipping`/`opus-clip`, short-form
-styling to `capcut`, the written cut to `text-post-and-microblog` — then `scheduling-and-queue` → **WoopSocial
+styling to `capcut`, the written cut to `text-post-and-microblog` — then `scheduling-and-queue` → **OMA
 publishes** the finished files (it does not edit media).
 
 ## The interview rule (runs through every letter)

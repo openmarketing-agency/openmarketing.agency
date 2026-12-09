@@ -41,6 +41,8 @@ What makes a plan good — and most "content calendars" bad:
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 
 Load the brand profile, the voice, and `content-pillars` (if it exists). If there are no
 defined pillars, derive 3–5 from the brand profile's positioning, audience, and point of view —
@@ -52,7 +54,7 @@ the brand's voice and guardrails.
 Pin down (infer what you can, ask only what you must):
 
 - **Period** — this week, this month, a sprint.
-- **Platforms** — which connected channels (only ones WoopSocial supports/are connected).
+- **Platforms** — which connected channels (only ones OMA supports/are connected).
 - **Goals** — the mix of outcomes for the period (awareness, comments, saves, traffic,
   conversion, community).
 - **Capacity** — how many posts the user can realistically create/sustain, and how much raw
@@ -96,10 +98,10 @@ This is a bridge skill, so the same rule as all bridges applies: **don't schedul
 without explicit confirmation.**
 
 - Present the plan as a clear calendar the user can review and edit.
-- On approval, hand the batch to `scheduling-and-queue` to validate and schedule (with its own
-  confirmation of dates/timezone).
-- **If WoopSocial isn't connected,** deliver the plan as a usable calendar table and the quick
-  connect steps — never claim it was scheduled.
+- Hand the batch to `scheduling-and-queue`: each post is saved as an OMA publication with its exact
+  time, and Approvals applies the campaign's mode.
+- **If an account isn't connected,** save the posts as unrouted drafts with their times and note the
+  destination; never claim they were published.
 
 ## Quality bar — self-check
 
@@ -109,7 +111,7 @@ without explicit confirmation.**
 - Is the volume **realistic** for the user's capacity?
 - Is **every slot a real brief** a content skill could execute as-is?
 - Is **repurposing** used so it's sustainable?
-- Did it **confirm before scheduling**, and degrade gracefully if not connected?
+- Is every post saved as a publication with its time, unrouted where an account isn't connected?
 - No **analytics/best-time** claims invented.
 
 ## Edge cases

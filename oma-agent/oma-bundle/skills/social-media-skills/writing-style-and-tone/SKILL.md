@@ -20,7 +20,7 @@ version: 1.0.0
 
 The **writing craft** — sound like someone, tune tone to the moment, yank the dead weight, let the rhythm
 breathe, and edit against the tells intelligently. The agent drafts and edits in the voice; the **human
-supplies the lived specifics and the final call**; **WoopSocial publishes**. (Craft skill — no tool file.)
+supplies the lived specifics and the final call**; **OMA publishes**. (Craft skill — no tool file.)
 
 ## The POV: the tells are symptoms — the disease is saying what anyone could say
 2026 quantified the stakes: **52% of consumers say they disengage the moment they suspect copy is AI**, only
@@ -41,6 +41,8 @@ counterfeited — no invented anecdotes, no manufactured vulnerability, no stage
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **voice-builder** — the voice this craft inhabits (the constitution; this skill governs by it).
 2. **brand-profile** + the piece's **format skill** (conventions the craft applies inside).
@@ -93,7 +95,7 @@ strategy this renders · every **AI-drafting workflow** = this is its mandatory 
 Reads first: **voice-builder** + **brand-profile** + the **format skill.** Consumes: drafts from any content
 skill or AI assistant + the human's lived specifics. Feeds: every written surface — text posts, captions,
 carousels, newsletters, scripts (spoken register → **scripting-and-storyboarding**), community replies.
-Publishes via: the finished piece → **scheduling-and-queue → WoopSocial.** Measure with: read-through, saves/
+Publishes via: the finished piece → **scheduling-and-queue → OMA.** Measure with: read-through, saves/
 shares, reply quality, and the absence of "did AI write this?" comments via **analytics-and-reporting** —
 never fabricated.
 
@@ -105,6 +107,6 @@ tone rendered deliberately from the map (voice fingerprints constant; cleverness
 rise; the cover-the-handle test passed across platforms), and the tell cluster swept with judgment — no
 banned punctuation, no detector-score theater, AI use disclosed where required; the agent flagging placeholder
 slots rather than fabricating lived experience, the human filling and approving them, claims verified via
-content-research-and-sourcing, and the piece published via WoopSocial; **no invented anecdotes, manufactured
+content-research-and-sourcing, and the piece published via OMA; **no invented anecdotes, manufactured
 vulnerability, staged imperfection, or fabricated metrics**; and correctly distinguished from voice-builder,
 hook-writer, the format skills, and content-research-and-sourcing.

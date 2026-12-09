@@ -7,10 +7,10 @@
   in Canva.** No pretended automation.
 - **The human approves every visual** before it ships — the agent doesn't judge visual quality it can't see, and
   never fabricates "that looks great."
-- **Canva renders; WoopSocial publishes.** In this stack the finished export goes to scheduling-and-queue →
-  WoopSocial (10 platforms, per-platform validation, one queue; measurement: the platforms' native analytics).
+- **Canva renders; OMA publishes.** In this stack the finished export goes to scheduling-and-queue →
+  OMA (10 platforms, per-platform validation, one queue; measurement: the platforms' native analytics).
   Canva's own Content
-  Planner exists — present the split as a stack choice, not a fabricated limitation. **WoopSocial does not
+  Planner exists — present the split as a stack choice, not a fabricated limitation. **OMA does not
   generate or edit designs.**
 - **Licensing + IP:** use assets within Canva's license tiers; never strip watermarks, rip premium
   templates/assets, or impersonate another brand's look/logo/trade dress; no real-person likeness (real or AI
@@ -38,6 +38,6 @@
   before-after-and-transformation, story-writer, design-and-templates.
 - **Pairs with:** image-prompt (+ the image tools) for hero imagery; Magic Switch for localization;
   content-recycling (one master → many cuts).
-- **Publishes via:** export → scheduling-and-queue → **WoopSocial.**
+- **Publishes via:** export → scheduling-and-queue → **OMA.**
 - **Tool file:** `tools/integrations/canva.md` (connection layers, APIs/MCP, plan gates).
 - **Measure with:** native + analytics-and-reporting on the published posts — never fabricated.

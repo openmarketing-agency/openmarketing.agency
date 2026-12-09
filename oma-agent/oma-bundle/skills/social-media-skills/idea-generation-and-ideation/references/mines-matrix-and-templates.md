@@ -43,4 +43,4 @@ give it four new outfits." — remix over exhaustion, the loop feeding itself.
 ## Never
 Ideate on creation day · ask AI for generic idea lists (expansion only, from real signals) · reword a
 competitor's post · invent an 'audience question' · manufacture trend urgency · hoard 200 unscored ideas ·
-green-light expensive ideas without a probe · fabricate probe results · claim WoopSocial stores ideas.
+green-light expensive ideas without a probe · fabricate probe results · claim OMA stores ideas.

@@ -2,7 +2,7 @@
 
 A creator campaign only converts when the **creator fit is real, the brief protects their voice, the rights
 are inked before content exists, and every post is disclosed.** BRIEF structures that. The agent sources,
-briefs, and drafts; **WoopSocial publishes the brand's own posts** (rights-cleared UGC reshares, campaign
+briefs, and drafts; **OMA publishes the brand's own posts** (rights-cleared UGC reshares, campaign
 posts); **outreach, contracts, payment, ads and the creator's post are native/human.**
 
 ## B — Base the pick on fit + real audience
@@ -43,7 +43,7 @@ posts); **outreach, contracts, payment, ads and the creator's post are native/hu
 ## F — Feed the UGC pipeline + measure
 - **Customer UGC engine:** post-purchase ask (email/insert), branded hashtag, challenges
   (`interactive-content`), reposts spotted by `community-management`. Flow: **ask → consent + rights →
-  credit → reshare** via the brand's accounts (WoopSocial publishes; credit in the caption).
+  credit → reshare** via the brand's accounts (OMA publishes; credit in the caption).
 - Hand the best UGC to `social-proof-and-testimonials` (proof content) and
   `storytelling-and-narrative` (customer stories).
 - **Measure per creator:** tracked link/UTM + unique code; engagement quality (saves/shares/comments);
@@ -56,6 +56,6 @@ PICK: creator spec (fit, platform, tier by goal); vetted (engagement, comments, 
 BRIEF: one page - goal, ONE key message, mandatories (claims/don'ts + disclosure + deliverables), creative freedom
 RIGHTS: usage scope/channels/duration/edits/exclusivity/whitelisting agreed in writing BEFORE creation; human signs
 DISCLOSE: #ad / paid-partnership label, upfront, on EVERY paid AND gifted post; brand monitors; no exceptions
-FEED+MEASURE: customer-UGC ask -> consent -> credit -> reshare (WoopSocial, brand's own posts);
+FEED+MEASURE: customer-UGC ask -> consent -> credit -> reshare (OMA, brand's own posts);
               per-creator tracked links/codes; native analytics; never fabricated
 ```

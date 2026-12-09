@@ -40,5 +40,5 @@ REFERENCES: locked across A/B. DISCLOSURE: "AI-assisted video".
 
 Both: read brand-profile + voice-builder first; directorial brief; References for consistency; short
 (2–10s) shots stitched in the edit; **no native audio → ai-voiceover**; captions via
-captions-and-clipping; consent + disclosure handled. Publish → scheduling-and-queue → WoopSocial.
+captions-and-clipping; consent + disclosure handled. Publish → scheduling-and-queue → OMA.
 Avatars → heygen.

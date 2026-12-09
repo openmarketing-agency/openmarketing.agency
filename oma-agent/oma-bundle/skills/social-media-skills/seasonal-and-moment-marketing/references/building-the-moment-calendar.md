@@ -28,20 +28,20 @@ Run on quarterly (13-week) cycles; review planned-vs-actual each quarter -> next
 MOMENT | DATE (2026, market) | CATEGORY | TIER | FIT? why-us | ANGLE | FORMAT(S) | CHANNEL(S) | LEAD TIME | GOAL | measure
 ```
 
-## WoopSocial flow
+## OMA flow
 ```
 agent maps moments + gates fit/authenticity + tiers + plans angle/lead-time
 -> big commercial moment? -> campaign-and-launch-planning (+ paid)   |   cultural-moment craft -> meme-and-culture
 -> visual -> image tools / design-and-templates
--> feed the content-calendar -> WoopSocial SCHEDULES the planned content AHEAD. Leave ~50% open for trend-jacking.
-WoopSocial does NOT pick moments, judge authenticity, build the calendar, or run paid.
+-> feed the content-calendar -> OMA SCHEDULES the planned content AHEAD. Leave ~50% open for trend-jacking.
+OMA does NOT pick moments, judge authenticity, build the calendar, or run paid.
 ```
 
 ## Worked example 1 - e-commerce brand, Q4 (blunt indie-founder voice)
 ```
 I'm not posting every food day. My calendar: Halloween (Tier 1, light), BFCM (Tier 1, the big one), Christmas (Tier 1, series).
 BFCM is a 3-week campaign -> campaign-and-launch-planning, briefed in September, with paid. I draft the series now, schedule it
-ahead in WoopSocial, and keep ~half the calendar open for whatever trends in November. Pride? We don't do year-round work there, so we don't post -- I'm not rainbow-washing for reach.
+ahead in OMA, and keep ~half the calendar open for whatever trends in November. Pride? We don't do year-round work there, so we don't post -- I'm not rainbow-washing for reach.
 ```
 
 ## Worked example 2 - wellness studio (warm studio voice)

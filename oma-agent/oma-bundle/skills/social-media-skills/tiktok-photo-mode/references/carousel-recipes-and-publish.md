@@ -20,7 +20,7 @@ Last     REWARD (best insight/punchline) + ONE CTA (save/comment/follow); delive
 Caption  question + context; 1-2 hashtags; overlay keywords mirror search terms (TikTok SEO)
 ```
 
-## WoopSocial PHOTO publish-config block (required fields)
+## OMA PHOTO publish-config block (required fields)
 ```
 postType: PHOTO
 privacyLevel: PUBLIC_TO_EVERYONE | SELF_ONLY | MUTUAL_FOLLOW_FRIENDS | FOLLOWER_OF_CREATOR
@@ -35,7 +35,7 @@ cover: NOT used for PHOTO (video-only)
 ```
 Then **validate** (`POST /posts/validate`) — watch for `TIKTOK_PRIVACY_LEVEL`, `TIKTOK_CONTENT_DISCLOSURE`,
 `MEDIA`, `CONTENT`. **No update endpoint** → edit = delete + recreate (only while `NOT_STARTED`). Media
-specs + raw-bytes upload: see `tools/integrations/woopsocial.md`.
+specs + raw-bytes upload: see `tools/integrations/oma.md`.
 
 ## Worked example 1 — listicle (blunt indie-founder voice)
 ```
@@ -52,5 +52,5 @@ PUBLISH: PHOTO, PUBLIC, allowComment true, autoAddMusic true, isYourBrand false,
 ```
 
 Both: swipeable type matched to niche; hook + progressive reveal + reward/CTA for completion; 9:16
-1080×1920; truthful disclosure flags; images made externally; WoopSocial publishes native PHOTO; metrics
+1080×1920; truthful disclosure flags; images made externally; OMA publishes native PHOTO; metrics
 from native analytics (never fabricated).

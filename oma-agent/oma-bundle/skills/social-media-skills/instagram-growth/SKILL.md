@@ -9,7 +9,7 @@ description: >-
   reality that Instagram is a discovery engine where watch time and sends (DM shares) drive
   non-follower reach. Diagnoses the broken stage of the growth loop and routes to the right skill
   (reels-script, carousel-writer, profile-optimization, content-calendar, hashtag-strategy,
-  trend-jacking). Judges via native Instagram Insights — not WoopSocial analytics — and treats
+  trend-jacking). Judges via native Instagram Insights — not the campaign's analytics — and treats
   follower count as vanity.
 metadata:
   version: 1.0.0
@@ -40,11 +40,13 @@ Three truths shape everything:
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 
 Load the brand profile, the social strategy, the audience profile. Get the **goal** (reach / follows /
-leads) and the **current state** from WoopSocial post analytics (views, impressions, saves, shares, likes) plus native
+leads) and the **current state** from the campaign's post analytics (views, impressions, saves, shares, likes) plus native
 Insights for non-follower reach, profile visits, follows, and watch time — those are not stored
-in WoopSocial. Never fabricate.
+in OMA. Never fabricate.
 
 ## Step 1 — Diagnose the broken stage (the growth loop)
 
@@ -85,7 +87,7 @@ each format to the signal its surface rewards; don't post them interchangeably. 
   you → `hashtag-strategy` / `social-seo`.
 - **Sustainable cadence** (consistency > volume) → `content-calendar`.
 - **Measure** via native Insights (sends-per-reach, saves, watch time, profile visits, follower vs
-  non-follower reach). Never claim WoopSocial analytics; **follower count is vanity**.
+  non-follower reach). Never claim the campaign's analytics; **follower count is vanity**.
 
 ## Orchestration map
 
@@ -101,7 +103,7 @@ instagram-growth diagnoses and routes; these execute: `reels-script` · `hook-wr
 - Did I **route to the right skills** to fix each stage?
 - Did I respect the **eligibility gates** (original, no watermark, niche clarity)?
 - Did I reframe **follower count as vanity** toward reach/sends/saves/profile-visits/leads?
-- **Sustainable cadence**, measurement from WoopSocial post analytics plus native Insights, **no fabricated metrics**, **no growth
+- **Sustainable cadence**, measurement from the campaign's post analytics plus native Insights, **no fabricated metrics**, **no growth
   hacks / no guarantees**?
 
 ## Edge cases & pushback
@@ -113,7 +115,7 @@ instagram-growth diagnoses and routes; these execute: `reels-script` · `hook-wr
 - **"Lots of views, no follows"** → it's the profile → `profile-optimization`.
 - **Multi-niche / unclear lane** → tighten the niche (the algorithm must categorize you).
 - **Unsustainable schedule** → match cadence to capacity → `content-calendar`.
-- **"Which post performs best?"** → native Insights; no WoopSocial analytics.
+- **"Which post performs best?"** → native Insights; no the campaign's analytics.
 
 ## Related skills
 

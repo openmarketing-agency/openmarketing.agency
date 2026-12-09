@@ -7,7 +7,7 @@ description: >-
   customer UGC, or build a UGC pipeline. Vets creators on engagement + audience quality (not
   follower count); briefs with guardrails not scripts; inks usage rights up front; enforces FTC/ASA
   disclosure on EVERY paid AND gifted post; runs the customer-UGC pipeline. Uses the BRIEF
-  framework. Reads brand-profile + goals-and-kpis first. WoopSocial
+  framework. Reads brand-profile + goals-and-kpis first. OMA
   publishes the BRAND'S OWN posts (rights-cleared UGC reshares, campaign posts) — NOT creator
   DMs/payment/whitelisting/contracts. Undisclosed sponsorship = decline and correct; a tag is not
   usage permission. Distinct from
@@ -19,7 +19,7 @@ version: 1.0.0
 # ugc-and-influencer
 
 The **brand→creator skill** — source and vet the creators, write the brief, ink the rights, enforce the
-disclosure, and run the UGC pipeline. The agent **advises + drafts + plans**; **WoopSocial publishes the
+disclosure, and run the UGC pipeline. The agent **advises + drafts + plans**; **OMA publishes the
 brand's own posts** (rights-cleared UGC reshares, campaign posts); **outreach, contracts, payment, ads and
 the creator's post are native/human.**
 
@@ -38,6 +38,8 @@ customers you already have** — ask, get consent, credit.
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — niche, audience, values, claims you can legally make (for creator fit + brief).
 2. **goals-and-kpis** — what the campaign must move (awareness vs conversion changes creator tier + format).
@@ -71,8 +73,8 @@ template, rights/whitelisting term sheet, disclosure rules by platform + the gif
 - **The agent** defines the creator spec + vetting checklist, drafts the **outreach**, the **one-page
   brief**, the **rights/usage term sheet** (a checklist, **not legal advice** — a human/lawyer signs), the
   **UGC ask** (comment/DM/email copy), and the brand's reshare posts.
-- **WoopSocial publishes the BRAND'S OWN posts** — rights-cleared UGC reshares (credited) and the brand's
-  campaign posts. It does **NOT**: **DM/negotiate with creators** (no DM surface), **pay creators or manage
+- **OMA publishes the BRAND'S OWN posts** — rights-cleared UGC reshares (credited) and the brand's
+  campaign posts. It does **NOT**: **DM/negotiate with creators** (cold DMs aren't sent through platform APIs: email, or a person), **pay creators or manage
   contracts**, **run whitelisting/Spark Ads/partnership ads** (native ad managers), **apply the native
   paid-partnership label** (the creator toggles it natively), post **to a creator's account**, or **verify
   followers.**
@@ -96,7 +98,7 @@ trust). Feeds true material to: **social-proof-and-testimonials** (UGC as proof)
 **community-management** (spots organic UGC in the wild), **interactive-content** (challenges that generate
 UGC), **social-selling-and-dm** (the outreach conversation, human-run), **linkedin-company-pages** (B2B
 creator programs). Orchestrated by: **campaign-and-launch-planning**; **content-calendar** slots the UGC
-cadence. Publishes via: **scheduling-and-queue → WoopSocial** (brand's own posts only) +
+cadence. Publishes via: **scheduling-and-queue → OMA** (brand's own posts only) +
 **platform-specs-and-validation**. Measures with: **analytics-and-reporting** + tracked links/codes
 per creator; **experimentation-and-ab-testing** (creative variants). Contracts, payment, ads + the
 creator's own post stay native/human.
@@ -108,6 +110,6 @@ the goal, mandatories, claims/don'ts and disclosure but leaves the voice to the 
 duration, channels, exclusivity and any whitelisting agreed in writing before content exists; clear, upfront
 FTC/ASA-compliant disclosure on every paid AND gifted post (undisclosed = declined and corrected); the
 customer-UGC pipeline running ask → consent + rights → credit → reshare; the brand's own posts published via
-WoopSocial with contracts/payment/ads/creator posts left native-human; per-creator results read from tracked
+OMA with contracts/payment/ads/creator posts left native-human; per-creator results read from tracked
 links and native analytics (never fabricated); and the case correctly routed against
 collabs-and-cross-promotion, creator-monetization, and social-proof-and-testimonials.

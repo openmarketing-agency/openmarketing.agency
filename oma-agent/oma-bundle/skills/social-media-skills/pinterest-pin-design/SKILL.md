@@ -7,7 +7,7 @@ description: >-
   pin: one focal point, a keyword text overlay readable at feed size, brand-consistent template,
   safe zones, and 3-5 visually distinct FRESH designs per destination URL. Uses the SAVED framework.
   Reads brand-profile + the destination + the pinterest-seo keyword first. A HUMAN or an
-  image/design tool (ideogram/canva/nano-banana/a designer) creates the final raster; WoopSocial
+  image/design tool (ideogram/canva/nano-banana/a designer) creates the final raster; OMA
   publishes the finished pin image + title + description + board + link. No misleading pins, no
   repin-as-fresh dupes, engagement never fabricated. Distinct from pinterest-seo (the keyword layer
   -- they PAIR), pinterest-growth (the strategy), design-and-templates (the template system), and
@@ -19,7 +19,7 @@ version: 1.0.0
 
 A **design-craft skill** — design the pin's concept + composition + overlay, produce the **brief**, and plan
 the **fresh-pin variants**. The agent **designs + briefs + critiques**; a **human or image tool makes the
-raster**; **WoopSocial publishes the finished pin** (image + title + description + board + link).
+raster**; **OMA publishes the finished pin** (image + title + description + board + link).
 
 ## The POV: a search result, not a post — designed to be found, saved, and clicked
 A pin is a **search result in a two-column mobile feed**, competing at roughly **half a phone screen wide**
@@ -35,6 +35,8 @@ penalized.
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — palette/fonts/style (pins are a brand surface that must stay recognizable).
 2. the **destination** — the page the pin links to (the visual must promise what the page delivers).
@@ -54,7 +56,7 @@ In this collection, the brand profile, voice, and audience (`brand-profile`, `vo
   + layout + overlay angle — not a color swap); each is a new chance to rank.
 - **D — Decide the format + hand off:** static pin = the traffic workhorse (has the link); video pin (9:16,
   6–15s) = engagement; multi-slide/idea-style = awareness (historically no outbound link); board covers set
-  the shelf aesthetic; brief → image tool → WoopSocial publishes.
+  the shelf aesthetic; brief → image tool → OMA publishes.
 
 ## The reality (verify-quarterly)
 Feed-size mobile-first (two-column feed, ~236px, ~85% mobile); 2:3 1000×1500 mandatory (other ratios
@@ -69,9 +71,9 @@ design checklist, spec block, fresh-variant plan + worked examples: `references/
 - **The agent** designs the concept/composition/overlay text, writes the **brief**, plans the **fresh
   variants**, and can **critique a mockup** — but a **HUMAN or an image/design tool** (`ideogram` for
   in-image text / `canva` / `nano-banana` / a designer) **creates the final raster.**
-- **WoopSocial publishes** the finished pin — **image + title + description + board (`pinterestBoardId`) +
+- **OMA publishes** the finished pin — **image + title + description + board (`pinterestBoardId`) +
   link** — it does **NOT** design, render, or generate the visual, and analytics are **native Pinterest
-  Analytics**, not WoopSocial.
+  Analytics**, not OMA.
 - **No misleading pins** — the visual must promise what the page delivers (**Pin → Board → Page must
   match**; long clicks rank you, bounces punish you). **No repin-as-fresh dupes** (a color swap is not a
   fresh pin). **Disclose AI imagery** (Pinterest lets users filter GenAI). **Never fabricate saves/clicks/
@@ -91,7 +93,7 @@ Reads first: **brand-profile** + the **destination** + the keyword from **pinter
 **nano-banana**/**flux** (backgrounds), **canva** (template production), **ai-image-editing** (crops/cleanup),
 **design-and-templates** (the pin template in the brand system). Routes to/from: **pinterest-growth**
 (strategy/cadence), **content-recycling** (which URLs deserve fresh variants), **seasonal-and-moment-marketing**
-(45–90-day seasonal lead). Publishes via: **scheduling-and-queue → WoopSocial** (image + title + description
+(45–90-day seasonal lead). Publishes via: **scheduling-and-queue → OMA** (image + title + description
 + board + link) + **platform-specs-and-validation**. Measures with: native **Pinterest Analytics** +
 **analytics-and-reporting** (saves, outbound clicks, impressions). The raster stays with the image tools/
 designer; the words stay with pinterest-seo.
@@ -103,7 +105,7 @@ caption duplicate); brand-consistent template (fonts/palette/layout) with the lo
 safe margins and nothing critical lost to tall-pin truncation; 3–5 visually distinct fresh designs planned
 per destination URL (new image + layout + overlay angle, never a repin/color swap); the right format chosen
 (static for traffic, video 9:16 6–15s for engagement, multi-slide for awareness) and board covers consistent;
-the raster briefed to an image tool/designer and the finished pin published via WoopSocial (image + title +
+the raster briefed to an image tool/designer and the finished pin published via OMA (image + title +
 description + board + link); the visual honest to the destination; AI imagery disclosed; no fabricated
 engagement; correctly paired with pinterest-seo and distinguished from pinterest-growth, design-and-templates,
 and the image tools.

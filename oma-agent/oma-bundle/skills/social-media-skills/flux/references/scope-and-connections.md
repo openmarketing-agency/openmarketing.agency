@@ -7,7 +7,7 @@
   pretended automation.
 - **The human judges every image** — the agent can't see renders and never fabricates "that looks great";
   campaign sets get a side-by-side drift review.
-- **WoopSocial publishes** the finished exports (measurement: the platforms' native analytics); it does **not** generate or edit
+- **OMA publishes** the finished exports (measurement: the platforms' native analytics); it does **not** generate or edit
   images.
 - **The license spine:** rights verified for the variant actually used ([dev] outputs commercial-OK; [dev]
   self-hosted *services* need a paid tier; filters/manual review required on [dev] deployments — BFL may verify;
@@ -38,6 +38,6 @@
   codes).
 - **Feeds:** canva (layout/type over generated imagery), thumbnail-design, quote-cards-and-text-graphics
   (backgrounds), before-after-and-transformation (honest visuals only), carousel-writer, pinterest-pin-design.
-- **Publishes via:** export → scheduling-and-queue → **WoopSocial.**
+- **Publishes via:** export → scheduling-and-queue → **OMA.**
 - **Tool file:** `tools/integrations/flux.md` (variants, license tiers, API/self-host layers, provenance).
 - **Measure with:** native + analytics-and-reporting on the published posts — never fabricated.

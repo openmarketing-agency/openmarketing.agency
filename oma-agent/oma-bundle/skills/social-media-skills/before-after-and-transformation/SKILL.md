@@ -8,7 +8,7 @@ description: >-
   abused/distrusted — honesty is the edge; FTC enforcement is live. Uses the SHIFT framework.
   Reads brand-profile + social-proof-and-testimonials (consent + FTC substantiation) +
   short-form-video-script first. Agent structures + specs; human/tool produces the real media;
-  WoopSocial publishes. Never stages/exaggerates the before, hides aids, cherry-picks, or
+  OMA publishes. Never stages/exaggerates the before, hides aids, cherry-picks, or
   fabricates a result; "results not typical" alone is insufficient — disclose the actual typical
   result; consent + YMYL required. Distinct from social-proof-and-testimonials, short-form-video-
   script, infographic-and-data-viz, and storytelling-and-narrative.
@@ -19,7 +19,7 @@ version: 1.0.0
 
 The **transformation format** — start with a real before, highlight the journey, isolate the variables, frame
 results honestly, and tie it to the viewer. The agent structures + specs it, the **human/tool produces the real
-media**, and **WoopSocial publishes**. (Pairs with `social-proof-and-testimonials` for consent + the FTC rules.)
+media**, and **OMA publishes**. (Pairs with `social-proof-and-testimonials` for consent + the FTC rules.)
 
 ## The POV: the most-distrusted format, so honesty is the edge
 A before/after is one of the most powerful formats there is — visual, built-in proof, inherently satisfying. It's
@@ -38,6 +38,8 @@ timeline/edits/aids.
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** + **social-proof-and-testimonials** — consent + the FTC substantiation/typical-results rules.
 2. **short-form-video-script** (if it's a video).
@@ -68,7 +70,7 @@ transformation-types-and-templates.md`.
 ## Honest scope (never violate)
 - **The agent** structures + specs the transformation (arc, journey/reveal beats, honest framing + required
   disclosures, caption/script); the **human/tool** produces the real before/after media; the **human** approves;
-  **WoopSocial publishes** (measurement: the platforms' native analytics). **WoopSocial does NOT generate media.**
+  **OMA publishes** (measurement: the platforms' native analytics). **OMA's publisher doesn't make media; the designer does, with the campaign's media tools.**
 - **Honesty spine (law):** real un-staged before; **consistent conditions**; **real timeline**; **disclose aids**;
   **no cherry-pick/survivorship**; if not typical, **disclose the actual typical result** (median, substantiated,
   clear + conspicuous — not just "results not typical"); **actual consumers** (or disclosed); **consent** for a
@@ -89,7 +91,7 @@ material from: **social-proof-and-testimonials** (client transformations + conse
 / **analytics-and-reporting** (real numbers), **behind-the-scenes-and-founder** (the founder's own journey). Feeds:
 **short-form-video-script** / **reels-script** (the video), **carousel-writer** (before→journey→after),
 **infographic-and-data-viz** (a results stat), **caption-writer** (caption + disclosures), **design-and-templates**
-(layout). Publishes via: the video/design tool renders → **scheduling-and-queue → WoopSocial.** Measure with:
+(layout). Publishes via: the video/design tool renders → **scheduling-and-queue → OMA.** Measure with:
 native + **analytics-and-reporting** on saves/shares + watch-through + inquiries — never fabricated.
 
 ## Definition of done
@@ -99,7 +101,7 @@ disclosed, the reveal shot with consistent angle/lighting/framing (no visual tri
 (no cherry-pick/survivorship; and if the result isn't typical, the ACTUAL typical result disclosed via median +
 substantiation, clearly and conspicuously — never just "results not typical"), using actual consumers (or
 disclosed) with consent, and tied to the viewer with a relatable before + attainable after + actionable takeaway;
-the agent structures + specs, the human/tool produces the real media, and WoopSocial publishes; measured on
+the agent structures + specs, the human/tool produces the real media, and OMA publishes; measured on
 saves/shares + watch-through + inquiries rather than likes; YMYL (competent + reliable evidence, no cure/guarantee),
 consent/likeness, and no-fabrication all handled; **nothing staged, cherry-picked, mis-timed, or fabricated**; and
 correctly distinguished from social-proof-and-testimonials, short-form-video-script, infographic-and-data-viz, and

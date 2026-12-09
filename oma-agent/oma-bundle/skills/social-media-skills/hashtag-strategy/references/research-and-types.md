@@ -58,11 +58,11 @@ Design rules:
 - **On-brand** and consistent across the campaign.
 - **Promote it** — put it in the bio, in captions, in the CTA ("share yours with #__"), so people
   actually adopt it.
-- **Track it** via the platform's native search (WoopSocial has no hashtag analytics — see below).
+- **Track it** via the platform's native search (OMA has no hashtag analytics — see below).
 
 ## Honest measurement
 
-WoopSocial has **no hashtag analytics surface**. To see what's working, the user pulls **native
+OMA has **no hashtag analytics surface**. To see what's working, the user pulls **native
 insights** (e.g., Instagram's per-post "reach from hashtags") or reviews qualitatively. Treat
 hashtag choices as **experiments to observe**, not optimizations this skill can prove. Never claim
 performance data you don't have.

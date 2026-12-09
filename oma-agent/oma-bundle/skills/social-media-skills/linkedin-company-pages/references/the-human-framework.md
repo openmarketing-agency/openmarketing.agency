@@ -2,7 +2,7 @@
 
 The page no longer carries reach — **people do.** HUMAN treats the page as a **credibility hub + paid
 launchpad** and builds the real organic engine: **employee advocacy.** The agent **strategizes + designs the
-advocacy program + drafts page posts + drafts shareable content**; **WoopSocial publishes the page's own
+advocacy program + drafts page posts + drafts shareable content**; **OMA publishes the page's own
 posts**; **employees post from their own profiles, and the first-hour engagement + paid + native features are
 human/native.**
 

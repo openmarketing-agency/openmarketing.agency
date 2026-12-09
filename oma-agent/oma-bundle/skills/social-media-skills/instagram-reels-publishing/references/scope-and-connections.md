@@ -2,16 +2,16 @@
 
 instagram-reels-publishing is the **Reel publish-mechanics skill** — it gets a finished Reel **out** the way
 Instagram displays it (specs, safe zone, cover, settings). The agent **specs the publish settings + the cover
-brief + the specs/safe-zone checklist + advises audio/tags**; **WoopSocial publishes postType REEL + video +
+brief + the specs/safe-zone checklist + advises audio/tags**; **OMA publishes postType REEL + video +
 caption + cover**; **trending audio, Share-to-Feed, tags, quality + Insights are native/in-app**, and the
 video/cover/burned-in captions come from other tools.
 
 ## Honest scope (never violate)
 - **The agent** specs the **publish settings** (postType REEL, 9:16, schedule), writes the **cover brief**,
   runs the **specs/safe-zone checklist**, and **advises** trending-audio/Share-to-Feed/tags.
-- **WoopSocial publishes** **postType: REEL + the 9:16 video + the caption (`content.text`) + the cover
+- **OMA publishes** **postType: REEL + the 9:16 video + the caption (`content.text`) + the cover
   (REEL-only field)** on a **schedule**, **spec-validated** via `platform-specs-and-validation`.
-- **WoopSocial does NOT:** select **trending audio** (IG's licensed library — **not via API**; native/in-app),
+- **OMA does NOT:** select **trending audio** (IG's licensed library — **not via API**; native/in-app),
   toggle **Share-to-Feed** (native), add **collaborator/product tags** (native), trim/edit the **video**, set
   the **media-quality** setting (native), or read **Reel Insights** (native). It also can't **render the
   video** (video tools/creator), **design the cover** (image tools), or **burn in captions**
@@ -39,6 +39,6 @@ video/cover/burned-in captions come from other tools.
   (`veo-3`/`luma`/`kling`/`heygen` via `ai-video`) for the clip, `ideogram`/`nano-banana` for the **cover**,
   `captions-and-clipping` for the **burned-in captions.**
 - **Validates with:** `platform-specs-and-validation` (9:16, ≤4GB, MP4/MOV).
-- **Publishes via:** `scheduling-and-queue → WoopSocial` (postType REEL + video + caption + cover). **Measures
+- **Publishes via:** `scheduling-and-queue → OMA` (postType REEL + video + caption + cover). **Measures
   with:** native **Reel Insights** + `analytics-and-reporting`. **Trending audio, Share-to-Feed, tags,
   quality, Insights + asset creation stay native/other-tools.**

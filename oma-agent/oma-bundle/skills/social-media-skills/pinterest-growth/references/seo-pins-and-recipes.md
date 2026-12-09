@@ -53,5 +53,5 @@ DESIGN: 2:3 collage-style, soft palette, "2026 GIFT GUIDE" overlay. LINK: the gi
 ```
 
 Both: keyword-led; 2:3; relevant link (not homepage); brand voice; designs via `ideogram`/`nano-banana`;
-scheduled steadily (72h between same-URL) via `scheduling-and-queue → WoopSocial`; measured in native
+scheduled steadily (72h between same-URL) via `scheduling-and-queue → OMA`; measured in native
 Pinterest Analytics. Evergreen ones pair with `content-recycling`; seasonal ones launch early.

@@ -2,16 +2,16 @@
 
 story-writer is the **ephemeral Stories content type** — interactive frame sequences on Instagram/
 Facebook's relationship surface. The agent drafts the frames + sticker copy; a human adds native
-interactive elements and handles DM replies; WoopSocial schedules/publishes the base frames.
+interactive elements and handles DM replies; OMA schedules and publishes the base frames.
 
 ## Honest scope (never violate)
-- **Frames vs native stickers.** WoopSocial can schedule/publish the **base Story frames** (IG + FB)
+- **Frames vs native stickers.** OMA can schedule/publish the **base Story frames** (IG + FB)
   where supported, but **interactive stickers** (poll/quiz/question/countdown/link) generally **can't
   be added via scheduling APIs** — they're added **natively in-app** at publish. The agent supplies
   the frames + exact sticker copy/placement so it's a fast drop-in.
-- **Replies are DMs.** Story replies land in DMs and **WoopSocial has no DM surface** — the agent
-  **drafts** reply copy; a human **sends** it in-app. No auto-DM spam.
-- **Story metrics** are not in WoopSocial post analytics — read **native Insights** for
+- **Replies are DMs.** Story replies land in DMs; the agent **drafts** reply copy and OMA's publisher
+  **sends** it through the connected account within the 24-hour window. No unsolicited or mass DMs.
+- **Story metrics** are not in the campaign's post analytics — read **native Insights** for
   completion/exits/sticker taps/link taps. **Never fabricate a metric** (and no fake countdowns, fake poll results, or engagement-bait
   — they risk reduced distribution).
 - **Disclose AI media** in frames (EU AI Act; platform rules) and keep claims/offers honest.
@@ -36,4 +36,4 @@ interactive elements and handles DM replies; WoopSocial schedules/publishes the 
   (carousel/Reel ↔ Story spokes).
 - **Cadence + relationships:** `engagement-routine`, `reply-and-comment-writer` (DM replies),
   `community-management`.
-- **Publish:** `scheduling-and-queue → WoopSocial` (base frames; stickers added natively).
+- **Publish:** `scheduling-and-queue → OMA` (base frames; stickers added natively).

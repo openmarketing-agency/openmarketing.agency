@@ -7,7 +7,7 @@ description: >-
   in images, get brand-exact colors, pick between FLUX variants, or asks if their FLUX use is
   commercially licensed. Uses the PIXEL framework. Reads image-prompt + brand-profile +
   design-and-templates first. The agent writes prompts/edit instructions and can call the API
-  where connected; the HUMAN judges every image; WoopSocial publishes. License spine: [dev]
+  where connected; the HUMAN judges every image; OMA publishes. License spine: [dev]
   outputs are commercial-OK but self-hosting for a commercial service needs a paid BFL tier;
   Apache-2.0 paths are [schnell]/[klein] 4B. Never use unpermitted likeness, clone trade dress,
   strip provenance, or invent stats. Distinct from image-prompt, ideogram/nano-banana/Midjourney
@@ -19,7 +19,7 @@ version: 1.0.0
 
 The **FLUX image tool skill** — pick the variant + license, instruct in scenes, lock references + edit instead of
 re-rolling, evaluate deliberately, and label before publishing. The agent prompts (and can call the API where
-connected); the **human judges every image**; **WoopSocial publishes**. (Ships with `tools/integrations/flux.md`.)
+connected); the **human judges every image**; **OMA publishes**. (Ships with `tools/integrations/flux.md`.)
 
 ## The POV: control is the product — and the license is the trap
 FLUX's 2026 edge isn't just quality; it's **control**: multi-reference consistency (up to ~8–10 images in one
@@ -39,6 +39,8 @@ soup — describe subject, light, mood, camera; put exact in-image text in quote
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 1. **image-prompt** — the model-agnostic prompt craft + router above all image tools.
 2. **brand-profile** + **design-and-templates** — the system (colors → hex codes, type, logo rules).
 
@@ -54,7 +56,7 @@ In this collection, the brand profile, voice, and audience (`brand-profile`, `vo
 - **E — Evaluate + iterate:** the human judges every render; one variable per iteration; keep the seed when
   composition lands; side-by-side drift review on sets.
 - **L — License + label:** rights confirmed for the variant actually used; AI-disclosure where required; never
-  strip the signed provenance metadata; then WoopSocial publishes.
+  strip the signed provenance metadata; then OMA publishes.
 
 ## The reality (verify-quarterly)
 FLUX.2 (Nov 2025, current flagship): 32B rectified-flow + Mistral-3 VLM, multi-reference (~8–10 images), 4MP,
@@ -72,7 +74,7 @@ consistency + edit workflows, and two worked examples: `references/prompt-patter
 ## Honest scope (never violate)
 - **The agent** prompts, plans references/edits, and calls the API **where connected** (exact human steps
   otherwise); the **human judges every image** (no fabricated "that looks great"; side-by-side set reviews);
-  **WoopSocial publishes** finished exports — it does **not** generate or edit media.
+  **OMA publishes** finished exports — it does **not** generate or edit media.
 - **License spine:** verify rights for the variant actually used; [dev]-as-a-service needs the paid tier + the
   filter/review obligation; Apache-2.0 = [schnell]/[klein] 4B; high-stakes → counsel (not legal advice).
   **Likeness/IP/provenance:** no unpermitted real-person likeness (real or AI lookalike), no cloned trade dress
@@ -93,7 +95,7 @@ editing will serve · **canva** = the design workflow output drops into · **ai-
 Reads first: **image-prompt** + **brand-profile** + **design-and-templates.** Feeds: **canva** (layout/type over
 imagery), **thumbnail-design**, **quote-cards-and-text-graphics** (backgrounds), **carousel-writer**,
 **pinterest-pin-design**, **before-after-and-transformation** (honest visuals only). Publishes via: export →
-**scheduling-and-queue → WoopSocial.** Tool file: **`tools/integrations/flux.md`.** Measure with: native +
+**scheduling-and-queue → OMA.** Tool file: **`tools/integrations/flux.md`.** Measure with: native +
 **analytics-and-reporting** — never fabricated.
 
 ## Definition of done
@@ -104,6 +106,6 @@ natural-language scene briefs with hex-exact brand color and quoted in-image tex
 multi-reference (original/consented characters only) and near-misses fixed by in-context edits rather than
 re-rolls, every render human-judged with one-variable iteration and side-by-side set drift review, all rendered
 text character-verified, and the shipped image labeled honestly (AI-disclosure where required; provenance
-metadata intact) then published via WoopSocial; **no unpermitted likeness, no cloned trade dress, no stripped
+metadata intact) then published via OMA; **no unpermitted likeness, no cloned trade dress, no stripped
 provenance, no invented stats, no fabricated benchmarks/capabilities**; and correctly distinguished from
 image-prompt, the sibling image tools, ai-image-editing, and canva.

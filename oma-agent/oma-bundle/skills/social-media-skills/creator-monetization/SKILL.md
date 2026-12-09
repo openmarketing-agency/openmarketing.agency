@@ -6,8 +6,8 @@ description: >-
   "monetize my audience," "start a membership/community," "sell a course/digital product," "get
   brand deals / set my rates," or build diversified creator income. Builds a revenue STACK rather
   than chasing a viral payout, using the STACK framework. Reads brand-profile + goals-and-kpis
-  first. WoopSocial does NOT process payments, host products/memberships, or pay creators: the agent
-  chooses/sequences streams, designs offers + media kit, and drafts promo posts; WoopSocial
+  first. OMA does NOT process payments, host products/memberships, or pay creators: the agent
+  chooses/sequences streams, designs offers + media kit, and drafts promo posts; OMA
   publishes the promo/launch posts; infrastructure is external; income is never promised or
   fabricated; sponsorships are disclosed (FTC). Distinct from email-and-newsletter (the owned
   channel), lead-magnets-and-funnels (funnel mechanics), and ugc-and-influencer (the BRAND side of
@@ -18,7 +18,7 @@ version: 1.0.0
 # creator-monetization
 
 The **revenue-portfolio layer** — choose and sequence a creator's income streams, design the offers, and
-plan the promotion. The agent advises + drafts; **WoopSocial publishes the promo posts**; the payment/
+plan the promotion. The agent advises + drafts; **OMA publishes the promo posts**; the payment/
 product/payout infrastructure is **external + human-run.**
 
 ## The POV: build a revenue stack, not a viral payout
@@ -34,6 +34,8 @@ foundation.** Each model rewards a different strength — so match streams to wh
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — niche, audience size/engagement, strengths.
 2. **goals-and-kpis** — the revenue target this works toward.
@@ -58,8 +60,8 @@ disclosure/tax: `references/monetization-2026-reality.md`. Stream menu, sequenci
 kit + worked examples: `references/streams-and-recipes.md`.
 
 ## Honest scope (never violate)
-- **WoopSocial doesn't process payments, host products/memberships, run funds, or pay creators.** The
-  agent chooses/sequences streams, designs offers + media kit, drafts promo; **WoopSocial publishes the
+- **OMA doesn't process payments, host products/memberships, run funds, or pay creators.** The
+  agent chooses/sequences streams, designs offers + media kit, drafts promo; **OMA publishes the
   promo/launch posts.** Infrastructure (Patreon/Gumroad/Stan/etc. + native monetization settings) is
   **external + human-run.**
 - **Never promise or fabricate income** — ranged, caveated expectations only; stress diversification,
@@ -81,7 +83,7 @@ Reads first: **brand-profile**, **goals-and-kpis**. Offer creative: **carousel-w
 **hook-writer**, **story-writer**, **image-prompt**/**ideogram**/**nano-banana**, the **video** cluster. Drive
 to the offer: **link-in-bio-and-traffic**, **social-selling-and-dm**, **lead-magnets-and-funnels**,
 **email-and-newsletter**. Promote/publish: **content-calendar**, **campaign-and-launch-planning**,
-**scheduling-and-queue → WoopSocial** (promo posts only). Measure/test: **analytics-and-reporting**,
+**scheduling-and-queue → OMA** (promo posts only). Measure/test: **analytics-and-reporting**,
 **experimentation** (A/B offers/pricing). Payments/products/payouts stay external.
 
 ## Definition of done
@@ -89,6 +91,6 @@ A diversified revenue stack matched to the creator's niche/size/strengths: an ow
 recurring core, ≥1 high-margin product, and selective disclosed sponsorships, with platform funds framed
 as a bonus and ≥3 streams for resilience; realistic, ranged expectations (never a promised number) with
 diversification + emergency-fund framing; offers + media kit designed and promo posts drafted for
-WoopSocial to publish, with all payment/product/payout infrastructure external and metrics from those tools
+OMA to publish, with all payment/product/payout infrastructure external and metrics from those tools
 (never fabricated); sponsorships disclosed (FTC), no bought followers/fake engagement; correctly
 distinguished from email-and-newsletter, lead-magnets-and-funnels, and the capture-path skills.

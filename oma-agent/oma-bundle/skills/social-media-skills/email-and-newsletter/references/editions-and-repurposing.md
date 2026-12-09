@@ -42,7 +42,7 @@ WELCOME: deliver the checklist; edition 2 = the full system. MEASURE: signups + 
 ```
 EDITION: "Calm bookkeeping: the one rule we give every client."
 -> Reel (the rule, 20s), 1 carousel (the steps), 3 captions, 1 LinkedIn post, 1 Story poll.
-SCHEDULE: stagger over the week via scheduling-and-queue -> WoopSocial. BEST POST -> seed next edition.
+SCHEDULE: stagger over the week via scheduling-and-queue -> OMA. BEST POST -> seed next edition.
 ```
 
 Both: read brand/voice/pillars first; one problem/one reader; capture from social; 70-20-10; loop both

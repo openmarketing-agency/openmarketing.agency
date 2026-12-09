@@ -4,7 +4,7 @@
 - **The agent** structures the transformation content — the narrative arc, the reveal/journey beats, the honest
   framing + the required disclosures, and the caption/script — and specs the visual. A **video/design tool** and
   the **human** produce the actual before/after media (real photos/footage/data); the **human** approves.
-- **WoopSocial does NOT generate media** — it **publishes the finished image/video** (measurement: the platforms' native analytics).
+- **OMA's publisher doesn't make media; the designer does, with the campaign's media tools** — it **publishes the finished image/video** (measurement: the platforms' native analytics).
 - **The honesty spine (this format's core, and it's law):** real un-staged before; **consistent conditions** (no
   lighting/posing/edit trickery — a visual trick is a deceptive claim under the FTC net-impression test); **real
   timeline**; **disclose aids** (filters/medication/surgery/pro help); **no cherry-picking/survivorship**; if the
@@ -33,6 +33,6 @@
 - **Feeds:** short-form-video-script / reels-script (the video), carousel-writer (before→journey→after carousel),
   infographic-and-data-viz (a results stat), caption-writer (the caption + disclosures), design-and-templates
   (the layout).
-- **Publishes via:** the video/design tool renders → scheduling-and-queue → **WoopSocial.**
+- **Publishes via:** the video/design tool renders → scheduling-and-queue → **OMA.**
 - **Measure with:** native + analytics-and-reporting on saves/shares + watch-through + inquiries — never
   fabricated.

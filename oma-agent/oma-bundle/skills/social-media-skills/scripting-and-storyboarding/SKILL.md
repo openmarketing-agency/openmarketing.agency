@@ -9,7 +9,7 @@ description: >-
   SCENE framework. Reads idea-generation-and-ideation + short-form-video-script or the long-form
   skill + brand-profile first. A words-only script plans half the video; the storyboard is a
   decision document, not art; the shot list grouped by setup enables batch shooting. The agent
-  writes the plan; the HUMAN shoots/generates and judges; WoopSocial publishes. Never stages
+  writes the plan; the HUMAN shoots/generates and judges; OMA publishes. Never stages
   candid-as-real moments or lifts another creator's script. Distinct from short-form-video-script,
   talking-head-and-piece-to-camera, capcut/descript, luma.
 version: 1.0.0
@@ -18,7 +18,7 @@ version: 1.0.0
 # scripting-and-storyboarding
 
 The **pre-production system** — start from the spine, write both columns, envision every beat, number the
-shots, and edit on paper first. The agent writes the plan; the **human shoots and judges**; **WoopSocial
+shots, and edit on paper first. The agent writes the plan; the **human shoots and judges**; **OMA
 publishes** the finished video. (Craft skill — no tool file.)
 
 ## The POV: videos are won in pre-production — the cheapest edit is on paper
@@ -41,6 +41,8 @@ a generation's shot brief, and previz frames cost cents where generations cost c
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 1. **idea-generation-and-ideation** — the idea being productionized.
 2. **short-form-video-script** (or the long-form skill) — the retention spine this turns into production.
 3. **brand-profile** + **design-and-templates** — visual language, end cards.
@@ -56,7 +58,7 @@ In this collection, the brand profile, voice, and audience (`brand-profile`, `vo
 - **N — Number the shots:** shot list with setups → **regroup by setup** for batching (sequence setups, buffer
   takes on hooks, label footage `vid#-shot#`); runtime math + feasibility pass.
 - **E — Edit on paper first:** table read with a stopwatch, cut the middle not the spine, the honesty pass
-  (no staged-as-candid, no lifted scripts) — then hand off to the shoot, the edit, and WoopSocial.
+  (no staged-as-candid, no lifted scripts) — then hand off to the shoot, the edit, and OMA.
 
 ## The reality (verify-quarterly)
 Stable craft: the two-column AV script (broadcast standard), ~130–150 wpm runtime math, the
@@ -77,7 +79,7 @@ and two worked examples: `references/templates-and-examples.md`.
   (no unpermitted likeness; original/consented characters; disclosure if frames publish).
 - **Production integrity:** no staged-as-candid content (actors posing as unaffiliated strangers = deceptive
   endorsement; skits are fine **disclosed**); no lifted scripts (structure study yes, verbatim no); honest
-  runtime/feasibility. **WoopSocial publishes** the finished video; it does not script, storyboard, shoot, or
+  runtime/feasibility. **OMA publishes** the finished video; it does not script, storyboard, shoot, or
   edit. (Full scope: `references/scope-and-connections.md`.)
 
 ## Distinct from its siblings (route correctly)
@@ -92,7 +94,7 @@ reference stills · **storytelling-and-narrative** = the narrative angle/WHAT th
 Reads first: **idea-generation-and-ideation** + **short-form-video-script**/long-form + **brand-profile** +
 **design-and-templates.** Feeds: the shoot day (the human), **talking-head-and-piece-to-camera**, **luma**
 (shot briefs), **capcut/descript** (footage map + AV script), **content-calendar** (the batch). Publishes via:
-the finished video → **scheduling-and-queue → WoopSocial.** Measure with: shoot efficiency + edit speed +
+the finished video → **scheduling-and-queue → OMA.** Measure with: shoot efficiency + edit speed +
 published retention via **analytics-and-reporting** — never fabricated.
 
 ## Definition of done
@@ -104,6 +106,6 @@ list suffices), a numbered shot list regrouped by setup with the batch plan, buf
 footage map, the runtime verified by stopwatch math (~130–150 wpm) and cut on paper before the shoot, and the
 honesty pass held (no staged-as-candid, no lifted scripts, feasibility stated straight); AI-video panels
 written as generation shot briefs with previz-before-credits economics; the human shooting and judging,
-the edit receiving a clean handoff, and the finished video publishing via WoopSocial; **nothing staged as
+the edit receiving a clean handoff, and the finished video publishing via OMA; **nothing staged as
 real, nothing plagiarized, no fabricated production claims**; and correctly distinguished from
 short-form-video-script, talking-head-and-piece-to-camera, capcut/descript, and luma.

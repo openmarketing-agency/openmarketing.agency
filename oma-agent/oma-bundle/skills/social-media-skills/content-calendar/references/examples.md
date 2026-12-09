@@ -28,7 +28,7 @@ run beats heroic-then-quit.)
 decision fatigue.
 **Planned/reactive:** ~80/20 (the Fri TikTok is the open reactive slot).
 **Rhythm:** Mon 30-min weekly fill → `batch-content-plan`; batch-film TikToks every other week;
-keep a 1-week buffer in WoopSocial; 10 min/day engaging.
+keep a 1-week buffer in OMA; 10 min/day engaging.
 
 **Sample week (filled):** Mon — "We deleted our most-requested feature. Here's what we learned."
 (Pillar B) · Tue — storytime version for TikTok · Wed — "Posting daily is hurting your reach."

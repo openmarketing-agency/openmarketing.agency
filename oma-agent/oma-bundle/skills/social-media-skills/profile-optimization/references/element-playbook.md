@@ -43,7 +43,7 @@ is. Here's each one, what it's for, and how to optimize it.
 - **Do:** **match the link to the current goal/CTA** (one clear destination beats a junk drawer). If
   you need several, use a tidy **link hub** that **leads with the priority action**, not 15 equal
   links. Update it per campaign. Make the bio say *why* to click (the result they get), not just
-  "link in bio." Use a trackable link where possible (native insights, not WoopSocial analytics).
+  "link in bio." Use a trackable link where possible (native insights, not the campaign's analytics).
 
 ## CTA
 

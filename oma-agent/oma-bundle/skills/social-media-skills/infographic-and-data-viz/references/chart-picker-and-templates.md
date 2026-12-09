@@ -22,7 +22,7 @@ logo → a citable footer. Keep one narrative; don't cram. Mobile-legible type; 
 ## What renders it (the agent specs, a tool draws)
 The agent produces the spec (chart type, takeaway title, data, honest scale, palette, direct labels, alt text).
 A chart/design tool (Canva, Flux/Nano-Banana for layout, a charting library) renders the final image; the human
-approves. WoopSocial doesn't generate media — it publishes the finished file.
+approves. OMA's publisher doesn't make media; the designer does — it publishes the finished file.
 
 ## Worked example A — "Blunt indie founder" (honest bar)
 Spec: horizontal bar, two segments, zero baseline. Title (takeaway): "Customers who finish onboarding churn 3×
@@ -38,4 +38,4 @@ our 2025 client base — happy to show the breakdown.)" — chose a big stat ove
 ## Never
 Truncate a bar axis · use 3D/area distortion · cherry-pick the flattering range · chart two numbers for show ·
 rely on color alone · fabricate a data point or source · visualize an unsourced YMYL claim · bury the takeaway in
-a chart-name title · claim WoopSocial generates the image (a design/chart tool does).
+a chart-name title · claim OMA generates the image (a design/chart tool does).

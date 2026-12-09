@@ -19,7 +19,7 @@
 ~end  CTA: keyword-to-DM ("comment LINK for the resource/offer") + where to go next
 ```
 
-## Pre-live promo cadence (scheduled via WoopSocial)
+## Pre-live promo cadence (scheduled via OMA)
 ```
 T-1 week: announce + schedule the Live (followers can set a reminder)
 T-2 days: teaser / "here's what we'll cover" + collect Qs (Q&A sticker)
@@ -34,16 +34,16 @@ Greet people by name as they join | read + answer comments aloud | recap the top
 keep energy up | feature products + pin CTAs (shopping) | drop the keyword-to-DM trigger | thank + CTA to close.
 ```
 
-## Repurposing pipeline (scheduled via WoopSocial)
+## Repurposing pipeline (scheduled via OMA)
 ```
 recording -> 3-6 short clips (captions-and-clipping) -> scheduled across platforms (cross-platform-repurposing)
           -> on-demand replay + a recap post + quote cards (content-recycling)  => one live = a multi-phase campaign
 ```
 
-## WoopSocial flow
+## OMA flow
 ```
-agent plans the live + run-of-show -> schedules the promo posts (WoopSocial) -> human runs the live NATIVELY
--> agent plans the repurpose -> clips scheduled + published (WoopSocial). WoopSocial does NOT broadcast the live,
+agent plans the live + run-of-show -> schedules the promo posts (OMA) -> human runs the live NATIVELY
+-> agent plans the repurpose -> clips scheduled + published (OMA). OMA does NOT broadcast the live,
 do realtime comments/moderation, or run live shopping. Never fabricate viewer numbers.
 ```
 
@@ -51,16 +51,16 @@ do realtime comments/moderation, or run live shopping. Never fabricate viewer nu
 ```
 Goal: sell the new drop. IG Live (we're public + over 1k). Run-of-show: 2-min hook, demo 3 products, flash code valid during
 the live. IG has no native live product tags anymore, so the sell is "comment DROP for the link" (keyword-to-DM) + a pinned
-comment. Promo: I schedule announce/teaser/countdown/reminder in WoopSocial. I go live in-app, greet by name, drop the keyword.
-After: I cut 4 clips (captions-and-clipping), schedule them + a replay. WoopSocial never "runs" the live -- I do.
+comment. Promo: I schedule announce/teaser/countdown/reminder in OMA. I go live in-app, greet by name, drop the keyword.
+After: I cut 4 clips (captions-and-clipping), schedule them + a replay. OMA never "runs" the live -- I do.
 ```
 
 ## Worked example 2 - B2B founder, LinkedIn Live (warm studio voice)
 ```
 A monthly LinkedIn Live AMA. We collect questions in advance, prep a loose run-of-show, and schedule the promo + reminder through
-WoopSocial. The founder hosts it live -- greeting people, answering by name, recapping for late joiners. Afterward we turn the
+OMA. The founder hosts it live -- greeting people, answering by name, recapping for late joiners. Afterward we turn the
 recording into a few short clips and a recap post, scheduled out over the next two weeks -- one conversation, a fortnight of content. No invented view counts.
 ```
 
-Both: platform/goal scoped; run-of-show + tech ready; promo scheduled via WoopSocial; the live run natively by a human
+Both: platform/goal scoped; run-of-show + tech ready; promo scheduled via OMA; the live run natively by a human
 (engagement + shopping native); the recording repurposed into scheduled clips; viewer numbers never fabricated.

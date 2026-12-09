@@ -57,7 +57,7 @@ for time-strapped founders — and the recommendation algorithm categorizes it c
 - **No keyword stuffing** — natural language, primary keyword once or twice; spam dilutes your signal.
 - **Evergreen compounds** — the payoff builds over months; it's not a one-post trick.
 - **GEO is separate** — getting cited by ChatGPT/Google AI is `ai-search-optimization`'s job.
-- **No WoopSocial analytics** — WoopSocial publishes the optimized content; the search read-out comes
+- **No the campaign's analytics** — OMA publishes the optimized content; the search read-out comes
   from native platform insights (+ Search Console/UTMs).
 
 ---

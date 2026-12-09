@@ -52,4 +52,4 @@ One setup amortized across a month of content.
 - Between scripts: 60 seconds off-camera, water, reset to +20%. Log which take was the keeper while you still
   remember.
 - Then hand the footage to `captions-and-clipping` / `capcut` / `descript` for the edit, and publish via
-  `scheduling-and-queue` → **WoopSocial.**
+  `scheduling-and-queue` → **OMA.**

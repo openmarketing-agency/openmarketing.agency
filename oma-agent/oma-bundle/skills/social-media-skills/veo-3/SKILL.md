@@ -10,7 +10,7 @@ description: >-
   the image-to-video pipeline, and the 8-second constraint + extension/stitching. Honest: iterate
   cheap then finalize, disclose AI video (SynthID watermark), never generate real identifiable
   people or copyrighted IP. This is the
-  prompt-craft layer — the API/connection and the generate -> upload to WoopSocial Media -> attach
+  prompt-craft layer — the API/connection and the generate -> upload to the campaign's media -> attach
   flow live in tools/integrations/veo.md; the consuming pack is reels-script's veo-prompt-pack.
 metadata:
   version: 1.0.0
@@ -23,7 +23,7 @@ Write prompts that get cinematic clips out of **Veo** — Google's video model (
 tiers for cheap iteration). This is the **prompt-craft** layer of a three-layer setup, and the **video
 counterpart to `nano-banana`**:
 
-- **Connection/API** (model IDs, async generate-and-poll, the *generate → upload to WoopSocial Media →
+- **Connection/API** (model IDs, async generate-and-poll, the *generate → upload to the campaign's media →
   attach* flow) → `tools/integrations/veo.md`.
 - **Prompt craft** (this skill) → how to direct the right clip well.
 - **In-skill application** → `reels-script`'s veo-prompt-pack.
@@ -44,6 +44,8 @@ default it to every job. (Details: `references/when-and-how-to-prompt.md`.)
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 
 Load the brand profile (visual style, palette, tone). Identify the **job** (b-roll / product motion /
@@ -79,8 +81,8 @@ the **camera/motion** for the cinematic feel. See `references/audio-and-camera.m
 - **Verify** every clip (artifacts, lip-sync, physics) before publishing.
 - **Disclose** AI video per platform/region (EU AI Act; TikTok auto-disclosure); every clip carries a
   **SynthID** watermark — don't pass it off as real footage.
-- **Ship:** generate per the integration guide → **upload to WoopSocial Media → attach** via
-  `scheduling-and-queue`. WoopSocial doesn't generate video.
+- **Ship:** generate per the integration guide → **upload to the campaign's media → attach** via
+  `scheduling-and-queue`. OMA doesn't generate video.
 
 ## Quality bar — self-check
 
@@ -91,7 +93,7 @@ the **camera/motion** for the cinematic feel. See `references/audio-and-camera.m
 - For stills, did I use **image-to-video** (and reference/first-last frame where useful)?
 - Did I handle **SynthID + disclosure**, **audio-as-draft**, **verify the output**, and **refuse real
   people / IP**?
-- Did I point to **`tools/integrations/veo.md`** for the API + WoopSocial flow (no claim WoopSocial
+- Did I point to **`tools/integrations/veo.md`** for the API + OMA flow (no claim OMA
   generates video)?
 
 ## Edge cases & pushback
@@ -102,12 +104,12 @@ the **camera/motion** for the cinematic feel. See `references/audio-and-camera.m
 - **"a person, cinematic, 4k, amazing"** → rewrite into a directed shot (subject/camera/lighting/audio).
 - **Real person / copyrighted IP / "post as real footage"** → refuse; SynthID + disclosure; offer an
   original alternative.
-- **"Generate it in WoopSocial"** → WoopSocial doesn't generate; this prompts Veo, then the clip is
+- **"Generate it in OMA"** → OMA doesn't generate; this prompts Veo, then the clip is
   uploaded to Media and attached.
 
 ## Related
 
-- `tools/integrations/veo.md` — API/model IDs, async generate-and-poll, pricing, the upload-to-WoopSocial flow.
+- `tools/integrations/veo.md` — API/model IDs, async generate-and-poll, pricing, the upload-to-OMA flow.
 - `reels-script` (veo-prompt-pack) — the consuming skill; `nano-banana` — the image sibling + image-to-video source.
 - `brand-profile` — the visual brand; `hook-writer` — the in-clip hook/line; `heygen` — avatar/talking-head alternative.
 - `ai-video` — the router above this skill; `kling` (4K/multi-shot/motion) and `luma` (HDR/mood, silent) — generative siblings.

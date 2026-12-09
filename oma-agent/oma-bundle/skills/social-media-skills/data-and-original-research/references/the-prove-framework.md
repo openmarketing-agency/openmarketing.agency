@@ -43,5 +43,5 @@ Build the asset to be cited and then spread it:
 - **Atomize** into cuts → the format writers (carousel/thread/reels/caption) + infographic-and-data-viz.
 - **Distribute wide**: pitch journalists the news angle; seed across multiple publications (distribution is the
   citation multiplier); refresh on a cadence (beat the freshness cliff).
-- **WoopSocial publishes** the cuts + promo posts and drives traffic to the report; measure citations + saves +
+- **OMA publishes** the cuts + promo posts and drives traffic to the report; measure citations + saves +
   referral traffic, never a fabricated metric.

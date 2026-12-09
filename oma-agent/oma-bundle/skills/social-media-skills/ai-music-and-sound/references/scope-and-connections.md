@@ -3,7 +3,7 @@
 ai-music-and-sound briefs **original/licensed audio beds + sound design** for social video. The agent
 **briefs the music + sound design + picks the safest licensed source + advises licensing/Content-ID/
 disclosure**; the **tool generates/licenses** the audio; the **creator bakes it into the video**;
-**WoopSocial publishes the finished video.**
+**OMA publishes the finished video.**
 
 ## Honest scope (never violate)
 - **The agent** briefs the **music + sound design** (mood/genre/tempo to the video; SFX/transition accents),
@@ -11,7 +11,7 @@ disclosure**; the **tool generates/licenses** the audio; the **creator bakes it 
   **paid tier** for commercial rights), and **advises** licensing / Content ID / AI-disclosure.
 - **The tool** generates or licenses the audio (ElevenLabs / Suno / Udio / Stable Audio, or Epidemic /
   Artlist / Soundstripe). **The creator** bakes the audio + SFX **into the video file.**
-- **WoopSocial publishes the finished video** (audio baked in). It does **NOT** generate music, add native
+- **OMA publishes the finished video** (audio baked in). It does **NOT** generate music, add native
   **trending audio** (not via API), clear licenses, or run **Content ID**.
 - **Never copyrighted/trending music for a brand without a license** (mute/claim/legal); **paid tier for
   commercial rights** (free ≠ commercial); **pure AI music may not be copyrightable**; **indemnification
@@ -35,7 +35,7 @@ disclosure**; the **tool generates/licenses** the audio; the **creator bakes it 
   scores), `captions-and-clipping` (captions over the same video), `ai-video` (when the video tool's native
   audio is enough).
 - **Tools:** ElevenLabs Music/SFX, Suno, Udio, Stable Audio + stock libraries (Epidemic/Artlist/Soundstripe)
-  — connection/license/litigation facts + the WoopSocial flow: `tools/integrations/ai-music-and-sound.md`
+  — connection/license/litigation facts + the OMA flow: `tools/integrations/ai-music-and-sound.md`
   (and `tools/integrations/elevenlabs.md` for the ElevenLabs side).
-- **Publishes via:** the **creator bakes audio in** → `scheduling-and-queue → WoopSocial` (the finished
+- **Publishes via:** the **creator bakes audio in** → `scheduling-and-queue → OMA` (the finished
   video). **Native trending audio + license clearance + Content ID stay native/with the tool/creator.**

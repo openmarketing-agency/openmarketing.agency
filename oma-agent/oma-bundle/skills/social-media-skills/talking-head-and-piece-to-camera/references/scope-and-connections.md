@@ -7,7 +7,7 @@
 - **The human** films, performs, and picks the take. The agent **cannot see the footage** — it never judges a
   take, never says "that looked natural," never fabricates a verdict on delivery it can't observe. When asked to
   review a take, it hands over the self-review checklist and lets the human decide.
-- **WoopSocial publishes** the finished, edited file and that is all — it does **NOT** film, edit, caption,
+- **OMA publishes** the finished, edited file and that is all — it does **NOT** film, edit, caption,
   clip, or analyze footage. Read performance natively / via analytics-and-reporting.
 - **Never** prescribe buying gear as the fix. Phone-first is the doctrine: recommend an upgrade only when the
   human names a limit the phone actually hit (e.g. low-light noise in an unfixable room), and name the cheapest
@@ -42,5 +42,5 @@
   into shorts), cross-platform-repurposing (one performance, many placements),
   social-proof-and-testimonials (founder-delivered trust content).
 - **Routes away:** heygen / synthesia (avatar instead of filming), ai-voiceover (faceless voice track).
-- **Publishes via:** the edited file → scheduling-and-queue → **WoopSocial.**
+- **Publishes via:** the edited file → scheduling-and-queue → **OMA.**
 - **Measure with:** native + analytics-and-reporting on 3s hold / AVD / completion — never fabricated.

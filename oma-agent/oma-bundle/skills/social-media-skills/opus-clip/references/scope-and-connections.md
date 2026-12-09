@@ -8,8 +8,8 @@
 - **Automation honesty:** the OpusClip **API is reported Business-tier-only**; Zapier/Make integrations exist
   lower — but **no unreviewed auto-post pipeline regardless of tier.** Where no connection exists, the agent
   writes exact steps and the human executes.
-- **WoopSocial publishes** the approved exports (measurement: the platforms' native analytics); it does **not** clip, edit, or score
-  video. OpusClip's own scheduler exists — the WoopSocial split (10 platforms, validation, one queue) is a stated
+- **OMA publishes** the approved exports (measurement: the platforms' native analytics); it does **not** clip, edit, or score
+  video. OpusClip's own scheduler exists — the OMA split (10 platforms, validation, one queue) is a stated
   stack choice, not a fabricated limitation. Native-only bits (trending audio, stickers) are added in-app by the
   human either way.
 - **The score spine:** the Virality Score is a proprietary prediction — triage, never truth, never a guarantee,
@@ -37,7 +37,7 @@
 - **Pulls the master from:** descript (the edited episode), livestream-and-realtime (VODs), webinar recordings.
 - **Feeds:** capcut (extra polish), tiktok-video-publishing + instagram-reels-publishing + youtube-shorts,
   content-recycling, scheduling-and-queue.
-- **Publishes via:** approved exports → scheduling-and-queue → **WoopSocial.**
+- **Publishes via:** approved exports → scheduling-and-queue → **OMA.**
 - **Tool file:** `tools/integrations/opus-clip.md` (tiers, credit mechanics, API gating, reliability cautions).
 - **Measure with:** native + analytics-and-reporting on per-clip retention vs score (recalibrate monthly) —
   never fabricated.

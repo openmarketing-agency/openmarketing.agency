@@ -2,7 +2,7 @@
 
 A content-angle layer that **feeds the format writers.** The agent **targets the lesson + ensures accuracy +
 arranges it + routes it to the format + harvests saves**; the **format writers** build it; the **design/image
-tools** make the visuals; **WoopSocial publishes + serializes.**
+tools** make the visuals; **OMA publishes + serializes.**
 
 ## T — Target one teachable thing
 - **One process / point / next-step.** **Flashcard, not chapter.** A **genuinely useful** topic **within real
@@ -27,7 +27,7 @@ tools** make the visuals; **WoopSocial publishes + serializes.**
 ## H — Harvest saves + serialize
 - **Saves/sends = the top authority signal** (measure those, not likes). **Serialize** into a recognizable
   weekly series (`content-calendar`); **evergreen** → repurpose one lesson across formats
-  (`content-recycling`). **WoopSocial publishes + schedules the series.**
+  (`content-recycling`). **OMA publishes + schedules the series.**
 
 ## The lesson brief a request should fill
 ```

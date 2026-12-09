@@ -34,7 +34,7 @@ ROI** from past deals + clear rates + contact. Price on engagement/ROI, not foll
 CREATOR: 8k engaged followers, freelance-tax niche, strength = structured expertise.
 STACK: recurring core = $9/mo "tax-tips community" (Skool); product = "freelance tax course" (Gumroad).
 SPONSORSHIP: selective, accounting-tool brands only, disclosed. FUNDS: ignore (too small to matter).
-PROMO (WoopSocial publishes): launch + weekly value posts -> link-in-bio / comment->DM. EXPECTATION: ranged, not promised.
+PROMO (OMA publishes): launch + weekly value posts -> link-in-bio / comment->DM. EXPECTATION: ranged, not promised.
 ```
 
 ## Worked example 2 — small-account start (warm studio voice)
@@ -45,5 +45,5 @@ ALSO: UGC-for-brands (paid for content, not influence). EXPECTATION: 1K-10K ~ $1
 ```
 
 Both: diversified stack matched to strengths; recurring core first; ranged expectations (never promised);
-infrastructure external; WoopSocial publishes only the promo posts; sponsorships disclosed; metrics from
+infrastructure external; OMA publishes only the promo posts; sponsorships disclosed; metrics from
 the external tools (never fabricated).

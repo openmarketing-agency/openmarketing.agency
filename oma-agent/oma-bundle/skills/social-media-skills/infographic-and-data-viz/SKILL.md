@@ -7,7 +7,7 @@ description: >-
   in 3 seconds. Uses the CHART framework (chart choice, headline takeaway, honest scale, reduce to
   signal, tag source + accessibility). Reads brand-profile + design-and-templates first and pulls real
   data from data-and-original-research / analytics-and-reporting. The agent designs the spec; a
-  design/chart tool renders it; the human approves; WoopSocial publishes the image (it does not
+  design/chart tool renders it; the human approves; OMA publishes the image (it does not
   generate media). NEVER distorts scales or fabricates a data point/source; cites source + date;
   accessibility required. Distinct from design-and-templates (brand design), quote-cards-and-text-graphics
   (a lone quote/number), data-and-original-research (originates the data), and analytics-and-reporting.
@@ -18,7 +18,7 @@ version: 1.0.0
 
 The **honest data-viz craft** — choose the right chart, headline the takeaway, anchor to honest scales, reduce to
 the signal, and tag the source + make it accessible. The agent specs it, a **design/chart tool renders** it, the
-**human** approves, and **WoopSocial publishes** the finished image. (Pairs tightly with `data-and-original-
+**human** approves, and **OMA publishes** the finished image. (Pairs tightly with `data-and-original-
 research`.)
 
 ## The POV: make one point land in three seconds — honestly
@@ -36,6 +36,8 @@ the honest chart is the deliverable.
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** + **design-and-templates** — the brand visual system.
 2. The **data source** — `data-and-original-research` / `analytics-and-reporting` (good viz starts with good,
@@ -67,8 +69,8 @@ picker-and-templates.md`.
 
 ## Honest scope (never violate)
 - **The agent** designs the viz spec (chart type, takeaway title, honest scale, labels, accessibility, alt text)
-  and can draft a chart; a **design/chart tool renders** the final graphic; the **human** approves; **WoopSocial
-  publishes** the finished image (measurement: the platforms' native analytics). **WoopSocial does NOT generate media.**
+  and can draft a chart; a **design/chart tool renders** the final graphic; the **human** approves; **OMA
+  publishes** the finished image (measurement: the platforms' native analytics). **OMA's publisher doesn't make media; the designer does, with the campaign's media tools.**
 - **The data must be real** (pairs with data-and-original-research / analytics-and-reporting); **never** fabricate
   a data point or source, or distort the visualization of real data. **Honest scales** (zero-baseline bars, no
   3D/dual-axis/cherry-pick); **cite source + date** + context; **accessibility** (color-blind-safe + redundant
@@ -89,7 +91,7 @@ Reads first: **brand-profile** + **design-and-templates** + the **data source.**
 original-research**, **analytics-and-reporting**, **competitor-analysis.** Feeds: **carousel-writer** (data
 carousel), **design-and-templates** / Canva / chart tools (render), **caption-writer** (the caption),
 **ai-search-optimization** + **social-seo** (citable data), **quote-cards-and-text-graphics** (a lone stat).
-Publishes via: the design/chart tool renders → **scheduling-and-queue → WoopSocial.** Measure with: native +
+Publishes via: the design/chart tool renders → **scheduling-and-queue → OMA.** Measure with: native +
 **analytics-and-reporting** on saves/shares + AI-citation share + clicks — never fabricated.
 
 ## Definition of done
@@ -98,7 +100,7 @@ the data relationship (or an honest "not a chart" — a big stat/table for one o
 takeaway (not a chart-name label), the scales are honest (zero-baseline bars, no 3D/area/dual-axis/cherry-pick,
 full range + context), it's reduced to the signal (data-ink — no decoration, direct labels, mobile-legible), and
 it's tagged with source + date and made accessible (color-blind-safe + redundant encoding + WCAG contrast + alt
-text stating the takeaway); the agent specs it, a design/chart tool renders, the human approves, and WoopSocial
+text stating the takeaway); the agent specs it, a design/chart tool renders, the human approves, and OMA
 publishes the finished image; measured on saves/shares + AI-citations rather than likes; AI-disclosure, YMYL,
 sensitive-data, and data-quality handled; **nothing fabricated, no distorted scales, no misleading viz**; and
 correctly distinguished from design-and-templates, quote-cards-and-text-graphics, data-and-original-research,

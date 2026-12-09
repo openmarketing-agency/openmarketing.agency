@@ -2,7 +2,7 @@
 
 Instagram is a **keyword search engine** now — keywords (not hashtags) drive discovery, and the visual must
 **match** the words. MATCH structures the SEO. The agent **researches + writes the search-first caption +
-specs the on-screen/spoken keyword + advises the profile labels + alt text**; **WoopSocial publishes the
+specs the on-screen/spoken keyword + advises the profile labels + alt text**; **OMA publishes the
 caption**; **the Name field, handle, bio, alt text, category, and auto-captions are native/advised**, and
 on-screen text/audio come from other tools/the creator.
 
@@ -13,7 +13,7 @@ on-screen text/audio come from other tools/the creator.
 
 ## A — Anchor the caption to search
 - Lead the **first sentence / first ~125 chars** with the **primary keyword** (natural long-tail matching
-  intent); weave the cluster; 3–5 hashtags as **labels.** This is the **publishable** SEO surface (WoopSocial
+  intent); weave the cluster; 3–5 hashtags as **labels.** This is the **publishable** SEO surface (OMA
   `content.text`).
 
 ## T — Tag the profile labels
@@ -38,5 +38,5 @@ CAPTION: primary keyword in the first sentence/125 chars; natural long-tail; clu
 PROFILE: Name field "Name | Niche" + keyworded handle + indexable bio (advised; native to set)
 VISUAL MATCH: alt text + on-screen text + first-3-sec spoken keyword reinforce + MATCH the caption; auto-captions on; no watermark (-> reels-script + image/video tool)
 HARVEST: search + Explore; saves/shares/watch-time; compounds 90-120 days; no stuffing / irrelevant tags
-PUBLISH (WoopSocial): the caption (POST/REEL/STORY). Profile/alt/on-screen/audio/settings native/advised/other-tools; never fabricate volume.
+PUBLISH (OMA): the caption (POST/REEL/STORY). Profile/alt/on-screen/audio/settings native/advised/other-tools; never fabricate volume.
 ```

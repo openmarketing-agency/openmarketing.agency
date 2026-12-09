@@ -6,7 +6,7 @@
 - **The human sources the real proof and secures consent/rights** — gathers the reviews/testimonials/UGC, gets
   permission (and separate paid-use rights), runs any review-request program. The agent **never invents a
   testimonial, review, result, rating, or face, and never AI-generates a "customer."**
-- **WoopSocial publishes** the finished proof content (measurement: the platforms' native analytics). It does **not** collect
+- **OMA publishes** the finished proof content (measurement: the platforms' native analytics). It does **not** collect
   reviews, run a testimonial-capture tool, verify authenticity, or judge proof.
 - **Never** fabricate/inflate/suppress; **disclose** material connections; **consent + likeness rights** before
   featuring anyone (real or AI lookalike); **never guarantee** conversions or virality.
@@ -37,6 +37,6 @@
 - **Feeds:** the format writers (cuts), design-and-templates (the graphic), storytelling-and-narrative (proof as
   story), social-selling-and-dm + lead-magnets-and-funnels + email-and-newsletter (placement), voice-builder for
   the caption voice, campaign-and-launch-planning (proof in launches).
-- **Publishes via:** the format writer's output → scheduling-and-queue → **WoopSocial.**
+- **Publishes via:** the format writer's output → scheduling-and-queue → **OMA.**
 - **Measure with:** native + analytics-and-reporting on saves/shares/comments + clicks/profile visits — never
   fabricated.

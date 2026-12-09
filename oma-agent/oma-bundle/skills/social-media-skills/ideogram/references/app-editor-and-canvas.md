@@ -47,6 +47,6 @@ Set the aspect ratio. Verify spelling; disclose AI; finish complex layouts in Ca
 ## The Ideogram → Canva finishing workflow
 
 A common, honest pro pattern: generate the **typographic image** in Ideogram → drop into **Canva/Figma**
-to composite with exact logos, legal text, and precise layout → export → **upload to WoopSocial Media →
-attach to the post** (`tools/integrations/ideogram.md` + `scheduling-and-queue`). WoopSocial publishes;
+to composite with exact logos, legal text, and precise layout → export → **upload to the campaign's media →
+attach to the post** (`tools/integrations/ideogram.md` + `scheduling-and-queue`). OMA publishes;
 it doesn't generate.

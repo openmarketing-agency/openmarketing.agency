@@ -2,7 +2,7 @@
 
 podcast-and-audiograms is the **audio→social pipeline** — clip the best moments (retention-led), brand +
 caption them, CTA back to the full episode. The agent **plans + briefs + writes hooks/CTAs + plans the
-cadence**; a **clip/audiogram tool** produces the clips; **WoopSocial publishes the finished clips/audiograms
+cadence**; a **clip/audiogram tool** produces the clips; **OMA publishes the finished clips/audiograms
 on a schedule**; the **full episode lives on the podcast host.**
 
 ## Honest scope (never violate)
@@ -11,7 +11,7 @@ on a schedule**; the **full episode lives on the podcast host.**
   cross-platform cadence.**
 - **A clip tool** (Opus Clip/Choppity/Descript/Kapwing) or **audiogram tool** (Headliner/Podsqueeze) produces
   the clips; **the creator finalizes** them.
-- **WoopSocial publishes the finished clips/audiograms on a schedule.** It does **NOT** record/edit/transcribe
+- **OMA publishes the finished clips/audiograms on a schedule.** It does **NOT** record/edit/transcribe
   the podcast, **generate clips/audiograms**, **host the podcast** (Spotify/Apple/RSS), or pull **retention
   analytics.**
 - **Captions are non-optional** (85% sound-off); **strategic CTA** back to the full episode; **the full
@@ -38,6 +38,6 @@ on a schedule**; the **full episode lives on the podcast host.**
   tools**; **captions-and-clipping**/`clipping.md` (video-clip burn-in), **design-and-templates** (audiogram
   templates + quote cards), **carousel-writer** (a moment → carousel), **email-and-newsletter** (episode →
   newsletter), **social-seo**/`youtube-publishing-and-metadata` (titles/keywords).
-- **Publishes via:** the **finished clips/audiograms** → `scheduling-and-queue → WoopSocial` (across platforms
+- **Publishes via:** the **finished clips/audiograms** → `scheduling-and-queue → OMA` (across platforms
   on a cadence). **Reuse:** `content-recycling`/`cross-platform-repurposing`. **Measure with:** native +
   `analytics-and-reporting` (never fabricated). **The full episode stays on the podcast host.**

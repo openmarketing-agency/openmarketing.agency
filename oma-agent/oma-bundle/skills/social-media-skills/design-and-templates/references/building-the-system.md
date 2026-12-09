@@ -31,7 +31,7 @@ Pinterest pin          2:3 1000x1500 -> pinterest-pin-design
 ## Production workflow (non-designer, minutes)
 ```
 brand kit (once) -> pick the template -> swap text + image -> Magic Resize to other platforms ->
-export -> the finished asset enters the WoopSocial flow (scheduling-and-queue -> WoopSocial publishes it).
+export -> the finished asset enters the OMA flow (scheduling-and-queue -> OMA publishes it).
 Generated image needed? -> image-prompt (ideogram/nano-banana) or Dream Lab/Firefly -> place in the template.
 ```
 
@@ -39,15 +39,15 @@ Generated image needed? -> image-prompt (ideogram/nano-banana) or Dream Lab/Fire
 ```
 Brand kit: 3 colors, 2 fonts, logo, one grid. Six templates, that's it -- quote card, carousel frame, launch card, Reel cover,
 Pin, story. I keep them in a Canva Brand Kit. New post = swap text + image, Magic Resize, export. 80% on-brand in two minutes.
-Hero launch graphic I brief in nano-banana + finish by hand. WoopSocial posts the finished files. No 40-template library I'll never touch.
+Hero launch graphic I brief in nano-banana + finish by hand. OMA posts the finished files. No 40-template library I'll never touch.
 ```
 
 ## Worked example 2 - bookkeeping studio (warm studio voice)
 ```
 We start from the brand-profile -- warm palette, one friendly heading font -- and turn it into a small kit, then five gentle
 templates for the things we actually post weekly (a tip card, a client-win card, a carousel frame, a Reel cover, a Pin). Each
-one has a single focal point and reads on a phone. We swap the words and a photo, resize, and hand the finished image to WoopSocial -- one small, repeatable step.
+one has a single focal point and reads on a phone. We swap the words and a photo, resize, and hand the finished image to OMA -- one small, repeatable step.
 ```
 
 Both: brand kit first; a small named set mapped to real needs; one focal point + mobile-legible; swap-and-resize workflow;
-image tools for generated/hero imagery; the finished asset enters the WoopSocial flow; ~80% on-brand fast, human finishes the hero.
+image tools for generated/hero imagery; the finished asset enters the OMA flow; ~80% on-brand fast, human finishes the hero.

@@ -6,7 +6,7 @@ description: >-
   testimonials, post reviews, turn happy customers or a case study into content, reshare UGC, build
   social proof, or add proof at a decision point. Uses the VOUCH framework. Reads
   brand-profile + audience-research first. The agent curates + frames REAL proof, matched to the
-  buyer objection; the human sources the proof and secures consent/rights; WoopSocial publishes.
+  buyer objection; the human sources the proof and secures consent/rights; OMA publishes.
   Feeds the format writers, design-and-templates, and the placement skills. NEVER fabricate,
   AI-generate, inflate, or deceptively suppress reviews/testimonials; disclose paid/gifted/insider
   connections (FTC); get consent + likeness rights; never guarantee conversions. Distinct from
@@ -18,7 +18,7 @@ version: 1.0.0
 # social-proof-and-testimonials
 
 The **proof content type** — vet real proof, match it to the objection, unearth the specifics, cast the customer
-as the hero, and hand it across formats + placements. The **format writers** turn it into cuts, **WoopSocial
+as the hero, and hand it across formats + placements. The **format writers** turn it into cuts, **OMA
 publishes**, and proof gets placed where doubt is highest.
 
 ## The POV: the best content is the content you don't write — if it's real and specific
@@ -36,6 +36,8 @@ specific — never inventing it.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 1. **brand-profile** — the real proof points / results you actually hold.
 2. **audience-research** — the specific objections the proof must dissolve.
 
@@ -51,7 +53,7 @@ In this collection, the brand profile, voice, and audience (`brand-profile`, `vo
 - **C — Cast the customer as the hero:** frame it as their transformation (stuck → turning point → result); you're
   the guide (hands to `storytelling-and-narrative`), not bragging.
 - **H — Hand it across formats + placements:** quote/stat card, results carousel, video testimonial, UGC reshare
-  (with rights) → the format writers; place at decision points; WoopSocial publishes.
+  (with rights) → the format writers; place at decision points; OMA publishes.
 
 ## The reality (verify-quarterly)
 Peers out-trust brands (~92%, Nielsen); ~60–68% call UGC the most authentic content vs ~16% for branded (Stackla/
@@ -66,7 +68,7 @@ and two worked examples: `references/proof-types-and-templates.md`.
 
 ## Honest scope (never violate)
 - **The agent** curates + frames **real** proof; the **human sources it and secures consent/rights**;
-  **WoopSocial publishes** (measurement: the platforms' native analytics). It does **NOT** collect reviews, run a testimonial tool,
+  **OMA publishes** (measurement: the platforms' native analytics). It does **NOT** collect reviews, run a testimonial tool,
   verify authenticity, or judge proof.
 - **Never** fabricate, AI-generate, inflate, or deceptively suppress reviews/ratings/testimonials; **disclose**
   paid/gifted/insider connections (FTC); **consent + likeness rights** before featuring anyone (real or AI
@@ -87,7 +89,7 @@ Reads first: **brand-profile** + **audience-research.** Pulls true material from
 **behind-the-scenes-and-founder**, customer reviews/case studies. Feeds: the **format writers** (cuts),
 **design-and-templates** (the graphic), **storytelling-and-narrative** (proof as story), **social-selling-and-dm**
 + **lead-magnets-and-funnels** + **email-and-newsletter** (placement), **campaign-and-launch-planning** (proof in
-launches). Publishes via: the format writer's output → **scheduling-and-queue → WoopSocial.** Measure with: native
+launches). Publishes via: the format writer's output → **scheduling-and-queue → OMA.** Measure with: native
 + **analytics-and-reporting** on saves/shares/comments + clicks/profile visits — never fabricated.
 
 ## Definition of done
@@ -95,7 +97,7 @@ Proof content built on REAL, consented customer material (review/testimonial/UGC
 authenticity and permission (with separate rights for paid use), matched to the specific objection it dissolves,
 made concrete (a real number/before-after, a face + first name), cast as the customer's transformation with the
 brand as guide, kept credible by preserving honest mixed/negative notes rather than a fake-perfect wall; routed
-to the right format writers and placed at decision points; published via WoopSocial and measured on
+to the right format writers and placed at decision points; published via OMA and measured on
 saves/shares/comments + clicks rather than likes; FTC compliance handled (no fake/AI/inflated/suppressed proof,
 material connections disclosed), YMYL and likeness/consent handled; **nothing fabricated**; and correctly
 distinguished from ugc-and-influencer, storytelling-and-narrative, and data-and-original-research.

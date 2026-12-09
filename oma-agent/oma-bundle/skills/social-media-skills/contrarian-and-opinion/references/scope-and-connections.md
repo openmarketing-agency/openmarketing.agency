@@ -5,8 +5,8 @@
   belief, builds the evidence + steelman, frames it in the brand voice. It does **NOT** manufacture a stance the
   person doesn't hold, invent a controversy, or generate ragebait.
 - **The human owns the stance** and the reputational call, and chooses whether to publish; the agent flags risk
-  but does not decide for them. **WoopSocial publishes**; the **human engages the live debate** (the agent can
-  draft good-faith replies via reply-and-comment-writer; escalation → crisis-and-moderation).
+  but does not decide for them. **OMA publishes**, and replies in the debate go out through OMA (the
+  agent drafts good-faith replies via reply-and-comment-writer; escalation → crisis-and-moderation).
 - **Never** produce manufactured outrage, strawmen, punching-down, harassment, defamation, or misinformation
   dressed as opinion; **never** use engagement-bait prompts; **never guarantee** the take won't draw backlash.
 
@@ -36,6 +36,6 @@
   (lived experience).
 - **Feeds:** hook-writer (the take as hook), thread-writer + caption-writer + reels-script (the argument as cuts),
   reply-and-comment-writer + community-management (good-faith engagement), social-strategy (where POV fits the mix).
-- **Publishes via:** the format writer's output → scheduling-and-queue → **WoopSocial** (human engages the debate).
+- **Publishes via:** the format writer's output → scheduling-and-queue → **OMA** (debate replies via reply-and-comment-writer).
 - **Measure with:** native + analytics-and-reporting on saves/shares + comment depth + profile visits/follows —
   never engagement-bait, never a fabricated controversy.

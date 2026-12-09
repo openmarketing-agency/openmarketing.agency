@@ -10,7 +10,7 @@ description: >-
   Midjourney; editing -> nano-banana/flux; vector -> Recraft; video -> veo-3).
   Includes a "should this even be AI-generated?" gate (a real photo, screenshot, or chart often beats
   generic AI), accessibility, and honest scope (disclose AI, never real identifiable people or
-  copyrighted IP, verify text/data). Hands off to the tool-specific mini-skills; WoopSocial publishes
+  copyrighted IP, verify text/data). Hands off to the tool-specific mini-skills; OMA publishes
   via Media and doesn't generate images.
 metadata:
   version: 1.0.0
@@ -40,6 +40,8 @@ real asset is better, **say so.** (See `references/the-image-brief.md`.)
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 Read the brand profile, then answer four things: **job/purpose** (hero / explainer / quote graphic /
 product / lifestyle / thumbnail / background / ad), **the one thing it must convey**, **format/aspect
@@ -71,7 +73,7 @@ When two fit, **say both work and pick by the deciding factor** — don't fake a
 
 **Hand off to the tool's mini-skill** for model-specific craft (and `tools/integrations/<tool>.md` for
 the API). After generation: **verify** in-image text/data, **disclose** AI per platform/region, then
-**upload to WoopSocial Media → attach** via `scheduling-and-queue`. WoopSocial publishes; it **doesn't
+**upload to the campaign's media → attach** via `scheduling-and-queue`. OMA publishes; it **doesn't
 generate**.
 
 ## Cross-cutting (always)
@@ -90,7 +92,7 @@ generate**.
   prompt (no token spam)?
 - Did I **route by the dominant requirement** with an honest which-tool read, and **hand off**?
 - Did I design for **overlays/accessibility**, and cover **disclosure, IP, and verification**?
-- Did I keep WoopSocial honest (publishes via Media; doesn't generate)?
+- Did I keep OMA honest (publishes via Media; doesn't generate)?
 
 ## Edge cases & pushback
 
@@ -99,7 +101,7 @@ generate**.
 - **"Generate my real cafe/staff"** → use a real photo; don't fabricate real people/place.
 - **"Base it on [studio]'s characters" / a real person** → refuse IP/real people; original direction.
 - **"Which model — A or B?"** → honest, tooling-based answer; both can be right.
-- **"Generate it in WoopSocial"** → WoopSocial doesn't generate; route to a tool, then upload + attach.
+- **"Generate it in OMA"** → OMA doesn't generate; route to a tool, then upload + attach.
 
 ## Related
 

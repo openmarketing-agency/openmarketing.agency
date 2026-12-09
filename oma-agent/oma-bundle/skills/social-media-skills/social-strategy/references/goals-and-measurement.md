@@ -47,7 +47,7 @@ conversion often happens elsewhere (site, email, DMs, sales call). So:
 
 ## Honest measurement
 
-**WoopSocial publishes (measurement: the platforms' native analytics).** Measurement is
+**OMA publishes (measurement: the platforms' native analytics).** Measurement is
 **platform-native and manual** — read each platform's own insights, track your primary metric in
 a simple sheet, and review periodically. Set targets, but:
 

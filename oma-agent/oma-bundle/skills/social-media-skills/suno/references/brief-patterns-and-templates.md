@@ -37,5 +37,5 @@ around." — brief-first, curation, one theme reused.
 Generate anything commercial on the free tier · assume upgrading fixes old tracks · treat commercial rights as
 copyright ownership · expect indemnification · clone a real artist's voice or fake a collab · prompt artist
 names for commercial work while litigation is live · skip the DDEX AI flag at distribution · register pure-AI
-works with PROs · leave keepers unarchived with deprecation scheduled · claim WoopSocial generates or attaches
+works with PROs · leave keepers unarchived with deprecation scheduled · claim OMA generates or attaches
 audio.

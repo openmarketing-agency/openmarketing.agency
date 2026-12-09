@@ -46,5 +46,5 @@ If tax season still feels like dread for you, what's the part that scares you mo
 
 ## Never
 Open with an announcement/greeting · over-format into AI-slop · pad to a character count · fabricate a stat or
-story · use 'comment YES / like & share' bait · claim WoopSocial natively threads · bury the best line at the
+story · use 'comment YES / like & share' bait · claim OMA natively threads · bury the best line at the
 bottom.

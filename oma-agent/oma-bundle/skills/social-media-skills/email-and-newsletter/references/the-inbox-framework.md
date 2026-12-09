@@ -2,7 +2,7 @@
 
 A platform rents you attention; a newsletter is the audience layer you **own**. INBOX builds it: a
 focused, owned list grown from social, run across email (habit) and web (discovery), and looped back into
-social. The agent strategizes + drafts; the **ESP is external + human-run**; WoopSocial **publishes the
+social. The agent strategizes + drafts; the **ESP is external + human-run**; OMA **publishes the
 social side.**
 
 ## I — Identify the one problem/audience

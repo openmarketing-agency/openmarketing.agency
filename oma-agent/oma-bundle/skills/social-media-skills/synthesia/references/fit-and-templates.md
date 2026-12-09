@@ -42,4 +42,4 @@ touch Generate. One render each since. One small step: print the script, read it
 Use an avatar where trust content belonged · create an avatar of anyone without verified consent · fake a
 celebrity/competitor presenter · skip the AI-disclosure label · paste essay prose into the script box ·
 generate before the copy is locked · promise same-hour delivery on a live deadline · assume SCORM/translation
-is on your tier · claim WoopSocial generates avatars.
+is on your tier · claim OMA generates avatars.

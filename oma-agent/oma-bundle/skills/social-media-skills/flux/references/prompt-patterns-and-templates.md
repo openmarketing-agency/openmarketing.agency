@@ -43,4 +43,4 @@ Ship the first roll unreviewed · self-host [dev] for client/commercial services
 the filter/manual-review obligation on [dev] deployments · use a real person's likeness (real or AI lookalike)
 without permission · clone a competitor's ad/trade dress · strip provenance metadata · trust rendered text
 without character-level verification · invent stats for an "infographic" (route data viz to
-infographic-and-data-viz) · claim WoopSocial generates images.
+infographic-and-data-viz) · claim OMA generates images.

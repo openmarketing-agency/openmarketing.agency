@@ -7,7 +7,7 @@
   pretended automation, and **no unreviewed auto-publish** — the human judges every clip.
 - **The human judges every render** — the agent can't see video and never fabricates "that shot works";
   multi-shot sets get a side-by-side drift review.
-- **WoopSocial publishes** the finished exports (measurement: the platforms' native analytics); it does **not** generate or edit
+- **OMA publishes** the finished exports (measurement: the platforms' native analytics); it does **not** generate or edit
   video.
 - **The rights spine:** free tier = watermarked, non-commercial; the uncontested commercial floor is the
   Plus-level plan (tier structures conflict across sources and two generations of plans coexist — **verify
@@ -39,6 +39,6 @@
 - **Feeds:** capcut (assembly + captions), ai-music-and-sound (the audio), tiktok-video-publishing /
   instagram-reels-publishing / youtube-shorts (the finished clip), before-after-and-transformation (honest
   visuals only).
-- **Publishes via:** export → scheduling-and-queue → **WoopSocial.**
+- **Publishes via:** export → scheduling-and-queue → **OMA.**
 - **Tool file:** `tools/integrations/luma.md` (models, tiers, API wallet, the rights spine).
 - **Measure with:** native + analytics-and-reporting on the published posts — never fabricated.

@@ -3,7 +3,7 @@
 Creator income is concentrated and volatile — most full-time creators earn below a living wage, and a
 single platform fund won't sustain you (a *million* qualified TikTok views ≈ $400–1,000). STACK builds a
 **diversified revenue stack** matched to your strengths. The agent advises + drafts the offers and promo;
-**WoopSocial publishes the promo posts** — it doesn't process payments or host products.
+**OMA publishes the promo posts** — it doesn't process payments or host products.
 
 ## S — Start from owned audience + strengths
 - **Own the audience** (email > rented social). **Match models to strengths:** consistency→membership,
@@ -36,5 +36,5 @@ RECURRING CORE: the membership/community/subscription to anchor on (+ external t
 PRODUCTS: 1-2 high-margin digital products tied to the audience's problem
 SPONSORSHIPS: positioning + rate logic (engagement/ROI) + media kit; disclosure; alignment filter
 FUNDS/BONUS: which platform funds/affiliates apply (as bonus only)
-PROMO + SCOPE: the posts WoopSocial publishes; infra external; ranged expectations, never promised income
+PROMO + SCOPE: the posts OMA publishes; infra external; ranged expectations, never promised income
 ```

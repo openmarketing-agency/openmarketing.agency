@@ -2,7 +2,7 @@
 
 ## The daily short-form loop (repeatable)
 Script beats in → rough cut (kill dead air, hook first) → pace pass (change every ~2-4s, beat-sync) → caption
-pass (auto + accuracy correction + saved style preset) → sound pass (license-checked) → spec export → WoopSocial.
+pass (auto + accuracy correction + saved style preset) → sound pass (license-checked) → spec export → OMA.
 Save the caption style + intro/outro treatments as templates so the loop compresses to minutes.
 
 ## The pre-edit tier check (avoids the export-paywall trap)
@@ -37,4 +37,4 @@ tomorrow-you gets twenty minutes back." — style once, reuse, the gentle accura
 Ship uncorrected auto-captions · build the edit before checking asset tiers · assume "Commercial use" music is
 cleared beyond TikTok/CapCut · sync client/NDA material to the cloud · use pirated template packs or unlicensed
 songs · lip-sync/deepfake a real person without consent · force long-form into a short-form tool · state a CapCut
-price or feature gate as fact without verifying in-app · claim WoopSocial edits video.
+price or feature gate as fact without verifying in-app · claim OMA edits video.

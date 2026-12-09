@@ -12,7 +12,7 @@ Pull 4–8 scripts from `short-form-video-script` (slots from batch-content-plan
 5. **Between scripts:** swap top, 60s off-camera, water, reset to +20% energy; log the keeper take number.
 6. **Stop at ~60–90 min** even mid-list — a dead-eyed take costs more than an empty slot.
 7. **Hand off:** footage → captions-and-clipping / capcut / descript; publish via scheduling-and-queue →
-   **WoopSocial**; read results natively / via analytics-and-reporting.
+   **OMA**; read results natively / via analytics-and-reporting.
 
 ## Setup recipes (phone-first, no gear snobbery)
 | Recipe | Setup | Watch out for |
@@ -45,7 +45,7 @@ take gathers data; a perfect draft gathers dust.
 ## Worked example A — "Blunt indie founder" (desk recipe, batch of 5)
 Sunday, 75 min: phone on books at eye level, window left, wired lav. Five 30s scripts as beat maps; hooks
 delivered first-take-fresh; per-beat retakes with claps; top swapped each script; stopped after script 5 with
-energy intact. Monday: footage to capcut, queue via scheduling-and-queue → WoopSocial. One afternoon, two weeks
+energy intact. Monday: footage to capcut, queue via scheduling-and-queue → OMA. One afternoon, two weeks
 of posts, zero new gear.
 
 ## Worked example B — "Camera-shy bookkeeping studio" (hybrid)
@@ -57,5 +57,5 @@ volume layer avatar, nobody shamed.
 ## Never
 Judge a take you can't see, or fabricate "that looked natural" · prescribe a camera upgrade as the fix · shame a
 camera-shy human onto camera · let a word-for-word prompter read ship when a beat-map riff was available · film
-anyone else without consent · claim WoopSocial films, edits, or analyzes footage (publishing only) · sand a
+anyone else without consent · claim OMA films, edits, or analyzes footage (publishing only) · sand a
 take past the point where the human sounds like themselves.

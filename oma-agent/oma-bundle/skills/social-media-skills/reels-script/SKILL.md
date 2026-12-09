@@ -7,7 +7,7 @@ description: >-
   "trial reel," or wants short-form video for Instagram specifically. Reads brand-profile and voice
   first; writes the muted version first; structures for watch-through + sends; places IG-search
   keywords; picks original vs trending audio (trending audio is added natively in-app — not via
-  WoopSocial); briefs the cover frame; outputs a production doc (shot - on-screen text - spoken -
+  OMA); briefs the cover frame; outputs a production doc (shot - on-screen text - spoken -
   audio - timing) plus a Veo prompt pack for faceless/b-roll shots. The generic scripting craft
   lives in short-form-video-script; for TikTok use tiktok-script; for Shorts use youtube-shorts;
   hands the caption to caption-writer, publishing to instagram-reels-publishing, and scheduling to
@@ -39,6 +39,8 @@ how viewers respond — not by follower count. But Reels are not TikToks with a 
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 
 Load the brand profile and the voice. Voice carries into the spoken script, on-screen text, and
 caption. Carry guardrails and compliance rules.
@@ -55,7 +57,7 @@ caption. Carry guardrails and compliance rules.
 
 **Original audio** (your voice) for most founder/brand content; a **trending audio** where it
 genuinely fits — but Instagram's licensed library is **native-only**: the script names the audio
-direction, the human adds the track in-app (WoopSocial can't attach trending audio). Either way, the
+direction, the human adds the track in-app (OMA can't attach trending audio). Either way, the
 Reel must work **on mute**. Live trend research → `trend-jacking`. See `references/formats-and-audio.md`.
 
 ## Step 3 — Write the 3-second hook
@@ -98,7 +100,7 @@ AI-labeling rules for generated media (disclosure on Instagram is native/manual,
 
 - **Caption →** `caption-writer` (keyworded via `instagram-seo`).
 - **Publish (specs, safe zone, cover, settings) →** `instagram-reels-publishing`.
-- **Schedule →** `scheduling-and-queue` (upload the video to WoopSocial Media, then schedule).
+- **Schedule →** `scheduling-and-queue` (upload the video to the campaign's media, then schedule).
 
 ## Quality bar — self-check
 
@@ -116,7 +118,7 @@ AI-labeling rules for generated media (disclosure on Instagram is native/manual,
 - **"Just repost my TikToks"** → the watermark + originality gates throttle reach; re-cut a clean
   native version → `cross-platform-repurposing`.
 - **"Add the trending audio for me"** → the script names the audio direction; the human adds IG's
-  licensed audio in-app. Never claim WoopSocial attaches it.
+  licensed audio in-app. Never claim OMA attaches it.
 - **"Make it a polished brand ad"** → authentic, person-first content out-travels glossy spots;
   deliver a native version that still hits the goal.
 - **"Guarantee this goes viral"** → no guarantees; a strong hook + send-worthy idea stacks the
@@ -132,7 +134,7 @@ AI-labeling rules for generated media (disclosure on Instagram is native/manual,
 - `trend-jacking` — live trend/audio research; `instagram-growth` — the growth strategy above this.
 - `tiktok-script` — TikTok; `youtube-shorts` — Shorts; `cross-platform-repurposing` — adapt across.
 - `instagram-reels-publishing` — specs/safe zone/cover/publish; `scheduling-and-queue` — schedule
-  (via WoopSocial); `tools/integrations/veo.md` — the Veo API/connection layer.
+  (via OMA); `tools/integrations/veo.md` — the Veo API/connection layer.
 
 ## References
 

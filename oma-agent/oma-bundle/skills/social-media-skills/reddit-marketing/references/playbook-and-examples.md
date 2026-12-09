@@ -1,6 +1,6 @@
 # Playbook + worked examples
 
-## The workflow (advisory; the human executes)
+## The workflow (automatic through the connected account)
 1. **Audit AI exposure.** Run your real buyer prompts through ChatGPT, Perplexity, Gemini, and
    Google AI Overviews. Log which subreddits/threads get cited and whether they represent you
    accurately. (Partner: ai-search-optimization.)
@@ -10,7 +10,8 @@
 4. **Contribute first** (CRED → C): genuine answers, ~9:1 ratio, build karma over weeks.
 5. **Represent** (CRED → R): answer the real question; correct stale/wrong threads with evidence;
    disclose affiliation.
-6. **Human posts** every comment from their own logged-in account. Nothing here is scheduled.
+6. **OMA posts** every comment from the campaign's connected Reddit account after Approvals, then
+   re-reads the thread to confirm it is visible.
 7. **Monitor recurring narratives** (praise, complaints, competitor mentions) and fix the
    substance behind them — Reddit surfaces real experience, so improve the real thing.
 

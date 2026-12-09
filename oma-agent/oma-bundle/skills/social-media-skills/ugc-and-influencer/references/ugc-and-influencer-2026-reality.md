@@ -35,7 +35,7 @@ hour then flat; a rate card wildly off market. **Checks:** read 20 real comments
 ratio across posts, check follower-growth curve (external audit tools help; human judgment decides). Never
 buy engagement, and don't pay creators who did.
 
-## Platform machinery (native — not WoopSocial)
+## Platform machinery (native — not OMA)
 - **Instagram:** **Paid partnership label** via branded-content tools (creator toggles it); **partnership
   ads** (formerly branded-content ads / "whitelisting") let the brand run ads from the creator's handle —
   requires the creator's authorization in-app; brand seeds run through DMs/creator marketplace.
@@ -45,7 +45,7 @@ buy engagement, and don't pay creators who did.
   disclosure per FTC.
 - **LinkedIn:** **BrandWorks / Creator Marketplace** for B2B creator sourcing; thought-leader ads ≈
   whitelisting for B2B.
-All of these are **native/human** — WoopSocial publishes only the brand's own organic posts.
+All of these are **native/human** — OMA publishes only the brand's own organic posts.
 
 ## Regulator posture (the hard rule)
 - **US — FTC:** Endorsement Guides (updated 2023) + the **Consumer Reviews & Testimonials Rule (eff. Oct

@@ -34,5 +34,5 @@ One list = many cuts, and roundups have built-in reach:
 - **Atomize:** whole list → carousel/thread; **1 item = 1 standalone post**; top 3 → short video.
 - **Roundups:** contributors amplify → route to `collabs-and-cross-promotion`.
 - **"Best of":** engineer for AI citation + place for search; refresh on a cadence (lists decay).
-- Route mechanics to the format writers; **WoopSocial publishes**; measure saves/shares + clicks — never a
+- Route mechanics to the format writers; **OMA publishes**; measure saves/shares + clicks — never a
   fabricated metric or ranking.

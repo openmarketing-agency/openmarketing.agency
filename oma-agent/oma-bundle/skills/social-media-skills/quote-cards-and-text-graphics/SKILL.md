@@ -8,7 +8,7 @@ description: >-
   design-and-templates + voice-builder first, and pulls the line from hook-writer, storytelling, or
   data-and-original-research (a stat). The agent picks the line and specs the card; a design tool
   renders; the human approves;
-  WoopSocial publishes the image (it does not generate media). NEVER fabricates a quote, attributes an
+  OMA publishes the image (it does not generate media). NEVER fabricates a quote, attributes an
   invented line to a real person, or strips context; verifies wording + source; consent + likeness.
   Distinct from infographic-and-data-viz, design-and-templates, caption-writer, and
   social-proof-and-testimonials.
@@ -19,7 +19,7 @@ version: 1.0.0
 
 The **typographic-graphic craft** — pick a quotable line, keep it undistorted + attributed, make one idea
 outsized, type it on-brand, and ensure legibility. The agent specs it, a **design tool renders**, the **human**
-approves, and **WoopSocial publishes** the finished image. (A lone big stat from `infographic-and-data-viz` lands
+approves, and **OMA publishes** the finished image. (A lone big stat from `infographic-and-data-viz` lands
 here.)
 
 ## The POV: a mini-billboard for one idea — that must stay honest
@@ -37,6 +37,8 @@ nice typography.**
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** + **design-and-templates** — the brand visual system.
 2. **voice-builder**, and the **line source** (hook-writer / contrarian / storytelling / social-proof /
@@ -69,8 +71,8 @@ templates.md`.
 
 ## Honest scope (never violate)
 - **The agent** picks the line + specs/writes the card (text, hierarchy, emphasis, attribution, layout) and
-  drafts; a **design tool renders** the final graphic; the **human** approves; **WoopSocial publishes** the
-  finished image (measurement: the platforms' native analytics). **WoopSocial does NOT generate media.**
+  drafts; a **design tool renders** the final graphic; the **human** approves; **OMA publishes** the
+  finished image (measurement: the platforms' native analytics). **OMA's publisher doesn't make media; the designer does, with the campaign's media tools.**
 - **The honesty spine (central here):** never fabricate a quote; **never attribute an invented/fictional line to a
   real person** (no fake celebrity quotes; no words in a competitor's mouth — defamation); never strip context;
   **verify** wording + source; **consent** for words/face (real or AI lookalike); testimonials follow **social-
@@ -91,7 +93,7 @@ Reads first: **brand-profile** + **design-and-templates** + **voice-builder.** P
 **contrarian-and-opinion**, **storytelling-and-narrative**, **social-proof-and-testimonials**, **text-post-and-
 microblog**, **data-and-original-research** (a stat). Feeds: **design-and-templates** / Canva (render),
 **carousel-writer** (a quote-card series), **caption-writer** (the caption). Publishes via: the design tool renders
-→ **scheduling-and-queue → WoopSocial.** Measure with: native + **analytics-and-reporting** on saves/shares +
+→ **scheduling-and-queue → OMA.** Measure with: native + **analytics-and-reporting** on saves/shares +
 reach + profile visits — never fabricated.
 
 ## Definition of done
@@ -101,7 +103,7 @@ context, or the brand's own line; never a fabricated/misattributed/fictional quo
 never stripped context; a stat real + sourced; no copyrighted lyrics/poems), designed as one idea outsized with
 the key phrase leading and line breaks on meaning, on-brand (two fonts max, brand system), and mobile-legible (min
 ~24pt, high contrast, safe margins, tested at thumb-size); the agent specs it, a design tool renders, the human
-approves, and WoopSocial publishes the finished image; measured on saves/shares rather than likes; consent/
+approves, and OMA publishes the finished image; measured on saves/shares rather than likes; consent/
 likeness, social-proof/FTC (testimonials), AI-disclosure, and YMYL handled; **nothing fabricated, misattributed,
 or taken out of context**; and correctly distinguished from infographic-and-data-viz, design-and-templates,
 caption-writer, text-post-and-microblog, and social-proof-and-testimonials.

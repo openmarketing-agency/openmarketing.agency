@@ -51,12 +51,12 @@ exactly what underperforms on TikTok.
 2. Assemble in CapCut: order beats, add the **voiceover**, **on-screen text/keywords**, captions,
    and the **sound** (trending/original — see `formats-and-sound.md`).
 3. Keep the **1-second hook** on the strongest beat first.
-4. Upload the finished MP4 to WoopSocial's **Media** domain (raw-bytes) and schedule via
+4. Upload the finished MP4 to OMA's **Media** domain (raw-bytes) and schedule via
    `scheduling-and-queue`.
 
 ## Compliance — AI-disclosure
 
-All Veo output carries a **SynthID watermark** — it's AI-generated video. WoopSocial
+All Veo output carries a **SynthID watermark** — it's AI-generated video. OMA
 **auto-discloses on TikTok**; follow TikTok's synthetic-media rules and the brand's policy (and EU
 AI Act synthetic-media disclosure where relevant). Never fake testimonials or put fabricated claims
 in generated video.

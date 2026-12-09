@@ -49,14 +49,14 @@ in ads, reply 'yes to ads' and we'll send a quick permission form."   <- separat
 PACKAGING INSERT: "Show us your setup -> #[brand-tag]. Featured customers get [small perk]."
 ```
 Ask → **consent + rights (written for paid use)** → **credit visibly** → reshare via the brand's account
-(WoopSocial publishes the brand's own post).
+(OMA publishes the brand's own post).
 
 ## Worked example 1 — gifted micro-creator seeding (skincare, blunt indie-founder voice)
 ```
 PICK: 15 nano/micro creators (2-40k) in [niche]; vetted comments + growth curves; no payment - product gifted.
 BRIEF: one-pager; ONE message ("the 60-second routine"); no scripts; disclosure mandatory (#gifted/#ad upfront).
 RIGHTS: term sheet grants organic reshare + 90-day ads on request, likeness included; human signs.
-RUN: creators post natively with the label; brand reshares the 5 best (credited) via WoopSocial; tracked code per creator.
+RUN: creators post natively with the label; brand reshares the 5 best (credited) via OMA; tracked code per creator.
 MEASURE: code redemptions + saves; 3 creators convert -> offered paid deals next cycle. Nothing undisclosed, nothing faked.
 ```
 
@@ -65,10 +65,10 @@ MEASURE: code redemptions + saves; 3 creators convert -> offered paid deals next
 PICK: 3 LinkedIn/YouTube micro creators (10-80k) whose audience matches the ICP (audience-research read first).
 BRIEF: goal = demo signups; mandatories = the approved claim set + YouTube paid-promotion flag + verbal disclosure.
 RIGHTS: 12-month reuse on site + email; thought-leader-ad / partnership-ad authorization inked up front.
-RUN: creators publish their own posts natively; brand's recap posts go out via WoopSocial; ads run in the native
+RUN: creators publish their own posts natively; brand's recap posts go out via OMA; ads run in the native
 ad manager under creator authorization. MEASURE: UTM'd links per creator; report actual signups, not EMV.
 ```
 
 Both: vetted real audiences; guardrail briefs, no scripts; rights inked before creation; upfront disclosure on
-every post (gifted included); brand posts via WoopSocial, creator posts + ads + contracts native/human;
+every post (gifted included); brand posts via OMA, creator posts + ads + contracts native/human;
 per-creator tracked measurement, never fabricated.

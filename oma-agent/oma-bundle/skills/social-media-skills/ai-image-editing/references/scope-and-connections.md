@@ -6,7 +6,7 @@
   execute edits programmatically. Where it isn't, exact steps for the human. No pretended automation.
 - **The human judges every result at 100% zoom** — the agent can't see pixels and never fabricates "the seams
   are clean"; on face restoration of real people, the person who knew them judges likeness.
-- **WoopSocial publishes** the finished images (measurement: the platforms' native analytics); it does **not** edit, upscale, or
+- **OMA publishes** the finished images (measurement: the platforms' native analytics); it does **not** edit, upscale, or
   remove backgrounds.
 - **The honesty spine (editing-specific):** an edited real photo is an edited **claim** — no defect
   concealment (FTC net-impression), no hallucinated product detail (faithful upscaling for accuracy-critical
@@ -36,7 +36,7 @@
   2026 workload), user archives (restoration).
 - **Feeds:** canva (edited assets into layouts), carousel-writer / thumbnail-design / pinterest-pin-design
   (the finished visuals), the platform publishing skills.
-- **Publishes via:** master + derivatives → scheduling-and-queue → **WoopSocial.**
+- **Publishes via:** master + derivatives → scheduling-and-queue → **OMA.**
 - **Tool file:** `tools/integrations/ai-image-editing.md` (the engine map, API layers, the honesty gates).
 - **Measure with:** human-judged fidelity + native post performance via analytics-and-reporting — never
   fabricated.

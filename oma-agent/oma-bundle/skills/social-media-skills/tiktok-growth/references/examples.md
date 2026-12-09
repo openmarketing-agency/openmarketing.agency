@@ -53,7 +53,7 @@ one-off with no through-line.
   later.
 - **No hacks, no bought followers, no guarantees** — virality has luck; you stack the odds.
 - **Flux:** the US algorithm is retraining through ~mid-2026 — expect swings; hold to fundamentals.
-- **No WoopSocial analytics** — read native TikTok analytics (needs a business/creator account).
+- **No the campaign's analytics** — read native TikTok analytics (needs a business/creator account).
 
 ---
 

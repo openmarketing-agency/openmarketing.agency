@@ -39,5 +39,5 @@ skills' rules), **links** in caption/comments per platform norms. Keep a **sourc
 source → date → link) — it makes corrections fast, reuse safe, and audits painless. Quoting ethics: short
 quotes with attribution, never wholesale lifting, never fabricated or context-stripped quotes (→
 `quote-cards-and-text-graphics`). **YMYL claims** (health/money) carry the heightened bar: official/peer-
-reviewed primaries, qualified language, advice disclaimers. Then the human signs off and **WoopSocial
+reviewed primaries, qualified language, advice disclaimers. Then the human signs off and **OMA
 publishes** — verification happens before scheduling, never after.

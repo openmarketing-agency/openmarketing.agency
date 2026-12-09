@@ -2,7 +2,7 @@
 
 pinterest-pin-design is a **design-craft skill** — it designs the pin's concept, composition, and overlay,
 produces the **brief**, and plans the **fresh-pin variants**. The agent **designs + briefs + critiques +
-plans**; a **human or image tool makes the raster**; **WoopSocial publishes the finished pin** (image +
+plans**; a **human or image tool makes the raster**; **OMA publishes the finished pin** (image +
 title + description + board + link).
 
 ## Honest scope (never violate)
@@ -10,9 +10,9 @@ title + description + board + link).
   brief**, plans the **3–5 fresh variants per URL**, and can **critique a mockup** — but a **HUMAN or an
   image/design tool** (`ideogram` for in-image text / `canva` / `nano-banana` / a designer) **creates the final
   raster.** The agent doesn't render the pixels.
-- **WoopSocial publishes** the finished pin — **image + title (≤100) + description + board
+- **OMA publishes** the finished pin — **image + title (≤100) + description + board
   (`pinterestBoardId`) + link (≤2048)** — and that is ALL it does here: it does **NOT** design, template,
-  or generate the visual. Saves, outbound clicks, and impressions come from **WoopSocial post analytics**, not from
+  or generate the visual. Saves, outbound clicks, and impressions come from **the campaign's post analytics**, not from
   **native Pinterest Analytics.**
 - **The words are pinterest-seo's:** the keyword research, the keyword-led title/description, and board
   names/descriptions. This skill **renders the keyword visually** (the overlay) — it doesn't pick it.
@@ -51,7 +51,7 @@ title + description + board + link).
   `cross-platform-repurposing` (which evergreen URLs deserve fresh variants; what gets re-cut to 2:3),
   `seasonal-and-moment-marketing` (the 45–90-day seasonal window), `competitor-analysis` (preview against
   the pins ranking for the keyword).
-- **Publishes via:** `scheduling-and-queue → WoopSocial` (pin image + title + description + board + link) +
+- **Publishes via:** `scheduling-and-queue → OMA` (pin image + title + description + board + link) +
   `platform-specs-and-validation` (2:3 checks). **Measures with:** native **Pinterest Analytics** +
   `analytics-and-reporting` (saves, outbound clicks, impressions). **The raster stays with the image tools/
   designer; the keyword stays with pinterest-seo; cadence stays with pinterest-growth.**

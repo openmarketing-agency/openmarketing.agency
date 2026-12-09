@@ -50,7 +50,7 @@ Scale up/down by capacity (see below).
 
 - **Once a week (~30 min):** find 10–15 accounts/threads worth engaging (ICP, peers, leaders) for the
   week; note recurring questions to convert into posts (→ `caption-writer`); skim what landed
-  (natively — no WoopSocial analytics) and do more of it.
+  (natively — no the campaign's analytics) and do more of it.
 - **Protect the boundaries** (`sustainability-and-boundaries.md`).
 
 ## Scale the routine to reality

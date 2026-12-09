@@ -6,7 +6,7 @@
 - **The human** secures real contributor quotes/consent, does the actual outreach, and **verifies product facts**
   (pricing, specs, claims). The agent **never fabricates items, quotes, rankings, or product facts, and never
   pads to a number.**
-- **WoopSocial publishes** the social cuts (measurement: the platforms' native analytics). It does **NOT** do outreach, verify
+- **OMA publishes** the social cuts (measurement: the platforms' native analytics). It does **NOT** do outreach, verify
   products, rank items, or judge a list.
 - **Disclose** affiliate/sponsor/own-product (FTC); rank by merit, not commission or self-interest; never present
   a paid placement as independent editorial; **never guarantee** citations, rankings, or virality.
@@ -35,6 +35,6 @@
   citable), collabs-and-cross-promotion + community-management (roundup contributors amplify),
   link-in-bio-and-traffic + lead-magnets-and-funnels (a list as a lead magnet), content-calendar (recurring
   "best X of [period]").
-- **Publishes via:** the format writer's output → scheduling-and-queue → **WoopSocial.**
+- **Publishes via:** the format writer's output → scheduling-and-queue → **OMA.**
 - **Measure with:** native + analytics-and-reporting on saves/shares + clicks + (for "best of") AI-citation share
   — never fabricated.

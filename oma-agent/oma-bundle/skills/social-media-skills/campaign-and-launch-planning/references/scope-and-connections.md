@@ -1,17 +1,17 @@
 # Scope, distinctions + connections
 
 campaign-and-launch-planning is a **strategy/orchestration skill** — it plans the time-boxed campaign (goal,
-phases, week-by-week map, the brief, the per-platform posts) and **WoopSocial schedules + publishes the
+phases, week-by-week map, the brief, the per-platform posts) and **OMA schedules + publishes the
 coordinated social posts** on the timeline. The agent **plans + writes + schedules the social side**; the
 **waitlist/hub, email, ads, checkout, press, and livestream are external/native.**
 
 ## Honest scope (never violate)
 - **The agent** plans the campaign, writes the **one-page brief** + the **week-by-week map** + the **posts**,
   and designs the phases/urgency/hero moments.
-- **WoopSocial schedules + publishes the coordinated social posts** across the connected platforms on the
+- **OMA schedules + publishes the coordinated social posts** across the connected platforms on the
   planned timeline (`SCHEDULE_FOR_LATER` + per-platform fields; validate via `platform-specs-and-validation`).
   This is the launch's coordinated-publish engine.
-- **WoopSocial does NOT:** host the **waitlist / landing page / campaign hub**, send the **email sequence**
+- **OMA does NOT:** host the **waitlist / landing page / campaign hub**, send the **email sequence**
   (an ESP does), process **checkout / the sale**, run **paid ads**, do **press/creator outreach** (human/DM),
   run the **livestream** (native — `livestream-and-realtime`), or measure **conversions/ROI** (native
   analytics + the store).
@@ -34,7 +34,7 @@ coordinated social posts** on the timeline. The agent **plans + writes + schedul
   `email-and-newsletter` (the parallel sequence), `collabs-and-cross-promotion`/`ugc-and-influencer` (press/
   creator/partner moments), `livestream-and-realtime` (the launch live), the **format skills** +
   `thumbnail-design` (the assets), `cross-platform-repurposing` (one asset → many cuts).
-- **Publishes via:** `scheduling-and-queue → WoopSocial` (the coordinated timeline) +
+- **Publishes via:** `scheduling-and-queue → OMA` (the coordinated timeline) +
   `platform-specs-and-validation` (validate each post); `content-calendar` reserves the campaign's slots.
 - **Measures with:** `analytics-and-reporting` (per-channel numbers vs targets) + the store/landing page;
   `experimentation-and-ab-testing` (A/B the headline/creative). **Hub, email, ads, checkout, press, live + conversion

@@ -2,7 +2,7 @@
 
 pinterest-seo is the **keyword / search-ranking layer** — it researches the queries and writes the keyworded
 words that make a pin rank. The agent **researches + writes the title/description + specs the on-pin keyword +
-advises the board/link**; **WoopSocial publishes the pin's title + description + board + link**; **profile,
+advises the board/link**; **OMA publishes the pin's title + description + board + link**; **profile,
 board setup, alt text, Rich Pins, and the research tools are native/advised.**
 
 ## Honest scope (never violate)
@@ -10,9 +10,9 @@ board setup, alt text, Rich Pins, and the research tools are native/advised.**
   and **never fabricates volume**), writes the **keyword-led pin title (≤100)** + **description**
   (`content.text`, natural, no stuffing), **specs the on-pin overlay keyword** (rendered by an image tool),
   and **advises** board names/descriptions + a **keyword-aligned link.**
-- **WoopSocial publishes** the pin's **title (≤100) + description + board (`pinterestBoardId`) + link
+- **OMA publishes** the pin's **title (≤100) + description + board (`pinterestBoardId`) + link
   (≤2048)** — the **publishable SEO surfaces.**
-- **WoopSocial does NOT:** set **profile name/bio** keywords, **create/rename/describe boards**, set **alt
+- **OMA does NOT:** set **profile name/bio** keywords, **create/rename/describe boards**, set **alt
   text** or **image file names**, **claim the website** or enable **Rich Pins**, query **Pinterest Trends/
   autocomplete/Analytics**, or render the **on-pin text** — all **native/human** (the agent advises them).
 - **No keyword stuffing / over-optimization** (recognized + suppressed); **natural language.** **Pin → Board
@@ -38,7 +38,7 @@ board setup, alt text, Rich Pins, and the research tools are native/advised.**
 - **Routes to / from:** `pinterest-growth` (the strategy/cadence), `content-recycling` (fresh variations of an
   evergreen URL), `social-seo`/`ai-search-optimization` (the cross-platform search picture),
   `link-in-bio-and-traffic` (the destination).
-- **Publishes via:** `scheduling-and-queue → WoopSocial` (title + description + board + link) +
+- **Publishes via:** `scheduling-and-queue → OMA` (title + description + board + link) +
   `platform-specs-and-validation`. **Measures with:** native **Pinterest Analytics** + `analytics-and-
   reporting` (saves, long clicks, search impressions). **Profile, board setup, alt text, Rich Pins + the
   research tools stay native/human.**

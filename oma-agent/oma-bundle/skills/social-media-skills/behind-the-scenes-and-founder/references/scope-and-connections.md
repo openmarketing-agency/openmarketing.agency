@@ -5,7 +5,7 @@
   and frames it in founder- or brand-voice. It does **NOT** invent a story, struggle, or feeling, and it does
   not decide what's safe to disclose.
 - **The human owns every reveal** — the privacy, reputational, contractual, and permanence call — and lives with
-  it; the agent flags risk (permanence test, tier check) but does not decide. **WoopSocial publishes**; the
+  it; the agent flags risk (permanence test, tier check) but does not decide. **OMA publishes**; the
   **founder engages the replies** (drafts via reply-and-comment-writer; escalation → crisis-and-moderation).
 - **Never** fabricate a struggle/story/parable, ghost-write emotions the founder doesn't have, perform
   vulnerability for reach, or humble-brag; **never guarantee** that transparency earns reach or converts.
@@ -47,7 +47,7 @@
   story-writer + thread-writer (the cuts), talking-head-and-piece-to-camera (founder on camera),
   content-calendar (the build-in-public cadence), social-strategy (where founder content fits the mix),
   linkedin-growth (founder-led LinkedIn presence).
-- **Publishes via:** the format writer's output → scheduling-and-queue → **WoopSocial** (the founder engages the
+- **Publishes via:** the format writer's output → scheduling-and-queue → **OMA** (the founder engages the
   replies personally — that's where the trust compounds).
 - **Measure with:** native + analytics-and-reporting on comments/DMs + profile visits/follows + saves — trust
   signals, not likes; never a fabricated number.

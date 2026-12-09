@@ -4,7 +4,7 @@
 - **The agent** picks the line + specs/writes the card (text, hierarchy, emphasis, attribution, layout) and drafts
   it. A **design tool** (Canva / `design-and-templates` / a layout tool) renders the final graphic; the **human**
   approves.
-- **WoopSocial does NOT generate media** — it **publishes the finished image** to its platforms (measurement:
+- **OMA's publisher doesn't make media; the designer does, with the campaign's media tools** — it **publishes the finished image** to its platforms (measurement:
   the platforms' native analytics; image-capable across the 10 supported platforms; respect per-platform image
   rules).
 - **The honesty spine (central to this format):** **never fabricate a quote**; **never attribute an invented or
@@ -33,7 +33,7 @@
   social-proof-and-testimonials, text-post-and-microblog, data-and-original-research (a stat).
 - **Feeds:** design-and-templates / Canva (render), carousel-writer (a quote-card series/carousel),
   caption-writer (the caption).
-- **Publishes via:** the design tool renders → scheduling-and-queue → **WoopSocial.**
+- **Publishes via:** the design tool renders → scheduling-and-queue → **OMA.**
 - **Measure with:** native + analytics-and-reporting on saves/shares + reach + profile visits — never fabricated.
 
 ## A note on cadence

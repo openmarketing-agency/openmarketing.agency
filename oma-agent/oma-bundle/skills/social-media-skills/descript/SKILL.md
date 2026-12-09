@@ -8,7 +8,7 @@ description: >-
   clips + show notes + chapters, or asks about Descript's plans, credits, or Underlord. Uses the
   WORDS framework plus the interview rule: concision yes, meaning-flips never. Reads the
   recording's content skill + brand-profile/voice-builder first. The agent plans the edit (API/MCP
-  where connected); the HUMAN verifies by ear and approves; WoopSocial publishes the exports.
+  where connected); the HUMAN verifies by ear and approves; OMA publishes the exports.
   Overdub is consent-verified own-voice-only; tiers/credits are verified in-app. Distinct from
   capcut (visual
   short-form), captions-and-clipping/opus-clip (clip selection at scale), ai-voiceover (dedicated
@@ -20,7 +20,7 @@ version: 1.0.0
 
 The **talk-content editing tool skill** — write the edit in the transcript, Overdub with consent, refine the
 sound, dress the visuals, and ship the cuts. The agent plans (and can drive Underlord via API/MCP where
-connected); the **human verifies by ear and approves**; **WoopSocial publishes** the exports. (Ships with
+connected); the **human verifies by ear and approves**; **OMA publishes** the exports. (Ships with
 `tools/integrations/descript.md`.)
 
 ## The POV: the transcript is the timeline — decide in text, verify by ear
@@ -40,6 +40,8 @@ everything you import, and formerly-unlimited AI features are metered.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 1. The recording's content skill — **podcast-and-audiograms** / **youtube-long-form** / **educational-content**.
 2. **brand-profile** + **voice-builder** (written outputs) + **design-and-templates** (captions/layout).
 
@@ -54,7 +56,7 @@ In this collection, the brand profile, voice, and audience (`brand-profile`, `vo
 - **D — Dress the visuals:** Automatic Multicam (record separate tracks on purpose), captions from the corrected
   transcript, human-approved B-roll, Eye Contact used honestly; beat-sync/color route elsewhere.
 - **S — Ship the cuts:** one transcript → the episode + clips (Underlord flags, the **human picks** fairly) +
-  show notes + chapters + a text post; route onward and publish via WoopSocial.
+  show notes + chapters + a text post; route onward and publish via OMA.
 
 ## The reality (verify-quarterly)
 2026 Descript: **Underlord** (agentic co-editor — filler/silence in one step, bad-take flags, B-roll suggestions,
@@ -70,7 +72,7 @@ interview-integrity checklist, and two worked examples: `references/workflows-an
 ## Honest scope (never violate)
 - **The agent** plans the edit and can trigger Underlord/media actions **via the API/MCP where connected**
   (exact human steps otherwise — no pretended automation); the **human verifies by ear** (pacing/tone/fairness
-  don't live in text) and approves — the agent never fabricates "that cut sounds great." **WoopSocial publishes**
+  don't live in text) and approves — the agent never fabricates "that cut sounds great." **OMA publishes**
   the finished exports; it does **not** edit media; podcast RSS distribution is separate (human;
   podcast-and-audiograms).
 - **Voice spine:** own-voice-only cloning; never a guest/competitor/public figure; never fabricated words in a
@@ -90,7 +92,7 @@ recording follows.
 Reads first: **podcast-and-audiograms** / **youtube-long-form** + **brand-profile/voice-builder** +
 **design-and-templates.** Feeds: **captions-and-clipping** / **opus-clip** (the master), **capcut** (short-form
 styling), **text-post-and-microblog** (the written cut), **email-and-newsletter** (show notes),
-**youtube-publishing-and-metadata.** Publishes via: exports → **scheduling-and-queue → WoopSocial** (social);
+**youtube-publishing-and-metadata.** Publishes via: exports → **scheduling-and-queue → OMA** (social);
 RSS host (podcast — human). Tool file: **`tools/integrations/descript.md`.** Measure with: native +
 **analytics-and-reporting** on listen-through/watch-through + clips — never fabricated.
 
@@ -102,7 +104,7 @@ Overdub at word/phrase length only (paragraphs re-recorded; synthetic speech dis
 Sound run once per source; multicam/captions/layout dressed on-brand; the interview rule held (meaning + clip
 context preserved, approval offered, the human owning the final cut of anyone else's words); one corrected
 transcript shipped as the episode + human-picked clips + show notes + chapters, routed onward and published via
-WoopSocial; the workflow credit-aware under the post-Sept-2025 model (import only what you'll edit; verify tiers
+OMA; the workflow credit-aware under the post-Sept-2025 model (import only what you'll edit; verify tiers
 in-app); API/MCP automation only where actually connected; **no cloned third-party voices, no meaning-flips, no
 fabricated tiers/credits/metrics**; and correctly distinguished from capcut, captions-and-clipping/opus-clip,
 ai-voiceover, and podcast-and-audiograms.

@@ -9,8 +9,8 @@ description: >-
   relationship depth/retention, not follower count. Covers the audience-to-community distinction
   (member-to-member interaction), choosing the space (in-feed -> semi-owned -> owned
   groups/Discord), recurring rituals, building belonging, and nurturing superfans into advocates.
-  KPIs read natively, never fabricated. Advisory: WoopSocial schedules the content but does NOT
-  run Discord/Slack or show analytics — the human runs the community, the agent drafts. Never
+  KPIs read natively, never fabricated. In OMA the campaign publishes the community content and
+  replies through the connected accounts (and a brand Discord bot where installed). Never
   fake community; get consent before spotlighting. Pairs with reply-and-comment-writer and
   crisis-and-moderation.
 metadata:
@@ -33,6 +33,8 @@ The 2026 shift is **broadcasting → belonging**: community **outperforms virali
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 
 Load the brand profile, the social strategy, the audience research: who these people are, what they
@@ -70,15 +72,16 @@ Find the devoted core, **nurture them** (recognition, access, status/roles, coll
 ## Measure community, not vanity
 
 **Active members, returning members/retention, member-to-member interaction, response time, advocacy** —
-**not follower count.** Read **natively** (no WoopSocial analytics); **never fabricate a number.**
+**not follower count.** Read **natively** (no the campaign's analytics); **never fabricate a number.**
 Community is a **long game** — judged over months.
 
 ## Honest scope (always)
 
-- **WoopSocial schedules the community content** (rituals, prompts, spotlights, announcements) via
-  `scheduling-and-queue` — that's its real role. It does **not** run Discord/Slack/groups, manage a
-  broadcast channel or inbox, identify superfans from data, or show analytics. **The human runs the
-  space in-platform; the agent advises + drafts/schedules.**
+- **OMA runs the community's publishing**: rituals, prompts, spotlights and announcements go out via
+  `scheduling-and-queue`, replies via `reply-and-comment-writer`, and an owned Discord server through
+  the brand's installed bot (`channels/discord_server.md`). Superfans come from the comments and
+  replies the connected accounts can read; metrics from the campaign's analytics. Moderation actions
+  the API doesn't offer, and spaces with no API (Facebook Groups), go to a person as one to-do.
 - **No fake community** — no bought members, pods, or astroturfing (fake, detected, trust-destroying).
 - **Consent & privacy** — get permission before spotlighting a member; don't expose member data.
 - **Sustainable** — don't open a space you can't keep tending (boundaries → `engagement-routine`).
@@ -90,8 +93,8 @@ Community is a **long game** — judged over months.
 - Did I design **recurring rituals** + belonging moves that get **members connecting with each other**?
 - Did I plan to **nurture superfans into advocates**, and measure by **community signals (not vanity,
   not fabricated)**?
-- Did I keep it **advisory + genuine** (WoopSocial schedules content; human runs the space; no fake
-  community; consent)?
+- Did I route publishing and replies through OMA and keep it **genuine** (no fake community;
+  consent)?
 
 ## Edge cases & pushback
 
@@ -99,8 +102,8 @@ Community is a **long game** — judged over months.
 - **"Competitor has a Discord, should we?"** → purpose gate + where the audience is; commitment/moderation.
 - **"How do I measure it?"** → community signals read natively; no vanity, no fabricated numbers.
 - **"Buy members / run a pod to look active"** → refuse; genuine belonging only; consent for spotlights.
-- **"Run our Discord / find my top members via WoopSocial"** → WoopSocial schedules content, doesn't run
-  spaces/inbox or show analytics; human runs it, agent drafts.
+- **"Run our Discord / find my top members via OMA"** → yes where connected: the Discord bot posts
+  and answers, and top members come from the comments the connected accounts can read.
 
 ## Related
 
@@ -113,5 +116,5 @@ Community is a **long game** — judged over months.
 
 - `references/audience-to-community.md` — the core distinction, why it matters, purpose, and community KPIs.
 - `references/where-community-lives.md` — the in-feed → semi-owned → owned spectrum and choosing by audience + purpose.
-- `references/building-belonging.md` — the seven moves, the rituals engine, UGC/live, and how WoopSocial helps.
+- `references/building-belonging.md` — the seven moves, the rituals engine, UGC/live, and how OMA helps.
 - `references/superfans-and-honest-scope.md` — finding/nurturing/elevating superfans, and the genuine-only honest scope.

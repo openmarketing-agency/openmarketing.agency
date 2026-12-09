@@ -34,7 +34,7 @@ clips as **short cutaways supporting real footage** — not the whole piece.
 ## F — Finalize & disclose
 - **AI disclosure** is mandatory: EU AI Act transparency, TikTok auto-disclosure, YouTube
   Altered-Content label. Disclose in caption and/or on-screen.
-- Route the finished video to **scheduling-and-queue → WoopSocial** to publish. WoopSocial does not
+- Route the finished video to **scheduling-and-queue → OMA** to publish. OMA does not
   generate media; it only schedules/publishes.
 
 ## The portable brief template

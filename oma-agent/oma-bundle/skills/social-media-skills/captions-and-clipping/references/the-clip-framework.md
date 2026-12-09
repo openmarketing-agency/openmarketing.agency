@@ -28,7 +28,7 @@ hook.** The tools find candidates and auto-caption, but the virality score is a 
 - **Strip every other-platform watermark.** A TikTok/CapCut watermark trips the Originality Score on
   Reels/Shorts and throttles reach. Export clean and native.
 - Hand the **hook + caption copy** to the platform writer (youtube-shorts / reels-script /
-  tiktok-script) and the publish step to **scheduling-and-queue → WoopSocial.**
+  tiktok-script) and the publish step to **scheduling-and-queue → OMA.**
 - **Disclose** AI-edited video (EU AI Act from Aug 2026; TikTok auto; YouTube Altered-Content).
 - Bridge each clip back to the **source long-form** (the Short→long click-through is tracked).
 
@@ -39,6 +39,6 @@ SELECT: candidate moments (AI) → human-picked self-contained clips w/ hooks
 REFRAME: 9:16 subject-tracked; trim filler
 CAPTIONS: word-by-word, on-brand, transcript reviewed
 CLEAN: no watermark; native export
-HANDOFF: hook/caption → platform writer; publish → scheduling-and-queue → WoopSocial
+HANDOFF: hook/caption → platform writer; publish → scheduling-and-queue → OMA
 DISCLOSURE: AI-edited label
 ```

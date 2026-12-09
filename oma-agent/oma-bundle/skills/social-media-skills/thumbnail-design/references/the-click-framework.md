@@ -3,7 +3,7 @@
 A thumbnail's whole job is the **click that leads to a watch** — so it has to be a **promise the video
 keeps**, designed as a **unit with the title**, and **legible on a phone**. CLICK gets there. The agent
 **designs + briefs + plans the test**; a **human or image tool makes the raster**; the **YouTube thumbnail
-is uploaded + A/B-tested natively** (no WoopSocial field).
+is uploaded + A/B-tested natively** (no OMA field).
 
 ## C — Clarify the promise
 - Write the **one-sentence promise** ("this video shows [audience] how/why [outcome] by [mechanism]").

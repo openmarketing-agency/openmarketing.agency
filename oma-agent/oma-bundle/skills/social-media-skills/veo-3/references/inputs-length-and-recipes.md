@@ -51,5 +51,5 @@ Always set **9:16** for vertical social and ground in the brand. Verify + disclo
 ## Ship it
 
 Generate per `tools/integrations/veo.md` (async generate-and-poll) → **upload the video bytes to
-WoopSocial Media → attach to the post** via `scheduling-and-queue`. WoopSocial publishes; it does not
+the campaign's media → attach to the post** via `scheduling-and-queue`. OMA publishes; it does not
 generate video.

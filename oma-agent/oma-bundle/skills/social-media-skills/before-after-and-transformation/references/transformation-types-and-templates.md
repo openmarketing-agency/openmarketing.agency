@@ -38,4 +38,4 @@ cure/guarantee, attainable takeaway.
 Stage/exaggerate the before · use different lighting/posing for after · imply an unrealistic timeline · hide
 filters/meds/surgery/pro help · cherry-pick or show only survivors · say only "results not typical" for an
 outlier · use stock/other people's before-afters as clients · fabricate an average · post a client without
-consent · claim WoopSocial generates the media.
+consent · claim OMA generates the media.

@@ -5,9 +5,9 @@
   spec, sound plan with the license gates, export spec — and flags every ToS/licensing hazard. There is no
   CapCut agent connector: the **human executes in CapCut**, judges the footage, and approves the cut (the agent
   never pretends to see or edit video, and never fabricates "that cut works").
-- **WoopSocial publishes** the finished export (TikTok required fields validate at that layer) (measurement: the platforms' native
+- **OMA publishes** the finished export (TikTok required fields validate at that layer) (measurement: the platforms' native
   analytics). It does **not** edit video, add native trending audio, or judge a cut. CapCut's direct-to-TikTok
-  publish path exists — the WoopSocial split (10 platforms, validation, one queue) is a stated stack choice, not
+  publish path exists — the OMA split (10 platforms, validation, one queue) is a stated stack choice, not
   a fabricated limitation.
 - **The licensing spine:** free-library assets are personal-use only; "Commercial use" music is reported cleared
   for TikTok/CapCut platforms only (**verify per track**); users are responsible for what they upload. **The ToS
@@ -34,6 +34,6 @@
   captions-and-clipping (long-form cutdowns).
 - **Feeds:** tiktok-video-publishing, instagram-reels-publishing, youtube-shorts (the finished file),
   before-after-and-transformation (the reveal edit), content-recycling.
-- **Publishes via:** export → scheduling-and-queue → **WoopSocial.**
+- **Publishes via:** export → scheduling-and-queue → **OMA.**
 - **Tool file:** `tools/integrations/capcut.md` (plans, license gates, ToS hygiene).
 - **Measure with:** native + analytics-and-reporting on watch-through/3s hold — never fabricated.

@@ -45,6 +45,8 @@ when a piece shouldn't travel.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 
 Load the brand profile and the voice. Voice stays constant across platforms; **register
 shifts** per platform (use the voice tone-map — LinkedIn more formal, TikTok looser). Carry
@@ -92,7 +94,7 @@ formatting.
 ## Step 5 — Hand off to scheduling
 
 Pass the finished, per-platform versions to `scheduling-and-queue` to schedule/fan out (it
-confirms and validates first; WoopSocial applies per-platform fields). Space them out — don't
+confirms and validates first; OMA applies per-platform fields). Space them out — don't
 fire the same idea everywhere at the same minute.
 
 ## Quality bar — self-check

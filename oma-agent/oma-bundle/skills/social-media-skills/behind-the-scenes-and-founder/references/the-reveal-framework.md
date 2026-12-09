@@ -56,7 +56,7 @@ Build-in-public is a rhythm, not a stunt. Commit to a sustainable cadence (weekl
 vanish), decide the recurring beats up front (metrics update, decision log, lesson, ship note), and **share the
 middle, not just wins** — an all-wins feed is just marketing with extra steps. Serialize into the
 `content-calendar`, route cuts to the format writers (`caption-writer`, `linkedin-post-writer`,
-`short-form-video-script`, `story-writer`, `thread-writer`), publish via `scheduling-and-queue` → WoopSocial,
+`short-form-video-script`, `story-writer`, `thread-writer`), publish via `scheduling-and-queue` → OMA,
 and have the founder show up in the replies — the comments are where the trust actually compounds.
 
 ## The gut check before you post

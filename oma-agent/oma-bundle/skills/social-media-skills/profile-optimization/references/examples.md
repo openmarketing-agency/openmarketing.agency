@@ -66,4 +66,4 @@ CTA).
 - A **goal-matched link** (one destination or a hub leading with the priority).
 - **Pinned + highlights + banner** controlling the first impression.
 - **Consistent** handle/pic across platforms; **re-fit** bio per platform.
-- Advisory spec (ready to paste); no fabricated proof; no analytics claims.
+- One to-do with every field's text and file (ready to paste); no fabricated proof; no analytics claims.

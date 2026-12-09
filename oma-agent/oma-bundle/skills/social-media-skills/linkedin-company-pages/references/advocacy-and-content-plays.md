@@ -9,7 +9,7 @@
 4. Notify Employees on high-priority page posts; coordinate engagement in the FIRST 60 MIN.
 5. Light gamification (monthly recognition), not policing. Train on personal branding (-> linkedin-growth).
 6. Track advocacy reach + UTM conversions to prove ROI.
--> Employees post from their OWN profiles. WoopSocial publishes the PAGE's own posts, not theirs.
+-> Employees post from their OWN profiles. OMA publishes the PAGE's own posts, not theirs.
 ```
 
 ## Page content-type table (organic)
@@ -33,16 +33,16 @@ BOTH:     product + case studies (personal for reach, page for the record)
 ```
 PAGE = credibility + paid launchpad. ENGINE = advocacy: 8-person pilot, frictionless kit they personalize,
 Notify Employees + first-60-min engagement. Page posts = carousels (top saves) + short demo video, link in comments.
-WoopSocial publishes the page's carousels/videos on schedule; employees post from their own profiles (-> linkedin-growth). Thought Leader Ads boost the founder's best post. Track advocacy UTM conversions.
+OMA publishes the page's carousels/videos on schedule; employees post from their own profiles (-> linkedin-growth). Thought Leader Ads boost the founder's best post. Track advocacy UTM conversions.
 ```
 
 ## Worked example 2 - small team, founder-led (warm studio voice)
 ```
 With a tiny team, the FOUNDER is the reach engine (people not logos; founder content ~4x). The page holds the
 official record + recruitment + the Follow button, and is the launchpad for a light Thought Leader Ad on the
-founder's post. WoopSocial publishes the page's announcements; the founder's profile growth -> linkedin-growth. Build the advocacy pilot as we hire. Carousels + a question post; links in comments.
+founder's post. OMA publishes the page's announcements; the founder's profile growth -> linkedin-growth. Build the advocacy pilot as we hire. Carousels + a question post; links in comments.
 ```
 
 Both: page as credibility hub + paid launchpad (honest about low organic reach); advocacy through personal
-profiles is the engine; page-appropriate content (carousel/video, no text-only, links in comments); WoopSocial
+profiles is the engine; page-appropriate content (carousel/video, no text-only, links in comments); OMA
 publishes the page's own posts while advocacy + paid + native features stay human/native; metrics never fabricated.

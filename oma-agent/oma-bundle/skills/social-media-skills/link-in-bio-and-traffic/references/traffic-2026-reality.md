@@ -47,4 +47,4 @@ week, **audit monthly** (kill obsolete CTAs, add new offers, check links work �
 ## Adjacent paths (route out)
 **comment → DM → email** funnels have ~80% DM open rates but the DM step is **human/3rd-party, never
 auto-spam** → `social-selling-and-dm`. Native commerce (TikTok Shop / IG Shop) is a rising destination.
-Link-in-bio tools (Linktree, Beacons, Stan, Lnk.Bio, Viraly, Replug) are **advisory** — WoopSocial isn't one.
+Link-in-bio tools (Linktree, Beacons, Stan, Lnk.Bio, Viraly, Replug) are **advisory** — OMA isn't one.

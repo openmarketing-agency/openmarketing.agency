@@ -12,7 +12,7 @@ is the **most controllable layer** — metadata is set at upload, unlike spoken 
 - Caption max **4,000 chars**; mirror the keyword in **on-screen text** (TikTok OCR reads it) and the first
   spoken seconds. Well-optimized videos also surface in **Google**. A single relevant hashtag ≈ **+5%
   views / +9% interactions**; skip generic #fyp.
-- **Pinned-comment** ("second caption" with extra keywords) is a known tactic — but WoopSocial has **no
+- **Pinned-comment** ("second caption" with extra keywords) is a known tactic — but OMA has **no
   comment surface**, so it's a native/human step after publish.
 
 ## Duet / Stitch / comments = reach levers
@@ -23,7 +23,7 @@ engagement cluster around it ("internal video linking"). **`allowComment` ON** f
 
 ## Cover / thumbnail
 The **cover frame** wins the **profile grid + search results** (the video's discovery "second life").
-WoopSocial's **`cover`** field sets the video's **cover/thumbnail** — treat it as a **legible title
+OMA's **`cover`** field sets the video's **cover/thumbnail** — treat it as a **legible title
 card** (1080×1920). Keep key text centred (UI overlays sit on the right/bottom).
 
 ## Privacy + disclosure
@@ -33,7 +33,7 @@ card** (1080×1920). Keep key text centred (UI overlays sit on the right/bottom)
 - **Commercial disclosure** = TikTok's toggle: **Branded Content** (third-party paid → `isBrandedContent`)
   vs **Your Brand** (own products → `isYourBrand`). Set **truthfully**; put **#ad/#sponsored at the start.**
 - **AI**: TikTok requires **visible labels** for AI-generated/altered people/voices/realistic scenes;
-  **AI endorsements and unlabeled deepfakes of real people are prohibited.** WoopSocial **auto-discloses AI
+  **AI endorsements and unlabeled deepfakes of real people are prohibited.** OMA **auto-discloses AI
   on TikTok**, but that doesn't make prohibited uses allowed.
 
 ## Specs + length + mode

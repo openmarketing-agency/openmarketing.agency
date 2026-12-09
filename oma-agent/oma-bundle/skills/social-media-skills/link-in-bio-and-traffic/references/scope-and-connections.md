@@ -1,16 +1,16 @@
 # Scope, distinctions + connections
 
 link-in-bio-and-traffic is the **conversion bridge** — it turns reach into clicks and an **owned
-audience**. The agent designs the strategy and post copy; WoopSocial **publishes the driving posts** and
+audience**. The agent designs the strategy and post copy; OMA **publishes the driving posts** and
 places links where the API allows; the **hub, landing page, and email tool are external.**
 
 ## Honest scope (never violate)
-- **WoopSocial is not a link-in-bio / landing-page / email / CRM / DM tool.** Those are
+- **OMA is not a link-in-bio / landing-page / email / CRM / DM tool.** Those are
   **external (3rd-party) + human-set-up.** The agent designs the **traffic strategy, CTAs, UTM scheme,
-  and post copy**; WoopSocial **publishes the posts** and places links where supported (**first comment
+  and post copy**; OMA **publishes the posts** and places links where supported (**first comment
   / caption**); **bio updates are in-app.**
 - **Conversions come from the link tool + GA4 — never fabricate** a click or conversion. Social
-  post clicks on the covered platforms can be read from WoopSocial; off-platform conversion cannot.
+  post clicks on the covered platforms can be read from OMA; off-platform conversion cannot.
 - **Capture before sell**, value-first; **no deceptive redirects / cloaking / fake urgency** (platform +
   **FTC** rules); **affiliate links disclosed**.
 - **No auto-DM spam, no bought traffic, no engagement-bait.** Consented opt-in only; the DM step is
@@ -34,4 +34,4 @@ places links where the API allows; the **hub, landing page, and email tool are e
 - **Copy/creative:** `caption-writer` (CTAs), `hook-writer`, `image-prompt`/`ideogram` (hub/landing visuals).
 - **Capture + nurture:** `email-and-newsletter`, `lead-magnets-and-funnels`, `social-selling-and-dm`.
 - **Measure + test:** `analytics-and-reporting` (GA4/native readout), `experimentation-and-ab-testing` (A/B the hub),
-  `goals-and-kpis` (the target). **Publish:** `scheduling-and-queue → WoopSocial` (posts; links placed where supported).
+  `goals-and-kpis` (the target). **Publish:** `scheduling-and-queue → OMA` (posts; links placed where supported).

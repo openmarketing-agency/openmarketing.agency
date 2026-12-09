@@ -33,12 +33,12 @@ ElevenLabs SFX or a library SFX pack. Keep it tasteful -- accents punctuate the 
 [ ] Accept Content ID can still claim AI audio -- have the license ready to dispute
 ```
 
-## WoopSocial flow (manual hand-off)
+## OMA flow (manual hand-off)
 ```
 agent briefs music + sound design + picks the safest licensed source
 -> the TOOL generates/licenses the audio (ElevenLabs/Suno/Udio or a library)
 -> the CREATOR bakes the audio + SFX into the video (it becomes part of the file)
--> WoopSocial publishes the finished video (audio baked in). WoopSocial does NOT generate music,
+-> OMA publishes the finished video (audio baked in). OMA does NOT generate music,
    add native trending audio (not via API), clear licenses, or run Content ID.
 ```
 
@@ -46,15 +46,15 @@ agent briefs music + sound design + picks the safest licensed source
 ```
 30s product Reel, 5 cuts. Brief: warm minimal electronic, low energy, small lift at the payoff. Source: ElevenLabs
 Music, paid -- cleanest license, no Suno/Udio baggage. Sound design: one whoosh on the mid cut, a soft stinger on the
-logo. I keep the license receipt. I bake it into the edit; WoopSocial posts the finished video. No trending TikTok sound on a brand ad.
+logo. I keep the license receipt. I bake it into the edit; OMA posts the finished video. No trending TikTok sound on a brand ad.
 ```
 
 ## Worked example 2 - recipe series (warm studio voice)
 ```
 A cozy recipe series -- we want a gentle, consistent bed. We use a stock library (Artlist) for an indemnified instrumental,
 plus a tiny "sizzle" SFX on the cooking shot. It's instrumental so it sits under the voiceover (ai-voiceover) cleanly. We
-note the AI/disclosure where required, save the license, and bake it in. WoopSocial publishes the finished video -- one small, safe step at a time.
+note the AI/disclosure where required, save the license, and bake it in. OMA publishes the finished video -- one small, safe step at a time.
 ```
 
 Both: brief to the video + energy curve; safest licensed source (ElevenLabs/library, paid); tasteful sound design; license
-kept + disclosure; creator bakes it in; WoopSocial publishes the finished video; never copyrighted/trending music for a brand.
+kept + disclosure; creator bakes it in; OMA publishes the finished video; never copyrighted/trending music for a brand.

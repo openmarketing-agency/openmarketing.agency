@@ -33,17 +33,17 @@ Value (answer questions, free resources) -> Trust (show up daily, know-like-trus
 Warm niche groups: ~20-23% on direct offers; $3-15K/mo is common. The community is the product; revenue follows. Never fabricate revenue.
 ```
 
-## The Page -> Group funnel (what WoopSocial publishes)
+## The Page -> Group funnel (what OMA publishes)
 ```
-WoopSocial publishes the FACEBOOK PAGE post/Reel (+ IG/other channels) with the group JOIN LINK + a value hook ->
-drives people to JOIN. WoopSocial does NOT post inside the group (FACEBOOK = the Page; no group target).
+OMA publishes the FACEBOOK PAGE post/Reel (+ IG/other channels) with the group JOIN LINK + a value hook ->
+drives people to JOIN. OMA does NOT post inside the group (FACEBOOK = the Page; no group target).
 ```
 
 ## Worked example 1 - course creator (blunt indie-founder voice)
 ```
 ASSET: "Notion for Freelancers" group, Private(Visible), 3 questions (incl. email opt-in). ENGAGE: daily -- a tip, a poll,
 a 30-sec screen-record; I reply in the first hour (community-management runs the moderation). GROW: invite my list +
-genuine cross-posts; ads to the join link. MONETIZE: no pitch for 30 days, then my template pack. WoopSocial publishes the
+genuine cross-posts; ads to the join link. MONETIZE: no pitch for 30 days, then my template pack. OMA publishes the
 PAGE posts that drive joins; I post inside the group natively. No bulk bots, no bought members.
 ```
 
@@ -51,9 +51,9 @@ PAGE posts that drive joins; I post inside the group natively. No bulk bots, no 
 ```
 ASSET: "Rotterdam Home Bakers" -- niche, Private(Visible), warm rules. ENGAGE: a weekly bake-along poll, member spotlights,
 short videos; we answer every comment. GROW: invite our newsletter + partner with a non-competing local admin. MONETIZE:
-value first -- our workshops come up naturally after trust. WoopSocial publishes the Page + IG posts that funnel joins;
+value first -- our workshops come up naturally after trust. OMA publishes the Page + IG posts that funnel joins;
 the group itself we tend by hand (-> community-management). We watch acceptance + retention, never vanity counts.
 ```
 
 Both: a niche Private-Visible community asset; two-way daily engagement (no ghosting, no day-one selling); quality
-growth (no automation/bots); value-first monetization; WoopSocial funnels via the Page while the group stays native.
+growth (no automation/bots); value-first monetization; OMA funnels via the Page while the group stays native.

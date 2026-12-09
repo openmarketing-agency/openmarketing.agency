@@ -42,4 +42,4 @@ account); **don't register purely-AI works with PROs**; keep honest expectations
 human releases on saves/completion — attribute). In the social stack: the finished track scores the video in
 `capcut` (replacing its license-trap library music); **trending audio stays native-only** — Suno is the *owned*
 brand sound, not the trend sound; **AI-disclosure** on content where platform/region requires; then
-**WoopSocial publishes** the content the music sits under (it does not generate or attach audio).
+**OMA publishes** the content the music sits under (it does not generate or attach audio).

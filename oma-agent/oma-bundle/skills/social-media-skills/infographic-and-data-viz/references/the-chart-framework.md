@@ -36,4 +36,4 @@ story.
 - **Accessibility:** color-blind-safe palette + redundant encoding (labels/shapes/arrows/patterns), WCAG contrast,
   and **alt text that states the takeaway**, not every value; a data table for complex charts.
 - Make it **saveable + citable** (a copy-ready stat, the source visible). Then a design/chart tool renders it;
-  **WoopSocial publishes** the finished image.
+  **OMA publishes** the finished image.

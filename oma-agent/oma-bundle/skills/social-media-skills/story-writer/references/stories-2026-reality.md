@@ -48,4 +48,4 @@ otherwise 24-hour surface. Stories are **spokes** off Reels/carousel hubs (repur
 into a Story with a sticker the next day) — ties to `content-recycling` / `cross-platform-repurposing`.
 
 ## Facebook Stories
-Same mechanics (stickers, polls, links, 24h). WoopSocial supports IG + FB; IG is the primary surface.
+Same mechanics (stickers, polls, links, 24h). OMA supports IG + FB; IG is the primary surface.

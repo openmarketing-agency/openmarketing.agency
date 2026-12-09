@@ -48,4 +48,4 @@ AFTER: answer each reply personally in DMs; spin common answers into tomorrow's 
 
 Both: read brand-profile + voice-builder first; one goal; sound-off legible; one sticker; one clear
 action; Highlight + DM plan. Frames designed in `image-prompt`/`ideogram`/`nano-banana`; published via
-`scheduling-and-queue → WoopSocial` (base frames) with stickers added natively in-app.
+`scheduling-and-queue → OMA` (base frames) with stickers added natively in-app.

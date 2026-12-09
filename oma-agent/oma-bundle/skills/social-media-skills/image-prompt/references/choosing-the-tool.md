@@ -44,8 +44,8 @@ Once routed, **hand off to the tool's mini-skill** for the model-specific craft:
 - `veo-3` — video prompt craft (audio, camera, image-to-video).
 
 The **connection/API** for each lives in `tools/integrations/<tool>.md`. After generation, the image/
-video is **uploaded to WoopSocial Media and attached to the post** via `scheduling-and-queue` —
-**WoopSocial publishes; it doesn't generate.**
+video is **uploaded to the campaign's media and attached to the post** via `scheduling-and-queue` —
+**OMA publishes; it doesn't generate.**
 
 ## If no tool fits
 

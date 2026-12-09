@@ -2,7 +2,7 @@
 
 Meme-done-wrong > no meme. VIBES is two creative steps wrapped in three hard gates. The agent **advises +
 writes the copy/concept**; the **human/creator makes the asset + adds the final wit + sensitivity pass**;
-**WoopSocial publishes/schedules** (reactive ones often posted in the moment).
+**OMA publishes/schedules** (reactive ones often posted in the moment).
 
 ## V — Verify you understand the format
 - Know the **origin, meaning + connotations** before touching it (sketchy origins → backlash). If you have to
@@ -25,7 +25,7 @@ writes the copy/concept**; the **human/creator makes the asset + adds the final 
 ## S — Ship it native + fast, or sit it out
 - **Lo-fi + authentic**, not corporate; the **human adds the final wit + sensitivity pass** (AI is a start);
   **speed** matters (cut approvals; → `trend-jacking`). But if it **doesn't fit or you're late → sit it out.**
-  WoopSocial publishes/schedules.
+  OMA publishes/schedules.
 
 ## The go / no-go a request should clear
 ```

@@ -16,7 +16,7 @@
 
 ## The canonical multi-fix chain (order matters)
 Best source (reshoot beats repair) → repairs/inpainting at native res → background/object edits → **then**
-upscale (faithful for real; creative for art) → master as PNG/TIFF → platform derivatives → WoopSocial.
+upscale (faithful for real; creative for art) → master as PNG/TIFF → platform derivatives → OMA.
 Low-res source? Upscale FIRST so inpainting has context, then finish.
 
 ## The social aspect-ratio expand (the everyday use)
@@ -45,4 +45,4 @@ identity respect.
 ## Never
 Use creative upscaling on product/documentary images · conceal real defects · undisclosed body retouching in
 label-required markets · remove watermarks or strip provenance · let chained edits drift a real face ·
-re-typeset-worthy text through an upscaler · ship without the 100% QA pass · claim WoopSocial edits images.
+re-typeset-worthy text through an upscaler · ship without the 100% QA pass · claim OMA edits images.

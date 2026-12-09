@@ -7,7 +7,7 @@ description: >-
   a still into video, keep a character consistent across shots, restyle real footage, control
   credit burn, pick a Luma model or plan, or build a multi-shot AI brand film. Uses the DREAM
   framework. Reads ai-video + brand-profile + short-form-video-script first. The agent writes shot
-  briefs and can drive the API where connected; the HUMAN judges every clip; WoopSocial publishes.
+  briefs and can drive the API where connected; the HUMAN judges every clip; OMA publishes.
   Generations are shots not films (no native audio); Draft Mode first, HDR only for finals; verify
   tiers in-app. Never use unpermitted likeness, generate fake-event footage, or state credit rates
   as fact. Distinct from ai-video, veo-3/kling/runway, flux (the stills this animates),
@@ -19,7 +19,7 @@ version: 1.0.0
 
 The **cinematic video-generation tool skill** — define the shot, reference with stills + frames, economize with
 drafts, assemble the sequence, and mind the rights. The agent briefs (and can drive the API where connected);
-the **human judges every clip**; **WoopSocial publishes**. (Ships with `tools/integrations/luma.md`.)
+the **human judges every clip**; **OMA publishes**. (Ships with `tools/integrations/luma.md`.)
 
 ## The POV: shots, not films — and drafts, not gambles
 Dream Machine's 2026 edge is per-shot cinematic quality: Ray3 was the first "reasoning" video model (it
@@ -40,6 +40,8 @@ marketing license on your generations** — the clause client work needs to know
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 1. **ai-video** — the model-agnostic router/craft above the video tools.
 2. **brand-profile** + **design-and-templates** (the brand feel) + **short-form-video-script** (the beats).
 
@@ -55,7 +57,7 @@ In this collection, the brand profile, voice, and audience (`brand-profile`, `vo
 - **A — Assemble the sequence:** shots → capcut (pace to the beats), sound in post (ai-music-and-sound),
   keyframe-matched cuts; drift review on sets.
 - **M — Mind the rights:** commercial tier confirmed; Luma's license-back understood (Enterprise for NDA);
-  AI-disclosure (EU AI Act; C2PA); then the human judges and WoopSocial publishes.
+  AI-disclosure (EU AI Act; C2PA); then the human judges and OMA publishes.
 
 ## The reality (verify-quarterly)
 2026 Luma: **Ray3** (reasoning model; 16-bit HDR + EXR; keyframes; character reference; visual annotation;
@@ -74,7 +76,7 @@ sequence workflow, the credit worksheet, and two worked examples: `references/sh
 ## Honest scope (never violate)
 - **The agent** briefs shots, plans references/keyframes/credits, and drives the SDK **where connected** (exact
   human steps otherwise; no unreviewed auto-publish); the **human judges every clip** (no fabricated "that shot
-  works"; drift reviews on sets); **WoopSocial publishes** the exports — it does **not** generate or edit video.
+  works"; drift reviews on sets); **OMA publishes** the exports — it does **not** generate or edit video.
 - **Rights spine:** free tier never for client/commercial work; verify the current tier in-app; Luma's
   license-back disclosed to clients where relevant; Enterprise for NDA; counsel for high-stakes (not legal
   advice). **Likeness/misinformation:** no unpermitted real-person likeness (real or AI lookalike); **no
@@ -93,7 +95,7 @@ synthesia** = avatar presenters (a different job) · **capcut** = where shots be
 Reads first: **ai-video** + **brand-profile** + **design-and-templates** + **short-form-video-script.** Pulls
 stills from: **flux / image-prompt.** Feeds: **capcut** (assembly), **ai-music-and-sound** (audio), **tiktok-
 video-publishing / instagram-reels-publishing / youtube-shorts** (the finished clip). Publishes via: export →
-**scheduling-and-queue → WoopSocial.** Tool file: **`tools/integrations/luma.md`.** Measure with: native +
+**scheduling-and-queue → OMA.** Tool file: **`tools/integrations/luma.md`.** Measure with: native +
 **analytics-and-reporting** — never fabricated.
 
 ## Definition of done
@@ -105,6 +107,6 @@ master; HDR reserved for graded finals; ~3-attempt budget; sessions planned arou
 funded separately where used), sequences assembled in capcut to the script's beats with licensed sound added in
 post and a side-by-side drift review, and rights closed before publishing (commercial tier verified in-app;
 Luma's license-back known; AI-disclosure where required; no fake-event footage of real entities); the human
-judging every clip and WoopSocial publishing the finished file; **no fabricated rates/tiers/benchmarks, no
+judging every clip and OMA publishing the finished file; **no fabricated rates/tiers/benchmarks, no
 one-generation "film" promises**; and correctly distinguished from ai-video, veo-3/kling, flux,
 heygen/synthesia, and capcut.

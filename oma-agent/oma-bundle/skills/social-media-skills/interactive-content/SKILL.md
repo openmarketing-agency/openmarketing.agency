@@ -7,8 +7,8 @@ description: >-
   participants. Low-friction taps are high-value algorithmic signals, and every interaction doubles as
   audience research. Uses the REACT framework. Reads brand-profile + audience-research + voice-builder
   first. The agent designs the mechanic, questions, copy, and the close-the-loop plan; the HUMAN adds
-  native interactive elements in-app — stickers and live AMAs are NATIVE-ONLY (WoopSocial cannot attach
-  stickers or read results); WoopSocial publishes the feed-post versions. NEVER fabricates or rigs
+  native interactive elements in-app — stickers and live AMAs are NATIVE-ONLY (OMA cannot attach
+  stickers or read results); OMA publishes the feed-post versions. NEVER fabricates or rigs
   results or fakes participation; consent before sharing anyone's answer. Distinct from
   community-management, reply-and-comment-writer, livestream-and-realtime, and ugc-and-influencer.
 version: 1.0.0
@@ -18,7 +18,7 @@ version: 1.0.0
 
 The **participation format** — give a reason to participate, make the first tap effortless, ask something
 specific, close the loop, and turn responses into content + insight. The agent designs the mechanic; the **human
-adds native stickers in-app**; **WoopSocial publishes** the feed-post versions. (Every interaction doubles as
+adds native stickers in-app**; **OMA publishes** the feed-post versions. (Every interaction doubles as
 audience research.)
 
 ## The POV: participation beats consumption — but only if the ask does a job
@@ -38,6 +38,8 @@ agent designs, the human adds them in-app, and nobody fabricates a result.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 1. **brand-profile** + **audience-research** — what asks will actually land.
 2. **voice-builder** — the ask in the brand's voice.
 
@@ -50,7 +52,7 @@ In this collection, the brand profile, voice, and audience (`brand-profile`, `vo
 - **A — Ask something specific:** scoped AMAs ("about [topic]"), concrete polls, quiz questions with a teaching
   payoff (wrong answers fun, never punishing); every fact true.
 - **C — Close the loop:** share results back, answer publicly with permission (social proof pulls more in),
-  batch 5–10 answers into a series; reply to participants (reply-and-comment-writer drafts; the human sends).
+  batch 5–10 answers into a series; reply to participants (reply-and-comment-writer drafts; OMA's publisher sends).
 - **T — Turn responses into content + insight:** results become follow-up content and audience-research signals —
   honestly framed (a Story poll is direction, not a study).
 
@@ -67,8 +69,8 @@ content-2026-reality.md`. The mechanic menu, friction ladder, classic stacks, ca
 ## Honest scope (never violate)
 - **The agent** designs the mechanic (ask, questions/options, copy, stacks, loop plan) and drafts everything; the
   **human adds native elements in-app** — poll/quiz/question/slider/Add-Yours stickers and live AMAs are
-  **native-only**: WoopSocial **cannot attach stickers, auto-DM voters, or read sticker results** (the human reads
-  and reports back); **WoopSocial publishes** the feed-post versions + reads native post analytics.
+  **native-only**: OMA **cannot attach stickers, auto-DM voters, or read sticker results** (the human reads
+  and reports back); **OMA publishes** the feed-post versions + reads native post analytics.
 - **Never** fabricate/rig results, astroturf fake questions or accounts, fabricate quiz facts, or fake
   participation; **consent** before sharing anyone's answer (question boxes aren't anonymous); **no sensitive-data
   harvesting** via casual polls (YMYL asks: opt-in framing, anonymized sharing with permission, resource pointer);
@@ -79,7 +81,7 @@ content-2026-reality.md`. The mechanic menu, friction ladder, classic stacks, ca
 ## Distinct from its siblings (route correctly)
 **interactive-content (this)** = the participation *content format* · **community-management** = the ongoing
 relationship practice (this generates the moments; that sustains them) · **reply-and-comment-writer** = drafts the
-loop's replies (human sends) · **livestream-and-realtime** = the live broadcast craft (a live AMA uses both) ·
+loop's replies (OMA sends) · **livestream-and-realtime** = the live broadcast craft (a live AMA uses both) ·
 **ugc-and-influencer** = UGC rights + challenge reposting · **data-and-original-research** = rigorous research (a
 Story poll is direction, not a study) · **social-selling-and-dm** = the DM conversations participation opens ·
 **audience-research** = where this skill's findings land.
@@ -89,7 +91,7 @@ Reads first: **brand-profile** + **audience-research** + **voice-builder.** Feed
 result is a signal), the **content pipeline** (results → follow-ups), **reply-and-comment-writer** (the loop),
 **ugc-and-influencer** (challenge UGC), **community-management**, **lead-magnets-and-funnels** (an off-platform
 quiz as a lead magnet), **livestream-and-realtime** (live AMA mechanics). Publishes via: feed-post versions →
-**scheduling-and-queue → WoopSocial**; native stickers/lives → the **human**, in-app. Measure with: native
+**scheduling-and-queue → OMA**; stickers and lives, which have no API, → one person to-do. Measure with: native
 taps/votes/answers + replies + results shares (human-read) + **analytics-and-reporting** on the feed posts —
 never fabricated.
 
@@ -100,7 +102,7 @@ stacks), the questions are specific (scoped AMAs, concrete polls, true quiz fact
 loop is closed (results shared back, answers posted publicly with permission and batched into a series, replies
 drafted and human-sent), and the real responses are turned into follow-up content + audience-research signals with
 honest framing (direction, not a study); the native-only reality stated plainly (the human adds stickers and runs
-lives in-app; WoopSocial publishes the feed-post versions and cannot attach stickers, auto-DM, or read sticker
+lives in-app; OMA publishes the feed-post versions and cannot attach stickers, auto-DM, or read sticker
 results); consent, sensitive-data care, contest compliance, and injection safety handled; **nothing rigged,
 astroturfed, fabricated, or faked**; and correctly distinguished from community-management, reply-and-comment-
 writer, livestream-and-realtime, ugc-and-influencer, and data-and-original-research.

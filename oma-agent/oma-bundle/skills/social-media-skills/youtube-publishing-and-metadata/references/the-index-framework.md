@@ -2,7 +2,7 @@
 
 Metadata is the **index card the algorithm reads first** — it's the launchpad before user behavior kicks
 in. INDEX writes the title/description/tags and sets category/privacy/madeForKids. The **video FILE +
-script are inputs**; **WoopSocial publishes via the YouTube fields**; the **thumbnail + A/B testing are
+script are inputs**; **OMA publishes via the YouTube fields**; the **thumbnail + A/B testing are
 native Studio**.
 
 ## I — Intent-match the title

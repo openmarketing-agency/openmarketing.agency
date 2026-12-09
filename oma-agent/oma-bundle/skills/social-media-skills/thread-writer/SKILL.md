@@ -36,6 +36,8 @@ Three principles run through it:
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 
 Load the brand profile and the voice. Voice carries across every post; the X/Threads register is
 usually more conversational (use the voice tone-map). Carry guardrails throughout.
@@ -113,8 +115,8 @@ If any post doesn't pull the reader forward, cut or rewrite it before delivering
 - `hook-writer` — the opener (and re-hooks).
 - `caption-writer` — single posts/captions; `threads-post` — a single Meta Threads post (not a
   chain); `cross-platform-repurposing` — turn long-form into a thread.
-- `scheduling-and-queue` — schedule via WoopSocial. Note: WoopSocial publishes **single posts only**
-  (no native multi-post chain), so schedule the opener and post the chain natively/manually.
+- `scheduling-and-queue` — schedule via OMA. A thread is **one publication**: put a line with only
+  `---` between posts, and the publisher posts the opener and replies to each previous post in order.
 
 ## References
 

@@ -36,5 +36,5 @@ gets suppressed; a true promise kept is the cleanest path to reach.
   why the first line mattered") so replays feel intentional — replays compound distribution.
 - **One fitting CTA**, ≈2s, tied to value: save ("you'll need this for step X"), share, or follow for the next
   part — never a rote "like & subscribe" that drags completion.
-- Then route platform specifics to `reels-script` / `tiktok-script` / `youtube-shorts`; **WoopSocial publishes**
+- Then route platform specifics to `reels-script` / `tiktok-script` / `youtube-shorts`; **OMA publishes**
   the finished file.

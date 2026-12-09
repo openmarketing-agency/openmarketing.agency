@@ -12,7 +12,7 @@ convert best when **specific-task + workflow-tied + industry-specific**.
 
 ## Funnel architecture (map before building)
 ```
-PROMO POST (WoopSocial publishes) -> LANDING (benefit-first headline, 1 promise, trust marker, short form)
+PROMO POST (OMA publishes) -> LANDING (benefit-first headline, 1 promise, trust marker, short form)
 -> SUCCESS PAGE (access + what's next) -> DELIVERY EMAIL (resend asset, set expectations) -> NURTURE (3-5)
 ```
 Form = **email (or +first name) only**. Test the whole path on mobile + desktop; small gaps = big leaks.
@@ -31,7 +31,7 @@ Form = **email (or +first name) only**. Test the whole path on mobile + desktop;
 ```
 AUDIENCE/PROBLEM: freelancers unsure what to charge. MAGNET: "Freelance Rate Calculator - see your number in 60s" (instant result, top-funnel).
 OFFER LINK: connects to a paid pricing course. FUNNEL: landing -> email-only form -> result page -> delivery -> 4-email nurture.
-PROMO: "Comment RATE or grab it in bio." (WoopSocial publishes) CAPTURE: link-in-bio + comment->DM. METRICS: builder + GA4.
+PROMO: "Comment RATE or grab it in bio." (OMA publishes) CAPTURE: link-in-bio + comment->DM. METRICS: builder + GA4.
 ```
 
 ## Worked example 2 — quiz to qualify (warm studio voice)
@@ -42,5 +42,5 @@ BRANCH: "needs cleanup now" result -> faster invite; "just curious" -> more valu
 ```
 
 Both: one audience/one problem/one quick win; instant interactive result; tied to the offer; whole funnel
-designed; behavior-branched nurture; WoopSocial only publishes the promo posts; metrics from external
+designed; behavior-branched nurture; OMA only publishes the promo posts; metrics from external
 tools + GA4 (never fabricated); no dark patterns.

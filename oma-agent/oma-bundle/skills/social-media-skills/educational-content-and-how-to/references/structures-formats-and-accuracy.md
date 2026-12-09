@@ -33,11 +33,11 @@ LEAD-GEN: "Comment GUIDE and I'll DM you the full checklist."  (-> lead-magnets-
 Place a soft CTA mid-way + a clear CTA on the last unit.
 ```
 
-## WoopSocial flow
+## OMA flow
 ```
 agent picks the topic + structures the lesson + writes the teaching copy + CTA + ensures accuracy/sourcing/YMYL
 -> format writer builds it (carousel-writer/reels-script/thread-writer) + design tools make the visual
--> WoopSocial publishes + schedules the series (content-calendar). WoopSocial does NOT verify accuracy, generate the asset, or teach.
+-> OMA publishes + schedules the series (content-calendar). OMA does NOT verify accuracy, generate the asset, or teach.
 ```
 
 ## Worked example 1 - SaaS, LinkedIn carousel (blunt indie-founder voice)

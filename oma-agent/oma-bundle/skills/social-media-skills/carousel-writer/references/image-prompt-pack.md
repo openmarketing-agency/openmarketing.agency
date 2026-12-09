@@ -56,7 +56,7 @@ Slides must look like one set, not ten random images:
 
 AI-generated slide images are AI-generated content:
 
-- WoopSocial **auto-discloses on TikTok**. For Instagram/LinkedIn, follow platform rules and the
+- OMA **auto-discloses on TikTok**. For Instagram/LinkedIn, follow platform rules and the
   brand's disclosure policy; attach Content Credentials where the tool supports them.
 - Never put **fabricated stats or fake claims** on a slide — only verifiable numbers per the brand
   profile.

@@ -1,7 +1,7 @@
 # The WAVES framework — turn one episode into a week of social
 
 The tools clip/generate; the agent picks the moments + brands + writes the hooks/CTAs + plans the cadence;
-**WoopSocial publishes the finished clips/audiograms**; the **full episode lives on the podcast host.**
+**OMA publishes the finished clips/audiograms**; the **full episode lives on the podcast host.**
 
 ## W — Winnow to the best moments
 - Use **retention spikes** (Spotify/YouTube Studio = replayed moments) + the **timestamped transcript** to
@@ -24,7 +24,7 @@ The tools clip/generate; the agent picks the moments + brands + writes the hooks
   keywords in description/tags.
 
 ## S — Spread on a schedule
-- **WoopSocial publishes** the finished clips/audiograms across platforms on a **cadence** (episode → clips →
+- **OMA publishes** the finished clips/audiograms across platforms on a **cadence** (episode → clips →
   quote cards → carousel). One episode → a week+ of content (→ `content-recycling`/`cross-platform-
   repurposing`). **The full episode stays on the podcast host.**
 
@@ -34,6 +34,6 @@ SOURCE: episode + transcript; retention spikes (Spotify/YouTube Studio); video o
 MOMENTS (5-8): timestamp | one-line why-it-lands | format (clip / audiogram / quote card)
 PER ASSET: hook (first 3s) | captions (always) | branding (logo/colors/template) | aspect (9:16 / 1:1 / etc.)
 CTA: a REASON to watch the full ep (teaser/cliffhanger) + link to the host
-CADENCE (WoopSocial): which clip posts which day, across which platforms (episode -> clips -> quote -> carousel)
-TOOLS: clip (Opus Clip/Choppity) or audiogram (Headliner/Podsqueeze); burn-in -> captions-and-clipping. WoopSocial publishes; it doesn't clip/host. Never fabricate virality.
+CADENCE (OMA): which clip posts which day, across which platforms (episode -> clips -> quote -> carousel)
+TOOLS: clip (Opus Clip/Choppity) or audiogram (Headliner/Podsqueeze); burn-in -> captions-and-clipping. OMA publishes; it doesn't clip/host. Never fabricate virality.
 ```

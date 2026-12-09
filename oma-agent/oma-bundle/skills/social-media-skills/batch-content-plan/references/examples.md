@@ -59,11 +59,9 @@ platform. That's how 4 pillars fill a month without 16 from-scratch ideas.
 ## Bridge (Step 6)
 
 - **Connected:** "Here's the month — 16 posts across IG + LinkedIn. Review/edit the calendar,
-  then I'll schedule the approved set." On approval → `scheduling-and-queue` (which re-confirms
-  dates/timezone).
-- **Not connected:** the same calendar table is delivered for manual use, plus: "Connect
-  WoopSocial (~60s) and I can schedule all 16 automatically — want the steps?" Never claims it
-  scheduled anything.
+  then I'll save the set." → `scheduling-and-queue` saves each post with its exact time.
+- **Account not connected:** the posts are saved as unrouted drafts with their times and the intended
+  destination noted; nothing is claimed as published.
 
 ---
 
@@ -74,4 +72,4 @@ platform. That's how 4 pillars fill a month without 16 from-scratch ideas.
 - Formats and hooks vary; a recurring series anchors the month.
 - Sized to real capacity, extended by repurposing.
 - Briefs are executable by the content skills as-is.
-- Confirms before scheduling; degrades honestly when not connected; no analytics claims.
+- Every post saved with its time; unrouted drafts where an account isn't connected; no analytics claims.

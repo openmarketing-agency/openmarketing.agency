@@ -2,7 +2,7 @@
 
 A craft layer that **feeds the format writers.** The agent **finds the story + structures the arc + anchors
 specifics + tunes emotion/meaning + shapes it to the format**; the **format writers** build the mechanics;
-**WoopSocial publishes**; serialized arcs map into the **content-calendar.**
+**OMA publishes**; serialized arcs map into the **content-calendar.**
 
 ## B — Begin with the real story
 - Find the **human truth/tension** worth telling: a transformation, a conflict, real stakes. **Not every post
@@ -24,7 +24,7 @@ specifics + tunes emotion/meaning + shapes it to the format**; the **format writ
 ## S — Shape it to the format + serialize
 - Compress the arc to the format (**Reel / carousel / post / thread**) → the **format writers**; the **hook is
   the entry** → `hook-writer`. **Serialize** big arcs into the `content-calendar`. **Measure saves/shares**,
-  not likes. **WoopSocial publishes.**
+  not likes. **OMA publishes.**
 
 ## The story brief a request should fill
 ```

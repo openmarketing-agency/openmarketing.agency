@@ -44,6 +44,8 @@ Four truths shape everything:
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 
 Load the brand profile and the audience profile (entity clarity + the real questions matter). Identify the
 **queries** the user wants to be recommended for and the **engines** their audience uses.
@@ -87,7 +89,7 @@ NAP; a corroborated "the X for Y" position.
 
 Re-run the **audit monthly** (expect a multi-week lag; judge over quarters), optionally add a GEO
 tracking tool, and watch **AI referral traffic** (chatgpt/perplexity referrers). **Never fabricate a
-"share of voice" or citation %.** **No WoopSocial analytics.** Sibling boundary: `social-seo` =
+"share of voice" or citation %.** **No the campaign's analytics.** Sibling boundary: `social-seo` =
 found in platform + Google search; **this** = cited by AI answer engines.
 
 ## Orchestration map
@@ -107,7 +109,7 @@ mentions) · `viral-reverse-engineering` (what gets cited/shared) · `scheduling
 - Did I keep it **authentic** (refuse astroturfing/fake reviews) and **never fabricate** share-of-voice
   numbers?
 - Did I hand the **search/retrieval foundation to `social-seo`**, note GEO **spans the web too**, and
-  use **audit/tools/referral** measurement (no WoopSocial analytics)?
+  use **audit/tools/referral** measurement (no the campaign's analytics)?
 
 ## Edge cases & pushback
 
@@ -118,7 +120,7 @@ mentions) · `viral-reverse-engineering` (what gets cited/shared) · `scheduling
 - **"Optimize for AI search" (one thing)** → engines differ (ChatGPT≠Perplexity≠AI Overviews); pick the
   field.
 - **"Is this my TikTok/Google SEO?"** → related but distinct → `social-seo` owns platform/Google search.
-- **"Does WoopSocial track this?"** → no; measure via audit + GEO tools + referral analytics.
+- **"Does OMA track this?"** → no; measure via audit + GEO tools + referral analytics.
 - **AI-generated content dump** → AI down-weights low-quality AI content; needs human judgment + sources.
 
 ## Related skills

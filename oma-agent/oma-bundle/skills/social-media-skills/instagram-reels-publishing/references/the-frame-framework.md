@@ -1,7 +1,7 @@
 # The FRAME framework — publish a Reel the way Instagram displays it
 
 The Reel is made elsewhere; FRAME gets it **out** spec-clean. The agent **specs the publish settings + the
-cover brief + the specs/safe-zone checklist + advises audio/tags**; **WoopSocial publishes postType REEL +
+cover brief + the specs/safe-zone checklist + advises audio/tags**; **OMA publishes postType REEL +
 video + caption + cover**; **trending audio, Share-to-Feed, tags, quality + Insights are native/in-app**, and
 the video/cover/burned-in captions come from other tools.
 
@@ -23,7 +23,7 @@ the video/cover/burned-in captions come from other tools.
   `captions-and-clipping`).
 
 ## E — Emit on schedule + mind what's native
-- **WoopSocial publishes postType REEL + video + caption + cover**, scheduled + **spec-validated** (→
+- **OMA publishes postType REEL + video + caption + cover**, scheduled + **spec-validated** (→
   `platform-specs-and-validation`). **Native/in-app:** trending audio, **Share-to-Feed**, collaborator/product
   tags, media-quality, **Reel Insights.**
 
@@ -33,6 +33,6 @@ FRAME: 9:16 1080x1920, MP4/MOV H.264 30/60fps <=4GB, ~15-20 Mbps; no other-platf
 SAFE ZONE: hook/face/CTA centered; clear of top ~250 + bottom ~350; survives 4:5 feed + 3:4 grid crops
 COVER: custom upload, key elements + bold >=60px text in the 3:4-grid-safe center; CAN'T edit after (-> image tool)
 CAPTION + AUDIO: keyword caption (instagram-seo); with-audio + trending audio (native); hook (reels-script); burn-in (captions-and-clipping)
-PUBLISH (WoopSocial): postType REEL + video + caption + cover, scheduled + validated (platform-specs-and-validation)
+PUBLISH (OMA): postType REEL + video + caption + cover, scheduled + validated (platform-specs-and-validation)
 NATIVE/IN-APP: trending audio, Share-to-Feed, collab/product tags, media-quality, Insights. Never fabricate reach.
 ```

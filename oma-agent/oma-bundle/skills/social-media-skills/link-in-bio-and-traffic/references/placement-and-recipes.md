@@ -46,5 +46,5 @@ TRACK: utm_source=x, utm_medium=comment. -> social-strategy / experimentation
 ```
 
 Both: owned-audience goal; one clear action; capture before sell; correct placement; branded short link
-+ UTM; conversions read from GA4/the link tool (never fabricated). WoopSocial publishes the driving
++ UTM; conversions read from GA4/the link tool (never fabricated). OMA publishes the driving
 posts; the hub/landing/email tools are external.

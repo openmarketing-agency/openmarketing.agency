@@ -1,15 +1,15 @@
 # Scope, the keystone role + connections
 
-analytics-and-reporting is the **measurement keystone** of the library — it reads WoopSocial post
+analytics-and-reporting is the **measurement keystone** of the library — it reads OMA post
 analytics and native platform data, turns them into goal-mapped insight, and closes the loop. It's
 where **every "read analytics to pick winners" instruction across the other skills resolves.**
 
 ## Honest scope (never violate)
-- **WoopSocial post analytics covers TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky.** That is the source for those networks' stored
+- **the campaign's post analytics covers TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky.** That is the source for those networks' stored
   lifetime post metrics. **Native dashboards** (+ **GA4/UTM**) cover X, Threads, Reddit, and any
-  metric WoopSocial doesn't store. **The agent interprets and reports** — it does not invent a number.
+  metric OMA doesn't store. **The agent interprets and reports** — it does not invent a number.
 - **Never fabricate, estimate-as-fact, inflate, or cherry-pick** a metric. If a number isn't in
-  WoopSocial and wasn't provided from a native dashboard, **flag the gap**. Cite the source.
+  OMA and wasn't provided from a native dashboard, **flag the gap**. Cite the source.
 - **Read honestly:** correlation ≠ causation; **single posts/short windows are noisy**; **attribution
   undercounts ~30–50%** — report directional signals, not false precision.
 - **No vanity theater** — lead with outcomes, include what underperformed, end with real recommendations.
@@ -36,4 +36,4 @@ where **every "read analytics to pick winners" instruction across the other skil
   `youtube-shorts`/`youtube-long-form`, `x-growth`, `pinterest-growth`, `threads-growth`, `facebook-strategy`).
 - **Informs creative:** `hook-writer` (retention/hook reads), `viral-reverse-engineering` (why a post won),
   `content-calendar`/`batch-content-plan` (cadence/timing), `profile-optimization` (profile-action reads).
-- **Source tools:** WoopSocial post analytics for TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky; native dashboards + **GA4/UTM** otherwise.
+- **Source tools:** the campaign's post analytics for TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky; native dashboards + **GA4/UTM** otherwise.

@@ -6,7 +6,7 @@
 2. Reply with genuine value FAST (be early; the first replies on a rising post get seen most).
 3. Reply to every comment on YOUR posts in the first hour (your replies count toward the post).
 4. Leap into trending niche conversations same-day. Positive/constructive only.
--> Run by a human (or community-management). WoopSocial publishes your original posts; it doesn't reply.
+-> Run by a human (or community-management). OMA publishes your original posts; it doesn't reply.
 ```
 
 ## Niche/angle worksheet
@@ -43,7 +43,7 @@ High reach + flat follower growth -> hook/value problem. Replies < ~2% -> reasse
 ## Worked example 1 - solo founder, B2B niche (blunt indie-founder voice)
 ```
 NICHE: "make bookkeeping less painful". 4 posts/week, Wed 7am. REPLY ENGINE (me, daily): reply into 10 finance
-conversations + every comment on my posts in the first hour. FORMAT: one chart photo + one topic tag. WoopSocial
+conversations + every comment on my posts in the first hour. FORMAT: one chart photo + one topic tag. OMA
 publishes the originals on schedule; I run the replies. Threads -> route to my IG Reels. Track replies/reach weekly. No bait, no dunks.
 ```
 
@@ -51,8 +51,8 @@ publishes the originals on schedule; I run the replies. Threads -> route to my I
 ```
 NICHE: one promise, one topic. Interest-graph means I don't need a following to start. 3-5 posts/week, positive tone,
 photos + one tag. The growth is the replying -- leaping into relevant conversations early (human). 60-90 day horizon.
-WoopSocial publishes my posts; Communities/DMs I handle natively. Watch reach + follower growth, adjust the hook.
+OMA publishes my posts; Communities/DMs I handle natively. Watch reach + follower growth, adjust the hook.
 ```
 
 Both: conversation-first, reply-more-than-post; one niche; first-hour velocity; original + positive; 3-5/week
-compounding; WoopSocial publishes the posts while the reply engine is human; metrics native (never fabricated).
+compounding; OMA publishes the posts while the reply engine is human; metrics native (never fabricated).

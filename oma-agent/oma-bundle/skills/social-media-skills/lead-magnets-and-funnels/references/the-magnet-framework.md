@@ -2,7 +2,7 @@
 
 A lead magnet is the first touch in a relationship, not a destination — and the magnet alone is half the
 job. MAGNET designs both: a specific, instant-value magnet tied to your offer, wrapped in a whole
-social→capture→nurture funnel. The agent designs + drafts; **WoopSocial has no landing/form/email/quiz
+social→capture→nurture funnel. The agent designs + drafts; **OMA has no landing/form/email/quiz
 builder** — it publishes the **promo posts**; capture/delivery/nurture run in **external tools**.
 
 ## M — Match to one audience + one problem
@@ -36,6 +36,6 @@ AUDIENCE + PROBLEM: one reader, one pain, one quick win (tied to a KPI)
 MAGNET: stage-matched format + instant result; connects to the paid offer; outcome-focused title
 FUNNEL: landing (benefit-first) -> short form -> success page -> delivery email -> 3-5 nurture
 NURTURE: deliver -> quick win -> proof -> soft next step; branch on behavior
-PROMO: the social posts that drive signups (WoopSocial publishes); capture path = link-in-bio / DM
+PROMO: the social posts that drive signups (OMA publishes); capture path = link-in-bio / DM
 TOOLS + METRICS: external builder/ESP (human-set-up); signups/conversions from those + GA4 (never fabricated)
 ```

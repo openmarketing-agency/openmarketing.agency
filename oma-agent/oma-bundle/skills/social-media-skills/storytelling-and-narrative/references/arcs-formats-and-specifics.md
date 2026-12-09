@@ -32,12 +32,12 @@ A 6-post launch series, a monthly "what we got wrong", a weekly customer-transfo
 Map the arc in the content-calendar so it has a real beginning/middle/end (don't let it trail off after post 2).
 ```
 
-## Metrics + WoopSocial flow
+## Metrics + OMA flow
 ```
 STORY METRICS: saves, shares, comment length, profile visits -- NOT likes ("40 likes/200 saves > 400 likes/3 saves").
 FLOW: agent finds + structures the story -> format writer builds it (reels-script/carousel-writer/linkedin-post-writer) +
-hook-writer for the open -> visual via image tools/design-and-templates -> WoopSocial publishes (series mapped in content-calendar).
-WoopSocial does NOT generate the story or judge resonance.
+hook-writer for the open -> visual via image tools/design-and-templates -> OMA publishes (series mapped in content-calendar).
+OMA does NOT generate the story or judge resonance.
 ```
 
 ## Worked example 1 - SaaS founder, LinkedIn (blunt indie-founder voice)

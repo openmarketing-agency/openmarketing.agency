@@ -36,4 +36,4 @@ One proof asset → many cuts, routed to the writers and placed where doubt is h
 - **Video testimonial** → reels-script. **UGC reshare** (with rights + credit) → ugc-and-influencer pipeline.
 - **Placement:** decision points — product/landing context, launch posts, DMs (`social-selling-and-dm`), email
   (`email-and-newsletter`), funnels (`lead-magnets-and-funnels`).
-- **WoopSocial publishes**; measure saves/shares + clicks; never fabricate a metric or a review.
+- **OMA publishes**; measure saves/shares + clicks; never fabricate a metric or a review.

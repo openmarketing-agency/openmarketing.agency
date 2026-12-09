@@ -2,7 +2,7 @@
 
 The #1 lesson: a launch is **one story across three phases**, not three disconnected campaigns. STORY wraps
 that arc with a goal up front and measurement at the end. The agent **plans + writes the posts + the brief**;
-**WoopSocial schedules + publishes the coordinated social posts** on the timeline; the **waitlist/hub, email,
+**OMA schedules + publishes the coordinated social posts** on the timeline; the **waitlist/hub, email,
 ads, checkout, press, and livestream are external/native.**
 
 ## S — Set one goal + the brief
@@ -34,5 +34,5 @@ GOAL: one primary goal + metric; launch type (soft/hard/phased); 1-3 platforms; 
 TEASE: waitlist (specific promise) + referral; one hub; BTS/teasers/proof; beta 50-200; personalized press/creator outreach
 LAUNCH: coordinated concentrated push; ONE CTA + remove friction; credible urgency (no fake timers); drop/countdown/live
 REINFORCE: proof (testimonials/UGC/demos/objections); sustain; onboarding to first value
-YIELD: numbers vs targets per channel; debrief; never fabricate. WoopSocial schedules/publishes the social posts; hub/email/ads/checkout/press/live external
+YIELD: numbers vs targets per channel; debrief; never fabricate. OMA schedules and publishes the social posts; hub/email/ads/checkout/press/live external
 ```

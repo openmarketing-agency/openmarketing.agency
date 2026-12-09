@@ -31,7 +31,7 @@ system + the render to `design-and-templates` / a design tool.
 ## E — Ensure legibility
 **Mobile-first:** min ~24pt main text, **high contrast** (an overlay/solid panel over any photo), safe margins,
 clean spacing — and **test at thumb-size on an actual phone.** A gorgeous card that's unreadable failed;
-legibility **is** the deliverable. Then a design tool renders the final image; the human approves; **WoopSocial
+legibility **is** the deliverable. Then a design tool renders the final image; the human approves; **OMA
 publishes** it (it doesn't generate media). Make it saveable + citable (attribution visible).
 
 ## The three-second read test

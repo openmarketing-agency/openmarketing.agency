@@ -32,7 +32,7 @@ the obvious objection, and it **disarms the pile-on**. Steelman, never strawman.
 - **Invite genuine debate, not outrage** — a real "where am I wrong?" beats "comment YES if you agree"
   (engagement-bait, now suppressed).
 - **Show up in the comments in good faith** (route to `reply-and-comment-writer`); have a de-escalation path
-  (`crisis-and-moderation`) if it heats up. The **human owns the stance** and the reputational call; WoopSocial
+  (`crisis-and-moderation`) if it heats up. The **human owns the stance** and the reputational call; OMA
   publishes.
 
 ## The gut check before you post

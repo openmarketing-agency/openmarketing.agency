@@ -49,4 +49,4 @@ CAPTIONS: burned in. DISCLOSURE: "AI voiceover (our founder's voice)".
 Both: read brand-profile + voice-builder first; written for the ear; directed (model/tags/settings);
 captioned for mute viewing; consent + disclosure handled. ElevenLabs generates the audio; a human
 mixes it into the video (it has no built-in editor). B-roll → veo-3 / ai-video; avatars → heygen;
-captions/clipping → captions-and-clipping; publish → scheduling-and-queue → WoopSocial.
+captions/clipping → captions-and-clipping; publish → scheduling-and-queue → OMA.

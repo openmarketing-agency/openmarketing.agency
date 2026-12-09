@@ -42,6 +42,6 @@ REVIEW: confirm both lines render exactly. DISCLOSURE: AI-generated label on pub
 ```
 
 ## Ship it
-Generate per `tools/integrations/ideogram.md` → **upload the image to WoopSocial Media → attach to the
-post** via `scheduling-and-queue`. WoopSocial publishes; it does **not** generate images. Motion
+Generate per `tools/integrations/ideogram.md` → **upload the image to the campaign's media → attach to the
+post** via `scheduling-and-queue`. OMA publishes; it does **not** generate images. Motion
 version of a still → `veo-3` (image-to-video). Router: `image-prompt`.

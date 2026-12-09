@@ -42,5 +42,5 @@ REEL (discovery): 20s "the panic, fixed" founder-to-camera. Link (newsletter) in
 
 Both: read brand-profile + voice-builder first; ~2 themes; Reel for discovery + Feed for depth +
 Group for community; links in first comment; no bait; first-hour replies. Reels scripted via
-`reels-script`; Page posts/Reels scheduled via `scheduling-and-queue → WoopSocial`; Group posting +
+`reels-script`; Page posts/Reels scheduled via `scheduling-and-queue → OMA`; Group posting +
 replies are human/in-app; measured in native Meta Insights.

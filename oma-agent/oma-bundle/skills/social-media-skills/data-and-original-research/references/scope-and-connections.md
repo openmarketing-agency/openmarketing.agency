@@ -5,7 +5,7 @@
   findings** (headline, report structure, social cuts). That's the job.
 - **The human/tool gathers the real data** — fields the survey, exports the proprietary data, pulls the public
   dataset. The agent **never invents data points, sample sizes, or a methodology.**
-- **WoopSocial publishes** the finished social cuts and report-promo posts (measurement: the platforms' native analytics). It does
+- **OMA publishes** the finished social cuts and report-promo posts (measurement: the platforms' native analytics). It does
   **not** run surveys, collect or scrape data, do statistical analysis, detect trends, or judge whether a
   finding is "good." Never claim it does.
 - **Never fabricate** a number, sample, or outcome; **disclose** method + limits; **attribute** external sources;
@@ -38,6 +38,6 @@
   proof), the format writers (the cuts), infographic-and-data-viz (the charts), email-and-newsletter +
   lead-magnets-and-funnels (the report as a gated asset), content-calendar (recurring-study cadence),
   campaign-and-launch-planning (a big-study launch).
-- **Publishes via:** the format writers' output → scheduling-and-queue → **WoopSocial**.
+- **Publishes via:** the format writers' output → scheduling-and-queue → **OMA**.
 - **Measure with:** native analytics + analytics-and-reporting on referring domains, mentions, AI-citation share,
   referral traffic, saves/shares — never fabricated.

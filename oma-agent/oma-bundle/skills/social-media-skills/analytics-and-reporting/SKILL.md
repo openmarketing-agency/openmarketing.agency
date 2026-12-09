@@ -6,7 +6,7 @@ description: >-
   track," or to turn performance data into next steps. Measures goal-mapped SIGNAL metrics (saves,
   shares, watch time/retention, engagement-rate-by-reach, follower-growth-rate, CTR, conversions) — not
   vanity (followers/impressions/likes) — and closes the loop. Uses the METER framework. Reads
-  brand-profile + social-strategy (goals) first. Reads WoopSocial post analytics for TikTok,
+  brand-profile + social-strategy (goals) first. Reads the campaign's post analytics for TikTok,
   LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky; native dashboards otherwise.
   It NEVER fabricates a metric. Feeds content-recycling, experimentation, competitor-analysis, and every growth skill.
   Distinct from goals-and-kpis (sets targets) and experimentation (runs tests).
@@ -17,7 +17,7 @@ version: 1.1.0
 
 The **measurement keystone** — read native platform data, turn it into goal-mapped insight, and close
 the loop. Every **"read native analytics to pick winners"** instruction elsewhere in the library
-resolves **here**. WoopSocial post analytics covers **TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky**. Everything else still comes
+resolves **here**. the campaign's post analytics covers **TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky**. Everything else still comes
 from **native dashboards**, and the agent **interprets, never fabricates.**
 
 ## The POV: measure what maps to goals, then act
@@ -32,6 +32,8 @@ that won't change next week's action is a diagnostic, not a KPI.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 1. **brand-profile** — positioning/audience (context for the numbers).
 2. **social-strategy** — the **goals** every metric must map to (targets live in `goals-and-kpis`).
 
@@ -39,9 +41,9 @@ In this collection, the brand profile, voice, and audience (`brand-profile`, `vo
 (Depth: `references/the-meter-framework.md`.)
 - **M — Map metrics to goals:** goal → 1 primary KPI + ~2 supporting; fix the measurement window; 3–5
   that matter, not 20+.
-- **E — Extract:** for **TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky**, read **WoopSocial post analytics** on the social-account
+- **E — Extract:** for **TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky**, read **the campaign's post analytics** on the social-account
   post (lifetime snapshots — not a live refresh, not a date range). For **X, Threads, Reddit**, and
-  for any metric WoopSocial doesn't store, the **native dashboard** is the source, plus **GA4/UTM**.
+  for any metric OMA doesn't store, the **native dashboard** is the source, plus **GA4/UTM**.
   A missing field is not zero. The agent interprets; it never invents a figure.
 - **T — Trim to the signal:** cut vanity; keep saves/shares/watch-time/ER-by-reach/growth-rate/CTR/
   conversions; use the **platform-specific** signal (IG saves · TikTok shares · LinkedIn dwell · YouTube
@@ -58,7 +60,7 @@ platform-specific signal, relative benchmarks, attribution undercount, and the r
 + worked reads: `references/metrics-by-goal-and-report.md`.
 
 ## Honest scope (never violate)
-- **WoopSocial post analytics covers TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky.** Read those on the social-account post. They are
+- **the campaign's post analytics covers TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky.** Read those on the social-account post. They are
   stored lifetime snapshots (views, impressions, unique impressions, likes, reactions, comments,
   shares, saves, clicks; LinkedIn Pages engagement rate). **X, Threads, Reddit**, account-level
   stats, watch time, retention, CTR, traffic sources, and story taps still come from **native
@@ -82,12 +84,12 @@ platform-specific signal, relative benchmarks, attribution undercount, and the r
 Reads first: **brand-profile**, **social-strategy**. Feeds: **content-recycling** (winner selection),
 **experimentation**, **competitor-analysis**, **goals-and-kpis**, and **every growth skill** (IG, TikTok,
 LinkedIn, YouTube×2, X, Pinterest, Threads, Facebook). Informs: **hook-writer**, **viral-reverse-engineering**,
-**content-calendar**/**batch-content-plan**, **profile-optimization**. Source tools: **WoopSocial
+**content-calendar**/**batch-content-plan**, **profile-optimization**. Source tools: **OMA
 post analytics** for TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky; **native dashboards + GA4/UTM** for everything else.
 
 ## Definition of done
 Each metric mapped to a goal (1 primary + 2 supporting; defined window; 3–5 that matter); numbers taken
-from WoopSocial post analytics on the covered platforms, or from native dashboards/GA4 where WoopSocial doesn't store the metric (gaps flagged, sources cited, nothing fabricated);
+from the campaign's post analytics on the covered platforms, or from native dashboards/GA4 where OMA doesn't store the metric (gaps flagged, sources cited, nothing fabricated);
 signal over vanity with the platform-specific metric; benchmarked relative to own trend/vertical with
 causation + sample-size caveats; an outcomes-first report ending in exactly 3 recommendations that feed
 content-recycling / experimentation / strategy; correctly distinguished from goals-and-kpis,

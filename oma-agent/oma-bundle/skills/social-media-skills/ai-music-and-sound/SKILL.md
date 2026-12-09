@@ -9,7 +9,7 @@ description: >-
   framework. Reads brand-profile + the video it scores first. The agent briefs the music + sound
   design, picks the safest licensed source (ElevenLabs Music/SFX or stock libraries over Suno/Udio;
   paid tier for commercial rights), and advises licensing/Content-ID/disclosure. The tool
-  generates/licenses the audio; the creator bakes it in; WoopSocial publishes the video and does NOT
+  generates/licenses the audio; the creator bakes it in; OMA publishes the video and does NOT
   generate music. Pure AI music may not be copyrightable; never "100% legally safe." Pairs with
   ai-voiceover.
 version: 1.0.0
@@ -19,7 +19,7 @@ version: 1.0.0
 
 The **music + sound-design** skill for social — original/licensed **audio beds** + SFX under a video. The
 agent **briefs the audio + picks the safest licensed source + advises licensing**; the **tool generates/
-licenses** it; the **creator bakes it into the video**; **WoopSocial publishes the finished video.**
+licenses** it; the **creator bakes it into the video**; **OMA publishes the finished video.**
 
 ## The POV: for social, the brief is "audio that won't get muted, claimed, or sued"
 Generative music is a real tool now (Suno v5, Udio v2, ElevenLabs Music, Stable Audio, Lyria 2, MusicGen) —
@@ -27,12 +27,14 @@ but for a brand/creator the question isn't "does it sound good," it's **"will th
 claim, a platform mute, or legal exposure?"** So this skill **picks the safest licensed source** (ElevenLabs
 Music/SFX or a stock library over the contested Suno/Udio), uses a **paid tier for commercial rights**, and
 **never uses copyrighted or platform trending music for a brand without a license.** The tool makes the
-audio; the **creator bakes it into the video**; **WoopSocial publishes the finished video.**
+audio; the **creator bakes it into the video**; **OMA publishes the finished video.**
 
 ## Read these first
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — genre/vibe fit.
 2. the **video/asset it scores** — length, cuts, beats.
@@ -48,7 +50,7 @@ In this collection, the brand profile, voice, and audience (`brand-profile`, `vo
 - **R — Respect the license + Content ID:** paid = commercial (free ≠); pure AI may not be copyrightable;
   indemnification mostly absent (ElevenLabs cleanest); Content ID can claim even AI audio → keep the license +
   document human input; AI-disclosure; **never copyrighted/trending music for a brand without a license.**
-- **E — Embed it + publish:** the **creator bakes the audio into the video**; **WoopSocial publishes the
+- **E — Embed it + publish:** the **creator bakes the audio into the video**; **OMA publishes the
   finished video** — it doesn't generate music or add native trending audio (not via API).
 
 ## The reality (verify-quarterly)
@@ -62,13 +64,13 @@ copyright vesting → **pure AI music may not be copyrightable**; **paid = comme
 mostly absent; **Content ID claims even AI audio** (keep license + document human); AI-disclosure (EU AI Act
 Aug 2026 + C2PA); **never copyrighted/trending music for a brand without a license** (mute/claim/legal):
 `references/ai-music-2026-reality.md`. The music brief, sound-design accents, the tool-pick decision, the
-licensing/Content-ID checklist, the WoopSocial flow + worked examples: `references/briefs-tools-and-
+licensing/Content-ID checklist, the OMA flow + worked examples: `references/briefs-tools-and-
 licensing.md`.
 
 ## Honest scope (never violate)
 - **The agent** briefs the **music + sound design**, **picks the safest licensed source** (paid tier), and
   **advises** licensing / Content ID / AI-disclosure.
-- **The tool** generates/licenses the audio; **the creator bakes it into the video file**; **WoopSocial
+- **The tool** generates/licenses the audio; **the creator bakes it into the video file**; **OMA
   publishes the finished video** (audio baked in) — it does **NOT** generate music, add native **trending
   audio** (not via API), clear licenses, or run **Content ID**.
 - **Never copyrighted/trending music for a brand without a license**; **paid tier = commercial** (free ≠);
@@ -87,9 +89,9 @@ audio · **instagram-reels-publishing**/**tiktok-video-publishing** = where nati
 Reads first: **brand-profile** + the **video it scores.** Pairs with: **ai-voiceover** (voice + music
 together — coordinate so they don't fight), **reels-script**/**tiktok-script** (the edit), **captions-and-
 clipping** (captions over the same video), **ai-video** (when native audio is enough). Tools: ElevenLabs
-Music/SFX, Suno, Udio, Stable Audio + stock libraries — facts + the WoopSocial flow:
+Music/SFX, Suno, Udio, Stable Audio + stock libraries — facts + the OMA flow:
 **tools/integrations/ai-music-and-sound.md** (+ **tools/integrations/elevenlabs.md**). Publishes via: the
-**creator bakes audio in** → **scheduling-and-queue → WoopSocial** (the finished video). Native trending
+**creator bakes audio in** → **scheduling-and-queue → OMA** (the finished video). Native trending
 audio + license clearance + Content ID stay native/with the tool/creator.
 
 ## Definition of done
@@ -99,5 +101,5 @@ tasteful sound design (SFX/whoosh/riser/stinger on the cuts); the **safest licen
 rights; the license saved + human contribution documented + AI-disclosure applied, with the honest caveats
 stated (pure AI may not be copyrightable, indemnification mostly absent, Content ID can still claim AI audio,
 never "100% safe"); no copyrighted or platform trending music used for a brand without a license; the audio
-baked into the video by the creator and the finished video published via WoopSocial; nothing fabricated;
+baked into the video by the creator and the finished video published via OMA; nothing fabricated;
 correctly distinguished from ai-voiceover, captions-and-clipping, and the platform publishing skills.

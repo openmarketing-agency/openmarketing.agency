@@ -7,8 +7,8 @@ description: >-
   the A/B test plan: a thumbnail is a promise, not a poster, designed as a unit with the title and
   legible on mobile. Uses the CLICK framework. Reads brand-profile + the video/title first. A HUMAN
   or an image/design tool (nano-banana/ideogram/Canva/designer) creates the final raster; the
-  YouTube custom thumbnail is uploaded NATIVELY in Studio (WoopSocial has no thumbnail field) and
-  Test & Compare is native; TikTok/IG-Reel covers use WoopSocial's cover field via those format
+  YouTube custom thumbnail is set by OMA's publisher through the connector's thumbnail action
+  (`YOUTUBE_UPDATE_THUMBNAIL`, from a public image URL); Test & Compare is Studio-only; TikTok/IG-Reel covers use OMA's cover field via those format
   skills. No clickbait, no unconsented real-person/deepfake faces, CTR never fabricated. Distinct
   from youtube-publishing-and-metadata (the metadata) and nano-banana/ideogram (which generate the
   raster this briefs).
@@ -19,7 +19,7 @@ version: 1.0.0
 
 A **design-craft skill** — write the promise, design the concept + text, produce the **brief**, and plan the
 **A/B test**. The agent **designs + briefs + plans**; a **human or image tool makes the raster**; the
-**YouTube thumbnail is uploaded + tested natively** (no WoopSocial field).
+**YouTube thumbnail is uploaded + tested natively** (no OMA field).
 
 ## The POV: a promise, not a poster — designed as a unit with the title
 A thumbnail drives **~70–80% of click decisions**, and the viewer decides in **under a second** — so its job
@@ -33,6 +33,8 @@ first** — most viewing is on a phone, where simplicity and contrast win.
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — channel style/template (for consistency).
 2. the **video and its title** (often from **youtube-publishing-and-metadata**/**youtube-long-form**/
@@ -66,9 +68,9 @@ The promise template, design checklist, spec block, A/B plan + worked examples:
 ## Honest scope (never violate)
 - **The agent** writes the promise/concept/text/**brief** and can **critique a mockup** — but a **HUMAN or
   image tool** (`nano-banana`/`ideogram`/Canva/a designer) **creates the final raster.**
-- **The YouTube custom thumbnail is uploaded NATIVELY in Studio — WoopSocial has no thumbnail field** — and
-  **Test & Compare is native** (a human uploads + runs it). **TikTok/IG-Reel covers** are different: those
-  use **WoopSocial's `cover` field** via `tiktok-video-publishing`/the IG skill.
+- **The YouTube custom thumbnail is set by the publisher** through the YouTube connector's thumbnail
+  action, from a public image URL. **Test & Compare is Studio-only**, so an A/B test is one person to-do. **TikTok/IG-Reel covers** are different: those
+  use **OMA's `cover` field** via `tiktok-video-publishing`/the IG skill.
 - **No clickbait** (the thumbnail must keep the promise — the watch-time test punishes deception); **no
   unconsented real-person/deepfake faces**; **never fabricate a CTR** (real testing/native analytics only).
   (Scope, distinctions + connections: `references/scope-and-connections.md`.)
@@ -86,7 +88,7 @@ thumbnail words), **youtube-publishing-and-metadata** (title as a unit with the 
 **experimentation** (A/B discipline), **competitor-analysis** (preview against ranking thumbnails). Hands to:
 a **human** to render + **upload the YouTube thumbnail natively** + run **Test & Compare**;
 **analytics-and-reporting** reads CTR/watch-time back. The raster, native upload, and native A/B test stay
-outside WoopSocial.
+outside OMA.
 
 ## Definition of done
 A one-sentence promise written and the thumbnail designed as a unit with the title (show vs tell, no

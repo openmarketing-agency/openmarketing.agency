@@ -16,7 +16,7 @@ Lead with the search phrase (not "this saved me"); mirror it in **on-screen text
 | allowStitch | ON (free distribution) | brand-safety / legal / sensitive |
 | privacyLevel | PUBLIC_TO_EVERYONE | testing (SELF_ONLY) — not for branded |
 
-## WoopSocial VIDEO publish-config block (required fields)
+## OMA VIDEO publish-config block (required fields)
 ```
 postType: VIDEO
 privacyLevel: from platform-inputs (PUBLIC_TO_EVERYONE for reach; branded can't be private)
@@ -31,7 +31,7 @@ autoAddMusic: required by the API but IGNORED for VIDEO (it applies to PHOTO)
 ```
 Then **validate** (`POST /posts/validate`) — watch `TIKTOK_PRIVACY_LEVEL`, `TIKTOK_CONTENT_DISCLOSURE`,
 `MEDIA`, `CONTENT`. **No update** → edit = delete + recreate (only while `NOT_STARTED`). Media specs +
-raw-bytes upload: `tools/integrations/woopsocial.md`.
+raw-bytes upload: `tools/integrations/oma.md`.
 
 ## DIRECT_POST vs MEDIA_UPLOAD
 **DIRECT_POST** = publishes straight to TikTok (everything set via the API). **MEDIA_UPLOAD** = lands in
@@ -51,4 +51,4 @@ CONFIG: VIDEO, PUBLIC, comment/duet/stitch ON, cover = step-1 title frame, isBra
 ```
 
 Both: keyword-led caption; reach settings open; title-card cover; truthful disclosure (#ad up front); specs
-right; video file external; WoopSocial publishes postType VIDEO + auto-AI-disclose; metrics native (never fabricated).
+right; video file external; OMA publishes postType VIDEO + auto-AI-disclose; metrics native (never fabricated).

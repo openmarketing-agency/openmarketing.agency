@@ -8,7 +8,7 @@ description: >-
   profile-grid crops, a custom grid-safe cover (chosen before publish, can't edit after), the keyword
   caption, and audio. Uses the FRAME framework. Reads brand-profile + the Reel asset first. The agent
   specs the publish settings, cover brief, and specs/safe-zone checklist, and advises audio/tags.
-  WoopSocial publishes postType REEL + video + caption + cover on a schedule; trending audio,
+  OMA publishes postType REEL + video + caption + cover on a schedule; trending audio,
   Share-to-Feed, tags, and Reel Insights stay native/in-app; the video/cover come from other tools.
   Remove other-platform watermarks; metrics never fabricated.
 version: 1.0.0
@@ -18,7 +18,7 @@ version: 1.0.0
 
 The **Reel publish-mechanics skill** — get a finished Reel **out** the way Instagram displays it (specs, safe
 zone, cover, settings). The agent **specs the publish settings + the cover brief + the specs/safe-zone
-checklist + advises audio/tags**; **WoopSocial publishes postType REEL + video + caption + cover**; **trending
+checklist + advises audio/tags**; **OMA publishes postType REEL + video + caption + cover**; **trending
 audio, Share-to-Feed, tags, quality + Insights are native/in-app**, and the video/cover/burned-in captions
 come from other tools.
 
@@ -26,7 +26,7 @@ come from other tools.
 Great Reels get squashed/cropped/blurred at the **publish step** — a sizing/settings problem, not a content
 problem. Design for **how Instagram actually displays a Reel**: full **9:16** in the Reels tab, a **4:5** crop
 in the feed, and the **3:4 (1080×1440)** profile-grid crop (the 2025 rectangular-grid change) — so keep critical content **centered**
-and in the **safe zone.** The **cover** is chosen before publish and **can't be edited after.** WoopSocial
+and in the **safe zone.** The **cover** is chosen before publish and **can't be edited after.** OMA
 publishes **postType REEL + video + caption + cover**; the trending audio, Share-to-Feed, tags, and quality
 settings are native/in-app, and the video/cover/captions come from other tools.
 
@@ -34,6 +34,8 @@ settings are native/in-app, and the video/cover/captions come from other tools.
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — cover/caption style.
 2. the **finished Reel asset** (+ topic).
@@ -50,7 +52,7 @@ In this collection, the brand profile, voice, and audience (`brand-profile`, `vo
 - **M — Match caption + audio:** publish the **keyword caption** (← `instagram-seo`); audio beats silent +
   trending audio is pushed (native); the first-3-sec hook (← `reels-script`); burned-in captions in the safe
   zone (← `captions-and-clipping`).
-- **E — Emit on schedule + mind what's native:** WoopSocial publishes **postType REEL + video + caption +
+- **E — Emit on schedule + mind what's native:** OMA publishes **postType REEL + video + caption +
   cover**, scheduled + spec-validated (→ `platform-specs-and-validation`); **native/in-app:** trending audio,
   Share-to-Feed, collab/product tags, media-quality, Reel Insights.
 
@@ -68,9 +70,9 @@ publishable-vs-native table, the publish block + worked examples: `references/sp
 ## Honest scope (never violate)
 - **The agent** specs the publish settings, writes the **cover brief**, runs the **specs/safe-zone checklist**,
   and **advises** trending-audio/Share-to-Feed/tags.
-- **WoopSocial publishes** **postType: REEL + the 9:16 video + the caption (`content.text`) + the cover
+- **OMA publishes** **postType: REEL + the 9:16 video + the caption (`content.text`) + the cover
   (REEL-only)** on a **schedule**, validated via `platform-specs-and-validation`.
-- **WoopSocial does NOT:** select **trending audio** (IG's licensed library — not via API; native), toggle
+- **OMA does NOT:** select **trending audio** (IG's licensed library — not via API; native), toggle
   **Share-to-Feed** (native), add **collaborator/product tags** (native), trim the **video**, set
   **media-quality** (native), or read **Reel Insights** (native). It can't **render the video** (video tools/
   creator), **design the cover** (image tools), or **burn in captions** (`captions-and-clipping`).
@@ -90,7 +92,7 @@ Reads first: **brand-profile** + the **finished Reel asset.** Pulls from: **reel
 **instagram-seo** (the keyword caption), the **video tools** (`veo-3`/`luma`/`kling`/`heygen` via
 **ai-video**) for the clip, **ideogram**/**nano-banana** for the **cover**, **captions-and-clipping** for the
 burned-in captions. Validates with: **platform-specs-and-validation** (9:16, ≤4GB, MP4/MOV). Publishes via:
-**scheduling-and-queue → WoopSocial** (postType REEL + video + caption + cover). Measures with: native **Reel
+**scheduling-and-queue → OMA** (postType REEL + video + caption + cover). Measures with: native **Reel
 Insights** + **analytics-and-reporting**. Trending audio, Share-to-Feed, tags, quality, Insights + asset
 creation stay native/other-tools.
 
@@ -100,6 +102,6 @@ with the hook/face/CTA centered in the safe zone so it survives the 4:5 feed + 3
 grid-safe cover briefed to an image tool (bold ≥60px text in the 3:4 center, chosen before publish since it
 can't be edited after); the keyword caption (from instagram-seo) and audio in place, with the hook routed to
 reels-script and the burn-in to captions-and-clipping; postType REEL + video + caption + cover published via
-WoopSocial on a schedule and validated via platform-specs-and-validation, while trending audio, Share-to-Feed,
+OMA on a schedule and validated via platform-specs-and-validation, while trending audio, Share-to-Feed,
 collaborator/product tags, media-quality, and Insights stay native/in-app; nothing fabricated; correctly
 distinguished from reels-script, instagram-seo, and platform-specs-and-validation.

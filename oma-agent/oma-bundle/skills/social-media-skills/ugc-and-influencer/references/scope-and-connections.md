@@ -2,7 +2,7 @@
 
 ugc-and-influencer is a **strategy/relationship skill** — it sources and vets the creators, writes the brief,
 inks the rights, enforces the disclosure, and runs the customer-UGC pipeline. The agent **advises + drafts +
-plans**; **WoopSocial publishes the brand's own posts** (rights-cleared UGC reshares, campaign posts); the
+plans**; **OMA publishes the brand's own posts** (rights-cleared UGC reshares, campaign posts); the
 **outreach, contract, payment, ads and the creator's post are native/human.**
 
 ## Honest scope (never violate)
@@ -11,9 +11,9 @@ plans**; **WoopSocial publishes the brand's own posts** (rights-cleared UGC resh
   freedom); drafts the **rights/usage term sheet** — a checklist to negotiate from, **not legal advice** (a
   human/lawyer reviews + signs); writes the **UGC ask** (comment/DM/email/insert copy) and the brand's
   reshare posts; plans measurement (tracked links/codes per creator).
-- **WoopSocial publishes the BRAND'S OWN posts to the BRAND'S OWN accounts**: rights-cleared UGC reshares
+- **OMA publishes the BRAND'S OWN posts to the BRAND'S OWN accounts**: rights-cleared UGC reshares
   (credited in the caption) and the brand's campaign posts. It does **NOT**: **DM or negotiate with
-  creators** (no DM surface — outreach is human, optionally shaped by `social-selling-and-dm`), **pay
+  creators** (cold DMs aren't sent through platform APIs — outreach goes by email or a person, optionally shaped by `social-selling-and-dm`), **pay
   creators / hold escrow / manage contracts**, **run whitelisting, Spark Ads, or partnership ads** (those
   live in the native ad managers with creator authorization), **apply the native paid-partnership label**
   (the creator toggles branded-content tools natively on their post), **post to a creator's account**, or
@@ -52,7 +52,7 @@ plans**; **WoopSocial publishes the brand's own posts** (rights-cleared UGC resh
   (spots organic UGC + mentions worth licensing), `interactive-content` (challenges that generate UGC),
   `social-selling-and-dm` (shapes the human-run outreach), `linkedin-company-pages` (B2B creator programs —
   BrandWorks/Creator Marketplace), `email-and-newsletter` (UGC in email — with rights covering it).
-- **Publishes via:** `scheduling-and-queue → WoopSocial` (the brand's own posts only) +
+- **Publishes via:** `scheduling-and-queue → OMA` (the brand's own posts only) +
   `platform-specs-and-validation` (validate each post); `content-calendar` slots the UGC/reshare cadence.
 - **Measures with:** `analytics-and-reporting` + per-creator tracked links/codes;
   `experimentation-and-ab-testing` (creative variants, creator tiers). **Contracts, payment, whitelisting/

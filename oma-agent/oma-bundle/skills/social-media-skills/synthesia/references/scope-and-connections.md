@@ -7,7 +7,7 @@
   auto-publish.**
 - **The human approves every video** — the agent can't watch a render and never fabricates "that looks
   natural"; native-speaker QA per localized language.
-- **WoopSocial publishes** the finished exports (measurement: the platforms' native analytics); it does **not** generate avatars or
+- **OMA publishes** the finished exports (measurement: the platforms' native analytics); it does **not** generate avatars or
   edit video. LMS/SCORM distribution is separate (Enterprise; the human's LMS).
 - **The consent spine:** stock avatars = consented paid actors; personal avatars = the owner's live consent
   recording (single-take source, never spliced); **never** an avatar of anyone without verified consent — no
@@ -36,6 +36,6 @@
 - **Feeds:** capcut (captions/pace), youtube-publishing-and-metadata / tiktok-video-publishing /
   instagram-reels-publishing (the finished file), email-and-newsletter (embedded explainers),
   lead-magnets-and-funnels (course/onboarding video).
-- **Publishes via:** export → scheduling-and-queue → **WoopSocial** (social); the LMS (training — human).
+- **Publishes via:** export → scheduling-and-queue → **OMA** (social); the LMS (training — human).
 - **Tool file:** `tools/integrations/synthesia.md` (tiers, gates, the consent architecture, API).
 - **Measure with:** native + analytics-and-reporting on completion/watch-through — never fabricated.

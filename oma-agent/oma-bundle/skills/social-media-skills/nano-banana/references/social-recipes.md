@@ -66,5 +66,5 @@ Verify the offer text; disclose as AI where required; never imply false claims.
 
 - **Verify** rendered text + any data.
 - **Disclose** AI generation per platform/region; the image carries a **SynthID** watermark.
-- **Right format** for the destination; **upload to WoopSocial Media → attach to the post** (see
+- **Right format** for the destination; **upload to the campaign's media → attach to the post** (see
   `tools/integrations/nano-banana.md` + `scheduling-and-queue`).

@@ -2,7 +2,7 @@
 
 meme-and-culture is the **cultural-fluency + meme-craft** skill — participate in culture without being cringe,
 tone-deaf, or legally exposed. The agent **advises strategy/format/fit/safety/IP + writes the copy/concept**;
-the **human/creator makes the asset + adds the final wit + sensitivity pass**; **WoopSocial publishes/
+the **human/creator makes the asset + adds the final wit + sensitivity pass**; **OMA publishes/
 schedules** (reactive ones often posted in the moment).
 
 ## Honest scope (never violate)
@@ -11,8 +11,8 @@ schedules** (reactive ones often posted in the moment).
 - **The human/creator** makes the **asset** (original meme visual → `image-prompt`/`design-and-templates`/
   custom photo) and applies the **final cultural-sensitivity + wit pass** (AI is a starting point, not the
   decider).
-- **WoopSocial** publishes/schedules the finished meme. Memes are **reactive/time-sensitive** — the **human
-  often posts in the moment**; WoopSocial schedules the **evergreen** + planned-moment ones. WoopSocial does
+- **OMA** publishes/schedules the finished meme. Memes are **reactive/time-sensitive** — the **human
+  often posts in the moment**; OMA schedules the **evergreen** + planned-moment ones. OMA does
   **NOT** judge cultural fit, generate the meme, clear IP, or guarantee virality.
 - **Meme-done-wrong > no meme.** **Brand-fit + safety + IP are hard gates** (never tragedies/divisive/
   appropriation/punching-down; make original visuals to avoid IP risk — no real-person likeness, real OR an
@@ -39,6 +39,6 @@ schedules** (reactive ones often posted in the moment).
   not a random act).
 - **Briefs for the asset:** `image-prompt` → `ideogram`/`nano-banana`, `design-and-templates`
   (original meme visuals); `ai-music-and-sound` (trending audio, if used).
-- **Publishes via:** the **finished meme** → `scheduling-and-queue → WoopSocial` (evergreen/planned) or the
-  **human posts reactive ones in the moment.** **Measure with:** dark-social + brand search +
+- **Publishes via:** the **finished meme** → `scheduling-and-queue → OMA` (planned ones scheduled,
+  reactive ones saved to go out now). **Measure with:** dark-social + brand search +
   `analytics-and-reporting` (never fabricated). **Cultural fit, IP clearance + the final wit pass stay human.**

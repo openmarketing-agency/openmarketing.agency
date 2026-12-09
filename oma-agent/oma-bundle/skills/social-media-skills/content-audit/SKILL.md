@@ -6,7 +6,7 @@ description: >-
   triage an existing account before replanning. Produces a keep/kill/refresh triage, maps pillar coverage,
   catches voice drift, and fixes profile fundamentals — then a quick-wins-vs-long-term roadmap. Uses the
   AUDIT framework. Reads brand-profile + content-pillars + social-strategy (the plan) and
-  analytics-and-reporting (the data) first. It reads WoopSocial post analytics on covered platforms and native dashboards otherwise, scores on
+  analytics-and-reporting (the data) first. It reads the campaign's post analytics on covered platforms and native dashboards otherwise, scores on
   signal not vanity, recommends rather than auto-deletes, and never fabricates. Feeds content-recycling,
   content-pillars, profile-optimization, voice-builder, and social-strategy. Distinct from
   analytics-and-reporting (ongoing measurement) and competitor-analysis (rivals).
@@ -31,9 +31,11 @@ Strategy is forward-looking; the audit is the **retrospective reality-check** th
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 1. **brand-profile** + **voice-builder** — the voice/brand standard to audit against.
 2. **content-pillars** + **social-strategy** — the intended plan (the audit checks execution of it).
-3. **analytics-and-reporting** — the performance data source (WoopSocial post analytics for TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky; native dashboards otherwise).
+3. **analytics-and-reporting** — the performance data source (the campaign's post analytics for TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky; native dashboards otherwise).
 
 ## The framework: AUDIT
 (Depth: `references/the-audit-framework.md`.)
@@ -56,7 +58,7 @@ major changes: `references/content-audit-2026-reality.md`. Triage rules, scoreca
 
 ## Honest scope (never violate)
 - **Retrospective, not strategy** — triages the past; `social-strategy` plans the future.
-- **Reads WoopSocial post analytics** for the covered platforms, and native dashboards otherwise, via `analytics-and-reporting`; **interprets numbers
+- **Reads the campaign's post analytics** for the covered platforms, and native dashboards otherwise, via `analytics-and-reporting`; **interprets numbers
   the user provides — never fabricates** a metric or a coverage map.
 - **Signal not vanity** — **low likes is not a kill criterion.**
 - **Recommend, don't auto-act** — **never auto-delete** (a human approves kills; deleting can lose

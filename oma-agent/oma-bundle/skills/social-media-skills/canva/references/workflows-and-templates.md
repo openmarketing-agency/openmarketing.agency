@@ -2,7 +2,7 @@
 
 ## The weekly social-set workflow (repeatable loop)
 Brand Kit locked → pick/adapt ONE master layout per format (quote card, carousel, promo) → swap all stock for
-brand imagery → Magic Resize to the platform set → QA at thumb-size → export → scheduling-and-queue → WoopSocial.
+brand imagery → Magic Resize to the platform set → QA at thumb-size → export → scheduling-and-queue → OMA.
 Boring on purpose: the repeatable loop is what makes six platform versions still look like one campaign.
 
 ## The Bulk Create pattern (the leverage move)
@@ -36,4 +36,4 @@ more than you'd think." — scaffolding kept, look replaced, one small step.
 Skip the Brand Kit and prompt "in my brand colors" every time · ship the untouched template · rip a premium
 template from a screenshot · strip stock watermarks / evade licenses · impersonate another brand's look/logo ·
 trust a blog's credit numbers over the in-app tracker · let Magic Write's first draft be the voice · claim
-WoopSocial generates or edits designs · skip the human review of a visual.
+OMA generates or edits designs · skip the human review of a visual.

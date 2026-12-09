@@ -34,7 +34,7 @@ are in-app only; the safest rights path).
 
 ## S — Ship on a drip
 One source → a week-plus of shorts: **batch-schedule** the approved set (spread, don't dump), publish via
-`scheduling-and-queue` → **WoopSocial** (OpusClip's own scheduler exists — the split is a stated stack choice),
+`scheduling-and-queue` → **OMA** (OpusClip's own scheduler exists — the split is a stated stack choice),
 and **study the real numbers**: per-clip retention vs the scores, weekly. Recalibrate how much you trust the
 score for *your* content; feed what worked back into the next episode's clip settings. Download exports promptly
 (storage/expiry realities). The human reviews **every** clip before anything publishes — no unreviewed auto-post

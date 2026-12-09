@@ -9,7 +9,7 @@ description: >-
   and rewatches drive reach, and search/SEO is a major evergreen pillar. Diagnoses the broken stage
   of the test-and-expand loop and routes to the right skill (tiktok-script, hook-writer,
   profile-optimization, content-calendar, hashtag-strategy, trend-jacking,
-  viral-reverse-engineering). Judges via native TikTok analytics — not WoopSocial analytics — and
+  viral-reverse-engineering). Judges via native TikTok analytics — not the campaign's analytics — and
   treats followers as a business asset, not the reach mechanism.
 metadata:
   version: 1.0.0
@@ -40,11 +40,13 @@ model: `references/the-growth-engine.md`.)
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 
 Load the brand profile, the social strategy, the audience profile. Get the **goal** and the **current
-state** from WoopSocial post analytics (views, likes, comments, shares, saves) plus native TikTok
+state** from the campaign's post analytics (views, likes, comments, shares, saves) plus native TikTok
 analytics for completion %, rewatches, traffic source, and follows-per-video — those are not stored
-in WoopSocial. Never fabricate.
+in OMA. Never fabricate.
 
 ## Step 1 — Diagnose the broken stage/phase
 
@@ -86,7 +88,7 @@ cheap extra at-bats where the niche fits (high-ceiling, niche-dependent — not 
 - **Tighten the niche** so the interest graph can categorize and recommend you ("sides of TikTok").
 - **Sustainable cadence** → `content-calendar`.
 - **Measure** via native analytics (completion, rewatch, shares, traffic source, follows-per-video).
-  No WoopSocial analytics; **follower count isn't the goal metric.**
+  No the campaign's analytics; **follower count isn't the goal metric.**
 
 ## Orchestration map
 
@@ -114,7 +116,7 @@ tiktok-growth diagnoses and routes; these execute: `tiktok-script` · `tiktok-ph
 - **Scattered niche** → tighten the lane so the interest graph can categorize you.
 - **"Use LIVE to grow"** (small account) → LIVE needs ~1k and is community/monetization, not early
   reach.
-- **"Which video performs best?"** → native TikTok analytics; no WoopSocial analytics.
+- **"Which video performs best?"** → native TikTok analytics; no the campaign's analytics.
 
 ## Related skills
 

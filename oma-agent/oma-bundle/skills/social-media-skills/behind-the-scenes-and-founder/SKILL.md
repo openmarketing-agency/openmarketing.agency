@@ -10,7 +10,7 @@ description: >-
   REVEAL framework. Reads brand-profile + voice-builder first. The agent finds the real moment,
   sharpens specifics + stakes, checks the transparency tier (share vs never: customer data, team
   conflicts, legal), and frames it in founder-voice; the human owns the reveal permanently;
-  WoopSocial publishes. Never fabricates a struggle, performs vulnerability for reach, or
+  OMA publishes. Never fabricates a struggle, performs vulnerability for reach, or
   exposes customer/team/legal matters. Distinct from contrarian-and-opinion,
   storytelling-and-narrative, social-proof, and the format writers.
 version: 1.0.0
@@ -20,7 +20,7 @@ version: 1.0.0
 
 The **transparency content type** — find the true moment inside the business, sharpen its specifics and stakes,
 check what's safe to reveal, and frame it in the founder's own voice. The **format writers** turn it into cuts,
-**WoopSocial publishes**, and the **human owns what gets revealed** — forever.
+**OMA publishes**, and the **human owns what gets revealed** — forever.
 
 ## The POV: people follow people — but only when the curtain is actually up
 Brand pages talk; founders get followed. Founder-voice content reliably out-engages the same message from a logo
@@ -39,6 +39,8 @@ genuinely interesting true thing, and knowing where the curtain stays down.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 1. **brand-profile** — what the business actually is, holds, and has lived through.
 2. **voice-builder** — the founder's real voice (and where the brand account's voice differs).
 
@@ -56,7 +58,7 @@ In this collection, the brand profile, voice, and audience (`brand-profile`, `vo
 - **A — Avoid the counterfeits:** no manufactured vulnerability, no humble-brag, no fabricated parable, no
   struggle-porn; a lesson only counts once it's real (and usually once it's survived).
 - **L — Loop it into a cadence:** build-in-public is a rhythm, not a stunt — commit to sharing the middle (not
-  just wins), serialize into the **content-calendar**, route cuts to the format writers, WoopSocial publishes.
+  just wins), serialize into the **content-calendar**, route cuts to the format writers, OMA publishes.
 
 ## The reality (verify-quarterly)
 Founder/employee voices out-perform brand pages: content shared by employees earns roughly ~8× the engagement of
@@ -73,7 +75,7 @@ and worked examples: `references/formats-and-recipes.md`.
 
 ## Honest scope (never violate)
 - **The agent** finds and frames the **true** moment (specifics + stakes + tier check + voice); the **human owns
-  what gets revealed** — the privacy, reputational, and permanence call — and lives with it; **WoopSocial
+  what gets revealed** — the privacy, reputational, and permanence call — and lives with it; **OMA
   publishes**. It does **NOT** invent a story, decide what's safe to disclose, or promise transparency converts.
 - **Never** fabricate a struggle/story/parable, perform vulnerability for reach, humble-brag, expose customer
   data or identifiable customer stories without consent, air team conflicts or personnel matters, discuss active
@@ -96,7 +98,7 @@ Supplies true material to: **storytelling-and-narrative** (the arc), **contraria
 **hook-writer** (the reveal as hook), **caption-writer** + **linkedin-post-writer** + **short-form-video-script**
 + **story-writer** + **thread-writer** (the cuts), **talking-head-and-piece-to-camera** (founder on camera),
 **content-calendar** (the build-in-public cadence), **social-strategy** (where founder content fits the mix).
-Publishes via: the format writer's output → **scheduling-and-queue → WoopSocial** (founder engages the replies).
+Publishes via: the format writer's output → **scheduling-and-queue → OMA** (founder engages the replies).
 Measure with: native + **analytics-and-reporting** on comments/DMs + profile visits/follows + saves — trust
 compounds slowly; never judge a BTS post on likes.
 
@@ -107,7 +109,7 @@ conflicts/personnel, legal, and security never leave the building; revenue/strug
 owned choice that passes the permanence test), voiced correctly (founder first-person vs brand curation, no
 ghost-written feelings), free of the counterfeits (no manufactured vulnerability, humble-brag, struggle-porn, or
 fabricated parable), and — where it's build-in-public — committed to a cadence that shares the middle, not just
-wins; atomized to the right format writers and published via scheduling-and-queue → WoopSocial with the founder
+wins; atomized to the right format writers and published via scheduling-and-queue → OMA with the founder
 engaging replies; measured on comments/DMs/profile visits/follows rather than likes; regulated-industry and
 consent constraints handled; the human owns every reveal; and correctly distinguished from contrarian-and-opinion,
 storytelling-and-narrative, before-after-and-transformation, and social-proof-and-testimonials.

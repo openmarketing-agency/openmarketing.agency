@@ -33,7 +33,7 @@ trick (a flattering after against an unflattering before) is itself a deceptive 
 Make the **before relatable** (they see themselves), the **after attainable** (honestly framed, real timeline),
 and give an **actionable takeaway** — what to actually do. A transformation that feels achievable and honest
 converts; a flex that feels fake or unreachable doesn't. Then the agent specs the visual/script (routing to
-`short-form-video-script` / `carousel-writer`); the human/tool produces the real media; **WoopSocial publishes**.
+`short-form-video-script` / `carousel-writer`); the human/tool produces the real media; **OMA publishes**.
 
 ## Why honesty out-performs (not just protects)
 Skeptical audiences read a *too-perfect* before/after as a scam and scroll — so the visible signals of honesty

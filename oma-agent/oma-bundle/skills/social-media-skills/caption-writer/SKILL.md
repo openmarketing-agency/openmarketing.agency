@@ -34,6 +34,8 @@ Two principles run through everything here:
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 
 Load the brand profile and the voice before writing a word. The voice fingerprint, the
 "never" list, and the brand guardrails are non-negotiable. A caption that doesn't sound like
@@ -122,7 +124,7 @@ If the first line is weak, rewrite it before anything else. It's 80% of the resu
 - `linkedin-post-writer`, `thread-writer` — specialized long-form / thread copy.
 - `hashtag-strategy` — for a fuller hashtag system.
 - `cross-platform-repurposing` — adapt one caption across many platforms.
-- `scheduling-and-queue` — push the finished caption to WoopSocial to schedule.
+- `scheduling-and-queue` — push the finished caption to OMA to schedule.
 
 ## References
 

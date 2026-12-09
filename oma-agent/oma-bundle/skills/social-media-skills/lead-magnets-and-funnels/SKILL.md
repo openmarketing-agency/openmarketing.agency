@@ -6,8 +6,8 @@ description: >-
   freebie/opt-in," "make a quiz/calculator/template to grow my list," or turn social traffic into
   qualified leads and customers. Designs the magnet the capture paths deliver PLUS the whole
   social->capture->nurture funnel, using the MAGNET framework. Reads brand-profile + goals-and-kpis
-  first. WoopSocial has no landing/form/email/quiz builder: the agent designs the magnet + funnel
-  and drafts the nurture and promo posts; WoopSocial publishes the promo posts;
+  first. OMA has no landing/form/email/quiz builder: the agent designs the magnet + funnel
+  and drafts the nurture and promo posts; OMA publishes the promo posts;
   capture/delivery/nurture run in external tools; metrics from those + GA4, never fabricated; no
   dark patterns. Distinct from link-in-bio-and-traffic / social-selling-and-dm (the capture paths)
   and email-and-newsletter (the owned channel).
@@ -18,7 +18,7 @@ version: 1.0.0
 
 The **offer-design layer** of the monetization cluster — design the magnet the capture paths deliver and
 the whole **social→capture→nurture** funnel that ties the cluster together. The agent designs + drafts;
-**WoopSocial has no landing/form/email/quiz builder** — it publishes the **promo posts**; capture/delivery/
+**OMA has no landing/form/email/quiz builder** — it publishes the **promo posts**; capture/delivery/
 nurture run in **external tools**.
 
 ## The POV: a faster, more personal win — and the whole funnel
@@ -34,6 +34,8 @@ nurture). Nurtured leads are 50% more sales-ready at 33% less cost; 79% never co
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — audience/pain + the paid offer the magnet connects to.
 2. **goals-and-kpis** — the conversion goal the funnel serves.
@@ -57,9 +59,9 @@ lead-magnet economics + tools: `references/lead-magnets-2026-reality.md`. Stage-
 architecture, nurture template + worked examples: `references/magnet-menu-and-recipes.md`.
 
 ## Honest scope (never violate)
-- **WoopSocial has no landing/form/quiz/email-automation builder** — those run in **external tools**
+- **OMA has no landing/form/quiz/email-automation builder** — those run in **external tools**
   (builders + an ESP), human-set-up. The agent **designs the magnet + funnel** and **drafts** the nurture,
-  landing copy, and promo posts; **WoopSocial publishes the promo/trigger posts.**
+  landing copy, and promo posts; **OMA publishes the promo/trigger posts.**
 - **Metrics from the external tools + GA4** — **never fabricate** numbers or social proof.
 - **Real value, no dark patterns** — no bait-and-switch, **no fake/resetting urgency**, **visible
   unsubscribe**, **clear consent** (**GDPR/CAN-SPAM/FTC**); value-first, don't pitch early.
@@ -77,14 +79,14 @@ Reads first: **brand-profile**, **goals-and-kpis**. Magnet creative: **image-pro
 **carousel-writer**, **caption-writer**/**hook-writer**, **story-writer**. Capture paths:
 **link-in-bio-and-traffic**, **social-selling-and-dm**. Nurture/owned channel: **email-and-newsletter** (the
 3–5 sequence runs in the ESP). Promote/publish: **content-calendar**, **campaign-and-launch-planning**,
-**scheduling-and-queue → WoopSocial** (promo posts only). Measure/test: **analytics-and-reporting**
+**scheduling-and-queue → OMA** (promo posts only). Measure/test: **analytics-and-reporting**
 (external-tool/GA4), **experimentation** (A/B magnet/landing/subjects).
 
 ## Definition of done
 A magnet for one audience/one problem/one quick win, instant + interactive where it fits, stage-matched and
 connected to the paid offer, with an outcome-focused title; the WHOLE funnel designed (benefit-first landing
 → short form → success page → delivery → a value-first, behavior-branched 3–5 email nurture) tied to the KPI;
-promo posts drafted for WoopSocial to publish and the capture path named (link-in-bio / DM); the funnel built
+promo posts drafted for OMA to publish and the capture path named (link-in-bio / DM); the funnel built
 in external tools by a human with metrics from those + GA4 (never fabricated); real value with visible
 unsubscribe + clear consent and no dark patterns; correctly distinguished from the capture-path siblings and
 email-and-newsletter.

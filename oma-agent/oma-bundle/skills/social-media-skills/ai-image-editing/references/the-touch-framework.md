@@ -41,4 +41,4 @@ finds.
 Before publishing: source-image license confirmed (you can only edit what you're licensed to edit) ✓ · engine
 terms honored (Firefly indemnification vs FLUX outputs-vs-service — see `flux`) ✓ · disclosure labels applied
 where required ✓ · **master exported PNG/TIFF** (derivatives compressed per platform) ✓ → the human judges the
-final at 100% → `scheduling-and-queue` → **WoopSocial publishes** the finished image (it does not edit).
+final at 100% → `scheduling-and-queue` → **OMA publishes** the finished image (it does not edit).

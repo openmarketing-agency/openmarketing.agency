@@ -2,13 +2,13 @@
 
 lead-magnets-and-funnels is the **offer-design layer** of the monetization cluster — it designs the
 magnet the capture paths deliver and the whole social→capture→nurture funnel that ties the cluster
-together. The agent **designs + drafts**; **WoopSocial has no landing/form/email/quiz builder** — it
+together. The agent **designs + drafts**; **OMA has no landing/form/email/quiz builder** — it
 publishes the **promo posts**; capture/delivery/nurture run in **external tools**.
 
 ## Honest scope (never violate)
-- **WoopSocial has no landing-page / form / quiz / email-automation builder.** Those are **external**
+- **OMA has no landing-page / form / quiz / email-automation builder.** Those are **external**
   (landing/quiz builders + an ESP), **human-set-up.** The agent **designs the magnet + full funnel** and
-  **drafts** the nurture sequence, landing copy, and promo posts; **WoopSocial publishes the promo/trigger
+  **drafts** the nurture sequence, landing copy, and promo posts; **OMA publishes the promo/trigger
   posts** that drive signups.
 - **Metrics from the external tools + GA4** (signups/clicks/conversions) — **never fabricate** a number or
   fake social proof.
@@ -34,6 +34,6 @@ publishes the **promo posts**; capture/delivery/nurture run in **external tools*
 - **Capture paths (deliver the magnet):** `link-in-bio-and-traffic`, `social-selling-and-dm`.
 - **Nurture / owned channel:** `email-and-newsletter` (the 3–5 sequence lives + runs here, in the ESP).
 - **Promote + publish:** `content-calendar`, `campaign-and-launch-planning`, `scheduling-and-queue →
-  WoopSocial` (promo posts only).
+  OMA` (promo posts only).
 - **Measure/test:** `analytics-and-reporting` (external-tool/GA4 readout), `goals-and-kpis`,
   `experimentation-and-ab-testing` (A/B the magnet, landing, subject lines). **The funnel itself runs in external tools.**

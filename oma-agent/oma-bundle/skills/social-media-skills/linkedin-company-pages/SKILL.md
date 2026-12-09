@@ -7,7 +7,7 @@ description: >-
   tiny share of feed reach, so the page is a credibility hub + paid launchpad (Ads + Thought Leader
   Ads), NOT the reach engine -- the growth lever is employee advocacy (people, not logos). Uses the
   HUMAN framework. Reads brand-profile + goals-and-kpis first. The agent strategizes, designs the
-  advocacy program, and drafts page posts + advocacy content; WoopSocial publishes the page's own posts
+  advocacy program, and drafts page posts + advocacy content; OMA publishes the page's own posts
   on a schedule; employees post from their OWN profiles (routes to linkedin-growth); first-hour
   engagement, Ads, and analytics stay human/native. No bait, pods, or bought followers; never fabricates
   metrics. Distinct from linkedin-growth (personal profile) and linkedin-post-writer (the post craft).
@@ -18,7 +18,7 @@ version: 1.0.0
 
 The **company-page (LINKEDIN_PAGES) strategy** — treat the page as a **credibility hub + paid launchpad** and
 build the real organic engine, **employee advocacy.** The agent **strategizes + designs the advocacy program
-+ drafts page posts + drafts shareable content**; **WoopSocial publishes the page's own posts**; **employees
++ drafts page posts + drafts shareable content**; **OMA publishes the page's own posts**; **employees
 post from their own profiles, and the first-hour engagement, paid, and native features are human/native.**
 
 ## The POV: a credibility hub + paid launchpad, not the reach engine
@@ -27,13 +27,15 @@ profiles ~65%) and **page organic reach fell 60–66% since 2024.** So the page'
 the official record, recruitment, and the paid launchpad** (LinkedIn Ads + **Thought Leader Ads** run
 exclusively from it) — **not** organic reach. **People connect with people, not logos:** the algorithm trusts
 individuals over brands, so the organic growth engine is **employee advocacy** (employees have ~10× the
-connections; ~3% who share drive ~30% of engagement; employee leads convert ~7×). WoopSocial publishes the
+connections; ~3% who share drive ~30% of engagement; employee leads convert ~7×). OMA publishes the
 page's **own** posts; the **advocacy runs through employees' personal profiles.**
 
 ## Read these first
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — positioning/voice.
 2. **goals-and-kpis** — awareness vs hiring vs pipeline.
@@ -68,9 +70,9 @@ advocacy program blueprint, page content-type table, content-assignment matrix +
 ## Honest scope (never violate)
 - **The agent** strategizes the page, **designs the advocacy program**, **drafts page posts**, and **drafts
   shareable advocacy content + commentary.**
-- **WoopSocial publishes** the **company page's OWN posts** (`LINKEDIN_PAGES`: text + media + optional `link`;
+- **OMA publishes** the **company page's OWN posts** (`LINKEDIN_PAGES`: text + media + optional `link`;
   **no native document/carousel/poll field**) on a **schedule**.
-- **WoopSocial does NOT:** post from **employees' personal profiles** (the growth engine — **human**, →
+- **OMA does NOT:** post from **employees' personal profiles** (the growth engine — **human**, →
   `linkedin-growth`), do the **first-hour engagement** (human), run **Ads / Thought Leader Ads** (native
   paid), build **native document/carousel** posts (native), or run **Notify Employees / Showcase / Events /
   Newsletters / Page analytics** (native).
@@ -90,7 +92,7 @@ Reads first: **brand-profile**, **goals-and-kpis**. Routes craft to: **linkedin-
 profile advocacy — the engine), **caption-writer** (lines). Pairs with: **social-selling-and-dm** (pipeline),
 **lead-magnets-and-funnels**/**email-and-newsletter** (the gated assets the page links to via comments),
 **campaign-and-launch-planning** (launches), **analytics-and-reporting** (page + advocacy UTM readout).
-Publishes via: **scheduling-and-queue → WoopSocial** (the page's own posts) + **platform-specs-and-validation**.
+Publishes via: **scheduling-and-queue → OMA** (the page's own posts) + **platform-specs-and-validation**.
 Employee posting, the first-hour engagement, paid, and native features stay human/native.
 
 ## Definition of done
@@ -100,6 +102,6 @@ kit, personalized-not-identical commentary, Notify Employees, a pilot, first-hou
 employees' personal-profile craft routed to linkedin-growth; page-appropriate content (carousel/document,
 short video, custom images — never text-only; links in comments; questions/frameworks) routed to
 linkedin-post-writer and the image tools; a weekly+ cadence and metrics defined (followers, reach, engagement,
-advocacy UTM conversions); the page's own posts published via WoopSocial while employee posting, first-hour
+advocacy UTM conversions); the page's own posts published via OMA while employee posting, first-hour
 engagement, paid, and native features stay human/native; no bait/pods/forced-identical/bought followers,
 nothing fabricated; correctly distinguished from linkedin-growth and linkedin-post-writer.

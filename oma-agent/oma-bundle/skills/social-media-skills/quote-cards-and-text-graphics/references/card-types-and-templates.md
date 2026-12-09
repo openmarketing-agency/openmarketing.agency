@@ -37,4 +37,4 @@ mid-word to fit. A well-broken three-line quote reads as designed; a badly-broke
 ## Never
 Frame a line that isn't quotable · fabricate a quote · attribute an invented/fictional line to a real person ·
 put words in a competitor's mouth · trim a quote to flip its meaning · reproduce copyrighted lyrics/poems · put a
-tiny quote over a busy photo · fabricate a stat/source · claim WoopSocial generates the image (a design tool does).
+tiny quote over a busy photo · fabricate a stat/source · claim OMA generates the image (a design tool does).

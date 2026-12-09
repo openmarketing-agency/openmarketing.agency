@@ -26,8 +26,8 @@ Static pin: 2:3, 1000x1500 px, PNG/JPG, RGB. Other ratios penalized; taller than
 Video pin: 9:16, 6-15s, readable without sound (overlay carries it).
 Multi-slide / idea-style: awareness + saves; historically no outbound link -- verify (unifying format).
 Board cover: same 2:3 template, one style per profile.
-Raster created by an image/design tool (ideogram for in-image text / canva / nano-banana / a designer) -- NOT by WoopSocial.
-Publish: WoopSocial -- pin image + title (<=100) + description + board (pinterestBoardId) + link (<=2048).
+Raster created by an image/design tool (ideogram for in-image text / canva / nano-banana / a designer) -- NOT by OMA.
+Publish: OMA -- pin image + title (<=100) + description + board (pinterestBoardId) + link (<=2048).
 Words (title/description/board names): pinterest-seo. Cadence (~72h same-URL spacing, 45-90d seasonal): pinterest-growth.
 ```
 
@@ -51,7 +51,7 @@ CANVAS: 2:3 1000x1500. Hero: overhead shot of the finished skillet, steam, linen
 OVERLAY: "Easy Fall Dinner Recipes" bold cream serif on a deep-green band, top third; sub-line "one pan, 30 min".
 BRAND: template fonts + palette; domain footer bottom-center (not bottom-right). Squint-tested at feed size.
 VARIANTS: single hero / "15 One-Pan Fall Dinners" collage / close-up of the crispiest dish / text-led card.
-HAND-OFF: brief -> ideogram (overlay text) with canva template fallback; pin -> WoopSocial (title/description/
+HAND-OFF: brief -> ideogram (overlay text) with canva template fallback; pin -> OMA (title/description/
 board/link from pinterest-seo); seasonal timing 45-90 days ahead via pinterest-growth.
 ```
 
@@ -64,10 +64,10 @@ No face (the product is the hero). Logo top-left, small. Honest: the page sells 
 VARIANTS: styled-shelf hero / before-after (same shelf, honest) / "9 Pantry Upgrades Under $30" list /
 6-15s 9:16 video pin restocking the shelf (reads without sound).
 HAND-OFF: photography/designer for the raster (product accuracy > generation); AI-generated backgrounds, if
-any, disclosed; publish via WoopSocial; outbound clicks read from native Pinterest Analytics.
+any, disclosed; publish via OMA; outbound clicks read from native Pinterest Analytics.
 ```
 
 Both: 2:3 1000x1500 with one focal point; lifestyle outcome imagery; the pinterest-seo keyword bold in the
 overlay AND the title; brand template with the logo out of the bottom-right; feed-size legibility checked;
-3-5 genuinely distinct fresh variants; raster by an image tool/designer; published via WoopSocial; honest to
+3-5 genuinely distinct fresh variants; raster by an image tool/designer; published via OMA; honest to
 the destination; metrics native (never fabricated).

@@ -1,7 +1,7 @@
 # When & How to Prompt Ideogram
 
 When to reach for Ideogram over another image tool, and the prompt anatomy that gets design-grade
-results. (The API/connection layer — model access, per-image pricing, the upload-to-WoopSocial flow —
+results. (The API/connection layer — model access, per-image pricing, the upload-to-OMA flow —
 is in `tools/integrations/ideogram.md`; this is prompt craft.)
 
 > Fast-moving area — re-verify model/specs quarterly. As of 2026: **Ideogram 4.0** (released June 3,

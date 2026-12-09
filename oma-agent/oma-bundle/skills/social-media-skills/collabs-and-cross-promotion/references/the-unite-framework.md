@@ -2,7 +2,7 @@
 
 A collab only delivers mutual growth when the **fit is real, the plan is set before anyone creates, and the
 cross-promo actually runs.** UNITE structures that. The agent picks the partner, plans the cross-promo, and
-writes both sides; **WoopSocial publishes each partner's own posts** on the coordinated schedule; the
+writes both sides; **OMA publishes each partner's own posts** on the coordinated schedule; the
 **co-created content + the relationship are native/human.**
 
 ## U — Understand the fit
@@ -20,12 +20,12 @@ writes both sides; **WoopSocial publishes each partner's own posts** on the coor
 - **Co-create real value** — match format to effort/goal (low: shoutout/featured-channel; medium: guest/
   duet/giveaway; high: joint video/series/live). **Shared value beats a bare shoutout** (shoutouts barely
   move the needle now). **Quality protects both** channels. *(The co-created content — joint video, live,
-  duet, IG Collab — is produced **natively/with the partner**, not by WoopSocial.)*
+  duet, IG Collab — is produced **natively/with the partner**, not by OMA.)*
 
 ## T — Tag + cross-promote
 - **Mention/tag the partner** naturally (3–5×) and in the **title / first ~50 chars**. **One clear CTA**
   ("check out their version on [channel]"). **Coordinated publishing** so both sides go live on schedule —
-  this is where **WoopSocial publishes each partner's own posts** to their own accounts. **~1–2 collabs/
+  this is where **OMA publishes each partner's own posts** to their own accounts. **~1–2 collabs/
   month.**
 
 ## E — Evaluate + escalate
@@ -38,6 +38,6 @@ writes both sides; **WoopSocial publishes each partner's own posts** on the coor
 FIT: partner is complementary (not competing), 0.5-2x size, values-aligned, genuine
 PLAN (pre-creation): format + who-does-what + timing + the CTA + what each says; 3-4 weeks lead; low-risk first
 VALUE: the co-created format (native/with partner); shared value > bare shoutout; quality bar both sides
-CROSS-PROMO: mention/tag partner (title/first 50 chars) + one CTA; coordinated publish (WoopSocial, each side own posts)
+CROSS-PROMO: mention/tag partner (title/first 50 chars) + one CTA; coordinated publish (OMA, each side own posts)
 MEASURE: per-source CTR/subs/retention; escalate if it works; disclosure only if money/free product changed hands; never fabricate
 ```

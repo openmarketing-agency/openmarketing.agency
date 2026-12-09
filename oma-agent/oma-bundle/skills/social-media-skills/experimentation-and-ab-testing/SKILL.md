@@ -7,7 +7,7 @@ description: >-
   settle a content debate with evidence instead of opinion. Designs disciplined organic tests: one
   variable, controlled context, a decision rule set BEFORE publishing, enough duration and
   repetitions to separate signal from noise. Uses the TEST framework. Reads brand-profile +
-  goals-and-kpis first. It DESIGNS the test and drafts variants; WoopSocial schedules them as
+  goals-and-kpis first. It DESIGNS the test and drafts variants; OMA schedules them as
   controlled sequential posts (exception: YouTube's native Test & Compare); the result is read from
   native analytics via analytics-and-reporting. Organic can't reach true statistical significance;
   nothing is fabricated or p-hacked. Distinct from analytics-and-reporting (measures) and
@@ -18,7 +18,7 @@ version: 1.0.0
 # experimentation-and-ab-testing
 
 The **causation engine** — manipulate one variable under controlled conditions to learn what actually
-moves a KPI. This skill **designs** the test and drafts variants; **scheduling-and-queue → WoopSocial**
+moves a KPI. This skill **designs** the test and drafts variants; **scheduling-and-queue → OMA**
 publishes them; **analytics-and-reporting** reads the result.
 
 ## The POV: evidence, not vibes
@@ -33,6 +33,8 @@ repetitions** — and treat a single viral post as **noise, not a strategy.**
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — voice/format constraints for the variants.
 2. **goals-and-kpis** — the **KPI/primary metric** the test must move.
@@ -58,7 +60,7 @@ examples: `references/what-to-test-and-recipes.md`. Full method + rules:
 ## Honest scope (never violate)
 - **Organic isn't lab-grade** — results are **directional**; compensate with controls + effect-size +
   repetition, not p-value theater.
-- **WoopSocial has no A/B/audience-split surface** → organic testing = **controlled sequential posts**;
+- **OMA has no A/B/audience-split surface** → organic testing = **controlled sequential posts**;
   the agent designs + drafts variants + schedules; the **primary metric is read from native analytics**
   (`analytics-and-reporting`). **One true native split exists: YouTube's Test & Compare** (YouTube
   Studio, long-form, not Shorts) — up to **3 titles, thumbnails, or title+thumbnail combos**; use it
@@ -77,7 +79,7 @@ Reads first: **brand-profile**, **goals-and-kpis**. Variants drafted via: **hook
 **reels-script**/**tiktok-script**, **carousel-writer**, **image-prompt**/**ideogram**/**nano-banana**,
 **thumbnail-design**. Readout: **analytics-and-reporting** (native analytics). Scale/plan:
 **content-recycling**, **social-strategy**, **content-calendar**/**batch-content-plan**, every **\*-growth**
-skill. Publish variants: **scheduling-and-queue → WoopSocial** (controlled sequential posts).
+skill. Publish variants: **scheduling-and-queue → OMA** (controlled sequential posts).
 
 ## Definition of done
 A clear hypothesis testing ONE variable tied to a KPI; identical controlled context; a primary metric +

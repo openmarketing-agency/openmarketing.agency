@@ -27,12 +27,12 @@ true — no fabricated quiz "facts," no rigged options.
 The follow-through is where the value lives: **share the results back** ("78% of you said…"), **answer publicly**
 (with permission — visible answers are the social proof that pulls more in), and **batch 5–10 answers into a
 series** — one question box feeds days of content. Reply to participants (route to `reply-and-comment-writer`;
-the human sends). An unclosed loop teaches the audience that participating does nothing.
+OMA sends them). An unclosed loop teaches the audience that participating does nothing.
 
 ## T — Turn responses into content + insight
 Every interaction is a **micro-survey**: poll splits become follow-up content ("you asked for X — here it is"),
 struggles become the content calendar, quiz misses reveal what to teach next. Feed findings into
 `audience-research` and the pipeline — honestly framed (a self-selected Story poll is direction, not a study;
 real research routes to `data-and-original-research`). The **human reads the native results** and adds the native
-stickers in-app; the agent designs, drafts, and turns the real responses into the next round; **WoopSocial
+stickers in-app; the agent designs, drafts, and turns the real responses into the next round; **OMA
 publishes** the feed-post versions.

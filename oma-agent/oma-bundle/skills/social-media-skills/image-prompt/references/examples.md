@@ -60,7 +60,7 @@ design tool.)
 - **Verify** in-image text and any data before publishing.
 - **Accessibility** — contrast + legibility on mobile; leave room for overlays.
 - **Router, not generator** — this skill briefs/describes/routes; tool skills do model craft;
-  `tools/integrations/*` connect; WoopSocial publishes via Media upload.
+  `tools/integrations/*` connect; OMA publishes via Media upload.
 
 ---
 

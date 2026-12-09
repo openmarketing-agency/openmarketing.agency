@@ -6,8 +6,8 @@ description: >-
   or build a recycling queue of proven winners. Recycles the INSIGHT refreshed (new hook/format/updated
   data) on a deliberate cadence — never an identical repost. Distinct from cross-platform-repurposing
   (same moment, many platforms) and captions-and-clipping (long-form -> short clips). Reads
-  brand-profile + voice-builder first. The agent drafts the refresh; a human reviews; WoopSocial
-  schedules/publishes (delete+recreate, no update); winners on the covered platforms are picked from WoopSocial post analytics; nothing
+  brand-profile + voice-builder first. The agent drafts the refresh; a human reviews; OMA
+  schedules/publishes (delete+recreate, no update); winners on the covered platforms are picked from the campaign's post analytics; nothing
   is fabricated.
 version: 1.0.0
 ---
@@ -16,7 +16,7 @@ version: 1.0.0
 
 The **time-axis** reuse discipline — turn a *proven evergreen* asset into multiple cycles, **refreshed
 each time** so it's a new asset, not a stale duplicate. The agent drafts the refresh; a human reviews;
-**scheduling-and-queue → WoopSocial** publishes.
+**scheduling-and-queue → OMA** publishes.
 
 ## The POV: recycle the insight, not the artifact
 Most accounts treat content as disposable — publish once, never again — and waste their best assets.
@@ -29,6 +29,8 @@ and fatigues the core audience). Recycle **winners from a ranked list, not from 
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — pillars, non-negotiables (so the refresh stays on-brand).
 2. **voice-builder** — so the refreshed version sounds like the brand.
@@ -63,9 +65,9 @@ Full reality + cadence: `references/recycling-2026-reality.md`; the vault + reci
 `references/scope-and-connections.md`.
 
 ## Honest scope (never violate)
-- **The agent drafts the refreshed version; a human reviews** before publishing. **WoopSocial
+- **The agent drafts the refreshed version; a human reviews** before publishing. **OMA
   schedules/publishes** — and since it has **no update**, an edit is **delete + recreate**.
-- **Pick winners from WoopSocial post analytics** for TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky, and from native dashboards otherwise — **never fabricate a metric** or
+- **Pick winners from the campaign's post analytics** for TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky, and from native dashboards otherwise — **never fabricate a metric** or
   promise a post "will go viral again."
 - **Refresh, not duplicate** — no auto-repost spam, no other-platform watermarks, no astroturfing.
 - **Update before reuse** — never recycle stale/incorrect facts; **disclose** AI-refreshed media.
@@ -77,11 +79,11 @@ Reads first: **brand-profile**, **voice-builder**. Winner sources: native analyt
 **reels-script**/**tiktok-script**, **image-prompt**/**ideogram**, **ai-video**/**captions-and-clipping**.
 Siblings: **cross-platform-repurposing** (space), **captions-and-clipping** (format). Feeds:
 **content-calendar**, **batch-content-plan**, **social-strategy**. Publish: **scheduling-and-queue →
-WoopSocial**.
+OMA**.
 
 ## Definition of done
 A ranked recycling queue of proven *evergreen* winners (from native analytics, not memory); each cycle
 refreshed (new hook/format, one variable changed, first line + visual rewritten — never identical);
 facts updated and compliance/disclosure checked; spaced ~90–120 days and adapted to the destination
-platform; the agent drafts → human reviews → scheduling-and-queue → WoopSocial (delete+recreate); no
+platform; the agent drafts → human reviews → scheduling-and-queue → OMA (delete+recreate); no
 verbatim auto-reposting, no fabricated metrics, correctly distinguished from the space/format siblings.

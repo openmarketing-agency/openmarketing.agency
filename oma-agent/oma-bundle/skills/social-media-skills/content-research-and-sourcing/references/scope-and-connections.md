@@ -5,7 +5,7 @@
   it has web search**, writes the source log, and drafts attribution. **Where it lacks search access**, the
   agent writes the verification checklist and the **human clicks the links** — the agent never claims to have
   verified what it couldn't access, and **never fabricates a source, a log entry, or a verification result.**
-- **Verification happens before scheduling, never after** — WoopSocial publishes the sourced content; it has
+- **Verification happens before scheduling, never after** — OMA publishes the sourced content; it has
   no fact-checking layer, and a scheduled error is a published error.
 - **Integrity absolutes:** no invented studies or "plausible" attributions; no retracted/superseded stats
   (popularity is not rehabilitation); no fabricated or context-stripped quotes from real people (defamation
@@ -33,6 +33,6 @@
   from old content (to be re-checked).
 - **Feeds:** every content-angle and format skill (verified substance), quote-cards (verified quotes),
   infographic-and-data-viz (verified numbers), email-and-newsletter, the source log to content-calendar.
-- **Publishes via:** the verified piece → scheduling-and-queue → **WoopSocial.**
+- **Publishes via:** the verified piece → scheduling-and-queue → **OMA.**
 - **Measure with:** zero corrections + source-log reuse + citations earned, via native signals and
   **analytics-and-reporting** — never fabricated.

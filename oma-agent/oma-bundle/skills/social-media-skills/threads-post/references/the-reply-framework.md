@@ -2,7 +2,7 @@
 
 Threads rewards what most platforms only claim to: genuine conversation. **Replies outweigh likes**, and
 Mosseri's rule is **"reply more than you post."** REPLY writes the post AND is honest that the post is the
-smaller half. **WoopSocial publishes the post**; the **replying that wins reach is a human job**.
+smaller half. **OMA publishes the post**; the **replying that wins reach is a human job**.
 
 ## R — Reason to reply
 - Write a **conversation starter**: a question, a hot take, a genuine opinion — give people something to
@@ -22,7 +22,7 @@ smaller half. **WoopSocial publishes the post**; the **replying that wins reach 
   conversation; it doesn't replace the reason to reply.
 
 ## Y — You reply more than you post
-- The post is the **smaller half**; the **replies are where reach is won.** **WoopSocial publishes/schedules
+- The post is the **smaller half**; the **replies are where reach is won.** **OMA publishes/schedules
   the post**; a **human (or `community-management`) does the replying** — there's no reply surface in the API.
   Draft reply angles so the human can move fast.
 
@@ -31,6 +31,6 @@ smaller half. **WoopSocial publishes the post**; the **replying that wins reach 
 ANGLE: the conversation starter (question / hot take / opinion); niche fit + goal (replies/profile visits)
 POST: <=500 chars, human voice, one reason to reply; one topic tag; optional photo/video; inline link if useful
 VELOCITY: schedule to a peak window; reply plan for the first 30-90 min
-PUBLISH (WoopSocial): single Threads text/media post (no chain/poll/voice/GIF via API); validate before publish
+PUBLISH (OMA): single Threads text/media post (no chain/poll/voice/GIF via API); validate before publish
 REPLY WORK (human / community-management): the half that drives reach; metrics from native analytics (never fabricated)
 ```

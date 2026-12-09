@@ -57,8 +57,8 @@ and why someone should care — in the audience's words.
 
 ## Honest scope
 
-This is **advisory**: it produces the spec (handle, name, bio, link, CTA, pinned/highlights, banner
-brief). **WoopSocial publishes posts and media — it does not edit profile fields**, so the user
-applies the spec in each app. Profile visits, link taps, and follows are not in WoopSocial post
+This produces the **finished kit** (handle, name, bio, link, CTA, pinned/highlights, banner files).
+OMA's connectors can't set profile fields on X, Reddit or Instagram, so the kit goes to a person as one
+to-do with every field on it. Profile visits, link taps, and follows are not in OMA post
 analytics — judge those via **native profile insights** or the qualitative 3-second
 test — never claimed performance data.

@@ -5,10 +5,10 @@ description: >-
   comment-to-DM funnel," "do DM outreach," "turn comments/followers into leads or customers," or convert
   intent into private conversations. Works ONLY as a response to intent (comments, story replies, follows,
   keyword DMs) via the comment->DM->email funnel — never cold outreach. Uses the WARMS framework. Reads
-  brand-profile + voice-builder + goals-and-kpis first. WoopSocial has NO DM/comment surface: the agent
-  designs the funnel and drafts the trigger post, DM sequences, and manual outreach scripts; WoopSocial
-  publishes the trigger posts; the actual comment->DM automation runs in an external official-Meta-API
-  tool (ManyChat/LinkDM/etc.) or a human sends warm DMs; consent-first always, ban-behaviors avoided,
+  brand-profile + voice-builder + goals-and-kpis first. In OMA the agent designs the funnel and drafts
+  the trigger post and DM sequences; OMA publishes the trigger posts, and the publisher sends the
+  private replies and follow-ups through the connected account's official API within each platform's
+  window (`channels/instagram.md`, `channels/facebook.md`); consent-first always, ban-behaviors avoided,
   metrics never fabricated. Distinct from link-in-bio-and-traffic, reply-and-comment-writer, and email-and-newsletter.
 version: 1.0.0
 ---
@@ -16,8 +16,8 @@ version: 1.0.0
 # social-selling-and-dm
 
 The **consent-first DM conversation funnel** — turn intent signals into warm private conversations that
-capture an owned lead. The agent designs + drafts; **WoopSocial has no DM surface** — it publishes the
-**trigger posts**; the DM step is an **external official-Meta-API tool or a human.**
+capture an owned lead. The agent designs + drafts; **OMA publishes the trigger posts and sends the
+DMs** through the connected account's official API, inside the platform's messaging window.
 
 ## The POV: the inbox converts — but only on permission
 The action moved from the public feed (sub-1% engagement) to the **DM inbox (88–90% open rates)** — but
@@ -33,6 +33,8 @@ of bans).
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — offer/positioning.
 2. **voice-builder** — so DMs sound human and on-brand.
@@ -58,9 +60,11 @@ message craft; official-API tools: `references/dm-2026-reality.md`. Funnel archi
 templates, safety checklist + worked examples: `references/funnel-and-scripts.md`.
 
 ## Honest scope (never violate)
-- **WoopSocial has NO DM/comment surface** — it can't send DMs or run automation. The agent designs the
-  funnel + drafts the trigger post + DM sequence + scripts; **WoopSocial publishes the trigger posts.** The
-  DM automation runs in an **external official-Meta-API tool** (or a human sends warm DMs manually).
+- **OMA sends the DMs**: the agent designs the funnel + drafts the trigger post + DM sequence;
+  **OMA publishes the trigger posts**, and the publisher sends the private reply to each keyword
+  comment and the follow-ups through the connected account's official API, within the platform's
+  window. Outside the window, or where the API offers no messages (LinkedIn, TikTok, Threads), the
+  exact message goes to a person as one to-do.
 - **Consent-first, warm-only** — **never cold-blast, scrape handles, or use password/unofficial tools.**
 - Respect 24h window, pacing, **one link / no shorteners**, no spam words, **opt-out**, **public**
   disclosures, varied text; route high-intent to a **human**; capture → **email-and-newsletter**.
@@ -76,14 +80,14 @@ replies (the triggering comment) · **email-and-newsletter** = the owned channel
 ## Where this connects
 Reads first: **brand-profile**, **voice-builder**, **goals-and-kpis**. Trigger post: **hook-writer**/
 **caption-writer** (the "comment KEYWORD" CTA), **reels-script**/**story-writer** → published by
-**scheduling-and-queue → WoopSocial**. Captures into: **email-and-newsletter**; magnet from
+**scheduling-and-queue → OMA**. Captures into: **email-and-newsletter**; magnet from
 **lead-magnets-and-funnels**; paired with **link-in-bio-and-traffic**. Public side:
 **reply-and-comment-writer**, **engagement-routine**, **community-management**. Measure/test:
 **analytics-and-reporting** (external-tool/GA4), **experimentation** (A/B the CTA + DM copy). The DM send
-itself stays external/human.
+goes out through OMA's publisher within the platform's window.
 
 ## Definition of done
-A consent-first funnel built on an opt-in trigger (a "comment KEYWORD" post WoopSocial publishes); a warm,
+A consent-first funnel built on an opt-in trigger (a "comment KEYWORD" post OMA publishes); a warm,
 fast, human DM sequence (one question each, no first-message links/shorteners, distinct per trigger) that
 delivers value, captures the email, and routes high-intent to a human — all inside the 24h window, then
 moved to email; official-Meta-API tool (or manual warm sending) specified, never cold/scraping/password

@@ -36,5 +36,5 @@ on-screen text carries each · payoff: the finished summary · close: "Want the 
 
 ## Never
 Open with a logo/"hey guys"/slow static zoom · bait-and-switch the hook · fabricate a stat to stop the scroll ·
-cram a big idea into one short · claim WoopSocial adds native trending audio (the human adds it in-app) · skip
+cram a big idea into one short · claim OMA adds native trending audio (the human adds it in-app) · skip
 AI-disclosure on AI voice/visuals · treat a trending-sound suggestion as verified (the human checks in-app).

@@ -4,7 +4,7 @@
 Trim the source (pre-show/dead air out — credits bill on source minutes) → upload with genre + length + negative
 prompts set → candidates return scored → triage sort → human three-question pass (stands alone? fair? serves?) →
 edit top 3-5 / approve clean mid-scorers / discard ~40% without guilt → brand template across the batch →
-captions accuracy pass → export + download promptly → drip-schedule → WoopSocial → weekly: real retention vs
+captions accuracy pass → export + download promptly → drip-schedule → OMA → weekly: real retention vs
 scores, recalibrate.
 
 ## The per-clip QA checklist (before anything publishes)
@@ -40,4 +40,4 @@ QA pass, drip cadence, the credit tip.
 Auto-post unreviewed clips · treat the score as a guarantee or auto-delete threshold · ship a clip that
 misrepresents a speaker · skip the caption accuracy pass · feed burned-in-subtitle video · leave auto-music on
 for commercial posts without checking rights · process untrimmed sources · assume the editor/API is on your tier
-without checking · leave exports undownloaded near renewal · claim WoopSocial clips video.
+without checking · leave exports undownloaded near renewal · claim OMA clips video.

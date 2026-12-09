@@ -62,6 +62,6 @@ this skill is the **craft** of the replies themselves.
 
 ## What this skill drafts vs what the human does
 
-This skill **drafts** replies in the brand voice; the **human reviews, adjusts, and posts** them
-(WoopSocial has no comment/inbox surface — see `dms-hard-cases-and-safety.md`). It never auto-replies
-at scale or fakes engagement.
+This skill **drafts** replies in the brand voice; OMA's publisher **posts** them from the connected
+account after Approvals (see `dms-hard-cases-and-safety.md`). It never mass-replies with copy-paste
+text or fakes engagement.

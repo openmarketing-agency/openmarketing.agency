@@ -2,7 +2,7 @@
 
 ## The comment → DM → email funnel (architecture)
 ```
-1. TRIGGER POST (WoopSocial publishes): Reel/carousel/caption -> "Comment KEYWORD and I'll DM you [magnet]."
+1. TRIGGER POST (OMA publishes): Reel/carousel/caption -> "Comment KEYWORD and I'll DM you [magnet]."
 2. TRIGGER FIRES: follower comments the keyword (= explicit opt-in).
 3. WARM DM (official-API tool or human): deliver the magnet + one warm question. (within 24h)
 4. CAPTURE: ask for the email in-chat to send the full thing / next resource.
@@ -34,7 +34,7 @@ text (no identical >25/hr) [ ] one link max, no shorteners [ ] within the 24h wi
 
 ## Worked example 1 — comment→DM lead magnet (blunt indie-founder voice)
 ```
-TRIGGER POST: "Most freelancers overpay tax. Comment TAX and I'll DM you my 1-page checklist." (WoopSocial publishes)
+TRIGGER POST: "Most freelancers overpay tax. Comment TAX and I'll DM you my 1-page checklist." (OMA publishes)
 DM1: "Here's the checklist 👉 [link]. What's the bit of tax that trips you up most?"
 CAPTURE: "Want the full system + a weekly note? Drop your email." -> email-and-newsletter
 SAFETY: official-API tool, varied text, one link. METRICS from the tool.
@@ -49,4 +49,4 @@ WINDOW: all within 24h; after that, continue by email only.
 ```
 
 Both: opt-in only; warm + fast + one question; value before offer; email capture in-window; official-API
-tool or manual; metrics from the tool (never fabricated). WoopSocial only publishes the trigger posts.
+tool or manual; metrics from the tool (never fabricated). OMA only publishes the trigger posts.

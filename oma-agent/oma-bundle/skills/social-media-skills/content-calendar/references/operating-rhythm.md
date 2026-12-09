@@ -30,7 +30,7 @@ Create in focused batches rather than scrambling each day:
 
 Stay **ahead** of live:
 
-- Keep at least a few days — ideally a week+ — of content queued in WoopSocial.
+- Keep at least a few days — ideally a week+ — of content queued in OMA.
 - The buffer absorbs bad weeks: when life happens, the queue keeps posting and the streak holds.
 - Refill the buffer during the weekly ritual before it runs dry.
 
@@ -40,9 +40,9 @@ A buffer turns "consistency" from a willpower problem into a system property.
 
 Improve the calendar over time — without overclaiming data:
 
-- WoopSocial post analytics covers **TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky**, but those are lifetime post counts, not a
+- the campaign's post analytics covers **TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky**, but those are lifetime post counts, not a
   best-time model. Don't pretend the calendar is optimized to "our best times." Review winners via
-  `analytics-and-reporting`, and use **native insights** for metrics WoopSocial doesn't store, or
+  `analytics-and-reporting`, and use **native insights** for metrics OMA doesn't store, or
   **qualitative judgment** (what resonated, what drained you, what's sustainable).
 - Each month, ask: which slots/series are working? which drain effort for little return? Is the
   cadence still sustainable? Adjust the skeleton — kill what isn't working, double down on what is.

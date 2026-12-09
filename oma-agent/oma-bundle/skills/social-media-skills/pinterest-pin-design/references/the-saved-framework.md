@@ -2,7 +2,7 @@
 
 A pin is a **search result, not a post** — it competes in a two-column mobile feed at roughly half a phone
 screen wide, and its job is the **save and the outbound click**, repeated for months. SAVED gets there. The
-agent **designs + briefs + plans the variants**; a **human or image tool makes the raster**; **WoopSocial
+agent **designs + briefs + plans the variants**; a **human or image tool makes the raster**; **OMA
 publishes the finished pin** (image + title + description + board + link).
 
 ## S — Stop the scroll on a 2:3 canvas
@@ -37,7 +37,7 @@ publishes the finished pin** (image + title + description + board + link).
   6–15s, readable without sound) = engagement/attention. **Multi-slide / idea-style** = awareness and saves
   (historically no outbound link — being folded into the unified pin format; verify). **Board covers** set
   the shelf: one consistent cover style per board so the profile reads as a curated catalog. Then: brief →
-  `ideogram`/`canva`/`nano-banana`/a designer → the finished pin publishes via **WoopSocial**.
+  `ideogram`/`canva`/`nano-banana`/a designer → the finished pin publishes via **OMA**.
 
 ## The pin brief a request should fill
 ```
@@ -48,5 +48,5 @@ OVERLAY: <=~6 bold high-contrast words, top-third/center, OCR-readable; band if 
 BRAND: template fonts/palette/layout; subtle logo NOT bottom-right
 VARIANTS: 3-5 visually distinct fresh designs (new image + layout + overlay angle each)
 FORMAT: static (traffic) / video 9:16 6-15s (engagement) / multi-slide (awareness); board cover style
-HAND-OFF: raster by image tool/designer; publish via WoopSocial; metrics native (never fabricated)
+HAND-OFF: raster by image tool/designer; publish via OMA; metrics native (never fabricated)
 ```

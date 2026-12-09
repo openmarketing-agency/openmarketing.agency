@@ -1,7 +1,7 @@
-# WoopSocial publish spec — per-platform matrices
+# OMA publish spec — per-platform matrices
 
-*Ground truth = the WoopSocial OpenAPI contract (`POST /v1/posts`). Re-verify against the live spec /
-`tools/integrations/woopsocial.md` quarterly; enums/limits change.*
+*Ground truth = the OMA OpenAPI contract (`POST /v1/posts`). Re-verify against the live spec /
+`tools/integrations/oma.md` quarterly; enums/limits change.*
 
 ## Platforms (the `SocialPlatform` enum)
 `FACEBOOK · INSTAGRAM · LINKEDIN · LINKEDIN_PAGES · PINTEREST · THREADS · TIKTOK · X · YOUTUBE · BLUESKY`
@@ -27,7 +27,7 @@ so **no native multi-post thread/chain**) and **1+ social-account targets**, all
 - **Pinterest:** **single image OR single video** per Pin (no multi-image carousel).
 - **TikTok:** `cover` applies to **VIDEO** only; `autoAddMusic` applies to **PHOTO** only;
   `allowDuet`/`allowStitch` apply to **VIDEO** (required by contract but ignored for PHOTO).
-- **Media** = raw-bytes upload, server-side MIME detection (`tools/integrations/woopsocial.md`). `MediaType`
+- **Media** = raw-bytes upload, server-side MIME detection (`tools/integrations/oma.md`). `MediaType`
   is `IMAGE` or `VIDEO`.
 
 ## Field-applicability quirks (set-but-ignored)

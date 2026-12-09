@@ -50,8 +50,8 @@ background from a white studio to a wet city street at night with soft neon refl
 - **No real people / no IP** — don't generate real identifiable individuals, copyrighted characters, or
   brand styles/logos you don't own; use original characters/art direction.
 - **Match the tool** — for photoreal headshots or surreal art, use another model.
-- **It's prompt craft** — the API/model IDs and the *generate → upload to WoopSocial Media → attach*
-  flow live in `tools/integrations/nano-banana.md`; WoopSocial doesn't generate images.
+- **It's prompt craft** — the API/model IDs and the *generate → upload to the campaign's media → attach*
+  flow live in `tools/integrations/nano-banana.md`; OMA's publisher doesn't make images; the designer does.
 
 ---
 

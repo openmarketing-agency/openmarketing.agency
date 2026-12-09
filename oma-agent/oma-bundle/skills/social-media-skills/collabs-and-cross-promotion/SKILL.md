@@ -6,7 +6,7 @@ description: >-
   swap, joint giveaway, guest spot, joint video/series, a YouTube/IG collab post, or co-promo with
   another creator. Picks a complementary, similar-size, values-aligned partner, agrees the plan
   before creating, and co-creates shared-value content (not a bare shoutout) on a coordinated
-  schedule. Uses the UNITE framework. Reads brand-profile + goals-and-kpis first. WoopSocial
+  schedule. Uses the UNITE framework. Reads brand-profile + goals-and-kpis first. OMA
   publishes each partner's OWN posts to their OWN
   accounts; it does NOT create native IG Collab co-authored posts, run giveaways, duet/stitch, or
   manage the agreement. A pure mutual collab isn't a sponsorship, but
@@ -19,7 +19,7 @@ version: 1.0.0
 # collabs-and-cross-promotion
 
 A **strategy/relationship skill** — pick the partner, plan the cross-promo, write both sides. The agent
-**advises + drafts + plans**; **WoopSocial publishes each partner's own posts** on the coordinated schedule;
+**advises + drafts + plans**; **OMA publishes each partner's own posts** on the coordinated schedule;
 the **co-created content + the relationship are native/human.**
 
 ## The POV: mutuality, complementary partners, plan before you create
@@ -27,7 +27,7 @@ A collab's defining trait is **mutuality** — both creators contribute **and** 
 separates it from a sponsorship (a paid mention) and from brand→creator UGC. The growth comes from a
 **complementary-not-competing, similar-size (0.5–2×), values-aligned** partner — and from **agreeing the
 cross-promo plan before anyone creates.** Be honest about the shift: **bare shoutouts barely move the needle
-now** — **shared value beats shared exposure**, so co-create something real. WoopSocial's job is the
+now** — **shared value beats shared exposure**, so co-create something real. OMA's job is the
 coordinated **publish** of **each side's own posts**; the co-created content and the relationship are not
 things a scheduler can make.
 
@@ -35,6 +35,8 @@ things a scheduler can make.
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — niche / audience / values (for fit).
 2. **goals-and-kpis** — the growth goal + the success metric (subs/followers per source).
@@ -48,7 +50,7 @@ In this collection, the brand profile, voice, and audience (`brand-profile`, `vo
 - **I — Invest in shared value:** co-create real value (match format to effort/goal); shared value beats a
   bare shoutout; quality protects both. *(Co-created content is native/with the partner.)*
 - **T — Tag + cross-promote:** mention/tag the partner (title / first ~50 chars) + one CTA; coordinated
-  publish (WoopSocial publishes each side's own posts); ~1–2 collabs/month.
+  publish (OMA publishes each side's own posts); ~1–2 collabs/month.
 - **E — Evaluate + escalate:** track per-source (CTR / subs / retention); escalate if it works
   (shoutout → giveaway → content collab → co-product); never fabricate.
 
@@ -64,9 +66,9 @@ examples: `references/collab-formats-and-recipes.md`.
 ## Honest scope (never violate)
 - **The agent** picks the partner, chooses the format, **drafts the outreach**, plans the cross-promo, and
   **writes each partner's posts.**
-- **WoopSocial publishes each partner's OWN posts to their OWN accounts** (mention in the caption) on the
+- **OMA publishes each partner's OWN posts to their OWN accounts** (mention in the caption) on the
   agreed schedule. It does **not** create a **native IG Collab co-authored post**, **run giveaway
-  mechanics**, **duet/stitch**, **DM to find/pitch partners** (no DM surface), or **manage the agreement** —
+  mechanics**, **duet/stitch**, **DM to find/pitch partners** (cold DMs aren't sent through platform APIs: email, or a person), or **manage the agreement** —
   the **co-created content + the relationship are native/human.**
 - A **pure mutual collab is not a sponsorship** (no #ad); **payment/free product → sponsorship → disclose**
   (→ `ugc-and-influencer`/`creator-monetization`). **Genuine partnerships only** — no bought/faked
@@ -82,7 +84,7 @@ own income · **social-selling-and-dm** = the DM outreach mechanics (can pitch a
 ## Where this connects
 Reads first: **brand-profile**, **goals-and-kpis**. Pairs with: **caption-writer**/**hook-writer** + the
 **format skills** (each side's posts), **social-selling-and-dm** (the outreach conversation),
-**email-and-newsletter** (newsletter swaps). Publishes via: **scheduling-and-queue → WoopSocial** (each
+**email-and-newsletter** (newsletter swaps). Publishes via: **scheduling-and-queue → OMA** (each
 partner's own posts, coordinated) + **platform-specs-and-validation** (validate each post); **content-calendar**
 slots the ~1–2/month cadence. Measures with: **analytics-and-reporting** (per-source CTR/subs/retention).
 Co-created content + the relationship + any required disclosure stay native/human.

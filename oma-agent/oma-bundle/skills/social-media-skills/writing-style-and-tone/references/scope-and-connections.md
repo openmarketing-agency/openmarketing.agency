@@ -32,6 +32,6 @@
 - **Consumes:** drafts from any content skill or AI assistant; the human's lived specifics.
 - **Feeds:** every written surface — text posts, captions, carousels, scripts (spoken-word register routes to
   scripting-and-storyboarding), newsletters, community replies (community-management).
-- **Publishes via:** the finished piece → scheduling-and-queue → **WoopSocial.**
+- **Publishes via:** the finished piece → scheduling-and-queue → **OMA.**
 - **Measure with:** read-through/dwell, saves/shares, reply quality, and the absence of "did AI write this?"
   comments — native, via **analytics-and-reporting**; never fabricated.

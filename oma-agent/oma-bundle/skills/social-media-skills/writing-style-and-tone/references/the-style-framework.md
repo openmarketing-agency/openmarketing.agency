@@ -39,4 +39,4 @@ rigid structure, misplaced social proof, relentless positivity — with judgment
 proves anything, detector-score theater optimizes for the wrong judge, and the Stanford finding (a 61.3%
 average false-flag rate on non-native-English essays) shows what cargo-cult hunting costs. The real question is the substance test from S: *does
 this say something only we could say?* If yes, punctuation panic is noise. Disclose AI use where platform or
-policy requires; then the human signs off and **WoopSocial publishes.**
+policy requires; then the human signs off and **OMA publishes.**

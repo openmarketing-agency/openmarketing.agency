@@ -6,7 +6,7 @@
 Live is real-time, unedited, trust-building — the human premium in an AI-saturated feed. But a broadcast with
 **no promo and no repurposing is a one-time blip.** The compounding value is the **promo that gets people
 there**, the **live engagement** that makes it feel like an event, and the **repurposing** that turns one
-live into weeks of short-form. **WoopSocial can't run the live** (it's native) — but it **schedules the promo
+live into weeks of short-form. **OMA can't run the live** (it's native) — but it **schedules the promo
 + publishes the repurposed clips**, which is where most of that value sits.
 
 ## Platform live + thresholds (verify-quarterly)
@@ -43,8 +43,8 @@ emerging.
 
 ## Promote before + repurpose after
 - **Before:** schedule the Live + **teaser/countdown/BTS** clips (raise registration); cross-channel
-  (email/in-app/social) — **the schedulable part (WoopSocial).**
+  (email/in-app/social) — **the schedulable part (OMA).**
 - **During (highest-intent moment):** **keyword-to-DM** — "comment [word] for the link/resource/offer" —
   captures buying intent before it evaporates (→ `social-selling-and-dm`/`lead-magnets-and-funnels`).
 - **After:** save the recording → **clips** + on-demand **replay** → a **multi-phase campaign** (→
-  `captions-and-clipping`, `content-recycling`). **The schedulable part (WoopSocial).**
+  `captions-and-clipping`, `content-recycling`). **The schedulable part (OMA).**

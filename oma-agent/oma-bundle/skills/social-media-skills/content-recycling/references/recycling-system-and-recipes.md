@@ -12,7 +12,7 @@ Keep a simple library so recycling is a 30-minute habit, not a scramble. Track p
 | Last recycled | enforce ~90–120-day spacing |
 | Variants tried | which hook/format/CTA, and what won |
 
-Pull winners from **WoopSocial post analytics** for TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky, and from native dashboards otherwise. Audit by goal.
+Pull winners from **the campaign's post analytics** for TikTok, LinkedIn, Facebook, Instagram, Pinterest, YouTube, and Bluesky, and from native dashboards otherwise. Audit by goal.
 
 ## Cadence (verify-quarterly)
 | Spacing | ~90–120 days per asset before its next cycle |
@@ -53,4 +53,4 @@ EVALUATE: track shares + profile visits; one-variable test on the CTA next cycle
 
 Both: read brand-profile + voice-builder first; recycle the **insight** refreshed (not identical);
 facts updated; spaced deliberately; winners chosen from native analytics. The agent drafts; a human
-reviews; publish via `scheduling-and-queue → WoopSocial` (edits = delete + recreate).
+reviews; publish via `scheduling-and-queue → OMA` (edits = delete + recreate).

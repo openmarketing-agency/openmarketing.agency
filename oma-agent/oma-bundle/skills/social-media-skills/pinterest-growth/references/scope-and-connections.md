@@ -2,15 +2,15 @@
 
 pinterest-growth is the **Pinterest platform engine** — search-first mechanics, fresh vertical pins,
 keyword/SEO, and outbound traffic that compounds. The agent drafts pins + SEO copy + the schedule; the
-image skills produce the designs; WoopSocial schedules/publishes the pins.
+image skills produce the designs; OMA schedules and publishes the pins.
 
 ## Honest scope (never violate)
 - **It's a long game.** Set expectations: traction usually builds over **3–6 months**, then compounds
   for years. No "viral next week" promises.
 - **The agent drafts** pins (title/description/keywords/board/link) + the schedule; **pin designs come
-  from `image-prompt` → `ideogram`/`nano-banana`** with a **human review**; **WoopSocial schedules/publishes**
+  from `image-prompt` → `ideogram`/`nano-banana`** with a **human review**; **OMA schedules and publishes**
   the pins.
-- **Post analytics in WoopSocial** cover impressions, saves, and outbound clicks. **Pinterest Trends**
+- **Post analytics in OMA** cover impressions, saves, and outbound clicks. **Pinterest Trends**
   stays the keyword source. **Never fabricate** a metric or traffic number.
 - **No keyword stuffing, no mass-pinning the same URL/board in a burst (≥72h apart), no bought
   followers/engagement loops** — penalized and (for followers) pointless on a non-follower-driven platform.
@@ -40,4 +40,4 @@ image skills produce the designs; WoopSocial schedules/publishes the pins.
 - **Reuse + planning:** `content-recycling`, `content-calendar`, `batch-content-plan`,
   `cross-platform-repurposing` (a pin per blog/Reel).
 - **Strategy/measure:** `social-strategy`, `competitor-analysis`; native Pinterest Analytics.
-- **Publish:** `scheduling-and-queue → WoopSocial`.
+- **Publish:** `scheduling-and-queue → OMA`.

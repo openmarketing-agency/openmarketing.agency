@@ -20,9 +20,9 @@ This video shows [audience] how/why [specific outcome or problem] by revealing [
 ## Spec block
 ```
 Size 1280x720, 16:9, JPG or PNG. Cap is 50MB since early 2026 (was 2MB; the extra headroom is for 4K/TV). RGB.
-Created in an image/design tool (nano-banana / ideogram / Canva / a designer) -- NOT by WoopSocial.
-YouTube custom thumbnail: uploaded NATIVELY in YouTube Studio (WoopSocial has no thumbnail field).
-TikTok / IG-Reel COVER: different -- a frame/card set via WoopSocial's `cover` field (tiktok-video-publishing / IG skill).
+Created in an image/design tool (nano-banana / ideogram / Canva / a designer) -- NOT by OMA.
+YouTube custom thumbnail: uploaded NATIVELY in YouTube Studio (OMA has no thumbnail field).
+TikTok / IG-Reel COVER: different -- a frame/card set via OMA's `cover` field (tiktok-video-publishing / IG skill).
 ```
 
 ## A/B test plan template (native Test & Compare)

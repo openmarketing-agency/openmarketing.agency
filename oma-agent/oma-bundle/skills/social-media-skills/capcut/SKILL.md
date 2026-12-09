@@ -7,7 +7,7 @@ description: >-
   asks whether CapCut music/assets or client work are safe commercially. Uses the EDITS framework.
   Reads short-form-video-script + brand-profile/design-and-templates + voice-builder first. The
   agent plans the edit and flags the licensing/ToS gates; the HUMAN executes in CapCut and approves;
-  WoopSocial publishes the finished export. Safety spine: client/NDA work edits locally, never
+  OMA publishes the finished export. Safety spine: client/NDA work edits locally, never
   synced (the ToS licenses uploads), and music licensing has fine print — never pirated assets,
   non-consensual lip-sync, or uncorrected captions. Distinct from short-form-video-script (the
   script),
@@ -20,7 +20,7 @@ version: 1.0.0
 
 The **short-form editing tool skill** — edit to the script, drive the pace, ink the captions, tighten sound with
 the license check, and ship safe + to spec. The agent plans and flags the hazards; the **human executes and
-approves**; **WoopSocial publishes** the finished file. (Ships with `tools/integrations/capcut.md`.)
+approves**; **OMA publishes** the finished file. (Ships with `tools/integrations/capcut.md`.)
 
 ## The POV: the edit serves the script — and "free" has fine print
 CapCut earned its place as the default short-form editor: auto-captions in seconds, beat-sync, background removal,
@@ -40,6 +40,8 @@ get an accuracy pass, because a wrong claim in a caption is a published error.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
 
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
+
 1. **short-form-video-script** — the beats this edit executes.
 2. **brand-profile** + **design-and-templates** (caption style/type/color) + **voice-builder** (any copy/TTS).
 
@@ -54,7 +56,7 @@ In this collection, the brand profile, voice, and audience (`brand-profile`, `vo
 - **T — Tighten sound + effects (the license gate):** license-check music BEFORE export (the "Commercial
   use"-is-TikTok-only trap); platform-native audio, licensed tracks, or ai-music-and-sound; effects sparingly.
 - **S — Ship safe + to spec:** right resolution/fps per destination; ToS hygiene (local-only for client work);
-  likeness/AI-disclosure handled; export → scheduling-and-queue → WoopSocial.
+  likeness/AI-disclosure handled; export → scheduling-and-queue → OMA.
 
 ## The reality (verify-quarterly)
 2026 CapCut: auto-captions (free ~10-min/project cap; Pro unlimited; SRT/VTT/ASS export), real-time background
@@ -69,7 +71,7 @@ checklist, long-form routing, and two worked examples: `references/workflows-and
 ## Honest scope (never violate)
 - **The agent** plans the edit (cut plan, pacing, caption spec, sound plan + license gates, export spec) and
   flags every ToS/licensing hazard; the **human executes in CapCut**, judges footage, approves the cut (no CapCut
-  agent connector — never pretend to see or edit video; never fabricate "that cut works"). **WoopSocial
+  agent connector — never pretend to see or edit video; never fabricate "that cut works"). **OMA
   publishes** the finished export (TikTok's required fields validate there) — it does **not** edit video; CapCut's
   direct-to-TikTok path exists and the split is a stated choice.
 - **Licensing/ToS spine:** personal-use free assets; "Commercial use" music verified per track; uploaded-content
@@ -90,7 +92,7 @@ specifics.
 Reads first: **short-form-video-script** + **brand-profile/design-and-templates** + **voice-builder.** Pulls
 footage from: **talking-head-and-piece-to-camera**, **ai-video/heygen** (disclosed), **captions-and-clipping.**
 Feeds: **tiktok-video-publishing**, **instagram-reels-publishing**, **youtube-shorts**, **before-after-and-
-transformation**, **content-recycling.** Publishes via: export → **scheduling-and-queue → WoopSocial.** Tool
+transformation**, **content-recycling.** Publishes via: export → **scheduling-and-queue → OMA.** Tool
 file: **`tools/integrations/capcut.md`.** Measure with: native + **analytics-and-reporting** on watch-through /
 3s hold — never fabricated.
 
@@ -102,6 +104,6 @@ export (personal-use free assets avoided for commercial work; "Commercial use" m
 platform; no pirated packs or unlicensed songs), the ToS hygiene held (client/NDA material local-only, never
 synced), likeness/AI-disclosure handled (no non-consensual lip-sync; TTS/avatars disclosed where required), and
 the export to spec per destination; tiers checked before the edit was built (no paywall surprise at export), the
-human executing and approving the cut, and the finished file published via WoopSocial; measured on watch-through/
+human executing and approving the cut, and the finished file published via OMA; measured on watch-through/
 3s hold natively; **no fabricated prices, feature gates, capabilities, or metrics**; and correctly distinguished
 from short-form-video-script, captions-and-clipping/opus-clip, descript, canva, and the video generators.

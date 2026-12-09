@@ -48,8 +48,8 @@ Rotterdam' as a clean sans line beneath; small 'free, RSVP in bio' footer. High-
   Open weights are **non-commercial** (commercial use needs an Ideogram plan/API/license).
 - **Layerize Text is live (beta)** — rendered text extracts to editable layers (all plans + API);
   best on clear, straight type. Movable *image* layers remain roadmap.
-- **Prompt craft only** — API/pricing/MCP + the *generate → upload to WoopSocial Media → attach* path
-  live in `tools/integrations/ideogram.md`; WoopSocial doesn't generate images.
+- **Prompt craft only** — API/pricing/MCP + the *generate → upload to the campaign's media → attach* path
+  live in `tools/integrations/ideogram.md`; OMA's publisher doesn't make images; the designer does.
 
 ---
 

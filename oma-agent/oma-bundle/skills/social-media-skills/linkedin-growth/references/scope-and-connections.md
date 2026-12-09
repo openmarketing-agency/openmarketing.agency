@@ -3,19 +3,19 @@
 linkedin-growth is the **LinkedIn personal-profile growth engine** — the profile as a landing page,
 posting cadence and format mix, strategic commenting, the golden hour, native surfaces
 (newsletter/video/audio), and network hygiene. The agent drafts and designs the system; a human does
-the live engagement; WoopSocial schedules the posts.
+the live engagement; OMA schedules the posts.
 
 ## Honest scope (never violate)
 - **The engagement core is human.** The agent **drafts** posts, comment copy, connection-request
   notes, and DM openers; a human **posts** the live comments, sends the invites, and holds the
   conversations. **No auto-commenting or auto-connect tooling** — LinkedIn actively restricts
   accounts for automation, and a restricted account is a dead growth channel.
-- **WoopSocial schedules posts** for the personal profile (text + media + optional link; no
+- **OMA schedules posts** for the personal profile (text + media + optional link; no
   update → edit = delete + recreate). **Native document carousels, polls, newsletters, and audio
   events are created/run natively** — plan them here, execute in LinkedIn. For the
   **link-in-first-comment** tactic, the agent supplies the post + the comment text; the pair is
   posted via tool/human.
-- **Post analytics in WoopSocial** cover impressions, reach, reactions, comments, and clicks
+- **Post analytics in OMA** cover impressions, reach, reactions, comments, and clicks
   (LinkedIn Pages engagement rate too). **Profile viewers, search appearances, follower growth, and SSI**
   (linkedin.com/sales/ssi) as a **directional** signal only. **Never fabricate** impressions,
   followers, or lead numbers.
@@ -50,5 +50,5 @@ the live engagement; WoopSocial schedules the posts.
   `lead-magnets-and-funnels` + `link-in-bio-and-traffic` (where the first-comment link points),
   `email-and-newsletter` (the owned list a LinkedIn newsletter feeds), `creator-monetization`.
 - **Plan + measure:** `social-strategy`, `goals-and-kpis`, `competitor-analysis`,
-  `analytics-and-reporting` — WoopSocial post analytics, plus native LinkedIn for account-level stats.
-- **Publish:** `scheduling-and-queue` → WoopSocial (posts; live comments/invites/DMs are human).
+  `analytics-and-reporting` — the campaign's post analytics, plus native LinkedIn for account-level stats.
+- **Publish:** `scheduling-and-queue` → OMA (posts; live comments/invites/DMs are human).

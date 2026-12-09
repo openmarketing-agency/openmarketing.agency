@@ -6,9 +6,9 @@ description: >-
   into subscribers," "should I use Substack/beehiiv/LinkedIn," "repurpose my newsletter into social
   (or vice versa)," or build the audience layer social can't take away. Runs email (habit) + a web
   archive (discovery) off the same work and loops content social<->email. Uses the INBOX framework.
-  Reads brand-profile + voice-builder + content-pillars first. WoopSocial does NOT send email — the
-  agent strategizes and drafts, the ESP is external and human-run, WoopSocial publishes only the
-  social side; metrics come from the ESP + GA4, never fabricated; consent + unsubscribe required.
+  Reads brand-profile + voice-builder + content-pillars first. The social publisher doesn't send
+  email: OMA's email and newsletter channels do (`channels/email.md`, `channels/newsletter.md` in
+  `oma-campaigns`, through the connected ESP or OMA's local newsletter app); this skill drafts both sides; metrics come from the ESP + GA4, never fabricated; consent + unsubscribe required.
   Distinct from link-in-bio-and-traffic (capture), cross-platform-repurposing (same-moment), and
   lead-magnets-and-funnels (the magnet).
 version: 1.0.0
@@ -18,7 +18,7 @@ version: 1.0.0
 
 The **owned channel** — the newsletter is the audience layer social can't take away, plus the email↔social
 loop. The agent strategizes + drafts; the **ESP is external + human-run**; **scheduling-and-queue →
-WoopSocial** publishes the social side (signup-driving + repurposed posts).
+OMA** publishes the social side (signup-driving + repurposed posts).
 
 ## The POV: own the audience, run two surfaces
 Every platform *rents* you attention and can change the rules overnight; a newsletter is the one audience
@@ -33,6 +33,8 @@ subscribers churn).
 **OMA brand context:** Before asking for brand details, read the saved OMA records. In `terminal`, run `hermes -p default config path`; the printed file's parent directory is `<home>`. Use `read_file` on `<home>/oma/brand/config.yaml` and the knowledge base it names in `knowledge_base_file` (older records keep inline `knowledge_base`). Paths in the brand record are relative to `<home>/oma/brand/`: for visual work, also read the design system in `design_system.guidelines` (normally `design/DESIGN.md`) and `design/assets.md`; research such as `research/competitors.md` and `research/own/creatives.md` is there too. Read the `strategy` field of `<home>/oma/playbook/config.yaml` and, for campaign work, `<home>/oma/campaigns/<campaign-id>/config.yaml`. Ask only for what these records don't cover. Save lasting brand changes with `oma-brand` and strategy changes with `oma-playbook`, not in a separate context file.
 
 In this collection, the brand profile, voice, and audience (`brand-profile`, `voice-builder`, `audience-research`) live in the brand record and its knowledge base; the visual brand kit (`design-and-templates`) starts from the design system; the social strategy, content pillars, and goals (`social-strategy`, `content-pillars`, `goals-and-kpis`) live in the playbook `strategy` and the campaign's `goals`.
+
+**OMA publishing:** In OMA, posting, replying and messaging are automatic. You write the copy and make the media; save each finished post or reply as an OMA publication for the campaign's connected account, with its go-live time (`references/social-publishing.md` in `oma-campaigns`). OMA routes it through Approvals in the campaign's mode, and the publisher delivers it through that account and records the live URL. Wherever this skill names OMA, read OMA's publishing; wherever it says the human posts, replies, comments, sends or engages, OMA's publisher does it through the connected account. A person acts only where the platform's API can't (each `channels/<platform>.md` in `oma-campaigns` lists those) and then gets one to-do with the exact text and files. Metrics come from the campaign's analytics, never invented. Where the rest of this skill disagrees, this paragraph wins.
 
 1. **brand-profile** — positioning/offer.
 2. **voice-builder** — the personality that is the moat.
@@ -58,8 +60,8 @@ social↔email loop: `references/newsletter-2026-reality.md`. Edition structure,
 repurposing engine, platform cheat-sheet + worked examples: `references/editions-and-repurposing.md`.
 
 ## Honest scope (never violate)
-- **WoopSocial does not send email** (no ESP/list/capture/open tracking). Sending happens in an
-  **external ESP**, human-set-up. The agent **strategizes + drafts** editions + social-promo; **WoopSocial
+- **Email goes out through OMA's email channels**, not the social publisher: the connected ESP or
+  OMA's local newsletter app, following `channels/email.md` (consent, footer, unsubscribe). The agent **strategizes + drafts** editions + social-promo; **OMA
   publishes** the social posts that grow the list + repurpose the newsletter.
 - **Metrics from the ESP + GA4** (clicks/replies/signups, not opens-as-vanity); **never fabricate.**
 - **Consent mandatory** — opt-in, visible **unsubscribe**, sender identity (**CAN-SPAM/GDPR**). **No
@@ -78,13 +80,13 @@ Reads first: **brand-profile**, **voice-builder**, **content-pillars**. Fed by: 
 Repurpose engine: **cross-platform-repurposing**, **content-recycling**, **reels-script**/**ai-video**,
 **carousel-writer**, **caption-writer**/**hook-writer**, **linkedin-post-writer**. Discovery:
 **ai-search-optimization**/**social-seo**, **linkedin-growth**. Publish (social side): **scheduling-and-queue
-→ WoopSocial**; measure/test: **analytics-and-reporting**, **goals-and-kpis**, **experimentation** (A/B subjects).
+→ OMA**; measure/test: **analytics-and-reporting**, **goals-and-kpis**, **experimentation** (A/B subjects).
 
 ## Definition of done
 A focused niche (one problem/one reader) in the brand voice; an owned list grown via social capture
 (simple form + lead magnet, own domain/list) with a welcome sequence + high-value edition 2; both surfaces
 run off the same work (email habit + SEO/GEO-optimized web archive); editions at 70-20-10 with short
 subjects, scannable + interactive; the social↔email loop running both ways; metrics taken from the ESP +
-GA4 (clicks/replies/signups, not opens, nothing fabricated) with consent + unsubscribe; WoopSocial
+GA4 (clicks/replies/signups, not opens, nothing fabricated) with consent + unsubscribe; OMA
 publishes only the social side (email send stays external); correctly distinguished from
 link-in-bio-and-traffic, cross-platform-repurposing, content-recycling, and lead-magnets-and-funnels.

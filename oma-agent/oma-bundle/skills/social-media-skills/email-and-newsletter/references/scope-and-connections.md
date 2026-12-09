@@ -2,13 +2,13 @@
 
 email-and-newsletter is the **owned channel** — the newsletter the audience layer social can't take
 away, plus the email↔social loop. The agent **strategizes + drafts**; the **ESP is external + human-run**;
-WoopSocial **publishes the social side** (signup-driving + repurposed posts).
+OMA **publishes the social side** (signup-driving + repurposed posts).
 
 ## Honest scope (never violate)
-- **WoopSocial does not send email.** No ESP, no list, no capture form, no open/click tracking. Sending
+- **OMA does not send email.** No ESP, no list, no capture form, no open/click tracking. Sending
   happens in an **external ESP** (beehiiv/Substack/LinkedIn/Kit/etc.), **set up by a human.**
 - **The agent's job:** newsletter strategy (niche, value mix, subject lines, welcome sequence, the
-  repurposing plan, platform choice) + **drafting editions and the social-promo posts.** **WoopSocial
+  repurposing plan, platform choice) + **drafting editions and the social-promo posts.** **OMA
   publishes** the social posts that **grow the list** and **repurpose the newsletter.**
 - **Metrics come from the ESP + GA4** — clicks/replies/signups (not opens-as-vanity). **Never fabricate**
   a metric.
@@ -33,5 +33,5 @@ WoopSocial **publishes the social side** (signup-driving + repurposed posts).
   `carousel-writer`, `caption-writer`/`hook-writer`, `linkedin-post-writer`.
 - **Discovery:** `ai-search-optimization` / `social-seo` (the web archive), `linkedin-growth` (LinkedIn
   newsletter).
-- **Publish (social side):** `scheduling-and-queue → WoopSocial`. Measure/plan: `analytics-and-reporting`,
+- **Publish (social side):** `scheduling-and-queue → OMA`. Measure/plan: `analytics-and-reporting`,
   `goals-and-kpis`, `experimentation-and-ab-testing` (A/B subjects). **The email send itself stays in the external ESP.**

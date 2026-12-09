@@ -2,7 +2,7 @@
 
 A platform rents you attention and can change the rules tomorrow. CLICK converts that rented reach into
 an **audience you own** (email/SMS/community) and into outcomes — without wasting the most valuable real
-estate you have. The agent designs it; WoopSocial publishes the driving posts; the hub/landing/email
+estate you have. The agent designs it; OMA publishes the driving posts; the hub/landing/email
 tools are external.
 
 ## C — Capture an owned audience
