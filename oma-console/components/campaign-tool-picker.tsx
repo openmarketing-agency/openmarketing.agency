@@ -1,4 +1,4 @@
-/** Searches the agent's integration catalog and adds Composio toolkits to a campaign's tools. */
+/** Searches the agent's integration catalog and adds Composio toolkits or OMA's local apps to a campaign's tools. */
 
 "use client";
 
@@ -125,8 +125,9 @@ export function CampaignToolPicker({ campaignId, revision, added, disabled, onAd
             <strong className="campaign-tools-name">
               {tool.name}
               {tool.instant && <span className="ds-status" data-tone="good">Instant · no account needed</span>}
+              {tool.local && <span className="ds-status">OMA local app</span>}
             </strong>
-            <code className="campaign-tools-status">{tool.slug}</code>
+            {tool.slug && <code className="campaign-tools-status">{tool.slug}</code>}
           </div>
           {added.has(tool.id) ? <span className="campaign-tools-status">Added</span>
             : <Cushion tone="navy" size="xs" type="button" disabled={disabled || !revision || Boolean(pending)}

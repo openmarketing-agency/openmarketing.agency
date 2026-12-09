@@ -680,7 +680,7 @@ async function campaignToolReadiness(
 }
 
 const catalogTool = z.object({
-  id: workspaceId, slug: toolkitSlug, name: z.string(), instant: z.boolean().default(false),
+  id: workspaceId, slug: toolkitSlug.nullable(), name: z.string(), instant: z.boolean().default(false),
   local: z.boolean().optional(),
   logo: z.string().nullish().transform((value) => {
     const url = URL.parse(value ?? "");
@@ -691,7 +691,7 @@ export type CatalogTool = z.infer<typeof catalogTool>;
 const catalogSearch = z.object({ results: z.array(catalogTool).max(100), total: z.number().int().nonnegative() });
 export type CatalogSearch = z.infer<typeof catalogSearch>;
 
-/** Search the agent's integration catalog (Composio toolkits, with Composio Instant support marked). */
+/** Search the agent's integration catalog: Composio toolkits (with Composio Instant support marked) and OMA's local apps. */
 export async function searchCampaignIntegrations(query: string, instantOnly = false): Promise<CatalogSearch> {
   const params = new URLSearchParams({ q: query.trim().slice(0, 100), limit: "40", ...(instantOnly ? { instant: "1" } : {}) });
   const result = catalogSearch.safeParse(await workspaceRequest(`/workspace/campaign-integrations?${params}`));

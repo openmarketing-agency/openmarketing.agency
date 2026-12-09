@@ -399,7 +399,8 @@ def campaign_integration_catalog(query=None):
     """List the OMA integration catalog. With a query string, search it: ``q``, ``instant=1`` and ``limit``.
 
     Each Composio toolkit carries ``instant`` when Composio can run it on the organization's prepaid
-    balance without a connected account (Composio Instant).
+    balance without a connected account (Composio Instant). The search also returns OMA's local apps,
+    which have no Composio toolkit: their ``slug`` and ``logo`` are null.
     """
     catalog = integration_catalog()
     if query is None:
@@ -418,10 +419,10 @@ def campaign_integration_catalog(query=None):
     ranked = []
     for key, item in catalog.items():
         slug = item.get("composio")
-        if not slug or key == "composio" or (instant_only and item.get("instant") is not True):
+        if key == "composio" or (instant_only and item.get("instant") is not True):
             continue
         name = item["name"].strip()
-        fields = (name.casefold(), key, slug.lower(), *item.get("aliases", ()))
+        fields = (name.casefold(), key, *((slug.lower(),) if slug else ()), *item.get("aliases", ()))
         if needle and not any(needle in value for value in fields):
             continue
         # Exact, then prefix, then substring matches; Instant tools first within each group.
@@ -429,7 +430,8 @@ def campaign_integration_catalog(query=None):
         ranked.append(((rank if needle else 0), item.get("instant") is not True, name.casefold(), key))
     ranked.sort()
     results = [{**_catalog_tool(key, catalog[key]), "instant": catalog[key].get("instant") is True,
-                "logo": COMPOSIO_LOGO + catalog[key]["composio"].lstrip("_")} for *_, key in ranked[:limit]]
+                "logo": COMPOSIO_LOGO + slug.lstrip("_") if (slug := catalog[key].get("composio")) else None}
+               for *_, key in ranked[:limit]]
     return {"results": results, "total": len(ranked)}
 
 
@@ -2075,8 +2077,8 @@ def update_campaign_integrations(root, campaign_id, request, edit_lock):
         raise WorkspaceError(422, "Reload the campaign and choose a tool to add or remove.")
     key = canonical_integration_id(request["integration_id"])
     add = request["action"] == "add"
-    if add and (key == "composio" or not integration_catalog().get(key, {}).get("composio")):
-        raise WorkspaceError(422, "Choose a tool from the Composio catalog.")
+    if add and (key == "composio" or key not in integration_catalog()):
+        raise WorkspaceError(422, "Choose a tool from the catalog.")
 
     def revised(source):
         if sha256(source).hexdigest() != request["revision"]:

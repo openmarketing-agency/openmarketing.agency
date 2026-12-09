@@ -79,6 +79,10 @@ def test_add_and_remove_campaign_tools(campaign):
         server.update_campaign_integrations(root, "test", {
             "revision": revision(path), "integration_id": "not-a-composio-tool", "action": "add"}, Lock())
     assert unknown.value.status == 422
+    with pytest.raises(server.WorkspaceError) as composio:
+        server.update_campaign_integrations(root, "test", {
+            "revision": revision(path), "integration_id": "composio", "action": "add"}, Lock())
+    assert composio.value.status == 422
 
     record = safe_load(path.read_text())
     record["integration_connections"] = {"composio": {"source": "composio", "integrations": ["gmail", "slack"]}}
@@ -88,6 +92,21 @@ def test_add_and_remove_campaign_tools(campaign):
     saved = safe_load(path.read_text())
     assert saved["integrations"] == ["slack"]
     assert saved["integration_connections"] == {"composio": {"source": "composio", "integrations": ["slack"]}}
+
+
+def test_local_apps_without_a_composio_toolkit_are_searchable_and_addable(campaign):
+    root, path = campaign
+    local = next(key for key, item in integration_catalog().items() if item.get("local") and not item.get("composio"))
+    found = server.campaign_integration_catalog(f"q={local}&limit=100")["results"]
+    expected = {"id": local, "slug": None, "logo": None, "local": True}
+    assert expected.items() <= next(row for row in found if row["id"] == local).items()
+
+    server.update_campaign_integrations(root, "test", {
+        "revision": revision(path), "integration_id": local, "action": "add"}, Lock())
+    assert safe_load(path.read_text())["integrations"] == ["slack", local]
+    server.update_campaign_integrations(root, "test", {
+        "revision": revision(path), "integration_id": local, "action": "remove"}, Lock())
+    assert safe_load(path.read_text())["integrations"] == ["slack"]
 
 
 def test_instant_toolkits_default_to_composio_without_a_connected_account(campaign, monkeypatch):
