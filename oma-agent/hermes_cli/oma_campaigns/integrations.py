@@ -23,11 +23,13 @@ def composio_integration_ids(catalog: dict) -> set[str]:
 def connectable(row: dict) -> bool:
     """Whether the operator can connect a catalog tool without bringing their own credentials.
 
-    True for an OMA local app, a Composio Instant toolkit (runs on the Composio balance), and a
+    True for an OMA local app, a Composio Instant toolkit (runs on the Composio balance), a
     toolkit with Composio-managed sign-in (``managed``, from ``managedAuth`` in Composio's public
-    toolkit list). Other Composio toolkits need an auth config with the operator's own credentials.
+    toolkit list), and a toolkit whose own sign-in needs no developer app (``auth``: ``none`` for
+    Composio's NO_AUTH, ``dcr`` for DCR_OAUTH, where Composio registers its own OAuth client). Other
+    Composio toolkits need an auth config with the operator's own credentials.
     """
-    return bool(row.get("local") or row.get("instant") or row.get("managed"))
+    return bool(row.get("local") or row.get("instant") or row.get("managed") or row.get("auth") in ("none", "dcr"))
 
 
 @lru_cache(maxsize=1)

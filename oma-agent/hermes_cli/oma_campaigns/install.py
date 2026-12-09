@@ -615,7 +615,7 @@ def create(home: Path, definition: Path) -> dict:
     if blocked := _unconnectable_tools(config):
         raise ValueError(
             f"The operator can't connect {', '.join(blocked)}: each is neither an OMA local app nor a Composio "
-            "toolkit with one-click sign-in or Instant. Remove them from `integrations` and plan those steps "
+            "toolkit with one-click sign-in, no sign-in, or Instant. Remove them from `integrations` and plan those steps "
             "with a connectable or native tool.")
     return _install(home, config["id"], definition=config)
 

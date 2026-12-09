@@ -52,6 +52,17 @@ def test_catalog_search_marks_tools_without_one_click_sign_in():
     assert github["id"] == "github" and github["connectable"] and github["managed"]
 
 
+def test_toolkits_that_need_no_developer_app_are_connectable():
+    # Toolfound's MCP takes no sign-in and Product Hunt's registers its own OAuth client (DCR):
+    # neither needs the operator's credentials, though Composio has no managed app for them.
+    catalog = integration_catalog()
+    for key in ("toolfound-mcp", "product-hunt-mcp"):
+        row = next(item for item in server.campaign_integration_catalog(f"q={key}&limit=20")["results"]
+                   if item["id"] == key)
+        assert row["connectable"] is True and "managed" not in row and catalog[key]["auth"] in ("none", "dcr")
+    assert all(row.get("auth") in (None, "none", "dcr") for row in catalog.values() if isinstance(row, dict))
+
+
 def test_catalog_search_is_served_over_http(campaign):
     root, _ = campaign
     token = "d" * 64
