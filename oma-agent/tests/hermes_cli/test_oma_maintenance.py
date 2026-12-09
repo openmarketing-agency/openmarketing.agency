@@ -185,6 +185,19 @@ def test_cards_without_catalog_deployment_identity_have_no_recover_command(insta
     assert task and task.body and "hermes_cli.oma_maintenance recover" not in task.body
 
 
+def test_tunnel_incident_card_hands_the_connector_restart_to_the_operator(installation):
+    from hermes_cli.oma_maintenance import ensure, publish
+
+    ensure()
+    task_id = publish(incident(source="infrastructure", target="tunnel", app_id=None, instance_id=None,
+                               deployment_id=None, evidence={"reason": "tunnel_unreachable"}))["task_id"]
+    with connect_closing(board="maintenance") as conn:
+        task = kb.get_task(conn, task_id)
+    assert task and task.body
+    assert "reason: `tunnel_unreachable`" in task.body
+    assert "`oma tunnel start`" in task.body and "hermes_cli.oma_maintenance recover" not in task.body
+
+
 def test_alert_feed_reports_only_open_blocked_host_incidents(installation):
     from hermes_cli.oma_maintenance import IncidentAlert, ensure, publish, read_open_incident_alerts, request_fix
 

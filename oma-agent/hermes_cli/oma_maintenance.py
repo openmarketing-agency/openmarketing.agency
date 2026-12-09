@@ -29,7 +29,7 @@ _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 _TASK = re.compile(r"t_[A-Za-z0-9_-]{1,60}")
 _TICKET = re.compile(r"[a-f0-9]{64}")
 _FIELDS = set("id source target app_id instance_id deployment_id first_seen last_seen occurrences state evidence delivery task_id".split())
-_REASONS = set("unhealthy exited missing restarting dependency starting startup restart_loop restart_limit docker_unavailable".split())
+_REASONS = set("unhealthy exited missing restarting dependency starting startup restart_loop restart_limit docker_unavailable tunnel_unreachable".split())
 _SERVICE_STATES = set("running exited dead created restarting paused removing missing unknown".split())
 _HEALTH = {"healthy", "unhealthy", "starting", "none"}
 _INCIDENT_HEADER = re.compile(
@@ -146,6 +146,16 @@ class Incident:
         )
 
     def _recovery_guidance(self):
+        if self.state == "open" and self.source == "infrastructure" and self.reason == "tunnel_unreachable":
+            return (
+                "\nFor a tunnel incident, the host found the public tunnel down: the connector OMA is supposed to run "
+                "is not ready, and neither the Console nor any published app domain answered with this installation's "
+                "public identity. You cannot restart the connector from here. Check the `tunnel` line of "
+                "`oma doctor --output json` and outbound connectivity, then hand off: the operator runs "
+                "`oma tunnel start` for a provider-enrolled installation, otherwise `oma restart`. Check the "
+                "connector token or Cloudflare tunnel only if restarting does not help. The private Console stays "
+                "available on the host.\n"
+            )
         if not (self.state == "open" and self.source == "catalog"
                 and self.app_id and self.instance_id and self.deployment_id):
             return ""

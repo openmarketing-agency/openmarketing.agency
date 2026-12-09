@@ -17,7 +17,8 @@ import { initializeOperatorConfig } from './operator-config';
 import { managedConnectorStatePath } from './managed-tunnel-peer';
 import { HELPER_IMAGE, TRAEFIK_IMAGE } from './app-manager/docker/images';
 import { Context } from './app-manager/core/context';
-import { publicAppAccessTargets } from './app-manager/apps/domains';
+import { publicAppAccessTargets, publicAppProbes } from './app-manager/apps/domains';
+import { consolePublicProbe, readTunnelHealth } from './tunnel-health';
 import { runPublicAccessVerification } from './public-access-check';
 import { readCatalogHealth, recoverCatalogContainers } from './catalog-health';
 import { incidentJournal, incidentSummary, type IncidentInput } from './incidents';
@@ -562,6 +563,16 @@ export function nativeStack(dir: string, project: string, checkout = false) {
         blocked: catalogBlocked, delivering,
         probeCore: async () => (await agent.readiness()).services,
         probe: () => readCatalogHealth(oma, catalogDocker(), abort.signal),
+        probeTunnel: () => readTunnelHealth({ oma, signal: abort.signal,
+          async probes() {
+            const ctx = new Context({ home: join(oma, 'catalog-apps'), quiet: true, lockTimeout: '0' });
+            const [core, apps] = await Promise.all([consolePublicProbe(oma, pin.settings.console.OMA_APP_URL), publicAppProbes(ctx).catch(() => [])]);
+            return core ? [core, ...apps] : apps;
+          },
+          async connectorReady() {
+            const { managedConnectorStatus } = await import('./managed-tunnel-connector');
+            return (await managedConnectorStatus(oma, catalogDocker())).state === 'ready';
+          } }),
         publish: incident => agent.maintenance(incident) });
       await ended;
       abort.signal.throwIfAborted();
