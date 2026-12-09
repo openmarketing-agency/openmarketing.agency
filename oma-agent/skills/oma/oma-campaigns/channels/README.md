@@ -35,6 +35,7 @@ If the team cannot resolve the blocker, put only the affected action in **Blocke
 Reconnecting in **Campaign → Tools** signs the account in again through the connector's standard sign-in. That fixes an expired or revoked token, a disconnected account or the wrong account. It can't add an OAuth scope the standard sign-in doesn't grant, or switch to another auth method (for example Reddit's `modconfig` scope or X's OAuth 1.0a): the Console has no scope or method choice. When a refusal names such a scope or method, treat the action as one no connected tool can do:
 
 - Never ask a person to reconnect "with" a scope or auth method, or list extra scopes for a reconnect.
+- Never send a person to Campaign → Tools to record an approval, a scope or any other setting: it only connects, manages and removes tools.
 - If the plan needs the action, make it a person step with the exact text and files; otherwise skip it and note the gap.
 - Record the refusal in your saves so later runs don't call that endpoint again.
 
