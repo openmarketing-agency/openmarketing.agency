@@ -30,7 +30,7 @@ const statusLabels: Partial<Record<string, string>> = {
   rejected: "Rejected", superseded: "Superseded",
 };
 const kindLabels: Record<string, string> = { post: "Post", reply: "Reply", comment: "Comment", email: "Email",
-  "directory-listing": "Directory listing", "product-launch": "Product launch" };
+  "directory-listing": "Directory listing", "product-launch": "Product launch", "pull-request": "Pull request" };
 const isSubmission = ({ kind }: CampaignPublication) => kind === "directory-listing" || kind === "product-launch";
 const numberFormat = new Intl.NumberFormat("en");
 
@@ -228,9 +228,10 @@ export function PublicationReview({ campaignId, campaignName, publication, posit
           Approving this submission accepts the{" "}
           <a href={publication.directoryTermsUrl} target="_blank" rel="noreferrer">directory terms</a>.
         </p>}
-        {target && ((look === "blog" && publication.kind === "post") || isSubmission(publication)
+        {target && ((look === "blog" && publication.kind === "post") || isSubmission(publication) || publication.kind === "pull-request"
           ? <figure className="publication-target"><figcaption>
-            {isSubmission(publication) ? "Product website" : "Destination"}{target.author ? `: ${target.author}` : ""}
+            {isSubmission(publication) ? "Product website" : publication.kind === "pull-request" ? `Into ${target.providerId} on`
+              : "Destination"}{target.author ? `: ${target.author}` : ""}
             {target.url && <a href={target.url} target="_blank" rel="noreferrer">{target.url} <ArrowUpRight size={13} aria-hidden="true" /></a>}
             {!target.url && !target.author && `: ${directoryName(publication.platform)} site`}
           </figcaption></figure>

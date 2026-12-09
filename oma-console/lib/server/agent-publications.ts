@@ -257,7 +257,7 @@ export async function postCampaignPublicationNow(campaignId: string, id: string,
 const calendarItem = z.object({
   campaign_id: workspaceId, campaign_name: z.string(), id: publicationId, revision: publicationRevision,
   status: z.enum(["draft", "pending_approval", "approved", "publishing", "published", "failed"]),
-  kind: z.enum(["post", "reply", "directory-listing", "product-launch"]), platform: z.string().nullish(),
+  kind: z.enum(["post", "reply", "directory-listing", "product-launch", "pull-request"]), platform: z.string().nullish(),
   account: z.object({ id: z.string(), name: z.string().optional(), handle: z.string().optional() }).nullish(),
   title: z.string().nullish(), excerpt: z.string(), media_count: z.number().int().nonnegative(),
   approval_source: z.enum(["human", "automatic"]).nullish(), url: z.string().nullish(), error: z.string().nullish(),

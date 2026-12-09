@@ -24,7 +24,7 @@ const publicationAccount = z.object({
 export const nativeCampaignPublication = z.object({
   id: publicationId, revision: publicationRevision,
   status: z.enum(["pending_approval", "approved", "publishing", "published", "failed"]),
-  platform: z.string(), kind: z.enum(["post", "reply", "directory-listing", "product-launch"]),
+  platform: z.string(), kind: z.enum(["post", "reply", "directory-listing", "product-launch", "pull-request"]),
   directory_terms_url: z.literal("https://shapelessai.com/ai-tools/terms").optional(),
   directory_state: z.enum(["prepared", "submitting", "awaiting-verification", "verifying", "ready-to-publish",
     "publishing-listing", "queued", "live",

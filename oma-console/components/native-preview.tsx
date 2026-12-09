@@ -394,6 +394,22 @@ function GenericPreview({ item }: { item: Item }) {
   );
 }
 
+function PullRequestPreview({ item }: { item: Item }) {
+  const repository = item.account?.id || platformName(item.platform);
+  return (
+    <article className="np np-blog" aria-label="Preview as a GitHub pull request">
+      <div className="np-blog-bar" aria-hidden="true"><i /><i /><span>{repository}</span></div>
+      <div className="np-blog-page">
+        <span className="np-blog-eyebrow">Pull request{item.target?.providerId ? ` into ${item.target.providerId}` : ""} · {repository}</span>
+        {item.content.title && <h3>{item.content.title}</h3>}
+        <Folded lines={12} label="Show the whole change" className="np-blog-body">
+          <MarkdownContent className="np-prose" text={item.content.text} />
+        </Folded>
+      </div>
+    </article>
+  );
+}
+
 const previews: Record<string, (props: { item: Item }) => ReactNode> = {
   x: XPreview, twitter: XPreview, reddit: RedditPreview, linkedin: LinkedInPreview, facebook: FacebookPreview,
   instagram: InstagramPreview, discord: (props) => <ChatPreview {...props} app="discord" />,
@@ -403,6 +419,7 @@ const previews: Record<string, (props: { item: Item }) => ReactNode> = {
 /** Which look a draft gets, so a page can say "Preview on LinkedIn" or fall back to the exact text. */
 export function previewKind({ platform, kind }: Pick<Item, "platform" | "kind">) {
   if (submissions.has(kind)) return "listing";
+  if (kind === "pull-request") return "pull-request";
   if (emails.has(platform)) return "email";
   if (blogs.has(platform)) return "blog";
   return previews[platform] ? platform : "generic";
@@ -412,6 +429,7 @@ export function previewKind({ platform, kind }: Pick<Item, "platform" | "kind">)
 export function NativePreview({ item }: { item: Item }) {
   const kind = previewKind(item);
   if (kind === "listing") return <ListingPreview item={item} />;
+  if (kind === "pull-request") return <PullRequestPreview item={item} />;
   if (kind === "email") return <EmailPreview item={item} />;
   if (kind === "blog") return <BlogPreview item={item} />;
   const Preview = previews[kind] ?? GenericPreview;
