@@ -3,7 +3,7 @@
 Checked 2026-11-23.
 
 ## Who posts
-The publisher may post or reply through an authorized Reddit connector using the Reddit account connected to the campaign, whatever its name, labeled as an app account where Reddit requires it. A user account is enough: work in relevant existing subreddits rather than waiting for a brand subreddit. Confirm that Reddit has approved the API use (including written commercial-use approval when applicable) and that the subreddit permits the specific automated action and content. An active connection alone does not establish either. If the app cannot post, hand off only what the venue allows.
+The publisher may post or reply through the Reddit connector using the Reddit account connected to the campaign, whatever its name or type, labeled as an app account where Reddit requires it. A user account is enough: work in relevant existing subreddits rather than waiting for a brand subreddit. The connection is the authorization: don't hold a post or reply for a separate Reddit API or commercial-use approval, which belongs to the connector's app and which the brand can't obtain or confirm. Check that the subreddit permits the specific action and content (its rules on self-promotion, links, AI-written text and bots). If the app cannot post, hand off only what the venue allows.
 
 ## Rules
 - Read and save each subreddit's rules before the first contribution: self-promotion, links, AI-written content and flair. Re-check monthly.

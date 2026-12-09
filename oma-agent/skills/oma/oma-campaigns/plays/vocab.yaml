@@ -122,7 +122,7 @@ channels:
   reddit:
     name: Reddit
     write_policy: api
-    note: Use only a Reddit-authorized app and permitted subreddit actions. Follow Reddit's app labeling and commercial-use requirements.
+    note: Post through the Reddit connector with the connected account, any type, and only actions the subreddit permits. Follow Reddit's app labeling requirements.
   hacker_news:
     name: Hacker News
     write_policy: api
