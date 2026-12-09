@@ -1082,13 +1082,15 @@ def campaign_configuration(source):
         "baseUrl": configuration_url(model.get("base_url")),
         "hasModelKey": bool(model.get("api_key") or key_env),
         "mode": data.get("mode", "approve"),
+        "replies": "auto" if data.get("replies") == "auto" else "approve",
     }
 
 
 
 def update_campaign_mode(root, campaign_id, update):
-    if (not isinstance(update, dict) or update.keys() != {"revision", "mode"}
-            or not MIGRATION_ID.fullmatch(string(update["revision"])) or update["mode"] not in CAMPAIGN_MODES):
+    if (not isinstance(update, dict) or not {"revision", "mode"} <= update.keys() <= {"revision", "mode", "replies"}
+            or not MIGRATION_ID.fullmatch(string(update["revision"])) or update["mode"] not in CAMPAIGN_MODES
+            or update.get("replies", "approve") not in ("approve", "auto")):
         raise WorkspaceError(422, "Choose an available campaign mode.")
     with editable_record(root, "campaigns", campaign_id) as (record, source, _):
         if update["revision"] != sha256(source).hexdigest():
@@ -1096,6 +1098,10 @@ def update_campaign_mode(root, campaign_id, update):
         command = [sys.executable, "-m", "hermes_cli.oma_campaigns", "mode", campaign_id, update["mode"]]
         try:
             run_campaign_command(root, command, {})
+            if "replies" in update:
+                # Replies sent without review apply in approve mode only; OMA ignores the setting in other modes.
+                run_campaign_command(root, [sys.executable, "-m", "hermes_cli.oma_campaigns", "replies", campaign_id,
+                                            update["replies"]], {})
         except subprocess.CalledProcessError:
             raise WorkspaceError(412, "Could not change the campaign mode. Check that the campaign is stopped.") from None
         except subprocess.TimeoutExpired:

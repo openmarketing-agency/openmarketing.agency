@@ -94,7 +94,7 @@ test("saves a campaign's YAML settings, then POSTs only the requested credential
       }));
     } else {
       response.end(JSON.stringify({
-        ...configuration, mode: payload.mode ?? (!payload.env && request.url?.endsWith("/sync") ? "control" : undefined),
+        ...configuration, mode: payload.mode ?? (!payload.env && request.url?.endsWith("/sync") ? "control" : undefined), ...(payload.replies && { replies: payload.replies }),
         revision: request.method === "PUT" ? configuration.revision : "c".repeat(64),
       }));
     }
@@ -214,6 +214,12 @@ test("saves a campaign's YAML settings, then POSTs only the requested credential
   currentState = "paused";
   assert.equal(await saveCampaignMode("seo", modeInput), "control");
   assert.deepEqual(requests.slice(), [modeUpdate(inputRevision), modeSync]);
+
+  // The reply setting travels with the mode in the same update (this fixture's sync always reports control).
+  requests.length = 0;
+  assert.equal(await saveCampaignMode("seo", { ...modeInput, replies: "auto" }), "control");
+  assert.deepEqual(requests, [{ ...modeUpdate(inputRevision), body: { ...modeUpdate(inputRevision).body, replies: "auto" } }, modeSync]);
+  await assert.rejects(saveCampaignMode("seo", { ...modeInput, replies: "always" }), /Choose an available campaign mode/);
 
   requests.length = 0;
   currentState = "resumed";

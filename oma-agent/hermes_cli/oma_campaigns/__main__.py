@@ -75,6 +75,12 @@ def _directory_browser(home, args):
     return set_real_browser(home, args.id, args.state == "on")
 
 
+def _replies(home, args):
+    from .publications import set_reply_approval
+
+    return set_reply_approval(home, args.id, args.value)
+
+
 def _captcha_directories(home, args):
     from .publications import set_captcha_directories
 
@@ -190,6 +196,10 @@ def main(argv=None) -> int:
     plan_save.add_argument("id", nargs="?")
     plan_save.add_argument("--reviewed", required=True, help="tools_digest from plan-tools")
     plan_save.add_argument("--revision", required=True, help="plans_revision from plan-tools")
+    replies = commands.add_parser("replies", help="In approve mode, approve each reply (default) or send replies "
+                                  "automatically once saved")
+    replies.add_argument("id")
+    replies.add_argument("value", choices=("approve", "auto"))
     captcha = commands.add_parser("captcha-directories",
                                   help="Skip directories with a CAPTCHA (default), or ask a person to clear each one")
     captcha.add_argument("id")
@@ -222,6 +232,7 @@ def main(argv=None) -> int:
             "campaign_id": args.id, "plan": None, "note": "No monitoring plan is saved yet; collect what the goals ask for."},
         "lifecycle": lambda home, args: set_lifecycle(home, args.id, args.state),
         "mode": lambda home, args: set_mode(home, args.id, args.mode),
+        "replies": _replies,
         "captcha-directories": _captcha_directories,
         "directory-browser": _directory_browser,
     }

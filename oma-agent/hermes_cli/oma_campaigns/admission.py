@@ -43,7 +43,7 @@ def _blocked(home: Path, campaign: str, *, profile: str | None = None,
         return False
     if task_id is not None and (mode == "control" or publication_task):
         from hermes_cli.oma_campaigns.publications import linked_publication_task
-        return not linked_publication_task(path.parent, task_id, require_human=mode != "yolo",
+        return not linked_publication_task(path.parent, task_id, require_human=mode != "yolo", config=run,
                                            require_unclaimed=mode == "control" or publication_release)
     return False
 

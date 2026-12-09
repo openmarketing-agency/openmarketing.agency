@@ -133,6 +133,14 @@
       "default": "approve",
       "description": "Campaign automation and publishing policy; separate from lifecycle."
     },
+    "replies": {
+      "enum": [
+        "approve",
+        "auto"
+      ],
+      "default": "approve",
+      "description": "In approve mode, whether replies to comments, mentions and threads wait for a person (approve) or go out as soon as they are saved (auto). Posts keep the campaign mode."
+    },
     "captcha_directories": {
       "enum": [
         "skip",

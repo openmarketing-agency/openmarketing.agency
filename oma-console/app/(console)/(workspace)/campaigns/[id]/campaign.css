@@ -1079,6 +1079,9 @@
 .set-radio { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; background: var(--ds-well); box-shadow: inset 0 1px 2px rgba(10, 37, 48, 0.18); }
 .set-mode:has(input:checked) .set-radio { background: radial-gradient(circle, #fff 0 3px, var(--harbor-navy) 3.5px); box-shadow: none; }
 .set-mode .set-text strong { display: inline-flex; align-items: center; gap: 8px; color: var(--ds-ink); }
+.set-form label.set-check { display: flex; flex-direction: row; align-items: flex-start; gap: 12px; padding: 4px 14px; cursor: pointer; font-weight: 400; }
+.set-check input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--harbor-navy); }
+.set-check input:focus-visible { outline: 2px solid #0a6e7e; outline-offset: 2px; }
 .set-current {
   padding: 1px 8px;
   border-radius: 999px;

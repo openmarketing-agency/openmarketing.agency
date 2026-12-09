@@ -48,6 +48,7 @@ NEXT_STEPS = ("manual", "wait_for_message", "revise", "reconnect", "already_list
 SKIP_STEPS = {"paid_only": "paid", "sign_in_only": "sign_in", "site_broken": "broken", "captcha_only": "captcha"}
 # Directories whose form has a CAPTCHA wait until every other listing is done, unless the person opted in.
 CAPTCHA_DIRECTORIES = ("skip", "ask")
+REPLY_APPROVAL = ("approve", "auto")
 # Brand facts a person supplied for listing forms, shared by every directory in the campaign.
 LISTING_FACTS = "listing-facts.json"
 _MAX_QUESTIONS = 8
@@ -209,6 +210,15 @@ def _needs_person(draft: dict) -> bool:
     return bool(_directory_terms(draft)) or draft.get("kind") == LAUNCH_KIND
 
 
+def automatic_approval(config: dict, draft: dict) -> bool:
+    """Whether OMA approves this draft itself: anything in yolo mode, and replies in approve mode when the campaign
+    lets replies go out automatically (``replies: auto``). Never what a person must approve, never in control mode."""
+    if _needs_person(draft):
+        return False
+    mode = config.get("mode", DEFAULT_CAMPAIGN_MODE)
+    return mode == "yolo" or (mode == "approve" and draft.get("kind") == "reply" and config.get("replies") == "auto")
+
+
 def list_publications(home: Path, campaign_id: str, *, before: int | None = None, limit: int = 30,
                       id: str | None = None) -> dict:
     """One page of reviewable publications, newest first; with ``id``, only that one (for its own link)."""
@@ -252,7 +262,7 @@ def list_publications(home: Path, campaign_id: str, *, before: int | None = None
             item["schedule_editable"] = True
         if future_hold:
             item["scheduled_hold"] = True
-        if future_hold and (mode == "yolo" or item["approval"]["source"] == "human"):
+        if future_hold and (automatic_approval(config, item) or item["approval"]["source"] == "human"):
             item["can_post_now"] = True
         if item["status"] == "publishing" and item["task_id"] and states is not None and state != "running":
             item["needs_verification"] = True
@@ -451,7 +461,6 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
             raise PublicationError(409, f"OMA skips {passed['name']}: {SKIP_REASONS[passed['skipped']]}.{later}")
     if publication_id is None and draft["kind"] == LAUNCH_KIND:
         _check_new_launch(directory, draft["platform"])
-    yolo = config.get("mode", DEFAULT_CAMPAIGN_MODE) == "yolo"
     item_id = publication_id if publication_id is not None else uuid4().hex
     at = _now()
     with connect_campaign_data(directory, write=True) as conn:
@@ -460,7 +469,7 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
             _check_revision(row, revision)
             if row["status"] not in ("draft", "pending_approval"):
                 raise PublicationError(409, "Only drafts and publications awaiting approval can be edited.")
-        automatic = ready and yolo and not _needs_person(draft)
+        automatic = ready and automatic_approval(config, draft)
         status = ("approved" if automatic else "pending_approval") if ready else "draft"
         if automatic:
             _publisher(home, config)
@@ -567,7 +576,7 @@ def _edit_schedule(home: Path, campaign_id: str, publication_id: str, revision: 
         if status == "approved":
             if not row["task_id"] or not _schedule(row):
                 raise PublicationError(409, "This publication no longer has a release hold.")
-            if scheduled_at is None and config.get("mode", DEFAULT_CAMPAIGN_MODE) != "yolo" and not row["approved_by"]:
+            if scheduled_at is None and not automatic_approval(config, _view(row)) and not row["approved_by"]:
                 raise PublicationError(409, "This campaign requires human approval before publishing.")
             publisher, board = _publisher(home, config)
             board_lock.enter_context(bind_profile_scope(home, hydrate_secrets=False))
@@ -889,8 +898,7 @@ def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, rev
         row = _row(conn, publication_id)
         _check_revision(row, revision)
         if (row["status"] != "approved" or row["task_id"] or not row["approved_at"]
-                or ((config.get("mode", DEFAULT_CAMPAIGN_MODE) != "yolo" or _needs_person(_view(row)))
-                    and not row["approved_by"])):
+                or (not automatic_approval(config, _view(row)) and not row["approved_by"])):
             return _view(row)
         publisher, board = _publisher(home, config)
         view = _view(row)
@@ -926,10 +934,9 @@ def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, rev
 
 
 def _validate_publish_authority(config: dict, row: sqlite3.Row) -> None:
-    mode = config.get("mode", DEFAULT_CAMPAIGN_MODE)
     if (config.get("lifecycle_state", "resumed") != "resumed" or not row["task_id"] or not row["approved_at"]
             or _waiting(_schedule(row))
-            or ((mode in ("approve", "control") or _needs_person(_view(row))) and not row["approved_by"])):
+            or (not automatic_approval(config, _view(row)) and not row["approved_by"])):
         raise PublicationError(409, "This revision is not available to publish.")
 
 
@@ -978,13 +985,17 @@ def claim_publication(home: Path, campaign_id: str, agent_id: str, publication_i
 
 
 def linked_publication_task(directory: Path, task_id: str, *, require_human: bool = False,
-                            require_unclaimed: bool = False) -> bool:
-    """Do not run a delivery card before the approved revision has linked it."""
+                            require_unclaimed: bool = False, config: dict | None = None) -> bool:
+    """Do not run a delivery card before the approved revision has linked it.
+
+    With ``require_human``, the revision needs a person's approval unless the campaign ``config`` lets OMA approve
+    it itself (``automatic_approval``)."""
     try:
         with connect_campaign_data(directory) as conn:
-            row = conn.execute("SELECT * FROM publications WHERE task_id = ? AND approved_at IS NOT NULL",
+            row = conn.execute(_SELECT + " WHERE p.task_id = ? AND p.approved_at IS NOT NULL",
                                (task_id,)).fetchone() if conn else None
-            return bool(row and (not require_human or row["approved_by"])
+            human = require_human and not (config is not None and row and automatic_approval(config, _view(row)))
+            return bool(row and (not human or row["approved_by"])
                         and (not require_unclaimed or row["status"] == "approved") and not _waiting(_schedule(row)))
     except (OSError, ValueError, sqlite3.Error):
         return False
@@ -1147,6 +1158,23 @@ def captcha_directories(home: Path, campaign_id: str) -> str:
         return "skip"
     value = config.get("captcha_directories", "skip")
     return value if value in CAPTCHA_DIRECTORIES else "skip"
+
+
+def set_reply_approval(home: Path, campaign_id: str, value: str) -> dict:
+    """Let replies go out without a person's approval in approve mode (``auto``), or keep approving each (``approve``).
+    Posts, launches and directory listings keep the campaign mode. Applies to replies saved from now on."""
+    from hermes_cli.config import atomic_config_write
+    from hermes_cli.oma_campaigns.install import _install_lock
+
+    if value not in REPLY_APPROVAL:
+        raise PublicationError(422, "Choose approve or auto.")
+    _campaign(home, campaign_id)
+    path = _campaign_config_path(_campaigns_dir(home), campaign_id)
+    with _install_lock(path):
+        updated = {**read_mapping(path), "replies": value}
+        validate_record("campaign", updated, path)
+        atomic_config_write(path, updated)
+    return {"id": campaign_id, "replies": value, "mode": updated.get("mode", DEFAULT_CAMPAIGN_MODE)}
 
 
 def set_captcha_directories(home: Path, campaign_id: str, value: str) -> dict:

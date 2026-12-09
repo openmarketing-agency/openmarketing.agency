@@ -342,3 +342,55 @@ def test_the_publisher_uploads_preview_media_through_the_composio_sandbox(bundle
     with pytest.raises(publications.PublicationError, match="didn't store media hero: quota"):
         publication_media.upload(home, "demo", PUBLISHER, saved["id"], 1, run_cells=lambda _home, batch: [
             'OMA_UPLOAD {"s3key": null, "s3_url": null, "error": "quota"}'])
+
+
+def test_replies_can_go_out_without_approval_while_posts_still_wait(bundle, clock):
+    home = _campaign(bundle)
+    _home, source, cli = bundle
+    reply = {"kind": "reply", "platform": "x", "content": {"text": "Yes, the rule starts January 1."},
+             "target": {"id": "1890"}, "account": {"id": "1"}, "scheduled_at": publications._now()}
+    held = publications.save_publication(home, "demo", AUTHOR, reply)
+    assert held["status"] == "pending_approval" and held["task_id"] is None
+    assert cli(["replies", "demo", "auto"]) == 0
+    assert read_mapping(source / "campaigns/demo/config.yaml")["replies"] == "auto"
+    sent = publications.save_publication(home, "demo", AUTHOR, reply)
+    assert sent["status"] == "approved" and sent["approval"]["source"] == "automatic" and sent["task_id"]
+    post = publications.save_publication(home, "demo", AUTHOR, {**_post("x"), "account": {"id": "1"}})
+    assert post["status"] == "pending_approval" and post["task_id"] is None
+    # The publisher is admitted to the automatically approved reply and may claim it.
+    config = read_mapping(source / "campaigns/demo/config.yaml")
+    directory = source / "campaigns/demo"
+    assert publications.linked_publication_task(directory, sent["task_id"], require_human=True, config=config)
+    assert not publications.linked_publication_task(directory, sent["task_id"], require_human=True)
+    _task, token = _running_claim(home, sent)
+    assert token
+    # Only approve mode, only replies, and never what a person must approve.
+    auto = {"mode": "approve", "replies": "auto"}
+    assert publications.automatic_approval(auto, {"kind": "reply"})
+    assert not publications.automatic_approval(auto, {"kind": "post"})
+    assert not publications.automatic_approval({**auto, "mode": "control"}, {"kind": "reply"})
+    assert not publications.automatic_approval({"mode": "approve"}, {"kind": "reply"})
+    with pytest.raises(publications.PublicationError, match="Choose approve or auto"):
+        publications.set_reply_approval(home, "demo", "sometimes")
+
+
+def test_the_console_saves_reply_approval_with_the_mode(bundle, monkeypatch):
+    from hashlib import sha256
+
+    from hermes_cli.oma_workspace import server
+
+    _home, source, _cli = bundle
+    record = source / "campaigns/demo/config.yaml"
+    commands = []
+    monkeypatch.setattr(server, "run_campaign_command", lambda root, command, env: commands.append(command[3:]))
+    revision = sha256(record.read_bytes()).hexdigest()
+    saved = server.update_campaign_mode(source, "demo", {"revision": revision, "mode": "approve", "replies": "auto"})
+    assert commands == [["mode", "demo", "approve"], ["replies", "demo", "auto"]]
+    assert saved["replies"] == "approve"  # The stubbed commands wrote nothing.
+    commands.clear()
+    server.update_campaign_mode(source, "demo", {"revision": revision, "mode": "yolo"})
+    assert commands == [["mode", "demo", "yolo"]]
+    for bad in ({"revision": revision, "mode": "approve", "replies": "sometimes"},
+                {"revision": revision, "mode": "approve", "replies": "auto", "posts": "auto"}):
+        with pytest.raises(server.WorkspaceError):
+            server.update_campaign_mode(source, "demo", bad)

@@ -21,10 +21,13 @@ export function CampaignModeSettings({ campaignId, configuration, installed, run
   running?: boolean;
 }) {
   const saved = configuration.mode ?? "approve";
+  const savedReplies = configuration.replies ?? "approve";
   const [mode, setMode] = useState(saved);
+  const [replies, setReplies] = useState(savedReplies);
   const [editing, setEditing] = useState(false);
   const [result, action, pending] = useActionState(saveCampaignModeAction.bind(null, campaignId), {});
-  const changed = mode !== saved;
+  const changed = mode !== saved || (mode === "approve" && replies !== savedReplies);
+  const autoReplies = saved === "approve" && savedReplies === "auto";
 
   return (
     <section className="set-section" aria-labelledby="set-mode">
@@ -34,10 +37,10 @@ export function CampaignModeSettings({ campaignId, configuration, installed, run
           <div className="set-row">
             <span className="set-text">
               <strong>{options[saved].label}</strong>
-              <span>{options[saved].description}</span>
+              <span>{options[saved].description}{autoReplies && " Replies go out without review."}</span>
             </span>
             <Cushion type="button" tone="white" className="set-go" aria-expanded={editing} aria-controls="campaign-mode-form"
-              onClick={() => { setEditing(!editing); setMode(saved); }}>
+              onClick={() => { setEditing(!editing); setMode(saved); setReplies(savedReplies); }}>
               {editing ? "Close" : "Change"}
             </Cushion>
           </div>
@@ -56,13 +59,22 @@ export function CampaignModeSettings({ campaignId, configuration, installed, run
                 </label>
               ))}
             </fieldset>
+            {mode === "approve" && <label className="set-check">
+              <input type="checkbox" name="replies" value="auto" checked={replies === "auto"} disabled={pending}
+                onChange={(event) => setReplies(event.target.checked ? "auto" : "approve")} />
+              <span className="set-text">
+                <strong>Send replies without review</strong>
+                <span>Replies to comments, mentions and threads go out as soon as they are written. Posts still wait for you.</span>
+              </span>
+            </label>}
             {mode === "yolo" && changed && <p className="cmp-warning">New drafts will publish without anyone reviewing them.</p>}
             {running && changed && <p className="set-fine" role="note">Saving briefly pauses the campaign. It resumes once the agents have synced.</p>}
             <div className="set-form-actions">
               <p className="set-fine" role="status">
                 {result.error ? <span className="cmp-problem" role="alert">{result.error}</span>
                   : pending ? "Saving and syncing…"
-                  : changed ? `Switch from ${options[saved].label} to ${options[mode].label}.`
+                  : changed ? (mode === saved ? (replies === "auto" ? "Send replies without review." : "Review each reply again.")
+                    : `Switch from ${options[saved].label} to ${options[mode].label}.`)
                   : result.saved ? (installed ? "Mode synced." : "Mode saved for first start.") : ""}
               </p>
               <Cushion type="submit" tone="navy" disabled={pending || (!changed && !result.error)}>

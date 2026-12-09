@@ -13,6 +13,8 @@ import { unconnectedTools } from "../campaign-tools-view";
 export const workspaceId = z.string().max(64).regex(/^[a-z0-9]+(?:[-_][a-z0-9]+|__[a-z0-9]+)*$/);
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
 export const campaignMode = z.enum(["approve", "control", "yolo"]);
+/** In approve mode, whether replies wait for review or go out once saved. */
+export const replyApproval = z.enum(["approve", "auto"]);
 const publicationCampaignId = z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 export const publicationId = z.string().regex(/^[a-f0-9]{32}$/);
 export const publicationRevision = z.number().int().positive();
@@ -99,7 +101,7 @@ const playbook = record.extend({ revision, brandId: z.string(), strategy: z.stri
 export type CampaignMode = z.infer<typeof campaignMode>;
 const campaignConfiguration = z.object({
   revision, provider: z.string(), modelId: z.string(), baseUrl: z.string(),
-  hasModelKey: z.boolean(), mode: campaignMode.optional(),
+  hasModelKey: z.boolean(), mode: campaignMode.optional(), replies: replyApproval.optional(),
 });
 // Composio prefixes some digit-led toolkit slugs, such as _1password, with an underscore.
 const toolkitSlug = z.string().regex(/^(?=[a-z0-9]|_[0-9])[a-z0-9_-]{1,128}$/);
@@ -800,16 +802,18 @@ async function syncCampaignRecord(
 
 /** Save publishing mode and sync its revision without passing credentials. */
 export async function saveCampaignMode(id: string, input: unknown) {
-  const parsed = z.object({ revision, mode: campaignMode }).safeParse(input);
+  const parsed = z.object({ revision, mode: campaignMode, replies: replyApproval.optional() }).safeParse(input);
   if (!workspaceId.safeParse(id).success || !parsed.success) {
     throw new WorkspaceRequestError(422, "Choose an available campaign mode.");
   }
   return withCampaignEdit(id, async () => {
     await syncCampaignRecord(id, parsed.data.revision, async (currentRevision) => {
       const saved = campaignConfiguration.parse(await workspaceRequest("/workspace/campaigns/" + id + "/mode", {
-        mode: parsed.data.mode, revision: currentRevision,
+        mode: parsed.data.mode, revision: currentRevision, ...(parsed.data.replies && { replies: parsed.data.replies }),
       }));
-      if (saved.mode !== parsed.data.mode) throw new Error("Unexpected saved mode");
+      if (saved.mode !== parsed.data.mode || (parsed.data.replies && saved.replies !== parsed.data.replies)) {
+        throw new Error("Unexpected saved mode");
+      }
       return saved.revision;
     }, parsed.data.mode);
     return parsed.data.mode;

@@ -111,7 +111,9 @@ export async function saveCampaignModeAction(
   const user = await requireUser();
   requireAgentSetup(user.id);
   try {
-    await saveCampaignMode(id, { revision: form.get("revision"), mode: form.get("mode") });
+    const mode = form.get("mode");
+    await saveCampaignMode(id, { revision: form.get("revision"), mode,
+      ...(mode === "approve" && { replies: form.get("replies") === "auto" ? "auto" : "approve" }) });
     return { saved: true };
   } catch (error) {
     return { error: error instanceof WorkspaceRequestError ? error.message : "Couldn’t save the campaign mode." };
