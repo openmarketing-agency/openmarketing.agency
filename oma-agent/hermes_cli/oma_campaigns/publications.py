@@ -37,6 +37,8 @@ _OFFSET_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?:
 _MAX_DRAFT_BYTES = 96 * 1024
 # A repository change: it goes through approval like any publication, then the publisher opens the pull request.
 PULL_REQUEST_KIND = "pull-request"
+# Once a pull request is open, this card asks the person to merge it or to let OMA merge it.
+MERGE_AUTHOR = "oma-pull-requests"
 MAX_DELIVERY_WAITS = 3
 _MAX_WAIT = timedelta(days=7)
 _SCHEDULE_GRACE = timedelta(minutes=15)
@@ -782,7 +784,53 @@ def _pull_request_body(publication_id: str, revision: int) -> str:
             "applies to the base branch, open nothing and finish with `error` saying why and `next_step` `revise` "
             f"(or `reconnect` for access). Finish with `{command} finish {publication_id} {revision}` and JSON "
             "`{claim_token, result}` on stdin, `result` being `{provider_id, url}`: the pull request number and its "
-            "GitHub link. Merging stays with the repository's owner.")
+            "GitHub link. Merging stays with the person: OMA then asks them to merge it or to let OMA merge it.")
+
+
+def _merge_body(number: str, repository: str, url: str) -> str:
+    return (f"Pull request {number} on {repository} ({url}) is open and waits for the person. This card runs only "
+            "after they unblock it. Read its comments with `kanban_show`, then check the pull request with the "
+            "campaign's connected GitHub tools. If it is already merged, complete this card saying so. If it was "
+            "closed without merging, complete it saying so. If it is open and the person's latest comment asks OMA "
+            "to merge it (for example \"merge it\" or \"merge it yourself\"), merge it with the GitHub merge action "
+            "and the repository's default merge method, read it back as merged, and complete this card with the "
+            "merge link. If GitHub refuses (failing checks, conflicts, a required review, no permission), never force "
+            "or bypass it: block this card with `kanban_block`, kind `needs_input`, saying exactly why. If the person "
+            "asked for changes, do not touch the pull request: complete this card with their request so the "
+            "orchestrator saves a new revision for approval. If it is open with no instruction, block this card "
+            f"again with kind `needs_input`: \"Pull request #{number.lstrip('#')} is open. Merge it on GitHub, or "
+            "reply 'merge it' and unblock this task.\" When you block, refer to the pull request by its number, never "
+            "by its link: a link in this card's comments stops OMA from running it again. Never merge without the "
+            "person's instruction on this card, and never merge any other pull request.")
+
+
+def _ask_to_merge(home: Path, config: dict, view: dict) -> None:
+    """Tell the person their pull request is open: they merge it, or reply and OMA merges it."""
+    result = view.get("result") or {}
+    url = result.get("url")
+    if view.get("kind") != PULL_REQUEST_KIND or view.get("status") != "published" or not url:
+        return
+    publisher, board = _publisher(home, config)
+    number, repository = result["provider_id"], view["account"]["id"]
+    reason = f"Pull request open: {url}. Merge it on GitHub, or reply 'merge it' and unblock this task for OMA to merge it."
+    with bind_profile_scope(home, hydrate_secrets=False), connect_closing(board=board) as conn:
+        task_id = kanban_db.create_task(
+            conn, board=board, assignee=publisher, created_by=MERGE_AUTHOR,
+            title=f"Merge pull request #{number.lstrip('#')}", body=_merge_body(number, repository, url),
+            user_summary="Review the pull request and merge it, or ask OMA to merge it.",
+            idempotency_key=f"oma-pull-request-merge:{view['id']}", initial_status="blocked", workspace_kind="scratch",
+        )
+        # Give the parked card its question, so the blocker alert and the Overview show the link. Not as a comment:
+        # a pull request link in a comment holds the card back from the publisher (the dispatcher's active_pr guard).
+        kanban_db.block_task(conn, task_id, kind="needs_input", reason=reason)
+
+
+def _try_ask_to_merge(home: Path, config: dict, view: dict) -> None:
+    try:
+        _ask_to_merge(home, config, view)
+    except (PublicationError, OSError, sqlite3.Error, ValueError):
+        # The receipt is recorded; the merge question is a notification on top of it.
+        _LOG.warning("Could not ask for a merge decision on publication %s.", view.get("id"))
 
 
 def _task_body(publication_id: str, revision: int, *, directory_listing: bool = False, web_listing: bool = False,
@@ -1009,17 +1057,23 @@ def finish_publication(home: Path, campaign_id: str, agent_id: str, publication_
             saved = _view(row)
             if {key: value for key, value in saved["result"].items() if key != "published_at"} != result:
                 raise PublicationError(409, "A different result is already recorded for this claim.")
-            return saved
-        if row["status"] != "publishing" or not compare_digest(row["claim_token"] or "", token):
-            raise PublicationError(409, "The publisher does not own this claim.")
-        at = _now()
-        status = "failed" if "error" in result else "published"
-        result = {**result, "published_at": at} if status == "published" else result
-        # Keep only the digest on a settled claim so a receipt can be replayed, but the token cannot be read back.
-        conn.execute("UPDATE publications SET status = ?, claim_token = ?, result = ?, updated_at = ? WHERE id = ?",
-                     (status, receipt_key, json.dumps(result), at, publication_id))
-        _clear_person_step(conn, publication_id)
-        view = _view(_row(conn, publication_id))
+            replayed = saved
+        else:
+            if row["status"] != "publishing" or not compare_digest(row["claim_token"] or "", token):
+                raise PublicationError(409, "The publisher does not own this claim.")
+            at = _now()
+            status = "failed" if "error" in result else "published"
+            result = {**result, "published_at": at} if status == "published" else result
+            # Keep only the digest on a settled claim so a receipt can be replayed, but the token cannot be read back.
+            conn.execute("UPDATE publications SET status = ?, claim_token = ?, result = ?, updated_at = ? WHERE id = ?",
+                         (status, receipt_key, json.dumps(result), at, publication_id))
+            _clear_person_step(conn, publication_id)
+            replayed = None
+        view = replayed or _view(_row(conn, publication_id))
+    # An open pull request asks the person to merge it, or to let OMA merge it; idempotent on a replayed receipt.
+    _try_ask_to_merge(home, config, view)
+    if replayed:
+        return replayed
     if result.get("next_step") in SKIP_STEPS and view.get("kind") == "directory-listing":
         from .directory_existing import ExistingListingError, skip
 

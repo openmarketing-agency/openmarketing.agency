@@ -59,6 +59,8 @@ def queue_completion_follow_up(conn: sqlite3.Connection, task_id: str) -> None:
               "cards depend on the blocked one. Once a card blocked only on a connection has waited 1 hour with no "
               "answer or connection, comment the fallback, unblock it to run with the connected tools, note the gap "
               "in your review, and do not ask for that connection again until it is connected. "
+              "A blocked \"Merge pull request\" card waits for the person; never unblock it on a timer, but when the "
+              "GitHub tools show its pull request merged or closed, unblock it so the publisher records it. "
               "If nothing is due or existing work covers it, say why. Do not approve or send a publication here; "
               "use the normal OMA publication workflow."),
         assignee=orchestrator, created_by=_FOLLOW_UP_AUTHOR, workspace_kind="scratch",

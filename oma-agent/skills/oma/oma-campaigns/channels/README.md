@@ -32,7 +32,7 @@ A tool the operator hasn't connected, such as Bing Webmaster Tools, Search Conso
 3. **Don't ask again.** After the fallback, mention the missing connection in one line of the review note and the orchestrator's saves. Don't create another Blocked card for it unless the person asks or the plan changes.
 4. **Use it once it's connected.** When a later run finds the tool connected, queue the work it unlocks once. For example, backfill the baseline, submit the URLs published while it was missing, and start the measured series from that date.
 
-The fallback never replaces a destination the user named, a publication's approval, a payment, a password or other secret, a write or send that needs the missing account (save the draft instead), or a play channel whose `fallback` is `none`. Those stay blocked until a person acts, and the work around them keeps moving.
+The fallback never replaces a destination the user named, a publication's approval, a pull request's merge decision, a payment, a password or other secret, a write or send that needs the missing account (save the draft instead), or a play channel whose `fallback` is `none`. Those stay blocked until a person acts, and the work around them keeps moving.
 
 Each social file also lists the formats and media the platform accepts, what to do when the platform says no, and how to handle public questions. OMA checks saved posts against `hermes_cli/oma_campaigns/schemas/platform-rules.json`; keep both in step. The [social publishing guide](../references/social-publishing.md) covers account choice, media sourcing and retries for every platform.
 

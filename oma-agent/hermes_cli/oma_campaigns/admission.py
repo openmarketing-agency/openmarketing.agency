@@ -12,7 +12,7 @@ _ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 def _blocked(home: Path, campaign: str, *, profile: str | None = None,
              cron: bool = False, task_id: str | None = None, publication_task: bool = False,
-             publication_release: bool = False) -> bool:
+             publication_release: bool = False, merge_task: bool = False) -> bool:
     if not _ID.fullmatch(campaign):
         return publication_release
     path = home / "oma" / "campaigns" / campaign / "config.yaml"
@@ -38,6 +38,9 @@ def _blocked(home: Path, campaign: str, *, profile: str | None = None,
     if run.get("installation_state") == "installing" or run.get(
         "lifecycle_state", "resumed" if installed else "paused") != "resumed":
         return True
+    if task_id is not None and merge_task:
+        # A pull request's merge card is created blocked and runs only once a person unblocks it with their decision.
+        return False
     if task_id is not None and (mode == "control" or publication_task):
         from hermes_cli.oma_campaigns.publications import linked_publication_task
         return not linked_publication_task(path.parent, task_id, require_human=mode != "yolo",
@@ -87,11 +90,12 @@ def board_work_paused(conn: sqlite3.Connection, *, task_id: str | None = None,
             continue
         path = Path(filename)
         if path.parent.parent.name == "boards" and path.parent.name.startswith("campaign-"):
-            publication_task = task_id is not None and conn.execute(
-                "SELECT 1 FROM tasks WHERE id = ? AND created_by = 'oma-publications'", (task_id,),
-            ).fetchone() is not None
+            creator = conn.execute("SELECT created_by FROM tasks WHERE id = ?", (task_id,)).fetchone() \
+                if task_id is not None else None
+            publication_task = creator is not None and creator[0] == "oma-publications"
             if publication_release and not publication_task:
                 return True
             return _blocked(get_default_hermes_root(), path.parent.name.removeprefix("campaign-"),
-                            task_id=task_id, publication_task=publication_task, publication_release=publication_release)
+                            task_id=task_id, publication_task=publication_task, publication_release=publication_release,
+                            merge_task=creator is not None and creator[0] == "oma-pull-requests")
     return publication_release
