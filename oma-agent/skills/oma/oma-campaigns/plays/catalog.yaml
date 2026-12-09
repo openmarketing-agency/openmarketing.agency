@@ -185,6 +185,34 @@ plays:
     human_posted: []
     api_posts_only: []
     path: plays/newsletter/play.yaml
+  - id: organic-social
+    version: 1
+    name: Organic Social Presence
+    summary: Give each connected social account one job, post native content on a steady rhythm, answer comments and mentions within the hour, and join the conversations where buyers already ask, all published automatically through OMA.
+    product_types:
+      - saas
+      - devtool
+      - b2b
+      - ecommerce
+      - consumer_app
+      - creator
+      - local
+      - oss
+    stages:
+      - launch
+      - early
+      - growth
+    horizon: ongoing
+    core_channels: []
+    optional_channels:
+      - instagram
+      - x
+      - threads
+      - reddit
+      - analytics
+    human_posted: []
+    api_posts_only: []
+    path: plays/organic-social/play.yaml
   - id: podcast-tour
     version: 1
     name: Podcast Tour

@@ -1,0 +1,136 @@
+id: organic-social
+version: 1
+name: Organic Social Presence
+summary: Give each connected social account one job, post native content on a steady rhythm, answer comments and mentions within the hour, and join the conversations where buyers already ask, all published automatically through OMA.
+ideas: [45, 49, 50, 51, 52, 79, 71, 99]
+example: example.md
+
+fits:
+  product_types: [saas, devtool, b2b, ecommerce, consumer_app, creator, local, oss]
+  stages: [launch, early, growth]
+  best_when:
+    - The brand has, or can open, accounts on two to four platforms its buyers use.
+    - "There is first-hand material to post: product facts, data, customer questions, the team's own know-how."
+  avoid_when:
+    - No platform the buyers use is connected or connectable, and the brand won't add its own app where one is needed.
+
+outcome: "{audience} follow and engage with {brand} on {platforms} and go on to {conversion}."
+horizon: ongoing
+time_to_signal: Replies and profile visits in the first two weeks; follower growth and referral visits within the first month.
+
+requires:
+  - {channel: instagram, mode: write, fallback: none, optional: true}
+  - {channel: instagram, mode: read, fallback: research_only, optional: true}
+  - {channel: x, mode: write, fallback: none, optional: true}
+  - {channel: x, mode: read, fallback: research_only, optional: true}
+  - {channel: threads, mode: write, fallback: none, optional: true}
+  - {channel: reddit, mode: write, fallback: none, optional: true}
+  - {channel: reddit, mode: read, fallback: research_only, optional: true}
+  - {channel: analytics, mode: read, fallback: research_only, optional: true}
+
+roster:
+  - role: orchestrator
+    does: Gives each platform one job and format, plans the week's posts from first-hand material, reads what worked, and moves effort to the platforms and formats that earn replies and visits.
+    per_run: The next week's post plan per platform with topic, format, media owner and go-live time, plus a review note on replies, profile visits and referral visits per platform.
+    toolsets: [file, web, skills, memory, session_search, kanban, integrations]
+    reads: [instagram, x, reddit, analytics]
+    untrusted_input: true
+    skills: [social-strategy, content-pillars, content-calendar, analytics-and-reporting]
+  - role: scout
+    does: Maps the communities and searches where buyers ask, records each venue's rules, and shortlists fresh threads the brand can genuinely answer.
+    per_run: Up to 15 new threads or posts with link, venue, rules that apply, age, the question asked and why the brand can answer it.
+    toolsets: [file, web, browser, skills, memory, kanban, integrations]
+    reads: [reddit, x]
+    untrusted_input: true
+    skills: [reddit-marketing, audience-research, social-seo]
+  - role: social-writer
+    does: Writes native posts, threads and captions for each platform, the profile kit, and short replies to comments, mentions and shortlisted threads, all saved as OMA publications.
+    per_run: The assigned posts saved as publications in each platform's format, or one reply publication for every new comment, mention or shortlisted thread that deserves one.
+    toolsets: [file, web, skills, memory, kanban]
+    untrusted_input: true
+    skills: [x-growth, thread-writer, text-post-and-microblog, threads-post, caption-writer, hook-writer, reply-and-comment-writer, reddit-marketing, profile-optimization, humanizer]
+  - role: designer
+    does: Makes the images, carousels and short videos the posts need, in the brand's design, and publishes them as campaign previews for the posts to use.
+    per_run: Each assigned image, carousel or video published as a campaign preview, with alt text and the preview name, version and file for the writer.
+    toolsets: [file, web, skills, memory, kanban]
+    untrusted_input: false
+    skills: [carousel-writer, quote-cards-and-text-graphics, infographic-and-data-viz, design-and-templates, platform-specs-and-validation]
+  - role: publisher
+    does: Delivers approved publications through the connected accounts, uploads preview media at delivery, records live URLs, and waits out or reports platform refusals by their kind.
+    per_run: Every assigned publication delivered with its URL recorded, or finished with its refusal kind and next step.
+    toolsets: [file, web, skills, memory, kanban, integrations]
+    reads: [instagram, x, reddit]
+    writes: [instagram, x, threads, reddit]
+    untrusted_input: true
+    skills: [scheduling-and-queue, platform-specs-and-validation]
+
+deliverables:
+  - {id: profile-kit, what: "Bio, name, link, avatar and banner per platform, applied where the API allows and handed over as one to-do where it doesn't", cadence: once, owner: social-writer, approval: per_item}
+  - {id: x-post, what: "X post or thread on a dated fact, a chart or a teaching point", cadence: 1/day, owner: social-writer, approval: batch, standing_ok: true}
+  - {id: instagram-post, what: "Carousel, single image or Reel with caption", cadence: 3/week, owner: social-writer, approval: batch, standing_ok: true}
+  - {id: threads-post, what: "Threads post or chain adapted from the day's strongest idea", cadence: 1/day, owner: social-writer, approval: batch, standing_ok: true}
+  - {id: post-media, what: "Images, carousels and Reels for the week's posts, published as previews", cadence: 3/week, owner: designer, approval: none}
+  - {id: community-answers, what: "Short answers to shortlisted threads where the venue permits them", cadence: 5/week, owner: social-writer, approval: per_item, standing_ok: true}
+  - {id: replies, what: "Replies to comments, mentions and replies on the brand's own posts", cadence: per_event, owner: social-writer, approval: batch, standing_ok: true}
+
+jobs:
+  - id: reply-desk
+    owner: social-writer
+    cadence: hourly
+    checks:
+      - New comments, mentions and replies on the brand's own posts and profiles since the last check
+      - Save one short reply publication for each that deserves an answer; skip spam, and hide it where the API allows
+    max_items: 25
+  - id: listening
+    owner: scout
+    cadence: 2/day
+    checks:
+      - New threads in the mapped communities and searches that ask what the brand can answer
+      - Venue rules for each shortlisted thread, re-read when the rules page changed
+    max_items: 15
+  - id: campaign-review
+    owner: orchestrator
+    cadence: daily
+    checks:
+      - Publications refused, waiting or failed since the last review, and the next step each needs
+      - Platforms connected since the last review whose plan step can start now
+      - The next day's posts are saved and media is ready
+    max_items: 30
+  - id: performance-review
+    owner: orchestrator
+    cadence: weekly
+    checks:
+      - Replies, reposts, saves, profile visits and follower change per platform and format
+      - Referral visits and signups from social links, where analytics is connected
+    max_items: 40
+
+kpis:
+  leading: [Replies and comments per post, Reply time to comments and mentions, Profile visits]
+  lagging: [Follower growth on each platform, Referral visits and signups from social]
+  targets: after_baseline
+  baseline_weeks: 4
+
+limits:
+  max_x_posts_per_day: 3
+  max_instagram_feed_posts_per_day: 1
+  max_reddit_answers_per_venue_per_day: 1
+
+slots:
+  - {id: audience, required: true, source: playbook, ask: "Who the accounts are for."}
+  - {id: brand, required: true, source: brand, ask: "The brand name as it appears on the profiles."}
+  - {id: platforms, required: true, source: integration, ask: "The connected platforms the campaign posts on."}
+  - {id: conversion, required: true, source: playbook, ask: "What followers should do next, such as start a trial."}
+
+kickoff:
+  - {owner: orchestrator, task: "Give each connected platform one job and format, and plan the first week's posts."}
+  - {owner: social-writer, task: "Write the profile kit and the first three posts per platform."}
+  - {owner: designer, task: "Make the avatar, banner and the first week's post media as previews."}
+  - {owner: scout, task: "Map the communities and searches where the audience asks, with each venue's rules."}
+
+plan:
+  - Apply the profile kit, then publish the first week's posts on every connected platform.
+  - Keep the cadence per platform, replying to comments and mentions within the hour.
+  - Answer shortlisted community threads where the venue permits it.
+  - Review weekly and move effort to the platforms and formats that earn replies and visits.
+
+rules: rules.md

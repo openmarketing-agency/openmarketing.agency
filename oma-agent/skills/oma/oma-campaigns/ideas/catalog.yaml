@@ -447,7 +447,7 @@ ideas:
   - SaaS
   - OSS
   section: X
-  example: buying-intent-listening
+  example: organic-social
 - id: 44
   name: Reply-around growth
   what: Sharp early replies under big niche accounts.
@@ -466,7 +466,7 @@ ideas:
   for:
   - All
   section: X
-  example: buying-intent-listening
+  example: organic-social
 - id: 46
   name: Competitor complaint rescue
   what: Helps people frustrated with a competitor, without pitching.
@@ -504,7 +504,7 @@ ideas:
   for:
   - All
   section: X
-  example: buying-intent-listening
+  example: organic-social
 - id: 50
   name: Data chart posts
   what: One striking chart a week from product or public data.
@@ -514,7 +514,7 @@ ideas:
   for:
   - All
   section: X
-  example: buying-intent-listening
+  example: organic-social
 - id: 51
   name: Founder daily posts
   what: One post a day in the founder's own voice.
@@ -523,7 +523,7 @@ ideas:
   for:
   - SaaS
   section: LinkedIn
-  example: buying-intent-listening
+  example: organic-social
 - id: 52
   name: Document carousels
   what: How-to and mistakes decks as PDF posts.
@@ -533,7 +533,7 @@ ideas:
   for:
   - SaaS
   section: LinkedIn
-  example: buying-intent-listening
+  example: organic-social
 - id: 53
   name: LinkedIn newsletter
   what: A native weekly newsletter that notifies every subscriber.
@@ -801,7 +801,7 @@ ideas:
   for:
   - All
   section: TikTok
-  example: daily-shorts
+  example: organic-social
 - id: 80
   name: Story series
   what: A multi-part story that brings viewers back for the next part.
