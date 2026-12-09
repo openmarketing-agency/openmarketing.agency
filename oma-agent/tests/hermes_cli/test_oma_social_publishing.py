@@ -268,3 +268,77 @@ def test_agents_are_told_how_to_pick_accounts_media_and_waits(bundle):
     body = publications._task_body("pub-example", 3)
     assert "`hermes --run-module hermes_cli.oma_campaigns.publications retry pub-example 3`" in body
     assert "Do not wait or loop inside this run" in body
+
+
+def _published_preview(home: Path) -> dict:
+    from hermes_cli.oma_workspace import previews
+
+    source = home / "designer-out"
+    source.mkdir(exist_ok=True)
+    (source / "card.jpg").write_bytes(b"\xff\xd8\xff\xe0 jpeg bytes")
+    previews.publish("demo", "hero-card", source, title="Hero card", entry="card.jpg", home=home)
+    return {"name": "hero-card", "version": 1, "file": "card.jpg"}
+
+
+def test_instagram_media_can_be_a_preview_file_reviewed_before_anything_is_public(bundle, clock):
+    home = _campaign(bundle)
+    media = {"asset_id": "hero", "kind": "image", "alt_text": "A lime clog.", "preview": _published_preview(home)}
+    saved = publications.save_publication(home, "demo", AUTHOR, {**_post("instagram", media=[media]),
+                                                                  "account": {"id": "1"}})
+    assert saved["content"]["media"][0]["preview"]["file"] == "card.jpg"
+    missing = {**media, "preview": {**media["preview"], "file": "other.jpg"}}
+    with pytest.raises(publications.PublicationError, match="isn't published for this campaign") as refused:
+        publications.save_publication(home, "demo", AUTHOR, {**_post("instagram", media=[missing]),
+                                                              "account": {"id": "1"}})
+    assert refused.value.status == 422
+    wrong_kind = {**media, "kind": "video"}
+    with pytest.raises(publications.PublicationError, match="is image/jpeg, not video"):
+        publications.save_publication(home, "demo", AUTHOR, {**_post("instagram", media=[wrong_kind]),
+                                                              "account": {"id": "1"}})
+    assert platform_rules.check(_post("threads", media=[media])) == ([], [])
+    # TikTok only fetches from the app's verified domain, so a preview file can't stand in there.
+    errors, _ = platform_rules.check(_post("tiktok", media=[{**media, "kind": "video"}]))
+    assert errors == ["TikTok fetches media from a public link: give every media item a public https `url`."]
+
+
+def test_the_publisher_uploads_preview_media_through_the_composio_sandbox(bundle, clock, monkeypatch):
+    import base64
+
+    import httpx2
+
+    from hermes_cli.oma_campaigns import media as publication_media
+
+    home = _campaign(bundle)
+    item = {"asset_id": "hero", "kind": "image", "alt_text": "A lime clog.", "preview": _published_preview(home)}
+    saved = publications.save_publication(home, "demo", AUTHOR, {**_post("instagram", media=[item]),
+                                                                  "account": {"id": "1"}})
+    monkeypatch.setattr(publication_media, "_CHUNK", 8)
+    cells = []
+
+    def run_cells(_home, batch):
+        cells.extend(batch)
+        return ["OMA_OK"] * (len(batch) - 1) + ['OMA_UPLOAD {"s3key": "session_scope/p1/files/abc", '
+                                                '"s3_url": "https://backend.composio.dev/api/v3/sl/xyz", "error": ""}']
+
+    def handler(request):
+        assert request.method == "HEAD" and str(request.url) == "https://backend.composio.dev/api/v3/sl/xyz"
+        return httpx2.Response(302, headers={"location": "https://temp.example.r2.cloudflarestorage.com/f?X-Amz-Expires=3600"})
+
+    with pytest.raises(publications.PublicationError, match="Only the campaign publisher"):
+        publication_media.upload(home, "demo", AUTHOR, saved["id"], 1, run_cells=run_cells)
+    uploaded = publication_media.upload(home, "demo", PUBLISHER, saved["id"], 1, run_cells=run_cells,
+                                        transport=httpx2.MockTransport(handler))
+    assert uploaded == [{"asset_id": "hero", "kind": "image",
+                         "file": {"name": "card.jpg", "mimetype": "image/jpeg", "s3key": "session_scope/p1/files/abc"},
+                         "url": "https://temp.example.r2.cloudflarestorage.com/f?X-Amz-Expires=3600"}]
+    # The file goes over in small base64 cells that rebuild it exactly, then one checked upload cell.
+    chunks = [base64.b64decode(re.search(r"b64decode\('([^']*)'\)", cell).group(1)) for cell in cells[:-1]]
+    assert b"".join(chunks) == b"\xff\xd8\xff\xe0 jpeg bytes" and len(chunks) == 2
+    assert "'wb'" in cells[0] and all("'ab'" in cell for cell in cells[1:-1])
+    assert "hashlib.md5" in cells[-1] and "upload_local_file" in cells[-1]
+    with pytest.raises(publications.PublicationError, match="arrived incomplete"):
+        publication_media.upload(home, "demo", PUBLISHER, saved["id"], 1,
+                                 run_cells=lambda _home, batch: ["OMA_OK"] * (len(batch) - 1) + ["OMA_MISMATCH"])
+    with pytest.raises(publications.PublicationError, match="didn't store media hero: quota"):
+        publication_media.upload(home, "demo", PUBLISHER, saved["id"], 1, run_cells=lambda _home, batch: [
+            'OMA_UPLOAD {"s3key": null, "s3_url": null, "error": "quota"}'])

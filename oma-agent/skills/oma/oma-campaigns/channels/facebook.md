@@ -13,7 +13,7 @@ The publisher uses the campaign's authorized official connector and the account 
 
 ## Formats and media
 - Text, a link, photos, a video or a Reel. Media is optional, but posts with an image or video reach more people.
-- Media is fetched from a public https link.
+- Media is a public https link or a published campaign preview file (`preview`), which the publisher uploads at delivery and passes as `photo` / `video` (see social-publishing, Uploading preview media at delivery).
 
 ## When the platform says no
 Kinds are explained in `references/social-publishing.md`.

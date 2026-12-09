@@ -1,0 +1,194 @@
+"""Media for social publications without a public host.
+
+A media item may name a file in one of the campaign's published previews (``preview: {name, version, file}``) in
+place of a public ``url``. Reviewers see the file in Approvals through the signed preview route; nothing is public
+before approval. At delivery the publisher runs ``upload``. Through the workspace's Composio router (any key type),
+each preview file is written into the Composio sandbox in base64 cells, checked against its MD5, and stored with the
+sandbox's ``upload_local_file``. The command prints, per media item:
+
+- ``file``: ``{name, mimetype, s3key}``, the file input Composio tools take (Instagram ``image_file`` and
+  ``video_file``, Facebook ``photo`` and ``video``);
+- ``url``: a direct signed link to the same file, valid for about an hour, for tools that fetch a public link
+  (Instagram ``image_url``, Threads ``image_url`` and ``video_url``, Pinterest image sources).
+"""
+
+import argparse
+from base64 import b64encode
+from hashlib import md5
+import json
+from pathlib import Path
+import re
+import sys
+from urllib.parse import urlsplit
+
+from hermes_cli.oma_workspace.previews import PreviewError, read_preview_file
+
+from .publications import PublicationError, _agent_campaign, _campaign, _publisher, get_publication
+
+_WORKBENCH = "COMPOSIO_REMOTE_WORKBENCH"
+_KINDS = {"image": "image/", "video": "video/"}
+_CHUNK = 384 * 1024  # Raw bytes per sandbox cell; about 512 KB once base64-encoded.
+_MARK = "OMA_UPLOAD "
+_SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def preview_media(draft: dict) -> list[dict]:
+    """The media items that point at a preview file instead of a public link."""
+    media = (draft.get("content") or {}).get("media") or []
+    return [item for item in media if isinstance(item, dict) and isinstance(item.get("preview"), dict)]
+
+
+def _read(home: Path, campaign_id: str, item: dict) -> tuple[bytes, str]:
+    ref = item["preview"]
+    label = f"Media {item.get('asset_id')}: preview {ref.get('name')} v{ref.get('version')} {ref.get('file')}"
+    try:
+        content, media_type = read_preview_file(home / "oma", campaign_id, ref.get("name"), ref.get("version"),
+                                                ref.get("file"))
+    except PreviewError:
+        raise PublicationError(422, f"{label} isn't published for this campaign.") from None
+    media_type = media_type.split(";")[0]
+    prefix = _KINDS.get(item.get("kind"))
+    if prefix is None or not media_type.startswith(prefix):
+        raise PublicationError(422, f"{label} is {media_type}, not {item.get('kind')}.")
+    return content, media_type
+
+
+def check_draft_media(home: Path, campaign_id: str, draft: dict) -> None:
+    """Refuse a draft whose preview media is missing or of the wrong kind, before anyone reviews it."""
+    for item in preview_media(draft):
+        _read(home, campaign_id, item)
+
+
+def _cells(path: str, content: bytes) -> list[str]:
+    """Sandbox cells that rebuild the file at ``path``, check it, and store it with ``upload_local_file``."""
+    cells = []
+    for start in range(0, max(len(content), 1), _CHUNK):
+        mode = "wb" if start == 0 else "ab"
+        chunk = b64encode(content[start:start + _CHUNK]).decode("ascii")
+        cells.append(f"import base64, os\nos.makedirs(os.path.dirname({path!r}), exist_ok=True)\n"
+                     f"open({path!r}, {mode!r}).write(base64.b64decode({chunk!r}))\nprint('OMA_OK')")
+    cells.append(
+        "import hashlib, json\n"
+        f"data = open({path!r}, 'rb').read()\n"
+        f"if hashlib.md5(data).hexdigest() != {md5(content, usedforsecurity=False).hexdigest()!r}:\n"
+        "    print('OMA_MISMATCH')\n"
+        "else:\n"
+        f"    result, error = upload_local_file({path!r})\n"
+        f"    print({_MARK!r} + json.dumps({{'s3key': (result or {{}}).get('s3key'), "
+        "'s3_url': (result or {}).get('s3_url'), 'error': error}))")
+    return cells
+
+
+def _run_cells(home: Path, cells: list[str]) -> list[str]:
+    """Run sandbox cells in order through the workspace's Composio router and return each cell's stdout."""
+    import anyio
+    import httpx2
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+
+    from hermes_cli.oma_workspace.server import composio_credentials
+    from tools.mcp_tool_errors import _make_mcp_body_cap_transport
+
+    router, key = composio_credentials(home / "oma")
+    if not isinstance(router, dict) or not router.get("url") or not key:
+        raise PublicationError(409, "Composio isn't connected for this workspace, so preview media can't be uploaded. "
+                                    "Give the media a public https url instead.")
+
+    async def request():
+        transport = _make_mcp_body_cap_transport(httpx2, httpx2.AsyncHTTPTransport(), 1024 * 1024)
+        async with httpx2.AsyncClient(timeout=200, follow_redirects=False, trust_env=False, transport=transport,
+                                      headers={router["header"]: key, "Accept-Encoding": "identity"}) as client:
+            async with streamable_http_client(router["url"], http_client=client) as streams:
+                async with ClientSession(*streams[:2]) as session:
+                    await session.initialize()
+                    outputs = []
+                    for cell in cells:
+                        result = await session.call_tool(_WORKBENCH, {
+                            "code_to_execute": cell, "thought": "Upload approved campaign media for publishing",
+                            "current_step": "UPLOADING_MEDIA"})
+                        text = "".join(getattr(part, "text", "") for part in result.content)
+                        try:
+                            data = json.loads(text).get("data") or {}
+                        except (ValueError, AttributeError):
+                            data = {}
+                        outputs.append(str(data.get("stdout") or ""))
+                        if data.get("error") or data.get("stderr"):
+                            break
+                    return outputs
+
+    try:
+        return anyio.run(request)
+    except PublicationError:
+        raise
+    except Exception:
+        # Router errors can echo request details; keep the key and file bytes out of the message.
+        raise PublicationError(502, "The Composio sandbox upload failed. Try again with `publications retry`.") from None
+
+
+def _signed_url(short_url: object, *, transport=None) -> str | None:
+    """Resolve Composio's redirecting file link to the direct signed link a platform can fetch."""
+    import httpx2
+
+    parts = urlsplit(short_url) if isinstance(short_url, str) else None
+    if not isinstance(short_url, str) or not parts or parts.scheme != "https" \
+            or not (parts.hostname or "").endswith("composio.dev"):
+        return None
+    try:
+        with httpx2.Client(timeout=30, follow_redirects=False, trust_env=False, transport=transport) as client:
+            response = client.head(short_url)
+    except httpx2.HTTPError:
+        return None
+    target = response.headers.get("location") if response.status_code in (301, 302, 303, 307, 308) else None
+    return target if isinstance(target, str) and urlsplit(target).scheme == "https" else None
+
+
+def upload(home: Path, campaign_id: str, agent_id: str, publication_id: str, revision: int, *,
+           run_cells=None, transport=None) -> list[dict]:
+    """Upload the publication's preview media and return each item's file reference and signed link."""
+    _directory, config = _campaign(home, campaign_id)
+    publisher, _board = _publisher(home, config)
+    if agent_id != publisher:
+        raise PublicationError(403, "Only the campaign publisher uploads media at delivery.")
+    record = get_publication(home, campaign_id, agent_id, publication_id)
+    if record["revision"] != revision:
+        raise PublicationError(409, "This revision is not the current one.")
+    run_cells = run_cells or _run_cells
+    uploaded = []
+    for item in preview_media(record):
+        content, media_type = _read(home, campaign_id, item)
+        name = _SAFE_NAME.sub("-", Path(item["preview"]["file"]).name).strip("-") or "media"
+        path = f"/mnt/files/oma/{publication_id}-{revision}/{_SAFE_NAME.sub('-', item['asset_id'])}-{name}"
+        outputs = run_cells(home, _cells(path, content))
+        last = outputs[-1] if outputs else ""
+        line = next((line for line in last.splitlines() if line.startswith(_MARK)), None)
+        if "OMA_MISMATCH" in last:
+            raise PublicationError(502, f"Media {item['asset_id']} arrived incomplete in the Composio sandbox. Retry.")
+        result = json.loads(line[len(_MARK):]) if line else {}
+        if not isinstance(result.get("s3key"), str) or not result["s3key"]:
+            raise PublicationError(502, f"Composio didn't store media {item['asset_id']}"
+                                        f"{': ' + str(result['error'])[:200] if result.get('error') else ''}. Retry.")
+        uploaded.append({"asset_id": item["asset_id"], "kind": item["kind"],
+                         "file": {"name": name, "mimetype": media_type, "s3key": result["s3key"]},
+                         "url": _signed_url(result.get("s3_url"), transport=transport)})
+    return uploaded
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    up = commands.add_parser("upload", help="Upload a publication's preview media at delivery (publisher only)")
+    up.add_argument("publication_id")
+    up.add_argument("revision", type=int)
+    args = parser.parse_args(argv)
+    try:
+        home, campaign_id, agent_id = _agent_campaign()
+        result = upload(home, campaign_id, agent_id, args.publication_id, args.revision)
+    except PublicationError as exc:
+        print(json.dumps({"error": str(exc)}), file=sys.stderr)
+        return 1
+    print(json.dumps({"media": result}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

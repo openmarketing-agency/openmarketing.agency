@@ -5,7 +5,7 @@
     "instagram": {
       "name": "Instagram", "channel": "instagram",
       "post": {"media": "required", "media_kinds": ["image", "video"], "max_media": 10, "max_text": 2200,
-               "max_hashtags": 30, "public_media_url": true,
+               "max_hashtags": 30, "public_media_url": true, "media_upload": true,
                "formats": "Feed image, carousel of 2 to 10 images or videos, or a Reel. Stories through the API have no stickers."},
       "reply": {"max_text": 2200, "note": "A private message is at most 1,000 characters."},
       "links": "not_clickable",
@@ -58,7 +58,7 @@
     "threads": {
       "name": "Threads", "channel": "threads",
       "post": {"media": "optional", "media_kinds": ["image", "video"], "max_media": 20, "max_text": 500,
-               "public_media_url": true,
+               "public_media_url": true, "media_upload": true,
                "thread": true,
                "formats": "Text, an image, a video or a carousel; a chain is one publication with a line holding only --- between posts."},
       "reply": {"max_text": 500},
@@ -68,7 +68,7 @@
     "pinterest": {
       "name": "Pinterest", "channel": "pinterest",
       "post": {"media": "required", "media_kinds": ["image", "video"], "max_media": 5, "max_text": 500,
-               "title": "optional", "max_title": 100, "public_media_url": true,
+               "title": "optional", "max_title": 100, "public_media_url": true, "media_upload": true,
                "formats": "A pin with an image or a video on a board, with a destination link."},
       "reply": {"api": false},
       "links": "clickable",

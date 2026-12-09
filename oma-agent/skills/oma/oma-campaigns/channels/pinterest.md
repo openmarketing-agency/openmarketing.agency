@@ -13,6 +13,7 @@ The publisher uses the campaign's authorized official connector and the account 
 ## Formats and media
 - Every pin needs an image or a video, a board and a destination link. Vertical 2:3 images work best.
 - Titles are at most 100 characters and descriptions at most 500.
+- An image is a public https link or a published campaign preview file (`preview`), uploaded at delivery and passed as its signed `url`. Video pins need a brand-hosted link.
 
 ## When the platform says no
 Kinds are explained in `references/social-publishing.md`.

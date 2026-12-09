@@ -436,6 +436,8 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
         draft = {key: value for key, value in draft.items() if key != "scheduled_at"}
     draft = account_choice.resolve(draft) if isinstance(draft, dict) else draft
     payload, ready, warnings = _prepare_draft(draft)
+    from .media import check_draft_media  # media imports this module, so it is resolved at call time
+    check_draft_media(home, campaign_id, draft)
     if publication_id is None and draft["kind"] == "directory-listing":
         from .directory_existing import SKIP_REASONS, already_listed, skipped
 

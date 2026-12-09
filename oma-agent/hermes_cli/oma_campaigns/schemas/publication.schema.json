@@ -31,7 +31,16 @@
             "type": "object", "additionalProperties": false, "required": ["asset_id", "kind"],
             "properties": {
               "asset_id": {"$ref": "#/$defs/id"}, "kind": {"enum": ["image", "video", "document"]},
-              "url": {"$ref": "#/$defs/url"}, "alt_text": {"type": "string", "maxLength": 2000}
+              "url": {"$ref": "#/$defs/url"}, "alt_text": {"type": "string", "maxLength": 2000},
+              "preview": {
+                "type": "object", "additionalProperties": false, "required": ["name", "version", "file"],
+                "description": "A file in one of the campaign's published previews, uploaded at delivery where the platform takes files.",
+                "properties": {
+                  "name": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "maxLength": 64},
+                  "version": {"type": "integer", "minimum": 1},
+                  "file": {"type": "string", "minLength": 1, "maxLength": 512}
+                }
+              }
             }
           }
         }

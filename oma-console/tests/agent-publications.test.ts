@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { readPreviewToken } from "../lib/server/previews";
 import { answerCampaignPublication, answerListingAccount, approveCampaignPublication, changeCampaignPublicationSchedule, listCampaignPublications, postCampaignPublicationNow } from "../lib/server/agent-publications";
 
 test("projects native drafts and submits the displayed revision with the operator ID", async (t) => {
@@ -17,7 +18,9 @@ test("projects native drafts and submits the displayed revision with the operato
   const draft = {
     id, revision: 2, approval: null, result: null, task_id: null, created_at: "test", updated_at: "test", status: "pending_approval", platform: "x", kind: "reply",
     account: { id: "test-account", name: "Fixture" },
-    content: { text: "Exact text", media: [{ asset_id: "asset", kind: "image", alt_text: "Dark clouds" }] },
+    content: { text: "Exact text", media: [{ asset_id: "asset", kind: "image", alt_text: "Dark clouds" },
+      { asset_id: "card", kind: "image", alt_text: "Hero card", preview: { name: "hero-card", version: 2, file: "img/card one.jpg" } },
+      { asset_id: "escape", kind: "image", preview: { name: "hero-card", version: 2, file: "../secrets.png" } }] },
     target: { id: "response-to", author_handle: "@reader", text: "Original post" },
     scheduled_at: "2035-01-01T09:30:00+00:00", schedule_version: 3, schedule_editable: true, can_post_now: true,
   };
@@ -106,7 +109,13 @@ test("projects native drafts and submits the displayed revision with the operato
   assert.equal(preview.scheduleEditable, true);
   assert.equal(preview.canPostNow, true);
   assert.equal(preview.account.displayName, "Fixture");
-  assert.deepEqual(preview.content.media, [{ assetId: "asset", kind: "image", url: "", alt: "Dark clouds" }]);
+  const [plain, card, escape] = preview.content.media;
+  assert.deepEqual(plain, { assetId: "asset", kind: "image", url: "", alt: "Dark clouds" });
+  // A preview file shows through a signed preview link for that version; a path out of the preview gets no link.
+  const link = card.url.match(/^\/preview-files\/([^/]+)\/img\/card%20one\.jpg$/);
+  assert.ok(link, card.url);
+  assert.deepEqual(readPreviewToken(link[1]), { campaign: "demo", name: "hero-card", version: 2 });
+  assert.deepEqual(escape, { assetId: "escape", kind: "image", url: "", alt: "" });
   assert.equal(preview.target?.providerId, "response-to");
   assert.equal(preview.target?.author, "@reader");
   const [, article, unsafe, duplicate, waiting] = page.publications;

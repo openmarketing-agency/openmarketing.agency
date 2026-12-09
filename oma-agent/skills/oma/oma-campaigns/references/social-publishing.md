@@ -37,7 +37,12 @@ Pick the media that serves the brief and works with the tools at hand. These are
 - Use verified photos, screenshots, or recordings to show how the product actually looks or works. Use generated mockups for illustration, clearly distinguished from real screenshots, demos, or evidence.
 - Use only audio the brand owns or licenses. The APIs can't add a platform's music library.
 - Label AI-made media where the platform requires it, and note each file's source in the task.
-- For delivery, use an approved public HTTPS asset link in `content.media` with `alt_text`. If you can't make or host media, adapt to a text format where the channel allows it; otherwise save the copy and a specific media handoff so the work can continue. Write the caption for the chosen format and platform.
+- For delivery, give each item in `content.media` its `alt_text` and either a public HTTPS `url` or, on Instagram, Facebook, Threads and Pinterest, a published campaign preview file: `"preview": {"name": "<preview>", "version": <n>, "file": "<path in the preview>"}`. Publish made or edited media as a preview first (`hermes --run-module hermes_cli.oma_workspace.previews publish ...`); reviewers see it in Approvals and nothing is public before approval. No website, pull request or person is needed to host it. Write the caption for the chosen format and platform.
+- TikTok fetches media only from the domain verified in its app, so it takes a link the brand already hosts there. Never ask a person to host a file.
+
+### Uploading preview media at delivery
+
+After claiming, the publisher runs `hermes --run-module hermes_cli.oma_campaigns.media upload <id> <revision>`. It sends each preview file through the workspace's Composio connection and prints, per media item, a `file` reference (`{name, mimetype, s3key}`) and a signed `url` valid for about an hour. Pass `file` unchanged where the tool takes a file (Instagram `image_file` / `video_file`, Facebook `photo` / `video`), or `url` where it takes a link (Instagram `image_url` / `video_url`, Threads `image_url` / `video_url`, Pinterest's image source). Run it again for a retry; never reuse an expired link.
 
 ## Threads and first replies
 

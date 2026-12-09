@@ -59,8 +59,12 @@ def check(draft: dict) -> tuple[list[str], list[str]]:
             errors.append(f"{name} posts take at most {limits['max_media']} media items; this has {len(media)}.")
         if limits.get("single_video") and any(item.get("kind") == "video" for item in media) and len(media) > 1:
             errors.append(f"A {name} video post has exactly one video and nothing else.")
-        if limits.get("public_media_url") and any(not str(item.get("url", "")).startswith("https://") for item in media):
-            errors.append(f"{name} fetches media from a public link: give every media item a public https `url`.")
+        if limits.get("public_media_url") and any(not str(item.get("url", "")).startswith("https://")
+                                                  and not (limits.get("media_upload") and item.get("preview"))
+                                                  for item in media):
+            uploads = " or a preview file (`preview`)" if limits.get("media_upload") else ""
+            errors.append(f"{name} fetches media from a public link: give every media item a public https `url`"
+                          f"{uploads}.")
         title = content.get("title") or ""
         if limits.get("title") == "required" and not title.strip():
             errors.append(f"{name} posts need a title in content.title.")

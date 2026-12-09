@@ -6,6 +6,7 @@ import {
   publicationScheduleTimestamp, publicationScheduleVersion,
   workspaceId, workspaceRequest, WorkspaceRequestError,
 } from "./agent-workspace";
+import { previewToken } from "./previews";
 
 const skipReasons = { paid_only: "paid", sign_in_only: "sign_in", site_broken: "broken", captcha_only: "captcha" } as const;
 
@@ -73,8 +74,8 @@ const publication = nativeCampaignPublication
     ...(value.delivery_waits && { platformWait: { waits: value.delivery_waits, reason: value.wait_reason ?? "" } }),
     ...(!submissionKinds.has(value.kind) && result && "error" in result && {
       deliveryIssue: { error: result.error, nextStep: result.next_step ?? null } }),
-    content: { text: content.text, ...(content.title && { title: content.title }), media: (content.media ?? []).map(({ asset_id, kind, url, alt_text }) => ({
-      assetId: asset_id, kind, url: httpsLink(url), alt: alt_text ?? "",
+    content: { text: content.text, ...(content.title && { title: content.title }), media: (content.media ?? []).map(({ asset_id, kind, url, alt_text, preview }) => ({
+      assetId: asset_id, kind, url: httpsLink(url), alt: alt_text ?? "", ...(preview && { preview }),
     })) },
     target: target ? { providerId: target.id, url: value.platform === "wordpress" ? cmsLink(target.url) : httpsLink(target.url),
       text: target.text ?? "", author: target.name || target.author_name || target.author_handle || "" } : null,
@@ -98,6 +99,19 @@ export type CampaignPublicationGroup = {
   error?: string;
 };
 
+const previewSlug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** Media saved as a campaign preview file shows through a short-lived signed preview link; nothing is public yet. */
+function withPreviewMedia(item: CampaignPublication, campaignId: string): CampaignPublication {
+  if (!item.content.media.some((media) => "preview" in media)) return item;
+  const media = item.content.media.map(({ preview, ...media }) => {
+    if (!preview || media.url || !previewSlug.test(preview.name) || preview.file.split("/").some((part) => !part || part === ".." || part === ".")) return media;
+    const path = preview.file.split("/").map(encodeURIComponent).join("/");
+    return { ...media, url: `/preview-files/${previewToken(campaignId, preview.name, preview.version)}/${path}` };
+  });
+  return { ...item, content: { ...item.content, media } };
+}
+
 /** A reviewer may post a pending publication at once only where its campaign waits for human approval. */
 function withPostNow(item: CampaignPublication, mode: z.infer<typeof campaignMode> | undefined) {
   if (item.status === "pending_approval") item.canPostNow = item.scheduleEditable && (mode === "approve" || mode === "control")
@@ -120,7 +134,7 @@ export async function listCampaignPublications(campaignId: string, before?: numb
   let skipped = 0;
   for (const item of result.data.publications) {
     const parsed = publication.safeParse(item);
-    if (parsed.success) publications.push(withPostNow(parsed.data, result.data.mode));
+    if (parsed.success) publications.push(withPostNow(withPreviewMedia(parsed.data, campaignId), result.data.mode));
     else skipped++;
   }
   return { publications, skipped, nextCursor: result.data.next_cursor ?? undefined };
@@ -137,7 +151,7 @@ export async function readCampaignPublication(campaignId: string, id: string) {
   const parsed = result.data.publications.map((item) => publication.safeParse(item));
   const found = parsed.find((item) => item.success && item.data.id === id);
   if (!found?.success) return null;
-  return withPostNow(found.data, result.data.mode);
+  return withPostNow(withPreviewMedia(found.data, campaignId), result.data.mode);
 }
 
 export async function approveCampaignPublication(campaignId: string, id: string, input: unknown) {

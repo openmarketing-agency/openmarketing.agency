@@ -15,6 +15,7 @@ The publisher uses the campaign's authorized official connector and the account 
 - Every post is one vertical video or a photo post of up to 35 images; text-only posts don't exist.
 - Read the creator's posting settings (privacy, comments, duets) before posting, as the API requires.
 - Captions are at most 2,200 characters. Links in captions don't work.
+- TikTok pulls media only from a domain or URL prefix verified in the connected app, so use a link the brand hosts there; preview files and other hosts are refused.
 
 ## When the platform says no
 Kinds are explained in `references/social-publishing.md`.
