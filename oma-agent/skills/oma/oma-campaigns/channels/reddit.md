@@ -9,7 +9,9 @@ The publisher may post or reply through the Reddit connector using the Reddit ac
 - Read and save each subreddit's rules before the first contribution: self-promotion, links, AI-written content and flair. Re-check monthly.
 - Answer the question fully first, so the reply is still useful with the product removed.
 - Disclose the affiliation whenever the product or a competitor comes up, for example "I work on this".
-- Where a subreddit bans AI-written text, OMA provides notes and facts only.
+- Where a subreddit bans AI-written or AI-assisted text outright, OMA provides notes and facts only, or skips the subreddit. Never use a humanizer to pass off text there.
+- A rule against "AI slop", spam or low-effort posts is a quality rule, not a ban on AI-assisted writing. The writer's `humanizer` pass and a specific, sourced answer that is complete without the product meet it, and the reply goes through Approvals like any other. Don't hand it to a person to rewrite.
+- Where a subreddit requires disclosure of AI assistance, include the disclosure.
 - Do not present fabricated first-person experiences or imply that the app is a human posting from a personal account.
 - One person, one account. No sockpuppets, vote manipulation or asking anyone to upvote.
 - No unsolicited direct messages.
