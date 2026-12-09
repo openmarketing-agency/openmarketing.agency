@@ -202,11 +202,29 @@ export function toolVia(row: ToolIntegration, status: CampaignToolConnections) {
 
 /**
  * Where a campaign tool stands: connected, saved but not working (it needs attention), not connected yet, or `off`
- * when the user chose no connection for it. A connected tool whose source the agents haven't picked up is `unsynced`.
+ * when the user chose no connection for it. Whether the agents have picked up a change is the campaign's sync, not
+ * the tool's connection, so it isn't part of this.
  */
 export function toolState(row: ToolIntegration, status: CampaignToolConnections) {
-  if (toolConnected(row, status)) return row.applied ? "connected" : "unsynced";
+  if (toolConnected(row, status)) return "connected";
   return row.binding ? "attention" : row.explicit ? "off" : "missing";
+}
+
+/** Syncs in a row that leave changes still waiting before the automatic sync gives way to the person's retry. */
+export const maxAutoSyncs = 2;
+
+/** The automatic sync on the Setup tab: the revision it last synced, whether it's running, its error, and its run count. */
+export type ToolsApply = { revision?: string; applying: boolean; error?: string; syncs: number };
+
+/**
+ * Whether the Setup tab should sync now: the campaign has started (before that, Start applies saved changes), the
+ * agents haven't picked up a saved change, nothing else is busy, and this revision hasn't been synced already.
+ */
+export function autoSyncDue({ started, waiting, revision, busy, apply }: {
+  started: boolean; waiting: boolean; revision?: string; busy: boolean; apply: ToolsApply;
+}) {
+  return started && waiting && Boolean(revision) && !busy && !apply.applying && apply.revision !== revision
+    && apply.syncs < maxAutoSyncs;
 }
 
 /** Composio's Connect page, searched for the tool, so the user lands on the toolkit to sign in to. */

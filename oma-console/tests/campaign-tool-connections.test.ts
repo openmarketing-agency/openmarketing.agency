@@ -37,6 +37,7 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   let returned: unknown = legacy;
   let error: { status: number; message: string } | undefined;
   let refreshError: { status: number; message: string } | undefined;
+  let rejectFresh = false;
   const connectionCalls: { method?: string; body?: unknown }[] = [];
   const writes: { method?: string; url?: string; body: unknown }[] = [];
   const server = createServer(async (req, res) => {
@@ -45,6 +46,10 @@ test("reads tool sources without leaking unknown properties and stages only a ty
         let body = "";
         for await (const chunk of req) body += chunk;
         connectionCalls.push({ method: req.method, body: JSON.parse(body) });
+        if (rejectFresh && JSON.parse(body).fresh) {
+          res.writeHead(422).end(JSON.stringify({ message: "Refresh campaign tools without supplying connection settings." }));
+          return;
+        }
         if (refreshError) {
           res.writeHead(refreshError.status).end(JSON.stringify({ message: refreshError.message }));
           return;
@@ -101,6 +106,13 @@ test("reads tool sources without leaking unknown properties and stages only a ty
 
   assert.deepEqual(await refreshCampaignToolConnections("demo"), modern);
   assert.deepEqual(connectionCalls.splice(0), [{ method: "POST", body: {} }]);
+  // Check again asks the agent for a fresh Composio answer; an agent from before the cache turns that down.
+  assert.deepEqual(await refreshCampaignToolConnections("demo", true), modern);
+  assert.deepEqual(connectionCalls.splice(0), [{ method: "POST", body: { fresh: true } }]);
+  rejectFresh = true;
+  assert.deepEqual(await refreshCampaignToolConnections("demo", true), modern);
+  assert.deepEqual(connectionCalls.splice(0), [{ method: "POST", body: { fresh: true } }, { method: "POST", body: {} }]);
+  rejectFresh = false;
   refreshError = { status: 404, message: "Unknown workspace request." };
   assert.deepEqual(await refreshCampaignToolConnections("demo"), modern);
   assert.deepEqual(connectionCalls.splice(0), [{ method: "POST", body: {} }, { method: "GET" }]);
@@ -137,6 +149,12 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   assert.equal(refreshed.status, 200);
   assert.deepEqual(await refreshed.json(), modern);
   assert.deepEqual(connectionCalls.splice(0), [{ method: "POST", body: {} }]);
+  assert.equal((await submit({ fresh: true })).status, 200);
+  assert.deepEqual(connectionCalls.splice(0), [{ method: "POST", body: { fresh: true } }]);
+  for (const invalid of [{ fresh: "yes" }, { fresh: true, revision }]) {
+    assert.equal((await submit(invalid)).status, 422);
+  }
+  assert.deepEqual(connectionCalls, []);
 
   const input = { revision, integration_id: "wordpress", binding };
   assert.deepEqual(await saveCampaignIntegrationConnection("demo", input), { staged: true });

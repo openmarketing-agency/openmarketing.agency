@@ -203,18 +203,15 @@ export function CampaignPlanEditor({ campaign, revision, children }: {
   </>;
 }
 
-/** Applies saved tool settings, such as a custom MCP endpoint, to the campaign’s agents. */
-/** Applies the saved tool choices to the agents: a navy button when something waits to sync, else a quiet one. */
-export function CampaignToolSync({ campaignId, revision, disabled, quiet = false }: {
-  campaignId: string; revision: string; disabled: boolean; quiet?: boolean;
+/** Applies the saved tool choices to the agents, for when the automatic sync couldn't. */
+export function CampaignToolSync({ campaignId, revision, disabled }: {
+  campaignId: string; revision: string; disabled: boolean;
 }) {
   const [result, action, pending] = useActionState(syncCampaignAgentsAction.bind(null, campaignId), {});
-  const label = pending ? "Syncing tools…" : "Sync tools";
   return (
     <form className="set-sync-form" action={action}>
       <input type="hidden" name="revision" value={revision} />
-      {quiet ? <button type="submit" className="set-quiet" disabled={disabled || pending}>{label}</button>
-        : <Cushion type="submit" tone="navy" size="sm" disabled={disabled || pending}>{label}</Cushion>}
+      <Cushion type="submit" tone="navy" size="sm" disabled={disabled || pending}>{pending ? "Syncing tools…" : "Sync tools"}</Cushion>
       <SaveMessage result={result} />
     </form>
   );

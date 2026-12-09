@@ -1,61 +1,79 @@
-/** A campaign's connections on its Setup tab: each tool with how it's connected, and a way to add more. */
+/**
+ * A campaign's connections on its Setup tab: each tool with how it's connected, and a way to add more. Once the
+ * campaign has started, a saved change reaches its agents by itself: the tab syncs it shortly after the change.
+ */
 
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { syncCampaignAgentsAction } from "@/app/actions/workspace";
 import { CampaignToolSync } from "@/components/campaign-editors";
 import { CampaignIntegrationRow } from "@/components/campaign-integration-row";
 import { CampaignToolPicker } from "@/components/campaign-tool-picker";
+import { autoSyncDue, maxAutoSyncs, type ToolsApply } from "@/lib/campaign-tools-view";
+import { useCampaignTools, type CampaignToolsStatus } from "@/lib/use-campaign-tools";
 import type { CampaignToolConnections, SavedCampaign } from "@/lib/server/agent-workspace";
 
-type Status = { loading: boolean; data?: CampaignToolConnections; error?: string };
+export function CampaignTools({ campaign, initial, disabled }: {
+  campaign: SavedCampaign;
+  /** The page's own check, so the tab doesn't ask again as it opens. */
+  initial?: CampaignToolConnections;
+  disabled: boolean;
+}) {
+  const revision = campaign.configuration?.revision;
+  const { status, refresh, expectSignIn } = useCampaignTools(campaign.id, initial, "Couldn’t check tool connections. Try again.");
+  const seen = status.data?.revision;
 
-export function CampaignTools({ campaign, disabled }: { campaign: SavedCampaign; disabled: boolean }) {
-  const { configuration, id } = campaign;
-  const revision = configuration?.revision;
-  const [status, setStatus] = useState<Status>({ loading: true });
-  const current = useRef<AbortController>(null);
-  const check = useCallback(async () => {
-    current.current?.abort();
-    const controller = new AbortController();
-    current.current = controller;
-    setStatus((previous) => ({ ...previous, loading: true, error: undefined }));
-    try {
-      const response = await fetch(`/api/campaigns/${encodeURIComponent(id)}/tools`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal: controller.signal,
-      });
-      if (!response.ok) throw new Error("Couldn’t check tool connections");
-      const data: CampaignToolConnections = await response.json();
-      if (!controller.signal.aborted) setStatus({ loading: false, data });
-    } catch {
-      if (!controller.signal.aborted) setStatus((previous) => ({ ...previous, loading: false, error: "Couldn’t check tool connections. Try again." }));
-    }
-  }, [id]);
-
+  // A change saved elsewhere, such as in campaign chat, gives the campaign a new revision.
   useEffect(() => {
-    const timer = setTimeout(() => void check(), 0);
-    // Coming back from signing in elsewhere checks again.
-    const again = () => { if (!document.hidden) void check(); };
-    document.addEventListener("visibilitychange", again);
-    return () => { clearTimeout(timer); current.current?.abort(); document.removeEventListener("visibilitychange", again); };
-  }, [check, revision]);
+    if (revision && seen && revision !== seen) void refresh();
+  }, [revision, seen, refresh]);
 
-  return <CampaignIntegrations campaign={campaign} status={status} disabled={disabled} refresh={check} />;
+  return <CampaignIntegrations campaign={campaign} status={status} disabled={disabled} refresh={refresh} expectSignIn={expectSignIn} />;
 }
 
 const list = new Intl.ListFormat("en-GB", { type: "conjunction" });
+/** Waits for a burst of changes to settle, so they reach the agents in one sync. */
+const settle = 1500;
 
-export function CampaignIntegrations({ campaign, status, disabled, refresh }: {
+export function CampaignIntegrations({ campaign, status, disabled, refresh, expectSignIn }: {
   campaign: SavedCampaign;
-  status: Status;
+  status: CampaignToolsStatus;
   disabled: boolean;
-  refresh: () => void;
+  refresh: (fresh?: boolean) => void;
+  expectSignIn?: () => void;
 }) {
   const { data, error, loading } = status;
   const rows = data?.integrations ?? [];
   const revision = data?.revision ?? campaign.configuration?.revision;
-  const unsynced = rows.some(({ applied }) => !applied);
-  const sync = revision && <CampaignToolSync campaignId={campaign.id} revision={revision} disabled={disabled || loading} quiet={!unsynced} />;
+  const started = campaign.installationState === "installed";
+  const waiting = rows.some(({ applied }) => !applied);
+  const [apply, setApply] = useState<ToolsApply>({ applying: false, syncs: 0 });
+  if (!waiting && apply.syncs && !apply.applying) setApply({ applying: false, syncs: 0 });
+  const due = autoSyncDue({ started, waiting, revision, busy: loading || disabled || Boolean(error), apply });
+
+  useEffect(() => {
+    if (!due || !revision) return;
+    const timer = setTimeout(async () => {
+      const syncs = apply.syncs + 1;
+      setApply({ revision, applying: true, syncs });
+      const form = new FormData();
+      form.set("revision", revision);
+      let failed: string | undefined;
+      try {
+        failed = (await syncCampaignAgentsAction(campaign.id, {}, form)).error;
+      } catch {
+        failed = "Couldn’t confirm the sync.";
+      }
+      setApply({ revision, applying: false, error: failed, syncs });
+      refresh();
+    }, settle);
+    return () => clearTimeout(timer);
+  }, [due, revision, apply.syncs, campaign.id, refresh]);
+
+  const running = campaign.lifecycleState === "resumed";
+  const stuck = started && waiting && !apply.applying && (Boolean(apply.error) || apply.syncs >= maxAutoSyncs);
+  const busy = disabled || loading || Boolean(error) || apply.applying;
 
   return (
     <section className="set-section" aria-labelledby="set-connections">
@@ -71,21 +89,26 @@ export function CampaignIntegrations({ campaign, status, disabled, refresh }: {
       {rows.length > 0 && data && (
         <ul className="set-list">
           {rows.map((row) => <CampaignIntegrationRow key={row.id} row={row} campaignId={campaign.id}
-            revision={revision} status={data} disabled={disabled || loading || Boolean(error)} refresh={refresh} />)}
+            revision={revision} status={data} disabled={busy} refresh={refresh} expectSignIn={expectSignIn} />)}
         </ul>
       )}
       {data?.integrations && !rows.length && !error && !campaign.integrationConfigInvalid
         && <p className="cmp-note">This campaign doesn’t use any tools yet.</p>}
-      {unsynced && <div className="set-sync">
-        <span>Some changes are saved but not in use yet. Sync so the agents pick them up.</span>
-        {sync}
+      {apply.applying && <p className="set-sync" role="status">
+        Applying your changes to the agents…{running && " The campaign pauses for a moment while they update."}
+      </p>}
+      {stuck && revision && <div className="set-sync" role="alert">
+        <span>{apply.error ?? "Some changes haven’t reached the agents yet."} Sync to apply them.</span>
+        <CampaignToolSync campaignId={campaign.id} revision={revision} disabled={busy} />
       </div>}
+      {!started && waiting && <p className="set-fine">Changes reach the agents when the campaign starts.</p>}
       <div className="set-more">
         <CampaignToolPicker campaignId={campaign.id} revision={data?.revision}
           added={new Set(rows.map(({ id }) => id))}
-          disabled={disabled || loading || !data || Boolean(campaign.integrationConfigInvalid)} onAdded={refresh} />
-        <button type="button" className="set-quiet" disabled={loading} onClick={refresh}>{loading && data ? "Checking…" : "Check again"}</button>
-        {!unsynced && sync}
+          disabled={busy || !data || Boolean(campaign.integrationConfigInvalid)} onAdded={refresh} />
+        <button type="button" className="set-quiet" disabled={loading} onClick={() => refresh(true)}>
+          {loading && data ? "Checking…" : "Check again"}
+        </button>
       </div>
       {rows.some(({ binding }) => binding?.source === "composio") && <p className="set-fine">
         Composio uses a shared router. It can reach apps beyond those listed here.

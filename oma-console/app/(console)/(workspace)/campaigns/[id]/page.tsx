@@ -108,6 +108,7 @@ async function Detail({ params, searchParams }: Props) {
       agentNames={agentNames}
       tone={campaignTone(records.campaigns.indexOf(saved))}
       waiting={attention}
+      tools={tools}
     />
   );
 }

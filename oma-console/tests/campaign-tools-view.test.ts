@@ -3,7 +3,7 @@ import Module, { createRequire } from "node:module";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, needsConnectStep, toolSourceOptions, toolState, toolStep, toolVia, toolWay } from "../lib/campaign-tools-view";
+import { autoSyncDue, composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, maxAutoSyncs, needsConnectStep, toolSourceOptions, toolState, toolStep, toolVia, toolWay } from "../lib/campaign-tools-view";
 import type { CampaignToolConnections, SavedCampaign, ToolIntegration } from "../lib/server/agent-workspace";
 
 const deployment = { instance_id: "host-1", app_id: "wordpress", deployment_id: "site-1", state: "running", url: "https://blog.test/" };
@@ -51,17 +51,19 @@ test("lists campaign integrations together and opens Composio Connect for missin
   assert.match(selected, /aria-expanded="false">Other ways to connect<\/button>/);
   assert.match(selected, /title="Use WordPress">Connect<\/button>/);
 
+  // A connection the agents haven't picked up yet is still connected; syncing is the campaign's job, not the row's.
   const unsynced = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
     ...props, row: { ...row, binding: { source: "composio" }, applied: false },
   }));
-  assert.match(unsynced, /<span>Connected through Composio\. Sync so the agents use it\.<\/span>/);
-  assert.match(unsynced, />Not synced yet</);
+  assert.match(unsynced, /<span>Connected through Composio<\/span>/);
+  assert.match(unsynced, /data-state="connected"><i aria-hidden="true"><\/i>Connected</);
+  assert.doesNotMatch(unsynced, /Not synced|Sync so/);
   assert.doesNotMatch(unsynced, />Connect<\/button>/);
 
   const optedOut = renderToStaticMarkup(createElement(CampaignIntegrationRow, {
     ...props, row: { ...row, explicit: true, applied: false },
   }));
-  assert.match(optedOut, /<span>Set to no connection\. Sync so the agents stop using it\.<\/span>/);
+  assert.match(optedOut, /<span>Set to no connection\.<\/span>/);
   assert.match(optedOut, /data-state="off"><i aria-hidden="true"><\/i>Not used</);
   assert.doesNotMatch(optedOut, />Connect<\/button>/);
 
@@ -104,13 +106,20 @@ test("lists campaign integrations together and opens Composio Connect for missin
   assert.match(combined, /WordPress.*GitHub.*Not connected.*Sign in with GitHub/);
   assert.equal(combined.match(/<strong>GitHub<\/strong>/g)?.length, 1);
   assert.match(combined, />Add a tool<\/button>/);
-  assert.match(combined, /class="set-quiet"[^>]*>Sync tools<\/button>/, "a quiet sync while nothing waits for it");
+  assert.match(combined, /class="set-quiet"[^>]*>Check again<\/button>/);
+  assert.doesNotMatch(combined, /Sync tools/, "nothing waits to sync, and syncing is automatic");
   assert.doesNotMatch(combined, /doesn’t use any tools/);
-  const waiting = renderToStaticMarkup(createElement(CampaignIntegrations, {
-    campaign, disabled: false, refresh() {},
-    status: { loading: false, data: { ...status, revision: props.revision, integrations: [{ ...bound, applied: false }] } },
+  const waitingStatus = { loading: false, data: { ...status, revision: props.revision, integrations: [{ ...bound, applied: false }] } };
+  // Before the first start, Start applies the changes; nothing offers to sync.
+  const draft = renderToStaticMarkup(createElement(CampaignIntegrations, { campaign, disabled: false, refresh() {}, status: waitingStatus }));
+  assert.match(draft, /Changes reach the agents when the campaign starts\./);
+  assert.doesNotMatch(draft, /Sync tools|Applying/);
+  // A started campaign syncs by itself, so the first render offers no button either.
+  const started = renderToStaticMarkup(createElement(CampaignIntegrations, {
+    campaign: { ...campaign, installationState: "installed" }, disabled: false, refresh() {}, status: waitingStatus,
   }));
-  assert.match(waiting, /Some changes are saved but not in use yet\.[^]*data-tone="navy"[^>]*>Sync tools<\/button>/);
+  assert.match(started, /data-state="connected"/);
+  assert.doesNotMatch(started, /Sync tools|when the campaign starts/);
 });
 
 test("names a tool's next step for each way of connecting it", () => {
@@ -258,6 +267,21 @@ test("an Instant Composio toolkit can be chosen without a connected account", ()
   assert.deepEqual(connectionForSource(instant, unconnected, local, { source: "composio" }), { source: "composio" });
   assert.equal(connectionForSource({ ...instant, composio_instant: false }, unconnected, local, { source: "composio" }), undefined);
   assert.equal(connectionForSource(instant, { ...unconnected, configured: false }, local, { source: "composio" }), undefined);
+});
+
+test("a started campaign syncs a saved tool change once per revision, and stops for a retry when it won't take", () => {
+  const due = (changes: Partial<Parameters<typeof autoSyncDue>[0]>) => autoSyncDue({
+    started: true, waiting: true, revision: "r1", busy: false, apply: { applying: false, syncs: 0 }, ...changes,
+  });
+  assert.equal(due({}), true);
+  assert.equal(due({ started: false }), false, "before the first start, Start applies the changes");
+  assert.equal(due({ waiting: false }), false, "nothing waits for the agents");
+  assert.equal(due({ busy: true }), false, "a check, a run change or a problem goes first");
+  assert.equal(due({ apply: { applying: true, revision: "r1", syncs: 1 } }), false, "one sync at a time");
+  assert.equal(due({ apply: { applying: false, revision: "r1", syncs: 1, error: "Failed" } }), false, "the same revision isn't retried by itself");
+  assert.equal(due({ revision: "r2", apply: { applying: false, revision: "r1", syncs: 1 } }), true, "a new change syncs again");
+  assert.equal(due({ revision: "r3", apply: { applying: false, revision: "r2", syncs: maxAutoSyncs } }), false,
+    "syncs that leave changes waiting give way to the person");
 });
 
 test("a started campaign, running or paused, opens without the connect step, whatever isn't connected", () => {

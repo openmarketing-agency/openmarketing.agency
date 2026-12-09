@@ -93,7 +93,7 @@ def test_add_and_remove_campaign_tools(campaign):
 def test_instant_toolkits_default_to_composio_without_a_connected_account(campaign, monkeypatch):
     root, path = campaign
     path.write_text(safe_dump({"id": "test", "integrations": ["slack", "gmail"]}))
-    monkeypatch.setattr(server, "query_campaign_composio", lambda _root, slugs: (True, dict.fromkeys(slugs, False), None))
+    monkeypatch.setattr(server, "query_campaign_composio", lambda _root, slugs, **_: (True, dict.fromkeys(slugs, False), None))
     monkeypatch.setattr(server, "composio_instant", lambda slugs: {"slack": True} if "slack" in slugs else {})
 
     result = server.campaign_tool_connections(root, "test", Lock())
@@ -106,7 +106,7 @@ def test_instant_toolkits_default_to_composio_without_a_connected_account(campai
 
 def test_instant_toolkit_passes_composio_preflight(campaign, monkeypatch):
     root, path = campaign
-    monkeypatch.setattr(server, "query_campaign_composio", lambda _root, slugs: (True, {}, None))
+    monkeypatch.setattr(server, "query_campaign_composio", lambda _root, slugs, **_: (True, {}, None))
     monkeypatch.setattr(server, "composio_instant", lambda slugs: {"slack": True})
     server.update_campaign_integration_connection(root, "test", {
         "revision": revision(path), "integration_id": "slack", "binding": {"source": "composio"}}, Lock())

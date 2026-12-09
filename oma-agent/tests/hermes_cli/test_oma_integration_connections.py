@@ -16,12 +16,17 @@ import pytest
 from hermes_yaml import safe_dump, safe_load
 
 from tests.oma_campaign_fixtures import bundle
-from hermes_cli.oma_workspace import server
+from hermes_cli.oma_workspace import composio_status, server
 from hermes_cli.oma_workspace import integration_bindings as bindings
 
 DEPLOYMENT = "74f98ef1-888f-4fb8-ad4e-89eb1c38ff1c"
 BINDING = {"source": "oma-managed", "instance_id": "inst_0123456789ab", "app_id": "wordpress",
            "deployment_id": DEPLOYMENT}
+
+
+@pytest.fixture(autouse=True)
+def no_cached_composio_answers(monkeypatch):
+    monkeypatch.setattr(composio_status, "_ANSWERS", {})
 
 
 @pytest.fixture
@@ -425,7 +430,7 @@ def test_sync_keeps_one_shared_router_until_the_last_app_switches_source(bundle,
     assert "composio" not in native.get("mcp_servers", {})
     operator = {"url": "https://operator.example.test/mcp"}
     atomic_config_replace(profile, {**native, "mcp_servers": {"manual": operator}})
-    monkeypatch.setattr(server, "query_campaign_composio", lambda _root, slugs: (True, dict.fromkeys(slugs, True), None))
+    monkeypatch.setattr(server, "query_campaign_composio", lambda _root, slugs, **_: (True, dict.fromkeys(slugs, True), None))
     registry = path.parent / "endpoints.json"
     registry.write_text('{"docs":{"name":"Approved Docs","url":"https://docs.example.test/mcp","ip":"1.1.1.1"}}')
     monkeypatch.setenv("OMA_EXTERNAL_MCP_ENDPOINTS_FILE", str(registry))
@@ -714,7 +719,7 @@ def test_selected_composio_failure_does_not_hide_running_wordpress(campaign, mon
         assert toolkits == ["github", "wordpress_com"]
         raise server.MCPCheckError("Unavailable")
 
-    monkeypatch.setattr(server, "toolkit_connections", unavailable)
+    monkeypatch.setattr(composio_status, "toolkit_connections", unavailable)
     result = server.campaign_tool_connections(root, "test")
     assert result["configured"] and result["connections"] == {}
     rows = {row["id"]: row for row in result["integrations"]}
@@ -846,7 +851,7 @@ def test_composio_is_the_default_source_for_connected_toolkits(campaign, monkeyp
         probes.append(toolkits)
         return {slug: reported[slug] for slug in toolkits if slug in reported}
 
-    monkeypatch.setattr(server, "toolkit_connections", check)
+    monkeypatch.setattr(composio_status, "toolkit_connections", check)
 
     before = path.read_bytes()
     token = "c" * 64
@@ -867,10 +872,13 @@ def test_composio_is_the_default_source_for_connected_toolkits(campaign, monkeyp
             assert path.read_bytes() == before
             with urlopen(Request(url, headers=headers, data=b"{}"), timeout=5) as response:
                 refreshed = json.load(response)
+            assert len(probes) == 1, "the refresh reuses the cached lookup, also after persisting defaults"
+            with urlopen(Request(url, headers=headers, data=b'{"fresh": true}'), timeout=5) as response:
+                assert json.load(response)["revision"] == refreshed["revision"]
+            assert len(probes) == 2, "Check again asks Composio"
         finally:
             http.shutdown()
             thread.join()
-    assert len(probes) == 2, "the refresh reuses the initial lookup after persisting defaults"
     rows = {row["id"]: row for row in refreshed["integrations"]}
     # Connected and unset: defaults to Composio.
     assert rows["github"]["binding"] == {"source": "composio"} and rows["github"]["composio_status"] == "connected"
@@ -900,7 +908,7 @@ def test_connecting_a_declared_toolkit_saves_its_binding(campaign, monkeypatch):
     before = path.read_bytes()
     probes = []
 
-    def check(_root, slugs):
+    def check(_root, slugs, **_):
         probes.append(slugs)
         assert path.read_bytes() == before
         return True, {"slack": True}, None
@@ -930,7 +938,7 @@ def test_connecting_a_declared_toolkit_saves_its_binding(campaign, monkeypatch):
     assert safe_load(path.read_text()) == {"id": "test", "integrations": ["gmail", "slack"],
                                           "integration_connections": {"gmail": None, "composio": {"source": "composio",
                                                                                                   "integrations": ["slack"]}}}
-    monkeypatch.setattr(server, "query_campaign_composio", lambda _root, slugs: (True, {"slack": True}, None))
+    monkeypatch.setattr(server, "query_campaign_composio", lambda _root, slugs, **_: (True, {"slack": True}, None))
     [_, slack] = server.campaign_tool_connections(root, "test")["integrations"]
     assert slack["explicit"] and not slack["applied"]
 

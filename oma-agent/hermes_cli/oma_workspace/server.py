@@ -41,9 +41,9 @@ from tools.mcp_approved_http import DIRECT_MCP_ENV_PREFIX, POLICY_KEY, load_endp
 from . import DEFAULT_WORKSPACE_PORT
 from .calendar import publication_calendar
 from .channels import ChannelSettingsError, read_channel_settings, update_channel_settings
-from .custom_mcp import MCPCheckError, check_tools, toolkit_connections
+from .custom_mcp import MCPCheckError, check_tools
 from . import integration_bindings as bindings
-from . import external_mcp, managed_mcp, model_catalog, provider_auth
+from . import composio_status, external_mcp, managed_mcp, model_catalog, provider_auth
 from . import previews, task_trace, wordpress_brand
 from .dashboard import request_local_dashboard
 from .errors import WorkspaceError, reply_with
@@ -84,7 +84,6 @@ COMPOSIO_HEADERS = ("x-api-key", "x-consumer-api-key")
 
 INTEGRATION_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 CUSTOM_MCP_PROBE = Lock()
-COMPOSIO_STATUS_PROBE = Lock()
 CAMPAIGN_MODES = ("approve", "control", "yolo")
 
 
@@ -1931,13 +1930,13 @@ def read_saved_campaign(root, campaign_id):
         return parse_record(source, campaign_id)
 
 
-def campaign_tool_connections(root, campaign_id, edit_lock=None):
-    """Report each integration's source and status.
+def campaign_tool_connections(root, campaign_id, edit_lock=None, *, fresh=False):
+    """Report each integration's source and status. ``fresh`` asks Composio again instead of a cached answer.
 
     With ``edit_lock``, an integration that has no saved source and whose Composio toolkit has an
     active connection defaults to Composio: the binding is saved like a Change source choice.
     """
-    result = _campaign_tool_connections(root, campaign_id)
+    result = _campaign_tool_connections(root, campaign_id, fresh=fresh)
     if edit_lock is None or not result["configured"]:
         return result
     defaults = [row["id"] for row in result["integrations"]
@@ -1976,7 +1975,7 @@ def default_composio_bindings(root, campaign_id, keys, edit_lock):
     return saved_any
 
 
-def _campaign_tool_connections(root, campaign_id, *, probe=None):
+def _campaign_tool_connections(root, campaign_id, *, probe=None, fresh=False):
     with editable_record(root, "campaigns", campaign_id) as (_, source, _):
         data = parse_record(source, campaign_id)
     try:
@@ -1997,7 +1996,7 @@ def _campaign_tool_connections(root, campaign_id, *, probe=None):
     # Check every mapped toolkit, not only the rows already routed through Composio, so the
     # console can show which tools are connected in Composio before a source is chosen.
     slugs = sorted({catalog[key]["composio"] for key in effective if catalog.get(key, {}).get("composio")})
-    configured, connections, error = query_campaign_composio(root, slugs) if probe is None else probe
+    configured, connections, error = query_campaign_composio(root, slugs, fresh=fresh) if probe is None else probe
     instant = composio_instant(slugs) if configured else {}
     rows = []
     for key, selected in effective.items():
@@ -2109,24 +2108,12 @@ def update_campaign_integrations(root, campaign_id, request, edit_lock):
     return persist_integration_connection(root, campaign_id, edit_lock, revised, key, None, None, None)
 
 
-def query_campaign_composio(root, slugs):
+def query_campaign_composio(root, slugs, *, fresh=False):
     composio, key = composio_credentials(root)
     if not key:
         return False, {}, None
-    if not slugs:
-        return True, {}, None
-    # Leave time for the 20-second probe and local I/O within the Console's 25-second read deadline.
-    if not COMPOSIO_STATUS_PROBE.acquire(timeout=2):
-        return True, {}, "Another Composio connection check is running. Try again in a moment."
-    try:
-        names = {item["composio"].lower(): item.get("name") for item in integration_catalog().values() if item.get("composio")}
-        found = toolkit_connections(composio["url"], {composio["header"]: key}, [slug.lower() for slug in slugs], names=names)
-    except MCPCheckError as error:
-        return True, {}, str(error)
-    finally:
-        COMPOSIO_STATUS_PROBE.release()
-    # A toolkit Composio didn't report on has no active connection.
-    return True, {slug: found.get(slug.lower(), False) for slug in slugs}, None
+    connections, error = composio_status.lookup(composio["url"], {composio["header"]: key}, slugs, fresh=fresh)
+    return True, connections, error
 
 
 def preflight_integration_binding(root, campaign, key, binding, check_current):
@@ -2157,9 +2144,13 @@ def preflight_integration_binding(root, campaign, key, binding, check_current):
             if not slug:
                 raise ValueError("This integration does not have a Composio toolkit.")
             configured, statuses, error = query_campaign_composio(root, [slug])
-            if configured and statuses.get(slug) is not True and composio_instant([slug]).get(slug):
-                # Instant toolkits run on the Composio balance without a connected account.
-                return None, None
+            if configured and statuses.get(slug) is not True:
+                if composio_instant([slug]).get(slug):
+                    # Instant toolkits run on the Composio balance without a connected account.
+                    return None, None
+                if not error:
+                    # Choosing Composio usually follows signing in, which a cached answer predates.
+                    configured, statuses, error = query_campaign_composio(root, [slug], fresh=True)
             if not configured or error or statuses.get(slug) is not True:
                 raise ValueError(error or "Connect the selected toolkit in Composio before choosing it here.")
         if source == "external-mcp":
@@ -2958,9 +2949,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = update_campaign_integration_connection(self.server.root, connection[1], request, self.server.edit_lock,
                                                                   external_admin=accepted)
             elif connection_refresh:
-                if request != {}:
+                if request not in ({}, {"fresh": True}):
                     raise WorkspaceError(422, "Refresh campaign tools without supplying connection settings.")
-                result = campaign_tool_connections(self.server.root, path[2], self.server.edit_lock)
+                result = campaign_tool_connections(self.server.root, path[2], self.server.edit_lock, fresh=bool(request))
             elif activity:
                 result = campaign_agent_activity(self.server.root, activity[1], request)
             elif task:

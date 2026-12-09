@@ -6,7 +6,7 @@
 
 "use client";
 
-import { useActionState, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useActionState, useEffect, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check } from "lucide-react";
@@ -16,6 +16,7 @@ import { Cushion, objects, type HarborTone } from "@/components/design-system";
 import { ToolLogo } from "@/components/tool-logo";
 import { composioConnectUrl, localAppPreview, toolConnected, toolStep, toolVia, toolWay, type ToolWay } from "@/lib/campaign-tools-view";
 import { readToolsLaterCookie, toolsLaterCookieValue } from "@/lib/tools-later";
+import { useCampaignTools } from "@/lib/use-campaign-tools";
 import type { CampaignConfigurationResult, CampaignToolConnections, IntegrationBinding, ToolIntegration } from "@/lib/server/agent-workspace";
 
 type Save = typeof saveCampaignIntegrationConnectionAction;
@@ -34,37 +35,9 @@ export function CampaignConnect({ campaign, initial, save, remove, startRun }: {
   startRun: StartRun;
 }) {
   const router = useRouter();
-  const [status, setStatus] = useState<{ data?: CampaignToolConnections; loading: boolean; error?: string }>(
-    { data: initial, loading: !initial });
-  const current = useRef<AbortController>(null);
-
-  // Refreshing lets the agent save a Composio account that's already connected, so a returning user lands on a tick.
-  const refresh = useCallback(async () => {
-    current.current?.abort();
-    const controller = new AbortController();
-    current.current = controller;
-    setStatus((previous) => ({ ...previous, loading: true, error: undefined }));
-    try {
-      const response = await fetch(`/api/campaigns/${encodeURIComponent(campaign.id)}/tools`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal: controller.signal,
-      });
-      if (!response.ok) throw new Error("tools");
-      const data: CampaignToolConnections = await response.json();
-      if (!controller.signal.aborted) setStatus({ data, loading: false });
-    } catch {
-      if (!controller.signal.aborted) {
-        setStatus((previous) => ({ ...previous, loading: false, error: "Couldn’t check the tools. Check that oma-agent is running, then try again." }));
-      }
-    }
-  }, [campaign.id]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => void refresh(), 0);
-    // Coming back from signing in elsewhere checks again.
-    const again = () => { if (!document.hidden) void refresh(); };
-    document.addEventListener("visibilitychange", again);
-    return () => { clearTimeout(timer); current.current?.abort(); document.removeEventListener("visibilitychange", again); };
-  }, [refresh]);
+  // The page checked on the server, so the first check here is when the person comes back or asks.
+  const { status, refresh, expectSignIn } = useCampaignTools(campaign.id, initial,
+    "Couldn’t check the tools. Check that oma-agent is running, then try again.");
 
   const { data } = status;
   const rows = data?.integrations ?? [];
@@ -97,7 +70,7 @@ export function CampaignConnect({ campaign, initial, save, remove, startRun }: {
         {!data && status.loading && <p className="cnx-note" role="status">Checking the campaign’s tools…</p>}
         {status.error && (
           <p className="cnx-problem" role="alert">{status.error}
-            <button type="button" className="ds-quiet-link" onClick={() => void refresh()}>Try again</button></p>
+            <button type="button" className="ds-quiet-link" onClick={() => void refresh(true)}>Try again</button></p>
         )}
 
         {rows.length > 0 && data && (
@@ -106,7 +79,8 @@ export function CampaignConnect({ campaign, initial, save, remove, startRun }: {
             <div className="cnx-cards">
               {rows.map((row, index) => (
                 <ConnectCard key={row.id} row={row} status={data} tone={tones[index % tones.length]} campaignId={campaign.id}
-                  revision={revision} busy={status.loading} save={save} remove={remove} refresh={refresh} />
+                  revision={revision} busy={status.loading} save={save} remove={remove} refresh={refresh}
+                  expectSignIn={expectSignIn} />
               ))}
             </div>
           </section>
@@ -160,9 +134,9 @@ function StartControl({ campaign, revision, startRun, onStarted }: {
   );
 }
 
-function ConnectCard({ row, status, tone, campaignId, revision, busy, save, remove, refresh }: {
+function ConnectCard({ row, status, tone, campaignId, revision, busy, save, remove, refresh, expectSignIn }: {
   row: ToolIntegration; status: CampaignToolConnections; tone: HarborTone; campaignId: string; revision?: string;
-  busy: boolean; save: Save; remove: Remove; refresh: () => Promise<void>;
+  busy: boolean; save: Save; remove: Remove; refresh: (fresh?: boolean) => Promise<void>; expectSignIn: () => void;
 }) {
   const local = localAppPreview(row);
   const canSelf = row.local && local.state !== "unsupported";
@@ -222,6 +196,7 @@ function ConnectCard({ row, status, tone, campaignId, revision, busy, save, remo
     if (step.binding) void choose(step.binding);
     if (step.composio) {
       window.open(composioConnectUrl(row), "_blank", "noopener,noreferrer");
+      expectSignIn();
       setSignedOut(true);
     }
   }
@@ -253,7 +228,7 @@ function ConnectCard({ row, status, tone, campaignId, revision, busy, save, remo
         </Cushion>
       )}
       {!done && signedOut && way === "connect" && (
-        <button type="button" className="cnx-again" disabled={busy} onClick={() => void refresh()}>
+        <button type="button" className="cnx-again" disabled={busy} onClick={() => void refresh(true)}>
           {busy ? "Checking…" : "I’ve signed in · Check again"}
         </button>
       )}

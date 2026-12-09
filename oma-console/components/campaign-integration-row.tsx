@@ -42,12 +42,14 @@ function composioStatus(status: CampaignToolConnections, toolkit: string | null,
 }
 
 const stateLabels = {
-  connected: "Connected", unsynced: "Not synced yet", attention: "Needs attention", missing: "Not connected", off: "Not used",
+  connected: "Connected", attention: "Needs attention", missing: "Not connected", off: "Not used",
 } as const;
 
-export function CampaignIntegrationRow({ row, status, campaignId, revision, disabled, refresh }: {
+export function CampaignIntegrationRow({ row, status, campaignId, revision, disabled, refresh, expectSignIn }: {
   row: ToolIntegration; status: CampaignToolConnections; campaignId: string; revision?: string;
-  disabled: boolean; refresh: () => void;
+  disabled: boolean; refresh: (fresh?: boolean) => void;
+  /** Called when the person goes to Composio to sign in, so coming back asks Composio afresh. */
+  expectSignIn?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [selection, setSelection] = useState<ToolSourceSelection>({ source: "" });
@@ -76,17 +78,17 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
   const state = toolState(row, status);
   const step = state === "attention" || state === "missing" ? toolStep(row, status, campaignId, toolWay(row)) : undefined;
   const [signedOut, setSignedOut] = useState(false);
-  const detail = state === "off" ? `Set to no connection${row.applied ? "" : ". Sync so the agents stop using it"}.`
-    : state === "unsynced" ? `${toolVia(row, status)}. Sync so the agents use it.`
+  const detail = state === "off" ? "Set to no connection."
     : step ? (current?.source === "external-mcp" && externalState ? `${externalState}.` : step.note)
       : toolVia(row, status);
 
   /** Takes the row's own next step: save the source it names, open Composio to sign in, or check again. */
   async function act() {
     if (!step) return;
-    if (step.check) return refresh();
+    if (step.check) return refresh(true);
     if (step.composio) {
       window.open(composioConnectUrl(row), "_blank", "noopener,noreferrer");
+      expectSignIn?.();
       setSignedOut(true);
     }
     if (!step.binding || !canEdit || !revision || saving.current) return;
@@ -210,7 +212,7 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
         </span>
       </div>
       {signedOut && step?.composio && !editing && (
-        <button type="button" className="set-again" disabled={disabled} onClick={refresh}>I’ve signed in · Check again</button>
+        <button type="button" className="set-again" disabled={disabled} onClick={() => refresh(true)}>I’ve signed in · Check again</button>
       )}
       {row.composio_instant && composioConnected !== true && status.configured && !editing && current?.source !== "composio"
         && <InstantSetupGuide summary="Turn on Composio Instant to use this tool" />}
@@ -238,8 +240,9 @@ export function CampaignIntegrationRow({ row, status, campaignId, revision, disa
           </select>
         </label>
         <p className="campaign-integration-confirm">
-          {hasSavedSource ? `${row.applied ? "Current source" : "Saved source"}: ${currentSource}.` : "No source chosen."} No connection
-          prevents automatic Composio selection without revoking account authorization. Use Sync tools to apply source changes.
+          {hasSavedSource ? `Current source: ${currentSource}.` : "No source chosen."} No connection
+          prevents automatic Composio selection without revoking account authorization. Changes reach the agents
+          automatically.
         </p>
         {source === "oma-managed" && <div className="campaign-integration-preview">
           <strong>{row.name}</strong>

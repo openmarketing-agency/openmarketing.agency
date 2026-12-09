@@ -17,7 +17,7 @@ import { CampaignTools } from "@/components/campaign-tools";
 import { HarborWord, Cushion, type HarborTone } from "@/components/design-system";
 import { WorkspaceAnalytics } from "@/components/workspace-analytics";
 import { campaignLifecycleLabel } from "@/components/workspace-records";
-import type { CampaignKanbanStatus, SavedCampaign } from "@/lib/server/agent-workspace";
+import type { CampaignKanbanStatus, CampaignToolConnections, SavedCampaign } from "@/lib/server/agent-workspace";
 
 // The URL names stay as they were, so links the agent builds (?view=overview for the plan) keep working.
 const views = ["progress", "overview", "analytics", "agents", "tools", "settings", "activity"] as const;
@@ -40,6 +40,7 @@ export function CampaignDetail({
   agentNames,
   tone,
   waiting,
+  tools,
 }: {
   campaign: SavedCampaign;
   kanban: CampaignKanbanStatus;
@@ -53,6 +54,8 @@ export function CampaignDetail({
   tone: HarborTone;
   /** How many drafts wait for approval, shown on the Overview tab. */
   waiting: number;
+  /** The page's check of the campaign's tools, which the Setup tab starts from. */
+  tools?: CampaignToolConnections;
 }) {
   const query = useSearchParams();
   const router = useRouter();
@@ -175,7 +178,7 @@ export function CampaignDetail({
       </>}
       {(view === "tools" || view === "settings") && (
         <div className="set-page">
-          <CampaignTools key={campaign.id} campaign={campaign} disabled={pausing || runPending || blocked} />
+          <CampaignTools key={campaign.id} campaign={campaign} initial={tools} disabled={pausing || runPending || blocked} />
           {configuration ? <>
             <CampaignSettings key={configuration.mode ?? "approve"} campaignId={campaign.id} configuration={configuration}
               firstStart={!installed} canStart={!blocked && !runPending} running={running} />

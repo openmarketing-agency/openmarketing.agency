@@ -42,10 +42,12 @@ export async function POST(request: Request, { params }: RouteContext<"/api/camp
     } catch {
       return json({ error: "Malformed JSON." }, 400);
     }
-    if (input === null || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 0) {
+    const fresh = input !== null && typeof input === "object" && !Array.isArray(input)
+      && Object.keys(input).length === 1 && "fresh" in input && input.fresh === true;
+    if (!fresh && (input === null || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 0)) {
       return json({ error: "Refresh campaign tools without supplying connection settings." }, 422);
     }
-    return json(await refreshCampaignToolConnections(id));
+    return json(await refreshCampaignToolConnections(id, fresh));
   } catch (error) {
     if (error instanceof ApiError) return json({ error: error.message }, error.status);
     if (error instanceof WorkspaceRequestError && [400, 404, 409, 422, 429, 502].includes(error.status) &&

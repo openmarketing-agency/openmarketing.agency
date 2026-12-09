@@ -620,12 +620,17 @@ export async function readCampaignToolConnections(id: string): Promise<CampaignT
   return parseCampaignToolConnections(await workspaceRequest(`/workspace/campaigns/${id}/tool-connections`));
 }
 
-/** Refresh source status and let the agent save eligible connection defaults. */
-export async function refreshCampaignToolConnections(id: string): Promise<CampaignToolConnections> {
+/**
+ * Refresh source status and let the agent save eligible connection defaults. The agent reuses a recent Composio answer;
+ * `fresh` asks Composio again, for Check again and coming back from signing in.
+ */
+export async function refreshCampaignToolConnections(id: string, fresh = false): Promise<CampaignToolConnections> {
   if (!workspaceId.safeParse(id).success) throw new WorkspaceRequestError(404, "Campaign not found.");
   try {
-    return parseCampaignToolConnections(await workspaceRequest(`/workspace/campaigns/${id}/tool-connections`, {}, "POST"));
+    return parseCampaignToolConnections(await workspaceRequest(`/workspace/campaigns/${id}/tool-connections`, fresh ? { fresh } : {}, "POST"));
   } catch (error) {
+    // An agent from before the cache always asks Composio, and turns down the fresh flag.
+    if (fresh && error instanceof WorkspaceRequestError && error.status === 422) return refreshCampaignToolConnections(id);
     if (error instanceof WorkspaceRequestError &&
         (error.status === 405 || (error.status === 404 && error.message === "Unknown workspace request."))) {
       return readCampaignToolConnections(id);
