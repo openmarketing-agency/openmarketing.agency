@@ -47,6 +47,7 @@ _SEED_FIELDS = (
     ("approvals", "approvers"),
     ("approvals", "mcp_reload_confirm"),
     ("approvals", "destructive_slash_confirm"),
+    ("approvals", "deny"),
     ("_config_version",),
     ("kanban", "orchestrator_profile"),
     ("plugins", "enabled"),

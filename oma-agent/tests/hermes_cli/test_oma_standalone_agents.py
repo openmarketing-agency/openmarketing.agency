@@ -397,7 +397,7 @@ def test_sync_applies_only_saved_settings_to_the_owning_profile(tmp_path, monkey
 
     assert set(sync_standalone_agent(tmp_path, role)["updated"]) == {
         "model", "mcp_servers", "_oma_managed_mcp_servers", "agent.enabled_toolsets", "agent.disabled_toolsets",
-        "agent.reasoning_effort", "SOUL.md",
+        "agent.reasoning_effort", "SOUL.md", "approvals.deny",
     }
     applied = read_user_config_raw(native / "config.yaml")
     assert applied["model"] == settings["model"]
@@ -438,7 +438,7 @@ def test_standalone_sync_saves_explicit_env_and_tracks_names(tmp_path, monkeypat
     seed_standalone_agents(tmp_path)
     target = tmp_path / "oma" / "agents" / "maintenance" / "config.yaml"
     values = {"EXTRA_TOOL_TOKEN": "fixture-explicit-value"}
-    assert sync_standalone_agent(tmp_path, "maintenance", env=values)["updated"] == ["agent.enabled_toolsets", "env"]
+    assert sync_standalone_agent(tmp_path, "maintenance", env=values)["updated"] == ["agent.enabled_toolsets", "approvals.deny", "env"]
     assert sync_standalone_agent(tmp_path, "maintenance", env={})["updated"] == []
     assert load_env_file(ops / ".env") == values
     assert not (tmp_path / ".env").exists()
@@ -469,7 +469,7 @@ def test_sync_updates_and_prunes_managed_packages_without_touching_unrelated_ski
     local.mkdir(parents=True)
     (local / "SKILL.md").write_text("---\nname: personal\n---\nKeep me", encoding="utf-8")
     atomic_config_replace(record, {**config, "oma_skills": ["social-strategy"]})
-    assert sync_standalone_agent(tmp_path, "default")["updated"] == ["agent.enabled_toolsets", "oma_skills"]
+    assert sync_standalone_agent(tmp_path, "default")["updated"] == ["agent.enabled_toolsets", "approvals.deny", "oma_skills"]
     installed = tmp_path / "skills" / "social-strategy"
     assert (starter / "SKILL.md").read_bytes() == starter_bytes
     assert (installed / "SKILL.md").read_bytes() == (bundle / "SKILL.md").read_bytes()
@@ -515,7 +515,7 @@ def test_legacy_inventory_does_not_own_or_hide_starters(tmp_path, monkeypatch):
     inventory.write_text(json.dumps({"owned": {"oma-brand": "oma-brand"}, "pruned": ["oma-agents"]}), encoding="utf-8")
 
     assert json.loads(skills_tool.skill_view("oma-agents", preprocess=False))["success"]
-    assert sync_standalone_agent(tmp_path, "default")["updated"] == ["agent.enabled_toolsets", "oma_skills"]
+    assert sync_standalone_agent(tmp_path, "default")["updated"] == ["agent.enabled_toolsets", "approvals.deny", "oma_skills"]
     assert json.loads(inventory.read_text(encoding="utf-8")) == {"owned": {}, "pruned": []}
     assert starter.read_text(encoding="utf-8").endswith("Keep my edits")
 

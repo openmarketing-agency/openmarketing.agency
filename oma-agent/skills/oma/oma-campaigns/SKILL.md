@@ -99,6 +99,7 @@ Only when requested. Read back `status <id>` and verify the installation, board,
 
 ## Pitfalls
 
+- Campaign agents render and inspect pages with `browser_exec`, which runs OMA's packaged Chromium. They never start the operator's installed browsers (Google Chrome, Safari, Edge, Brave, Firefox) from `terminal`: OMA blocks those commands, and each launch would interrupt the operator with a macOS keychain dialog.
 - The examples are not installable templates. A play's role list, cadence, and prerequisites are drafting inputs, not new campaign fields.
 - Editing goals or plans does not authorize running work or changing the installed roster or schedules.
 - After adding or removing an installed campaign's tools, revise the plan steps that depend on them with `plan-tools` and `plan-save` in the same turn; change goals only when the user asks.

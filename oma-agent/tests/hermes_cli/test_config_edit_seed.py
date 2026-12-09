@@ -123,6 +123,7 @@ def test_starter_config_applies_oma_policy(tmp_path, monkeypatch, entry):
     from agent.skill_commands import build_auto_load_prompt
     from hermes_cli.config_defaults import DEFAULT_CONFIG
     from hermes_cli.config_effective import load_user_config_effective
+    from hermes_cli.config_home import OMA_DENIED_COMMANDS
     from hermes_cli.profiles import create_profile
     from hermes_cli.tools_config import _get_platform_tools
     from model_tools import get_tool_definitions
@@ -221,6 +222,8 @@ def test_starter_config_applies_oma_policy(tmp_path, monkeypatch, entry):
             "approvers": ["*"],
             "mcp_reload_confirm": False,
             "destructive_slash_confirm": False,
+            # OMA agents never start the operator's installed browsers.
+            "deny": list(OMA_DENIED_COMMANDS),
         },
         "_config_version": DEFAULT_CONFIG["_config_version"],
     }

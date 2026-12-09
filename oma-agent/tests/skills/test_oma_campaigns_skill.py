@@ -1459,6 +1459,39 @@ def test_campaign_sync_applies_each_roles_toolsets_without_replacing_native_sect
     assert json.loads(capsys.readouterr().out)["updated_agents"] == []
 
 
+def test_campaign_sync_keeps_agents_off_the_operators_installed_browsers(bundle, capsys):
+    from unittest import mock
+
+    from hermes_cli.config_home import OMA_DENIED_COMMANDS
+    from hermes_cli.config import atomic_config_replace, read_user_config_raw
+    from hermes_cli.oma_campaigns.sync import main as sync
+    from tools import approval_context, approval_floors
+
+    home, _, main = bundle
+    assert main(["install", "demo"]) == 0
+    capsys.readouterr()
+    native = home / "profiles" / "demo__worker" / "config.yaml"
+    before = read_user_config_raw(native)
+    before.setdefault("approvals", {})["deny"] = ["rm -rf /data*"]
+    atomic_config_replace(native, before)
+    assert sync(["demo"]) == 0
+    capsys.readouterr()
+    deny = read_user_config_raw(native)["approvals"]["deny"]
+    # The operator's own rules stay first; OMA's are added once.
+    assert deny == ["rm -rf /data*", *OMA_DENIED_COMMANDS]
+    assert sync(["demo"]) == 0
+    assert json.loads(capsys.readouterr().out)["updated_agents"] == []
+
+    with mock.patch.object(approval_context, "_get_approval_config", return_value={"deny": deny}):
+        blocked = approval_floors._match_user_deny_rule
+        assert blocked('"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --dump-dom file:///p.html')
+        assert blocked('open -a "Google Chrome" https://example.com')
+        # OMA's packaged browser lives outside /Applications and stays usable.
+        assert not blocked('"/x/tools/chromium-1248/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/'
+                           'Google Chrome for Testing" --headless=new')
+        assert not blocked("curl -s https://example.com/ | head")
+
+
 @pytest.mark.parametrize(("role", "policy", "error_field"), [
     ("worker", {"enabled_toolsets": "file"}, "agent.enabled_toolsets"),
     ("orchestrator", {"disabled_toolsets": ["kanban"]}, "kanban"),

@@ -6,7 +6,7 @@ from pathlib import Path
 from agent.secret_scope import _is_global_env
 from agent.skill_utils import parse_config_string_list
 from hermes_cli.config import cfg_get, validate_env_var_name_for_write
-from hermes_cli.config_home import OMA_BASE_TOOLSETS, OMA_CAMPAIGN_SKILL, OMA_EAGER_TOOLSETS
+from hermes_cli.config_home import OMA_BASE_TOOLSETS, OMA_CAMPAIGN_SKILL, OMA_DENIED_COMMANDS, OMA_EAGER_TOOLSETS
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.source import _member, campaign_role_id, read_mapping
 from hermes_constants import VALID_REASONING_EFFORTS
@@ -149,6 +149,10 @@ def enforce_toolset_baseline(
         ("tools", "tool_search", "enabled"): "on",
         ("tools", "tool_search", "eager_toolsets"): list(OMA_EAGER_TOOLSETS),
     }
+    deny = cfg_get(config, "approvals", "deny", default=[])
+    deny = deny if isinstance(deny, list) else []
+    if missing_deny := [glob for glob in OMA_DENIED_COMMANDS if glob not in deny]:
+        policy[("approvals", "deny")] = [*deny, *missing_deny]
     for path, value in policy.items():
         config = _write_toolset_leaf(config, path, value, context)
     return config
@@ -167,7 +171,7 @@ def apply_toolset_settings(
         if value != cfg_get(native, *path, default=_OMITTED):
             native = _write_toolset_leaf(native, path, value, context)
     native = enforce_toolset_baseline(native, context, orchestrator=orchestrator, campaign_id=campaign_id)
-    updated = [".".join(path) for path in _TOOLSET_SETTINGS
+    updated = [".".join(path) for path in (*_TOOLSET_SETTINGS, ("approvals", "deny"))
                if cfg_get(native, *path, default=_OMITTED) != cfg_get(before, *path, default=_OMITTED)]
     return native, updated
 
