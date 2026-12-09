@@ -105,7 +105,7 @@ function render(publications: CampaignPublication[], missingTools: { id: string;
 test("shows what needs the reviewer: missing tools, listing questions and the draft deck", () => {
   const html = render([blog, xReply, redditReply, asking("d-g2", "g2", ["Year founded"]), listed],
     [{ id: "bing-webmaster-tools", name: "Bing Webmaster Tools" }]);
-  assert.match(html, /<strong>Bing Webmaster Tools isn’t connected<\/strong>[^]*?href="\/campaigns\/launch\/connect"[^>]*>Connect</);
+  assert.match(html, /<strong>Bing Webmaster Tools isn’t connected<\/strong><span>Connect it, or remove it from the campaign, to start or resume\.<\/span>[^]*?href="\/campaigns\/launch\/connect"[^>]*>Connect</);
   assert.match(html, /Publisher needs a few details<\/strong><span>It filled what it found on presenton\.ai\.<\/span><\/div><span class="cmp-dq-count">1 needed<\/span>/);
   assert.match(html, /<li class="cmp-dq-dir" data-state="done">Product Hunt<em>Listed<\/em><\/li>/);
   assert.match(html, /<label for="[^"]+">Year founded<span class="cmp-dq-tag">Needed<\/span><\/label>/);

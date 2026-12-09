@@ -1,13 +1,14 @@
 /**
- * The step before a campaign first starts: connect every tool the campaign needs. Once they're all connected, or once
- * the campaign has started (running or paused), it goes on to the campaign, which connects tools from its Setup tab.
+ * The step before a campaign first starts: connect every tool the campaign needs, or remove the ones it shouldn't use.
+ * Once they're all connected, or once the campaign has started (running or paused), it goes on to the campaign, which
+ * connects tools from its Setup tab.
  */
 
 import { Suspense } from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
-import { changeCampaignRunAction, saveCampaignIntegrationConnectionAction } from "@/app/actions/workspace";
+import { changeCampaignRunAction, saveCampaignIntegrationConnectionAction, updateCampaignToolAction } from "@/app/actions/workspace";
 import { CampaignConnect } from "@/components/campaign-connect";
 import { Loading } from "@/components/ui";
 import { unconnectedTools } from "@/lib/campaign-tools-view";
@@ -54,6 +55,6 @@ async function Connect({ params }: Props) {
         // A started campaign went on to its page above.
         installed: false, running: false,
       }}
-      save={saveCampaignIntegrationConnectionAction} startRun={changeCampaignRunAction} />
+      save={saveCampaignIntegrationConnectionAction} remove={updateCampaignToolAction} startRun={changeCampaignRunAction} />
   );
 }

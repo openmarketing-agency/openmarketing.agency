@@ -1,6 +1,7 @@
 /**
  * Connect a campaign's tools before it starts. Each tool is a card: connect it through Composio, run it on your own
- * server, or keep the External MCP it already uses. Every tool is needed; Start opens once they are all connected.
+ * server, or keep the External MCP it already uses. A tool the campaign shouldn't use is removed from it; every tool
+ * that stays is needed, and Start opens once they are all connected.
  */
 
 "use client";
@@ -10,7 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check } from "lucide-react";
 
-import type { changeCampaignRunAction, saveCampaignIntegrationConnectionAction } from "@/app/actions/workspace";
+import type { changeCampaignRunAction, saveCampaignIntegrationConnectionAction, updateCampaignToolAction } from "@/app/actions/workspace";
 import { Cushion, objects, type HarborTone } from "@/components/design-system";
 import { ToolLogo } from "@/components/tool-logo";
 import { composioConnectUrl, localAppPreview, toolConnected, toolStep, toolVia, toolWay, type ToolWay } from "@/lib/campaign-tools-view";
@@ -18,16 +19,18 @@ import { readToolsLaterCookie, toolsLaterCookieValue } from "@/lib/tools-later";
 import type { CampaignConfigurationResult, CampaignToolConnections, IntegrationBinding, ToolIntegration } from "@/lib/server/agent-workspace";
 
 type Save = typeof saveCampaignIntegrationConnectionAction;
+type Remove = typeof updateCampaignToolAction;
 type StartRun = typeof changeCampaignRunAction;
 export type ConnectCampaign = { id: string; name: string; revision?: string; installed: boolean; running: boolean };
 
 /** Each card's ring, in turn. */
 const tones: HarborTone[] = ["peach", "lilac", "sky", "mint", "lemon"];
 
-export function CampaignConnect({ campaign, initial, save, startRun }: {
+export function CampaignConnect({ campaign, initial, save, remove, startRun }: {
   campaign: ConnectCampaign;
   initial?: CampaignToolConnections;
   save: Save;
+  remove: Remove;
   startRun: StartRun;
 }) {
   const router = useRouter();
@@ -67,10 +70,10 @@ export function CampaignConnect({ campaign, initial, save, startRun }: {
   const rows = data?.integrations ?? [];
   const connected = data ? rows.filter((row) => toolConnected(row, data)) : [];
   const ready = Boolean(data) && connected.length === rows.length;
-  const missing = data ? rows.filter((row) => !toolConnected(row, data)) : [];
 
-  // Remember the choice, so opening this campaign goes straight to it; its Tools tab still lists what's missing.
-  function continueWithout() {
+  // Remember the choice, so opening this campaign goes straight to it. It can't start until its tools are connected or
+  // removed; its Overview lists what's missing and its Setup tab connects it.
+  function setUpLater() {
     document.cookie = toolsLaterCookieValue(readToolsLaterCookie(document.cookie), campaign.id);
     router.push(`/campaigns/${campaign.id}`);
   }
@@ -103,7 +106,7 @@ export function CampaignConnect({ campaign, initial, save, startRun }: {
             <div className="cnx-cards">
               {rows.map((row, index) => (
                 <ConnectCard key={row.id} row={row} status={data} tone={tones[index % tones.length]} campaignId={campaign.id}
-                  revision={revision} busy={status.loading} save={save} refresh={refresh} />
+                  revision={revision} busy={status.loading} save={save} remove={remove} refresh={refresh} />
               ))}
             </div>
           </section>
@@ -121,9 +124,7 @@ export function CampaignConnect({ campaign, initial, save, startRun }: {
           </>
         )}
         {!ready && (data || status.error) && (
-          <button type="button" className="cnx-later" onClick={continueWithout}>
-            {missing.length === 1 ? `Continue without ${missing[0].name}` : "Continue without them"}
-          </button>
+          <button type="button" className="cnx-later" onClick={setUpLater}>Set up later</button>
         )}
       </main>
     </div>
@@ -159,19 +160,39 @@ function StartControl({ campaign, revision, startRun, onStarted }: {
   );
 }
 
-function ConnectCard({ row, status, tone, campaignId, revision, busy, save, refresh }: {
+function ConnectCard({ row, status, tone, campaignId, revision, busy, save, remove, refresh }: {
   row: ToolIntegration; status: CampaignToolConnections; tone: HarborTone; campaignId: string; revision?: string;
-  busy: boolean; save: Save; refresh: () => Promise<void>;
+  busy: boolean; save: Save; remove: Remove; refresh: () => Promise<void>;
 }) {
   const local = localAppPreview(row);
   const canSelf = row.local && local.state !== "unsupported";
   const canConnect = Boolean(row.composio);
   const [way, setWay] = useState<ToolWay>(toolWay(row));
   const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
   const [error, setError] = useState<string>();
   const done = toolConnected(row, status);
   const name = row.name;
+
+  // A tool the campaign shouldn't use leaves it, so it no longer stands between the campaign and Start.
+  async function removeTool() {
+    if (!revision || saving) return;
+    if (!window.confirm(`Remove ${name} from this campaign? The agents won’t use it, and you can add it again from Setup.`)) return;
+    setSaving(true);
+    setRemoving(true);
+    setError(undefined);
+    try {
+      const result = await remove(campaignId, row.id, "remove", revision);
+      if (result.staged) await refresh();
+      else setError(result.error ?? `Couldn’t remove ${name}. Try again.`);
+    } catch {
+      setError(`Couldn’t remove ${name}. Try again.`);
+    } finally {
+      setSaving(false);
+      setRemoving(false);
+    }
+  }
 
   async function choose(binding: IntegrationBinding) {
     if (!revision || saving) return false;
@@ -228,7 +249,7 @@ function ConnectCard({ row, status, tone, campaignId, revision, busy, save, refr
         <Cushion asChild tone="navy" className="cnx-go"><Link href={step.href}>{step.label}</Link></Cushion>
       ) : (
         <Cushion type="button" tone="navy" className="cnx-go" disabled={saving || busy || !revision} onClick={act}>
-          {saving ? <span className="ds-ring" style={{ "--ring-size": "16px" } as CSSProperties} aria-hidden="true" /> : step?.label}
+          {saving && !removing ? <span className="ds-ring" style={{ "--ring-size": "16px" } as CSSProperties} aria-hidden="true" /> : step?.label}
         </Cushion>
       )}
       {!done && signedOut && way === "connect" && (
@@ -236,6 +257,9 @@ function ConnectCard({ row, status, tone, campaignId, revision, busy, save, refr
           {busy ? "Checking…" : "I’ve signed in · Check again"}
         </button>
       )}
+      <button type="button" className="cnx-remove" disabled={saving || busy || !revision} onClick={() => void removeTool()}>
+        {removing ? "Removing…" : "Remove from campaign"}
+      </button>
       {error && <p className="cnx-card-problem" role="alert">{error}</p>}
     </article>
   );

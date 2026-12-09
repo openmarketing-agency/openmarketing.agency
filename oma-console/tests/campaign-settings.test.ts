@@ -124,14 +124,14 @@ test("saves a campaign's YAML settings, then POSTs only the requested credential
     .error ?? "", /Sign in to OpenAI Codex first/);
   assert.ok((await saveCampaignConfiguration("seo", { ...input, provider: "custom", baseUrl: "" })).error);
   assert.equal(requests.length, 0);
-  // Invalid tool IDs block saving; unconnected integrations only warn when starting.
+  // Invalid tool IDs block saving; a tool that isn't connected blocks starting until it's connected or removed.
   integrationConfigInvalid = true;
   assert.match((await saveCampaignConfiguration("seo", input)).error ?? "", /unique campaign integration IDs/);
   integrationConfigInvalid = false;
   missingConnection = true;
   const unconnected = await changeCampaignRunState("seo", { revision: inputRevision, state: "resumed" });
-  assert.equal(unconnected.error, undefined);
-  assert.match(unconnected.warning ?? "", /Hacker News/);
+  assert.match(unconnected.error ?? "", /^Connect Hacker News before starting, or remove it/);
+  assert.equal(unconnected.synced, undefined);
   requests.length = 0;
   missingConnection = false;
   const saved = await saveCampaignConfiguration("seo", { ...input, composioUrl: "https://unrelated.example.test/mcp" });

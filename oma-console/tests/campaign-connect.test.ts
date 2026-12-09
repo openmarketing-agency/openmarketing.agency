@@ -47,7 +47,7 @@ function renderConnect(props: Partial<ComponentProps<typeof CampaignConnect>> & 
     value: { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: "test" },
   }, createElement(CampaignConnect, {
     campaign: { id: "launch", name: "Feature Tutorials", revision: "a".repeat(64), installed: false, running: false },
-    save: async () => ({ staged: true }), startRun: async () => ({}), ...props,
+    save: async () => ({ staged: true }), remove: async () => ({ staged: true }), startRun: async () => ({}), ...props,
   })));
 }
 
@@ -62,9 +62,10 @@ test("shows each needed tool with one way to connect it, and keeps Start shut un
   assert.match(html, /Ghost<\/strong><p class="cnx-caption">We set up Ghost on your own server\.<\/p><a [^>]*href="\/apps\?app=ghost&amp;intent=install&amp;campaign=launch"[^>]*>Install Ghost</);
   assert.doesNotMatch(html, /How to connect/, "a connected tool or a one-way tool has no switch");
   assert.match(html, /<span>1 of 3 connected<\/span>/);
-  assert.match(html, /<span class="cnx-start-idle" aria-disabled="true">Start campaign<\/span><button type="button" class="cnx-later">Continue without them<\/button>/);
+  assert.match(html, /<span class="cnx-start-idle" aria-disabled="true">Start campaign<\/span><button type="button" class="cnx-later">Set up later<\/button>/);
   assert.match(html, /src="\/design-system\/logos\/youtube\.svg"/);
-  assert.match(renderConnect({ initial: status([wordpress, youtube]) }), /class="cnx-later">Continue without YouTube</);
+  // Every card, connected or not, can take its tool off the campaign.
+  assert.equal(html.match(/<button type="button" class="cnx-remove">Remove from campaign<\/button>/g)?.length, 3);
 
   // A tool that works both ways starts on Connect; Self-host would use the app already running on the server.
   const both = renderConnect({ initial: status([{ ...wordpress, binding: null, explicit: false }]) });

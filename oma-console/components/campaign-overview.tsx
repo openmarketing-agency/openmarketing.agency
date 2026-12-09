@@ -260,7 +260,8 @@ function ToolsAlert({ href, tools }: { href: string; tools: { id: string; name: 
       <img className="ds-wake" src={objects.lifebuoy.src ?? undefined} alt="" aria-hidden="true" />
       <div>
         <strong>{tools.length === 1 ? `${names} isn’t connected` : `${names} aren’t connected`}</strong>
-        <span>{tools.length === 1 ? "Tasks that need it" : `${tools.map(({ name }) => name).join(", ")}. Tasks that need them`} may fail or give weaker results.</span>
+        <span>{tools.length === 1 ? "Connect it, or remove it from the campaign, to start or resume."
+          : `${tools.map(({ name }) => name).join(", ")}. Connect them, or remove them from the campaign, to start or resume.`}</span>
       </div>
       <Cushion asChild tone="navy" className="cmp-alert-go"><Link href={href}>Connect</Link></Cushion>
     </section>

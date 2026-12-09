@@ -154,10 +154,15 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   writes.length = 0;
   const model = { ...configuration, modelKey: "" };
   const unconnected = await saveCampaignConfiguration("demo", model, true);
-  assert.equal(unconnected.error, undefined, "a tool that isn't connected does not block start");
-  assert.match(unconnected.warning ?? "", /^Started without GitHub\. /);
-  assert.deepEqual(writes.splice(0).map(({ url }) => url), ["config", "sync", "deploy", "lifecycle"].map((part) => `${path}/${part}`));
+  assert.equal(unconnected.error, "Connect GitHub before starting, or remove it from the campaign’s tools.",
+    "every tool the campaign keeps must be connected to start");
+  assert.deepEqual(writes, [], "a blocked start changes nothing");
   assert.deepEqual(connectionCalls.splice(0), [{ method: "GET" }]);
+  // Removing the tool it doesn't want lets it start.
+  returned = { ...legacy, integrations: [integration] };
+  assert.equal((await saveCampaignConfiguration("demo", model, true)).deployed, true);
+  assert.deepEqual(writes.splice(0).map(({ url }) => url), ["config", "sync", "deploy", "lifecycle"].map((part) => `${path}/${part}`));
+  connectionCalls.length = 0;
   returned = { ...legacy, integrations: [integration, legacySuggestion] };
   assert.equal((await saveCampaignConfiguration("demo", model, true)).deployed, true, "legacy recommendations do not block start");
   assert.deepEqual(writes.splice(0).map(({ url }) => url), ["config", "sync", "deploy", "lifecycle"].map((part) => `${path}/${part}`));
@@ -172,6 +177,8 @@ test("reads tool sources without leaking unknown properties and stages only a ty
   assert.deepEqual(writes.splice(0), [{ method: "POST", url: `${path}/integration-connection`, body: disconnect }]);
   returned = { ...legacy, integrations: [{ ...integration, binding: null, effective_source: null, applied: true }] };
   const disconnected = await saveCampaignConfiguration("demo", model, true);
-  assert.equal(disconnected.deployed, true, "explicit disconnect is not a legacy MCP requirement");
-  assert.match(disconnected.warning ?? "", /^Started without WordPress\. /);
+  assert.match(disconnected.error ?? "", /^Connect WordPress before starting, or remove it/, "no connection is not a way to start without it");
+  assert.deepEqual(writes, []);
+  returned = { ...legacy, integrations: [] };
+  assert.equal((await saveCampaignConfiguration("demo", model, true)).deployed, true, "a campaign without tools starts");
 });

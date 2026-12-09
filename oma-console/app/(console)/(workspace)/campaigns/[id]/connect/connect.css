@@ -197,6 +197,20 @@
   text-underline-offset: 3px;
 }
 .cnx-again:hover { color: var(--ds-ink); }
+/* Quieter than the card's action: taking a tool off the campaign is the exception. */
+.cnx-remove {
+  align-self: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ds-body);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+.cnx-remove:hover:not(:disabled) { color: #a33a1a; text-decoration: underline; text-underline-offset: 3px; }
+.cnx-remove:disabled { cursor: default; opacity: 0.6; }
 .cnx-card-problem { margin: 0; color: #a33a1a; font-size: 13px; font-weight: 700; line-height: 1.4; }
 
 /* One pebble per tool, filled when it's connected. */
@@ -248,7 +262,7 @@
   .cnx-card:hover .cnx-ball, .cnx-object-shadow, .cnx-pebble[data-on] { animation: none; }
 }
 
-/* Continue without the missing tools: a quiet underlined choice under Start. */
+/* Set up later: a quiet underlined choice under Start that opens the campaign without starting it. */
 .cnx-later {
   margin-top: -12px;
   padding: 4px 2px;

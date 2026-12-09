@@ -143,7 +143,6 @@ export function CampaignDetail({
           ))}
         </div>
         {runResult.error && !runPending && <p className="cmp-problem" role="alert">{runResult.error}</p>}
-        {runResult.warning && !runResult.error && !runPending && <p className="cmp-warning" role="status">{runResult.warning}</p>}
         <nav className="cmp-tabs" aria-label="Campaign sections">
           {tabs.map(({ label, view: id, also, icon: Icon }) => {
             const current = view === id || Boolean(also?.includes(view));
