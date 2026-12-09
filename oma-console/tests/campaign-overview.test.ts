@@ -199,11 +199,11 @@ test("shows the campaign's blocked tasks with the reason and a reply, and held p
   assert.match(html, /<h2 id="cmp-blocked-h" class="cmp-h2">Blocked<\/h2><span class="cmp-count">4<\/span>/);
   assert.match(html, /<span class="cmp-block-who">Pia<span class="cmp-wchip" data-bad="">Blocked<\/span><\/span><strong class="cmp-block-title">Write the comparison page<\/strong>/);
   assert.match(html, new RegExp(`<p class="cmp-block-why">${reason.replace(/[.']/g, (c) => c === "." ? "\\." : "&#x27;")}<\/p>`));
-  assert.match(html, /href="\/tasks\?board=campaign-launch&amp;task=campaign-launch%2Ft_8f2a#task-detail"[^>]*>Open task</);
-  assert.match(html, />Unblock<\/button>/);
+  assert.match(html, /href="\/approvals\?task=campaign-launch%2Ft_8f2a"[^>]*>Answer in Approvals</);
+  assert.match(html, />Continue<\/button>/);
   assert.match(html, /IndieLineup needs its password[^]*?href="\/approvals\/launch\/l-pw"[^>]*>Add password</);
   assert.match(html, /2 more blocked tasks on the board\./);
-  assert.match(html, /href="\/tasks\?board=campaign-launch"[^>]*>See all tasks</);
+  assert.match(html, /href="\/approvals\?campaign=launch"[^>]*>Open in Approvals</);
 });
 
 test("holds the campaign's chat beside what needs the reviewer, with Ask for changes pointed at it", () => {

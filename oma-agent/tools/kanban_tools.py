@@ -421,6 +421,19 @@ def _require_dict_metadata(metadata: Any) -> None:
            f"metadata must be an object/dict, got {type(metadata).__name__}")
 
 
+def _block_options(value: Any, kind: Any) -> list[str] | None:
+    """The answers a ``needs_input`` block offers the human: 2-5 distinct one-line labels of at most 80 characters."""
+    if value is None:
+        return None
+    _check(kind == "needs_input", "options are only for kind='needs_input'; omit them for other blockers")
+    _check(isinstance(value, list) and all(isinstance(item, str) for item in value), "options must be a list of strings")
+    labels = [" ".join(_redact(item).split()) for item in value]
+    _check(2 <= len(labels) <= 5 and all(0 < len(label) <= 80 for label in labels),
+           "options must hold 2-5 labels of 1-80 characters each")
+    _check(len({label.casefold() for label in labels}) == len(labels), "options must be distinct")
+    return labels
+
+
 def _merge_artifacts(metadata: Any, artifacts: list[str]) -> dict:
     """Fold ``artifacts`` into ``metadata["artifacts"]`` (merged with, never overwriting, a
     list the worker passed manually). Artifacts ride inside metadata so the completed-event
@@ -490,6 +503,9 @@ def _task_summary_dict(kb, conn, task) -> dict[str, Any]:
 # --- Goal-mode judge gate ---
 
 _GOAL_MODE_BLOCK_ALLOWED_KINDS = frozenset({"dependency", "needs_input"})
+# The kinds a worker may pass: waiting on another task, or on a person. The board also accepts
+# ``capability``/``transient`` (CLI, older rows); OMA folds both into ``needs_input``.
+_TOOL_BLOCK_KINDS = _GOAL_MODE_BLOCK_ALLOWED_KINDS
 
 
 def _goal_judge_available() -> bool:
@@ -860,9 +876,9 @@ def _handle_block(args: dict, **kw) -> str:
         _require_text(args, "reason", "reason is required — explain what input you need"))
     user_summary = _user_summary(args)
     kind = args.get("kind")
+    _check(kind is None or kind in _TOOL_BLOCK_KINDS, f"kind must be one of {sorted(_TOOL_BLOCK_KINDS)} (or omit it)")
+    options = _block_options(args.get("options"), kind)
     with _board(args.get("board")) as (kb, conn):
-        _check(kind is None or kind in kb.VALID_BLOCK_KINDS,
-               f"kind must be one of {sorted(kb.VALID_BLOCK_KINDS)} (or omit it)")
         # The goal loop treats ANY blocked status as terminal, so kanban_block
         # would be an escape hatch around the completion judge: goal_mode tasks
         # may only block on genuine external blockers.
@@ -870,9 +886,8 @@ def _handle_block(args: dict, **kw) -> str:
         # kanban_block is a second exit path out of the goal loop — run_kanban_goal_loop() treats ANY
         # `blocked` status as terminal, identically to `done`, regardless of kind. Without this, a worker
         # that learns kanban_complete is gated can just call kanban_block(reason="anything") to escape the
-        # loop instead. Restrict goal_mode tasks to the kinds that represent a genuine external blocker the
-        # worker cannot resolve itself; `capability` and `transient` (or an unset kind) route back through
-        # kanban_complete, which the judge now gates.
+        # loop instead. Restrict goal_mode tasks to a typed kind (a genuine external blocker the worker
+        # cannot resolve itself); an unset kind routes back through kanban_complete, which the judge gates.
         task = kb.get_task(conn, tid)
         _check(not (task and task.goal_mode and kind not in _GOAL_MODE_BLOCK_ALLOWED_KINDS),
                f"goal_mode tasks can only block with kind in "
@@ -880,7 +895,7 @@ def _handle_block(args: dict, **kw) -> str:
                f"finished or cannot proceed for another reason, call kanban_complete instead — "
                f"the completion judge will evaluate it.")
         ok = kb.block_task(conn, tid, reason=reason, kind=kind, expected_run_id=_worker_run_id(tid),
-                           comment_author=_persisted_identity(), user_summary=user_summary)
+                           comment_author=_persisted_identity(), user_summary=user_summary, options=options)
         _check(ok, f"could not block {tid} (unknown id or not in running/ready)")
         landed_kind = kb.get_task(conn, tid).block_kind
         extra: dict = {"block_kind": landed_kind}

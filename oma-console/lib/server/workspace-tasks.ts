@@ -49,6 +49,15 @@ export async function unblockWorkspaceTask(board: string, id: string) {
   return z.object({ status: z.string() }).parse(await workspaceRequest(taskPath(board, id), { action: "unblock" }, "POST"));
 }
 
+/** A person's answer to a blocked task, a picked option or their own instructions, then the task carries on. */
+export type BlockedTaskAnswer = { option: number } | { body: string };
+
+export async function answerWorkspaceTask(board: string, id: string, blockEvent: number, answer: BlockedTaskAnswer, author: string) {
+  const request = "option" in answer ? { action: "choose", option: answer.option } : { action: "answer", body: answer.body };
+  return z.object({ status: z.string(), answer: z.string() })
+    .parse(await workspaceRequest(taskPath(board, id), { ...request, author, blockEvent }, "POST"));
+}
+
 const traceStep = z.object({
   kind: z.enum(["thinking", "message", "tool", "result"]), name: z.string().max(80).optional(),
   text: z.string().max(8000), at: z.number().nullable().optional(),

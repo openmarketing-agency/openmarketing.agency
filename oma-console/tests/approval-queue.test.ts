@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import Module, { createRequire } from "node:module";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -17,6 +17,34 @@ function render(element: ReactElement) {
   }, element));
 }
 
+/** The queue with its server actions stubbed: they need a request, and the test renders without one. */
+function loadQueue(t: TestContext) {
+  const require = createRequire(import.meta.url);
+  const stubs: Record<string, Record<string, unknown>> = {
+    "../app/actions/workspace.ts": { updateCampaignPublicationAction: async () => ({}) },
+    "../app/actions/tasks.ts": { answerBlockedTask: async () => ({}), unblockTask: async () => ({}) },
+  };
+  const loaded = ["../app/(console)/(workspace)/approvals/approval-queue.tsx", "../app/(console)/(workspace)/approvals/blocked-tasks.tsx"]
+    .map((path) => require.resolve(path));
+  const originals = Object.entries(stubs).map(([path, exports]) => {
+    const resolved = require.resolve(path);
+    const original = require.cache[resolved];
+    const stub = new Module(resolved);
+    stub.exports = exports;
+    stub.loaded = true;
+    require.cache[resolved] = stub;
+    return [resolved, original] as const;
+  });
+  t.after(() => {
+    for (const [resolved, original] of originals) {
+      if (original) require.cache[resolved] = original;
+      else delete require.cache[resolved];
+    }
+    for (const path of loaded) delete require.cache[path];
+  });
+  return require(loaded[0]) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
+}
+
 function publication(id: string, status: CampaignPublication["status"], text: string): CampaignPublication {
   return {
     id, revision: 2, status, platform: "linkedin", kind: "post", awaitingPublisher: false, createdAt: "2035-01-01T08:00:00+00:00",
@@ -27,20 +55,7 @@ function publication(id: string, status: CampaignPublication["status"], text: st
 }
 
 test("shows pending posts first with the full Markdown copy and the approval action in the review pane", (t) => {
-  const require = createRequire(import.meta.url);
-  const actionsPath = require.resolve("../app/actions/workspace.ts");
-  const queuePath = require.resolve("../app/(console)/(workspace)/approvals/approval-queue.tsx");
-  const original = require.cache[actionsPath];
-  const actions = new Module(actionsPath);
-  actions.exports = { updateCampaignPublicationAction: async () => ({}) };
-  actions.loaded = true;
-  require.cache[actionsPath] = actions;
-  t.after(() => {
-    if (original) require.cache[actionsPath] = original;
-    else delete require.cache[actionsPath];
-    delete require.cache[queuePath];
-  });
-  const { ApprovalQueue } = require(queuePath) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
+  const { ApprovalQueue, PublicationReview } = loadQueue(t);
   const html = render(createElement(ApprovalQueue, {
     groups: [{ id: "seo", name: "Retail search", skipped: 0, items: [
       publication("p1", "published", "Already live"),
@@ -61,7 +76,6 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.match(html, /aria-pressed="false">Exact text/);
   assert.match(html, /class="ds-cushion publication-edit" type="button"><svg[^]*?<\/svg>Edit<\/button>/, "a pending post can be reworded");
 
-  const { PublicationReview } = require(queuePath) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
   const wordpress = publication("wp", "published", "Exact body");
   const review = render(createElement(PublicationReview, {
     campaignId: "seo", publication: { ...wordpress, platform: "wordpress",
@@ -152,20 +166,7 @@ test("shows pending posts first with the full Markdown copy and the approval act
 });
 
 test("asks for missing listing details and shows the publisher's tab when a CAPTCHA needs a person", (t) => {
-  const require = createRequire(import.meta.url);
-  const actionsPath = require.resolve("../app/actions/workspace.ts");
-  const queuePath = require.resolve("../app/(console)/(workspace)/approvals/approval-queue.tsx");
-  const original = require.cache[actionsPath];
-  const actions = new Module(actionsPath);
-  actions.exports = { updateCampaignPublicationAction: async () => ({}) };
-  actions.loaded = true;
-  require.cache[actionsPath] = actions;
-  t.after(() => {
-    if (original) require.cache[actionsPath] = original;
-    else delete require.cache[actionsPath];
-    delete require.cache[queuePath];
-  });
-  const { ApprovalQueue, PublicationReview } = require(queuePath) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
+  const { ApprovalQueue, PublicationReview } = loadQueue(t);
   const listing = { ...publication("listing", "failed", "Approved copy"), platform: "tracxn-com", kind: "directory-listing" as const,
     account: { id: "listings@product.example", displayName: "", handle: "", avatar: "" } };
   const asking = { ...listing, needsInput: { message: "Tracxn needs the founding date.", questions: ["Founding date (month and year)"] } };
@@ -194,20 +195,7 @@ test("asks for missing listing details and shows the publisher's tab when a CAPT
 });
 
 test("asks the reviewer to choose a connected account when none matches the brand", (t) => {
-  const require = createRequire(import.meta.url);
-  const actionsPath = require.resolve("../app/actions/workspace.ts");
-  const queuePath = require.resolve("../app/(console)/(workspace)/approvals/approval-queue.tsx");
-  const original = require.cache[actionsPath];
-  const actions = new Module(actionsPath);
-  actions.exports = { updateCampaignPublicationAction: async () => ({}) };
-  actions.loaded = true;
-  require.cache[actionsPath] = actions;
-  t.after(() => {
-    if (original) require.cache[actionsPath] = original;
-    else delete require.cache[actionsPath];
-    delete require.cache[queuePath];
-  });
-  const { PublicationReview } = require(queuePath) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
+  const { PublicationReview } = loadQueue(t);
   const base = publication("ig", "pending_approval", "New colours are here");
   const choosing = render(createElement(PublicationReview, {
     campaignId: "social", publication: { ...base, platform: "instagram", account: { id: "", displayName: "", handle: "", avatar: "" },
@@ -232,20 +220,7 @@ test("asks the reviewer to choose a connected account when none matches the bran
 });
 
 test("filters drafts by campaign and platform and draws each in its platform's own look", (t) => {
-  const require = createRequire(import.meta.url);
-  const actionsPath = require.resolve("../app/actions/workspace.ts");
-  const queuePath = require.resolve("../app/(console)/(workspace)/approvals/approval-queue.tsx");
-  const original = require.cache[actionsPath];
-  const actions = new Module(actionsPath);
-  actions.exports = { updateCampaignPublicationAction: async () => ({}) };
-  actions.loaded = true;
-  require.cache[actionsPath] = actions;
-  t.after(() => {
-    if (original) require.cache[actionsPath] = original;
-    else delete require.cache[actionsPath];
-    delete require.cache[queuePath];
-  });
-  const { ApprovalQueue, PublicationReview } = require(queuePath) as typeof import("../app/(console)/(workspace)/approvals/approval-queue");
+  const { ApprovalQueue, PublicationReview } = loadQueue(t);
   const tweet = { ...publication("x1", "pending_approval", "Self-hosting guide: https://presenton.ai/docs/self-host/a-very-long-path"),
     platform: "x", account: { id: "1", displayName: "Presenton", handle: "presentonai", avatar: "" },
     target: { providerId: "9", url: "https://x.com/dana_ships/status/9", author: "@dana_ships", text: "is there an AI slide generator?" } };
@@ -286,4 +261,28 @@ test("filters drafts by campaign and platform and draws each in its platform's o
   const article = render(createElement(PublicationReview, { campaignId: "social", publication: {
     ...publication("g1", "pending_approval", "## Setup\n\nRun it **locally**."), platform: "ghost", content: { title: "Local LLM slides", text: "## Setup\n\nRun it **locally**.", media: [] } } }));
   assert.match(article, /aria-label="Preview as a blog article"[^]*<h3>Local LLM slides<\/h3>[^]*<strong>locally<\/strong>/, "a blog renders its Markdown");
+});
+
+test("lists blocked tasks above the drafts with their offered answers, own instructions and Continue", (t) => {
+  const { ApprovalQueue } = loadQueue(t);
+  const blockedTask = (id: string, campaign: { id: string; name: string } | undefined, options: string[]) => ({
+    board: "campaign-launch", boardName: "Launch week", id, title: `Pick for ${id}`, assignee: "launch__writer",
+    reason: "Which logo should the launch post use?", comments: [], createdAt: 1, ...(campaign && { campaign }),
+    block: { event: 4, options },
+  });
+  const launch = { id: "launch", name: "Product Launch" };
+  const blocked = { items: [blockedTask("t1", launch, ["Use the blue logo", "Use the green logo"]), blockedTask("t2", undefined, [])], more: 1 };
+  const html = render(createElement(ApprovalQueue, { groups: [], blocked, focusTask: "campaign-launch/t1" }));
+  assert.match(html, /3 blocked tasks are waiting for you/);
+  assert.match(html, /Tasks waiting on you <span class="aq-chip-n" data-hot="true">3<\/span>/);
+  assert.match(html, /data-focused="true"[^]*?Pick for t1/, "the linked task is marked");
+  assert.match(html, /role="group" aria-label="Answers the task offers">[^]*?>Use the blue logo<\/button>[^]*?>Use the green logo<\/button>/);
+  assert.match(html, />Send and continue<\/button>/);
+  assert.match(html, />Continue<\/button>/);
+  assert.doesNotMatch(html, /Unblock/, "the person continues a task; they don't unblock it");
+  assert.match(html, /<span>Product Launch<\/span>[^]*?<span>Launch week<\/span>/, "a task's campaign, or its board when none owns it");
+  assert.doesNotMatch(html, /No drafts yet/, "blocked tasks are something to do");
+
+  const filtered = render(createElement(ApprovalQueue, { groups: [], blocked, campaign: "other" }));
+  assert.match(filtered, /Pick for t1/, "a campaign the queue doesn't list shows every blocked task");
 });

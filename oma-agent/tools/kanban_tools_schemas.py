@@ -178,13 +178,13 @@ KANBAN_BLOCK_SCHEMA = _schema(
         "Stop work on this task and route it according to WHY you're stuck. "
         "Set ``kind`` to say which: 'dependency' (waiting on another task — "
         "goes to todo and auto-resumes when that task finishes, no human "
-        "needed), 'needs_input' (you need a human decision/answer), "
-        "'capability' (a hard wall: no access, missing credentials, an action "
-        "no agent can do), or 'transient' (a flaky failure that may clear). "
+        "needed) or 'needs_input' (only a person can move it on: a decision, "
+        "an answer, access or credentials, or an action no agent can do). "
         "``reason`` is shown to the human on the board. If a task keeps "
         "getting unblocked and re-blocked for the same reason, it is "
         "auto-escalated to triage. Use for genuine blockers only — don't "
-        "block on things you can resolve yourself."
+        "block on things you can resolve yourself, and retry a flaky "
+        "failure instead of blocking on it."
     ),
     {
         "task_id": _prop("string", _DESC_TASK_ID_DEFAULT),
@@ -196,12 +196,23 @@ KANBAN_BLOCK_SCHEMA = _schema(
         "user_summary": _prop("string", _DESC_USER_SUMMARY + " Saved on the blocker comment for every block kind."),
         "kind": {
             "type": "string",
-            "enum": ["dependency", "needs_input", "capability", "transient"],
+            "enum": ["dependency", "needs_input"],
             "description": (
                 "Why you're blocked. 'dependency' waits in todo and "
                 "resumes automatically when an incomplete parent finishes; "
                 "if no parent is open it is recorded as needs_input instead. "
-                "The others surface to a human. Omit only if none apply."
+                "'needs_input' surfaces to a human. Omit only if neither applies."
+            ),
+        },
+        "options": {
+            "type": "array",
+            "items": {"type": "string", "maxLength": 80},
+            "minItems": 2,
+            "maxItems": 5,
+            "description": (
+                "Only with kind='needs_input': the answers the human can pick from, as short labels "
+                "(e.g. ['Use the blue logo', 'Use the green logo']). Their pick resumes the task and "
+                "reaches you as a comment 'Chose: \"<label>\"'. Omit when the answer is open-ended."
             ),
         },
     },

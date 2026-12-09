@@ -8,7 +8,7 @@ import { maintenanceBoard } from "@/lib/incidents";
 import { requireAgentSetup } from "@/lib/server/agent-setup";
 import { WorkspaceRequestError } from "@/lib/server/agent-workspace";
 import { listWorkspaceTasks, readTaskRuns, readWorkspaceTask } from "@/lib/server/workspace-tasks";
-import { taskRunPath } from "@/lib/console-links";
+import { approvalsPath, blockedTaskPath, taskRunPath } from "@/lib/console-links";
 import { blockedReason, groupTasks, selectTaskBoard, selectTaskCard, taskHref, taskStatusLabel } from "@/lib/tasks";
 import { TaskActions } from "./task-actions";
 import { LocalTime } from "@/components/local-time";
@@ -52,7 +52,10 @@ async function Tasks({ searchParams }: { searchParams: Promise<Query> }) {
   const boards = await listWorkspaceTasks().catch(() => null);
   const filteredBoard = selectTaskBoard(boards ?? [], boardFilter);
   const visible = boardFilter === undefined ? boards ?? [] : filteredBoard ? [filteredBoard] : [];
-  const groups = groupTasks(visible);
+  const all = groupTasks(visible);
+  // Blocked tasks wait on a person, so they are answered in Approvals and left out of this list.
+  const groups = all.filter(({ status }) => status !== "blocked");
+  const blockedCount = all.find(({ status }) => status === "blocked")?.rows.length ?? 0;
   const total = groups.reduce((count, group) => count + group.rows.length, 0);
   const unread = visible.filter((board) => board.unavailable);
   const selection = selectTaskCard(boards ?? [], query.task, boardFilter);
@@ -82,6 +85,10 @@ async function Tasks({ searchParams }: { searchParams: Promise<Query> }) {
             </form>}
           </div>
           {unread.length > 0 && <p className="tasks-warning" role="status">Couldn’t load {unread.map((board) => board.name).join(", ")}. The list may be incomplete.</p>}
+          {blockedCount > 0 && <p className="tasks-warning" role="status">
+            {blockedCount} blocked {blockedCount === 1 ? "task waits" : "tasks wait"} for your answer.{" "}
+            <Link href={approvalsPath()}>Answer in Approvals</Link>
+          </p>}
           {query.task !== undefined && !selection && <p className="tasks-warning" role="status">Task not found on this board.</p>}
           <div className="tasks-layout">
             {hasSelection && selection && (
@@ -182,6 +189,7 @@ async function TaskPanel({ board, id, filter, boardName }: { board: string; id: 
           <div className="task-detail-section-body">
             {task.status === "blocked" && <div className="tasks-warning"><strong>Why it’s blocked</strong>
               <MarkdownContent className="doc-compact" text={blocker || (userSummary?.trim() || body ? "The task below says what it needs." : "No reason was recorded.")} />
+              <p><Link href={blockedTaskPath(board, id)}>Answer it in Approvals</Link></p>
             </div>}
             <KanbanBody body={body} userSummary={userSummary} className="doc-compact task-detail-text" originalLabel="Original task description" />
             {task.summary && task.summary !== body && task.summary !== blocker && (
@@ -211,7 +219,7 @@ async function TaskPanel({ board, id, filter, boardName }: { board: string; id: 
           </div>
         </details>
       </div>
-      <TaskActions key={`${board}/${id}`} board={board} id={id} blocked={task.status === "blocked"} status={task.status} />
+      <TaskActions key={`${board}/${id}`} board={board} id={id} status={task.status} />
     </>
   );
 }

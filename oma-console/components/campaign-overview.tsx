@@ -24,10 +24,10 @@ import {
   activityDays, draftLabels, listingAsk, publicationIssues, waitingForYou,
   type ActivityRow, type CampaignBlocker, type ListingAsk, type PublicationIssue,
 } from "@/lib/campaign-overview";
-import { approvalPath, campaignPath, campaignTasksPath } from "@/lib/console-links";
+import { approvalPath, approvalsPath, blockedTaskPath, campaignPath, campaignTasksPath } from "@/lib/console-links";
 import { taskTally } from "@/lib/campaign-task-groups";
 import { agentRole } from "@/lib/onboarding-progress";
-import { maxTaskComment, taskHref } from "@/lib/tasks";
+import { maxTaskComment } from "@/lib/tasks";
 import { useCampaignToolsContext, type CampaignToolsState } from "@/lib/use-campaign-tools-state";
 import type { CampaignPublication } from "@/lib/server/agent-publications";
 import type { CampaignKanbanStatus } from "@/lib/server/agent-workspace";
@@ -155,7 +155,7 @@ function Blocked({ campaignId, blockers, issues, agents, tasks }: {
         <img src={objects.lifebuoy.src ?? undefined} alt="" aria-hidden="true" className="cmp-head-art" style={{ height: 34 }} />
         <h2 id="cmp-blocked-h" className="cmp-h2">Blocked</h2>
         {count > 0 && <span className="cmp-count">{count}</span>}
-        {board && <Link className="cmp-link" href={taskHref(board)}>See all tasks</Link>}
+        {board && <Link className="cmp-link" href={approvalsPath(campaignId)}>Open in Approvals</Link>}
       </div>
       {blockers.error && <p className="cmp-problem" role="alert">{blockers.error}</p>}
       <ul className="cmp-blist">
@@ -227,7 +227,7 @@ function BlockedTask({ blocker, who, role, tasks }: { blocker: CampaignBlocker; 
             <textarea id={`${prefix}-reply`} name="reply" className="ds-input" rows={3} maxLength={maxTaskComment} required
               disabled={busy} autoFocus placeholder="Answer the question, or say what to do instead." />
             <div className="cmp-block-reply-go">
-              <Cushion type="submit" tone="navy" size="control" disabled={busy}>{busy ? "Sending…" : "Send and unblock"}</Cushion>
+              <Cushion type="submit" tone="navy" size="control" disabled={busy}>{busy ? "Sending…" : "Send and continue"}</Cushion>
               <button type="button" className="ds-quiet" disabled={busy} onClick={() => { setReplying(false); setError(""); }}>Cancel</button>
             </div>
           </form>
@@ -240,8 +240,8 @@ function BlockedTask({ blocker, who, role, tasks }: { blocker: CampaignBlocker; 
           <Cushion type="button" tone="navy" size="control" disabled={busy} onClick={() => setReplying(true)}>
             <MessageSquare size={15} strokeWidth={2.4} aria-hidden="true" />Reply</Cushion>
           <Cushion type="button" size="control" disabled={busy} onClick={() => void unblock()}>
-            {busy ? "Unblocking…" : "Unblock"}</Cushion>
-          <Link className="cmp-link" href={`${taskHref(board, { board, id })}#task-detail`}>Open task</Link>
+            {busy ? "Continuing…" : "Continue"}</Cushion>
+          <Link className="cmp-link" href={blockedTaskPath(board, id)}>Answer in Approvals</Link>
         </div>
       )}
     </li>

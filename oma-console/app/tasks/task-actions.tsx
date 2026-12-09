@@ -1,8 +1,8 @@
 "use client";
 
 import { startTransition, useActionState, useState } from "react";
-import { Archive, CircleCheck, Square, Unlock } from "lucide-react";
-import { commentOnTask, operateTask, unblockTask } from "@/app/actions/tasks";
+import { Archive, CircleCheck, Square } from "lucide-react";
+import { commentOnTask, operateTask } from "@/app/actions/tasks";
 import { maxTaskComment, type TaskActionResult } from "@/lib/tasks";
 import { Cushion } from "@/components/design-system";
 
@@ -37,41 +37,30 @@ function TaskOperations({ board, id, status, busy }: { board: string; id: string
   </div>;
 }
 
-export function TaskActions({ board, id, blocked, status }: { board: string; id: string; blocked: boolean; status: string }) {
+/** Comments and the owner's operations. A blocked task is answered and continued from Approvals. */
+export function TaskActions({ board, id, status }: { board: string; id: string; status: string }) {
   const [draft, setDraft] = useState("");
   const [comment, submitComment, posting] = useActionState(async (previous: TaskActionResult, form: FormData) => {
     const result = await commentOnTask(board, id, previous, form);
     if (result.message) setDraft("");
     return result;
   }, {});
-  const [unblock, submitUnblock, moving] = useActionState(unblockTask.bind(null, board, id), {});
   return (
     <div className="task-actions">
       <form action={submitComment}>
         <label htmlFor="task-comment">Add a comment</label>
         <textarea className="ds-input" id="task-comment" name="comment" rows={2} required maxLength={maxTaskComment}
-          value={draft} onChange={(event) => setDraft(event.target.value)} disabled={posting || moving}
+          value={draft} onChange={(event) => setDraft(event.target.value)} disabled={posting}
           placeholder="Share an update or explain what changed…" />
         <div className="task-action-buttons">
-          <Cushion type="submit" size="control" disabled={!draft.trim() || posting || moving}>
+          <Cushion type="submit" size="control" disabled={!draft.trim() || posting}>
             {posting ? "Posting…" : "Post comment"}
           </Cushion>
-          {blocked && <Cushion type="submit" tone="navy" size="control" form="task-unblock-form"
-            aria-describedby="task-unblock-help" disabled={moving || posting || Boolean(draft.trim())}>
-            <Unlock size={15} aria-hidden="true" />{moving ? "Unblocking…" : "Unblock task"}
-          </Cushion>}
         </div>
         {comment.error && <p className="ds-problem" role="alert">{comment.error}</p>}
         {comment.message && <p className="task-feedback" role="status">{comment.message}</p>}
       </form>
-      {blocked && <>
-        <form id="task-unblock-form" action={submitUnblock} />
-        <p className="task-feedback" id="task-unblock-help">{draft.trim() ? "Post or clear your comment before unblocking."
-          : "Open dependencies keep the task in To do."}</p>
-      </>}
-      {unblock.error && <p className="ds-problem" role="alert">{unblock.error}</p>}
-      {unblock.message && <p className="task-feedback" role="status">{unblock.message}</p>}
-      <TaskOperations board={board} id={id} status={status} busy={posting || moving} />
+      <TaskOperations board={board} id={id} status={status} busy={posting} />
     </div>
   );
 }

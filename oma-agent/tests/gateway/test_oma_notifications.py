@@ -416,7 +416,7 @@ async def test_busy_slash_lists_use_current_workspace_and_check_identity(workspa
     event = event_for(runner, home, "/blockers", thread="33")
     handled, reply = await runner._hm_busy_slash_or_photo(event, event.source, "busy")
     assert handled and "Choose the correct account." in reply
-    assert f"{CONSOLE}/tasks?task=default%2F{task}#task-detail" in reply
+    assert f"{CONSOLE}/approvals?task=default%2F{task}" in reply
 
     foreign_home = home / "profiles" / "other"
     with bind_profile_scope(foreign_home, hydrate_secrets=False):

@@ -18,7 +18,7 @@ from hermes_cli.oma_campaigns.install import _campaigns_dir
 from hermes_cli.oma_campaigns.publications import PublicationError, _campaign, _directory_terms
 from hermes_cli.oma_campaigns.storage import campaign_data_exists, connect_campaign_data
 from hermes_cli.oma_workspace.errors import WorkspaceError
-from hermes_cli.oma_workspace.links import approval_path, task_path
+from hermes_cli.oma_workspace.links import approval_path, blocked_task_path
 from hermes_cli.sqlite_safe_read import connect_tracked
 
 AttentionKind = Literal["approval", "blocker"]
@@ -201,7 +201,7 @@ def _task_item(conn: sqlite3.Connection, board: dict, task: kanban_db.Task) -> A
     return AttentionItem(
         (slug, task.id, event["id"] if event else 0),
         f"{_chat_text(task.title, 100) or task.id} ({slug})",
-        task_path(slug, task.id),
+        blocked_task_path(slug, task.id),
         _chat_text(reason, 160),
         board_name=_chat_text(board.get("name"), 80) or slug,
         list_label=label or task.id,
