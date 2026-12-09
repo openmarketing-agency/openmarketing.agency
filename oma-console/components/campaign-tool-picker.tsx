@@ -121,6 +121,7 @@ export function CampaignToolPicker({ campaignId, revision, added, disabled, onAd
               {tool.name}
               {tool.instant && <span className="ds-status" data-tone="good">Instant · no account needed</span>}
               {tool.local && <span className="ds-status">OMA local app</span>}
+              {!tool.connectable && <span className="ds-status" data-tone="warn">Needs your own credentials in Composio</span>}
             </strong>
             {tool.slug && <code className="campaign-tools-status">{tool.slug}</code>}
           </div>

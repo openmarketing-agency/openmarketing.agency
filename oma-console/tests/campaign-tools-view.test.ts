@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TriangleAlert } from "lucide-react";
 import { ToolsChip } from "../components/campaign-tool-sync";
-import { autoSyncDue, composioConnectUrl, connectionForSource, externalMcpChoices, localAppPreview, maxAutoSyncs, needsConnectStep, toolSourceOptions, toolState, toolStep, toolSyncNotice, toolsSummary, toolVia, toolWay } from "../lib/campaign-tools-view";
+import { autoSyncDue, composioConnectUrl, connectionForSource, customAuthGuide, externalMcpChoices, localAppPreview, maxAutoSyncs, needsConnectStep, toolSourceOptions, toolState, toolStep, toolSyncNotice, toolsSummary, toolVia, toolWay } from "../lib/campaign-tools-view";
 import type { CampaignToolConnections, SavedCampaign, ToolIntegration } from "../lib/server/agent-workspace";
 
 const deployment = { instance_id: "host-1", app_id: "wordpress", deployment_id: "site-1", state: "running", url: "https://blog.test/" };
@@ -136,6 +136,13 @@ test("names a tool's next step for each way of connecting it", () => {
   assert.deepEqual(toolStep(row, { configured: false, connections: {} }, "launch", "connect"),
     { note: "Add your Composio key in Settings to connect WordPress.", label: "Open Settings", href: "/settings#composio-url" });
   assert.equal(toolStep(row, status, "launch", "self").binding?.source, "oma-managed");
+  // Vercel has a Composio toolkit but no Composio-managed sign-in: the step explains the person's own credentials.
+  const vercel: ToolIntegration = { ...row, id: "vercel", name: "Vercel", local: false, composio: "vercel", deployments: [], connectable: false };
+  assert.deepEqual(toolStep(vercel, { configured: true, connections: {} }, "launch", "connect"), {
+    note: "Composio has no one-click sign-in for Vercel. Add your own Vercel credentials as a custom auth config in Composio, or remove Vercel from this campaign.",
+    label: "Add your own credentials", href: customAuthGuide,
+  });
+  assert.equal(toolStep(vercel, { configured: true, connections: { vercel: true } }, "launch", "connect").label, "Use Vercel");
   assert.equal(toolVia({ ...row, binding }, status), "Runs on your server · blog.test");
   assert.equal(toolVia({ ...row, binding: { source: "external-mcp", endpoint_id: "endpoint-1" } }, status), "Connected through Approved publisher");
   assert.equal(toolState({ ...row, binding }, status), "connected");

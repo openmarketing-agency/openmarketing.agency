@@ -598,6 +598,8 @@ const toolIntegration = z.object({
   composio_status: z.string().optional(),
   // Instant toolkits run on the Composio balance; they don't need a connected account.
   composio_instant: z.boolean().optional(),
+  // False when Composio has no managed sign-in for the toolkit and OMA no local app: it needs the person's own credentials.
+  connectable: z.boolean().optional(),
 }).transform((row) => row.id === "wordpress" && row.name.toLowerCase() === "wordpress" ? { ...row, name: "WordPress" } : row);
 export type ToolIntegration = z.infer<typeof toolIntegration>;
 const toolConnections = z.object({
@@ -686,6 +688,8 @@ async function campaignToolReadiness(campaign: SavedCampaign, start: boolean): P
 const catalogTool = z.object({
   id: workspaceId, slug: toolkitSlug.nullable(), name: z.string(), instant: z.boolean().default(false),
   local: z.boolean().optional(),
+  // Older agents don't report it; treat their tools as connectable.
+  connectable: z.boolean().default(true),
   logo: z.string().nullish().transform((value) => {
     const url = URL.parse(value ?? "");
     return url?.protocol === "https:" && !url.username && !url.password ? url.href : null;
