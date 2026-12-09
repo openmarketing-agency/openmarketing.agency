@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { CatalogHealthSample, CatalogObservation } from './catalog-health';
 import type { Incident, IncidentInput, ServiceEvidence, incidentJournal } from './incidents';
 import type { NativeAgentService } from './native-agent';
+import type { TunnelSample } from './tunnel-health';
 
 type Journal = ReturnType<typeof incidentJournal>;
 type CoreHealthSample = Readonly<Record<NativeAgentService, boolean>>;
@@ -11,6 +12,8 @@ type Observed = { bad: number; good: number; services: Map<string, number>;
 const fresh = (): Observed => ({ bad: 0, good: 0, services: new Map(), restarts: [] });
 export const dockerFailure = { source: 'infrastructure', target: 'docker', app_id: null, instance_id: null, deployment_id: null,
   evidence: { reason: 'docker_unavailable' } } as const satisfies IncidentInput;
+export const tunnelFailure = { source: 'infrastructure', target: 'tunnel', app_id: null, instance_id: null, deployment_id: null,
+  evidence: { reason: 'tunnel_unreachable' } } as const satisfies IncidentInput;
 const inspectState = new Set<ServiceEvidence['state']>(['running', 'exited', 'dead', 'created', 'restarting', 'paused', 'removing', 'missing']);
 const healthState = new Set<NonNullable<ServiceEvidence['health']>>(['healthy', 'unhealthy', 'starting', 'none']);
 const member = <T extends string>(set: ReadonlySet<T>, item: string): item is T => (set as ReadonlySet<string>).has(item);
@@ -47,6 +50,19 @@ export function incidentMonitor(journal: Journal, warn: (message: string) => voi
   let previous = new Map<string, Observed>(), instance = '';
   const core = new Map<string, { bad: number; good: number }>();
   let dockerMisses = 0, dockerHits = 0, publishing = false;
+  const tunnel = { bad: 0, good: 0 };
+  /** An incident needs an expected tunnel whose connector isn't ready and whose public addresses all fail. */
+  function observeTunnel(sample: TunnelSample | null, at = Date.now()) {
+    if (!sample) { tunnel.bad = tunnel.good = 0; return; }
+    if (!sample.expected) { tunnel.bad = tunnel.good = 0; journal.recover(tunnelFailure, at); return; }
+    if (sample.connector === 'ready' || sample.reachable) {
+      tunnel.bad = 0;
+      if (++tunnel.good >= 2) journal.recover(tunnelFailure, at);
+    } else if (sample.reachable === false) {
+      tunnel.good = 0;
+      if (++tunnel.bad >= 2) journal.record(tunnelFailure, at);
+    } else tunnel.bad = tunnel.good = 0; // Nothing public to prove; never open on the connector alone.
+  }
   function observeCore(sample: CoreHealthSample | null, at = Date.now()) {
     if (!sample) { core.clear(); return; }
     for (const [service, healthy] of Object.entries(sample)) {
@@ -105,10 +121,11 @@ export function incidentMonitor(journal: Journal, warn: (message: string) => voi
       warn('Maintenance board delivery is pending. Check the Maintenance profile and board, then run oma doctor.');
     } finally { publishing = false; }
   }
-  async function run({ signal, blocked, delivering = () => true, probe, probeCore, publish }: { signal: AbortSignal; blocked(): boolean;
+  async function run({ signal, blocked, delivering = () => true, probe, probeCore, probeTunnel, publish }: { signal: AbortSignal; blocked(): boolean;
     /** False while Maintenance is disabled: keep recording, but hand nothing to the Maintenance agent. */
     delivering?(): boolean;
     probe(): Promise<CatalogHealthSample | null>; probeCore(): Promise<CoreHealthSample>;
+    probeTunnel?(): Promise<TunnelSample>;
     publish(incident: Incident): Promise<string | null> }) {
     let nextSample = 0, nextPrune = 0;
     while (!signal.aborted) {
@@ -117,22 +134,23 @@ export function incidentMonitor(journal: Journal, warn: (message: string) => voi
           const at = Date.now();
           if (at >= nextSample) {
             nextSample = at + 30_000;
-            const [catalog, native] = await Promise.allSettled([probe(), probeCore()]);
+            const [catalog, native, edge] = await Promise.allSettled([probe(), probeCore(), probeTunnel?.() ?? Promise.resolve(null)]);
             if (signal.aborted) break;
             if (!blocked()) {
               observeCore(native.status === 'fulfilled' ? native.value : null, at);
               if (native.status === 'rejected') warn('OMA could not check native Agent API health. Run oma doctor.');
+              observeTunnel(edge.status === 'fulfilled' ? edge.value : null, at);
               if (catalog.status === 'fulfilled') observe(catalog.value, at);
               else unavailable(at);
-            } else { observe(null); observeCore(null); }
+            } else { observe(null); observeCore(null); observeTunnel(null); }
           }
           if (signal.aborted) break;
           if (!blocked() && delivering()) await deliver(publish);
           if (at >= nextPrune) { journal.prune(at); nextPrune = at + 60 * 60_000; }
-        } else { observe(null); observeCore(null); }
+        } else { observe(null); observeCore(null); observeTunnel(null); }
       } catch { warn('The OMA incident journal could not be updated. Check host storage and permissions.'); }
       await delay(5_000, undefined, { signal }).catch(() => {});
     }
   }
-  return { observe, observeCore, unavailable, deliver, run };
+  return { observe, observeCore, observeTunnel, unavailable, deliver, run };
 }

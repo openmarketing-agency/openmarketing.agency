@@ -9,7 +9,7 @@ const serviceName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/);
 export const incidentId = z.uuid();
 export const incidentTaskId = z.string().regex(/^t_[a-zA-Z0-9_-]{1,60}$/);
 const state = z.enum(['open', 'recovered']);
-const reason = z.enum(['unhealthy', 'exited', 'missing', 'restarting', 'dependency', 'starting', 'startup', 'restart_loop', 'restart_limit', 'docker_unavailable']);
+const reason = z.enum(['unhealthy', 'exited', 'missing', 'restarting', 'dependency', 'starting', 'startup', 'restart_loop', 'restart_limit', 'docker_unavailable', 'tunnel_unreachable']);
 const evidence = z.strictObject({ reason, services: z.array(z.strictObject({
   service: serviceName, state: z.enum(['running', 'exited', 'dead', 'created', 'restarting', 'paused', 'removing', 'missing', 'unknown']),
   health: z.enum(['healthy', 'unhealthy', 'starting', 'none']).optional(),
