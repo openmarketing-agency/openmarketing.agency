@@ -21,7 +21,7 @@ The same set of buyer questions is asked the same way every two weeks, and the t
 ## Definition of done
 - Every sample table states its denominator and its unmeasured results.
 - An answer asset has every claim sourced and the question it targets named.
-- A published asset is checked in the rendered page and submitted to Bing once; if Bing Webmaster Tools is still not connected after the 1-hour wait, the submission is recorded as skipped and the sitemap carries the URL.
+- A published asset is checked in the rendered page and submitted to Bing once; if Bing Webmaster Tools isn't connected, the submission is recorded as skipped and the sitemap carries the URL.
 - A handoff brief names the target, the evidence, the proposed change and how to verify it.
 
 ## Non-negotiables

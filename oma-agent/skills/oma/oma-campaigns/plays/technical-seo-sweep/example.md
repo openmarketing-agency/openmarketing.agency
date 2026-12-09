@@ -39,4 +39,4 @@ plans:
 ## First week
 - A dated baseline for 10 URLs, with the hero image on the home page and a blocking chat script named as the main bottlenecks.
 - The docs-host decision written for the operator, with both options and their redirect plan.
-- A list of the missing Bing property and the docs host's missing Search Console coverage, for **Campaign → Tools**.
+- A URL-prefix Search Console property for the docs host, verified through a meta tag in an approved pull request; Bing stays a one-line note because it isn't connected, and its data is marked unmeasured.

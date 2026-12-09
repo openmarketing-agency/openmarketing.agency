@@ -93,7 +93,7 @@ slots:
 kickoff:
   - {owner: technical-auditor, task: "Fix the URL sample from the search foundation and record a dated mobile page-speed baseline with the bottleneck for each template."}
   - {owner: technical-auditor, task: "Write the architecture and property decision for every host in the search foundation."}
-  - {owner: orchestrator, task: "Confirm which Search Console and Bing properties cover each host and list the missing ones for the operator."}
+  - {owner: orchestrator, task: "Confirm which Search Console and Bing properties cover each host; add and verify the missing ones through the connected tools, and note any that can't be added in the review."}
 
 plan:
   - Record the dated page-speed baseline on the fixed sample and decide where each content host should live.

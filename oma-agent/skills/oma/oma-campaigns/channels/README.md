@@ -13,26 +13,59 @@ Read-only discovery can identify the account or site, but cannot establish write
 - **New posts and replies:** Save one explicit destination per publication (and the original target for a reply), with its exact go-live time in `scheduled_at` (see [When it goes live](../references/social-publishing.md#when-it-goes-live)). Read back the saved revision and let OMA route it. The publisher delivers only the assigned, approved revision unchanged through the authorized connector and records the verified URL or receipt. If OMA reports a pending decision, do not deliver around it.
 - **Authorized live edits:** Apply only the requested changes and verify them without requesting new-publication approval.
 
+## Solve it before asking a person
+
+A campaign runs on its own. Before any question or Blocked card, work through these in order, and stop at the first that works:
+
+1. **Find it yourself.** Facts, edit pages, help and support pages, correction forms, support addresses and account settings are on the venue's site, the brand record, saved facts and the campaign's saves. Use `web_search`, `web_extract`, the browser and `read_file`. Never ask a person for something a page, file or connected tool can tell you.
+2. **Do it with what is connected.** Use the connected account, CMS, repository, mailbox or the directory account OMA keeps, including setting something up through it (such as adding and verifying a search property, below).
+3. **Let OMA's gates decide approval.** Save new public work through OMA (a publication or a pull request) and Approvals applies the campaign's mode. Never raise a card asking a person to "authorize", "confirm" or "approve" work: either OMA's workflow gates it, or the campaign's plan already authorizes it ([corrections](#corrections-to-the-brands-own-profiles-and-listings)).
+4. **Fall back and keep going.** Do the part you can, record what is unmeasured or skipped, and move to the next independent step.
+
+Only these are left for a person: signing in to connect an account, a password or other secret, a payment, a CAPTCHA puzzle (through the person step), a fact that would be false if guessed and that no source states (legal name, street address, phone), a pull request's merge decision, a destination the user named that can't be used, and an action no connected tool, API or permitted route can do. For those, block only that action, as below, and give the exact steps, text and files so it takes the person a minute.
+
 ## When only a person can unblock the work
 
 If the exact destination is inaccessible, conflicting, or still ambiguous after checking authorized sources, keep the useful work. For a new publication that cannot be routed, use `publications save` without `account` or account-choice options to keep it as an unrouted draft. It still needs `scheduled_at`: use the go-live time on the task. Record its ID and the intended target or restriction on the task, and update the same draft once resolved. For an edit, save the proposed change on the task. If delivery is already assigned, keep it tied to that revision and use OMA's reporting or retry path; never re-save or send elsewhere to get around a blocker.
 
 If the team cannot resolve the blocker, put only the affected action in **Blocked / Needs input** on its existing card. If that card can't isolate the blocked action, reuse or create one linked card for the same action and prerequisite, with a stable idempotency key. Include what was checked, the precise question or access action for the person who can resolve it, and a link to the draft, target, or relevant settings (for example, **Campaign → Tools** for a connection). Don't ask for secrets or duplicate a decision already waiting in OMA. Keep independent channels, drafting, and writing that doesn't require analytics moving. Neither route overrides permissions or platform, venue, or budget rules.
 
-## Don't wait on a missing connection
+## A missing connection is never a blocker
 
-A tool the operator hasn't connected, such as Bing Webmaster Tools, Search Console or analytics, is a gap to report, not a reason to stop. Ask once, keep working on everything else, and after 1 hour work with what is connected.
+A tool the operator hasn't connected, such as Search Console, Bing Webmaster Tools, analytics or a backlink provider, never blocks a card. The campaign's Overview and **Campaign → Tools** already show the person every declared tool that isn't connected, so don't create a card or ask for it.
 
-1. **Ask once, then keep going.** Block only the action that needs the connection, as above. Name the tool, say what it adds, and link **Campaign → Tools**. Don't wait on that card: queue the campaign's next independent steps in the same run, and don't make other cards depend on the blocked one.
-2. **Fall back after 1 hour.** On every run, the orchestrator checks the cards blocked only on a missing connection. If the tool is still not connected and nobody has answered 1 hour after the card was blocked, the orchestrator adds a `kanban_comment` with the fallback and unblocks the card with `kanban_unblock`. The assignee then does the action with the connected tools and its own `web`, `browser` and `file` tools. It records what the missing tool would have added as unmeasured or skipped and keeps the evidence it did gather. For example:
+1. **Fall back in the same run.** Do the action with the connected tools and your own `web`, `browser` and `file` tools, record what the missing tool would have added as unmeasured or skipped, and keep the evidence you did gather:
    - **No Search Console or Bing data:** use public search results and the bundled SEO helpers, and mark volumes and clicks as unmeasured.
    - **No Bing inbound links:** use `web_search`, `web_extract` and any connected backlink provider.
    - **No Bing URL submission:** rely on the sitemap and internal links, and note the submission as skipped.
    - **No analytics:** record the metric as unmeasured.
-3. **Don't ask again.** After the fallback, mention the missing connection in one line of the review note and the orchestrator's saves. Don't create another Blocked card for it unless the person asks or the plan changes.
-4. **Use it once it's connected.** When a later run finds the tool connected, queue the work it unlocks once. For example, backfill the baseline, submit the URLs published while it was missing, and start the measured series from that date.
+2. **Mention it once.** One line in the review note and the orchestrator's saves; never a Blocked card, and not again in later reviews.
+3. **Use it once it's connected.** When a later run finds the tool connected, queue the work it unlocks once: backfill the baseline, submit the URLs published meanwhile, and start the measured series from that date.
 
-The fallback never replaces a destination the user named, a publication's approval, a pull request's merge decision, a payment, a password or other secret, a write or send that needs the missing account (save the draft instead), or a play channel whose `fallback` is `none`. Those stay blocked until a person acts, and the work around them keeps moving.
+An older card already blocked only on a missing connection, or only on a person authorizing or confirming work the plan or Approvals already covers, is unblocked by the orchestrator with a `kanban_comment` saying what to do instead.
+
+### Add a missing search property yourself
+
+When Search Console or Bing Webmaster Tools is connected but no property covers a host the campaign works on, add it instead of asking:
+
+1. Find the toolkit's add-site, verification and sitemap actions with `COMPOSIO_SEARCH_TOOLS` scoped to that toolkit, and confirm each schema before calling it.
+2. Add a domain property only when the site's DNS is in reach. Otherwise add a URL-prefix property for the exact host (for example `https://www.example.com/`), which covers that host.
+3. Get the HTML meta-tag (or file) verification token and place it through the site's route: the connected CMS where its connector can set the site head or the SEO plugin's verification field, or a `pull-request` publication on the site's repository ([GitHub rules](github.md#pull-requests-go-through-approval)).
+4. Once the tag is live, verify the property, submit the sitemap, and start the baseline. In Bing, import the verified site from Search Console when the toolkit offers it; otherwise add and verify it the same way.
+
+Until the property verifies, keep the dated public sample and carry on; a property that can't be added this way is a note in the review, not a Blocked card.
+
+## Corrections to the brand's own profiles and listings
+
+Correcting the brand's own facts where the brand owns the profile or listing is authorized by the campaign's plan, so apply it without asking when all three hold:
+
+- the target is a profile, page or listing the brand owns and OMA can reach (a connected account, the directory account OMA keeps, or a self-serve edit page);
+- every new value comes from the brand record or the live site: name, description, category, links, pricing, address and phone, logo and avatar from `oma/brand/logos/`;
+- the change is in the campaign's plan, such as Authority's external profiles or AI Search's entity-consistency fixes.
+
+Find each venue's correction channel yourself, in this order: its edit page signed in with the account OMA keeps or the connected account; its own claim or correction form; then its support address from the help pages, written to from the connected mailbox with the exact correction and the brand's evidence. Read every change back and record it. Only an action no connected tool or route can do (for example, an Instagram bio, which has no API) becomes a person step, with the exact text and the file to upload.
+
+The rules above never replace a destination the user named, a publication's approval, a pull request's merge decision, a payment, a password or other secret, or a play channel whose `fallback` is `none`. A write or send that needs an account that isn't connected keeps its draft. The work around them keeps moving.
 
 Each social file also lists the formats and media the platform accepts, what to do when the platform says no, and how to handle public questions. OMA checks saved posts against `hermes_cli/oma_campaigns/schemas/platform-rules.json`; keep both in step. The [social publishing guide](../references/social-publishing.md) covers account choice, media sourcing and retries for every platform.
 

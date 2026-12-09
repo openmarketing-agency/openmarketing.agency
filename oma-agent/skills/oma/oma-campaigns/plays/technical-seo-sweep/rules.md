@@ -22,7 +22,7 @@ Search engines and AI crawlers reach every page that should rank, see the same c
 - The baseline is dated and reproducible on the same URLs.
 - Each finding is tied to URLs or a template and has a pass criterion.
 - A delivered fix is re-checked on the live site against its pass criterion, with before-and-after evidence.
-- A property gap names the host, the missing Search Console or Bing property, and the operator step under **Campaign → Tools**.
+- A property gap names the host and the missing Search Console or Bing property; the team adds and verifies it when the account is connected, and otherwise carries on with the public sample. Never a blocker.
 
 ## Non-negotiables
 - No change to the live site without a confirmed route and authority for that exact change; otherwise deliver a patch or fix brief.
