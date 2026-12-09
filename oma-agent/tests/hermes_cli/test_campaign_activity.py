@@ -146,3 +146,18 @@ def test_profile_runtime_log_reads_as_a_summary_unless_raw_is_asked_for(tmp_path
     assert read_activity(tmp_path, "demo", ["default", "demo__analyst"], None, {**request, "format": "raw"})["text"] == raw
     with pytest.raises(ValueError):
         read_activity(tmp_path, "demo", ["default", "demo__analyst"], None, {**request, "format": "html"})
+
+
+@pytest.mark.platforms("linux", "macos")
+def test_activity_feed_can_leave_out_log_files(wal_profile):
+    logs = wal_profile / "profiles" / "fixture__writer" / "logs"
+    logs.mkdir(parents=True)
+    for name in ("agent.log", "errors.log"):
+        (logs / name).write_text("2026-12-02 12:03:52,320 INFO agent: started\n")
+    profiles = ["default", "fixture__writer"]
+    everything = read_activity(wal_profile, "fixture", profiles, None, _SCOPE)["entries"]
+    assert {entry["kind"] for entry in everything} == {"session", "profile-log"}
+    work = read_activity(wal_profile, "fixture", profiles, None, {**_SCOPE, "sessions": True})["entries"]
+    assert [entry["ref"] for entry in work] == [_SESSION]
+    with pytest.raises(ValueError):
+        read_activity(wal_profile, "fixture", profiles, None, {**_SCOPE, "sessions": "yes"})

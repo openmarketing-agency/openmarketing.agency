@@ -261,6 +261,8 @@ def page(rows, offset, size):
 
 
 def entry_page(home, profiles, prefix, legacy, board, board_workspaces, query, partial):
+    # A feed of the agents' work asks for sessions only: runtime, cron and worker log files are for debugging.
+    logs_too = not query.get("sessions")
     items = []
     for profile in profiles:
         if query.get("agent") not in (None, profile):
@@ -275,7 +277,7 @@ def entry_page(home, profiles, prefix, legacy, board, board_workspaces, query, p
                     pass
                 except (OSError, sqlite3.Error):
                     partial = True
-                if profile != "default":
+                if profile != "default" and logs_too:
                     for category, logs in (("cron", job_logs), ("agent", profile_logs)):
                         if query.get("category") not in (None, category):
                             continue
@@ -292,7 +294,7 @@ def entry_page(home, profiles, prefix, legacy, board, board_workspaces, query, p
             continue
         except (OSError, ValueError):
             partial = True
-    if board and query.get("category") in (None, "worker") and not query.get("agent"):
+    if board and logs_too and query.get("category") in (None, "worker") and not query.get("agent"):
         try:
             items.extend(worker_logs(home, board))
         except FileNotFoundError:
@@ -555,4 +557,6 @@ def read_activity(home, campaign_id, profiles, board, request, partial=False):
             return read_detail(folder, profiles, prefix, legacy, board, workspaces, campaign_id, request)
         if request.get("kind") is not None or request.get("category") not in (None, *CATEGORIES):
             raise ValueError("Invalid activity category")
+        if request.get("sessions") not in (None, True, False):
+            raise ValueError("Invalid activity filter")
         return entry_page(folder, profiles, prefix, legacy, board, workspaces, request, partial)
