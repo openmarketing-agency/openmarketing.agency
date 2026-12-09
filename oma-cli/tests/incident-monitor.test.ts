@@ -97,6 +97,28 @@ test('native API incidents are debounced per service, handed to Maintenance, and
   expect(journal.due(210_000)?.incident).toMatchObject({ id: opened.id, state: 'recovered', task_id: 't_maintenance' });
 }));
 
+test('with Maintenance disabled the scan still records incidents but delivers nothing until it is enabled', () => fixture(async journal => {
+  const monitor = incidentMonitor(journal);
+  const gatewayDown = { ...healthyCore, gateway: false };
+  monitor.observeCore(gatewayDown, 1);
+  let published = 0;
+  const scan = (delivering: boolean, signal: AbortSignal) => monitor.run({ signal, blocked: () => false, delivering: () => delivering,
+    async probe() { return null; },
+    async probeCore() { return gatewayDown; },
+    async publish() { published++; return 't_gateway'; },
+  });
+  const quiet = new AbortController();
+  setTimeout(() => quiet.abort(), 200);
+  await scan(false, quiet.signal);
+  expect(published).toBe(0);
+  expect(journal.list().incidents).toEqual([expect.objectContaining({ target: 'gateway', state: 'open', delivery: 'pending', task_id: null })]);
+  const enabled = new AbortController();
+  setTimeout(() => enabled.abort(), 200);
+  await scan(true, enabled.signal);
+  expect(published).toBe(1);
+  expect(journal.list().incidents).toEqual([expect.objectContaining({ target: 'gateway', task_id: 't_gateway' })]);
+}));
+
 test('the scheduled scan can record and deliver a native API outage even when the catalog probe fails', () => fixture(async journal => {
   const monitor = incidentMonitor(journal);
   const gatewayDown = { ...healthyCore, gateway: false };

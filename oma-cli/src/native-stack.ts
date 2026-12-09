@@ -22,6 +22,7 @@ import { runPublicAccessVerification } from './public-access-check';
 import { readCatalogHealth, recoverCatalogContainers } from './catalog-health';
 import { incidentJournal, incidentSummary, type IncidentInput } from './incidents';
 import { catalogSubject, coreSubject, dockerFailure, incidentMonitor } from './incident-monitor';
+import { maintenanceEnabled, readMaintenanceSetting, setMaintenanceEnabled } from './maintenance-setting';
 import { dockerImagePlatform, installedBaseEnv, installedDocker, type NativeDockerPin } from './native-docker';
 import { run as runDocker } from './docker';
 import { progress, trackProgress, warning } from './progress';
@@ -40,7 +41,7 @@ import { compare, nativeRegistryManifest, nativeReleases, stageNativeAgent, veri
 export type StackTarget = 'agent' | 'console' | 'camofox';
 export type StackRow = { name: string; state: string; health: string };
 export type StackStatus = { version: string | null; ready: boolean; services: StackRow[]; credentials?: Record<string, string>;
-  incidents?: { open: number; pending: number; enabled: boolean } | { unavailable: true } };
+  incidents?: { open: number; pending: number; enabled: boolean; maintenance: boolean } | { unavailable: true } };
 type Container = { Service: string; State: string; Health?: string };
 type RuntimeArtifacts = Pick<NativeManifest, 'version' | 'images'> & { generation?: string };
 
@@ -397,6 +398,9 @@ export function nativeStack(dir: string, project: string, checkout = false) {
     const pin = readPin(oma);
     await verifyPin(pin);
     const monitoring = pin.settings.incidentMonitoring !== false;
+    // Read live so `oma maintenance` and Console Settings apply without a restart.
+    // Disabled Maintenance still records incidents; it only withholds them from the Maintenance agent.
+    const delivering = () => maintenanceEnabled(oma);
     process.umask(0o077);
 
     const supervisor = createForegroundSupervisor<NativeAgentService>();
@@ -518,6 +522,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
           isCurrent,
         }),
         hosting,
+        maintenance: { status: async () => readMaintenanceSetting(oma), set: enabled => setMaintenanceEnabled(oma, enabled) },
         camofox: { status: () => browserStatus(), set: (enabled, expected, report) => setSupervisedBrowser(enabled, { expected, report }) },
       });
       // This supervisor already holds the installation's primary socket, so a
@@ -554,7 +559,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
         return core ? [core, ...apps] : apps;
       } });
       if (journal && monitoring) monitorWork = incidentMonitor(journal, warn).run({ signal: abort.signal,
-        blocked: catalogBlocked,
+        blocked: catalogBlocked, delivering,
         probeCore: async () => (await agent.readiness()).services,
         probe: () => readCatalogHealth(oma, catalogDocker(), abort.signal),
         publish: incident => agent.maintenance(incident) });
@@ -875,7 +880,8 @@ export function nativeStack(dir: string, project: string, checkout = false) {
     }
     let incidents: StackStatus['incidents'];
     if (doctor) {
-      try { incidents = { ...incidentSummary(oma), enabled: pin.settings.incidentMonitoring !== false }; }
+      try { incidents = { ...incidentSummary(oma), enabled: pin.settings.incidentMonitoring !== false,
+        maintenance: readMaintenanceSetting(oma).enabled }; }
       catch { incidents = { unavailable: true }; }
     }
     return { version: manifest.version, ready: localReady && (!credentials || Object.values(credentials).every(s => s === 'ok')),

@@ -34,6 +34,7 @@ const help = `OMA CLI
   oma status|doctor                    Inspect the installed stack
   oma service enable|disable|status    Start this stack automatically at boot
   oma incidents list [CURSOR]          Read host incident history, even if Agent is down
+  oma maintenance enable|disable|status Let the Maintenance agent work on incidents (default: disabled)
   oma logs <target> [--follow]         Service logs (agent, gateway, kanban, workspace, console, camofox)
   oma camofox enable|disable|status    Manage the optional browser
   oma dev CONSOLE_SOURCE [IMAGE]       Watch console source in a native dev install
@@ -435,8 +436,9 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
       emit(output, s, !s.version ? 'OMA is not installed. Run oma install.' : [
         `OMA ${s.version}: ${s.ready ? 'ready' : 'not ready'}`, ...s.services.map(x => `${x.name}: ${x.state}${x.health ? ` (${x.health})` : ''}`),
         ...Object.entries(s.credentials ?? {}).map(([name, state]) => `Credential ${name}: ${state}`),
-        ...(s.incidents ? ['unavailable' in s.incidents ? 'Incidents: journal unavailable' :
-          `Incidents: ${s.incidents.open} open, ${s.incidents.pending} pending delivery${s.incidents.enabled ? '' : ' (monitoring disabled)'}`] : []),
+        ...(s.incidents ? 'unavailable' in s.incidents ? ['Incidents: journal unavailable'] : [
+          `Incidents: ${s.incidents.open} open, ${s.incidents.pending} pending delivery${s.incidents.enabled ? '' : ' (monitoring disabled)'}`,
+          `Maintenance agent: ${s.incidents.maintenance ? 'enabled' : 'disabled (incidents are recorded but not assigned)'}`] : []),
       ].join('\n'));
       if (command === 'doctor' && !s.ready) process.exitCode = 1;
       return;
@@ -450,6 +452,20 @@ export async function main([command, ...args]: string[], { hasNativeStack, proje
         ...page.incidents.map(i => `${i.id}  ${i.state}  ${i.target}  ${i.evidence.reason}  ${i.task_id ?? i.delivery}`),
         ...(page.next_cursor ? [`Next page: oma incidents list ${page.next_cursor}`] : []),
       ].join('\n') || 'No OMA incidents recorded.');
+    }
+    case 'maintenance': {
+      const [verb] = positional;
+      const usage = 'Usage: oma maintenance enable|disable|status [--output text|json]\n\n' +
+        'While disabled (the default), OMA still monitors and records incidents but does not assign them to the Maintenance agent.\n' +
+        'Changes apply to a running stack within a few seconds; no restart is needed.';
+      if (positional.length === 1 && ['--help', '-h'].includes(verb)) return console.log(usage);
+      if (positional.length !== 1 || !['enable', 'disable', 'status'].includes(verb)) throw new Error(usage);
+      const { requireHostingInstallation } = await import('./hosting-command');
+      const { oma } = requireHostingInstallation(appProject());
+      const { readMaintenanceSetting, setMaintenanceEnabled } = await import('./maintenance-setting');
+      const result = verb === 'status' ? readMaintenanceSetting(oma) : await setMaintenanceEnabled(oma, verb === 'enable');
+      return emit(output, result, result.enabled ? 'Maintenance: enabled. New incidents are assigned to the Maintenance agent.'
+        : 'Maintenance: disabled. Incidents are still recorded but not assigned to the Maintenance agent.');
     }
     case 'logs': {
       const [target, follow] = positional;
