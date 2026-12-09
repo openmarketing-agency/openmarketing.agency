@@ -11,7 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, ChevronDown, MessageSquare, Pencil, Send, TriangleAlert } from "lucide-react";
 
-import type { commentOnTask, unblockTask } from "@/app/actions/tasks";
+import type { answerBlockedTask } from "@/app/actions/tasks";
 import type { updateCampaignPublicationAction } from "@/app/actions/workspace";
 import { CrewAvatar, Cushion, objects } from "@/components/design-system";
 import { CampaignChatContext, type ChatAbout } from "@/components/campaign-chat-context";
@@ -24,7 +24,7 @@ import {
   activityDays, draftLabels, listingAsk, publicationIssues, waitingForYou,
   type ActivityRow, type CampaignBlocker, type ListingAsk, type PublicationIssue,
 } from "@/lib/campaign-overview";
-import { approvalPath, approvalsPath, blockedTaskPath, campaignPath, campaignTasksPath } from "@/lib/console-links";
+import { approvalPath, approvalsPath, campaignPath, campaignTasksPath } from "@/lib/console-links";
 import { taskTally } from "@/lib/campaign-task-groups";
 import { agentRole } from "@/lib/onboarding-progress";
 import { maxTaskComment } from "@/lib/tasks";
@@ -35,7 +35,7 @@ import type { CampaignActivityIndex } from "@/lib/server/campaign-activity";
 
 type UpdatePublication = typeof updateCampaignPublicationAction;
 /** The Tasks page's own actions, passed in so this client component never loads the server modules. */
-export type TaskActions = { comment: typeof commentOnTask; unblock: typeof unblockTask };
+export type TaskActions = { answer: typeof answerBlockedTask };
 
 const noCrew: string[] = [];
 
@@ -171,38 +171,29 @@ function Blocked({ campaignId, blockers, issues, agents, tasks }: {
   );
 }
 
-/** One blocked task: why it stopped, and a reply that goes to the agent before the task carries on. */
+/** One blocked task: why it stopped, the answers its agent offered, and a reply that goes to the agent before the task carries on. */
 function BlockedTask({ blocker, who, role, tasks }: { blocker: CampaignBlocker; who: string; role: string; tasks: TaskActions }) {
   const router = useRouter();
   const prefix = useId();
   const [replying, setReplying] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string>();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
-  const { board, id, title, reason, latest } = blocker;
+  const { board, id, title, reason, latest, block } = blocker;
+  const options = block?.options ?? [];
 
-  async function unblock(reply?: string) {
-    setBusy(true);
+  // The answer and the task continuing are one step on the agent's side, so a refused one leaves no stray reply.
+  async function answer(key: string, choice: { option: number } | { body: string }) {
+    setBusy(key);
     setError("");
-    if (reply) {
-      const form = new FormData();
-      form.set("comment", reply);
-      const sent = await tasks.comment(board, id, {}, form).catch(() => ({ error: "Couldn’t send the reply. Try again." }));
-      if (sent.error) {
-        setError(sent.error);
-        setBusy(false);
-        return;
-      }
-    }
-    const result = await tasks.unblock(board, id).catch(() => ({ error: "Couldn’t unblock the task. Try again.", message: undefined }));
-    setBusy(false);
-    if (result.error) {
-      setError(reply ? `Reply sent, but the task is still blocked: ${result.error}` : result.error);
-      return;
-    }
+    const result = block
+      ? await tasks.answer(board, id, block.event, choice).catch(() => ({ error: "Couldn’t reach OMA. Try again.", message: undefined }))
+      : { error: "Refresh the page, then answer this task.", message: undefined };
+    setBusy(undefined);
+    if (result.error) return setError(result.error);
     setReplying(false);
-    setDone(result.message ?? "Task unblocked.");
+    setDone(result.message ?? "Sent. The task continues.");
     router.refresh();
   }
 
@@ -213,22 +204,28 @@ function BlockedTask({ blocker, who, role, tasks }: { blocker: CampaignBlocker; 
         <span className="cmp-block-who">{who}<span className="cmp-wchip" data-bad="">Blocked</span></span>
         <strong className="cmp-block-title">{title}</strong>
         {reason && <p className="cmp-block-why" data-open={open || undefined}>{reason}</p>}
-        {reason.length > 140 && <button type="button" className="cmp-block-more" onClick={() => setOpen(!open)}>
+        {latest && <div className="cmp-block-latest"><p data-open={open || undefined}><strong>Latest</strong> {latest}</p></div>}
+        {(reason.length > 140 || (latest?.length ?? 0) > 120) && <button type="button" className="cmp-block-more" onClick={() => setOpen(!open)}>
           {open ? "Show less" : "Show all"}</button>}
-        {latest && <p className="cmp-block-latest"><strong>Latest</strong> {latest}</p>}
+        {!done && options.length > 0 && <div className="cmp-block-options" role="group" aria-label="Answers the task offers">
+          {options.map((option, index) => <Cushion key={option} type="button" tone="navy" size="control" disabled={Boolean(busy)}
+            onClick={() => void answer(`option-${index}`, { option: index })}>
+            {busy === `option-${index}` ? "Sending…" : option}
+          </Cushion>)}
+        </div>}
         {replying && (
           <form className="cmp-block-reply" onSubmit={(event) => {
             event.preventDefault();
             const reply = String(new FormData(event.currentTarget).get("reply") ?? "").trim();
             if (!reply) return setError("Write a reply first.");
-            void unblock(reply);
+            void answer("reply", { body: reply });
           }}>
-            <label htmlFor={`${prefix}-reply`}>Reply to {who}</label>
+            <label htmlFor={`${prefix}-reply`}>{options.length ? `Or tell ${who} what to do instead` : `Reply to ${who}`}</label>
             <textarea id={`${prefix}-reply`} name="reply" className="ds-input" rows={3} maxLength={maxTaskComment} required
-              disabled={busy} autoFocus placeholder="Answer the question, or say what to do instead." />
+              disabled={Boolean(busy)} autoFocus placeholder="Answer the question, or say what to do instead." />
             <div className="cmp-block-reply-go">
-              <Cushion type="submit" tone="navy" size="control" disabled={busy}>{busy ? "Sending…" : "Send and continue"}</Cushion>
-              <button type="button" className="ds-quiet" disabled={busy} onClick={() => { setReplying(false); setError(""); }}>Cancel</button>
+              <Cushion type="submit" tone="navy" size="control" disabled={Boolean(busy)}>{busy === "reply" ? "Sending…" : "Send and continue"}</Cushion>
+              <button type="button" className="ds-quiet" disabled={Boolean(busy)} onClick={() => { setReplying(false); setError(""); }}>Cancel</button>
             </div>
           </form>
         )}
@@ -237,11 +234,8 @@ function BlockedTask({ blocker, who, role, tasks }: { blocker: CampaignBlocker; 
       </div>
       {!replying && !done && (
         <div className="cmp-block-actions">
-          <Cushion type="button" tone="navy" size="control" disabled={busy} onClick={() => setReplying(true)}>
+          <Cushion type="button" tone={options.length ? "white" : "navy"} size="control" disabled={Boolean(busy)} onClick={() => setReplying(true)}>
             <MessageSquare size={15} strokeWidth={2.4} aria-hidden="true" />Reply</Cushion>
-          <Cushion type="button" size="control" disabled={busy} onClick={() => void unblock()}>
-            {busy ? "Continuing…" : "Continue"}</Cushion>
-          <Link className="cmp-link" href={blockedTaskPath(board, id)}>Answer in Approvals</Link>
         </div>
       )}
     </li>

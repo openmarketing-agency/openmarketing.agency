@@ -88,7 +88,10 @@ export function ModelPicker({ idPrefix, catalog, failed, reload, refreshing = fa
   const required = !optional || Boolean(value.provider || value.baseUrl);
   const fromHermes = row && row.provider === "custom" && row.id !== "custom";
   // Named providers use their standard endpoint; a saved URL stays visible so saving doesn't silently drop it.
-  const showBaseUrl = !catalog || !row || row.provider === "custom" || Boolean(value.baseUrl);
+  // While the catalog loads, predict its answer so the field doesn't flash in and out on refresh.
+  const showBaseUrl = Boolean(value.baseUrl) || (catalog
+    ? (row ? row.provider === "custom" : selected === SAVED)
+    : Boolean(failed) || value.provider === "custom");
   const baseUrlRequired = !catalog ? value.provider === "custom" : Boolean(row?.needsBaseUrl);
 
   function choose(id: string) {

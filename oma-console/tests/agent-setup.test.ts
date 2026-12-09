@@ -48,6 +48,21 @@ test("agent setup leaves submission available for browser validation before hydr
     assert.equal(/\brequired\b/.test(input), !field.startsWith("composio") && field !== "baseUrl", field);
   }
   assert.match(html, /<input(?=[^>]*name="modelId")[^>]*placeholder="deepseek\/deepseek-v4\.1-flash"/);
+  // Before the catalog loads, a named or empty provider shows no base URL field to retract later.
+  assert.doesNotMatch(html, /Provider base URL/);
+
+  // Setup ignores the bootstrap placeholder model; Settings shows what is saved.
+  const seeded = { provider: "openrouter", modelId: "deepseek/deepseek-v4.1-flash", baseUrl: "", reasoningEffort: "" } as const;
+  const seededModels = { ...models, default: seeded, maintenance: seeded };
+  const fresh = renderToStaticMarkup(createElement(StandaloneModelSettings, { setup: true, models: seededModels }));
+  assert.match(fresh, /<input(?=[^>]*name="provider")(?=[^>]*value="")[^>]*>/);
+  assert.match(fresh, /<input(?=[^>]*name="modelId")(?=[^>]*value="")[^>]*>/);
+  const saved = renderToStaticMarkup(createElement(StandaloneModelSettings, { models: seededModels }));
+  assert.match(saved, /<input(?=[^>]*name="provider")(?=[^>]*value="openrouter")[^>]*>/);
+  assert.doesNotMatch(saved, /Provider base URL/);
+  const custom = { ...seeded, provider: "custom" };
+  assert.match(renderToStaticMarkup(createElement(StandaloneModelSettings, { models: { ...models, default: custom, maintenance: custom } })),
+    /Provider base URL/);
 
   // Setup and Settings both pair the two Composio fields in a desktop row.
   const settings = renderToStaticMarkup(createElement(StandaloneModelSettings, { models }));

@@ -82,6 +82,8 @@ export type CampaignBlocker = {
   reason: string;
   /** The agent's newest word on it, from its latest comment, when that says something new. */
   latest?: string;
+  /** The open blocker an answer must match, and the answers its agent offered; absent when it couldn't be read. */
+  block?: { event: number; options: string[] };
 };
 
 /** A publication that can't go further without the reviewer, other than a post or reply to approve. */

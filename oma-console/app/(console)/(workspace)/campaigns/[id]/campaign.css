@@ -307,20 +307,29 @@
 .cmp-block-more { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--ds-link); cursor: pointer; font: inherit; font-size: 13px; font-weight: 800; }
 .cmp-block-more:hover { text-decoration: underline; }
 .cmp-block-latest {
-  display: -webkit-box;
   margin: 4px 0 0;
   padding: 8px 11px;
-  overflow: hidden;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.75);
   box-shadow: inset 0 0 0 1px rgba(214, 110, 74, 0.14);
   color: var(--ds-body);
   font-size: 13px;
   line-height: 1.45;
+}
+/* The clamp sits on the text, not the padded box, so no part of a cut line shows in the padding. */
+.cmp-block-latest > p {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
+.cmp-block-latest > p[data-open] { display: block; }
 .cmp-block-latest strong { color: var(--ds-ink); font-weight: 800; }
+.cmp-block-options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.cmp-block-options .ds-cushion { height: auto; min-height: 40px; padding: 8px 14px; white-space: normal; text-align: left; }
 .cmp-block-reply { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .cmp-block-reply label { font-size: 13.5px; font-weight: 800; }
 .cmp-block-reply .ds-input { min-height: 84px; resize: vertical; background: #fff; }

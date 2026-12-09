@@ -11,7 +11,8 @@ forever. The fix gives ``block_task`` a typed ``kind`` and a persistent
   and the block is recorded as ``needs_input`` (sticky, loop-counted).
 * ``needs_input`` / ``capability`` / un-typed blocks land in ``blocked``;
   each same-cause re-block after an unblock increments ``block_recurrences``,
-  and at ``BLOCK_RECURRENCE_LIMIT`` the task routes to ``triage`` for a human.
+  and the task stays ``blocked`` for a person however often it recurs —
+  never ``triage``, where the auto-decomposer would re-promote and re-run it.
 * ``unblock_task`` deliberately does NOT reset ``block_recurrences`` (the
   amnesia that let the loop run unbounded).
 * A successful ``complete_task`` resets the loop memory.
@@ -71,19 +72,19 @@ def _make_running_again(conn, tid):
 
 
 
-def test_block_loop_detected_event_emitted(kanban_home: Path) -> None:
+def test_a_repeated_block_stays_blocked_for_a_person(kanban_home: Path) -> None:
+    """Re-blocking for the same cause keeps the task in ``blocked`` with its options, counting the recurrence."""
     with kbc.connect_closing() as conn:
         tid = _running_task(conn)
-        kb.block_task(conn, tid, reason="x", kind="capability")
-        kb.unblock_task(conn, tid)
-        _make_running_again(conn, tid)
-        kb.block_task(conn, tid, reason="x", kind="capability")
-        events = [e for e in kb.list_events(conn, tid)
-                  if e.kind == "block_loop_detected"]
-        assert events, "expected a block_loop_detected event"
-        payload = events[-1].payload or {}
-        assert payload.get("recurrences") == 2
-        assert payload.get("kind") == "capability"
+        for recurrence in (1, 2, 3):
+            assert kb.block_task(conn, tid, reason="name the author", kind="needs_input", options=["Keep the brand byline"])
+            task = kb.get_task(conn, tid)
+            assert (task.status, task.block_recurrences) == ("blocked", recurrence)
+            blocked = [e for e in kb.list_events(conn, tid) if e.kind == "blocked"][-1].payload
+            assert (blocked["recurrences"], blocked["options"]) == (recurrence, ["Keep the brand byline"])
+            kb.unblock_task(conn, tid)
+            _make_running_again(conn, tid)
+        assert not [e for e in kb.list_events(conn, tid) if e.kind == "block_loop_detected"]
 
 
 # ---------------------------------------------------------------------------
@@ -119,8 +120,7 @@ def test_dependency_block_with_terminal_parents_parks_then_escalates(
     """A ``dependency`` block whose parents are all terminal can never be
     satisfied by ``recompute_ready``: it must park in ``blocked`` as
     ``needs_input`` (no ``dependency_wait``, no re-promotion), say so on the
-    CLI, and count toward the loop breaker so a re-block after an unblock
-    reaches ``triage``."""
+    CLI, and count a recurrence when it re-blocks after an unblock, still in ``blocked``."""
     with kbc.connect_closing() as conn:
         parent = kb.create_task(conn, title="already-done-parent", assignee="worker")
         with kb.write_txn(conn):
@@ -145,9 +145,8 @@ def test_dependency_block_with_terminal_parents_parks_then_escalates(
         assert kb.unblock_task(conn, child)
         assert kb.claim_task(conn, child, claimer="worker") is not None
         assert kb.block_task(conn, child, reason="still waiting", kind="dependency")
-        assert kb.get_task(conn, child).status == "triage"
-        loop = [e for e in kb.list_events(conn, child) if e.kind == "block_loop_detected"][-1].payload
-        assert loop["recurrences"] == kb.BLOCK_RECURRENCE_LIMIT
+        again = kb.get_task(conn, child)
+        assert (again.status, again.block_kind, again.block_recurrences) == ("blocked", "needs_input", 2)
 
 
 def test_dependency_block_with_open_parent_stays_parked_across_dispatch_tick(
@@ -170,7 +169,7 @@ def test_dependency_block_with_open_parent_stays_parked_across_dispatch_tick(
         kb.link_tasks(conn, parent_id=parent, child_id=child)
         with kb.write_txn(conn):
             conn.execute("UPDATE tasks SET status='running' WHERE id=?", (child,))
-        for _ in range(kb.BLOCK_RECURRENCE_LIMIT + 1):
+        for _ in range(3):
             assert kb.block_task(conn, child, reason="wait", kind="dependency")
             parked = kb.get_task(conn, child)
             assert (parked.status, parked.block_kind, parked.block_recurrences) == ("todo", "dependency", 0)

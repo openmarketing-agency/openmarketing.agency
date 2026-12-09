@@ -22,7 +22,7 @@ function loadQueue(t: TestContext) {
   const require = createRequire(import.meta.url);
   const stubs: Record<string, Record<string, unknown>> = {
     "../app/actions/workspace.ts": { updateCampaignPublicationAction: async () => ({}) },
-    "../app/actions/tasks.ts": { answerBlockedTask: async () => ({}), unblockTask: async () => ({}) },
+    "../app/actions/tasks.ts": { answerBlockedTask: async () => ({}) },
   };
   const loaded = ["../app/(console)/(workspace)/approvals/approval-queue.tsx", "../app/(console)/(workspace)/approvals/blocked-tasks.tsx"]
     .map((path) => require.resolve(path));
@@ -263,7 +263,7 @@ test("filters drafts by campaign and platform and draws each in its platform's o
   assert.match(article, /aria-label="Preview as a blog article"[^]*<h3>Local LLM slides<\/h3>[^]*<strong>locally<\/strong>/, "a blog renders its Markdown");
 });
 
-test("lists blocked tasks above the drafts with their offered answers, own instructions and Continue", (t) => {
+test("lists blocked tasks above the drafts with their offered answers and own instructions, never a bare Continue", (t) => {
   const { ApprovalQueue } = loadQueue(t);
   const blockedTask = (id: string, campaign: { id: string; name: string } | undefined, options: string[]) => ({
     board: "campaign-launch", boardName: "Launch week", id, title: `Pick for ${id}`, assignee: "launch__writer",
@@ -274,13 +274,16 @@ test("lists blocked tasks above the drafts with their offered answers, own instr
   const blocked = { items: [blockedTask("t1", launch, ["Use the blue logo", "Use the green logo"]), blockedTask("t2", undefined, [])], more: 1 };
   const html = render(createElement(ApprovalQueue, { groups: [], blocked, focusTask: "campaign-launch/t1" }));
   assert.match(html, /3 blocked tasks are waiting for you/);
-  assert.match(html, /Tasks waiting on you <span class="aq-chip-n" data-hot="true">3<\/span>/);
-  assert.match(html, /data-focused="true"[^]*?Pick for t1/, "the linked task is marked");
+  assert.match(html, /<h2 id="approval-group-blocked">Blocked tasks<span>3<\/span><\/h2>/, "blocked tasks list like the drafts");
+  assert.match(html, /aria-current="true"[^>]*>[^]*?Pick for t1/, "the linked task is the open one");
+  assert.match(html, /Pick for t2/);
   assert.match(html, /role="group" aria-label="Answers the task offers">[^]*?>Use the blue logo<\/button>[^]*?>Use the green logo<\/button>/);
   assert.match(html, />Send and continue<\/button>/);
-  assert.match(html, />Continue<\/button>/);
+  assert.doesNotMatch(html, />Continue<\/button>/, "a blocked task continues only with an answer");
   assert.doesNotMatch(html, /Unblock/, "the person continues a task; they don't unblock it");
-  assert.match(html, /<span>Product Launch<\/span>[^]*?<span>Launch week<\/span>/, "a task's campaign, or its board when none owns it");
+  assert.match(html, /class="aq-card-sub"><span>Product Launch<\/span>/, "the open task's campaign");
+  const board = render(createElement(ApprovalQueue, { groups: [], blocked, focusTask: "campaign-launch/t2" }));
+  assert.match(board, /class="aq-card-sub"><span>Launch week<\/span>/, "its board when no campaign owns it");
   assert.doesNotMatch(html, /No drafts yet/, "blocked tasks are something to do");
 
   const filtered = render(createElement(ApprovalQueue, { groups: [], blocked, campaign: "other" }));
