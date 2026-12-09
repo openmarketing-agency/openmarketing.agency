@@ -33,6 +33,7 @@ def test_catalog_marks_composio_instant_toolkits():
 def test_catalog_search_ranks_matches_and_filters_instant():
     result = server.campaign_integration_catalog("q=SLACK&limit=5")
     assert result["results"][0] == {"id": "slack", "name": "Slack", "slug": "slack", "instant": False,
+                                    "managed": True, "connectable": True,
                                     "logo": "https://logos.composio.dev/api/slack"}
     assert len(result["results"]) <= 5
     instant = server.campaign_integration_catalog("instant=1&limit=100")
@@ -42,6 +43,13 @@ def test_catalog_search_ranks_matches_and_filters_instant():
         server.campaign_integration_catalog("q=" + "x" * 101)
     # Without a query, the endpoint still returns the full catalog list.
     assert isinstance(server.campaign_integration_catalog(), list)
+
+
+def test_catalog_search_marks_tools_without_one_click_sign_in():
+    rows = {row["id"]: row for row in server.campaign_integration_catalog("q=vercel&limit=10")["results"]}
+    assert rows["vercel"]["connectable"] is False and "managed" not in rows["vercel"]
+    github = server.campaign_integration_catalog("q=github&limit=1")["results"][0]
+    assert github["id"] == "github" and github["connectable"] and github["managed"]
 
 
 def test_catalog_search_is_served_over_http(campaign):

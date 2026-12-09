@@ -35,7 +35,7 @@ from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.scalarstring import LiteralScalarString
 
 from hermes_cli.oma_campaigns import connection_state
-from hermes_cli.oma_campaigns.integrations import canonical_integration_id, composio_integration_ids, integration_catalog
+from hermes_cli.oma_campaigns.integrations import canonical_integration_id, composio_integration_ids, connectable, integration_catalog
 from tools.mcp_approved_http import DIRECT_MCP_ENV_PREFIX, POLICY_KEY, load_endpoints
 
 from . import DEFAULT_WORKSPACE_PORT
@@ -344,6 +344,8 @@ def _catalog_tool(key, item):
         tool["local"] = True
     if item.get("instant") is True:
         tool["instant"] = True
+    if item.get("managed") is True:
+        tool["managed"] = True
     return tool
 
 
@@ -424,11 +426,14 @@ def campaign_integration_catalog(query=None):
         fields = (name.casefold(), key, *((slug.lower(),) if slug else ()), *item.get("aliases", ()))
         if needle and not any(needle in value for value in fields):
             continue
-        # Exact, then prefix, then substring matches; Instant tools first within each group.
+        # Exact, then prefix, then substring matches; within each group, tools the operator can connect without
+        # their own credentials come first, Instant tools first among them.
         rank = 0 if needle in fields else 1 if any(value.startswith(needle) for value in fields) else 2
-        ranked.append(((rank if needle else 0), item.get("instant") is not True, name.casefold(), key))
+        ranked.append(((rank if needle else 0), not connectable(item), item.get("instant") is not True,
+                       name.casefold(), key))
     ranked.sort()
     results = [{**_catalog_tool(key, catalog[key]), "instant": catalog[key].get("instant") is True,
+                "connectable": connectable(catalog[key]),
                 "logo": COMPOSIO_LOGO + slug.lstrip("_") if (slug := catalog[key].get("composio")) else None}
                for *_, key in ranked[:limit]]
     return {"results": results, "total": len(ranked)}
@@ -2015,6 +2020,7 @@ def _campaign_tool_connections(root, campaign_id, *, probe=None, fresh=False):
         rows.append({"id": key, "name": item.get("name", key), "composio": slug, "local": bool(item.get("local")),
                      "binding": binding, "explicit": key in saved, "effective_source": selected,
                      "composio_status": status, "composio_instant": bool(slug and instant.get(slug)),
+                     "connectable": connectable(item),
                      "deployments": deployments, "local_status": local_status,
                      "applied": applied, "external_endpoints": external_endpoints})
     return {"revision": sha256(source).hexdigest(), "configured": configured, "connections": connections,

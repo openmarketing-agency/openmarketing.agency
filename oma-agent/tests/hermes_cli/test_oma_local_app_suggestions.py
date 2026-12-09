@@ -54,3 +54,12 @@ def test_missing_brand_still_lists_local_apps(tmp_path):
     result = brand_candidates(tmp_path)
     assert result["candidates"] == [] and {app["id"] for app in result["local_apps"]} == set(LOCAL_APPS)
     assert _suggested(result) == set()
+
+
+def test_observed_provider_without_one_click_sign_in_is_not_a_candidate(tmp_path):
+    evidence = {"status": "observed", "evidence": "research/website-integrations.md"}
+    home = _brand(tmp_path, integrations={"vercel": evidence, "github": evidence, "ahrefs": evidence})
+    result = brand_candidates(home)
+    # GitHub has Composio-managed sign-in and Ahrefs runs on Instant; Vercel needs the operator's own credentials.
+    assert result["candidates"] == ["ahrefs", "github"]
+    assert result["own_credentials"] == ["vercel"] and result["unmapped"] == []

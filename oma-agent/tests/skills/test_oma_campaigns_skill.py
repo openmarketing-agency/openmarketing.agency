@@ -64,6 +64,30 @@ def test_create_campaign_provisions_a_paused_team_and_empty_board(bundle, capsys
     assert record.read_bytes() == before
 
 
+def test_create_campaign_refuses_a_tool_the_operator_cannot_connect(bundle, capsys, tmp_path):
+    from hermes_yaml import safe_dump
+    from hermes_cli.oma_campaigns.source import read_mapping
+
+    _, source, main = bundle
+    record = source / "campaigns/demo/config.yaml"
+    config = read_mapping(record)
+    definition = tmp_path / "demo.yaml"
+    # Vercel has a Composio toolkit but no Composio-managed sign-in; GitHub has one.
+    definition.write_text(safe_dump({**config, "integrations": ["github", "vercel"]}))
+    assert main(["create", str(definition)]) == 1
+    error = capsys.readouterr().err
+    assert "can't connect vercel" in error and "github" not in error
+
+    # A tool the definition already routes, such as through the operator's own Composio auth config, is kept.
+    routed = {**config, "integrations": ["github", "vercel"],
+              "integration_connections": {"composio": {"source": "composio", "integrations": ["vercel"]}}}
+    definition.write_text(safe_dump(routed))
+    record.unlink()
+    record.parent.rmdir()
+    assert main(["create", str(definition)]) == 0
+    assert read_mapping(record)["integrations"] == ["github", "vercel"]
+
+
 def test_create_campaign_rejects_missing_persona_without_saving_campaign(bundle, capsys, tmp_path):
     from hermes_cli import kanban_db
 
@@ -212,8 +236,8 @@ def test_campaign_integration_candidates_use_brand_evidence(bundle, capsys):
     })
     assert main(["integrations"]) == 0
     result = json.loads(capsys.readouterr().out)
-    assert {key: result[key] for key in ("candidates", "unmapped")} == {
-        "candidates": ["google-analytics", "wordpress", "x"], "unmapped": [],
+    assert {key: result[key] for key in ("candidates", "unmapped", "own_credentials")} == {
+        "candidates": ["google-analytics", "wordpress"], "unmapped": [], "own_credentials": ["x"],
     }
     # The brand already runs WordPress and analytics, and its blog wasn't checked: nothing to fill.
     assert [app["id"] for app in result["local_apps"]] == [

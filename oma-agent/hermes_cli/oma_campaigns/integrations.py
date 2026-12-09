@@ -20,6 +20,16 @@ def composio_integration_ids(catalog: dict) -> set[str]:
     return {key for key, row in catalog.items() if key != "composio" and row.get("composio")}
 
 
+def connectable(row: dict) -> bool:
+    """Whether the operator can connect a catalog tool without bringing their own credentials.
+
+    True for an OMA local app, a Composio Instant toolkit (runs on the Composio balance), and a
+    toolkit with Composio-managed sign-in (``managed``, from ``managedAuth`` in Composio's public
+    toolkit list). Other Composio toolkits need an auth config with the operator's own credentials.
+    """
+    return bool(row.get("local") or row.get("instant") or row.get("managed"))
+
+
 @lru_cache(maxsize=1)
 def _integration_aliases() -> dict[str, str]:
     return {alias: key for key, row in integration_catalog().items() for alias in row.get("aliases", ())}
@@ -88,7 +98,7 @@ def brand_candidates(home: Path) -> dict:
     try:
         record = read_mapping(path)
     except FileNotFoundError:
-        return {"candidates": [], "unmapped": [], "local_apps": local_apps({}, set())}
+        return {"candidates": [], "unmapped": [], "own_credentials": [], "local_apps": local_apps({}, set())}
     validate_record("brand", record, path)
     catalog = integration_catalog()
     aliases = {
@@ -100,6 +110,8 @@ def brand_candidates(home: Path) -> dict:
     observed.update(row["platform"] for row in record.get("channels", {}).get("social", ())
                     if row["status"] == "verified")
     canonical = {aliases.get(key, key.replace("_", "-")) for key in observed}
-    supported = canonical & (composio_integration_ids(catalog) | {key for key, row in catalog.items() if row.get("local")})
-    return {"candidates": sorted(supported), "unmapped": sorted(canonical - supported),
+    known = canonical & (composio_integration_ids(catalog) | {key for key, row in catalog.items() if row.get("local")})
+    supported = {key for key in known if connectable(catalog[key])}
+    return {"candidates": sorted(supported), "unmapped": sorted(canonical - known),
+            "own_credentials": sorted(known - supported),
             "local_apps": local_apps(record, canonical)}

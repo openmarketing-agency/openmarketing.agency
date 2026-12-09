@@ -21,8 +21,9 @@ from hermes_cli.config_credential_values import refuse_redacted_env_value
 from hermes_cli.config_defaults import DEFAULT_CONFIG
 from hermes_cli.config_home import OMA_CAMPAIGN_SKILL
 from hermes_cli.oma_campaigns.bundle import HUMANIZER_SKILL, bundle_dir, seed_analytics_skills, seed_humanizer
-from hermes_cli.oma_campaigns.connection_state import plan_review_fields, role_routing
+from hermes_cli.oma_campaigns.connection_state import plan_review_fields, role_routing, saved_bindings, selected_ids
 from hermes_cli.oma_campaigns.defaults import agent_defaults, snapshot
+from hermes_cli.oma_campaigns.integrations import connectable, integration_catalog
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.role_skills import write_skill_inventory
 from hermes_cli.oma_campaigns.settings import (
@@ -611,7 +612,20 @@ def create(home: Path, definition: Path) -> dict:
     managed = {"installation_state", "lifecycle_state", "kanban_board", "kanban_board_name", "all-keys", "available-keys"}
     if fields := managed & config.keys():
         raise ValueError(f"Campaign creation manages these fields: {', '.join(sorted(fields))}")
+    if blocked := _unconnectable_tools(config):
+        raise ValueError(
+            f"The operator can't connect {', '.join(blocked)}: each is neither an OMA local app nor a Composio "
+            "toolkit with one-click sign-in or Instant. Remove them from `integrations` and plan those steps "
+            "with a connectable or native tool.")
     return _install(home, config["id"], definition=config)
+
+
+def _unconnectable_tools(config: dict) -> list[str]:
+    """Return the declared tools an operator can't connect, unless the campaign already routes them."""
+    catalog = integration_catalog()
+    routed = {key for key, binding in saved_bindings(config).items() if binding}
+    return [key for key in selected_ids(config)
+            if key not in routed and not (key in catalog and connectable(catalog[key]))]
 
 
 def install(home: Path, campaign_id: str) -> dict:
