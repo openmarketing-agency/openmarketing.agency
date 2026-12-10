@@ -69,7 +69,7 @@ export function ExternalMcpManager() {
         setData(result);
         current = result.flow ?? current;
       }
-      if (current.status === "approved") setNotice("Endpoint authorized. Choose it by name in Campaign Tools.");
+      if (current.status === "approved") setNotice("Endpoint authorized and given to the default agent. Choose it by name in Campaign Tools for a campaign.");
       else setError(current.status === "error" ? "Authorization failed. The endpoint must support MCP OAuth with dynamic client registration."
         : "Authorization is taking longer than expected. Refresh to check its status.");
     } catch (cause) {
@@ -154,8 +154,8 @@ export function ExternalMcpManager() {
       ...(authMode === "oauth" ? { auth: "oauth" } : { headers: Object.fromEntries(values) }) }, "Adding External MCP…")) {
       form.reset();
       setHeaderCount(0);
-      setNotice(authMode === "oauth" ? "External MCP added. Authorize it to finish connecting."
-        : "External MCP added. Test it here, or choose it by name in Campaign Tools.");
+      setNotice(authMode === "oauth" ? "External MCP added. Authorize it to give it to the default agent."
+        : "External MCP added and given to the default agent. Choose it by name in Campaign Tools to use it in a campaign.");
       setAuthMode("headers");
     }
   }
@@ -164,7 +164,7 @@ export function ExternalMcpManager() {
     <header className="ds-page-head">
       <div>
         <h1 id="external-mcps-title">External MCPs</h1>
-        <p>Add a named Streamable HTTP service. To give a campaign access, choose the External MCP by name in Campaign → Tools, then use Sync tools. To give it to the default agent, connect it in Settings.</p>
+        <p>Add a named Streamable HTTP service. To give a campaign access, choose the External MCP by name in Campaign → Tools, then use Sync tools. The default agent gets every External MCP you add (OAuth ones once authorized) and loses it when you revoke it.</p>
       </div>
     </header>
     {error && <p className="ds-problem" role="alert">{error}</p>}

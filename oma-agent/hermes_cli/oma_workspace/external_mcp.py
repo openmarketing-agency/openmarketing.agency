@@ -332,7 +332,7 @@ def _revoke(home: Path, request: dict) -> dict:
     return summary(home)
 
 
-def _authorize(home: Path, request: dict) -> dict:
+def _authorize(home: Path, request: dict, changed=lambda: None) -> dict:
     import anyio
 
     ident, entry = _endpoint(home, request, {"action", "id", "redirect_uri"})
@@ -350,6 +350,7 @@ def _authorize(home: Path, request: dict) -> dict:
     def authorize():
         count = len(anyio.run(partial(invoke, home, ident, entry, "tools/list", {}, timeout=330))["tools"])
         _record(home, ident, status="ready" if count else "failed", tool_count=count or None)
+        changed()  # an authorized endpoint now reaches the default agent
 
     return {**summary(home), "flow": external_mcp_oauth.begin(home, ident, callback, authorize)}
 
@@ -367,15 +368,24 @@ def _oauth_callback(home: Path, request: dict) -> dict:
 
 _ACTIONS = {"register": _register, "test": _test, "revoke": _revoke, "authorize": _authorize,
             "oauth-status": _oauth_status, "oauth-callback": _oauth_callback}
+# Actions that change which endpoints the default agent has; it gets every registered one.
+_CHANGES_DEFAULT_AGENT = frozenset({"register", "revoke"})
 
 
-def update(home: Path, request) -> dict:
+def update(home: Path, request, changed=lambda: None) -> dict:
+    """Apply one admin action. ``changed()`` re-syncs the default agent after the registry changed."""
     if not isinstance(request, dict) or request.get("action") not in _ACTIONS:
         raise WorkspaceError(422, "Choose an External MCP action.")
-    return _ACTIONS[request["action"]](home, request)
+    action = request["action"]
+    if action == "authorize":
+        return _authorize(home, request, changed)
+    result = _ACTIONS[action](home, request)
+    if action in _CHANGES_DEFAULT_AGENT:
+        changed()
+    return result
 
 
-def serve_admin(handler) -> None:
+def serve_admin(handler, changed=lambda: None) -> None:
     home = handler.server.root.parent
     handler.close_connection = True
     try:
@@ -388,7 +398,7 @@ def serve_admin(handler) -> None:
         else:
             if handler.headers.get_content_type() != "application/json" or handler.headers.get("Transfer-Encoding"):
                 raise WorkspaceError(415, "External MCP updates require JSON with a content length.")
-            result = update(home, handler.read_update(MAX_REQUEST))
+            result = update(home, handler.read_update(MAX_REQUEST), changed)
         handler.reply(200, result)
     except WorkspaceError as error:
         handler.reply(error.status, {"message": str(error)})
