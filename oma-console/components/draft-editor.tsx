@@ -16,7 +16,7 @@ import { CampaignChatContext, type CampaignChat } from "@/components/campaign-ch
 import { NativePreview, PlatformMark, characterBudget, editsInPlace, titleBudget } from "@/components/native-preview";
 import { linkPattern } from "@/components/native/parts";
 import { PublicationEditor, canEditCopy } from "@/components/publication-editor";
-import { approvalPath, approvalsPath, campaignPath } from "@/lib/console-links";
+import { approvalPath, approvalsPath, calendarItemPath, campaignPath, type EditorFrom } from "@/lib/console-links";
 import { draftAboutPrefix } from "@/lib/draft-chat";
 import { draftHeadline, draftShape, shapeLabel, shapeWord, type DraftShape } from "@/lib/draft-identity";
 import { platformName } from "@/lib/publication-labels";
@@ -69,7 +69,7 @@ export function DraftEditor({ campaign, item, from, author, chat }: {
   campaign: { id: string; name: string };
   item: CampaignPublication;
   /** Where the back button returns to. */
-  from: "approvals" | "overview";
+  from: EditorFrom | "overview";
   /** The agent that wrote the draft, by name and role. */
   author: { name: string; role: string };
   /** The draft's own chat thread with the campaign's agents. */
@@ -109,6 +109,7 @@ export function DraftEditor({ campaign, item, from, author, chat }: {
   const choosing = pending && item.accountChoice === "choose";
   // Once the draft is approved, Approvals opens on what waits next rather than on this draft.
   const back = from === "approvals" ? { href: done ? approvalsPath() : approvalPath(campaign.id, item.id), label: "Approvals" }
+    : from === "calendar" ? { href: calendarItemPath(campaign.id, item.id), label: "Calendar" }
     : { href: campaignPath(campaign.id), label: "Overview" };
 
   // Leaving with changed words asks first, as any editor does.

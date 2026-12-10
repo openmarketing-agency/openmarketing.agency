@@ -9,7 +9,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { ArrowRight, ArrowUpRight, CalendarClock, Check, Coins, KeyRound, Plug, RotateCcw, SkipForward, Upload, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, CalendarClock, Check, Coins, KeyRound, PauseCircle, Plug, RotateCcw, SkipForward, Upload, X } from "lucide-react";
 
 import { answerBlockedTask, operateTask } from "@/app/actions/tasks";
 import { NativePreview } from "@/components/native-preview";
@@ -122,8 +122,13 @@ export function TaskBlocker({ task, head, onDone }: { task: BlockedTask; head: R
   </>;
 }
 
-/** A publication held on the reviewer: a password, brand details, a step in the browser, or a post that failed. */
-export function PublicationBlocker({ entry, head, onDone }: { entry: Entry; head: ReactNode; onDone: (message: string) => void }) {
+/**
+ * A publication held on the reviewer: a password, brand details, a step in the browser, or a post that failed.
+ * With `notice`, the problem shows as one box under a title the caller draws, as in the calendar's panel.
+ */
+export function PublicationBlocker({ entry, head, onDone, notice }: {
+  entry: Entry; head: ReactNode; onDone: (message: string) => void; notice?: boolean;
+}) {
   const { campaignId, publication } = entry;
   const { id, revision, needsPassword, needsInput, personStep, deliveryIssue, platform } = publication;
   const directory = platformName(platform);
@@ -135,8 +140,9 @@ export function PublicationBlocker({ entry, head, onDone }: { entry: Entry; head
         : deliveryIssue ? [deliveryIssue.error, deliveryIssue.nextStep && nextSteps[deliveryIssue.nextStep]].filter(Boolean).join(" ") : "";
   return <>
     {head}
-    <h2 className="q-h">{issueTitle(publication)}</h2>
-    {explain && <p className="q-p">{explain}</p>}
+    {notice ? <div className="hold-note" role="status"><PauseCircle size={22} strokeWidth={2.2} aria-hidden="true" />
+      <div><strong>{issueTitle(publication)}</strong>{explain && <span>{explain}</span>}</div></div>
+      : <><h2 className="q-h">{issueTitle(publication)}</h2>{explain && <p className="q-p">{explain}</p>}</>}
     {personStep && <LiveBrowser key={personStep.askedAt} campaignId={campaignId} publicationId={id} revision={revision}
       reason={personStep.reason} url={personStep.url} />}
     {needsPassword && <ListingPassword key={revision} campaignId={campaignId} publicationId={id} revision={revision}
@@ -146,7 +152,7 @@ export function PublicationBlocker({ entry, head, onDone }: { entry: Entry; head
     {isSubmission(publication) && !needsPassword && !keylessRoutes.has(platform)
       && <ListingSignIn key={id} campaignId={campaignId} publicationId={id} />}
     {deliveryIssue && !isSubmission(publication) && <>
-      <NativePreview item={publication} />
+      <div className="ap-look"><NativePreview item={publication} /></div>
       <AskBox label="Tell the team lead what to do" placeholder="Tell the team lead what to do with it" busy={busy}
         onSend={async (note) => {
           setBusy(true);

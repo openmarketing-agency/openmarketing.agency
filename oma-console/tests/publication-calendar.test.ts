@@ -6,7 +6,9 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { calendarGrid, monthParam, shiftMonth } from "../app/(console)/(workspace)/calendar/calendar-range";
+import {
+  calendarGrid, layoutParam, monthParam, openedParam, shiftMonth, shiftWeek, weekGrid, weekParam,
+} from "../app/(console)/(workspace)/calendar/calendar-range";
 import { changeCampaignPublicationSchedule, loadPublicationCalendar } from "../lib/server/agent-publications";
 
 test("calendar grid covers six weeks of the month plus a day either side", () => {
@@ -19,6 +21,22 @@ test("calendar grid covers six weeks of the month plus a day either side", () =>
   assert.equal(shiftMonth("2035-01", -1), "2034-12");
   assert.equal(shiftMonth("2035-12", 1), "2036-01");
   assert.equal(monthParam("2035-13", new Date("2035-03-04T00:00:00Z")), "2035-03");
+});
+
+test("a week runs Sunday to Saturday, and the address names the layout and the publication open", () => {
+  const now = new Date("2035-01-10T23:00:00Z");
+  assert.equal(weekParam("2035-01-10", now), "2035-01-07", "a day's week starts on the Sunday before it");
+  assert.equal(weekParam("2035-02-30", now), "2035-01-07", "a day that doesn't exist falls back to this week");
+  assert.equal(weekParam(undefined, new Date("2035-01-07T05:00:00Z")), "2035-01-07");
+  assert.equal(shiftWeek("2035-01-07", 1), "2035-01-14");
+  assert.equal(shiftWeek("2035-01-07", -1), "2034-12-31");
+  const week = weekGrid("2035-01-07");
+  assert.deepEqual([week.days[0], week.days[6], week.days.length], ["2035-01-07", "2035-01-13", 7]);
+  assert.equal(week.start, "2035-01-06T00:00:00.000Z");
+  assert.equal(week.end, "2035-01-15T00:00:00.000Z");
+  assert.deepEqual(["week", "list", "month", "agenda", undefined].map((value) => layoutParam(value)), ["week", "list", "month", "month", "month"]);
+  assert.deepEqual(openedParam("launch/abc"), { campaignId: "launch", publicationId: "abc" });
+  assert.deepEqual(["launch", "launch/", "a/b/c", undefined].map(openedParam), [undefined, undefined, undefined, undefined]);
 });
 
 test("loads calendar publications and reschedules a draft", async (t) => {

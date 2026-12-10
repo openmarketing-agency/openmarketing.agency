@@ -27,9 +27,14 @@ export const campaignTasksPath = (campaignId: string, status?: string) =>
 /** A campaign's Overview with its chat opened on one draft, for "Ask for changes" from elsewhere. */
 export const askAboutDraftPath = (campaignId: string, publicationId: string) =>
   `/campaigns/${part(campaignId)}?` + new URLSearchParams({ ask: publicationId }) + "#ask-the-agents";
+/** The pages a draft's editor can be opened from, which its back button returns to; otherwise it returns to Overview. */
+export type EditorFrom = "approvals" | "calendar";
 /** A draft's own editor page; `from` says where its back button returns to. */
-export const draftEditorPath = (campaignId: string, publicationId: string, from?: "approvals") =>
+export const draftEditorPath = (campaignId: string, publicationId: string, from?: EditorFrom) =>
   `/campaigns/${part(campaignId)}/drafts/${part(publicationId)}` + (from ? "?" + new URLSearchParams({ from }) : "");
+/** The calendar with one publication open beside the days. */
+export const calendarItemPath = (campaignId: string, publicationId: string) =>
+  "/calendar?" + new URLSearchParams({ item: `${campaignId}/${publicationId}` });
 /** One chat conversation. */
 export const chatPath = (chatId: string) => "/chat?" + new URLSearchParams({ chat: chatId });
 /** A published preview, such as a newsletter template, at its newest version or the one given. */

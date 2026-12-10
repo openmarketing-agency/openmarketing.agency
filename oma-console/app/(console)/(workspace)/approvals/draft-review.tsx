@@ -15,7 +15,7 @@ import { NativePreview, characterBudget, titleBudget } from "@/components/native
 import { canEditCopy } from "@/components/publication-editor";
 import { useNow } from "@/components/use-now";
 import { goesOutAt } from "@/lib/campaign-overview";
-import { draftEditorPath } from "@/lib/console-links";
+import { draftEditorPath, type EditorFrom } from "@/lib/console-links";
 import { platformName } from "@/lib/publication-labels";
 import type { CampaignPublication } from "@/lib/server/agent-publications";
 
@@ -32,7 +32,8 @@ const subscribe = () => () => {};
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Where a draft that waits on nobody stands, in one sentence. */
-function standing(item: CampaignPublication, now: number) {
+/** Where an approved or finished publication stands, in a sentence. */
+export function standing(item: CampaignPublication, now: number) {
   const name = platformName(item.platform);
   if (item.alreadyListed) return item.alreadyListed.message;
   if (item.skipped) return item.skipped.message;
@@ -52,7 +53,11 @@ function localInput(instant: Date) {
 }
 
 /** The release time, with a way to change it in the reviewer's own time zone, and to send it now. */
-function Timing({ item, busy, run }: { item: CampaignPublication; busy: boolean; run: (form: Record<string, string>, done: (message?: string) => void) => void }) {
+function Timing({ item, busy, run, words = true }: {
+  item: CampaignPublication; busy: boolean; run: (form: Record<string, string>, done: (message?: string) => void) => void;
+  /** Say when it goes out; off where the page already says it, leaving only the buttons. */
+  words?: boolean;
+}) {
   const zone = useSyncExternalStore(subscribe, browserZone, () => null);
   const id = useId();
   const [editing, setEditing] = useState(false);
@@ -75,8 +80,8 @@ function Timing({ item, busy, run }: { item: CampaignPublication; busy: boolean;
         <button type="submit" className="cb wh sm q-cush" disabled={busy}>Save time</button>
         <button type="button" className="qb" disabled={busy} onClick={() => { setEditing(false); setProblem(""); }}>Cancel</button>
       </form> : <>
-        <span suppressHydrationWarning>{at ? <>Goes out <time dateTime={item.scheduledAt ?? undefined}>{shown || at.toISOString()}</time>{zone ? " your time" : " UTC"}</>
-          : "Goes out as soon as you approve it."}</span>
+        {words && <span suppressHydrationWarning>{at ? <>Goes out <time dateTime={item.scheduledAt ?? undefined}>{shown || at.toISOString()}</time>{zone ? " your time" : " UTC"}</>
+          : "Goes out as soon as you approve it."}</span>}
         {item.scheduleEditable && <button type="button" className="qb" disabled={busy || !zone}
           onClick={() => { setValue(at ? localInput(at) : ""); setEditing(true); }}>{at ? "Change time" : "Set a time"}</button>}
         {item.canPostNow && <button type="button" className="qb" disabled={busy} onClick={() => {
@@ -91,8 +96,10 @@ function Timing({ item, busy, run }: { item: CampaignPublication; busy: boolean;
   );
 }
 
-export function DraftReview({ entry, head, linked, asked, onDone }: {
+export function DraftReview({ entry, head, linked, asked, onDone, from = "approvals" }: {
   entry: Entry; head: ReactNode; linked?: boolean;
+  /** The page the review sits on: Edit returns to it, and the calendar already says when the draft goes out. */
+  from?: EditorFrom;
   /** The reviewer already asked for changes to this revision. */
   asked: boolean;
   onDone: (message: string) => void;
@@ -157,7 +164,7 @@ export function DraftReview({ entry, head, linked, asked, onDone }: {
       <a href={publication.launchUrl} target="_blank" rel="noreferrer">View the launch <ArrowUpRight size={13} aria-hidden="true" /></a></p>}
     {asked && pending && <p className="ap-note" data-tone="asked">You asked for changes to this version. The new one replaces it here when it’s ready.</p>}
 
-    <NativePreview item={publication} />
+    <div className="ap-look"><NativePreview item={publication} /></div>
 
     {(checks.length > 0 || budget || titles) && <div className="nchecks" aria-label="Checks">
       {budget && <span className="nck" data-bad={budget.over || undefined}>
@@ -186,7 +193,7 @@ export function DraftReview({ entry, head, linked, asked, onDone }: {
 
     {pending && <div className="ap-acts">
       {rationale && <button type="button" className="qb" onClick={() => setWhy(!why)} aria-expanded={why}>Why this one?</button>}
-      {canEditCopy(publication) && <Link className="cb wh q-cush ml" href={draftEditorPath(campaignId, id, "approvals")}>
+      {canEditCopy(publication) && <Link className="cb wh q-cush ml" href={draftEditorPath(campaignId, id, from)}>
         <Pencil size={15} aria-hidden="true" />Edit</Link>}
       {content.text && <button type="button" className={"cb wh q-cush" + (canEditCopy(publication) ? "" : " ml")} onClick={() => setAsking(!asking)}
         aria-expanded={asking}><MessageSquare size={15} aria-hidden="true" />Ask for changes</button>}
@@ -194,7 +201,7 @@ export function DraftReview({ entry, head, linked, asked, onDone }: {
         onClick={() => run({ operation: "approve", ...(choosing && { account_id: account }) }, () => undefined)}>
         <Check size={16} strokeWidth={2.8} aria-hidden="true" />{busy ? "Approving…" : now === null ? "Approve" : approveLabel(publication, now)}</button>
     </div>}
-    {(pending || publication.scheduleEditable || publication.canPostNow) && <Timing item={publication} busy={busy} run={run} />}
+    {(pending || publication.scheduleEditable || publication.canPostNow) && <Timing item={publication} busy={busy} run={run} words={from !== "calendar"} />}
     {error && <p role="alert" className="ds-problem">{error}</p>}
     {notice && <p role="status" className="ap-note">{notice}</p>}
   </>;
