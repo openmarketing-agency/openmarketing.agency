@@ -182,8 +182,9 @@
   background: none;
   color: var(--ds-muted);
   cursor: pointer;
+  text-decoration: none;
 }
-button.workbench-chat-expand:not(.ds-cushion):hover { background: var(--ds-well); color: var(--ds-ink); }
+.workbench-chat-expand:not(.ds-cushion):hover { background: var(--ds-well); color: var(--ds-ink); }
 .workbench-chat-expand:focus-visible { outline: 2px solid var(--ds-ink); outline-offset: 2px; }
 .workbench-chat .chat-page-heading { padding-right: 104px; }
 

@@ -1,17 +1,12 @@
-/** Redirects saved chat links to the conversation panel on Campaigns. */
+/**
+ * The workspace chat on its own page. The console shell draws the chat across the page here, with the conversation
+ * from `?chat=` and a link back to `?from=`, so the page itself has nothing to add.
+ */
 
-import { Suspense } from "react";
-import { redirect } from "next/navigation";
-import { z } from "zod";
+import type { Metadata } from "next";
 
-type Props = { searchParams: Promise<{ chat?: string | string[] }> };
+export const metadata: Metadata = { title: "Chat" };
 
-async function RedirectToConversation({ searchParams }: Props) {
-  const { chat } = await searchParams;
-  const selected = chat === "new" ? chat : z.uuid().safeParse(chat).data;
-  return redirect(selected ? "/dashboard?chat=" + selected : "/dashboard");
-}
-
-export default function Page(props: Props) {
-  return <Suspense><RedirectToConversation {...props} /></Suspense>;
+export default function Page() {
+  return null;
 }
