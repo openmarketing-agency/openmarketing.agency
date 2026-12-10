@@ -19,11 +19,13 @@ _ANSWER_ACTIONS = {"choose": "option", "answer": "body"}
 
 
 def blocker(task: dict, result: dict) -> dict:
-    """``blockReason`` and ``block`` (the open blocker's event and offered answers) for a dashboard task read."""
+    """``blockReason`` and ``block`` (the open blocker's event, when it started and the offered answers) for a dashboard
+    task read."""
     if task.get("status") != "blocked":
         return {"blockReason": "", "block": None}
-    event_id, options = result.get("block_event_id"), result.get("block_options")
-    block = {"event": event_id, "options": [progress_content(item, 80) for item in options if isinstance(item, str)]
+    event_id, options, at = result.get("block_event_id"), result.get("block_options"), result.get("block_at")
+    block = {"event": event_id, "at": at if type(at) is int and at > 0 else None,
+             "options": [progress_content(item, 80) for item in options if isinstance(item, str)]
              if isinstance(options, list) else []} if type(event_id) is int else None
     return {"blockReason": task_block_reason(task, result), "block": block}
 
