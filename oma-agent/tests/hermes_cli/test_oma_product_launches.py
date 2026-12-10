@@ -176,6 +176,22 @@ def test_a_product_hunt_topic_is_checked_with_product_hunt_before_approval(launc
                                           _launch("product-hunt", {**HUNT, "topics": ["Medical", "Developer Tools"]}))
     assert saved["status"] == "pending_approval"
 
+    # A reviewer's edit passes the same checks: a topic Product Hunt doesn't have is refused, and nothing is saved.
+    def edit(details, title="Demo", revision=1):
+        return publications.edit_publication(home, "demo", saved["id"], revision, "operator", json.dumps(details), title)
+
+    with pytest.raises(publications.PublicationError, match="no topic named 'Workflow Automation'"):
+        edit({**HUNT, "topics": ["Workflow Automation"]})
+    with pytest.raises(publications.PublicationError, match="1 to 60 characters"):
+        edit({**HUNT, "tagline": "x" * 61})
+    with pytest.raises(publications.PublicationError, match="Name the product"):
+        edit(HUNT, title=" ")
+    edited = edit({**HUNT, "tagline": "Release notes people finish reading", "topics": ["Developer Tools"]}, "Demo app")
+    assert edited["revision"] == 2 and edited["status"] == "pending_approval"
+    assert edited["content"]["title"] == "Demo app"
+    assert json.loads(edited["content"]["text"])["tagline"] == "Release notes people finish reading"
+    assert edited["target"] == saved["target"] and edited["account"] == saved["account"]
+
 
 def test_a_product_hunt_draft_saves_when_product_hunt_cannot_be_asked(launch_campaign, monkeypatch):
     from hermes_cli.oma_campaigns import launch_producthunt

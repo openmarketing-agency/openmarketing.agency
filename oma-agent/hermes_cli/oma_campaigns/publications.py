@@ -616,8 +616,11 @@ def post_publication_now(home: Path, campaign_id: str, publication_id: str, revi
 
 def edit_publication(home: Path, campaign_id: str, publication_id: str, revision: int, approver: str,
                      text: str, title: str | None = None) -> dict:
-    """A reviewer's own wording for a post awaiting approval. It becomes the next revision, still awaiting approval,
-    with the same destination, account and release time, so the reviewer approves exactly what they wrote."""
+    """A reviewer's own wording for a draft awaiting approval. It becomes the next revision, still awaiting approval,
+    with the same destination, account and release time, so the reviewer approves exactly what they wrote.
+
+    A launch or listing is edited as the same copy its writer saved (the board's fields as JSON, or the listing text)
+    and passes the same checks as the writer's save, so an edit can't approve what the board would refuse."""
     directory, _config = _campaign(home, campaign_id)
     if not isinstance(approver, str) or not 0 < len(approver) <= 128 or not approver.isprintable() or not approver.strip():
         raise PublicationError(422, "A valid approver is required.")
@@ -629,28 +632,47 @@ def edit_publication(home: Path, campaign_id: str, publication_id: str, revision
         raise PublicationError(422, f"A title is at most {_MAX_EDIT_TITLE} characters.")
     if not campaign_data_exists(directory):
         raise PublicationError(404, "Publication not found.")
+    with connect_campaign_data(directory) as conn:
+        draft = _edited_draft(_row(conn, publication_id), revision, text, title)
+    try:
+        payload, _ready, warnings = _prepare_draft(draft)
+        if draft["kind"] == LAUNCH_KIND and draft["platform"] == "product-hunt":
+            from .launch_producthunt import check_topics
+
+            check_topics(home, draft["content"].get("text", ""), draft["target"]["url"])
+    except PublicationError:
+        raise
+    except ValueError as error:
+        raise PublicationError(422, str(error)) from None
     with connect_campaign_data(directory, write=True) as conn:
         row = _row(conn, publication_id)
-        _check_revision(row, revision)
-        if row["status"] != "pending_approval":
-            raise PublicationError(409, "This publication is no longer awaiting approval.")
-        draft = json.loads(row["draft"])
-        if draft["kind"] in SUBMISSION_KINDS:
-            raise PublicationError(409, "Listings are filled in from the brand details; answer their questions instead.")
-        content = {**draft["content"], "text": text.strip()}
-        if title is not None:
-            if title.strip():
-                content["title"] = title.strip()
-            else:
-                content.pop("title", None)
-        if content == draft["content"]:
-            raise PublicationError(422, "Change the wording before saving.")
-        payload, _ready, warnings = _prepare_draft({**draft, "content": content})
+        # The checks ran outside the write lock: the draft must still be the one they checked.
+        if _edited_draft(row, revision, text, title) != draft:
+            raise PublicationError(409, "This publication changed while you edited it. Refresh and try again.")
         updated = row["revision"] + 1
         conn.execute("UPDATE publications SET revision = ?, updated_at = ? WHERE id = ?", (updated, _now(), publication_id))
         conn.execute("INSERT INTO publication_revisions VALUES (?, ?, ?)", (publication_id, updated, payload))
         record = _view(_row(conn, publication_id))
     return {**record, "warnings": warnings} if warnings else record
+
+
+def _edited_draft(row: sqlite3.Row, revision: int, text: str, title: str | None) -> dict:
+    """The draft of *row* with the reviewer's wording, refused when it is stale, no longer pending or unchanged."""
+    _check_revision(row, revision)
+    if row["status"] != "pending_approval":
+        raise PublicationError(409, "This publication is no longer awaiting approval.")
+    draft = json.loads(row["draft"])
+    content = {**draft["content"], "text": text.strip()}
+    if title is not None:
+        if title.strip():
+            content["title"] = title.strip()
+        elif draft["kind"] in SUBMISSION_KINDS:
+            raise PublicationError(422, "Name the product before saving.")
+        else:
+            content.pop("title", None)
+    if content == draft["content"]:
+        raise PublicationError(422, "Change the wording before saving.")
+    return {**draft, "content": content}
 
 
 def _routed_listing(draft: dict) -> bool:
