@@ -147,7 +147,7 @@ export function DraftEditor({ campaign, item, from, author, chat }: {
     crew: [author.role], expanded: false, toggleExpanded: () => undefined, fixed: true,
     heading: `Edit with ${author.name}`, subheading: `Changes show up in the ${shapeWord(item)}`,
     about: { key: item.revision, label: draftHeadline(item), prefix: draftAboutPrefix(item) },
-    intro: item.rationale ? { title: `Why ${author.name} wrote it`, text: item.rationale }
+    intro: item.rationale ? { title: `Why ${author.name} wrote it`, text: item.rationale, from: { name: author.name, role: author.role } }
       : { title: `Ask ${author.name} for changes`, text: "Say what should change. The new version shows up here and in Approvals." },
     suggestions: pending ? suggestionsFor[shape] ?? postSuggestions : [],
     placeholder: `Tell ${author.name} what to change`,
@@ -156,28 +156,28 @@ export function DraftEditor({ campaign, item, from, author, chat }: {
   const checks = plainChecks(shown);
   return (
     <div className="de">
+      <nav className="de-crumbs" aria-label="Breadcrumb">
+        <Link href="/dashboard">Campaigns</Link><span aria-hidden="true">/</span>
+        <Link href={campaignPath(campaign.id)}>{campaign.name}</Link><span aria-hidden="true">/</span><span aria-current="page">Edit draft</span>
+      </nav>
+      <header className="de-head">
+        <Link className="cb wh sm q-cush" href={back.href}><ArrowLeft size={15} strokeWidth={2.4} aria-hidden="true" />{back.label}</Link>
+        <span className="de-logo"><PlatformMark platform={item.platform} size={26} /></span>
+        <div className="de-title">
+          <h1>{draftHeadline(item)} <span className="de-pill" data-status={item.status}>{statusLabels[item.status] ?? item.status}</span></h1>
+          <p>{platformName(item.platform)} · {shapeLabel(item).toLowerCase()} · by {author.name}</p>
+        </div>
+        {pending && !fields && <div className="de-acts">
+          {dirty && <button type="button" className="qb" disabled={busy}
+            onClick={() => { setText(item.content.text); setTitle(item.content.title ?? ""); }}>
+            <RotateCcw size={14} aria-hidden="true" />Undo changes</button>}
+          {dirty && <button type="button" className="cb wh q-cush" disabled={busy || !text.trim()} onClick={() => run("edit")}>Save</button>}
+          <button type="button" className="cb pri q-cush" disabled={busy || !text.trim() || (choosing && !account)}
+            onClick={() => run(dirty ? "edit-approve" : "approve")}>
+            <Check size={16} strokeWidth={2.8} aria-hidden="true" />{busy ? (dirty ? "Saving…" : "Approving…") : dirty ? "Save and approve" : "Approve"}</button>
+        </div>}
+      </header>
       <div className="de-main">
-        <nav className="de-crumbs" aria-label="Breadcrumb">
-          <Link href="/dashboard">Campaigns</Link><span aria-hidden="true">/</span>
-          <Link href={campaignPath(campaign.id)}>{campaign.name}</Link><span aria-hidden="true">/</span><span aria-current="page">Edit draft</span>
-        </nav>
-        <header className="de-head">
-          <Link className="cb wh sm q-cush" href={back.href}><ArrowLeft size={15} strokeWidth={2.4} aria-hidden="true" />{back.label}</Link>
-          <span className="de-logo"><PlatformMark platform={item.platform} size={26} /></span>
-          <div className="de-title">
-            <h1>{draftHeadline(item)} <span className="de-pill" data-status={item.status}>{statusLabels[item.status] ?? item.status}</span></h1>
-            <p>{platformName(item.platform)} · {shapeLabel(item).toLowerCase()} · by {author.name}</p>
-          </div>
-          {pending && !fields && <div className="de-acts">
-            {dirty && <button type="button" className="qb" disabled={busy}
-              onClick={() => { setText(item.content.text); setTitle(item.content.title ?? ""); }}>
-              <RotateCcw size={14} aria-hidden="true" />Undo changes</button>}
-            {dirty && <button type="button" className="cb wh q-cush" disabled={busy || !text.trim()} onClick={() => run("edit")}>Save</button>}
-            <button type="button" className="cb pri q-cush" disabled={busy || !text.trim() || (choosing && !account)}
-              onClick={() => run(dirty ? "edit-approve" : "approve")}>
-              <Check size={16} strokeWidth={2.8} aria-hidden="true" />{busy ? (dirty ? "Saving…" : "Approving…") : dirty ? "Save and approve" : "Approve"}</button>
-          </div>}
-        </header>
         {choosing && !fields && <p className="de-account">
           <label htmlFor={accountId}>Post from</label>
           <select className="ds-input" id={accountId} value={account} required disabled={busy} onChange={(event) => setAccount(event.target.value)}>

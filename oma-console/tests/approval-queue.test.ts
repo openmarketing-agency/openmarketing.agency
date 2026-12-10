@@ -281,7 +281,7 @@ test("the draft editor draws the draft to change in place, with its checks and a
   const panel = JSON.parse(html.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll("&quot;", "\"") ?? "{}");
   assert.deepEqual(panel, {
     heading: "Edit with Responder", subheading: "Changes show up in the reply",
-    intro: { title: "Why Responder wrote it", text: "Dana asked for exactly this, so naming Presenton fits." },
+    intro: { title: "Why Responder wrote it", text: "Dana asked for exactly this, so naming Presenton fits.", from: { name: "Responder", role: "responder" } },
     suggestions: ["Make it shorter", "Make it more casual", "Leave out the link"], placeholder: "Tell Responder what to change",
     about: "Reply to @dana_ships", fixed: true,
   });

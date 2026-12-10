@@ -1,14 +1,16 @@
 /* A draft's editor in the Harbor design: the draft in the middle, drawn the way its platform shows it, and the chat
    with the agent that wrote it on the right. The chat card fills the window's height; its transcript scrolls inside. */
 
-.de { display: grid; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; gap: 28px; padding: 20px 28px 32px; color: var(--ds-ink); }
-.de-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.de-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ds-muted); font-size: 13px; font-weight: 700; }
+/* The breadcrumb and the title row cross the page, Approve at its right end; the draft and the chat sit under them. */
+.de { display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-areas: "crumbs crumbs" "head head" "main chat"; align-items: start;
+  gap: 14px 28px; padding: 18px 28px 32px; color: var(--ds-ink); }
+.de-main { display: flex; flex-direction: column; gap: 16px; grid-area: main; min-width: 0; padding-top: 6px; }
+.de-crumbs { grid-area: crumbs; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ds-muted); font-size: 13px; font-weight: 700; }
 .de-crumbs a { color: inherit; text-decoration: none; }
 .de-crumbs a:hover { color: var(--ds-ink); text-decoration: underline; }
 .de-crumbs [aria-current] { color: var(--ds-ink); font-weight: 800; }
 
-.de-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; }
+.de-head { grid-area: head; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; }
 .de-logo { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 13px; background: #fff;
   box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.08), 0 6px 12px -8px rgba(10, 37, 48, 0.35); }
 .de-title { flex: 1; min-width: 220px; }
@@ -41,12 +43,12 @@ button.de-hint:hover { color: var(--ds-ink); }
   font-size: 12.5px; font-weight: 800; }
 .de-count[data-over] { background: #fdecec; color: #a3262d; }
 
-.de-chat { position: sticky; top: 16px; box-sizing: border-box; height: min(820px, calc(100dvh - 32px)); min-height: 520px; border-radius: 24px; background: #fff;
+.de-chat { grid-area: chat; position: sticky; top: 16px; box-sizing: border-box; height: min(820px, calc(100dvh - 32px)); min-height: 520px; border-radius: 24px; background: #fff;
   box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.03), 0 14px 28px -20px rgba(10, 37, 48, 0.28), 0 2px 6px -3px rgba(10, 37, 48, 0.1), 0 0 0 1px rgba(10, 37, 48, 0.05); }
 .de-chat > * { position: absolute; inset: 16px 18px; }
 
 @media (max-width: 1100px) {
-  .de { grid-template-columns: minmax(0, 1fr); padding: 16px 18px 24px; }
+  .de { grid-template-columns: minmax(0, 1fr); grid-template-areas: "crumbs" "head" "main" "chat"; padding: 16px 18px 24px; }
   .de-chat { position: relative; top: auto; height: 600px; }
 }
 @media (max-width: 640px) {

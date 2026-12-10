@@ -27,8 +27,11 @@ export type CampaignChat = {
   heading?: string;
   /** A line under the title, such as "Changes show up in the post". */
   subheading?: string;
-  /** What an empty chat says first, such as why the agent wrote the draft open beside it. */
-  intro?: { title: string; text: string };
+  /**
+   * What an empty chat says first, such as why the agent wrote the draft open beside it. With `from`, it is that
+   * agent's own first message at the top of the thread, and it stays there.
+   */
+  intro?: { title: string; text: string; from?: { name: string; role: string } };
   /** Requests to start from, put in the box with one click. */
   suggestions?: string[];
   /** The box's hint while it is empty. */

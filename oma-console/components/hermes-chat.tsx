@@ -433,7 +433,11 @@ export function HermesChat({
           {notices}
           {offset != null && <Cushion type="button" size="sm" className="runtime-load-older" disabled={loadingOlder}
             onClick={() => void loadOlder()}>{loadingOlder ? "Loading…" : "Load older messages"}</Cushion>}
-          {!messages.length && !pending && !handle && !history.error && !history.active?.isProjectSetup && (
+          {panel?.intro?.from && offset == null && !history.error && <div className="runtime-message chat-intro">
+            <CrewAvatar role={panel.intro.from.role} size={28} title="" className="runtime-message-face" />
+            <strong>{panel.intro.from.name}</strong><MessageBody text={panel.intro.text} user={false} />
+          </div>}
+          {!panel?.intro?.from && !messages.length && !pending && !handle && !history.error && !history.active?.isProjectSetup && (
             <div className="runtime-conversation-empty">
               <span className="ds-wake"><CrewAvatar role="lead" size={72} title="oma-agent" /></span>
               <h3>{panel?.intro?.title ?? (campaignId ? "What would you like to do with this campaign?" : "What would you like to work on?")}</h3>
