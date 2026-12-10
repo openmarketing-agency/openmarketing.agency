@@ -7,7 +7,7 @@
 
 "use client";
 
-import { useActionState, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useActionState, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Pencil, Send, TriangleAlert } from "lucide-react";
@@ -19,13 +19,13 @@ import { CampaignChatContext, type ChatAbout } from "@/components/campaign-chat-
 import { RunView } from "@/components/campaign-run-view";
 import { ToolSyncFailed } from "@/components/campaign-tool-sync";
 import { NativePreview, PlatformMark } from "@/components/native-preview";
-import { PublicationEditor } from "@/components/publication-editor";
 import { useCampaignFeed } from "@/components/use-campaign-feed";
 import {
   activityDays, comingUp, draftLabels, goesOutAt, justStarted, listingAsk, publicationIssues, waitedFor, waitingForYou, wentOutToday,
   type ActivityRow, type CampaignBlocker, type ListingAsk, type PublicationIssue, type ScheduledRun,
 } from "@/lib/campaign-overview";
-import { approvalPath, approvalsPath, campaignPath, campaignTasksPath, taskPath } from "@/lib/console-links";
+import { approvalPath, approvalsPath, campaignPath, campaignTasksPath, draftEditorPath, taskPath } from "@/lib/console-links";
+import { draftAboutPrefix } from "@/lib/draft-chat";
 import { taskTally } from "@/lib/campaign-task-groups";
 import { agentRole } from "@/lib/onboarding-progress";
 import { platformName } from "@/lib/publication-labels";
@@ -49,10 +49,7 @@ type ActivityFeed = ReturnType<typeof useCampaignFeed<CampaignActivityIndex>>;
 
 /** What "Ask for changes" tells the agents about a draft: which one, and its words as the reviewer sees them. */
 export function draftAbout(item: CampaignPublication, key: number): ChatAbout {
-  const { title } = draftLabels(item);
-  const text = item.content.text.length > 4000 ? item.content.text.slice(0, 4000) + "…" : item.content.text;
-  return { key, label: title, prefix: `[About the draft "${title}" waiting for my approval in this campaign `
-    + `(publication ${item.id}, revision ${item.revision}). It reads:\n${text}\nWhat should change:]` };
+  return { key, label: draftLabels(item).title, prefix: draftAboutPrefix(item) };
 }
 
 export function CampaignOverviewPanel({ campaignId, publications, publicationsError, missingTools, connectHref, agents, update, blockers, taskCounts, tasks, chat, crew = noCrew, askDraft, running = false, approves = true }: {
@@ -513,14 +510,7 @@ function DraftCard({ campaignId, item, pager, update, onDone, onAsk }: {
 }) {
   const router = useRouter();
   const [result, action, pending] = useActionState(update.bind(null, campaignId, item.id), {});
-  const [editing, setEditing] = useState(false);
-  const [edited, setEdited] = useState("");
   const approved = Boolean(result.message) && !result.error;
-  const saved = useCallback((message: string) => {
-    setEditing(false);
-    setEdited(message);
-    router.refresh();
-  }, [router]);
   // Move on once per approval; the refresh it triggers re-renders this card with a new onDone.
   const handled = useRef(false);
   useEffect(() => {
@@ -540,15 +530,13 @@ function DraftCard({ campaignId, item, pager, update, onDone, onAsk }: {
         {when && <span>{when}</span>}
         {pager}
       </div>
-      {editing
-        ? <PublicationEditor campaignId={campaignId} item={item} update={update} onSaved={saved} onCancel={() => setEditing(false)} />
-        : <NativePreview item={item} />}
-      {!editing && <div className="cmp-dcard-actions">
+      <NativePreview item={item} />
+      <div className="cmp-dcard-actions">
         {result.error && !pending && <p className="cmp-problem" role="alert">{result.error}</p>}
-        {edited && !result.error && <p className="cmp-dcard-saved" role="status"><Check size={15} strokeWidth={3} aria-hidden="true" />{edited}</p>}
         <span className="cmp-dcard-buttons">
-          <Cushion type="button" tone="white" className="cmp-act" disabled={pending || approved} onClick={() => { setEdited(""); setEditing(true); }}>
-            <Pencil size={15} aria-hidden="true" />Edit</Cushion>
+          {/* The draft's own editor: its words changed in place, beside a chat with the agent that wrote it. */}
+          <Cushion asChild tone="white" className="cmp-act"><Link href={draftEditorPath(campaignId, item.id)}>
+            <Pencil size={15} aria-hidden="true" />Edit</Link></Cushion>
           {onAsk && <Cushion type="button" tone="white" className="cmp-act" disabled={pending || approved} onClick={() => onAsk(item)}>Ask for changes</Cushion>}
           {item.accountChoice === "choose"
             ? <Cushion asChild tone="navy" className="cmp-act"><Link href={review}>Choose account</Link></Cushion>
@@ -564,7 +552,7 @@ function DraftCard({ campaignId, item, pager, update, onDone, onAsk }: {
               </form>
             )}
         </span>
-      </div>}
+      </div>
     </article>
   );
 }

@@ -15,7 +15,8 @@ function launch(platform: string, fields: Record<string, unknown> | string, extr
     createdAt: "2035-01-01T08:00:00+00:00", account: { id: "maker@ledgerkit.app", displayName: "", handle: "", avatar: "" },
     accountChoice: null, accountOptions: [],
     content: { title: "Ledgerkit", text: typeof fields === "string" ? fields : JSON.stringify(fields), media: [] },
-    target: { providerId: "", url: "https://ledgerkit.app/", text: "", author: "" }, approval: null, result: null,
+    target: { providerId: "", url: "https://ledgerkit.app/", text: "", author: "", authorName: "", handle: "", avatar: "", title: "", community: "",
+      postedAt: null, stats: {}, parent: null }, approval: null, result: null, answers: null, rationale: "", checks: [], author: "",
     scheduledAt: null, scheduleVersion: 0, scheduleEditable: false, scheduledHold: false, canPostNow: false, ...extra,
   };
 }

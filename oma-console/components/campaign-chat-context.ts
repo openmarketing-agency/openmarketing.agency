@@ -23,6 +23,21 @@ export type CampaignChat = {
   expanded: boolean;
   toggleExpanded: () => void;
   about?: ChatAbout;
+  /** The panel's title, "Ask the agents" unless a page names it, such as "Edit with Responder" in the draft editor. */
+  heading?: string;
+  /** A line under the title, such as "Changes show up in the post". */
+  subheading?: string;
+  /**
+   * What an empty chat says first, such as why the agent wrote the draft open beside it. With `from`, it is that
+   * agent's own first message at the top of the thread, and it stays there.
+   */
+  intro?: { title: string; text: string; from?: { name: string; role: string } };
+  /** Requests to start from, put in the box with one click. */
+  suggestions?: string[];
+  /** The box's hint while it is empty. */
+  placeholder?: string;
+  /** The chat can't take the page here, so it has no button for that. */
+  fixed?: boolean;
 };
 
 export const CampaignChatContext = createContext<CampaignChat | null>(null);

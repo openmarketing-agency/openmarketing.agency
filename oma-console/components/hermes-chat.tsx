@@ -109,9 +109,10 @@ export function HermesChat({
   const headingId = useId();
   const [navigating, startTransition] = useTransition();
   const [draft, setDraft] = useState<string>();
-  const [editing, setEditing] = useState(asset);
-  // On a campaign's Overview the chat is "Ask the agents"; "Ask for changes" there names the draft to talk about.
+  // On a campaign's Overview the chat is "Ask the agents"; "Ask for changes" there names the draft to talk about. A
+  // draft named as the chat opens, as the draft editor does, shows at once.
   const panel = useContext(CampaignChatContext);
+  const [editing, setEditing] = useState(() => asset ?? (panel?.about && { label: panel.about.label, prefix: panel.about.prefix }));
   const [seenAbout, setSeenAbout] = useState(panel?.about?.key);
   if (panel?.about && panel.about.key !== seenAbout) {
     setSeenAbout(panel.about.key);
@@ -399,12 +400,13 @@ export function HermesChat({
         {/* Decorative object from public/. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {compact && <img src={objects.posts.src ?? undefined} alt="" aria-hidden="true" className="chat-ask-art" />}
-        {compact ? <h2 id={headingId}>Ask the agents</h2> : <h1 id={headingId}>Ask the agents</h1>}
+        {compact ? <h2 id={headingId}>{panel.heading ?? "Ask the agents"}{panel.subheading && <small>{panel.subheading}</small>}</h2>
+          : <h1 id={headingId}>{panel.heading ?? "Ask the agents"}</h1>}
         <span className="chat-ask-status sr-only" role="status">{status.ready ? "Connected" : "Offline"}</span>
         {panel.crew.length > 0 && <span className="chat-ask-crew">
           <CrewStack roles={panel.crew.slice(0, compact ? 4 : 5)} size={compact ? 24 : 28} label={panel.crew.join(", ")} />
         </span>}
-        {compact
+        {panel.fixed ? null : compact
           ? <button type="button" className="chat-ask-expand" onClick={panel.toggleExpanded} aria-label="Open the chat as a full page"
             title="Open full page"><Maximize2 size={16} strokeWidth={2.2} aria-hidden="true" /></button>
           : <button type="button" className="chat-ask-back" onClick={panel.toggleExpanded}>
@@ -438,12 +440,16 @@ export function HermesChat({
           {notices}
           {offset != null && <Cushion type="button" size="sm" className="runtime-load-older" disabled={loadingOlder}
             onClick={() => void loadOlder()}>{loadingOlder ? "Loading…" : "Load older messages"}</Cushion>}
-          {!messages.length && !pending && !handle && !history.error && !history.active?.isProjectSetup && (
+          {panel?.intro?.from && offset == null && !history.error && <div className="runtime-message chat-intro">
+            <CrewAvatar role={panel.intro.from.role} size={28} title="" className="runtime-message-face" />
+            <strong>{panel.intro.from.name}</strong><MessageBody text={panel.intro.text} user={false} />
+          </div>}
+          {!panel?.intro?.from && !messages.length && !pending && !handle && !history.error && !history.active?.isProjectSetup && (
             <div className="runtime-conversation-empty">
               <span className="ds-wake"><CrewAvatar role="lead" size={72} title="oma-agent" /></span>
-              <h3>{campaignId ? "What would you like to do with this campaign?" : "What would you like to work on?"}</h3>
-              <p>{campaignId ? "Ask oma-agent to change the plan, check results or draft the next post."
-                : "Ask oma-agent to plan a campaign, write something, or check how things are going."}</p>
+              <h3>{panel?.intro?.title ?? (campaignId ? "What would you like to do with this campaign?" : "What would you like to work on?")}</h3>
+              <p>{panel?.intro?.text ?? (campaignId ? "Ask oma-agent to change the plan, check results or draft the next post."
+                : "Ask oma-agent to plan a campaign, write something, or check how things are going.")}</p>
             </div>
           )}
           {messages.map(({ id, role, text }) => (
@@ -502,7 +508,11 @@ export function HermesChat({
             <Pencil size={13} aria-hidden="true" /> Editing <strong>{editing.label}</strong>
             <button type="button" onClick={() => setEditing(undefined)} aria-label="Stop editing this asset"><X size={13} aria-hidden="true" /></button>
           </p>)}
-        <form className="runtime-form runtime-composer" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+        {panel?.suggestions && panel.suggestions.length > 0 && !handle && <div className="chat-suggestions" role="group" aria-label="Suggested requests">
+          {panel.suggestions.map((suggestion) => <button key={suggestion} type="button" disabled={navigating || sending}
+            onClick={() => setMessage(suggestion)}>{suggestion}</button>)}
+        </div>}
+                <form className="runtime-form runtime-composer" onSubmit={(event) => { event.preventDefault(); submit(); }}>
           <label className="sr-only" htmlFor={headingId + "-message"}>Message oma-agent</label>
           {files.length > 0 && <ul className="chat-attachments" aria-label="Attached files">
             {files.map(({ id, name, size, status, error: problem }) => <li key={id} data-status={status}>
@@ -539,7 +549,7 @@ export function HermesChat({
                 event.preventDefault();
                 attach(event.clipboardData.files);
               }}
-              placeholder={handle ? "Steer this turn…" : editing ? "What should change?" : panel ? "Ask the agents anything" : "Message oma-agent…"}
+              placeholder={handle ? "Steer this turn…" : panel?.placeholder ?? (editing ? "What should change?" : panel ? "Ask the agents anything" : "Message oma-agent…")}
               maxLength={maxChatMessageLength} rows={compact ? 2 : panel ? 3 : 1} required={!attached.length} disabled={navigating} autoFocus={Boolean(editing)} />
             <Cushion className="chat-compose-send" tone={canSend && !uploading && (message.trim() || attached.length) ? "navy" : "idle"}
               disabled={!canSend || uploading || !(message.trim() || attached.length)}
