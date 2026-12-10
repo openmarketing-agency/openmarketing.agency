@@ -130,7 +130,7 @@ export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, d
       environment: {
         ...Object.fromEntries(Object.entries(settings.console).map(([key, value]) => [key, literal(value)])),
         OMA_ENVIRONMENT: 'production', OMA_CONSOLE_DB_ROLLBACK: '1',
-        HOSTNAME: consoleHost, PORT: String(backendPort), OMA_CONSOLE_PORT: String(ports.console), OMA_DATA_DIR: '/app/data',
+        HOSTNAME: consoleHost, PORT: String(backendPort), OMA_CONSOLE_PORT: String(ports.console), OMA_DATA_DIR: '/app/data', OMA_STATIC_DIR: '/app/static',
         OMA_AGENT_URL: `http://${agentHost}:${ports.gateway}`, OMA_WORKSPACE_URL: `http://${agentHost}:${ports.workspace}`,
         ...(bridgeDev ? { OMA_WORKSPACE_DOCKER_BRIDGE: '1' } : {}),
         OMA_AGENT_API_KEY_FILE: '/run/oma-keys/gateway.key', OMA_WORKSPACE_API_KEY_FILE: '/run/oma-keys/workspace.key',
@@ -139,6 +139,8 @@ export function nativeComposeSpec({ consoleImage, camofox, uid, gid, settings, d
         OMA_EXTERNAL_MCP_ADMIN_KEY_FILE: '/run/oma-keys/external-mcp-admin.key',
       },
       volumes: [{ type: 'bind', source: './.oma/console', target: '/app/data', bind: noChown },
+        // Public files the Agent publishes; the Console only serves them.
+        { type: 'bind', source: './.oma/static', target: '/app/static', read_only: true, bind: noChown },
         serviceKey('gateway'), serviceKey('workspace'), serviceKey('app-manager'), serviceKey('incidents'), serviceKey('external-mcp-admin')],
       healthcheck: { test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:' + process.env.PORT + '/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"], interval: '5s', timeout: '4s', retries: 12, start_period: '60s' },
       ...(devSource ? {

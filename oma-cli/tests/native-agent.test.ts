@@ -407,6 +407,8 @@ describe('native lifecycle', () => {
       expect(f.launches.map(({ env }) => env.OMA_EXTERNAL_MCP_ENDPOINTS_FILE)).toEqual([
         endpointRegistry, endpointRegistry, endpointRegistry,
       ]);
+      // Every worker, and the agents it runs, can publish public files the Console serves.
+      expect(new Set(f.launches.map(({ env }) => env.OMA_STATIC_DIR))).toEqual(new Set([join(f.options.omaDir, 'static')]));
       const externalKey = join(privateDir, 'external-mcp-admin.key');
       const consoleKey = join(f.keys, 'external-mcp-admin.key');
       expect(workspace.env.OMA_CONNECTOR_PRIVATE_DIR).toBe(privateDir);

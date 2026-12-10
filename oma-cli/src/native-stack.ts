@@ -259,7 +259,8 @@ export function nativeStack(dir: string, project: string, checkout = false) {
   const withAgent = (version: string, pin: NativePin, dependencies?: Parameters<typeof nativeAgent>[1]) => nativeAgent({ project, omaDir: oma,
     releaseDir: checkout ? checkoutAgentDirectory(oma, checkoutArtifacts(oma).release) : join(runtimeDir, 'releases', version),
     identity: pin.identity, consoleIdentity: pin.consoleIdentity,
-    ports: { ...pin.settings.ports, camofox: browser() ? pin.settings.ports.camofox : undefined } }, { callerOwned, ...(dependencies ?? {
+    ports: { ...pin.settings.ports, camofox: browser() ? pin.settings.ports.camofox : undefined },
+    consoleUrl: pin.settings.console.OMA_APP_URL }, { callerOwned, ...(dependencies ?? {
     serviceStates: async () => (await supervisorStatus(version))?.services ?? { gateway: 'inactive', kanban: 'inactive', workspace: 'inactive' },
   }) });
   async function verifyOwner(pin: NativePin) {
@@ -281,6 +282,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
   }
   const writePin = (pin: NativePin) => atomic(configPath(oma), JSON.stringify(pin) + '\n');
   async function writeCompose(manifest: RuntimeArtifacts, pin: NativePin, devSource?: string, devImage?: string) {
+    prepareStaticDir(pin);
     const ingressBackend = pin.settings.ingress ? await prepareConsoleBackend(oma, pin.settings, catalogDocker()) : undefined;
     if (ingressBackend && process.platform === 'linux') prepareRelayDirectory(oma, pin.consoleIdentity.gid);
     atomic(composeFile, nativeComposeSpec({
@@ -343,6 +345,7 @@ export function nativeStack(dir: string, project: string, checkout = false) {
     throw new Error(`Camofox is not reachable at 127.0.0.1:${camofox}; check local Docker loopback port forwarding.`);
   }
   async function start(manifest: RuntimeArtifacts, pin: NativePin, targets: readonly StackTarget[], scope: StartupScope = 'stack') {
+    prepareStaticDir(pin);
     if (pin.settings.ingress) await validateCatalogIngress(oma, pin.settings);
     const agent = withAgent(manifest.version, pin);
     const dockerTargets = targets.filter(name => name === 'console' || (name === 'camofox' && browser()));
@@ -597,6 +600,10 @@ export function nativeStack(dir: string, project: string, checkout = false) {
         }
       }
     }
+  }
+  // Public files: the Agent writes them, the Console (possibly another user) serves them read-only.
+  function prepareStaticDir(pin: NativePin) {
+    protectedDir(join(oma, 'static'), pin.identity, 0o755, true);
   }
   function prepareState(pin: NativePin) {
     protectedDir(join(oma, 'agent'), pin.identity, 0o700, true);

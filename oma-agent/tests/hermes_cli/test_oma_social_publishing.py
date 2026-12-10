@@ -326,6 +326,9 @@ def test_the_publisher_uploads_preview_media_through_the_composio_sandbox(bundle
 
     with pytest.raises(publications.PublicationError, match="Only the campaign publisher"):
         publication_media.upload(home, "demo", AUTHOR, saved["id"], 1, run_cells=run_cells)
+    with pytest.raises(publications.PublicationError, match="isn't approved yet"):
+        publication_media.upload(home, "demo", PUBLISHER, saved["id"], 1, run_cells=run_cells)
+    publications.approve_publication(home, "demo", saved["id"], 1, "operator", schedule_version=saved["schedule_version"])
     uploaded = publication_media.upload(home, "demo", PUBLISHER, saved["id"], 1, run_cells=run_cells,
                                         transport=httpx2.MockTransport(handler))
     assert uploaded == [{"asset_id": "hero", "kind": "image",
@@ -342,6 +345,35 @@ def test_the_publisher_uploads_preview_media_through_the_composio_sandbox(bundle
     with pytest.raises(publications.PublicationError, match="didn't store media hero: quota"):
         publication_media.upload(home, "demo", PUBLISHER, saved["id"], 1, run_cells=lambda _home, batch: [
             'OMA_UPLOAD {"s3key": null, "s3_url": null, "error": "quota"}'])
+
+
+def test_approved_preview_media_goes_out_from_the_consoles_public_files(bundle, clock, monkeypatch, tmp_path):
+    from hermes_cli.oma_campaigns import media as publication_media
+
+    static = tmp_path / "static"
+    static.mkdir()
+    monkeypatch.setenv("OMA_STATIC_DIR", str(static))
+    monkeypatch.setenv("OMA_CONSOLE_URL", "https://oma.example.com")
+    home = _campaign(bundle)
+    item = {"asset_id": "hero", "kind": "image", "alt_text": "A lime clog.", "preview": _published_preview(home)}
+    saved = publications.save_publication(home, "demo", AUTHOR, {**_post("instagram", media=[item]),
+                                                                  "account": {"id": "1"}})
+    with pytest.raises(publications.PublicationError, match="isn't approved yet"):
+        publication_media.upload(home, "demo", PUBLISHER, saved["id"], 1)
+    assert list(static.iterdir()) == []  # Nothing is public before approval.
+    publications.approve_publication(home, "demo", saved["id"], 1, "operator", schedule_version=saved["schedule_version"])
+
+    def no_sandbox(_home, _batch):
+        raise AssertionError("A public Console needs no Composio upload.")
+
+    uploaded = publication_media.upload(home, "demo", PUBLISHER, saved["id"], 1, run_cells=no_sandbox)
+    [entry] = uploaded
+    assert entry.keys() == {"asset_id", "kind", "url"}
+    file_id = re.fullmatch(r"https://oma\.example\.com/static/([a-f0-9]{32})/card\.jpg", entry["url"]).group(1)
+    assert (static / file_id / "card.jpg").read_bytes() == b"\xff\xd8\xff\xe0 jpeg bytes"
+    # A retry reuses the same link rather than publishing another copy.
+    assert publication_media.upload(home, "demo", PUBLISHER, saved["id"], 1, run_cells=no_sandbox) == uploaded
+    assert [path.name for path in static.iterdir()] == [file_id]
 
 
 def test_replies_can_go_out_without_approval_while_posts_still_wait(bundle, clock):
