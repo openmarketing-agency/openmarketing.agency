@@ -6,11 +6,14 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { CampaignOverviewPanel, draftAbout } from "../components/campaign-overview";
+import { CampaignOverviewPanel, FirstRun, draftAbout } from "../components/campaign-overview";
 import type { ToolSyncNotice } from "../lib/campaign-tools-view";
 import { CampaignToolsContext, type CampaignToolsState } from "../lib/use-campaign-tools-state";
 import type { CampaignKanbanStatus } from "../lib/server/agent-workspace";
-import { activityDays, draftLabels, listingAsk, publicationIssues, waitingForYou, type CampaignBlocker } from "../lib/campaign-overview";
+import {
+  activityDays, comingUp, draftLabels, goesOutAt, justStarted, listingAsk, publicationIssues, shortWhen, waitingForYou, wentOutToday,
+  type CampaignBlocker,
+} from "../lib/campaign-overview";
 import type { CampaignPublication } from "../lib/server/agent-publications";
 import type { CampaignActivityEntry } from "../lib/server/campaign-activity";
 
@@ -95,16 +98,20 @@ test("lays the agents' work out by day, newest first, with open sessions marked 
 
 function render(publications: CampaignPublication[], missingTools: { id: string; name: string }[] = [],
   blockers: { items: CampaignBlocker[]; more: number; error?: string } = { items: [], more: 0 }, chat?: ReturnType<typeof createElement>,
-  tools?: CampaignToolsState, taskCounts?: CampaignKanbanStatus) {
-  const noop = () => {};
+  tools?: CampaignToolsState, taskCounts?: CampaignKanbanStatus, running = false) {
   const panel = createElement(CampaignOverviewPanel, {
     campaignId: "launch", publications, missingTools, agents: { launch__publisher: "Pia" }, update: async () => ({}),
     blockers, taskCounts, tasks: { answer: async () => ({}) },
-    chat, crew: ["Team lead", "Scout"],
+    chat, crew: ["Team lead", "Scout"], running,
   });
+  return withRouter(tools ? createElement(CampaignToolsContext.Provider, { value: tools }, panel) : panel);
+}
+
+function withRouter(element: ReturnType<typeof createElement>) {
+  const noop = () => {};
   return renderToStaticMarkup(createElement(AppRouterContext.Provider, {
     value: { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: "test" },
-  }, tools ? createElement(CampaignToolsContext.Provider, { value: tools }, panel) : panel));
+  }, element));
 }
 
 /** The campaign's shared tools state, as the campaign page would hold it. */
@@ -144,27 +151,148 @@ test("the Overview tallies every task quietly, each group opening the task list 
     "an unreadable board leaves the Overview as it was");
 });
 
-test("shows what needs the reviewer: missing tools, listing questions and the draft deck", () => {
+test("shows what needs the reviewer: missing tools, then one deck with the listings' details first and the drafts after", () => {
   const html = render([blog, xReply, redditReply, asking("d-g2", "g2", ["Year founded"]), listed],
     [{ id: "bing-webmaster-tools", name: "Bing Webmaster Tools" }]);
   assert.match(html, /<strong>Bing Webmaster Tools isn’t connected<\/strong><span>Connect it, or remove it from the campaign, to start or resume\.<\/span>[^]*?href="\/campaigns\/launch\/connect"[^>]*>Connect</);
-  assert.match(html, /Publisher needs a few details<\/strong><span>It filled what it found on presenton\.ai\.<\/span><\/div><span class="cmp-dq-count">1 needed<\/span>/);
+  assert.equal(html.match(/role="tab"/g)?.length, 4, "the listings' details are one card in the deck");
+  assert.match(html, /<button type="button" role="tab" aria-selected="true"[^>]*>(?:(?!<\/button>).)*<span>G2<\/span><\/button><button type="button" role="tab" aria-selected="false"[^>]*><img src="\/design-system\/logos\/reddit\.svg"/,
+    "Publisher waits on the details, so they come first");
+  assert.match(html, /<strong id="[^"]+">List on G2<\/strong><span class="cmp-dq-count">1 detail needed<\/span><span class="cmp-dcard-pos">1 of 4<\/span>/);
+  assert.match(html, /<p class="cmp-dq-copy"><span>It filled what it found on presenton\.ai\.<\/span><\/p>/);
   assert.match(html, /<li class="cmp-dq-dir" data-state="done">Product Hunt<em>Listed<\/em><\/li>/);
   assert.match(html, /<label for="[^"]+">Year founded<span class="cmp-dq-tag">Needed<\/span><\/label>/);
-  assert.equal(html.match(/role="tab"/g)?.length, 3);
-  assert.match(html, /aria-selected="true"[^>]*><img src="\/design-system\/logos\/reddit\.svg"[^>]*\/><span>r\/selfhosted<\/span>/);
-  assert.match(html, /<strong>Reply in r\/selfhosted<\/strong><span class="cmp-dcard-pos">1 of 3<\/span>/);
+  assert.match(html, /Send to Publisher<\/button><button[^>]*type="button">Later<\/button><span>Saved for the campaign’s other listings too\.<\/span>/,
+    "Later moves on to the next card");
+  assert.doesNotMatch(html, /Publisher needs a few details/, "no second form above the deck");
+  assert.equal(html.match(/class="cmp-dlayer"/g)?.length, 2, "the drafts stack under the card");
+  assert.doesNotMatch(render([asking("d-g2", "g2", ["Year founded"])]), />Later</, "with nothing after it, there is no Later");
+
+  const drafts = render([blog, xReply, redditReply]);
+  assert.equal(drafts.match(/role="tab"/g)?.length, 3);
+  assert.match(drafts, /aria-selected="true"[^>]*><img src="\/design-system\/logos\/reddit\.svg"[^>]*\/><span>r\/selfhosted<\/span>/);
+  assert.match(drafts, /<strong>Reply in r\/selfhosted<\/strong><span class="cmp-dcard-pos">1 of 3<\/span>/);
   // The reply is drawn as Reddit shows it: under the thread, in its community, from the account's handle.
-  assert.match(html, /aria-label="Preview on Reddit"[^]*<strong>r\/selfhosted<\/strong><span>· u\/kdelta<\/span>/);
-  assert.match(html, /<strong>u\/presentonai<\/strong> · your reply/);
-  assert.match(html, /<button[^>]*class="ds-cushion cmp-act" type="button"><svg[^]*?<\/svg>Edit<\/button>/, "Edit opens the draft in place");
-  assert.match(html, /<input type="hidden" name="operation" value="approve"\/><input type="hidden" name="revision" value="3"\/>/);
-  assert.equal(html.match(/class="cmp-dlayer"/g)?.length, 2, "two more drafts stack under the card");
-  assert.match(html, /href="\/campaigns\/launch\?view=activity"[^>]*>See all activity</);
+  assert.match(drafts, /aria-label="Preview on Reddit"[^]*<strong>r\/selfhosted<\/strong><span>· u\/kdelta<\/span>/);
+  assert.match(drafts, /<strong>u\/presentonai<\/strong> · your reply/);
+  assert.match(drafts, /<button[^>]*class="ds-cushion cmp-act" type="button"><svg[^]*?<\/svg>Edit<\/button>/, "Edit opens the draft in place");
+  assert.match(drafts, /<input type="hidden" name="operation" value="approve"\/><input type="hidden" name="revision" value="3"\/>/);
+  assert.equal(drafts.match(/class="cmp-dlayer"/g)?.length, 2, "two more drafts stack under the card");
+  assert.match(drafts, /href="\/campaigns\/launch\?view=activity"[^>]*>See all activity</);
 
   const empty = render([published]);
   assert.doesNotMatch(empty, /cmp-alert|cmp-dq|role="tab"|cmp-blocked/);
-  assert.match(empty, /<strong>All caught up<\/strong>/);
+  assert.match(empty, /<strong>All caught up<\/strong><span>Nothing needs you right now\. New drafts show up here as soon as the agents write them\.<\/span>/);
+  assert.doesNotMatch(empty, /Went out today|Coming up/, "nothing went out today, and the schedule isn't read yet");
+});
+
+const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const now = new Date(2026, 11, 10, 11, 45);
+const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute);
+const iso = (day: number, hour: number, minute = 0) => at(day, hour, minute).toISOString();
+
+test("says when things happen as briefly as the page needs", () => {
+  const saturday = new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(at(12, 9));
+  assert.equal(shortWhen(at(10, 13), now), clock.format(at(10, 13)), "today: the time alone");
+  assert.equal(shortWhen(at(11, 9), now), `Tomorrow ${clock.format(at(11, 9))}`);
+  assert.equal(shortWhen(at(12, 9), now), `${saturday} ${clock.format(at(12, 9))}`, "this week: the day and time");
+  assert.equal(shortWhen(at(18, 9), now), new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(at(18, 9)));
+  assert.equal(goesOutAt(at(10, 13), now), `at ${clock.format(at(10, 13))}`);
+  assert.equal(goesOutAt(at(11, 9), now), `tomorrow at ${clock.format(at(11, 9))}`);
+  assert.equal(goesOutAt(at(12, 9), now), `on ${saturday} at ${clock.format(at(12, 9))}`);
+});
+
+const reply = (id: string, community: string, status: string, publishedAt?: string) => publication({
+  id, platform: "reddit", kind: "reply", status,
+  target: { providerId: id, url: `https://www.reddit.com/r/${community}/comments/${id}/x/`, text: "", author: "kdelta" },
+  ...(publishedAt && { result: { providerId: id, url: `https://www.reddit.com/r/${community}/comments/${id}/c/`, publishedAt } }),
+});
+
+test("lists what went out today in the order it went out, with the link to each", () => {
+  const out = wentOutToday([
+    reply("late", "LocalLLaMA", "published", iso(10, 11, 20)),
+    reply("early", "selfhosted", "published", iso(10, 10, 42)),
+    reply("yesterday", "opensource", "published", iso(9, 16)),
+    publication({ id: "ph", platform: "product-hunt", kind: "directory-listing", status: "published",
+      result: { providerId: "ph", url: "", publishedAt: iso(10, 9) } }),
+    redditReply,
+  ], now);
+  assert.deepEqual(out.map(({ id, title, time }) => [id, title, time]), [
+    ["ph", "Listed on Product Hunt", clock.format(at(10, 9))],
+    ["early", "Reply in r/selfhosted", clock.format(at(10, 10, 42))],
+    ["late", "Reply in r/LocalLLaMA", clock.format(at(10, 11, 20))],
+  ]);
+  assert.equal(out[1].url, "https://www.reddit.com/r/selfhosted/comments/early/c/");
+  assert.equal(out[0].url, "", "without a link, View opens the publication in Approvals");
+
+  const html = render([reply("early", "selfhosted", "published", new Date().toISOString())]);
+  assert.match(html, /<section class="cmp-glance" aria-label="Went out today"><h3 class="cmp-glance-h">Went out today<span class="cmp-glance-n">1<\/span><\/h3>/);
+  assert.match(html, /<span class="cmp-glance-what">Reply in r\/selfhosted<\/span><span class="cmp-glance-when">[^<]+<\/span><a class="cmp-link" href="https:\/\/www\.reddit\.com\/r\/selfhosted\/comments\/early\/c\/" target="_blank" rel="noreferrer">View<\/a>/);
+});
+
+test("lists what comes next soonest first: approved posts waiting for their time, then the agents' scheduled runs", () => {
+  const next = comingUp([
+    publication({ id: "launch", platform: "x", kind: "post", status: "approved", scheduledAt: iso(10, 13),
+      content: { title: "Launch post", text: "We shipped.", media: [] } }),
+    publication({ id: "held", platform: "x", kind: "post", status: "approved", scheduledAt: iso(10, 12), scheduledHold: true }),
+    publication({ id: "due", platform: "x", kind: "post", status: "approved", scheduledAt: iso(10, 9) }),
+    publication({ id: "waiting", platform: "x", kind: "post", status: "pending_approval", scheduledAt: iso(10, 12) }),
+  ], [
+    { id: "launch__scout:check", agent: "launch__scout", name: "oma:thread-check", state: "scheduled", nextRun: iso(10, 14) },
+    { id: "launch__orchestrator:review", agent: "launch__orchestrator", name: "oma:campaign-review", state: "scheduled", nextRun: iso(11, 9) },
+    { id: "launch__orchestrator:perf", agent: "launch__orchestrator", name: "performance-review", state: "scheduled", nextRun: iso(15, 15) },
+    { id: "launch__publisher:post", agent: "launch__publisher", name: "Publish", state: "paused", nextRun: iso(10, 12) },
+    { id: "launch__analyst:analytics", agent: "launch__analyst", name: "Campaign analytics", state: "scheduled", nextRun: "" },
+    { id: "launch__analyst:old", agent: "launch__analyst", name: "Campaign analytics", state: "scheduled", nextRun: iso(4, 12) },
+  ], { launch__orchestrator: "Team lead" }, now);
+  assert.deepEqual(next.map(({ what, who, when }) => [what, who, when]), [
+    ["Launch post goes out", undefined, clock.format(at(10, 13))],
+    ["Thread check", "Scout", clock.format(at(10, 14))],
+    ["Campaign review", "Team lead", `Tomorrow ${clock.format(at(11, 9))}`],
+    ["Performance review", "Team lead", `${new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(at(15, 15))} ${clock.format(at(15, 15))}`],
+  ], "a held post, a paused run and times already past stay out; a job's slug reads as words");
+});
+
+test("knows a campaign has only just started: it runs, nothing is drafted yet, and all its work is from the last day", () => {
+  const seconds = (day: number, hour: number) => at(day, hour).getTime() / 1000;
+  const recent = { entries: [entry({ at: seconds(10, 9) })], nextOffset: null };
+  assert.equal(justStarted(true, [], recent, now), true);
+  assert.equal(justStarted(true, [], { entries: [], nextOffset: null }, now), true, "no work yet");
+  assert.equal(justStarted(true, [], { entries: [entry({ category: "chat", at: seconds(1, 9) }), ...recent.entries], nextOffset: null }, now), true,
+    "an old chat is not the agents' work");
+  assert.equal(justStarted(false, [], recent, now), false, "a paused campaign");
+  assert.equal(justStarted(true, [published], recent, now), false, "something went out already");
+  assert.equal(justStarted(true, [], { entries: [entry({ at: seconds(8, 9) })], nextOffset: null }, now), false, "work from days ago");
+  assert.equal(justStarted(true, [], { ...recent, nextOffset: 30 }, now), false, "more work than one page");
+  assert.equal(justStarted(true, [], undefined, now), undefined, "not read yet");
+  assert.match(render([], [], undefined, undefined, undefined, undefined, true), /<p class="cmp-note" role="status">Checking the campaign…<\/p>/,
+    "a running campaign with nothing drafted waits for its activity before it says which");
+});
+
+test("a new campaign's first run shows what's done, what the agents do now and what comes to the reviewer", () => {
+  const firstRun = (approves: boolean) => withRouter(createElement(FirstRun, {
+    campaignId: "launch", now, approves, connected: ["Reddit", "X", "WordPress"], agents: { launch__orchestrator: "Team lead" },
+    activity: { entries: [entry({ profile: "launch__scout", status: "", at: at(10, 11, 40).getTime() / 1000, title: "Running the first search" })],
+      nextOffset: null, partial: false },
+    runs: [{ id: "launch__orchestrator:review", agent: "launch__orchestrator", name: "oma:campaign-review", state: "scheduled", nextRun: iso(11, 9) }],
+  }));
+  const html = firstRun(true);
+  assert.match(html, /<strong>Your campaign just started<\/strong><span>Nothing to approve yet\. The first drafts show up here as soon as the agents write them\.<\/span>/);
+  assert.deepEqual([...html.matchAll(/<li data-state="(\w+)">[^]*?<span class="cmp-glance-what">([^]*?)<\/span>(?:<span class="cmp-glance-when"[^>]*>([^<]*)<\/span>)?<\/li>/g)]
+    .map(([, state, what, when]) => [state, what.replace(/<[^>]+>/g, ""), when ?? ""]), [
+    ["done", "Campaign started", ""],
+    ["done", "Reddit, X and WordPress connected", ""],
+    ["now", "Scout · Running the first search", "Now"],
+    ["next", "First drafts show up here for you to approve", ""],
+    ["next", "Each one goes out once you approve it", ""],
+    ["next", "Team lead · first campaign review", `Tomorrow ${clock.format(at(11, 9))}`],
+  ]);
+  assert.match(html, /href="\/campaigns\/launch\?view=overview"[^>]*>Review the plan<\/a>/);
+  assert.match(html, /href="\/campaigns\/launch\?view=tools"[^>]*>Check setup<\/a><span>You can close this page\. Drafts wait here until you approve them\.<\/span>/);
+
+  const own = firstRun(false);
+  assert.match(own, /First posts go out as the agents write them/);
+  assert.doesNotMatch(own, /once you approve|for you to approve/, "nothing waits for approval when the agents post on their own");
 });
 
 test("lists the publications held on the reviewer, newest first, and leaves out what the Overview asks itself", () => {

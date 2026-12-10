@@ -81,7 +81,8 @@ const publication = nativeCampaignPublication
       text: target.text ?? "", author: target.name || target.author_name || target.author_handle || "" } : null,
     approval: approval ? { approvedBy: approval.by ?? "", approvedAt: approval.at, source: approval.source } : null,
     result: result && "provider_id" in result ? { providerId: result.provider_id,
-      url: ["wordpress", "ghost", "listmonk"].includes(value.platform) ? cmsLink(result.url) : httpsLink(result.url) } : null,
+      url: ["wordpress", "ghost", "listmonk"].includes(value.platform) ? cmsLink(result.url) : httpsLink(result.url),
+      publishedAt: result.published_at } : null,
   }));
 
 const cursor = z.number().int().positive();

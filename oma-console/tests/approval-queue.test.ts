@@ -81,7 +81,7 @@ test("shows pending posts first with the full Markdown copy and the approval act
     campaignId: "seo", publication: { ...wordpress, platform: "wordpress",
       content: { ...wordpress.content, title: "Our new launch" },
       target: { providerId: "deployment-id", url: "http://blog.local/", author: "", text: "" },
-      result: { providerId: "42", url: "http://blog.local/?p=42" },
+      result: { providerId: "42", url: "http://blog.local/?p=42", publishedAt: "2035-01-01T00:00:00+00:00" },
     },
   }));
   assert.match(review, /WordPress · Post/);
