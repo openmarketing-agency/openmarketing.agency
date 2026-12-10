@@ -1846,7 +1846,9 @@ def test_install_snapshots_saved_defaults_without_overriding_role_settings(
     assert env["CAMOFOX_API_KEY"] == "fixture-browser-key"
     assert env.get("OPENROUTER_API_KEY") == (key if has_saved_key and not explicit_model else None)
     assert "UNRELATED_API_KEY" not in env
-    assert load_env_file(home / "profiles/demo__worker/.env") == {}
+    # The worker browses, so it gets Camofox (its only browser) and nothing else from the default .env.
+    assert load_env_file(home / "profiles/demo__worker/.env") == {
+        "CAMOFOX_URL": "https://browser.invalid", "CAMOFOX_API_KEY": "fixture-browser-key"}
     if not explicit_model:
         for path in (campaign, owner):
             data = read_mapping(path)
