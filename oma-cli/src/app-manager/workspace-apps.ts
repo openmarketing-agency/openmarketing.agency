@@ -7,7 +7,7 @@ import { now } from './core/fs';
 import { assert, OmaError } from './core/errors';
 import { catalogMetadata, fingerprint, listManifests, resolveOrder } from './catalog';
 import { render } from './catalog/templates';
-import { generatedRouteOrigin, privateRouteUrl } from './routing';
+import { generatedRouteOrigin, privateRouteUrl, templateContext } from './routing';
 import { containers } from './docker';
 import { ensureDeploymentId } from './apps/deployments';
 import { applyInstall, applyLifecycle, applyRemoval, hostname, installPlan, removalPlan } from './apps';
@@ -54,11 +54,20 @@ function installSettings(manifest: AppManifest): Setting[] {
   }));
 }
 
-function siteUrl(config: InstanceConfig, app: InstalledApp): string | null {
+async function siteUrl(ctx: Context, config: InstanceConfig, app: InstalledApp): Promise<string | null> {
   const route = app.manifest.routes[0];
   if (!route) return null;
   if (route.private) return privateRouteUrl(config, app.id);
   if (app.tunnel?.configured && app.desired_state === 'running') return app.tunnel.url;
+  if (app.domains[route.name]?.length) {
+    // Open the app where it serves itself: its primary custom domain, as rendered into its public URL.
+    try {
+      const url = (await templateContext(ctx, app.manifest, {}, {}, true, { domains: app.domains })).routes?.[route.name]?.url;
+      if (url) return url;
+    } catch {
+      // Fall back to the generated route origin when the alias policy cannot be read.
+    }
+  }
   try {
     // Only allow an origin from the configured route; never expand environment or credential templates.
     const host = hostname(render(route.host, { appId: app.id, base_domain: config.base_domain }));
@@ -116,7 +125,7 @@ export async function inventory(ctx: Context, observe = containers): Promise<Inv
       configurable: !!app && app.manifest.config.length > 0 && !!app.manifest.hooks.configure,
       deployment: app ? {
         deployment_id: app.deployment_id, version: app.version,
-        state: await runtimeState(ctx, app, observe), url: siteUrl(config, app),
+        state: await runtimeState(ctx, app, observe), url: await siteUrl(ctx, config, app),
       } : null,
     };
   }));
