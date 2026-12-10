@@ -724,14 +724,9 @@ def _captcha_guidance(command: str, publication_id: str, revision: int, venue: s
                 "three clicks with a reload between; (3) solve a picture or text puzzle by reading it with vision "
                 "(`browser_vision`, or a screenshot and `vision_analyze`) and clicking or typing the answer, using the "
                 "audio or new-challenge option when one is unreadable (up to five challenges); (4) close the tab, open "
-                "the page in a new Camofox tab, fill it again and repeat 1-3; (5) when the campaign has CapSolver "
-                "connected (Composio toolkit `capsolver`), send the page URL and the widget's `data-sitekey` to "
-                "`CAPSOLVER_SOLVE_CLOUDFLARE_TURNSTILE`, `CAPSOLVER_SOLVE_RECAPTCHA_V2`, `CAPSOLVER_SOLVE_RECAPTCHA_V3`, "
-                "`CAPSOLVER_SOLVE_IMAGE_TO_TEXT` or `CAPSOLVER_SOLVE_CLOUDFLARE_CHALLENGE`, put the returned token in "
-                "the page's `cf-turnstile-response`, `g-recaptcha-response` or `h-captcha-response` field with page "
-                "JavaScript (`browser_console`), call the widget's callback when the page has one, and submit; (6) if "
+                "the page in a new Camofox tab, fill it again and repeat 1-3; (5) if "
                 f"it still refuses, hold with `{command} retry` (`retry_at` 30-60 minutes ahead, `reason` \"Retrying "
-                f"the CAPTCHA on {venue}\") and go through 1-5 once more when the task resumes. Record which step "
+                f"the CAPTCHA on {venue}\") and go through 1-4 once more when the task resumes. Record which step "
                 "cleared it. Only when the second round fails too, use the fallback, saying which steps you tried: ")
     if captcha == "skip":
         return question + (f"this campaign leaves CAPTCHA directories for the end: finish with `error` "

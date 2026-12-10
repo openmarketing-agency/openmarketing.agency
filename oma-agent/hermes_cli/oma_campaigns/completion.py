@@ -77,7 +77,7 @@ def queue_completion_follow_up(conn: sqlite3.Connection, task_id: str) -> None:
               "covers, or for a fact research can find, and say on it what to do instead. Queue the "
               "independent next steps now and never make other cards depend on a blocked one. "
               "Publishers clear CAPTCHAs and bot checks themselves in Camofox (wait and look again, click the checkbox, "
-              "solve the puzzle with browser vision, a fresh tab, CapSolver when it is connected, then one more round "
+              "solve the puzzle with browser vision, a fresh tab, then one more round "
               "30-60 minutes later); a CAPTCHA is never a reason to skip a directory or board, and a person clears "
               "one only after both rounds failed, even where an older plan says never to solve a CAPTCHA. "
               "A blocked \"Merge pull request\" card waits for the person; never unblock it on a timer, but when the "

@@ -85,7 +85,7 @@ Replace the uppercase values with the literal `skill_dir`, brand path and target
 ## When a Source Is Blocked
 
 1. The scripts retry temporary errors and recover from closed browser tabs. If a site asks you to wait, rerun that source later with `--only <platform|library>`; do not loop.
-2. If a CAPTCHA appears, clear it yourself in the collector's browser tab (wait and look again, click the checkbox, solve the puzzle with vision, then CapSolver when the campaign has it connected), then rerun the source. Ask the operator to complete it only when all of that fails and they can reach the tab; otherwise keep the `blocked` result.
+2. If a CAPTCHA appears, clear it yourself in the collector's browser tab (wait and look again, click the checkbox, solve the puzzle with vision, then start again in a fresh tab), then rerun the source. Ask the operator to complete it only when all of that fails and they can reach the tab; otherwise keep the `blocked` result.
 3. If the source is still unavailable, check whether the platform or advertiser publishes the same material on another public page. Save only the fields that page supports and cite the URL.
 4. Keep verified records from the source and continue with the rest of the collection.
 

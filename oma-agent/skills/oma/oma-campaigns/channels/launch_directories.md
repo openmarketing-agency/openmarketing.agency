@@ -8,7 +8,7 @@ The publisher launches on the boards in the launch catalog (`hermes --run-module
 ## Rules
 - Free tiers only: never a paid tier, boost, ad or skip-the-queue option.
 - Leave a board out when the product doesn't fit it (DevHunt takes developer tools only) and say why in the plan.
-- Never ask for votes or comments. Clear every CAPTCHA yourself as [CAPTCHAs and bot checks](README.md#captchas-and-bot-checks) says (in Camofox: checkbox, puzzle, a fresh tab, CapSolver, then one more round later); a CAPTCHA is never a reason to skip a board, and a person clears one only when both rounds fail.
+- Never ask for votes or comments. Clear every CAPTCHA yourself as [CAPTCHAs and bot checks](README.md#captchas-and-bot-checks) says (in Camofox: checkbox, puzzle, a fresh tab, then one more round later); a CAPTCHA is never a reason to skip a board, and a person clears one only when both rounds fail.
 - Toolfound verifies ownership by email on the product's own domain.
 
 ## Limits

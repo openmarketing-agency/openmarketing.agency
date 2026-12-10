@@ -523,12 +523,12 @@ def test_captcha_directories_are_tried_first_and_wait_for_the_end_only_after_fai
     publication_id = _prepare(home, payload)
     body = _task_body(publications.get_publication(home, "demo", PUBLISHER, publication_id))
     assert "`captcha_only`" in body and "person-step" not in body and "2+3" in body
-    assert "never solve" not in body and "browser_vision" in body and "CAPSOLVER_SOLVE_CLOUDFLARE_TURNSTILE" in body
-    assert body.index("CAPSOLVER") < body.index("`captcha_only`")
+    assert "never solve" not in body and "browser_vision" in body and "CAPSOLVER" not in body
+    assert body.index("new Camofox tab") < body.index("`captcha_only`")
     assert "person-step" in publications._task_body("a" * 32, 1, web_listing=True)
     # Directory listings and launch boards both work in Camofox, with the same CAPTCHA steps.
     for card in (publications._web_listing_body("a" * 32, 1), publications._web_launch_body("a" * 32, 1, "peerlist")):
-        assert publications.CAMOFOX_BROWSER_GUIDANCE in card and "CAPSOLVER_SOLVE_CLOUDFLARE_TURNSTILE" in card
+        assert publications.CAMOFOX_BROWSER_GUIDANCE in card and "browser_vision" in card and "CAPSOLVER" not in card
         assert "click its checkbox in Camofox" in card
         # Clearing it is part of the job: a fresh tab and a later second round come before any person or skip.
         assert "not a reason to stop" in card and "new Camofox tab" in card

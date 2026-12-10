@@ -144,7 +144,7 @@
       "review": "Developer tools only",
       "person_steps": ["Only if Turnstile asks for a click: one click in the publisher's tab, from Approvals"],
       "copy": {"text": "Approved fields as JSON: tagline, description, logo_url, screenshot_urls, github_url"},
-      "rules": ["Developer tools only.", "Clear the Turnstile yourself (checkbox, then CapSolver when connected); ask for the one click in Approvals only if that fails."],
+      "rules": ["Developer tools only.", "Clear the Turnstile yourself in Camofox (wait, click the checkbox, a fresh tab, one more round later); ask for the one click in Approvals only if that fails."],
       "evidence": {"checked_on": "2026-12-07", "url": "https://devhunt.org/login?next=submit"}
     },
     {
