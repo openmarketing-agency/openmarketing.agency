@@ -19,19 +19,14 @@ from tests import oma_campaign_fixtures
 bundle = oma_campaign_fixtures.bundle
 
 FLOW = {
-    "scope": "Demand research for Demo. You make the call.",
     "phases": [
         {"name": "Research", "when": "Weeks 0–2", "steps": [
-            {"title": "Evidence", "text": "Collects dated evidence of demand.", "agent": "worker", "glyph": "baseline",
-             "handoff": "Evidence", "from": [1]},
-            {"title": "Gmail", "text": "Sends the approved summary.", "agent": "publisher", "tool": "gmail",
-             "repeat": "Every week"},
+            {"title": "Evidence", "agent": "worker", "glyph": "baseline", "from": [1]},
+            {"title": "Gmail", "agent": "publisher", "tool": "gmail"},
         ]},
-        {"name": "Decide", "steps": [
-            {"title": "Go or no-go", "text": "You decide from the summary.", "agent": "you", "glyph": "go-no-go"},
-        ]},
+        {"name": "Decide", "steps": [{"title": "Go or no-go", "agent": "you", "glyph": "go-no-go"}]},
     ],
-    "goal": {"text": "Know whether people want Demo.", "measures": ["Sign-ups"]},
+    "goal": "Know whether people want Demo.",
 }
 
 
@@ -77,6 +72,8 @@ def test_the_flow_saves_with_the_plan_and_reaches_the_console(campaign, capsys, 
     (lambda flow: flow["phases"][0]["steps"][0].pop("glyph"), "phases.0.steps.0"),
     (lambda flow: flow["phases"][0]["steps"][0].update(glyph="sparkles"), "glyph"),
     (lambda flow: flow["phases"][0]["steps"][0].update(colour="red"), "phases.0.steps.0"),
+    # A card has no description; the plan text holds the details.
+    (lambda flow: flow["phases"][0]["steps"][0].update(text="Collects dated evidence."), "phases.0.steps.0"),
 ])
 def test_plan_save_refuses_a_flow_that_would_not_read_at_a_glance(campaign, capsys, monkeypatch, change, field):
     _, _, path, main = campaign

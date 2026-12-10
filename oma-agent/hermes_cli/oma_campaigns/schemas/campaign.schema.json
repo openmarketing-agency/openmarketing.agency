@@ -376,14 +376,9 @@
       }
     },
     "plan_flow": {
-      "description": "The plan's short flow for the Console: phases of step cards ending at the goal, written by the team lead from the plans. Same format as oma-console/lib/plan-flow/spec.ts; as many phases and steps as the plan needs.",
+      "description": "The plan's overview for the Console: phases of small step cards (title, agent, tool or icon) ending at the one-sentence goal, written by the team lead from the plans. Same format as oma-console/lib/plan-flow/spec.ts; as many phases and steps as the plan needs.",
       "type": "object",
       "properties": {
-        "scope": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 180
-        },
         "phases": {
           "minItems": 1,
           "type": "array",
@@ -410,11 +405,6 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 28
-                    },
-                    "text": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 90
                     },
                     "agent": {
                       "type": "string",
@@ -509,30 +499,6 @@
                         "archive"
                       ]
                     },
-                    "handoff": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 22
-                    },
-                    "repeat": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 20
-                    },
-                    "milestone": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 28
-                    },
-                    "chips": {
-                      "maxItems": 4,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 20
-                      }
-                    },
                     "from": {
                       "maxItems": 12,
                       "type": "array",
@@ -545,7 +511,6 @@
                   },
                   "required": [
                     "title",
-                    "text",
                     "agent"
                   ],
                   "additionalProperties": false,
@@ -572,36 +537,9 @@
           }
         },
         "goal": {
-          "type": "object",
-          "properties": {
-            "text": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 160
-            },
-            "measures": {
-              "maxItems": 3,
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 32
-              }
-            }
-          },
-          "required": [
-            "text"
-          ],
-          "additionalProperties": false
-        },
-        "notes": {
-          "maxItems": 3,
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 100
-          }
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
         }
       },
       "required": [

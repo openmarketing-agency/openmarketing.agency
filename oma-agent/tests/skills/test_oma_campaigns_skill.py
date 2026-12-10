@@ -990,9 +990,8 @@ def test_install_generated_records_without_bundle_campaigns(bundle, capsys):
     assert installed == {
         "id": "demo", "name": "Demo", "description": "Test team.",
         "goals": ["Measure demand"], "plans": ["Review evidence"],
-        "flow": {"phases": [{"name": "Research", "steps": [
-            {"title": "Evidence", "text": "Reviews the evidence.", "agent": "worker", "glyph": "baseline"}]}],
-            "goal": {"text": "Measure demand."}},
+        "flow": {"phases": [{"name": "Research", "steps": [{"title": "Evidence", "agent": "worker", "glyph": "baseline"}]}],
+                 "goal": "Measure demand."},
         "integrations": [],
         "agents": list(DEMO_ROSTER),
         "orchestrator": "demo__orchestrator", "kanban_board": "campaign-demo",

@@ -26,10 +26,10 @@ _BODY = "\n".join([
     "1. Load `references/plan-flow.md` with `skill_view` in `oma-campaigns` and follow it.",
     f"2. Run `{CLI} plan-tools` to read the goals, the plan, its flow, the tools and the revision values. If it "
     "already shows a flow for this plan, close this card.",
-    "3. Write the flow from them: the plan's phases, with one short card for each thing the plan makes or does (as "
-    "many as it needs), each with its agent (the role part of the agent id, or `you` for a person's step), the "
-    "campaign tool that does it or a step icon, and the hand-off to the next card; then the goal in one sentence. "
-    "Add nothing the plan doesn't say.",
+    "3. Write the flow from them as an overview: the plan's phases, with one card for each thing the plan makes or "
+    "does (as many as it needs). A card is a two- or three-word title, its agent (the role part of the agent id, "
+    "or `you` for a person's step), the campaign tool that does it or a step icon, and the plan items it stands "
+    "for; then the goal in one short sentence. Add nothing the plan doesn't say.",
     f"4. Write `{{\"flow\": {{...}}}}` to a file and run `{CLI} plan-save --reviewed <tools_digest> --revision "
     "<plans_revision> < <file>`. If it refuses the flow, fix the field it names and save again; if it says the "
     "plan changed, run plan-tools again.",
