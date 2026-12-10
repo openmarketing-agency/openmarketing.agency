@@ -75,8 +75,10 @@ test("colours each publication by where it stands, and names it in plain words",
   assert.equal(itemHeadline({ title: "", excerpt: "\n  First line\nSecond", kind: "post" }), "First line");
   assert.equal(itemHeadline({ title: "", excerpt: "", kind: "directory-listing" }), "Directory listing");
   assert.equal(itemHeadline({ title: "x".repeat(120), excerpt: "", kind: "post" }).length, 90);
-  assert.equal(itemWhere({ platform: "reddit", account: "Presenton" }), "Reddit · Presenton");
-  assert.equal(itemWhere({ platform: "", account: "" }), "No destination yet");
+  assert.equal(itemWhere({ platform: "reddit", kind: "post", account: "r/selfhosted" }), "Reddit · r/selfhosted");
+  assert.equal(itemWhere({ platform: "listmonk", kind: "post", account: "Presentation Pulse" }), "Newsletter · Presentation Pulse · via Listmonk");
+  assert.equal(itemWhere({ platform: "listmonk", kind: "post", account: "Presentation Pulse" }, ""), "Newsletter · via Listmonk");
+  assert.equal(itemWhere({ platform: "", kind: "post", account: "" }), "No destination yet");
   assert.deepEqual(calendarChannels(publications).map(([id, { count }]) => [id, count]), [["x", 3], ["email", 2], ["reddit", 1]],
     "channels come most first, a newsletter's platform under one channel");
 });
@@ -153,7 +155,7 @@ test("opens a publication beside the days, as its platform shows it, with what t
     opened: { key: "launch/p1", entry: { campaignId: "launch", campaignName: "Product Launch", publication: draft } } }));
   assert.match(open, /<h2 id="[^"]+">Presenton turns docs into decks you can edit\.<\/h2>/);
   assert.match(open, /<dt>Campaign<\/dt><dd>Product Launch<\/dd><dt>Where<\/dt><dd><img[^>]*>X · Presenton<\/dd><dt>Goes live<\/dt><dd><time dateTime="2035-01-10T03:45:00\+00:00">Wed 10 Jan, 03:45<\/time><\/dd><dt>By<\/dt><dd>Writer<\/dd>/);
-  assert.match(open, /<article class="np np-mb" data-app="x" aria-label="Preview on X">/, "the post as X shows it");
+  assert.match(open, /<div class="ap-look"><article class="np np-mb" data-app="x" aria-label="Preview on X">/, "the post as X shows it, in its well");
   assert.match(open, /href="\/campaigns\/launch\/drafts\/p1\?from=calendar"[^>]*>[^]*?Edit<\/a>/, "and Edit comes back here");
   assert.match(open, /<div class="ap-time"><button type="button" class="qb" disabled="">Change time<\/button><\/div>/,
     "the time shows once, above, with the button to change it below");
@@ -168,7 +170,9 @@ test("opens a publication beside the days, as its platform shows it, with what t
   assert.match(posted, /<span class="cal-st" data-state="posted"><svg[^]*?<\/svg>Posted<\/span>/);
   assert.match(posted, /<dt>Went live<\/dt>/);
   assert.match(posted, /<dt>By<\/dt><dd>Writer, approved by a reviewer<\/dd>/);
-  assert.match(posted, /<a class="qb" href="\/campaigns\/launch\?view=results">See it in Results<\/a>/);
+  assert.match(posted, /<dt>Where<\/dt><dd><img[^>]*>Newsletter · Presenton · via Listmonk<\/dd>/, "a newsletter by its channel, then its service");
+  assert.match(posted, /<p class="cal-p-links"><a class="cb wh q-cush" href="https:\/\/example.com\/issue-07" target="_blank" rel="noreferrer">[^]*?View on Listmonk<\/a><a class="qb" href="\/campaigns\/launch\?view=results">See it in Results<\/a><\/p>/);
+  assert.doesNotMatch(posted, /It went out on/, "no sentence repeats what the pill says");
   assert.doesNotMatch(posted, />Approve/, "what went out has nothing to approve");
 
   const held = render(createElement(CalendarView, { ...base, layout: "month", days, opened: { key: "launch/p3", entry: { campaignId: "launch",

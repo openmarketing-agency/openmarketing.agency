@@ -9,9 +9,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
-import { Check, CircleCheck, PauseCircle, X } from "lucide-react";
+import { Check, CircleCheck, ExternalLink, PauseCircle, X } from "lucide-react";
 
 import { PlatformMark } from "@/components/native-preview";
+import { useNow } from "@/components/use-now";
 import { agentDisplayName } from "@/lib/agent-name";
 import { campaignPath } from "@/lib/console-links";
 import { draftPlace, draftSummary } from "@/lib/draft-identity";
@@ -21,7 +22,7 @@ import type { CalendarPublication } from "@/lib/server/agent-publications";
 import { useAsked } from "../approvals/asked";
 import { PublicationBlocker } from "../approvals/blockers";
 import { Technical } from "../approvals/detail-parts";
-import { DraftReview } from "../approvals/draft-review";
+import { DraftReview, standing } from "../approvals/draft-review";
 import { entryKey, heldOnReviewer, type Entry } from "../approvals/queue";
 import { calendarState, itemHeadline, itemWhere, statusTag } from "./calendar-items";
 
@@ -41,6 +42,7 @@ export function CalendarPanel({ item, opened, zone, onClose }: {
 }) {
   const router = useRouter();
   const asked = useAsked();
+  const now = useNow();
   const titleId = useId();
   const [note, setNote] = useState("");
   const entry = opened?.entry;
@@ -52,9 +54,12 @@ export function CalendarPanel({ item, opened, zone, onClose }: {
   const state = calendarState({ status });
   const campaignId = entry?.campaignId ?? item?.campaignId ?? "";
   const platform = publication?.platform ?? item?.platform ?? "";
-  const place = publication ? draftPlace(publication) : "";
-  const where = publication ? (place && place !== platformName(platform) ? `${platformName(platform)} · ${place}` : platformName(platform))
-    : item ? itemWhere(item) : "";
+  const name = platformName(platform);
+  const kind = publication?.kind ?? item?.kind;
+  const where = kind ? itemWhere({ platform, kind, account: publication ? draftPlace(publication) : item?.account ?? "" }) : "";
+  // The panel already says when it goes live; a sentence on where it stands only says what that doesn't.
+  const later = publication?.status === "approved" && now !== null && Date.parse(publication.scheduledAt ?? "") > now;
+  const line = publication && now !== null && status !== "pending_approval" && !went && !later ? standing(publication, now) : "";
   const author = publication?.author ? agentDisplayName({ id: publication.author, name: publication.author }) : "";
   const source = publication?.approval?.source ?? item?.approvalSource;
   const by = [author, source === "automatic" ? "approved automatically" : source === "human" ? "approved by a reviewer" : ""]
@@ -79,17 +84,23 @@ export function CalendarPanel({ item, opened, zone, onClose }: {
       <dt>Campaign</dt><dd>{entry?.campaignName ?? item?.campaignName ?? campaignId}</dd>
       <dt>Where</dt><dd><PlatformMark platform={platform} size={16} />{where}</dd>
       <dt>{went ? "Went live" : "Goes live"}</dt>
-      <dd>{at ? <time dateTime={at}>{whenWords(zone).format(new Date(at))}</time> : went ? "Not recorded" : "As soon as it’s approved"}</dd>
+      <dd>{at ? <time dateTime={at}>{whenWords(zone).format(new Date(at))}</time> : went ? "Not recorded"
+        : status === "approved" || status === "publishing" ? "As soon as the publisher sends it" : "As soon as it’s approved"}</dd>
       {by && <><dt>By</dt><dd>{by}</dd></>}
     </dl>
+    {line && <p className="ap-standing" role="status">{line}</p>}
     {note && <p className="cal-ok" role="status"><CircleCheck size={16} strokeWidth={2.4} aria-hidden="true" />{note}</p>}
     {opened?.error ? <p className="ds-problem" role="alert">{opened.error}</p>
       : !entry ? <div className="cal-p-wait" role="status" aria-busy="true"><span aria-hidden="true" />Loading the preview…</div>
         : heldOnReviewer(entry.publication) ? <PublicationBlocker entry={entry} head={null} notice onDone={done} />
           : <>
-            <DraftReview from="calendar" entry={entry} head={null} linked={status !== "pending_approval"} onDone={done}
+            <DraftReview from="calendar" entry={entry} head={null} onDone={done}
               asked={asked[entryKey(entry.campaignId, entry.publication.id)] === entry.publication.revision} />
-            {went && <p className="cal-p-links"><Link className="qb" href={campaignPath(campaignId, "results")}>See it in Results</Link></p>}
+            {went && <p className="cal-p-links">
+              {entry.publication.result?.url && <a className="cb wh q-cush" href={entry.publication.result.url} target="_blank" rel="noreferrer">
+                <ExternalLink size={15} aria-hidden="true" />View on {name}</a>}
+              <Link className="qb" href={campaignPath(campaignId, "results")}>See it in Results</Link>
+            </p>}
             <Technical lines={[`Publication ${entry.publication.id}, revision ${entry.publication.revision}`, `Campaign ${campaignId}`,
               `Status ${status}`, entry.publication.scheduledAt ? `Release time ${entry.publication.scheduledAt}` : "",
               entry.publication.result?.url ? `Live at ${entry.publication.result.url}` : ""]} />

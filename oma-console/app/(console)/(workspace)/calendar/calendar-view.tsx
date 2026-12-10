@@ -129,7 +129,7 @@ export function CalendarView({ layout, month, week, days, campaigns, campaign, c
   ];
   const mark = { selected: shown, timeOf, onOpen: open };
 
-  return <div className="cal">
+  return <div className="page-content cal">
     <header className="cal-h">
       {/* A decorative object from public/; next/image would add nothing here. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -262,7 +262,7 @@ function Row({ item, selected, timeOf, onOpen }: Mark & { item: CalendarPublicat
   return <button type="button" className="cal-lr" data-state={state} aria-pressed={selected === itemKey(item)} onClick={() => onOpen(item)}>
     <span className="cal-lt">{timeOf(item) || "—"}</span>
     <span className="cal-ll"><PlatformMark platform={item.platform} size={17} /></span>
-    <span className="cal-lx"><strong>{itemHeadline(item)}</strong><span>{item.campaignName} · {itemWhere(item)}</span></span>
+    <span className="cal-lx"><strong>{itemHeadline(item)}</strong><span>{item.campaignName} · {itemWhere(item, item.account === item.campaignName ? "" : item.account)}</span></span>
     <span className="cal-lp" data-state={state}>{state === "hold" && <PauseCircle size={13} strokeWidth={2.6} aria-hidden="true" />}
       <span>{stateWords[state].short}</span></span>
   </button>;

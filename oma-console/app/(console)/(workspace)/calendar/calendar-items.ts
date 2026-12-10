@@ -42,10 +42,13 @@ export function itemHeadline(item: Pick<CalendarPublication, "title" | "excerpt"
   return line.length > 90 ? line.slice(0, 89).trimEnd() + "…" : line;
 }
 
-/** Where it goes: "Reddit · Presenton". */
-export function itemWhere(item: Pick<CalendarPublication, "platform" | "account">) {
-  const name = item.platform ? platformName(item.platform) : "No destination yet";
-  return item.account ? `${name} · ${item.account}` : name;
+/** Where it goes: "Reddit · r/selfhosted", or a newsletter or blog by its channel and then its service, "Newsletter · Pulse · via Listmonk". */
+export function itemWhere({ platform, kind, account }: Pick<CalendarPublication, "platform" | "kind" | "account">, place = account) {
+  if (!platform) return "No destination yet";
+  const name = platformName(platform);
+  const channel = draftChannel({ platform, kind });
+  const label = channel === "email" || channel === "web" ? channelLabel(channel) : name;
+  return [label, place !== name && place !== label ? place : "", label !== name ? `via ${name}` : ""].filter(Boolean).join(" · ");
 }
 
 /** The key the calendar's address opens a publication by: `campaign/publication`. */

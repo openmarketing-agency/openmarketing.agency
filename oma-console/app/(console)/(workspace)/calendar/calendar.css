@@ -164,9 +164,15 @@
   background-size: 200% 100%; animation: cal-wait 1.4s ease-in-out infinite; }
 @keyframes cal-wait { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .cal-p-wait span { animation: none; } }
-.cal-p-links { display: flex; flex-wrap: wrap; gap: 14px; margin: 0; }
-/* A platform's post sits in a grey well, as in the design; an email already draws its own. */
-.cal-p article.np { margin: 12px; outline: 12px solid var(--ds-well); }
+.cal-p-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin: 0; }
+.cal-p-links .cb { text-decoration: none; }
+.cal-p-links .qb { margin-left: auto; text-decoration: none; }
+/* The post sits in a grey well, as in the design. The panel already says when and where, so an email's chips go. */
+.cal-p .ap-look { display: block; padding: 12px; border-radius: 18px; background: var(--ds-well); box-shadow: inset 0 1px 3px rgba(10, 37, 48, 0.1); }
+.cal-p .np-mail-chips .np-chip { display: none; }
+.cal-p .np-mail-chips { justify-content: flex-end; }
+.cal-p .np-email { padding: 0; background: none; box-shadow: none; }
+.cal-p .np-email[data-phone] { padding: 12px 0; }
 .cal-p .ap-acts .ml { margin-left: 0; }
 
 /* Narrower than the month and the panel side by side: the panel opens over the days, from the right. */

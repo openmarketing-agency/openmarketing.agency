@@ -152,7 +152,7 @@ export function PublicationBlocker({ entry, head, onDone, notice }: {
     {isSubmission(publication) && !needsPassword && !keylessRoutes.has(platform)
       && <ListingSignIn key={id} campaignId={campaignId} publicationId={id} />}
     {deliveryIssue && !isSubmission(publication) && <>
-      <NativePreview item={publication} />
+      <div className="ap-look"><NativePreview item={publication} /></div>
       <AskBox label="Tell the team lead what to do" placeholder="Tell the team lead what to do with it" busy={busy}
         onSend={async (note) => {
           setBusy(true);

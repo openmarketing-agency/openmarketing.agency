@@ -32,7 +32,8 @@ const subscribe = () => () => {};
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Where a draft that waits on nobody stands, in one sentence. */
-function standing(item: CampaignPublication, now: number) {
+/** Where an approved or finished publication stands, in a sentence. */
+export function standing(item: CampaignPublication, now: number) {
   const name = platformName(item.platform);
   if (item.alreadyListed) return item.alreadyListed.message;
   if (item.skipped) return item.skipped.message;
@@ -163,7 +164,7 @@ export function DraftReview({ entry, head, linked, asked, onDone, from = "approv
       <a href={publication.launchUrl} target="_blank" rel="noreferrer">View the launch <ArrowUpRight size={13} aria-hidden="true" /></a></p>}
     {asked && pending && <p className="ap-note" data-tone="asked">You asked for changes to this version. The new one replaces it here when it’s ready.</p>}
 
-    <NativePreview item={publication} />
+    <div className="ap-look"><NativePreview item={publication} /></div>
 
     {(checks.length > 0 || budget || titles) && <div className="nchecks" aria-label="Checks">
       {budget && <span className="nck" data-bad={budget.over || undefined}>
