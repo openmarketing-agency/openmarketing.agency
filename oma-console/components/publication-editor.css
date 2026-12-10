@@ -7,3 +7,11 @@
 .pub-edit-count { color: var(--ds-muted); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pub-edit-foot .ds-problem { flex-basis: 100%; order: 3; margin: 0; }
 .pub-edit-buttons { display: inline-flex; align-items: center; gap: 14px; margin-left: auto; }
+
+/* A launch or listing, field by field: the board's label, its limit counted beside it, and any note under it. */
+.pub-edit-field > label { display: flex; align-items: baseline; gap: 8px; }
+.pub-edit-field > label .pub-edit-count { margin-left: auto; font-size: 12px; }
+.pub-edit-count[data-over] { color: var(--negative); }
+.pub-edit-required { color: var(--ds-muted); }
+.pub-edit-text.ds-input[data-kind] { min-height: 0; }
+.pub-edit-hint { margin: 0; color: var(--ds-muted); font-size: 12.5px; }

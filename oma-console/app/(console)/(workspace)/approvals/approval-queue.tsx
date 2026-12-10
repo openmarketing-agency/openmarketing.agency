@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, Check, ChevronLeft, ChevronRight, MessageSquare, Pencil } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { updateCampaignPublicationAction } from "@/app/actions/workspace";
-import { PublicationEditor } from "@/components/publication-editor";
+import { PublicationEditor, canEditCopy } from "@/components/publication-editor";
 import { NativePreview, PlatformMark, characterBudget, previewKind } from "@/components/native-preview";
 import { approvalPath, approvalsPath, askAboutDraftPath, blockedTaskPath } from "@/lib/console-links";
 import { draftLabels } from "@/lib/campaign-overview";
@@ -184,7 +184,7 @@ export function PublicationReview({ campaignId, campaignName, publication, posit
   }, [router]);
   const { account, content, target, result, status, id, revision, approval } = publication;
   const pending = status === "pending_approval";
-  const editable = pending && !isSubmission(publication);
+  const editable = canEditCopy(publication);
   const structuredListing = isSubmission(publication) && !["toolfound-mcp", "curlship"].includes(publication.platform);
   const usesVerificationInbox = ["toolfound-mcp", "azn8", "nowfound"].includes(publication.platform);
   const { accountName, meta } = describe(publication);

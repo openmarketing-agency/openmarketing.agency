@@ -104,7 +104,8 @@ test("shows pending posts first with the full Markdown copy and the approval act
   assert.match(listing, /Product website.*https:\/\/product\.example\//);
   assert.match(listing, /Verification inbox listings@product\.example/);
   assert.match(listing, /Approve and queue/);
-  assert.doesNotMatch(listing, /publication-edit/, "a listing comes from the brand answers, not an edit");
+  assert.match(listing, /class="ds-cushion publication-edit" type="button"><svg[^]*?<\/svg>Edit<\/button>/,
+    "a pending listing can be reworded before it is approved");
   assert.doesNotMatch(listing, /Replying to/);
 
   const structured = render(createElement(PublicationReview, {

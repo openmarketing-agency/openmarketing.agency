@@ -14,7 +14,7 @@ type Item = CampaignPublication;
 type Data = Record<string, unknown>;
 
 type FieldKind = "text" | "long" | "chips" | "image" | "gallery" | "choice" | "date" | "link" | "links" | "flag" | "maker";
-interface Field {
+export interface Field {
   key: string;
   label: string;
   kind: FieldKind;
@@ -122,6 +122,11 @@ function boardForm(platform: string): Board {
       { key: "description", label: "Description", kind: "long", required: true }, ...(extra ? [extra] : [])] },
     { title: "Media", fields: [logo, screenshots] },
   ] };
+}
+
+/** A launch board's form fields in the order the board asks for them, for an editor that follows the same form. */
+export function launchFormFields(platform: string): Field[] {
+  return boardForm(platform).sections.flatMap(({ fields }) => fields);
 }
 
 /** The draft's fields: its JSON, or for a plain-text board (Toolfound) the text itself. */
