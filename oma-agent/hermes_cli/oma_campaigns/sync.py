@@ -167,8 +167,9 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
     defaults = campaign.resolved if campaign else {}
     resolved = {**settings_from(defaults, campaign_id or agent_id), **settings_from(record, agent_id)}
     resolved.update(role_routing(campaign.saved if campaign else None, defaults.get("mcp_servers", {}), record, native))
-    if campaign:
-        _merge_managed_mcp(resolved, native, campaign.status["id"], managed_apps)
+    scope = campaign_id or (managed_mcp.DEFAULT_SCOPE if agent_id == "default" else None)
+    if scope:
+        _merge_managed_mcp(resolved, native, None if managed_apps is None else managed_mcp.campaign_routes(scope, managed_apps))
     next_native = {**native, **resolved}
     updated = [key for key, value in resolved.items() if native.get(key) != value]
     # The campaign and agent records own the native model. Clear a stale model
@@ -188,8 +189,9 @@ def _plan_agent(home: Path, agent_id: str, env: dict[str, str], *, campaign: _Ca
     if campaign:
         inherited = campaign.inherited_credentials.for_agent(campaign.saved, record, native=next_native)
         env = {**inherited, **env}
+    if scope:
         if managed_apps:
-            env[managed_mcp.KEY_NAME] = managed_mcp.key_for(home, campaign.status["id"], agent_id, stored.get(managed_mcp.KEY_NAME))
+            env[managed_mcp.KEY_NAME] = managed_mcp.key_for(home, scope, agent_id, stored.get(managed_mcp.KEY_NAME))
         elif managed_apps == {} and managed_mcp.KEY_NAME in stored:
             retired.add(managed_mcp.KEY_NAME)
     required = credential_keys(settings_from(next_native, agent_id))
@@ -232,12 +234,12 @@ def _retired_composio_key(native: dict, required: set[str], stored: dict[str, st
     return COMPOSIO_KEY in credential_keys({"mcp_servers": inherited})
 
 
-def _merge_managed_mcp(resolved: dict, native: dict, campaign_id: str, apps: dict | None) -> None:
+def _merge_managed_mcp(resolved: dict, native: dict, routes: dict | None) -> None:
     # A single-agent sync cannot grant new app access; keep the routes from the full campaign sync.
     previous = native.get("_oma_app_mcp_servers", [])
     servers = dict(resolved.get("mcp_servers", {}))
-    routes = ({name: native["mcp_servers"][name] for name in previous if name in native.get("mcp_servers", {})}
-              if apps is None else managed_mcp.campaign_routes(campaign_id, apps))
+    if routes is None:
+        routes = {name: native["mcp_servers"][name] for name in previous if name in native.get("mcp_servers", {})}
     if not routes and not previous:
         return
     for name in previous:
@@ -444,8 +446,16 @@ def sync_agent(home: Path, agent_id: str, *, revision: str | None = None, env: d
         if not directory.is_dir():
             raise FileNotFoundError(f"The {agent_id} agent record is missing")
         with _FileLock(_member(directory, ".sync.lock"), timeout=10):
-            plan = _plan_agent(home, agent_id, supplied, revision=revision)
+            apps = None
+            if agent_id == "default" and managed_mcp.configured(home):
+                # Route exactly the bindings of the revision this sync applies.
+                record, revision = _read_saved(_member(directory, "config.yaml"), agent_id, None, revision)
+                apps = managed_mcp.default_bindings(home, record)
+            plan = _plan_agent(home, agent_id, supplied, revision=revision, managed_apps=apps)
             changed, digest = _apply(plan)
+            if apps is not None:
+                keys = {agent_id: load_env_file(_member(home, ".env"))[managed_mcp.KEY_NAME]} if apps else {}
+                managed_mcp.save_access(home, managed_mcp.DEFAULT_SCOPE, apps, keys)
             result = {"id": agent_id, "revision": digest, "updated": changed}
             if agent_id == "default":
                 result["updated_campaigns"] = _sync_default_inheritance(home)

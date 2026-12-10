@@ -9,7 +9,9 @@ from pathlib import Path
 from secrets import token_hex
 from urllib.parse import urlsplit
 
-from hermes_cli.oma_campaigns.connection_state import CONNECTORS, IDENTIFIER, WORKSPACE_ENDPOINT, matches, saved_bindings, selected_ids
+from hermes_cli.oma_campaigns.connection_state import (
+    CONNECTORS, DEFAULT_PREFIX, IDENTIFIER, WORKSPACE_ENDPOINT, default_tool_bindings, matches, saved_bindings, selected_ids,
+)
 from hermes_cli.oma_campaigns.source import _member, read_mapping
 from hermes_constants import named_profile_is_live
 from utils import atomic_write_text
@@ -18,6 +20,8 @@ from .integration_bindings import _managed_target, _read_private, private_direct
 from . import DEFAULT_WORKSPACE_PORT, external_mcp
 
 KEY_NAME = "OMA_MCP_KEY"
+# The default standalone agent's route scope. "_" never appears in a campaign ID, so it can't collide.
+DEFAULT_SCOPE = "agent_default"
 PATH = re.compile(r"/mcp/managed/([a-z0-9][a-z0-9_-]{0,63})/([a-z0-9-]{1,64})")
 EXTERNAL_PATH = re.compile(rf"/mcp/external/([a-z0-9][a-z0-9_-]{{0,63}})/([a-z0-9-]{{1,64}})/({WORKSPACE_ENDPOINT.pattern})")
 KEY = re.compile(r"[a-f0-9]{64}")
@@ -49,6 +53,19 @@ def configured(home: Path) -> bool:
         return False
     private_directory(home)
     return True
+
+
+def sync_env(home: Path) -> dict[str, str]:
+    """What a sync subprocess needs to route managed apps and External MCPs.
+
+    Sync routes an API app (Listmonk, WordPress) only once it can read the app inventory, so it needs
+    the inventory's address and read key; the provisioning key stays with Workspace.
+    """
+    if not configured(home):
+        return {}
+    names = ("OMA_CONNECTOR_PRIVATE_DIR", "OMA_WORKSPACE_PORT", external_mcp.ADMIN_KEY_ENV,
+             "OMA_APP_MANAGER_URL", "OMA_APP_MANAGER_INVENTORY_KEY_FILE")
+    return {name: os.environ[name] for name in names if name in os.environ}
 
 
 def upstream(home: Path, binding: dict) -> Upstream | None:
@@ -126,10 +143,25 @@ def active_bindings(home: Path, campaign: dict) -> dict:
     if not configured(home):
         return {}
     selected = set(selected_ids(campaign))
-    return {app: binding for app, binding in saved_bindings(campaign).items() if app in selected and binding and (
-        (binding["source"] == "oma-managed" and _ready(home, binding))
-        or _external_upstream(home, campaign["id"], app, binding)
-    )}
+    return {app: binding for app, binding in saved_bindings(campaign).items()
+            if app in selected and binding and _usable(home, campaign["id"], app, binding)}
+
+
+def default_bindings(home: Path, record: dict) -> dict:
+    """The default agent's bindings that Workspace can route now."""
+    if not configured(home):
+        return {}
+    return {key: binding for key, binding in default_tool_bindings(record).items()
+            if binding and _usable(home, DEFAULT_SCOPE, key, binding)}
+
+
+def _usable(home: Path, scope: str, key: str, binding: dict) -> bool:
+    return ((binding["source"] == "oma-managed" and _ready(home, binding))
+            or _external_upstream(home, scope, key, binding) is not None)
+
+
+def _valid_scope(scope: str) -> bool:
+    return scope == DEFAULT_SCOPE or matches(IDENTIFIER, scope)
 
 
 def _external_id(binding: dict | None) -> str:
@@ -138,7 +170,7 @@ def _external_id(binding: dict | None) -> str:
 
 
 def _selection_path(home: Path, campaign_id: str) -> Path:
-    if not matches(IDENTIFIER, campaign_id):
+    if not _valid_scope(campaign_id):
         raise ValueError("Invalid MCP campaign")
     return private_directory(home) / f"external-selection-{campaign_id}.json"
 
@@ -178,7 +210,10 @@ def campaign_routes(campaign_id: str, bindings: dict) -> dict:
     routes = {}
     for app, binding in bindings.items():
         endpoint_id = _external_id(binding)
-        name = f"oma-registered-{app}" if endpoint_id else f"oma-{app}"
+        if campaign_id == DEFAULT_SCOPE:
+            name = DEFAULT_PREFIX + app
+        else:
+            name = f"oma-registered-{app}" if endpoint_id else f"oma-{app}"
         path = f"external/{campaign_id}/{app}/{endpoint_id}" if endpoint_id else f"managed/{campaign_id}/{app}"
         routes[name] = {"url": f"http://127.0.0.1:{port}/mcp/{path}",
                         "headers": {"Authorization": "Bearer ${" + KEY_NAME + "}"}, "sampling": {"enabled": False}}
@@ -189,7 +224,7 @@ def campaign_routes(campaign_id: str, bindings: dict) -> dict:
 
 
 def _access_path(home: Path, campaign_id: str) -> Path:
-    if not matches(IDENTIFIER, campaign_id):
+    if not _valid_scope(campaign_id):
         raise ValueError("Invalid managed MCP campaign")
     return private_directory(home) / f"mcp-access-{campaign_id}.json"
 
@@ -248,10 +283,18 @@ def _authorized_binding(home: Path, campaign_id: str, app: str, key: str) -> dic
 
 
 def _authorized(home: Path, campaign_id: str, app: str, key: str) -> tuple[dict, str] | None:
-    """The campaign's live binding for app, and the campaign agent the key belongs to."""
-    if not configured(home) or not matches(IDENTIFIER, campaign_id):
+    """The scope's live binding for app, and the agent the key belongs to."""
+    if not configured(home) or not _valid_scope(campaign_id):
         return None
     workspace = _member(home, "oma")
+    if campaign_id == DEFAULT_SCOPE:
+        record = read_mapping(_member(_member(_member(workspace, "agents"), "default"), "config.yaml"))
+        if record.get("id") != "default" or record.get("campaign_id") is not None:
+            return None
+        binding = default_tool_bindings(record).get(app)
+        if binding and _route_key_matches(home, campaign_id, key, app, binding) == "default":
+            return binding, "default"
+        return None
     folder = _member(_member(workspace, "campaigns"), campaign_id)
     campaign = read_mapping(_member(folder, "config.yaml"))
     if (campaign.get("id") != campaign_id or campaign.get("installation_state") != "installed"

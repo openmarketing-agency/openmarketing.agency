@@ -304,3 +304,69 @@ def test_settings_tool_is_listed_only_for_configurable_apps_and_never_returns_pa
     assert app_api.call(Path("/unused"), "listmonk", listmonk, "demo__publisher", "listmonk_settings",
                         {"values": {"X": 1}})["isError"]
     assert ("listmonk", "demo__publisher", {"SMTP_HOST": "smtp2.example.com", "SMTP_USERNAME": None}) in calls
+
+
+def test_default_agent_gets_its_own_app_routes_that_campaigns_never_inherit(bundle, tmp_path, monkeypatch):
+    from hermes_cli.oma_campaigns.sync import sync_agent
+
+    home, source, cli = bundle
+    private = tmp_path / "connector-private"
+    private.mkdir(mode=0o700)
+    monkeypatch.setenv("OMA_CONNECTOR_PRIVATE_DIR", str(private))
+    campaign = source / "campaigns/demo/config.yaml"
+    atomic_config_replace(campaign, {**read_mapping(campaign), "integrations": ["umami"],
+                                     "integration_connections": {"umami": UMAMI}})
+    assert cli(["install", "demo"]) == 0
+    record = source / "agents/default/config.yaml"
+    record.parent.mkdir(parents=True)
+    router = {"source": "composio", "url": "https://connect.composio.dev/mcp", "headers": {"x-api-key": "${COMPOSIO_API_KEY}"}}
+    atomic_config_replace(record, {"id": "default", "name": "Default", "description": "Default.", "campaign_id": None,
+                                   "integration_connections": {"composio": router, "umami": UMAMI}})
+    atomic_config_replace(home / "config.yaml", {"agent": {"enabled_toolsets": ["file"]}})
+
+    fixture = FixtureMcpServer()
+    server = WorkspaceHTTPServer(("127.0.0.1", 0), source, "d" * 64)
+    monkeypatch.setenv("OMA_WORKSPACE_PORT", str(server.server_port))
+    monkeypatch.setattr(integration_bindings, "load_inventory", lambda: {
+        "initialized": True, "instance_id": UMAMI["instance_id"], "apps": [{"app_id": "umami", "deployment": {
+            "deployment_id": UMAMI["deployment_id"], "state": "running", "url": "https://fixture.example.test"}}],
+    })
+    payload = {"jsonrpc": "2.0", "method": "tools/list", "id": 1}
+    with running(fixture) as app_url, running(server) as workspace_url:
+        path = private / f"mcp-{UMAMI['deployment_id']}.json"
+        path.write_text(json.dumps({"instance_id": UMAMI["instance_id"], "app_id": "umami",
+                                    "url": f"{app_url}/umami", "authorization": "Bearer upstream-umami"}))
+        path.chmod(0o600)
+        sync_agent(home, "default")
+        native = read_user_config_raw(home / "config.yaml")
+        route = native["mcp_servers"]["oma-default-umami"]
+        assert route["url"].endswith("/mcp/managed/agent_default/umami")
+        assert set(native["mcp_servers"]) == {"composio", "oma-default-umami"}
+        assert "mcp-oma-default-umami" in native["agent"]["enabled_toolsets"]
+        default_key = load_env_file(home / ".env")[KEY_NAME]
+
+        sync_campaign(home, "demo")
+        worker = home / "profiles/demo__worker"
+        profile = read_user_config_raw(worker / "config.yaml")
+        # The default agent's own routes and key stay with it (only its Composio router is ever inherited).
+        assert "oma-umami" in profile["mcp_servers"]
+        assert not any(name.startswith("oma-default-") for name in profile["mcp_servers"])
+        campaign_key = load_env_file(worker / ".env")[KEY_NAME]
+        assert campaign_key != default_key
+
+        with httpx2.Client(trust_env=False) as client:
+            def post(route, key):
+                return client.post(f"{workspace_url}/mcp/managed/{route}", json=payload,
+                                   headers={"Authorization": f"Bearer {key}"}).status_code
+
+            assert post("agent_default/umami", default_key) == 200
+            assert post("agent_default/umami", campaign_key) == 403
+            assert post("demo/umami", default_key) == 403
+            assert post("demo/umami", campaign_key) == 200
+            # Disconnecting removes the route and the key, and the old key is refused at once.
+            atomic_config_replace(record, {**read_mapping(record), "integration_connections": {"composio": router}})
+            assert post("agent_default/umami", default_key) == 403
+            sync_agent(home, "default")
+            native = read_user_config_raw(home / "config.yaml")
+            assert set(native["mcp_servers"]) == {"composio"}
+            assert KEY_NAME not in load_env_file(home / ".env")
