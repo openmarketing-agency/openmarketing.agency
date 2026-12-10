@@ -740,13 +740,26 @@ def test_the_publisher_can_switch_to_the_users_chrome_sign_ins_and_back(director
         campaign_directory_browser(home / "oma", "other-campaign", {"real_browser": True})
 
 
-def test_directories_without_a_captcha_come_first_and_the_rest_can_be_left_out():
-    from hermes_cli.oma_campaigns.directory_catalog import has_captcha, match_directories
+def test_directories_rank_by_domain_rating_not_by_captcha(tmp_path, monkeypatch):
+    from hermes_cli.oma_campaigns import directory_catalog
 
-    ranked = match_directories(limit=100)
-    needs_person = [not row.get("automation") and has_captcha(row) for row in ranked]
-    assert needs_person == sorted(needs_person)
-    assert not any(not row.get("automation") and has_captcha(row) for row in match_directories(limit=100, no_captcha=True))
+    monkeypatch.setattr(directory_catalog, "_added_path", lambda: tmp_path / "added.json")
+    directory_catalog.add_directory("https://newtools.site/", name="NewTools", domain_rating=99)
+    directory_catalog.add_directory("https://unrated.site/", name="Unrated")
+    ranked = directory_catalog.match_directories(limit=100)
+    ratings = [directory_catalog.domain_rating(row) for row in ranked]
+    # Highest rating first; a directory added from the web is ranked with the catalog.
+    assert None not in ratings and ratings == sorted(ratings, reverse=True)
+    assert "newtools-site" in [row["id"] for row in ranked[:5]]
+    # A directory with no known rating comes after every rated one.
+    added = directory_catalog.match_directories(niche="Added by a campaign")
+    assert [(row["id"], row["dr_tier"]) for row in added] == [("newtools-site", "DR 70+"), ("unrated-site", "DR unknown")]
+    # A CAPTCHA doesn't push a directory down: the publisher clears it.
+    assert any(directory_catalog.has_captcha(row) for row in ranked[:50])
+    assert {row["dr_tier"] for row in ranked} >= {"DR 70+", "DR 50-69"}
+    assert all(row["domain_rating"] >= 50 for row in directory_catalog.match_directories(limit=100, min_dr=50))
+    with pytest.raises(ValueError, match="Domain Rating"):
+        directory_catalog.add_directory("https://bad.site/", domain_rating=101)
 
 
 def test_directories_are_checked_for_an_existing_listing_before_anything_is_drafted(directory_campaign, monkeypatch):
@@ -974,3 +987,12 @@ def test_a_campaign_role_with_camofox_keeps_no_cdp_browser_through_a_sync():
     # A role the person explicitly switched to a copy of their Chrome keeps it.
     real = {"agent": {"enabled_toolsets": ["camofox", "browser"]}, "browser": {"use_real_profile": True}}
     assert "browser" in toolsets(real)
+
+
+def test_a_publisher_resets_a_directory_password_through_the_inbox_before_asking():
+    from hermes_cli.oma_campaigns.publications import _web_launch_body, _web_listing_body
+
+    for body in (_web_listing_body("p1", 1), _web_launch_body("p1", 1, "peerlist")):
+        assert "reset the password yourself" in body and "--mark reset" in body
+        # The person is asked only when the reset itself can't be done.
+        assert body.index("reset the password yourself") < body.index("`account_password`")

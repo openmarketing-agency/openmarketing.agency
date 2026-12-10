@@ -102,14 +102,15 @@ def main(argv=None) -> int:
     added.add_argument("--name", help="The directory's name")
     added.add_argument("--submit-url", help="Its submit page, when that is not the address above")
     added.add_argument("--notes", help="One line on what the free listing needs, such as a badge or an account")
-    directories = commands.add_parser("directories", help="Find directory candidates in the bundled catalog")
+    added.add_argument("--dr", type=int, help="Its Domain Rating (0-100), when a source gives it")
+    directories = commands.add_parser("directories", help="Find directory candidates in the catalog and the added "
+                                                         "directories, highest Domain Rating first")
     directories.add_argument("query", nargs="?", default="")
     directories.add_argument("--niche")
     directories.add_argument("--automated", action="store_true", help="Show directories with supported automatic submission")
     directories.add_argument("--include-social-sign-in", action="store_true",
                              help="Also show directories that sign in only with Google or GitHub (skipped by default)")
-    directories.add_argument("--no-captcha", action="store_true",
-                             help="Leave out directories with a CAPTCHA the publisher has to clear")
+    directories.add_argument("--min-dr", type=int, help="Leave out directories below this Domain Rating")
     directories.add_argument("--limit", type=int, default=20)
     submit = commands.add_parser("directory-submit", help="Queue an approved directory listing from the publisher task")
     submit.add_argument("publication_id")
@@ -248,13 +249,13 @@ def main(argv=None) -> int:
             from .directory_catalog import add_directory
 
             print(json.dumps({"directory": add_directory(args.url, name=args.name, submission_url=args.submit_url,
-                                                         notes=args.notes)}, indent=2))
+                                                         notes=args.notes, domain_rating=args.dr)}, indent=2))
             return 0
         if args.command == "directories":
             from .directory_catalog import match_directories
 
             matches = match_directories(args.query, niche=args.niche, limit=args.limit, automated_only=args.automated,
-                                        no_captcha=args.no_captcha,
+                                        min_dr=args.min_dr,
                                         skip_social_sign_in=not args.include_social_sign_in)
             print(json.dumps({"directories": matches}, indent=2))
             return 0

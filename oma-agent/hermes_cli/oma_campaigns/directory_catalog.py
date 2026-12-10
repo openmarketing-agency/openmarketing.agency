@@ -75,7 +75,7 @@ def _https(url: object, what: str) -> tuple[str, str]:
 
 
 def add_directory(url: str, *, name: str | None = None, submission_url: str | None = None,
-                  notes: str | None = None) -> dict:
+                  notes: str | None = None, domain_rating: int | None = None) -> dict:
     """Add a directory that is not in the catalog, or one the catalog left out, so OMA can list there."""
     url, host = _https(url, "directory's address")
     submit = _https(submission_url, "submit page")[0] if submission_url else url
@@ -88,9 +88,12 @@ def add_directory(url: str, *, name: str | None = None, submission_url: str | No
         raise ValueError("Give the directory's name in at most 120 characters.")
     if notes is not None and (len(notes) > 500 or not notes.isprintable()):
         raise ValueError("Keep the notes to one line of at most 500 characters.")
+    if domain_rating is not None and (type(domain_rating) is not int or not 0 <= domain_rating <= 100):
+        raise ValueError("Give the Domain Rating as a whole number from 0 to 100.")
     entry = {"id": directory_id, "name": label, "website": f"https://{urlsplit(url).hostname}/",
              "submission_url": submit, "niche": "Added by a campaign", "accepts": "", "access_tier": "public",
-             "cost": "unknown", "sign_in": [], "captcha": "Not checked", "account_requirements": [],
+             "cost": "unknown", "domain_rating": domain_rating, "sign_in": [], "captcha": "Not checked",
+             "account_requirements": [],
              "agent_api": None, "notes": notes or "", "added": True,
              "evidence": {"checked_on": datetime.now(timezone.utc).date().isoformat(), "url": submit,
                           "source": "added by a campaign"}}
@@ -122,34 +125,53 @@ def _words(value: str) -> list[str]:
     return re.findall(r"[^\W_]+", value.casefold())
 
 
+# Domain Rating bands a plan groups directories by, highest first.
+DR_TIERS = ((70, "DR 70+"), (50, "DR 50-69"), (30, "DR 30-49"), (0, "DR under 30"))
+
+
+def domain_rating(directory: dict) -> int | None:
+    rating = directory.get("domain_rating")
+    return rating if type(rating) is int and 0 <= rating <= 100 else None
+
+
+def dr_tier(directory: dict) -> str:
+    """The Domain Rating band a plan groups this directory in; a directory with no known rating comes last."""
+    rating = domain_rating(directory)
+    if rating is None:
+        return "DR unknown"
+    return next(label for floor, label in DR_TIERS if rating >= floor)
+
+
 def match_directories(query: str = "", *, niche: str | None = None, limit: int = 20,
-                      automated_only: bool = False, no_captcha: bool = False,
+                      automated_only: bool = False, min_dr: int | None = None,
                       skip_social_sign_in: bool = False) -> list[dict]:
     """Find candidates by name or audience, optionally scoped to an exact niche.
 
-    All query words must occur in the name, niche, or accepted audience. Name
-    matches come first, then directories with an automatic route or no CAPTCHA,
-    so a campaign plans the listings that need no person first; remaining ties
-    follow the order of the bundled catalog.
+    Searches the bundled catalog and the directories campaigns added. All query words must occur in the
+    name, niche, or accepted audience. Name matches come first, then the highest Domain Rating; a directory
+    with no known rating comes last. A CAPTCHA does not change the order: the publisher clears it in Camofox.
+    Each result carries its ``dr_tier``.
     """
     limit = max(0, min(limit, 100))
     query_words = set(_words(query))
     niche_words = _words(niche) if niche is not None else None
+    catalog_ids = {directory["id"] for directory in _catalog()["directories"]}
+    added = [entry for key, entry in added_directories().items() if key not in catalog_ids]
     matches = []
-    for directory in _catalog()["directories"]:
+    for directory in [*_catalog()["directories"], *added]:
         if automated_only and not directory.get("automation"):
             continue
-        if no_captcha and not directory.get("automation") and has_captcha(directory):
+        rating = domain_rating(directory)
+        if min_dr is not None and (rating is None or rating < min_dr):
             continue
         if skip_social_sign_in and not directory.get("automation") and social_sign_in_only(directory):
             continue
-        candidate_niche = _words(directory["niche"])
+        candidate_niche = _words(directory.get("niche") or "")
         if niche_words is not None and niche_words != candidate_niche:
             continue
-        name = set(_words(directory["name"]))
+        name = set(_words(directory.get("name") or ""))
         audience = set(candidate_niche + _words(directory.get("accepts") or ""))
         if query_words <= name | audience:
-            needs_person = not directory.get("automation") and has_captcha(directory)
-            matches.append(((len(query_words & name), not needs_person), directory))
+            matches.append(((len(query_words & name), -1 if rating is None else rating), directory))
     matches.sort(key=lambda match: match[0], reverse=True)
-    return deepcopy([directory for _, directory in matches[:limit]])
+    return deepcopy([{**directory, "dr_tier": dr_tier(directory)} for _, directory in matches[:limit]])
