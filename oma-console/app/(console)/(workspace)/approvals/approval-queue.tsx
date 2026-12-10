@@ -51,7 +51,7 @@ const skipNotes = {
   paid: "OMA lists only free tiers. Once every free listing is done, it asks whether to go ahead with paid ones.",
   sign_in: "OMA signs up with the listing inbox, and this directory has no email sign-up.",
   broken: "OMA tried again a day later and the directory's own form still failed.",
-  captcha: "This directory needs a person for its CAPTCHA. OMA finishes every other listing first, then asks once whether you want to clear these.",
+  captcha: "OMA couldn't clear this CAPTCHA itself, even with a solving service when one is connected. It finishes every other listing first, then asks once whether you want to clear these.",
 } as const;
 function statusLabel(publication: CampaignPublication) {
   const { status, awaitingPublisher, scheduledHold, platformWait, alreadyListed, skipped, needsInput, needsPassword, personStep } = publication;
