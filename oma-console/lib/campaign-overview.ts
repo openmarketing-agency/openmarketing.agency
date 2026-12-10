@@ -44,8 +44,8 @@ export function draftLabels(publication: CampaignPublication) {
 export type ListingAsk = {
   /** Every question the listings asked, once each, in the order they first came up. */
   questions: string[];
-  /** Each listing waiting on answers, with the questions it asked. */
-  listings: { id: string; revision: number; questions: string[] }[];
+  /** Each listing waiting on answers, with its directory and the questions it asked. */
+  listings: { id: string; revision: number; platform: string; questions: string[] }[];
   /** Every directory the campaign is listing on, with where it stands. */
   directories: { id: string; name: string; state: "done" | "you" | "queued" | "failed" }[];
   message: string;
@@ -65,7 +65,7 @@ export function listingAsk(publications: CampaignPublication[]): ListingAsk | un
   }));
   return {
     questions,
-    listings: asking.map(({ id, revision, needsInput }) => ({ id, revision, questions: needsInput!.questions })),
+    listings: asking.map(({ id, revision, platform, needsInput }) => ({ id, revision, platform, questions: needsInput!.questions })),
     directories,
     message: asking[0].needsInput!.message,
   };
@@ -166,11 +166,20 @@ export function isWork(entry: CampaignActivityEntry) {
 export function activityText(entry: CampaignActivityEntry, live: boolean) {
   const title = entry.title.trim().replace(/\s+/g, " ").replace(/ · [A-Z][a-z]{2} \d{1,2} \d{1,2}:\d{2}$/, "")
     .replace(/\s*\bt_[0-9a-f]{6,}\b/g, "").trim();
-  const command = /^\/?[a-z0-9_-]+(?::[a-z0-9_-]+)+$/i.exec(title);
-  const words = command ? title.split(":").at(-1)!.replace(/[-_]+/g, " ") : title;
-  if (words) return words[0].toUpperCase() + words.slice(1);
+  const words = commandWords(title);
+  if (words) return words;
   const [running, done] = untitled[entry.category] ?? untitled.agent;
   return live ? running : done;
+}
+
+/**
+ * A command or job name as words: "oma:campaign-review" and "performance-review" read "Campaign review" and
+ * "Performance review". Other text keeps its words, with its first letter raised.
+ */
+function commandWords(title: string) {
+  const command = /^\/?[a-z0-9_-]+(?::[a-z0-9_-]+)+$/i.test(title) || /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/i.test(title);
+  const words = command ? title.split(":").at(-1)!.replace(/[-_]+/g, " ") : title;
+  return words ? words[0].toUpperCase() + words.slice(1) : "";
 }
 
 /** The agents' work as a timeline grouped by day, newest first. */
@@ -194,4 +203,86 @@ export function activityDays(entries: CampaignActivityEntry[], agents: Record<st
     days.set(label, [...(days.get(label) ?? []), row]);
   }
   return [...days].map(([label, rows]) => ({ label, rows }));
+}
+
+const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+const monthDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
+/** How many calendar days `at` is after `now`: 0 today, 1 tomorrow, -1 yesterday. */
+function daysFrom(at: Date, now: Date) {
+  const start = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  return Math.round((start(at) - start(now)) / 86_400_000);
+}
+
+const validDate = (value: string | null | undefined) => {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+};
+
+/** A time beside an item in a list: the time today, "Tomorrow 9:00 AM", "Fri 9:00 AM" within the week, "Dec 18" later. */
+export function shortWhen(at: Date, now = new Date()) {
+  const days = daysFrom(at, now);
+  if (days === 0) return clock.format(at);
+  if (days === 1) return `Tomorrow ${clock.format(at)}`;
+  if (days > 1 && days < 7) return `${weekday.format(at)} ${clock.format(at)}`;
+  return monthDay.format(at);
+}
+
+/** When a draft goes out, as words after "goes out": "at 1:00 PM", "tomorrow at 9:00 AM", "on Fri at 9:00 AM". */
+export function goesOutAt(at: Date, now = new Date()) {
+  const days = daysFrom(at, now);
+  const time = clock.format(at);
+  if (days === 0) return `at ${time}`;
+  if (days === 1) return `tomorrow at ${time}`;
+  return `on ${days > 1 && days < 7 ? weekday.format(at) : monthDay.format(at)} at ${time}`;
+}
+
+export type WentOut = { id: string; platform: string; title: string; time: string; url: string };
+
+/** What went out today, in the order it went out, with the link to it where the platform gave one. */
+export function wentOutToday(publications: CampaignPublication[], now = new Date()): WentOut[] {
+  return publications.flatMap((item) => {
+    const at = item.status === "published" ? validDate(item.result?.publishedAt) : null;
+    if (!at || daysFrom(at, now) !== 0) return [];
+    const name = platformName(item.platform);
+    const title = item.kind === "directory-listing" ? `Listed on ${name}`
+      : item.kind === "product-launch" ? `Launched on ${name}` : draftLabels(item).title;
+    return [{ at, item: { id: item.id, platform: item.platform, title, time: clock.format(at), url: item.result?.url ?? "" } }];
+  }).sort((a, b) => a.at.getTime() - b.at.getTime()).map(({ item }) => item);
+}
+
+/** A scheduled run of one of the campaign's agents, as the progress snapshot gives it. */
+export type ScheduledRun = { id: string; agent: string; name: string; state: string; nextRun: string };
+export type Upcoming = { key: string; what: string; when: string; platform?: string; role?: string; who?: string };
+
+/**
+ * What happens next without the reviewer, soonest first: approved posts waiting for their time, then the agents'
+ * scheduled runs. A paused campaign's runs have no next time, so they drop out.
+ */
+export function comingUp(publications: CampaignPublication[], runs: ScheduledRun[], agents: Record<string, string>,
+  now = new Date(), limit = 4): Upcoming[] {
+  const posts = publications.flatMap((item) => {
+    const at = item.status === "approved" && !item.scheduledHold ? validDate(item.scheduledAt) : null;
+    return at && at > now ? [{ at, key: `post:${item.id}`, platform: item.platform, what: `${draftLabels(item).title} goes out` }] : [];
+  });
+  const scheduled = runs.flatMap((run) => {
+    const at = run.state === "paused" ? null : validDate(run.nextRun);
+    if (!at || at <= now) return [];
+    const role = agentRole(run.agent);
+    return [{ at, key: `run:${run.id}`, role, who: agents[run.agent] || role, what: commandWords(run.name.trim()) }];
+  });
+  return [...posts, ...scheduled].sort((a, b) => a.at.getTime() - b.at.getTime()).slice(0, limit)
+    .map(({ at, ...item }) => ({ ...item, when: shortWhen(at, now) }));
+}
+
+/**
+ * Whether the campaign has only just started: it runs, nothing was drafted or published yet, and every piece of the
+ * agents' work it has is from the last day. Undefined until the activity is read.
+ */
+export function justStarted(running: boolean, publications: CampaignPublication[],
+  activity: { entries: CampaignActivityEntry[]; nextOffset: number | null } | undefined, now = new Date()) {
+  if (!running || publications.length) return false;
+  if (!activity) return undefined;
+  const dayAgo = now.getTime() / 1000 - 86_400;
+  return activity.nextOffset === null && activity.entries.filter(isWork).every(({ at }) => at !== null && at >= dayAgo);
 }

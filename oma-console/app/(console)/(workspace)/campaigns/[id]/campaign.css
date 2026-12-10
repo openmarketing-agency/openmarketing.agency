@@ -439,20 +439,6 @@
 }
 .cmp-dq-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .cmp-dq-actions > span { color: var(--ds-muted); font-size: 12.5px; font-weight: 600; }
-.cmp-dq-send.ds-cushion { height: 42px; padding: 0 18px; border-radius: 13px; font-size: 14px; }
-.cmp-dq-mini {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px 10px 14px;
-  border-radius: 16px;
-  background: #fff6f0;
-  box-shadow: inset 0 0 0 1px #ffd6c6;
-  color: #6a3320;
-  font-size: 14px;
-  font-weight: 700;
-}
-.cmp-dq-mini > span { flex: 1; }
 
 /* Waiting for you: a deck of drafts, one folder tab each, the open one a card with the others stacked under it. */
 .cmp-waiting { display: flex; flex-direction: column; gap: 14px; }
@@ -515,17 +501,63 @@
 
 .cmp-caught {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 16px;
   padding: 18px 20px;
   border-radius: 22px;
   background: #fff;
   box-shadow: var(--harbor-card-shadow);
 }
-.cmp-caught img { flex: none; width: auto; height: 64px; }
-.cmp-caught > div { display: flex; flex-direction: column; gap: 3px; }
-.cmp-caught strong { font-family: var(--ds-display); font-size: 17px; font-weight: 800; }
-.cmp-caught span { color: var(--ds-body); font-size: 14px; }
+.cmp-caught-head { display: flex; align-items: center; gap: 16px; }
+.cmp-caught-head img { flex: none; width: auto; height: 64px; }
+.cmp-caught-head > div { display: flex; flex-direction: column; gap: 3px; }
+.cmp-caught-head strong { font-family: var(--ds-display); font-size: 17px; font-weight: 800; }
+.cmp-caught-head span { color: var(--ds-body); font-size: 14px; }
+
+/* With nothing waiting: what went out today, what comes next, or a new campaign's first run. */
+.cmp-glance { display: flex; flex-direction: column; gap: 6px; padding-top: 14px; border-top: 1px solid rgba(10, 37, 48, 0.07); }
+.cmp-glance-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ds-muted);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.cmp-glance-n { color: var(--ds-ink); letter-spacing: 0; }
+.cmp-glance-list, .cmp-steps { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.cmp-glance-list li, .cmp-steps li { display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: 14px; }
+.cmp-glance-mark { display: inline-flex; flex: none; justify-content: center; width: 22px; }
+.cmp-glance-what { flex: 1; min-width: 0; color: var(--ds-ink); overflow-wrap: anywhere; }
+.cmp-glance-what strong { font-weight: 800; }
+.cmp-glance-when { flex: none; color: var(--ds-muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cmp-glance-when[data-now] { color: #1f7a4d; font-weight: 800; }
+.cmp-glance-list .cmp-link { align-self: center; font-size: 13px; }
+.cmp-steps i {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin: 0 1px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px rgba(10, 37, 48, 0.16);
+}
+.cmp-steps li[data-state="done"] i { background: var(--harbor-mint-deep); box-shadow: none; color: #fff; }
+.cmp-steps li[data-state="now"] i { box-shadow: inset 0 0 0 2px var(--harbor-mint-deep); }
+.cmp-steps li[data-state="now"] i::after { width: 8px; height: 8px; border-radius: 50%; background: var(--harbor-mint-deep); content: ""; }
+.cmp-steps li[data-state="next"] .cmp-glance-what { color: var(--ds-body); }
+.cmp-first-go { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.cmp-first-go > span { margin-left: 4px; color: var(--ds-muted); font-size: 13px; font-weight: 600; }
+
+/* The listings' details as a card in the deck: the card's own look, with the needed count in peach. */
+.cmp-deck .cmp-dq:not([data-done]) { background: #fff; }
+.cmp-dcard-head .cmp-dq-count { height: 24px; padding: 0 10px; color: #6a3320; font-size: 12px; font-weight: 800; }
+.cmp-dq-head p.cmp-dq-copy { align-self: center; margin: 0; }
 
 /* Activities: a timeline of the agents' work, threaded on a pressed groove. */
 .cmp-activities {

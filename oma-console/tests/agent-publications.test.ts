@@ -160,7 +160,7 @@ test("projects native drafts and submits the displayed revision with the operato
   assert.equal(article.content.title, "Launch day");
   assert.equal(article.target?.author, "Company Blog");
   assert.equal(article.target?.url, "http://blog.local/");
-  assert.deepEqual(article.result, { providerId: "42", url: "http://blog.local/?p=42" });
+  assert.deepEqual(article.result, { providerId: "42", url: "http://blog.local/?p=42", publishedAt: "test" }, "the time it went out is kept");
   assert.equal(unsafe.target?.url, "");
   assert.equal(unsafe.result?.url, "");
   await assert.rejects(approveCampaignPublication("demo", id, { revision: 1, approver: "operator" }),
