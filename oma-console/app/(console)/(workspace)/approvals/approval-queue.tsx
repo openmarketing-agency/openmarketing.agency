@@ -51,7 +51,7 @@ const rowCampaign = (row: Row) => row.type === "task" ? row.task.campaign?.name 
 
 /** The tag beside a row's campaign, when there is something to flag. */
 function rowTag(row: Row, asked: Record<string, number>) {
-  if (row.type === "task") return "";
+  if (row.type === "task") return row.task.stopped ? "Paused" : "";
   const { publication } = row.entry;
   if (row.type === "draft" && row.linked) return statusWords[publication.status] ?? "";
   if (asked[row.key] === publication.revision) return row.type === "draft" ? "Changes asked" : "Sent";
@@ -181,7 +181,8 @@ export function ApprovalQueue({ groups, campaign, error, initial, blocked, focus
       const { task } = row;
       const name = rowPlace(row);
       return <TaskBlocker key={row.key} task={task} onDone={done} head={<>
-        <DetailHead mark={<RowMark row={row} size={24} />} place={name} kind="Blocked" campaign={several ? rowCampaign(row) : undefined} pager={pager} />
+        <DetailHead mark={<RowMark row={row} size={24} />} place={name} kind={task.stopped ? "Paused by OMA" : "Blocked"}
+          campaign={several ? rowCampaign(row) : undefined} pager={pager} />
         <ByLine role={task.assignee ? agentRole(task.assignee) : "lead"} name={name} when={times.long} />
       </>} />;
     }

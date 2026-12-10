@@ -72,7 +72,8 @@ const failedPost = publication("f1", "failed", "Our launch is live", { platform:
   deliveryIssue: { error: "X refused the post: it repeats an earlier one.", nextStep: "revise" } });
 const blockedTask = (id: string, createdAt: string, options: string[]): BlockedTask => ({
   board: "campaign-launch", boardName: "Launch week", id, title: `Pick a logo for ${id}`, assignee: "launch__writer",
-  reason: "Which logo should the launch post use?", comments: [], createdAt: Date.parse(createdAt) / 1000,
+  summary: "Which logo should the launch post use?", stopped: false, reason: "Which logo should the launch post use?",
+  createdAt: Date.parse(createdAt) / 1000,
   campaign: { id: "launch", name: "Product Launch" }, block: { event: 4, options },
 });
 
@@ -101,6 +102,19 @@ test("puts blockers up front in red, oldest first, and answers a task with the a
   assert.match(failed, /aria-label="Preview on X"/);
   assert.match(failed, /placeholder="Tell the team lead what to do with it"/);
   assert.match(failed, /Platform said: X refused the post/);
+
+  // A task OMA paused after its run was cut short: plain words on the card, the worker's output only in the details.
+  const output = "pid 29627 exited with code 130 [owner admission settled interrupted] Worker's last output: 'Session: local-8dbd573ac697'";
+  const paused = render(createElement(ApprovalQueue, { groups: [], blocked: { more: 0, items: [{ ...blockedTask("t9", "2035-01-01T06:00:00+00:00", []),
+    board: "maintenance", boardName: "Maintenance", title: "OMA incident: tunnel", assignee: "maintenance", campaign: undefined, stopped: true,
+    summary: "Its run was stopped before it finished, for example by a restart, so OMA paused the task.", reason: output }] } }));
+  assert.match(paused, /<span class="qtag">Paused<\/span>/);
+  assert.match(paused, /<span class="k">Paused by OMA<\/span>/);
+  assert.match(paused, /<h2 class="q-h">OMA incident: tunnel<\/h2><p class="q-p">Its run was stopped before it finished, for example by a restart, so OMA paused the task\.<\/p>/);
+  assert.match(paused, /<svg[^]*?<\/svg>Try again<\/button><button type="button" class="cb wh q-cush">Close task<\/button>/);
+  assert.match(paused, /placeholder="Or tell Maintenance what to do differently"/);
+  assert.equal(paused.split("pid 29627").length, 2, "the worker's output shows once");
+  assert.match(paused, /<pre>[^<]*Last error:\npid 29627 exited with code 130/, "and only in the technical details");
 
   const more = render(createElement(ApprovalQueue, { groups: [], blocked: { ...blocked, more: 2 } }));
   assert.match(more, /3 blockers\. Nothing goes out without you\./);
@@ -221,6 +235,9 @@ test("orders the queue and says what Approve does and when", () => {
     "u/kdelta commented 5 hours ago");
   const task = blockers[1];
   assert.deepEqual(rowTimes(task, now + 2 * 86_400_000), { short: "2 d", long: "stuck for 2 days" });
+  if (task.type !== "task") throw new Error("expected a task row");
+  const paused = { ...task, task: { ...task.task, stopped: true, block: { event: 3, options: [], at: Date.parse("2035-01-01T06:00:00+00:00") / 1000 } } };
+  assert.deepEqual(rowTimes(paused, now + 3_600_000), { short: "3 h", long: "paused for 3 hours" }, "a paused task waits from when it was paused");
 });
 
 test("names what each draft is, and gives it its own editor and chat thread", () => {

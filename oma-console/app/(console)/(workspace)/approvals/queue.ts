@@ -54,7 +54,7 @@ function byGoingOut(a: Entry, b: Entry) {
 
 /** When a row started waiting on the reviewer, in milliseconds. */
 export function waitingSince(row: Row) {
-  if (row.type === "task") return (row.task.createdAt ?? 0) * 1000;
+  if (row.type === "task") return (row.task.block?.at ?? row.task.createdAt ?? 0) * 1000;
   const { publication } = row.entry;
   return time(publication.personStep?.askedAt) ?? time(publication.createdAt) ?? 0;
 }
@@ -122,7 +122,9 @@ export function issueTitle(item: CampaignPublication) {
 export function rowTimes(row: Row, now: number): { short: string; long: string } {
   if (row.type === "task") {
     const since = waitingSince(row);
-    return since ? { short: shortWait(since, now), long: `stuck for ${spelledWait(since, now)}` } : { short: "", long: "stuck" };
+    const { stopped } = row.task;
+    if (!since) return { short: "", long: stopped ? "paused" : "stuck" };
+    return { short: shortWait(since, now), long: `${stopped ? "paused" : "stuck"} for ${spelledWait(since, now)}` };
   }
   const item = row.entry.publication;
   if (row.type === "issue") {

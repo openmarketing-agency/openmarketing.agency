@@ -31,11 +31,26 @@ test("collects blocked tasks from every board, oldest first, with their campaign
   assert.equal(error, undefined);
   assert.deepEqual(items.map(({ id }) => id), ["t1", "t2"], "oldest first, across boards");
   assert.equal(items[0].reason, "Worker exited with code 1", "an unreadable detail falls back to the task's failure");
+  assert.equal(items[0].stopped, true, "a worker's exit record is OMA pausing the task, not a question");
+  assert.equal(items[0].summary, "Its runs kept failing, so OMA paused the task.");
   assert.equal(items[0].block, undefined, "without its detail the task can only be continued, not answered");
   assert.equal(items[0].campaign, undefined, "a board no campaign owns has no campaign label");
   assert.deepEqual(items[1].campaign, { id: "launch", name: "Product Launch" });
   assert.deepEqual(items[1].block, { event: 7, options: ["Blue", "Green"] });
-  assert.deepEqual(items[1].comments.map(({ id }) => id), [2, 3, 4], "only the newest comments");
+  assert.equal(items[1].summary, "Which logo should the launch post use?");
+  assert.equal(items[1].stopped, false);
+  assert.equal(items[1].latest, undefined, "a comment without a plain summary stays off the card");
+  assert.equal(items[1].technical, "note 4", "and goes to the technical details");
+});
+
+test("leads a task a restart interrupted with plain words, and keeps the worker's output for the details", async () => {
+  const output = "pid 29627 exited with code 130 [owner admission settled interrupted] Worker's last output: 'Session: local-8dbd573ac697 "
+    + "Operation interrupted: waiting for model response (314.6s elapsed).'";
+  const read = async (_board: string, id: string) => detail(id, { blockReason: output });
+  const { items: [paused] } = await readBlockedTasks(campaigns, async () => [board("maintenance", [task("t9", "blocked", 1, output)])], read);
+  assert.equal(paused.stopped, true);
+  assert.equal(paused.summary, "Its run was stopped before it finished, for example by a restart, so OMA paused the task.");
+  assert.equal(paused.reason, output);
 });
 
 test("caps the list, counts the rest, and says when a board or the list can't be read", async () => {

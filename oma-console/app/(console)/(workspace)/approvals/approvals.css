@@ -131,6 +131,8 @@
 /* A blocker: its question, the answers as cards, a box for anything else, and the technical facts folded away. */
 .q-h { margin: 0; font-family: var(--ds-display); font-size: 26px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
 .q-p { max-width: 62ch; margin: 0; color: var(--ds-body); font-size: 15.5px; line-height: 1.6; }
+.q-latest { max-width: 62ch; margin: 0; color: var(--ds-body); font-size: 14.5px; line-height: 1.55; }
+.q-latest strong { margin-right: 6px; color: var(--ds-ink); font-weight: 800; }
 .q-c { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .q-o { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px; border: 0; border-radius: 18px; background: #fff; color: inherit;
   font: inherit; text-align: left; cursor: pointer;
@@ -149,9 +151,6 @@
 .tech pre { margin: 10px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--ds-well); color: var(--ds-body);
   font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tech .ap-open { margin-top: 8px; font-size: 13px; }
-.ap-comments { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 14px; }
-.ap-comments li { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--ds-well); }
-.ap-comments span { color: var(--ds-body); white-space: pre-wrap; }
 
 /* An empty tab. */
 .ap-te { align-items: center; gap: 8px; padding: 44px 22px; text-align: center; }

@@ -9,9 +9,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { ArrowRight, ArrowUpRight, CalendarClock, Check, ChevronDown, Coins, KeyRound, Plug, SkipForward, Upload, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, CalendarClock, Check, Coins, KeyRound, Plug, RotateCcw, SkipForward, Upload, X } from "lucide-react";
 
-import { answerBlockedTask } from "@/app/actions/tasks";
+import { answerBlockedTask, operateTask } from "@/app/actions/tasks";
 import { NativePreview } from "@/components/native-preview";
 import { agentDisplayName } from "@/lib/agent-name";
 import { taskPath } from "@/lib/console-links";
@@ -27,7 +27,8 @@ import { markAsked } from "./asked";
 import { entryKey, isSubmission, issueTitle, type Entry } from "./queue";
 import { sendDraftNote } from "./send-note";
 
-const noReason = "The agent didn’t say why it stopped. Open the task to see its runs.";
+/** The person's answer when they try a paused task again without saying what to change. */
+const retryNote = "Try again from where the last run stopped.";
 
 // Routed directories without a username and password: their routes keep no sign-in to show.
 export const keylessRoutes = new Set(["toolfound-mcp", "another-directory", "curlship", "nowfound", "awesome-tools", "saas-page",
@@ -56,24 +57,22 @@ function answerIcon(text: string) {
 }
 const answerTones = ["lemon", "mint", "sand"] as const;
 
-/** A task that stopped until someone answers it. */
+/**
+ * A task that stopped until someone answers it. The card says in plain words what the agent asks, or why OMA paused
+ * it; a worker's error output, ids and raw comments stay in the technical details.
+ */
 export function TaskBlocker({ task, head, onDone }: { task: BlockedTask; head: ReactNode; onDone: (message: string) => void }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState("");
-  const { board, id, title, reason, block, comments, assignee } = task;
-  const options = block?.options ?? [];
+  const { board, id, title, summary, stopped, reason, latest, technical, block, assignee } = task;
+  const options = stopped ? [] : block?.options ?? [];
   const agent = assignee ? agentDisplayName({ id: assignee, name: assignee }) : "the agent";
 
-  async function answer(key: string, choice: { option: number } | { body: string }, done: string) {
-    if (!block) {
-      setError("Refresh the page, then answer this task.");
-      return false;
-    }
+  async function settle(key: string, send: () => Promise<TaskActionResult>, done: string) {
     setBusy(key);
     setError("");
-    const outcome: TaskActionResult = await answerBlockedTask(board, id, block.event, choice)
-      .catch((): TaskActionResult => ({ error: "Couldn’t reach OMA. Try again." }));
+    const outcome = await send().catch((): TaskActionResult => ({ error: "Couldn’t reach OMA. Try again." }));
     setBusy(undefined);
     if (!outcome.message) {
       setError(outcome.error ?? "Couldn’t send the answer. Try again.");
@@ -83,11 +82,23 @@ export function TaskBlocker({ task, head, onDone }: { task: BlockedTask; head: R
     router.refresh();
     return true;
   }
+  const answer = (key: string, choice: { option: number } | { body: string }, done: string) => block
+    ? settle(key, () => answerBlockedTask(board, id, block.event, choice), done)
+    : (setError("Refresh the page, then answer this task."), Promise.resolve(false));
 
   return <>
     {head}
     <h2 className="q-h">{title}</h2>
-    <p className="q-p">{reason || noReason}</p>
+    <p className="q-p">{summary}</p>
+    {latest && <p className="q-latest"><strong>Latest</strong> {latest}</p>}
+    {stopped && <div className="ap-acts">
+      <button type="button" className="cb pri q-cush" disabled={Boolean(busy)}
+        onClick={() => void answer("retry", { body: retryNote }, `${agent} tries “${title}” again.`)}>
+        <RotateCcw size={16} strokeWidth={2.6} aria-hidden="true" />{busy === "retry" ? "Starting…" : "Try again"}</button>
+      <button type="button" className="cb wh q-cush" disabled={Boolean(busy)}
+        onClick={() => void settle("close", () => operateTask(board, id, "archive"), `Closed “${title}”.`)}>
+        {busy === "close" ? "Closing…" : "Close task"}</button>
+    </div>}
     {options.length > 0 && <div className="q-c" role="group" aria-label="Answers the agent offered">
       {options.map((option, index) => <button key={option} type="button" className="q-o" disabled={Boolean(busy)}
         onClick={() => void answer(`option-${index}`, { option: index }, `Answered “${option}”. ${agent} carries on.`)}>
@@ -96,21 +107,16 @@ export function TaskBlocker({ task, head, onDone }: { task: BlockedTask; head: R
         <em>{busy === `option-${index}` ? "Sending…" : "Choose this →"}</em>
       </button>)}
     </div>}
-    <AskBox label={`Tell ${agent} something else`} placeholder={options.length ? `Or tell ${agent} something else` : `Tell ${agent} what to do`}
+    <AskBox label={`Tell ${agent} something else`} placeholder={stopped ? `Or tell ${agent} what to do differently`
+      : options.length ? `Or tell ${agent} something else` : `Tell ${agent} what to do`}
       busy={Boolean(busy)} maxLength={maxTaskComment}
       onSend={(body) => answer("note", { body }, `Sent to ${agent}. It’s off your list until they reply.`)} />
     {error && <p className="ds-problem" role="alert">{error}</p>}
-    {comments.length > 0 && <details className="tech">
-      <summary><ChevronDown size={15} strokeWidth={2.6} aria-hidden="true" />
-        {comments.length === 1 ? "The latest comment" : `The latest ${comments.length} comments`}</summary>
-      <ol className="ap-comments">{comments.map((comment) => <li key={comment.id}>
-        <strong>{comment.author ? agentDisplayName({ id: comment.author, name: comment.author }) : "Unknown author"}</strong>
-        <span>{comment.userSummary?.trim() || comment.body}</span>
-      </li>)}</ol>
-    </details>}
     <Technical lines={[`Task ${board}/${id}`, assignee ? `Assigned to ${assignee}` : "",
-      block ? `Open question: event ${block.event}, ${options.length} ${options.length === 1 ? "answer" : "answers"} offered`
-        : "The open question couldn’t be read."]}>
+      block ? `Open question: event ${block.event}, ${block.options.length} ${block.options.length === 1 ? "answer" : "answers"} offered`
+        : "The open question couldn’t be read.",
+      reason && reason !== summary ? `\n${stopped ? "Last error" : "Reason"}:\n${reason}` : "",
+      technical ? `\nLatest comment:\n${technical}` : ""]}>
       <Link className="ap-open" href={taskPath(board, id)} prefetch={false}>Open the task <ArrowUpRight size={13} aria-hidden="true" /></Link>
     </Technical>
   </>;
