@@ -181,7 +181,7 @@ test("shows what needs the reviewer: missing tools, then one deck with the listi
   assert.match(drafts, /href="\/campaigns\/launch\?view=activity"[^>]*>See all activity</);
 
   const empty = render([published]);
-  assert.doesNotMatch(empty, /cmp-alert|cmp-dq|role="tab"|cmp-blocked/);
+  assert.doesNotMatch(empty, /cmp-alert|cmp-dq|role="tab"|cmp-blist|cmp-count/);
   assert.match(empty, /<strong>All caught up<\/strong><span>Nothing needs you right now\. New drafts show up here as soon as the agents write them\.<\/span>/);
   assert.doesNotMatch(empty, /Went out today|Coming up/, "nothing went out today, and the schedule isn't read yet");
 });
@@ -328,14 +328,17 @@ test("shows the campaign's blocked tasks with the reason, offered answers and a 
     block: { event: 7, options: ["Use /pricing", "Skip the comparison"] } }], more: 2 });
   assert.match(html, /<div class="cmp-block-latest"><p><strong>Latest<\/strong> No edits were made yet\.[^<]*<\/p><\/div><button type="button" class="cmp-block-more">Show all<\/button>/,
     "a long Latest is clamped on its text, and Show all opens it");
-  assert.match(html, /<h2 id="cmp-blocked-h" class="cmp-h2">Blocked<\/h2><span class="cmp-count">4<\/span>/);
-  assert.match(html, /<span class="cmp-block-who">Pia<span class="cmp-wchip" data-bad="">Blocked<\/span><\/span><strong class="cmp-block-title">Write the comparison page<\/strong>/);
+  assert.match(html, /<h2 id="cmp-waiting-h" class="cmp-h2">Waiting for you<\/h2><span class="cmp-count">4<\/span>/,
+    "blocked tasks and held publications count under Waiting for you; there is no separate Blocked section");
+  assert.doesNotMatch(html, /cmp-blocked|>Blocked<\/h2>/);
+  assert.match(html, /<span class="cmp-block-who">Pia<span class="cmp-wchip" data-bad="">Needs your answer<\/span><\/span><strong class="cmp-block-title">Write the comparison page<\/strong>/);
+  assert.doesNotMatch(html, /All caught up/, "something waits, so the section isn't caught up");
   assert.match(html, new RegExp(`<p class="cmp-block-why">${reason.replace(/[.']/g, (c) => c === "." ? "\\." : "&#x27;")}<\/p>`));
   assert.match(html, /role="group" aria-label="Answers the task offers">[^]*?>Use \/pricing<\/button>[^]*?>Skip the comparison<\/button>/);
   assert.match(html, />Reply<\/button>/);
   assert.doesNotMatch(html, />Continue<\/button>|Answer in Approvals/, "a blocked task continues only with an answer");
   assert.match(html, /IndieLineup needs its password[^]*?href="\/approvals\/launch\/l-pw"[^>]*>Add password</);
-  assert.match(html, /2 more blocked tasks on the board\./);
+  assert.match(html, /2 more tasks need your answer on the board\./);
   assert.match(html, /href="\/approvals\?campaign=launch"[^>]*>Open in Approvals</);
 });
 

@@ -249,9 +249,8 @@
 }
 @media (max-width: 520px) { .cmp-chat > * { inset: 14px 14px; } }
 
-/* Blocked: tasks that stopped for the reviewer and publications held on them, each a peach-rimmed card. */
-.cmp-blocked { display: flex; flex-direction: column; gap: 12px; }
-.cmp-blocked .cmp-section-head .cmp-link { align-self: center; }
+/* Under "Waiting for you": tasks that stopped for the reviewer and publications held on them, each a peach-rimmed card. */
+.cmp-waiting .cmp-section-head .cmp-link { align-self: center; }
 .cmp-count {
   display: inline-flex;
   align-items: center;

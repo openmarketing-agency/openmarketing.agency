@@ -1,6 +1,6 @@
 /**
- * A campaign's Overview: what needs the reviewer (tools to connect, blocked tasks and held publications, then one deck
- * of directory-listing details and drafts to approve or reword) above a timeline of the agents' recent work, whose
+ * A campaign's Overview: what needs the reviewer (tools to connect, then one "Waiting for you" section holding blocked
+ * tasks, held publications and the deck of directory-listing details and drafts to approve or reword) above a timeline of the agents' recent work, whose
  * sessions open as a trace. With nothing waiting, it shows the first run's steps while the campaign is new, and
  * otherwise what went out today and what comes next.
  */
@@ -100,6 +100,9 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
   const missing = tools?.status.data ? tools.missing.map(({ id, name }) => ({ id, name })) : missingTools;
   const ask = listingAsk(publications);
   const issues = publicationIssues(publications);
+  // Blocked tasks and held publications wait on the reviewer like drafts do, so they share one section and count.
+  const held = blockers.items.length + blockers.more + issues.length;
+  const waitingCount = held + waiting.length + (ask ? 1 : 0);
   // One read of the agents' work feeds the timeline and the first run's steps; it rests while a trace or the chat fills the page.
   const activity = useCampaignFeed<CampaignActivityIndex>(`/api/campaigns/${encodeURIComponent(campaignId)}/activity?offset=0&sessions=1`, 0, !trace && !expanded);
   const connected = (tools?.status.data?.integrations ?? [])
@@ -117,20 +120,22 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
       {missing.length > 0 && <ToolsAlert href={connectHref ?? `/campaigns/${campaignId}/connect`} tools={missing}
         held={tools?.notice?.kind === "waiting" ? tools : undefined} />}
       <ToolSyncFailed />
-      {(blockers.items.length > 0 || blockers.error || issues.length > 0) &&
-        <Blocked campaignId={campaignId} blockers={blockers} issues={issues} agents={agents} tasks={tasks} />}
       <section className="cmp-waiting" aria-labelledby="cmp-waiting-h">
         <div className="cmp-section-head">
           {/* Decorative objects from public/; next/image would add nothing here. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={objects.boat.src ?? undefined} alt="" aria-hidden="true" className="cmp-head-art" style={{ height: 36 }} />
           <h2 id="cmp-waiting-h" className="cmp-h2">Waiting for you</h2>
+          {waitingCount > 0 && <span className="cmp-count">{waitingCount}</span>}
+          {held > 0 && <Link className="cmp-link" href={approvalsPath(campaignId)}>Open in Approvals</Link>}
         </div>
         {publicationsError && <p className="cmp-problem" role="alert">{publicationsError}</p>}
+        {blockers.error && <p className="cmp-problem" role="alert">{blockers.error}</p>}
+        {held > 0 && <NeedsYou blockers={blockers} issues={issues} campaignId={campaignId} agents={agents} tasks={tasks} />}
         {waiting.length > 0 || ask
           ? <WaitingDeck key={[...(ask?.listings.map(({ id, revision }) => `${id}:${revision}`) ?? []), ...waiting.map(({ id }) => id)].join()}
             campaignId={campaignId} ask={ask} items={waiting} update={update} onAsk={askAbout} />
-          : !publicationsError && <NothingWaiting campaignId={campaignId} publications={publications} agents={agents}
+          : !publicationsError && !held && !blockers.error && <NothingWaiting campaignId={campaignId} publications={publications} agents={agents}
             activity={activity} running={running} approves={approves} connected={connected} />}
       </section>
       {taskCounts?.state === "ready" && <TaskTally campaignId={campaignId} counts={taskCounts.counts} />}
@@ -152,27 +157,17 @@ export function CampaignOverviewPanel({ campaignId, publications, publicationsEr
   );
 }
 
-/** What stopped and waits for the reviewer: blocked tasks, which they answer here, and held publications. */
-function Blocked({ campaignId, blockers, issues, agents, tasks }: {
+/** Blocked tasks, which the reviewer answers here, and held publications, listed first under "Waiting for you". */
+function NeedsYou({ campaignId, blockers, issues, agents, tasks }: {
   campaignId: string;
   blockers: { items: CampaignBlocker[]; more: number; error?: string };
   issues: PublicationIssue[];
   agents: Record<string, string>;
   tasks: TaskActions;
 }) {
-  const count = blockers.items.length + blockers.more + issues.length;
-  const board = blockers.items[0]?.board;
   return (
-    <section className="cmp-blocked" aria-labelledby="cmp-blocked-h">
-      <div className="cmp-section-head">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={objects.lifebuoy.src ?? undefined} alt="" aria-hidden="true" className="cmp-head-art" style={{ height: 34 }} />
-        <h2 id="cmp-blocked-h" className="cmp-h2">Blocked</h2>
-        {count > 0 && <span className="cmp-count">{count}</span>}
-        {board && <Link className="cmp-link" href={approvalsPath(campaignId)}>Open in Approvals</Link>}
-      </div>
-      {blockers.error && <p className="cmp-problem" role="alert">{blockers.error}</p>}
-      <ul className="cmp-blist">
+    <>
+      <ul className="cmp-blist" aria-label="Tasks and publications that need you">
         {blockers.items.map((blocker) => {
           const role = blocker.assignee ? agentRole(blocker.assignee) : "Team lead";
           return <BlockedTask key={blocker.id} blocker={blocker} role={role}
@@ -180,8 +175,8 @@ function Blocked({ campaignId, blockers, issues, agents, tasks }: {
         })}
         {issues.map((issue) => <IssueRow key={issue.id} campaignId={campaignId} issue={issue} />)}
       </ul>
-      {blockers.more > 0 && <p className="cmp-note">{blockers.more} more blocked {blockers.more === 1 ? "task" : "tasks"} on the board.</p>}
-    </section>
+      {blockers.more > 0 && <p className="cmp-note">{blockers.more} more {blockers.more === 1 ? "task needs" : "tasks need"} your answer on the board.</p>}
+    </>
   );
 }
 
@@ -215,7 +210,7 @@ function BlockedTask({ blocker, who, role, tasks }: { blocker: CampaignBlocker; 
     <li className="cmp-block" data-done={done ? "" : undefined}>
       <span className="cmp-block-face"><CrewAvatar role={role} size={40} title={who} /></span>
       <div className="cmp-block-body">
-        <span className="cmp-block-who">{who}<span className="cmp-wchip" data-bad="">Blocked</span></span>
+        <span className="cmp-block-who">{who}<span className="cmp-wchip" data-bad="">Needs your answer</span></span>
         <strong className="cmp-block-title">{title}</strong>
         {reason && <p className="cmp-block-why" data-open={open || undefined}>{reason}</p>}
         {latest && <div className="cmp-block-latest"><p data-open={open || undefined}><strong>Latest</strong> {latest}</p></div>}
