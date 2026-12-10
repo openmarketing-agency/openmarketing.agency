@@ -127,6 +127,10 @@ def status(flow_id, ident) -> dict:
     state = snapshot["status"] if snapshot["status"] in ("authorization_required", "approved", "error") else "starting"
     if state == "approved" and not flow.worker_done:
         state = "starting"  # the worker is still recording the result
+    elif state == "authorization_required" and flow.callback_received:
+        # The provider sent the owner back: the worker is exchanging the code and listing tools. Reporting the
+        # spent authorization URL here would end Console's wait before the result is known.
+        state = "starting"
     url = snapshot["authorization_url"] if state == "authorization_required" else None
     if url is not None and not url.startswith("https://"):
         flow.mark_error(FAILED)

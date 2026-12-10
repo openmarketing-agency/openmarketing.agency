@@ -176,6 +176,11 @@ class DashboardOAuthFlow:
     def worker_done(self) -> bool:
         return self._worker_done.is_set()
 
+    @property
+    def callback_received(self) -> bool:
+        """The browser redirect arrived; the worker is exchanging the code (status is unchanged until it ends)."""
+        return self._callback_ready.is_set()
+
 
 _current_dashboard_flow: contextvars.ContextVar[DashboardOAuthFlow | None] = contextvars.ContextVar("mcp_dashboard_oauth_flow", default=None)
 
