@@ -24,7 +24,7 @@ The product goes live on each launch board that fits it, on a free launch day, w
 - Free tiers only: never a paid tier, boost, ad or skip-the-queue option.
 - Never ask for upvotes, never pay hunters, never use vote groups, never ask anyone to comment.
 - One launch per board; OMA refuses a second draft for the same board.
-- Never solve or get around a CAPTCHA; a person does that one click from Approvals.
+- Clear every CAPTCHA yourself as [CAPTCHAs and bot checks](../../channels/README.md#captchas-and-bot-checks) says (checkbox, puzzle, then CapSolver); a person clears one from Approvals only when all of that fails.
 - Product Hunt needs a personal account with the maker's real name and photo, at least a week old.
 - Hacker News is not a launch board here: Show HN is written and posted by the maker (`show-hn-launch`).
 

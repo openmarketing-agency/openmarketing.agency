@@ -694,18 +694,26 @@ def _listing_form_guidance(command: str, venue: str) -> str:
 
 
 def _captcha_guidance(command: str, publication_id: str, revision: int, venue: str, captcha: str) -> str:
-    """What the publisher does at a form field, a CAPTCHA it has to leave for later, or one a person clears."""
+    """How the publisher clears a CAPTCHA itself, and the fallback when every way it tried fails."""
     question = ("A plain question in the page's own text, such as \"What is 2+3?\" or \"Type the word launch\", "
-                "is a form field, not a CAPTCHA: answer it and submit. For a CAPTCHA widget or picture puzzle "
-                "(reCAPTCHA, hCaptcha, Turnstile, distorted text in an image), never solve it yourself and never use "
-                "a solving service. Many checks pass on their own in OMA's browser: wait a few seconds and look again "
-                "before deciding it needs a person. ")
+                "is a form field, not a CAPTCHA: answer it and submit. Clear any CAPTCHA widget, picture puzzle or "
+                "bot check (reCAPTCHA, hCaptcha, Turnstile, \"Verify you are human\", distorted text) yourself, in "
+                "this order, and go on as soon as one works: wait 5-10 seconds and look again (reload once); click "
+                "its checkbox in the browser (it may sit inside the widget's frame); solve a picture or text "
+                "puzzle by reading it with vision (`browser_vision`, or a screenshot and `vision_analyze`) and "
+                "clicking or typing the answer (up to three challenges); then, when the campaign has CapSolver "
+                "connected (Composio toolkit `capsolver`), send the page URL and the widget's `data-sitekey` to "
+                "`CAPSOLVER_SOLVE_CLOUDFLARE_TURNSTILE`, `CAPSOLVER_SOLVE_RECAPTCHA_V2`, `CAPSOLVER_SOLVE_RECAPTCHA_V3`, "
+                "`CAPSOLVER_SOLVE_IMAGE_TO_TEXT` or `CAPSOLVER_SOLVE_CLOUDFLARE_CHALLENGE`, put the returned token in "
+                "the page's `cf-turnstile-response`, `g-recaptcha-response` or `h-captcha-response` field with page "
+                "JavaScript (`browser_console` or `browser_exec`), call the widget's callback when the page has one, "
+                "and submit. Record which step cleared it. Only when every step fails, use the fallback: ")
     if captcha == "skip":
-        return question + (f"If it still asks, this campaign leaves CAPTCHA directories for the end: finish with "
-                           f"`error` \"{venue} needs a person for its CAPTCHA: <kind>\" and `next_step` "
+        return question + (f"this campaign leaves CAPTCHA directories for the end: finish with `error` "
+                           f"\"{venue} needs a person for its CAPTCHA: <kind>; tried: <steps>\" and `next_step` "
                            "`captcha_only`. OMA skips it for now and, once every other listing is done, asks the "
                            "person once whether to clear these. ")
-    return question + (f"If it still asks, keep the page open in the browser and run `{command} person-step "
+    return question + (f"keep the page open in the browser and run `{command} person-step "
                        f"{publication_id} {revision}` with JSON `{{claim_token, url, reason}}` on stdin, where `url` is "
                        "the page's address and `reason` says what to do (\"Solve the CAPTCHA on <directory>, then "
                        "press Done\"). Approvals shows the person your tab live. The command returns `done` when they "

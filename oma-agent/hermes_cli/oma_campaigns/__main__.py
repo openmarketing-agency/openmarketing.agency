@@ -109,7 +109,7 @@ def main(argv=None) -> int:
     directories.add_argument("--include-social-sign-in", action="store_true",
                              help="Also show directories that sign in only with Google or GitHub (skipped by default)")
     directories.add_argument("--no-captcha", action="store_true",
-                             help="Leave out directories where a person may have to solve a CAPTCHA")
+                             help="Leave out directories with a CAPTCHA the publisher has to clear")
     directories.add_argument("--limit", type=int, default=20)
     submit = commands.add_parser("directory-submit", help="Queue an approved directory listing from the publisher task")
     submit.add_argument("publication_id")

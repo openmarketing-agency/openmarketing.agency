@@ -506,30 +506,32 @@ def test_a_directory_whose_own_form_fails_is_skipped_without_asking(directory_ca
         publications.save_publication(home, "demo", AUTHOR, payload)
 
 
-def test_captcha_directories_wait_for_the_end_unless_the_person_opts_in(directory_campaign):
+def test_captcha_directories_are_tried_first_and_wait_for_the_end_only_after_failing(directory_campaign):
     from hermes_cli.oma_campaigns import directory_existing
 
     home, _ = directory_campaign
     assert publications.captcha_directories(home, "demo") == "skip"
-    # The catalog says OpenAlternative shows a Turnstile: it is skipped up front, without a draft or a question.
+    # The catalog says OpenAlternative shows a Turnstile: it is still drafted, since the publisher clears CAPTCHAs.
     checked = {row["directory"]: row for row in directory_existing.check(home, "demo", ["openalternative-co"])}
-    assert checked["openalternative-co"]["skipped"] == "captcha"
-    # A form that turns out to have a CAPTCHA is left for later too, and the task says so instead of asking a person.
+    assert checked["openalternative-co"].get("skipped") is None
+    # The task tells the publisher to clear the CAPTCHA itself; only a form it could not clear is left for later.
     payload = {**DRAFT, "platform": "tracxn-com",
                "content": {"title": "Demo", "text": "Approved software listing for the directory form."}}
     publication_id = _prepare(home, payload)
     body = _task_body(publications.get_publication(home, "demo", PUBLISHER, publication_id))
     assert "`captcha_only`" in body and "person-step" not in body and "2+3" in body
+    assert "never solve" not in body and "browser_vision" in body and "CAPSOLVER_SOLVE_CLOUDFLARE_TURNSTILE" in body
+    assert body.index("CAPSOLVER") < body.index("`captcha_only`")
     claim = publications.claim_publication(home, "demo", PUBLISHER, publication_id, 1)
     publications.finish_publication(home, "demo", PUBLISHER, publication_id, 1, claim["claim_token"], {
         "error": "Tracxn needs a person for its CAPTCHA: reCAPTCHA", "next_step": "captcha_only"})
     assert directory_existing.skipped(home, "demo", "tracxn-com")["skipped"] == "captcha"
 
-    # The person says yes at the end: both directories can be listed again and the stopped listing is queued.
+    # The person says yes at the end: the directory can be listed again and the stopped listing is queued.
     with pytest.raises(publications.PublicationError, match="skip or ask"):
         publications.set_captcha_directories(home, "demo", "solve")
     opted = publications.set_captcha_directories(home, "demo", "ask")
-    assert set(opted["cleared"]) == {"openalternative-co", "tracxn-com"} and opted["queued"] == [publication_id]
+    assert set(opted["cleared"]) == {"tracxn-com"} and opted["queued"] == [publication_id]
     assert publications.captcha_directories(home, "demo") == "ask"
     again = publications.get_publication(home, "demo", PUBLISHER, publication_id)
     assert again["status"] == "approved" and again["revision"] == 2
