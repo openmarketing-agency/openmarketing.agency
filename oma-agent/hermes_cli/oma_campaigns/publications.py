@@ -701,20 +701,29 @@ def _listing_form_guidance(command: str, venue: str) -> str:
             "and OMA skips it without asking. ")
 
 
+# Directory listings and launch boards are delivered in Camofox: it keeps this role's cookies, passes most bot checks
+# on its own, and its open tab is what the person step shows in Approvals.
+CAMOFOX_BROWSER_GUIDANCE = (
+    "Work in OMA's Camofox browser, its `browser_*` tools (`browser_navigate`, `browser_snapshot`, `browser_click`, "
+    "`browser_type`, `browser_vision`, `browser_console` for page JavaScript): it keeps this role's sign-ins, passes "
+    "most bot checks by itself, and it is the browser the person step shows in Approvals. Use `browser_exec` only "
+    "when the Camofox tools are missing or Camofox is down, and say so on the task. ")
+
+
 def _captcha_guidance(command: str, publication_id: str, revision: int, venue: str, captcha: str) -> str:
     """How the publisher clears a CAPTCHA itself, and the fallback when every way it tried fails."""
     question = ("A plain question in the page's own text, such as \"What is 2+3?\" or \"Type the word launch\", "
                 "is a form field, not a CAPTCHA: answer it and submit. Clear any CAPTCHA widget, picture puzzle or "
                 "bot check (reCAPTCHA, hCaptcha, Turnstile, \"Verify you are human\", distorted text) yourself, in "
                 "this order, and go on as soon as one works: wait 5-10 seconds and look again (reload once); click "
-                "its checkbox in the browser (it may sit inside the widget's frame); solve a picture or text "
+                "its checkbox in Camofox (it may sit inside the widget's frame); solve a picture or text "
                 "puzzle by reading it with vision (`browser_vision`, or a screenshot and `vision_analyze`) and "
                 "clicking or typing the answer (up to three challenges); then, when the campaign has CapSolver "
                 "connected (Composio toolkit `capsolver`), send the page URL and the widget's `data-sitekey` to "
                 "`CAPSOLVER_SOLVE_CLOUDFLARE_TURNSTILE`, `CAPSOLVER_SOLVE_RECAPTCHA_V2`, `CAPSOLVER_SOLVE_RECAPTCHA_V3`, "
                 "`CAPSOLVER_SOLVE_IMAGE_TO_TEXT` or `CAPSOLVER_SOLVE_CLOUDFLARE_CHALLENGE`, put the returned token in "
                 "the page's `cf-turnstile-response`, `g-recaptcha-response` or `h-captcha-response` field with page "
-                "JavaScript (`browser_console` or `browser_exec`), call the widget's callback when the page has one, "
+                "JavaScript (`browser_console`), call the widget's callback when the page has one, "
                 "and submit. Record which step cleared it. Only when every step fails, use the fallback: ")
     if captcha == "skip":
         return question + (f"this campaign leaves CAPTCHA directories for the end: finish with `error` "
@@ -736,7 +745,8 @@ def _web_listing_body(publication_id: str, revision: int, captcha: str = "ask") 
     command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     tools = "hermes --run-module hermes_cli.oma_campaigns"
     return (f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
-            f"This directory has no dedicated route, so deliver it with the browser. Claim it with "
+            f"This directory has no dedicated route, so deliver it with the browser. {CAMOFOX_BROWSER_GUIDANCE}"
+            f"Claim it with "
             f"`{command} claim {publication_id} {revision}`, then follow the browser workflow in "
             "references/directory-listings.md: get the account with "
             f"`{tools} directory-account <directory-id> <email>`, sign up or sign in, read confirmation links "
@@ -769,6 +779,7 @@ def _web_launch_body(publication_id: str, revision: int, platform: str, captcha:
     name = entry.get("name", platform)
     return (f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
             f"Launch the approved product on {name} with the browser, following references/product-launches.md. "
+            f"{CAMOFOX_BROWSER_GUIDANCE}"
             f"Claim it with `{command} claim {publication_id} {revision}`. {entry.get('delivery', '')} "
             f"Get the account with `{tools} directory-account {platform} <email>` and read magic links and codes with "
             f"`{tools} directory-inbox {platform} <email> --since <unix-time>`. "

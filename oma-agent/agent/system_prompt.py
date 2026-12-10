@@ -303,6 +303,14 @@ def _camofox_guidance(agent: Any) -> str:
     )
     if not (direct or deferred):
         return ""
+    if "__" in _active_profile_name(agent, _ambient_plugin_profile_name):
+        # An OMA campaign role (<campaign>__<role>): Camofox is its browser, and its task says how to clear a check.
+        guidance = (
+            "Camofox is your default browser: open and work on websites with its browser_* tools (browser_navigate "
+            "first). Use browser_exec only when Camofox is unavailable. If a site shows a bot check or CAPTCHA, clear "
+            "it in Camofox with the steps your task and campaign rules give."
+        )
+        return guidance + (" Find its tools with Tool Search." if deferred else "")
     guidance = (
         "If extraction times out, returns incomplete content, or cannot render an authorized public page, "
         "use Camofox as the first browser fallback. If the site denies access or presents a bot challenge, "

@@ -64,6 +64,19 @@ def test_camofox_hint_requires_enabled_and_available_plugin(monkeypatch, toolset
         assert "Find its tools with Tool Search" in parts["stable"]
 
 
+def test_camofox_is_an_oma_campaign_roles_default_browser(monkeypatch):
+    from tools.registry import registry
+
+    monkeypatch.setattr(registry, "get_toolset_for_tool", lambda name: "camofox" if name == "browser_navigate" else None)
+    monkeypatch.setattr("agent.system_prompt._active_profile_name", lambda *_: "launches__publisher")
+    agent = _make_agent(enabled_toolsets=["camofox", "browser"], disabled_toolsets=[],
+                        valid_tool_names={"browser_navigate", "browser_exec"}, skip_context_files=True)
+    stable = build_system_prompt_parts(agent)["stable"]
+    assert "Camofox is your default browser" in stable and "browser_exec only when Camofox is unavailable" in stable
+    # A campaign role clears a bot check with its task's steps; it is not told to stop.
+    assert "stop and use a permitted source" not in stable
+
+
 @pytest.mark.parametrize("profile", ["default", "maintenance"])
 def test_oma_onboarding_guidance_is_scoped_to_the_setup_agent(monkeypatch, profile):
     monkeypatch.setattr("agent.system_prompt._active_profile_name", lambda *_: profile)
