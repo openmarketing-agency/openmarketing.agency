@@ -46,8 +46,9 @@ NEXT_STEPS = ("manual", "wait_for_message", "revise", "reconnect", "already_list
               "paid_only", "sign_in_only", "site_broken", "captcha_only")
 # Directories OMA does not list on: recorded so they are never drafted again, and paid ones asked about at the end.
 SKIP_STEPS = {"paid_only": "paid", "sign_in_only": "sign_in", "site_broken": "broken", "captcha_only": "captcha"}
-# Directories whose form has a CAPTCHA wait until every other listing is done, unless the person opted in.
-CAPTCHA_DIRECTORIES = ("skip", "ask")
+# A CAPTCHA the publisher can't clear itself opens its live tab in Approvals for a person (ask, the default), or the
+# listing waits until every other one is done and OMA asks about all of them once (skip).
+CAPTCHA_DIRECTORIES = ("ask", "skip")
 REPLY_APPROVAL = ("approve", "auto")
 # Brand facts a person supplied for listing forms, shared by every directory in the campaign.
 LISTING_FACTS = "listing-facts.json"
@@ -731,7 +732,7 @@ def _captcha_guidance(command: str, publication_id: str, revision: int, venue: s
                        "\"Solve the CAPTCHA on <directory>\"). ")
 
 
-def _web_listing_body(publication_id: str, revision: int, captcha: str = "skip") -> str:
+def _web_listing_body(publication_id: str, revision: int, captcha: str = "ask") -> str:
     command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     tools = "hermes --run-module hermes_cli.oma_campaigns"
     return (f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
@@ -761,7 +762,7 @@ def _web_listing_body(publication_id: str, revision: int, captcha: str = "skip")
             "<listing URL>\" and `next_step` `already_listed`.")
 
 
-def _web_launch_body(publication_id: str, revision: int, platform: str, captcha: str = "skip") -> str:
+def _web_launch_body(publication_id: str, revision: int, platform: str, captcha: str = "ask") -> str:
     command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     tools = "hermes --run-module hermes_cli.oma_campaigns"
     entry = get_launch(platform) or {}
@@ -855,7 +856,7 @@ def _try_ask_to_merge(home: Path, config: dict, view: dict) -> None:
 
 
 def _task_body(publication_id: str, revision: int, *, directory_listing: bool = False, web_listing: bool = False,
-               launch_platform: str | None = None, listing_platform: str | None = None, captcha: str = "skip",
+               launch_platform: str | None = None, listing_platform: str | None = None, captcha: str = "ask",
                pull_request: bool = False) -> str:
     command = "hermes --run-module hermes_cli.oma_campaigns.publications"
     intro = f"Publication ID: {publication_id}; revision: {revision}. {PUBLICATION_APPROVAL_GUIDANCE} "
@@ -933,7 +934,7 @@ def _enqueue(home: Path, directory: Path, config: dict, publication_id: str, rev
                 title=title,
                 body=_task_body(publication_id, revision, directory_listing=directory_listing, web_listing=web_listing,
                                 launch_platform=launch, listing_platform=view["platform"],
-                                captcha=config.get("captcha_directories", "skip"),
+                                captcha=config.get("captcha_directories", "ask"),
                                 pull_request=view["kind"] == PULL_REQUEST_KIND),
                 user_summary=summary,
                 idempotency_key=f"oma-publication:{publication_id}:{revision}",
@@ -1161,13 +1162,13 @@ def _reopen(conn: sqlite3.Connection, row: sqlite3.Row, approver: str) -> None:
 
 
 def captcha_directories(home: Path, campaign_id: str) -> str:
-    """Whether this campaign skips directories with a CAPTCHA for now (the default) or asks a person to clear them."""
+    """Whether a CAPTCHA the publisher can't clear goes to a person in Approvals (the default) or waits for the end."""
     try:
         _directory, config = _campaign(home, campaign_id)
     except (PublicationError, OSError, ValueError):
-        return "skip"
-    value = config.get("captcha_directories", "skip")
-    return value if value in CAPTCHA_DIRECTORIES else "skip"
+        return "ask"
+    value = config.get("captcha_directories", "ask")
+    return value if value in CAPTCHA_DIRECTORIES else "ask"
 
 
 def set_reply_approval(home: Path, campaign_id: str, value: str) -> dict:

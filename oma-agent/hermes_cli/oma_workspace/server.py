@@ -1070,7 +1070,6 @@ def configuration_url(value):
     return valid
 
 
-
 def campaign_configuration(source):
     data = parse_record(source)
     model = mapping(data.get("model"))
@@ -1083,14 +1082,17 @@ def campaign_configuration(source):
         "hasModelKey": bool(model.get("api_key") or key_env),
         "mode": data.get("mode", "approve"),
         "replies": "auto" if data.get("replies") == "auto" else "approve",
+        "captchas": "skip" if data.get("captcha_directories") == "skip" else "ask",
     }
 
 
-
+# Publishing settings saved with the mode: the campaigns command that saves each, and its values. Replies sent without
+# review apply in approve mode only; a CAPTCHA either opens the live tab in Approvals or waits for one question at the end.
+_PUBLISHING = {"replies": ("replies", ("approve", "auto")), "captchas": ("captcha-directories", ("ask", "skip"))}
 def update_campaign_mode(root, campaign_id, update):
-    if (not isinstance(update, dict) or not {"revision", "mode"} <= update.keys() <= {"revision", "mode", "replies"}
+    if (not isinstance(update, dict) or not {"revision", "mode"} <= update.keys() <= {"revision", "mode", *_PUBLISHING}
             or not MIGRATION_ID.fullmatch(string(update["revision"])) or update["mode"] not in CAMPAIGN_MODES
-            or update.get("replies", "approve") not in ("approve", "auto")):
+            or any(update[name] not in values for name, (_, values) in _PUBLISHING.items() if name in update)):
         raise WorkspaceError(422, "Choose an available campaign mode.")
     with editable_record(root, "campaigns", campaign_id) as (record, source, _):
         if update["revision"] != sha256(source).hexdigest():
@@ -1098,10 +1100,9 @@ def update_campaign_mode(root, campaign_id, update):
         command = [sys.executable, "-m", "hermes_cli.oma_campaigns", "mode", campaign_id, update["mode"]]
         try:
             run_campaign_command(root, command, {})
-            if "replies" in update:
-                # Replies sent without review apply in approve mode only; OMA ignores the setting in other modes.
-                run_campaign_command(root, [sys.executable, "-m", "hermes_cli.oma_campaigns", "replies", campaign_id,
-                                            update["replies"]], {})
+            for name in sorted(update.keys() & _PUBLISHING.keys()):
+                run_campaign_command(root, [sys.executable, "-m", "hermes_cli.oma_campaigns", _PUBLISHING[name][0],
+                                            campaign_id, update[name]], {})
         except subprocess.CalledProcessError:
             raise WorkspaceError(412, "Could not change the campaign mode. Check that the campaign is stopped.") from None
         except subprocess.TimeoutExpired:
@@ -1804,7 +1805,6 @@ def campaign_live_browser(root, campaign_id, publication_id, action=None):
     return _live_browser_call(campaign_id, directory_live.act, root.parent, campaign_id, publication_id, action)
 
 
-
 def campaign_listing_account(root, campaign_id, publication_id, request=None):
     """Show the sign-in OMA keeps for a directory listing, or take the person's password or reset choice."""
     from hermes_cli.oma_campaigns import publications
@@ -2310,7 +2310,6 @@ def campaign_kanban_status(root, campaign_id):
             or any(not KANBAN_SLUG.fullmatch(key) or type(value) is not int or value < 0 for key, value in counts.items())):
         raise WorkspaceError(503, "Could not read the Kanban board status.")
     return {"state": "ready", "counts": counts}
-
 
 
 def board_tasks(result):

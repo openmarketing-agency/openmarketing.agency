@@ -510,6 +510,9 @@ def test_captcha_directories_are_tried_first_and_wait_for_the_end_only_after_fai
     from hermes_cli.oma_campaigns import directory_existing
 
     home, _ = directory_campaign
+    # By default a CAPTCHA the publisher can't clear goes to a person in the live tab; this campaign chose to wait.
+    assert publications.captcha_directories(home, "demo") == "ask"
+    publications.set_captcha_directories(home, "demo", "skip")
     assert publications.captcha_directories(home, "demo") == "skip"
     # The catalog says OpenAlternative shows a Turnstile: it is still drafted, since the publisher clears CAPTCHAs.
     checked = {row["directory"]: row for row in directory_existing.check(home, "demo", ["openalternative-co"])}
@@ -522,6 +525,7 @@ def test_captcha_directories_are_tried_first_and_wait_for_the_end_only_after_fai
     assert "`captcha_only`" in body and "person-step" not in body and "2+3" in body
     assert "never solve" not in body and "browser_vision" in body and "CAPSOLVER_SOLVE_CLOUDFLARE_TURNSTILE" in body
     assert body.index("CAPSOLVER") < body.index("`captcha_only`")
+    assert "person-step" in publications._task_body("a" * 32, 1, web_listing=True)
     claim = publications.claim_publication(home, "demo", PUBLISHER, publication_id, 1)
     publications.finish_publication(home, "demo", PUBLISHER, publication_id, 1, claim["claim_token"], {
         "error": "Tracxn needs a person for its CAPTCHA: reCAPTCHA", "next_step": "captcha_only"})

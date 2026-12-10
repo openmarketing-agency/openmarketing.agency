@@ -143,11 +143,11 @@
     },
     "captcha_directories": {
       "enum": [
-        "skip",
-        "ask"
+        "ask",
+        "skip"
       ],
-      "default": "skip",
-      "description": "Directories whose form has a CAPTCHA: skip them (asked about once every other listing is done), or ask a person to clear each one in Approvals."
+      "default": "ask",
+      "description": "A CAPTCHA the publisher can't clear itself: show its live tab in Approvals so a person clears it and the publisher continues (ask), or leave the listing until every other one is done and ask about all of them once (skip)."
     },
     "lifecycle_state": {
       "enum": [

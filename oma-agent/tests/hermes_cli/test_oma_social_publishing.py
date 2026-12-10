@@ -386,11 +386,15 @@ def test_the_console_saves_reply_approval_with_the_mode(bundle, monkeypatch):
     revision = sha256(record.read_bytes()).hexdigest()
     saved = server.update_campaign_mode(source, "demo", {"revision": revision, "mode": "approve", "replies": "auto"})
     assert commands == [["mode", "demo", "approve"], ["replies", "demo", "auto"]]
-    assert saved["replies"] == "approve"  # The stubbed commands wrote nothing.
+    assert saved["replies"] == "approve" and saved["captchas"] == "ask"  # The stubbed commands wrote nothing.
+    commands.clear()
+    server.update_campaign_mode(source, "demo", {"revision": revision, "mode": "approve", "captchas": "skip"})
+    assert commands == [["mode", "demo", "approve"], ["captcha-directories", "demo", "skip"]]
     commands.clear()
     server.update_campaign_mode(source, "demo", {"revision": revision, "mode": "yolo"})
     assert commands == [["mode", "demo", "yolo"]]
     for bad in ({"revision": revision, "mode": "approve", "replies": "sometimes"},
-                {"revision": revision, "mode": "approve", "replies": "auto", "posts": "auto"}):
+                {"revision": revision, "mode": "approve", "replies": "auto", "posts": "auto"},
+                {"revision": revision, "mode": "approve", "captchas": "always"}):
         with pytest.raises(server.WorkspaceError):
             server.update_campaign_mode(source, "demo", bad)
