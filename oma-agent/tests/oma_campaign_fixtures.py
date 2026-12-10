@@ -6,6 +6,9 @@ import pytest
 
 
 DEMO_AGENTS = ("demo__orchestrator", "demo__worker", "demo__publisher")
+# The demo plan already has its flow, so OMA queues no "write the plan flow" card on the demo board.
+DEMO_FLOW = ("flow: {phases: [{name: Research, steps: [{title: Evidence, text: Reviews the evidence., agent: worker, "
+             "glyph: baseline}]}], goal: {text: Measure demand.}}\n")
 
 
 @pytest.fixture
@@ -28,7 +31,7 @@ def bundle(tmp_path, monkeypatch):
     team.mkdir(parents=True)
     (team / "config.yaml").write_text(
         "id: demo\nname: Demo\ndescription: Test team.\norchestrator: demo__orchestrator\n"
-        f"agents: [{', '.join(DEMO_AGENTS)}]\ngoals: [Measure demand]\nplans: [Review evidence]\n",
+        f"agents: [{', '.join(DEMO_AGENTS)}]\ngoals: [Measure demand]\nplans: [Review evidence]\n{DEMO_FLOW}",
         encoding="utf-8",
     )
     for agent_id in DEMO_AGENTS:

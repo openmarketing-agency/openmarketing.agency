@@ -65,3 +65,6 @@ Glyphs, by stage (the tile takes the stage's colour):
 - Installed campaigns: `plan-tools`, then `plan-save` with `{"plans": [...], "flow": {...}}`, or `{"flow": {...}}`
   to add or fix only the flow. New `plans` saved without a `flow` clear the old one, and so does a person editing
   the goals or plans in the Console; write a new flow in the same turn.
+- OMA asks for it by itself: whenever an installed campaign has plans but no flow (on a resume, after any member's
+  completed task, or once new goals or plans drop the old flow), it queues one "Write the plan flow for the Plan
+  tab" card for the orchestrator. Close that card if `plan-tools` already shows a flow for the current plan.

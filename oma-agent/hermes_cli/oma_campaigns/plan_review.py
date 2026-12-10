@@ -16,6 +16,7 @@ from hermes_cli.kanban_db_connect import connect_closing
 from hermes_cli.oma_campaigns.connection_state import PLAN_TOOLS, PLAN_TOOLS_AT, effective_sources, plan_review_fields
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _install_lock
 from hermes_cli.oma_campaigns.integrations import integration_catalog
+from hermes_cli.oma_campaigns.plan_flow_card import ask_for_flow
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.source import read_mapping
 
@@ -152,5 +153,8 @@ def save_plan(home: Path, campaign_id: str, reviewed: str, revision: str, payloa
         validate_record("campaign", updated, path)
         # Replace, not merge: tools dropped since the last review leave the reviewed mapping.
         atomic_config_replace(path, updated)
+    board = updated.get("kanban_board")
+    if "flow" in config and "flow" not in updated and updated.get("installation_state") == "installed" and board:
+        ask_for_flow(home, updated, board)
     return {"campaign_id": campaign_id, "plans_saved": plans is not None, "flow_saved": flow is not None,
             "flow_cleared": "flow" in config and "flow" not in updated, "reviewed_at": updated[PLAN_TOOLS_AT]}

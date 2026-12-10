@@ -1,4 +1,5 @@
-"""A campaign's plan flow: saved with the plan, checked against the format, dropped once the plan outgrows it."""
+"""A campaign's plan flow: saved with the plan, checked against the format, dropped once the plan outgrows it,
+and asked of the team lead whenever the plan has none."""
 
 from hashlib import sha256
 import copy
@@ -7,7 +8,10 @@ import json
 
 import pytest
 
-from hermes_cli.config import atomic_config_write
+from hermes_cli import kanban_db
+from hermes_cli.config import atomic_config_replace, atomic_config_write
+from hermes_cli.kanban_db_connect import connect_closing
+from hermes_cli.oma_campaigns.plan_flow_card import AUTHOR
 from hermes_cli.oma_campaigns.source import read_mapping
 from hermes_cli.oma_workspace import server
 from tests import oma_campaign_fixtures
@@ -35,13 +39,16 @@ FLOW = {
 def campaign(bundle, capsys):
     home, source, main = bundle
     path = source / "campaigns/demo/config.yaml"
-    atomic_config_write(path, {**read_mapping(path), "model": "provider/test-model", "integrations": ["gmail"]})
+    # Start from a plan without a flow, as campaigns made before plan flows are.
+    config = {key: value for key, value in read_mapping(path).items() if key != "flow"}
+    atomic_config_replace(path, {**config, "model": "provider/test-model", "integrations": ["gmail"]})
     assert main(["install", "demo"]) == 0
     capsys.readouterr()
     return home, source, path, main
 
 
 def save(main, capsys, monkeypatch, payload):
+    capsys.readouterr()
     assert main(["plan-tools", "demo"]) == 0
     read = json.loads(capsys.readouterr().out)
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
@@ -112,3 +119,69 @@ def test_rewriting_goals_or_plans_in_the_console_drops_the_flow(campaign, capsys
     assert "flow" not in read_mapping(path)
     assert read_mapping(path)["goals"] == ["Measure demand", "Find the buyers"]
     assert "flow" not in console_record(home, path)
+
+
+def flow_cards():
+    with connect_closing(board="campaign-demo") as conn:
+        return [task for task in kanban_db.list_tasks(conn) if task.created_by == AUTHOR]
+
+
+def finish(task_id):
+    with connect_closing(board="campaign-demo") as conn:
+        kanban_db.complete_task(conn, task_id, summary="Done.")
+
+
+def test_a_resume_asks_the_team_lead_for_a_missing_flow_once(campaign):
+    *_, main = campaign
+    assert flow_cards() == []
+    assert main(["lifecycle", "demo", "resumed"]) == 0
+    card, = flow_cards()
+    assert card.assignee == "demo__orchestrator" and card.status == "ready"
+    assert card.title == "Write the plan flow for the Plan tab"
+    assert "references/plan-flow.md" in card.body and "plan-save" in card.body
+    # Never a second card while one is open, nor again for the same plan once it's done.
+    assert main(["lifecycle", "demo", "paused"]) == 0 and main(["lifecycle", "demo", "resumed"]) == 0
+    assert len(flow_cards()) == 1
+    finish(card.id)
+    assert main(["lifecycle", "demo", "paused"]) == 0 and main(["lifecycle", "demo", "resumed"]) == 0
+    assert [task.id for task in flow_cards()] == [card.id]
+
+
+def test_a_campaign_with_a_flow_gets_no_card(campaign, capsys, monkeypatch):
+    _, _, _, main = campaign
+    save(main, capsys, monkeypatch, {"flow": FLOW})
+    assert main(["lifecycle", "demo", "resumed"]) == 0
+    assert flow_cards() == []
+
+
+def test_a_running_campaign_is_asked_on_its_next_completed_task(campaign, capsys, monkeypatch):
+    _, _, path, main = campaign
+    save(main, capsys, monkeypatch, {"flow": FLOW})
+    assert main(["lifecycle", "demo", "resumed"]) == 0
+    # A campaign already running when this shipped has no flow and won't resume.
+    atomic_config_replace(path, {key: value for key, value in read_mapping(path).items() if key != "flow"})
+    with connect_closing(board="campaign-demo") as conn:
+        task_id = kanban_db.create_task(conn, title="Check indexing", assignee="demo__worker", created_by="demo__orchestrator")
+        claim = kanban_db.claim_task(conn, task_id, expect_assignee="demo__worker")
+        assert kanban_db.complete_task(conn, task_id, summary="Indexed.", expected_run_id=claim.current_run_id)
+    card, = flow_cards()
+    assert card.assignee == "demo__orchestrator"
+
+
+def test_new_plans_without_a_flow_ask_for_one(campaign, capsys, monkeypatch):
+    _, source, path, main = campaign
+    save(main, capsys, monkeypatch, {"flow": FLOW})
+    assert main(["lifecycle", "demo", "resumed"]) == 0
+    assert flow_cards() == []
+    code, saved = save(main, capsys, monkeypatch, {"plans": ["Review evidence", "Post in Slack"]})
+    assert code == 0 and saved["flow_cleared"]
+    card, = flow_cards()
+    finish(card.id)
+    # A person rewriting the plan in the Console asks again, for the new plan.
+    save(main, capsys, monkeypatch, {"flow": FLOW})
+    config = read_mapping(path)
+    server.update_campaign_plan(source, "demo", {
+        **{key: config[key] for key in ("name", "description", "goals")}, "plans": ["Interview five buyers"],
+        "revision": sha256(path.read_bytes()).hexdigest()})
+    assert "flow" not in read_mapping(path)
+    assert [task.status for task in flow_cards() if task.id != card.id] == ["ready"]
