@@ -1978,6 +1978,10 @@ def test_new_campaign_camofox_requires_complete_saved_pair(bundle, capsys, monke
         (home / ".env").write_text("\n".join([*lines, "UNRELATED_API_KEY=fixture-unrelated-token", ""]), encoding="utf-8")
     for key in pair:
         monkeypatch.setenv(key, "process-env-must-not-be-used")
+    from hermes_cli import default_plugins
+    ensured = []
+    monkeypatch.setattr(default_plugins, "ensure_defaults",
+                        lambda **kwargs: (ensured.append(kwargs["homes"]), (0, {"state": "installed", "owed": []}))[1])
 
     assert main(["install", "demo"]) == 0
     output = capsys.readouterr()
@@ -1986,6 +1990,10 @@ def test_new_campaign_camofox_requires_complete_saved_pair(bundle, capsys, monke
     orchestrator = home / "profiles/demo__orchestrator"
     worker = home / "profiles/demo__worker"
     configured = set(saved) == set(pair)
+    # A Camofox role gets the plugin into its own profile at install; the background pass can skip new profiles.
+    # The publisher and analyst use Camofox by default (the person step in Approvals shows the publisher's tab).
+    camofox_roles = [orchestrator, *(home / f"profiles/demo__{role}" for role in ("publisher", "analyst"))]
+    assert ensured == ([camofox_roles] if configured else [])
     for path in (record, orchestrator / "config.yaml"):
         assert ("camofox" in read_mapping(path)["agent"]["enabled_toolsets"]) == configured
         assert pair["CAMOFOX_API_KEY"] not in path.read_text(encoding="utf-8")
@@ -1995,7 +2003,12 @@ def test_new_campaign_camofox_requires_complete_saved_pair(bundle, capsys, monke
     assert set(read_mapping(worker / "config.yaml")["agent"]["enabled_toolsets"]) == BASE_TOOLSETS | {"kanban"}
     assert load_env_file(worker / ".env") == {}
     (home / ".env").write_text("", encoding="utf-8")
+    ensured.clear()
+    if configured:
+        for profile in camofox_roles:
+            (profile / "plugins/camofox").mkdir(parents=True)
     assert main(["install", "demo"]) == 0
+    assert ensured == []  # Already installed: nothing to do.
     assert load_env_file(orchestrator / ".env") == (pair if configured else {})
 
 

@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from functools import partial
+import logging
 import shutil
 import sqlite3
 from pathlib import Path
@@ -41,6 +42,9 @@ from hermes_constants import get_hermes_home
 from toolsets import resolve_toolset
 from tools.skills_sync import bundled_skill_names, sync_skills
 from utils.files import atomic_write_text
+
+logger = logging.getLogger(__name__)
+
 
 def default_home() -> Path:
     home = get_hermes_home().resolve()
@@ -286,6 +290,45 @@ def _configure_camofox(home: Path, configs: dict[str, dict]) -> tuple[dict[str, 
                                               "enabled_toolsets": [*config["agent"]["enabled_toolsets"], "camofox"]}}
             configs[agent_id] = _with_camofox_identity(config, agent_id)
     return ({agent_id: pair for agent_id in requested} if pair else {}), skipped
+
+
+def _missing_camofox_plugin(home: Path, agent_ids) -> list[Path]:
+    """Role profiles set up for Camofox whose own ``plugins/`` lacks it. A profile loads plugins only from its own
+    home, so without it the role has no Camofox tools and browses in the CDP browser, which bot checks stop and the
+    person step in Approvals can't show. A profile that turned the plugin off keeps that choice."""
+    missing = []
+    for agent_id in agent_ids:
+        profile = _real_path(_real_path(home / "profiles") / agent_id)
+        try:
+            config = read_mapping(profile / "config.yaml")
+        except (OSError, ValueError):
+            continue
+        toolsets = parse_config_string_list((config.get("agent") or {}).get("enabled_toolsets"))
+        disabled = parse_config_string_list((config.get("plugins") or {}).get("disabled"))
+        if "camofox" in toolsets and "camofox" not in disabled and not (profile / "plugins" / "camofox").is_dir():
+            missing.append(profile)
+    return missing
+
+
+def _install_camofox_plugin(home: Path, agent_ids) -> None:
+    """Install the Camofox plugin into the campaign's Camofox roles before they first run.
+
+    Profile creation only asks the background installer for a pass, and that request is dropped when another pass
+    holds the installer lock, so campaign roles were left without Camofox. This waits for the lock and installs; past
+    the deadline the installer finishes in the background. A failure never fails the campaign install.
+    """
+    from hermes_cli import default_plugins
+
+    if not (profiles := _missing_camofox_plugin(home, agent_ids)):
+        return
+    try:
+        code, payload = default_plugins.ensure_defaults(homes=profiles, say=logger.info,
+                                                        timeout=default_plugins.PROFILE_CREATE_ENSURE_TIMEOUT)
+    except (OSError, ValueError, TimeoutError):
+        logger.warning("Camofox plugin install for campaign roles failed", exc_info=True)
+        return
+    if code not in (default_plugins.ENSURE_EXIT_OK, default_plugins.ENSURE_EXIT_SKIPPED):
+        logger.warning("Camofox plugin install for campaign roles: %s (owed %s)", payload["state"], payload["owed"])
 
 
 def _initialize(agent: Agent, config: dict, credentials: dict[str, str], staging: Path) -> None:
@@ -658,7 +701,10 @@ def _install(home: Path, campaign_id: str, *, definition: dict | None = None) ->
             config = read_mapping(config_path)
             record = _status(home, campaign_id, config)
             if record["state"] == "installed":
-                return _status(home, campaign_id, ensure_analyst(home, config_path, config))
+                config = ensure_analyst(home, config_path, config)
+                # Roles installed while the background plugin pass skipped them get Camofox on the next install.
+                _install_camofox_plugin(home, config["agents"])
+                return _status(home, campaign_id, config)
             if record["state"] == "incomplete":
                 raise ValueError(f"Campaign {campaign_id!r} has an incomplete installation; no profiles were changed")
             validate_record("campaign", config, config_path)
@@ -725,7 +771,7 @@ def _install(home: Path, campaign_id: str, *, definition: dict | None = None) ->
                 missing_keys.update(required - available)
             if updated != agent_record:
                 atomic_config_replace(path, updated)
-        ensure_analyst(home, config_path, read_mapping(config_path))
+        _install_camofox_plugin(home, ensure_analyst(home, config_path, read_mapping(config_path))["agents"])
         # Verify the saved roster, not just the provisioning functions' return values.
         current = read_mapping(config_path)
         if reports_keys:
