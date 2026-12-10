@@ -45,7 +45,7 @@ from .channels import ChannelSettingsError, read_channel_settings, update_channe
 from .custom_mcp import MCPCheckError, check_tools
 from . import integration_bindings as bindings
 from . import composio_status, external_mcp, managed_mcp, model_catalog, provider_auth
-from . import chat_files, default_tools, previews, task_trace, wordpress_brand
+from . import default_tools, previews, task_trace, uploads, wordpress_brand
 from .dashboard import request_local_dashboard
 from .errors import WorkspaceError, reply_with
 from .kanban_projection import progress_content, progress_task, progress_text, progress_timestamp
@@ -2632,7 +2632,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     profile_routes = {
         "/workspace/tasks": workspace_tasks, "/workspace/onboarding": onboarding_progress,
         "/workspace/onboarding/activity": onboarding_activity, "/workspace/onboarding/posts": onboarding_posts,
-        "/workspace/onboarding/search": onboarding_search,
+        "/workspace/onboarding/search": onboarding_search, uploads.LIST_PATH: uploads.list_uploads,
     }
     post_media_path = re.compile(r"/workspace/onboarding/posts/([a-z]{1,20})/([A-Za-z0-9_-]{1,64})/(media-\d{1,2}\.(?:jpe?g|png|webp))")
 
@@ -2714,6 +2714,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = self.profile_routes[self.path](self.server.root.parent)
             elif post_media := self.post_media_path.fullmatch(self.path):
                 result = onboarding_post_media(self.server.root.parent, *post_media.groups())
+            elif upload := uploads.FILE_PATH.fullmatch(self.path):
+                result = uploads.read_upload(self.server.root.parent, upload[1])
             elif task_runs_path:
                 board, task_id, run_id = task_runs_path.groups()
                 result = workspace_task_trace(self.server.root.parent, board, task_id, int(run_id) if run_id else None)
@@ -2873,8 +2875,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             default_tools.PATH: lambda: default_tools.serve(self),
             provider_auth.PATH: lambda: reply_with(self, lambda: provider_auth.update(
                 self.server.root.parent, self.read_update(1024))),
-            chat_files.PATH: lambda: reply_with(self, lambda: chat_files.save(
-                self.server.root.parent, self.read_update(chat_files.MAX_REQUEST))),
+            **{path: lambda area=area: reply_with(self, lambda: uploads.save(
+                self.server.root.parent, self.read_update(uploads.MAX_REQUEST), area))
+               for path, area in ((uploads.CHAT_PATH, "chat"), (uploads.ONBOARDING_PATH, "onboarding"))},
             "/workspace/analytics": self.post_analytics,
             "/workspace/documents/layout": self.post_document_layout,
             "/workspace/onboarding/start": self.post_onboarding,
@@ -3009,9 +3012,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 raise WorkspaceError(415, "Onboarding requires a JSON request.")
             request = self.read_update(16 * 1024)
             if self.path.endswith("/start"):
-                start = mapping(request)
-                result = start_onboarding(home, http_url(start.get("url")) if set(start) == {"url"} else None,
-                                          start.get("description") if set(start) == {"description"} else None)
+                result = start_onboarding(home, mapping(request))
             elif self.path.endswith("/changes"):
                 text = mapping(request).get("text")
                 if not isinstance(text, str) or set(request) != {"text"}:

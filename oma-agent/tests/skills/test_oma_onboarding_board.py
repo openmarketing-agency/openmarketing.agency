@@ -249,6 +249,35 @@ def test_start_from_a_description_when_there_is_no_link(board):
 
 
 @pytest.mark.platforms("posix")
+def test_start_from_files_alone_or_with_a_link(board):
+    """Files the user gave are listed on brand core, which reads them first; with no link it finds the site too."""
+    run, tasks, home = board.run, board.tasks, board.home
+    deck = home / "uploads" / "deck.pdf"
+    deck.parent.mkdir()
+    deck.write_bytes(b"%PDF-")
+    missing = board.cli("start", str(home), "--file", str(home / "uploads" / "gone.pdf"), worker=False)
+    assert missing.returncode != 0 and "files that exist" in missing.stderr + missing.stdout
+    assert board.cli("start", str(home), worker=False).returncode != 0, "start needs a link, a description or a file"
+    json.loads(run("start", str(home), "--file", str(deck), worker=False))
+    brand = tasks()["Brand: website, channels, integrations, docs"]["body"]
+    assert f"- {deck.resolve()}" in brand and "only the files below" in brand and "web_search" in brand
+    assert json.loads(run("status", str(home), worker=False))["files"] == [str(deck.resolve())]
+    other = board.cli("start", str(home), "--url", "https://brand.example/", "--file", str(deck), worker=False)
+    assert other.returncode != 0 and "another onboarding" in other.stderr + other.stdout
+
+
+@pytest.mark.platforms("posix")
+def test_a_link_with_files_names_both_on_brand_core(board):
+    run, tasks, home = board.run, board.tasks, board.home
+    logo = home / "logo.png"
+    logo.write_bytes(b"\x89PNG")
+    _start(run, home, "--file", str(logo))
+    brand = tasks()["Brand: website, channels, integrations, docs"]["body"]
+    assert "Source URL: https://brand.example/" in brand and f"- {logo.resolve()}" in brand and "vision_analyze" in brand
+    assert "only the files" not in brand
+
+
+@pytest.mark.platforms("posix")
 def test_status_gives_the_saved_url_and_each_blocked_cards_own_reason(board):
     """A retry of ``start`` needs the saved URL, and a worker's block reason is not a dispatch failure."""
     run, home = board.run, board.home
@@ -311,6 +340,8 @@ def test_workspace_starts_a_real_board_and_confirms_only_after_research(tmp_path
     assert request("/start", {"url": "https://other.example/"}, status=409)["message"]
     assert request("/start", {"description": "A bakery in Patan."}, status=409)["message"]
     assert request("/start", {"url": "https://brand.example/", "description": "x"}, status=422)["message"]
+    assert "no longer available" in request("/start", {"url": "https://brand.example/", "files": ["0" * 16]}, status=422)["message"]
+    assert request("/start", {"files": []}, status=422)["message"]
     assert "isn’t ready" in request("/confirm", {}, status=409)["message"]
     assert request("/confirm", {"startCampaigns": "false"}, status=422)["message"]
 

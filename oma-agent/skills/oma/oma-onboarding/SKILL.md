@@ -1,6 +1,6 @@
 ---
 name: oma-onboarding
-description: Set up a brand and paused campaign teams from one URL or a short description, with a review step.
+description: Set up a brand and paused campaign teams from a URL, a short description or files, with a review step.
 version: 0.6.1
 author: Open Marketing Agency (OMA)
 license: MIT
@@ -13,7 +13,7 @@ metadata:
 
 # OMA Onboarding Skill
 
-Set up OMA from a website, public brand profile, or GitHub repository URL, or from the user's own description of the business when they have no link, on the `oma-onboarding` Kanban board. Review the strategy and draft campaigns before confirming the remaining setup; confirmation installs new campaigns **paused**, not started. This session manages the board and reports progress; workers do the research and setup.
+Set up OMA from a website, public brand profile, or GitHub repository URL, or from the user's own description of the business when they have no link, plus any files they gave about it, on the `oma-onboarding` Kanban board. Review the strategy and draft campaigns before confirming the remaining setup; confirmation installs new campaigns **paused**, not started. This session manages the board and reports progress; workers do the research and setup.
 
 ## When to Use
 
@@ -36,7 +36,7 @@ Choose the action the user requested; an inspection does not authorize a repair 
 | Request | Action |
 | --- | --- |
 | Check progress | Run `status "<home>"`. Report the stage, completed/running/waiting cards, and each blocked card with its `block_reason` (the worker's reason) or `failure` (a dispatch or crash error). Say when `awaiting_confirmation` is true. |
-| Start or repair a partially created first stage | Check `status` first. If `first_stage_created` is true, report progress. Otherwise run `start "<home>" --url "<url>"`, or, when the user has no link, write their description to a file and run `start "<home>" --description-file "<file>"`; on a retry, pass the `url` or `description` that `status` returns. It reuses existing cards. Add `--synthesis-model <model>` only if the operator requested that override. |
+| Start or repair a partially created first stage | Check `status` first. If `first_stage_created` is true, report progress. Otherwise run `start "<home>" --url "<url>"`, or, when the user has no link, write their description to a file and run `start "<home>" --description-file "<file>"`; add `--file "<path>"` once per file the user gave (up to 10; files alone also start it). On a retry, pass the `url`, `description` and `files` that `status` returns. It reuses existing cards. Add `--synthesis-model <model>` only if the operator requested that override. |
 | Revise the plan before confirmation | When `awaiting_confirmation` is true, use `write_file` to save `{"author": "<who asked>", "text": "<the changes>"}` (text up to 4,000 characters) as `<home>/oma/brand/.onboarding-request.json`, then run `revise "<home>" --request-file "<that file>"`. The helper saves the feedback and queues the revision card. Do not edit the playbook or the campaign drafts yourself. |
 | Confirm the reviewed plan | When the user confirms and `awaiting_confirmation` is true, run `confirm "<home>"`. This adds the deferred setup cards and schedules paused provisioning. If confirmation failed partway through, the same command can safely be retried on request; it reuses existing cards. |
 | Recover provisioning | If confirmation is recorded and campaign cards are done but a `provisioned` value is not `installed`, report that campaign's `provision_errors` entry. Run `provision "<home>"` only when asked to recover setup and after resolving any reported failure. Never reinstall an incomplete campaign over its existing board or profiles. |

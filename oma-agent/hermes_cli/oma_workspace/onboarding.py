@@ -18,6 +18,7 @@ from hermes_cli.kanban_db_connect import connect_closing
 from hermes_yaml import YAMLError, safe_load
 from pm.environments import project_python
 
+from . import uploads
 from .errors import WorkspaceError
 from .paths import managed_path, open_directory, read_file
 from .process import run_campaign_command
@@ -30,6 +31,7 @@ RESEARCH = ("brand-core", "market", "search-foundation", "creatives-own", "playb
 REVISION = re.compile(r"plan-revision-[1-9][0-9]{0,2}")
 REQUEST_LIMIT = 4000
 DESCRIPTION_LIMIT = 2000  # board.py's limit on a description given instead of a link
+MAX_FILES = 10  # board.py's limit on files given at onboarding
 
 
 def revision_keys(cards: list[dict]) -> tuple[str, ...]:
@@ -113,24 +115,45 @@ def _run(home: Path, action: str, *args: str) -> dict:
     return onboarding_progress(home)
 
 
-def start_onboarding(home: Path, url: str | None = None, description: str | None = None) -> dict:
-    """Start onboarding from the project link, or from the user's own description of the business."""
-    if not url and not isinstance(description, str):
-        raise WorkspaceError(422, "Enter a website or GitHub link, or describe your business, to start onboarding.")
+def _start_request(home: Path, request: object) -> tuple[str | None, str | None, list[str]]:
+    """The link, or the description, and the uploaded files' paths that onboarding starts from."""
+    from .server import http_url  # the server imports this module
+
+    refused = WorkspaceError(422, "Enter a website or GitHub link, describe your business, or attach files to start onboarding.")
+    if (not isinstance(request, dict) or not request or request.keys() - {"url", "description", "files"}
+            or {"url", "description"} <= request.keys()):
+        raise refused
+    url = http_url(request["url"]) if "url" in request else None
+    description = request.get("description")
+    files = request.get("files", [])
+    if ("url" in request and not url) or ("description" in request and not isinstance(description, str)):
+        raise refused
+    if not isinstance(files, list) or len(files) > MAX_FILES or len(set(map(str, files))) != len(files):
+        raise WorkspaceError(422, f"Attach up to {MAX_FILES} different files.")
+    if isinstance(description, str):
+        description = description.strip()
+        if not description or len(description) > DESCRIPTION_LIMIT:
+            raise WorkspaceError(422, f"Describe your business in 1 to {DESCRIPTION_LIMIT:,} characters.")
+    if not (url or description or files):
+        raise refused
+    return url, description, [str(uploads.onboarding_file(home, upload)) for upload in files]
+
+
+def start_onboarding(home: Path, request: object) -> dict:
+    """Start onboarding from the project link or the user's own description of the business, and any files they gave."""
+    url, description, files = _start_request(home, request)
     state = _state(home)
-    asked = (url or None, description.strip() if isinstance(description, str) and not url else None)
-    if (state.get("url") or state.get("description")) and (state.get("url"), state.get("description")) != asked:
-        raise WorkspaceError(409, "Onboarding is already set up for another project link or description.")
-    if url:
-        return _run(home, "start", "--url", url)
-    text = description.strip() if isinstance(description, str) else ""
-    if not text or len(text) > DESCRIPTION_LIMIT:
-        raise WorkspaceError(422, f"Describe your business in 1 to {DESCRIPTION_LIMIT:,} characters.")
+    if ((state.get("url") or state.get("description") or state.get("files"))
+            and (state.get("url"), state.get("description"), state.get("files") or []) != (url, description, files)):
+        raise WorkspaceError(409, "Onboarding is already set up for another project link, description or files.")
+    args = [arg for path in files for arg in ("--file", path)]
+    if not description:
+        return _run(home, "start", *(("--url", url) if url else ()), *args)
     path = managed_path(home, "oma", "brand", ".onboarding-description.txt")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    path.write_text(description, encoding="utf-8")
     try:
-        return _run(home, "start", "--description-file", str(path))
+        return _run(home, "start", "--description-file", str(path), *args)
     finally:
         path.unlink(missing_ok=True)
 

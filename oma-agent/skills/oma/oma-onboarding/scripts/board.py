@@ -2,7 +2,7 @@
 """Run OMA onboarding as a Kanban card graph on the default profile, in stages.
 
 Usage (with the Hermes environment's Python):
-  board.py start <home> (--url URL | --description-file F) [--synthesis-model MODEL]
+  board.py start <home> [--url URL | --description-file F] [--file PATH ...] [--synthesis-model MODEL]
   board.py confirm <home>                  add the deferred stage; campaigns will stay paused
   board.py competitors <home>            the user asked for competitor research: add that stage
   board.py ads <home>                    the user asked for ads: the brand's, and the researched competitors'
@@ -165,26 +165,35 @@ def _dump(path: Path, data: dict) -> None:
 
 
 DESCRIPTION_LIMIT = 2000
+MAX_FILES = 10
+FIND_SITE = ("Before the rows below, find the brand's own website and public profiles with `web_search`, using the "
+             "names, products and places in {what}. Use the site you verify as the source URL for the rows below. "
+             "If the brand has no website, record `website` as `not_found`, work from {what} and the public profiles "
+             "you verified, and list what only the user can confirm under open questions in `knowledge-base.md`. Never "
+             "invent a site, profile or fact that neither {what} nor your sources state.")
 
 
 def source_text(state: dict) -> str:
-    """What brand core starts from: the project link, or the user's own words when they gave no link."""
-    if state.get("url"):
-        return f"Source URL: {state['url']}"
+    """What brand core starts from: the project link or the user's own words, and any files the user gave."""
     description = " ".join(str(state.get("description") or "").split())
-    if not description:
-        return ""
-    return ("Source: the user gave no link, only this description of the business, in their own words:\n\n"
-            f"> {description}\n\n"
-            "Before the rows below, find the brand's own website and public profiles with `web_search`, using the "
-            "names, products and places the description mentions. Use the site you verify as the source URL for the "
-            "rows below. If the brand has no website, record `website` as `not_found`, work from the description and "
-            "the public profiles you verified, and list what only the user can confirm under open questions in "
-            "`knowledge-base.md`. Never invent a site, profile or fact the description and your sources don't state.")
+    files = [path for path in state.get("files") or [] if isinstance(path, str)]
+    parts = []
+    if state.get("url"):
+        parts.append(f"Source URL: {state['url']}")
+    elif description:
+        parts += ["Source: the user gave no link, only this description of the business, in their own words:",
+                  f"> {description}", FIND_SITE.format(what="the description" + (" and the files" if files else ""))]
+    elif files:
+        parts += ["Source: the user gave no link, only the files below.", FIND_SITE.format(what="the files")]
+    if files:
+        parts.append("Files the user uploaded about the business. Read each one first (`read_file`, or `vision_analyze` "
+                     "for an image), treat it as the brand's own material, and cite it by file name like a page:\n"
+                     + "\n".join(f"- {path}" for path in files))
+    return "\n\n".join(parts)
 
 
 def _started(state: dict) -> bool:
-    return bool(state.get("url") or state.get("description"))
+    return bool(state.get("url") or state.get("description") or state.get("files"))
 
 
 def first_stage(source: str) -> list[Spec]:
@@ -366,23 +375,28 @@ def _create_all(graph: Graph, specs: list[Spec], existing: dict[str, dict]) -> N
             ids[spec.key] = create(graph, spec, ids)
 
 
-def start(graph: Graph, url: str | None = None, description: str | None = None) -> dict:
-    """Start from the project link, or from the user's description of the business when they have no link."""
+def start(graph: Graph, url: str | None = None, description: str | None = None, files: list[str] | None = None) -> dict:
+    """Start from the project link or the user's description of the business, and any files they gave about it."""
     if description is not None:
         description = description.strip()
         if not description or len(description) > DESCRIPTION_LIMIT:
             raise SystemExit(f"ERROR: describe the business in 1 to {DESCRIPTION_LIMIT} characters")
-    if bool(url) == bool(description):
-        raise SystemExit("ERROR: start takes either --url or --description-file")
-    key, value = ("url", url) if url else ("description", description)
+    files = [str(Path(path).resolve()) for path in files or []]
+    if url and description:
+        raise SystemExit("ERROR: start takes --url or --description-file, not both")
+    if not (url or description or files):
+        raise SystemExit("ERROR: start needs --url, --description-file or at least one --file")
+    if len(files) > MAX_FILES or len(set(files)) != len(files) or not all(Path(path).is_file() for path in files):
+        raise SystemExit(f"ERROR: give up to {MAX_FILES} different files that exist")
+    given = {key: value for key, value in (("url", url), ("description", description), ("files", files)) if value}
     existing = _ours(graph)
     state = _load(graph.state_path)
     if not _started(state) and _first_done(existing):
         state = _recover_review(graph)
-    if _started(state) and state.get(key) != value:
-        raise SystemExit("ERROR: this board already belongs to another onboarding link or description")
+    if _started(state) and any(state.get(key) != given.get(key) for key in ("url", "description", "files")):
+        raise SystemExit("ERROR: this board already belongs to another onboarding link, description or files")
     graph.model = state.get("synthesis_model") or graph.model
-    state = {**state, key: value, **({"synthesis_model": graph.model} if graph.model else {})}
+    state = {**state, **given, **({"synthesis_model": graph.model} if graph.model else {})}
     _dump(graph.state_path, state)
     _run_hermes(graph, "kanban", "boards", "create", BOARD, "--name", "Onboarding",
                 "--description", "Brand research, strategy and campaign setup, one stage per card")
@@ -980,7 +994,8 @@ def status(graph: Graph) -> dict:
     for item in cards:
         counts[item["status"]] = counts.get(item["status"], 0) + 1
     state = _load(graph.state_path)
-    return {"board": BOARD, "url": state.get("url"), "description": state.get("description"), "counts": counts, "cards": cards,
+    return {"board": BOARD, "url": state.get("url"), "description": state.get("description"),
+            "files": state.get("files", []), "counts": counts, "cards": cards,
             "first_stage_created": all(key in existing for key in _first_keys(existing)),
             "stage": "confirmed" if state.get("confirmed_at") else "first",
             "requested": [name for name, flag in (("competitors", "competitors_at"), ("ads", "ads_at")) if state.get(flag)],
@@ -993,8 +1008,9 @@ def status(graph: Graph) -> dict:
 
 # command -> (extra arguments, handler); ``brief`` prints Markdown, the rest JSON
 COMMANDS = {
-    "start": ((("--url", {}), ("--description-file", {"type": Path}), ("--synthesis-model", {})),
-              lambda graph, args: start(graph, args.url, _read_description(args.description_file))),
+    "start": ((("--url", {}), ("--description-file", {"type": Path}), ("--file", {"action": "append", "default": []}),
+               ("--synthesis-model", {})),
+              lambda graph, args: start(graph, args.url, _read_description(args.description_file), args.file)),
     "confirm": ((("--keep-paused", {"action": "store_true", "help": "Require paused setup (also the default)"}),),
                 lambda graph, args: confirm(graph)),
     "competitors": ((), lambda graph, args: competitors(graph)),
