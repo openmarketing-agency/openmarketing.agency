@@ -55,7 +55,8 @@ async function Editor({ params, searchParams }: Props) {
   const agent = records.agents.find((candidate) => candidate.id === writer);
   const name = writer === saved.orchestrator ? "Team lead" : agentDisplayName(agent ?? { id: writer, name: writer });
   const [status, history] = await Promise.all([agentStatus("default"), loadChatHistory(user.id, id, draftThreadId(item.id))]);
-  return <DraftEditor key={`${item.id}:${item.revision}`} campaign={{ id, name: saved.name }} item={item}
+  // Keyed by the draft alone: a new revision keeps the editor and its chat open and puts the new words in place.
+  return <DraftEditor key={item.id} campaign={{ id, name: saved.name }} item={item}
     from={from === "approvals" ? "approvals" : "overview"}
     author={{ name, role: writer === saved.orchestrator ? "lead" : roleLabel(agentRole(writer)) }}
     chat={<HermesChat key={history.active?.id ?? "new"} status={status} history={history} campaignId={id} />} />;

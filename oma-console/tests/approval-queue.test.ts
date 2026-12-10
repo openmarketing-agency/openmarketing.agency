@@ -286,6 +286,12 @@ test("the draft editor draws the draft to change in place, with its checks and a
     about: "Reply to @dana_ships", fixed: true,
   });
 
+  // A listing is changed field by field, in the form its directory asks for.
+  const listing = editor(publication("l1", "pending_approval", "Open-source AI presentations", { platform: "toolfound-mcp", kind: "directory-listing",
+    content: { title: "Presenton", text: "Open-source AI presentations", media: [] } }));
+  assert.match(listing, /<svg[^]*?<\/svg>Change the listing’s fields<\/button>/);
+  assert.doesNotMatch(listing, /Click any text|role="button" tabindex="0"/);
+
   const posted = editor({ ...xReply, status: "published" }, "overview");
   assert.match(posted, /href="\/campaigns\/launch"><svg[^]*?<\/svg>Overview<\/a>/);
   assert.match(posted, /data-status="published">Went out</);

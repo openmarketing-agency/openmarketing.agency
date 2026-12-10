@@ -28,6 +28,8 @@
 .de-main > .ds-problem { margin: 0; }
 .de-main > .flash a { margin-left: auto; color: #245a40; font-weight: 800; }
 
+button.de-hint { border: 0; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
+button.de-hint:hover { color: var(--ds-ink); }
 .de-hint { display: inline-flex; align-items: center; align-self: center; gap: 7px; height: 30px; margin: 0; padding: 0 13px; border-radius: 999px;
   background: var(--ds-well); color: var(--ds-muted); font-size: 12.5px; font-weight: 800; box-shadow: inset 0 1px 2px rgba(10, 37, 48, 0.08); }
 .de-stage { display: flex; flex-direction: column; align-items: stretch; width: 100%; max-width: 640px; margin: 0 auto; }

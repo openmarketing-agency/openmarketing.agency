@@ -16,7 +16,7 @@ import { CampaignChatContext, type CampaignChat } from "@/components/campaign-ch
 import { NativePreview, PlatformMark, characterBudget, editsInPlace, titleBudget } from "@/components/native-preview";
 import { linkPattern } from "@/components/native/parts";
 import { PublicationEditor, canEditCopy } from "@/components/publication-editor";
-import { approvalPath, campaignPath } from "@/lib/console-links";
+import { approvalPath, approvalsPath, campaignPath } from "@/lib/console-links";
 import { draftAboutPrefix } from "@/lib/draft-chat";
 import { draftHeadline, draftShape, shapeLabel, shapeWord, type DraftShape } from "@/lib/draft-identity";
 import { platformName } from "@/lib/publication-labels";
@@ -82,17 +82,34 @@ export function DraftEditor({ campaign, item, from, author, chat }: {
   const [busy, start] = useTransition();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // Approved here: the draft waits on nobody now, whatever the page still holds.
+  const [done, setDone] = useState(false);
+  // A listing or launch is changed field by field, in its own form.
+  const [fields, setFields] = useState(false);
+  // A new revision comes from the reviewer's own save or from the agents; the words on the page become it.
+  const [seen, setSeen] = useState(item.revision);
+  const [saving, setSaving] = useState(false);
+  if (seen !== item.revision) {
+    setSeen(item.revision);
+    setText(item.content.text);
+    setTitle(item.content.title ?? "");
+    setFields(false);
+    if (!saving) setNotice(`${author.name} wrote a new version.`);
+    setSaving(false);
+  }
   const accountId = useId();
   const shape = draftShape(item);
-  const pending = item.status === "pending_approval";
-  const editable = canEditCopy(item) && !notice;
+  const pending = item.status === "pending_approval" && !done;
+  const editable = canEditCopy(item) && !done;
   const inPlace = editsInPlace(item);
   const dirty = text !== item.content.text || title !== (item.content.title ?? "");
   const shown = useMemo(() => ({ ...item, content: { ...item.content, text, ...(title || item.content.title ? { title } : {}) } }), [item, text, title]);
   const budget = characterBudget(shown);
   const titles = titleBudget(shown);
   const choosing = pending && item.accountChoice === "choose";
-  const back = from === "approvals" ? { href: approvalPath(campaign.id, item.id), label: "Approvals" } : { href: campaignPath(campaign.id), label: "Overview" };
+  // Once the draft is approved, Approvals opens on what waits next rather than on this draft.
+  const back = from === "approvals" ? { href: done ? approvalsPath() : approvalPath(campaign.id, item.id), label: "Approvals" }
+    : { href: campaignPath(campaign.id), label: "Overview" };
 
   // Leaving with changed words asks first, as any editor does.
   useEffect(() => {
@@ -104,15 +121,24 @@ export function DraftEditor({ campaign, item, from, author, chat }: {
 
   function run(operation: "approve" | "edit" | "edit-approve") {
     const form = new FormData();
-    const fields: Record<string, string> = { operation, revision: String(item.revision), schedule_version: String(item.scheduleVersion), status: item.status,
+    const sent: Record<string, string> = { operation, revision: String(item.revision), schedule_version: String(item.scheduleVersion), status: item.status,
       ...(operation !== "approve" && { text, ...(title || item.content.title ? { title } : {}) }), ...(choosing && account && { account_id: account }) };
-    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    for (const [key, value] of Object.entries(sent)) form.set(key, value);
     setError("");
+    setNotice("");
+    if (operation !== "approve") setSaving(true);
     start(async () => {
       const outcome = await updateCampaignPublicationAction(campaign.id, item.id, {}, form)
         .catch(() => ({ error: "Couldn’t reach OMA. Try again.", message: undefined }));
-      if (outcome.error) return setError(outcome.error);
-      setNotice(operation === "edit" ? "Saved. Approve it when it reads right." : "Approved. The publisher takes it from here.");
+      if (outcome.error) {
+        setSaving(false);
+        return setError(outcome.error);
+      }
+      if (operation === "edit") setNotice("Saved. Approve it when it reads right.");
+      else {
+        setDone(true);
+        setNotice("Approved. The publisher takes it from here.");
+      }
       router.refresh();
     });
   }
@@ -142,17 +168,17 @@ export function DraftEditor({ campaign, item, from, author, chat }: {
             <h1>{draftHeadline(item)} <span className="de-pill" data-status={item.status}>{statusLabels[item.status] ?? item.status}</span></h1>
             <p>{platformName(item.platform)} · {shapeLabel(item).toLowerCase()} · by {author.name}</p>
           </div>
-          {pending && !notice && <div className="de-acts">
+          {pending && !fields && <div className="de-acts">
             {dirty && <button type="button" className="qb" disabled={busy}
               onClick={() => { setText(item.content.text); setTitle(item.content.title ?? ""); }}>
               <RotateCcw size={14} aria-hidden="true" />Undo changes</button>}
             {dirty && <button type="button" className="cb wh q-cush" disabled={busy || !text.trim()} onClick={() => run("edit")}>Save</button>}
             <button type="button" className="cb pri q-cush" disabled={busy || !text.trim() || (choosing && !account)}
               onClick={() => run(dirty ? "edit-approve" : "approve")}>
-              <Check size={16} strokeWidth={2.8} aria-hidden="true" />{busy ? "Saving…" : dirty ? "Save and approve" : "Approve"}</button>
+              <Check size={16} strokeWidth={2.8} aria-hidden="true" />{busy ? (dirty ? "Saving…" : "Approving…") : dirty ? "Save and approve" : "Approve"}</button>
           </div>}
         </header>
-        {choosing && !notice && <p className="de-account">
+        {choosing && !fields && <p className="de-account">
           <label htmlFor={accountId}>Post from</label>
           <select className="ds-input" id={accountId} value={account} required disabled={busy} onChange={(event) => setAccount(event.target.value)}>
             <option value="" disabled>Choose a connected account</option>
@@ -163,13 +189,15 @@ export function DraftEditor({ campaign, item, from, author, chat }: {
         </p>}
         {error && <p className="ds-problem" role="alert">{error}</p>}
         {notice && <p className="flash" role="status"><Check size={18} strokeWidth={2.6} aria-hidden="true" />{notice}
-          <Link href={back.href}>Back to {back.label}</Link></p>}
+          {done && <Link href={back.href}>Back to {back.label}</Link>}</p>}
 
         {editable && inPlace && <p className="de-hint"><Pencil size={13} strokeWidth={2.4} aria-hidden="true" />{hintFor(shape)}</p>}
+        {editable && !inPlace && !fields && <button type="button" className="de-hint" disabled={busy} onClick={() => { setNotice(""); setFields(true); }}>
+          <Pencil size={13} strokeWidth={2.4} aria-hidden="true" />Change the {shape === "launch" ? "launch" : "listing"}’s fields</button>}
         <div className="de-stage" data-shape={shape}>
-          {editable && !inPlace
-            ? <PublicationEditor campaignId={campaign.id} item={item} update={updateCampaignPublicationAction}
-              onSaved={(message) => { setNotice(message); router.refresh(); }} onCancel={() => router.push(back.href)} />
+          {fields
+            ? <PublicationEditor key={item.revision} campaignId={campaign.id} item={item} update={updateCampaignPublicationAction}
+              onSaved={(message) => { setSaving(true); setFields(false); setNotice(message); router.refresh(); }} onCancel={() => setFields(false)} />
             : <NativePreview item={shown} full edit={editable && inPlace ? { setText, setTitle } : undefined} />}
         </div>
         <div className="de-checks" aria-label="Checks">
