@@ -2445,6 +2445,8 @@ def workspace_task_detail(home, slug, task_id):
         "task": progress_task(task), "body": progress_content(task.get("body"), 6000),
         "userSummary": progress_content(task.get("user_summary"), 6000) or None,
         **blocker(task, result),
+        # Set only while OMA holds the task after failed runs: why, without ids, codes or logs.
+        "stopSummary": progress_content(result.get("stop_summary"), 300) or None,
         "commentsOmitted": result.get("comments_omitted", 0),
         "comments": [
             {"id": item["id"], "author": progress_content(item.get("author"), 254),

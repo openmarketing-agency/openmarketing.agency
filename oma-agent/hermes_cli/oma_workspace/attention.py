@@ -198,6 +198,12 @@ def _task_item(conn: sqlite3.Connection, board: dict, task: kanban_db.Task) -> A
     event = kanban_db.latest_block_event(conn, task.id)
     reason = _block_reason(event, task)
     label, summary = _blocker_overview(task.title, reason)
+    if event is not None and event["kind"] == "gave_up":
+        # OMA stopped retrying: its own plain sentence beats the last run's error text.
+        payload = json.loads(event["payload"] or "{}")
+        plain = payload.get("summary") if isinstance(payload, dict) else None
+        if isinstance(plain, str) and plain.strip():
+            summary = shorten(_chat_text(plain, 500), width=120, placeholder="…")
     return AttentionItem(
         (slug, task.id, event["id"] if event else 0),
         f"{_chat_text(task.title, 100) or task.id} ({slug})",

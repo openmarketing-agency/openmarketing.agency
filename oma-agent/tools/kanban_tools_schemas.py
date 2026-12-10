@@ -30,7 +30,8 @@ _DESC_USER_SUMMARY = (
     "Summarize the body in one or two plain sentences for the person reading the board. "
     "Lead with what needs doing, what changed, or what's blocked. "
     "Keep important caveats. Don't add facts or present planned work as done. "
-    "Skip jargon, internal commands, and credentials."
+    "Skip jargon, internal commands, and credentials. Leave out task and run ids, file paths, "
+    "error codes, tool names, and timestamps: the person already sees the card."
 )
 
 
