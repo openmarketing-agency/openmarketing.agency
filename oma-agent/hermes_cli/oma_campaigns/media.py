@@ -2,25 +2,29 @@
 
 A media item may name a file in one of the campaign's published previews (``preview: {name, version, file}``) in
 place of a public ``url``. Reviewers see the file in Approvals through the signed preview route; nothing is public
-before approval. At delivery the publisher runs ``upload``. Through the workspace's Composio router (any key type),
-each preview file is written into the Composio sandbox in base64 cells, checked against its MD5, and stored with the
-sandbox's ``upload_local_file``. The command prints, per media item:
+before approval. At delivery the publisher runs ``upload``, which prints per media item a public ``url`` the platform
+fetches (Instagram ``image_url`` / ``video_url``, Facebook ``url``, Threads ``image_url`` / ``video_url``, Pinterest
+image sources):
 
-- ``file``: ``{name, mimetype, s3key}``, the file input Composio tools take (Instagram ``image_file`` and
-  ``video_file``, Facebook ``photo`` and ``video``);
-- ``url``: a direct signed link to the same file, valid for about an hour, for tools that fetch a public link
-  (Instagram ``image_url``, Threads ``image_url`` and ``video_url``, Pinterest image sources).
+- When the Console has a public HTTPS address, the approved file is copied into the Console's public files
+  (``hermes_cli.oma_workspace.public_files``) and ``url`` is its permanent ``/static/...`` link. Its ID is derived
+  from the publication, revision and asset, so a retry reuses the same link.
+- Otherwise, through the workspace's Composio router (any key type), the file is written into the Composio sandbox
+  in base64 cells, checked against its MD5, and stored with the sandbox's ``upload_local_file``. The item then also
+  has ``file`` (``{name, mimetype, s3key}``, for Instagram ``image_file`` / ``video_file`` and Facebook ``photo`` /
+  ``video``), and ``url`` is a direct signed link valid for about an hour.
 """
 
 import argparse
 from base64 import b64encode
-from hashlib import md5
+from hashlib import md5, sha256
 import json
 from pathlib import Path
 import re
 import sys
 from urllib.parse import urlsplit
 
+from hermes_cli.oma_workspace import public_files
 from hermes_cli.oma_workspace.previews import PreviewError, read_preview_file
 
 from .publications import PublicationError, _agent_campaign, _campaign, _publisher, get_publication
@@ -142,9 +146,21 @@ def _signed_url(short_url: object, *, transport=None) -> str | None:
     return target if isinstance(target, str) and urlsplit(target).scheme == "https" else None
 
 
+def _public_url(publication_id: str, revision: int, asset_id: str, name: str, content: bytes) -> str | None:
+    """The approved file's permanent public link on the Console, or None when the Console can't serve one."""
+    base = public_files.public_base()
+    if not base:
+        return None
+    file_id = sha256(f"{publication_id}:{revision}:{asset_id}".encode()).hexdigest()[:32]
+    try:
+        return base + public_files.publish_content(name, content, file_id)
+    except public_files.PublicFileError:
+        return None  # Not set up on this install; the Composio upload still works.
+
+
 def upload(home: Path, campaign_id: str, agent_id: str, publication_id: str, revision: int, *,
            run_cells=None, transport=None) -> list[dict]:
-    """Upload the publication's preview media and return each item's file reference and signed link."""
+    """Make the publication's approved preview media fetchable and return each item's link (and file reference)."""
     _directory, config = _campaign(home, campaign_id)
     publisher, _board = _publisher(home, config)
     if agent_id != publisher:
@@ -152,11 +168,16 @@ def upload(home: Path, campaign_id: str, agent_id: str, publication_id: str, rev
     record = get_publication(home, campaign_id, agent_id, publication_id)
     if record["revision"] != revision:
         raise PublicationError(409, "This revision is not the current one.")
+    if record.get("status") in ("draft", "pending_approval"):
+        raise PublicationError(409, "This publication isn't approved yet, so its media stays private.")
     run_cells = run_cells or _run_cells
     uploaded = []
     for item in preview_media(record):
         content, media_type = _read(home, campaign_id, item)
         name = _SAFE_NAME.sub("-", Path(item["preview"]["file"]).name).strip("-") or "media"
+        if url := _public_url(publication_id, revision, item["asset_id"], name, content):
+            uploaded.append({"asset_id": item["asset_id"], "kind": item["kind"], "url": url})
+            continue
         path = f"/mnt/files/oma/{publication_id}-{revision}/{_SAFE_NAME.sub('-', item['asset_id'])}-{name}"
         outputs = run_cells(home, _cells(path, content))
         last = outputs[-1] if outputs else ""
