@@ -1993,17 +1993,19 @@ def test_new_campaign_camofox_requires_complete_saved_pair(bundle, capsys, monke
     worker = home / "profiles/demo__worker"
     configured = set(saved) == set(pair)
     # A Camofox role gets the plugin into its own profile at install; the background pass can skip new profiles.
-    # The publisher and analyst use Camofox by default (the person step in Approvals shows the publisher's tab).
-    camofox_roles = [orchestrator, *(home / f"profiles/demo__{role}" for role in ("publisher", "analyst"))]
-    assert ensured == ([camofox_roles] if configured else [])
+    # Every role that browses uses Camofox when it is set up, so each gets the plugin.
+    camofox_roles = [orchestrator, worker, *(home / f"profiles/demo__{role}" for role in ("publisher", "analyst"))]
+    assert [sorted(homes) for homes in ensured] == ([sorted(camofox_roles)] if configured else [])
     for path in (record, orchestrator / "config.yaml"):
         assert ("camofox" in read_mapping(path)["agent"]["enabled_toolsets"]) == configured
         assert pair["CAMOFOX_API_KEY"] not in path.read_text(encoding="utf-8")
     assert load_env_file(orchestrator / ".env") == (pair if configured else {})
     plugins = read_mapping(orchestrator / "config.yaml").get("plugins", {})
     assert ("camofox" in plugins.get("disabled", [])) == (not configured)
-    assert set(read_mapping(worker / "config.yaml")["agent"]["enabled_toolsets"]) == BASE_TOOLSETS | {"kanban"}
-    assert load_env_file(worker / ".env") == {}
+    # Camofox replaces the CDP browser (Chrome for Testing); without Camofox the role keeps it.
+    worker_toolsets = (BASE_TOOLSETS - {"browser"}) | {"kanban", "camofox"} if configured else BASE_TOOLSETS | {"kanban"}
+    assert set(read_mapping(worker / "config.yaml")["agent"]["enabled_toolsets"]) == worker_toolsets
+    assert load_env_file(worker / ".env") == (pair if configured else {})
     (home / ".env").write_text("", encoding="utf-8")
     ensured.clear()
     if configured:
@@ -2040,7 +2042,7 @@ def test_new_campaign_camofox_respects_opt_out_and_rejects_legacy_selection(bund
     profiles = home / "profiles"
     assert load_env_file(profiles / "demo__orchestrator/.env") == pair
     native = read_mapping(profiles / "demo__orchestrator/config.yaml")
-    assert set(native["agent"]["enabled_toolsets"]) == BASE_TOOLSETS | {"kanban", "camofox"}
+    assert set(native["agent"]["enabled_toolsets"]) == (BASE_TOOLSETS - {"browser"}) | {"kanban", "camofox"}
     assert load_env_file(profiles / "demo__worker/.env") == {}
     worker_policy = read_mapping(profiles / "demo__worker/config.yaml")["agent"]
     assert set(worker_policy["enabled_toolsets"]) == BASE_TOOLSETS

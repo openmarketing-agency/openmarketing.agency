@@ -72,7 +72,7 @@ def test_camofox_is_an_oma_campaign_roles_default_browser(monkeypatch):
     agent = _make_agent(enabled_toolsets=["camofox", "browser"], disabled_toolsets=[],
                         valid_tool_names={"browser_navigate", "browser_exec"}, skip_context_files=True)
     stable = build_system_prompt_parts(agent)["stable"]
-    assert "Camofox is your default browser" in stable and "browser_exec only when Camofox is unavailable" in stable
+    assert "Camofox is your default browser" in stable and "never start another browser" in stable
     # A campaign role clears a bot check with its task's steps; it is not told to stop.
     assert "stop and use a permitted source" not in stable
 

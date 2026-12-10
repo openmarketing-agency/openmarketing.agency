@@ -728,8 +728,8 @@ def _listing_form_guidance(command: str, venue: str) -> str:
 CAMOFOX_BROWSER_GUIDANCE = (
     "Work in OMA's Camofox browser, its `browser_*` tools (`browser_navigate`, `browser_snapshot`, `browser_click`, "
     "`browser_type`, `browser_vision`, `browser_console` for page JavaScript): it keeps this role's sign-ins, passes "
-    "most bot checks by itself, and it is the browser the person step shows in Approvals. Use `browser_exec` only "
-    "when the Camofox tools are missing or Camofox is down, and say so on the task. ")
+    "most bot checks by itself, and it is the browser the person step shows in Approvals. Never start any other "
+    "browser; if the Camofox tools are missing or Camofox is down, say so on the task and hold it with `retry`. ")
 
 
 def _captcha_guidance(command: str, publication_id: str, revision: int, venue: str, captcha: str) -> str:

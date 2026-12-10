@@ -948,10 +948,29 @@ def test_the_campaign_publisher_browses_with_its_own_camofox_profile_by_default(
                "demo__analyst": {"agent": {"enabled_toolsets": ["file", "camofox"]}},
                "other__publisher": {"agent": {"enabled_toolsets": ["browser"], "disabled_toolsets": ["camofox"]}}}
     credentials, skipped = _configure_camofox(tmp_path, configs)
-    assert set(credentials) == {"demo__publisher", "demo__analyst"} and not skipped
-    assert configs["demo__publisher"]["agent"]["enabled_toolsets"] == ["file", "browser", "camofox"]
-    assert configs["demo__publisher"]["browser"]["camofox"]["user_id"] == "oma-demo__publisher"
+    # Every role that browses gets Camofox, and it replaces the CDP browser (Chrome for Testing) entirely.
+    assert set(credentials) == {"demo__publisher", "demo__worker", "demo__analyst"} and not skipped
+    for role in ("demo__publisher", "demo__worker"):
+        assert configs[role]["agent"]["enabled_toolsets"] == ["file", "camofox"]
+        assert configs[role]["browser"]["camofox"]["user_id"] == f"oma-{role}"
     assert configs["demo__analyst"]["browser"]["camofox"]["user_id"] == "oma-demo__analyst"
-    assert "browser" not in configs["demo__worker"] and "camofox" not in configs["demo__worker"]["agent"]["enabled_toolsets"]
-    assert "camofox" not in configs["other__publisher"]["agent"]["enabled_toolsets"]
+    # A role that turned Camofox off keeps the CDP browser.
+    assert configs["other__publisher"]["agent"]["enabled_toolsets"] == ["browser"]
+    # Without Camofox credentials a role keeps (or gets back) the CDP browser.
+    (tmp_path / ".env").write_text("", encoding="utf-8")
+    bare = {"demo__writer": {"agent": {"enabled_toolsets": ["file", "camofox"]}}}
+    _configure_camofox(tmp_path, bare)
+    assert bare["demo__writer"]["agent"]["enabled_toolsets"] == ["file", "browser"]
 
+
+
+def test_a_campaign_role_with_camofox_keeps_no_cdp_browser_through_a_sync():
+    from hermes_cli.oma_campaigns.settings import enforce_toolset_baseline
+
+    toolsets = lambda config: enforce_toolset_baseline(config, "demo__publisher")["agent"]["enabled_toolsets"]
+    # The OMA floor normally adds `browser`; with Camofox it doesn't, and an old `browser` entry goes.
+    assert "browser" not in toolsets({"agent": {"enabled_toolsets": ["file", "browser", "camofox"]}})
+    assert "browser" in toolsets({"agent": {"enabled_toolsets": ["file"]}})
+    # A role the person explicitly switched to a copy of their Chrome keeps it.
+    real = {"agent": {"enabled_toolsets": ["camofox", "browser"]}, "browser": {"use_real_profile": True}}
+    assert "browser" in toolsets(real)

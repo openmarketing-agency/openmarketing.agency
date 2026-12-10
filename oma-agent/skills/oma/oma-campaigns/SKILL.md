@@ -100,7 +100,7 @@ Only when requested. Read back `status <id>` and verify the installation, board,
 
 ## Pitfalls
 
-- Campaign agents browse in OMA's Camofox browser (its `browser_*` tools) whenever their role has it: it keeps the role's sign-ins, passes most bot checks by itself, and is the tab a person sees in Approvals when a step needs them. `browser_exec`, which runs OMA's packaged Chromium, is the fallback when Camofox is missing or down. Agents never start the operator's installed browsers (Google Chrome, Safari, Edge, Brave, Firefox) from `terminal`: OMA blocks those commands, and each launch would interrupt the operator with a macOS keychain dialog.
+- Campaign agents browse in OMA's Camofox browser (its `browser_*` tools) whenever their role has it: it keeps the role's sign-ins, passes most bot checks by itself, and is the tab a person sees in Approvals when a step needs them. A role with Camofox has no other browser: `browser_exec` (OMA's packaged Chromium, Chrome for Testing) is only for roles without Camofox. Agents never start the operator's installed browsers (Google Chrome, Safari, Edge, Brave, Firefox) from `terminal`: OMA blocks those commands, and each launch would interrupt the operator with a macOS keychain dialog.
 - The examples are not installable templates. A play's role list, cadence, and prerequisites are drafting inputs, not new campaign fields.
 - Editing goals or plans does not authorize running work or changing the installed roster or schedules.
 - After adding or removing an installed campaign's tools, revise the plan steps that depend on them with `plan-tools` and `plan-save` in the same turn, with a rewritten `flow`; change goals only when the user asks.

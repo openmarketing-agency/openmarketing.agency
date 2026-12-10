@@ -28,7 +28,7 @@ from hermes_cli.oma_campaigns.integrations import connectable, integration_catal
 from hermes_cli.oma_campaigns.schema import validate_record
 from hermes_cli.oma_campaigns.role_skills import write_skill_inventory
 from hermes_cli.oma_campaigns.settings import (
-    apply_profile_settings,
+    apply_profile_settings, camofox_is_browser,
     credential_keys, enforce_toolset_baseline, read_agent_record, settings_from,
 )
 from hermes_cli.oma_campaigns.source import (
@@ -233,21 +233,20 @@ def _with_kanban(config: dict, board: str, orchestrator: str, agent_id: str) -> 
 
 
 def _camofox_requested(config: dict, agent_id: str = "") -> bool:
-    """Whether a role uses OMA's Camofox browser. The publisher does by default, unless it turned Camofox off:
-    it is the role that asks a person to finish a step, which Approvals shows from Camofox's open tab."""
+    """Whether a role uses OMA's Camofox browser: every role that browses does, unless it turned Camofox off.
+    Camofox is then its only browser, so no role starts the CDP Chromium beside it; the publisher also needs it
+    because a person finishes a step in Camofox's open tab from Approvals."""
     agent = config.get("agent", {})
     if "camofox" in parse_config_string_list(agent.get("disabled_toolsets")):
         return False
-    campaign_id = agent_id.split("__", 1)[0]
-    publisher = "__" in agent_id and agent_id == campaign_role_id(campaign_id, "publisher")
-    return "camofox" in agent["enabled_toolsets"] or (publisher and "browser" in agent["enabled_toolsets"])
+    return "camofox" in agent["enabled_toolsets"] or "browser" in agent["enabled_toolsets"]
 
 
 def _without_camofox(config: dict) -> dict:
+    """Drop Camofox from a role that can't use it; it browses with the `browser` toolset instead."""
     agent = config["agent"]
-    return {**config, "agent": {**agent, "enabled_toolsets": [
-        name for name in agent["enabled_toolsets"] if name != "camofox"
-    ]}}
+    toolsets = [name for name in agent["enabled_toolsets"] if name != "camofox"]
+    return {**config, "agent": {**agent, "enabled_toolsets": [*toolsets, *(["browser"] if "browser" not in toolsets else [])]}}
 
 
 def _camofox_credentials(home: Path) -> dict[str, str]:
@@ -285,9 +284,13 @@ def _configure_camofox(home: Path, configs: dict[str, dict]) -> tuple[dict[str, 
     else:
         for agent_id in requested:
             config = configs[agent_id]
-            if "camofox" not in config["agent"]["enabled_toolsets"]:
-                config = {**config, "agent": {**config["agent"],
-                                              "enabled_toolsets": [*config["agent"]["enabled_toolsets"], "camofox"]}}
+            toolsets = config["agent"]["enabled_toolsets"]
+            if "camofox" not in toolsets:
+                toolsets = [*toolsets, "camofox"]
+            if camofox_is_browser(config, toolsets):
+                # Camofox is the role's only browser: no CDP Chromium (Chrome for Testing) beside it.
+                toolsets = [name for name in toolsets if name != "browser"]
+            config = {**config, "agent": {**config["agent"], "enabled_toolsets": toolsets}}
             configs[agent_id] = _with_camofox_identity(config, agent_id)
     return ({agent_id: pair for agent_id in requested} if pair else {}), skipped
 
