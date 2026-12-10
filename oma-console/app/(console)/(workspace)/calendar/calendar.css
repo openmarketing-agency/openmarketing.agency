@@ -138,10 +138,10 @@
 .cal-g[data-panel] .cal-lp[data-state="posted"] { background: #c4c9cb; }
 .cal-g[data-panel] .cal-ls-h { font-size: 15px; }
 
-/* The open publication. */
-.cal-p { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 14px; max-height: calc(100dvh - 32px); overflow: auto;
-  padding: 18px; border-radius: 24px; background: #fff; box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.06), 0 30px 46px -30px rgba(10, 37, 48, 0.55);
-  overscroll-behavior: contain; }
+/* The open publication. It stops above the console's floating chat button, and once its own end is reached the page scrolls
+   on, so its last lines always come into view. */
+.cal-p { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 14px; max-height: calc(100dvh - 104px); overflow: auto;
+  padding: 18px; border-radius: 24px; background: #fff; box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.06), 0 30px 46px -30px rgba(10, 37, 48, 0.55); }
 .cal-p-h { display: flex; align-items: center; gap: 8px; }
 .cal-st { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 999px; font-size: 12.5px; font-weight: 800; }
 .cal-st[data-state="scheduled"] { background: #e3f1f3; color: #0a5562; }
@@ -178,7 +178,8 @@
 /* Narrower than the month and the panel side by side: the panel opens over the days, from the right. */
 @container (max-width: 1040px) {
   .cal-g[data-panel] { grid-template-columns: minmax(0, 1fr); }
-  .cal-p { position: fixed; top: 12px; right: 12px; bottom: 12px; z-index: 40; width: min(480px, calc(100vw - 24px)); max-height: none; }
+  .cal-p { position: fixed; top: 12px; right: 12px; bottom: 12px; z-index: 40; width: min(480px, calc(100vw - 24px)); max-height: none;
+    padding-bottom: 84px; overscroll-behavior: contain; }
   .cal-g[data-panel] .cal-dc { min-height: 118px; }
 }
 @container (max-width: 720px) {
