@@ -499,12 +499,26 @@ async function waitForLiveness(local: Installation, connector: string, signal?: 
   throw new Error('Cloudflare did not confirm the tunnel connector is ready. Check the connector token and outbound Cloudflare connectivity, then retry.');
 }
 
+// The token file is owner-only. Root without capabilities opens it only where it owns the file or Docker maps root to
+// its owner (OMA running as root, rootless Docker, Docker Desktop). A rootful daemon with OMA under another user
+// denies it, so cloudflared would exit at once. Only then run the connector as the token's owner.
+async function connectorUser(local: Installation, signal?: AbortSignal) {
+  const uid = process.geteuid?.(), gid = process.getegid?.();
+  if (uid === undefined || gid === undefined || uid === 0) return '0:0';
+  const probe = await command(local, ['run', '--rm', '--pull', 'never', '--network', 'none', '--user', '0:0', '--cap-drop', 'ALL',
+    '--security-opt', 'no-new-privileges', '--read-only', '--mount', `type=bind,source=${local.token},target=${tokenMount},readonly`,
+    HELPER_IMAGE, 'head', '-c', '0', tokenMount], signal, 8_000);
+  // head exits 1 when it cannot open the file; Docker's own failures (125-127) keep the default.
+  return probe.code === 1 ? `${uid}:${gid}` : '0:0';
+}
+
 async function runConnector(local: Installation, state: State, networks: string[], signal?: AbortSignal) {
   if (/[,\r\n]/.test(local.token)) throw new Error('The installation path cannot be used as a managed connector bind mount.');
   const own = state.mode === 'own';
+  const user = await connectorUser(local, signal);
   await requireCommand(local, ['run', '-d', '--pull', 'never', '--name', local.container, '--restart', 'no',
     ...networks,
-    '--label', 'oma.managed=true', '--label', `${ownerLabel}=${state.owner}`, '--user', '0:0', '--cap-drop', 'ALL',
+    '--label', 'oma.managed=true', '--label', `${ownerLabel}=${state.owner}`, '--user', user, '--cap-drop', 'ALL',
     '--security-opt', 'no-new-privileges', '--read-only',
     ...(own ? ['--log-driver', 'none'] : ['--log-opt', 'max-size=5m', '--log-opt', 'max-file=2']),
     '--mount', `type=bind,source=${local.token},target=${tokenMount},readonly`,

@@ -65,7 +65,11 @@ if verb == "create":
     json.dump(state, open(state_path, "w"))
     print(json.dumps(task))
 elif verb == "list":
-    print(json.dumps([{k: v for k, v in t.items() if k != "key"} for t in state["tasks"]]))
+    print(json.dumps([{k: v for k, v in t.items() if k not in ("key", "events")} for t in state["tasks"]]))
+elif verb == "show":
+    task = next(t for t in state["tasks"] if t["id"] == rest[0])
+    print(json.dumps({"task": {k: v for k, v in task.items() if k not in ("key", "events")},
+                      "events": task.get("events", [])}))
 '''
 
 
@@ -220,6 +224,26 @@ def test_start_builds_the_first_stage_and_waits_without_scheduling_anything(boar
     board.finish(*first)
     status = json.loads(run("status", str(home), worker=False))
     assert status["stage"] == "first" and status["awaiting_confirmation"] is True
+
+
+@pytest.mark.platforms("posix")
+def test_status_gives_the_saved_url_and_each_blocked_cards_own_reason(board):
+    """A retry of ``start`` needs the saved URL, and a worker's block reason is not a dispatch failure."""
+    run, home = board.run, board.home
+    _start(run, home)
+    kanban = Path(board.env["FAKE_KANBAN_STATE"])
+    data = json.loads(kanban.read_text())
+    market = next(t for t in data["tasks"] if t["key"] == "onboarding:market")
+    market.update(status="blocked", events=[
+        {"kind": "blocked", "payload": {"reason": "An earlier reason."}}, {"kind": "unblocked", "payload": {}},
+        {"kind": "blocked", "payload": {"reason": "The market report site asks for a login."}}])
+    kanban.write_text(json.dumps(data))
+
+    status = json.loads(run("status", str(home), worker=False))
+    cards = {card["key"]: card for card in status["cards"]}
+    assert status["url"] == "https://brand.example/"
+    assert cards["market"]["block_reason"] == "The market report site asks for a login."
+    assert cards["brand-core"]["block_reason"] is None
 
 
 @pytest.mark.platforms("posix")
@@ -579,6 +603,33 @@ def test_automatic_proposal_records_search_decision_even_when_search_is_secondar
 
 
 @pytest.mark.platforms("posix")
+def test_unquoted_text_cut_at_a_comma_is_refused_before_anything_is_saved(board):
+    """YAML splits an unquoted `{reason: a, b c}` at the comma into a stray key and loads it without an error."""
+    home = board.home
+    plan = home / "plan.yaml"
+    coverage = {area: {"rationale": "Search is secondary to retention."}
+                for area in ("technical", "authority", "ai-search", "local")}
+    coverage["content"] = {"campaign": "search", "rationale": "Comparison pages bring qualified visitors.",
+                           "workstreams": {**_workstreams("content"), "refresh-consolidation": "REASON"}}
+    proposal = {"campaigns": [_scoped("search")], "seo": {"priority": False, "tier": "lean", "coverage": coverage}}
+    command = ("campaigns", str(home), str(plan), "--require-seo-coverage")
+    unquoted = ("{decision: deferred, reason: The brand has no approved case studies, testimonials or published "
+                "customer results that a journalist or a podcast host could cite in a story about the product}")
+    plan.write_text(json.dumps(proposal).replace('"REASON"', unquoted))
+    refused = board.cli(*command)
+    assert refused.returncode != 0
+    assert "double quotes" in refused.stderr
+    assert not (home / "oma/campaigns").exists() and not (home / "oma/brand/.onboarding.yaml").exists()
+
+    quoted = unquoted.replace("reason: The", 'reason: "The').replace("product}", 'product"}')
+    plan.write_text(json.dumps(proposal).replace('"REASON"', quoted))
+    assert [draft["id"] for draft in json.loads(board.run(*command))["drafts"]] == ["search"]
+    saved = YAML(typ="safe").load((home / "oma/brand/.onboarding.yaml").read_text())
+    reason = saved["seo_coverage"]["coverage"]["content"]["workstreams"]["refresh-consolidation"]["reason"]
+    assert reason.startswith("The brand") and reason.endswith("about the product")
+
+
+@pytest.mark.platforms("posix")
 def test_confirm_recovers_saved_review_without_rerunning_research(board):
     home = board.home
     result = subprocess.run(
@@ -627,6 +678,17 @@ def test_parallel_cards_merge_their_own_config_keys(board):
     assert merged["research"] == {"market_report": "research/market.md", "competitor_report": "research/competitors.md"}
     assert merged["logos"] == {"primary": "logos/a.png"} and merged["channels"]["blog"]["status"] == "verified"
     assert not (home / "oma/brand/.config.lock").exists()
+
+
+def test_a_key_longer_than_a_line_is_saved_so_the_file_still_reads(board):
+    """The YAML writer wrapped a long plain key onto a second line, and no YAML reader accepts that."""
+    home = board.home
+    key = "testimonials or published customer results that a journalist or a podcast host could cite in a story"
+    fragment = home / "press.yaml"
+    _write(fragment, {"research": {key: "research/press.md"}})
+    board.run("merge-config", str(home), str(fragment))
+    merged = YAML(typ="safe").load((home / "oma/brand/config.yaml").read_text())
+    assert merged["research"] == {key: "research/press.md"}
 
 
 def test_provision_uses_primary_plan_and_declared_integrations_without_a_tool_sidecar(board):
@@ -724,6 +786,9 @@ def test_provision_retries_job_sync_and_leaves_jobs_disabled_until_manual_resume
     assert "invalid schedule" in technical["error"]
     assert existing["lifecycle"] == "paused" and "error" not in existing
     assert (records / "existing/config.yaml").read_bytes() == prior_config
+    # "paused" in ``provisioned`` hides the failure, so status must also say why the campaign is not installed.
+    errors = json.loads(run("status", str(home), worker=False))["provision_errors"]
+    assert list(errors) == ["technical"] and "invalid schedule" in errors["technical"]
 
     owner_record = home / "oma/agents/technical__orchestrator/config.yaml"
     authored = yaml.load(owner_record.read_text())
@@ -731,6 +796,7 @@ def test_provision_retries_job_sync_and_leaves_jobs_disabled_until_manual_resume
     _write(owner_record, authored)
     result = json.loads(run("provision", str(home), worker=False))
     assert result["complete"]
+    assert json.loads(run("status", str(home), worker=False))["provision_errors"] == {}
     assert [item["lifecycle"] for item in result["campaigns"]] == ["paused", "paused"]
     jobs_file = home / "profiles/technical__orchestrator/cron/jobs.json"
     before = jobs_file.read_bytes()

@@ -57,7 +57,9 @@ export function CampaignLibrary({ setup, onboarding, error, saved, changeRun }: 
   const [progress, setProgress] = useState<OnboardingProgress>();
   const drafts = draftCampaigns(progress);
   const running = saved?.filter(({ status }) => status === "Running") ?? [];
-  const shown = (saved ?? []).filter(({ status }) => filter === "all" || (filter === "running") === (status === "Running"));
+  // Running campaigns come first. The sort is stable, so each group keeps the agent's saved order.
+  const shown = (saved ?? []).filter(({ status }) => filter === "all" || (filter === "running") === (status === "Running"))
+    .sort((a, b) => Number(b.status === "Running") - Number(a.status === "Running"));
   const tabs: { id: Filter; label: string; count: number }[] = [
     { id: "all", label: "All", count: saved?.length ?? 0 },
     { id: "running", label: "Running", count: running.length },

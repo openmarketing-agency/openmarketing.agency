@@ -141,6 +141,8 @@ class Graph:
 def _yaml() -> YAML:
     yaml = YAML(typ="safe", pure=True)
     yaml.default_flow_style = False
+    # The writer wraps a plain key longer than the line width onto a second line, which no YAML reader accepts.
+    yaml.width = 4096
     return yaml
 
 
@@ -153,6 +155,12 @@ def _dump(path: Path, data: dict) -> None:
     temp = path.with_name(path.name + ".part")
     with temp.open("w", encoding="utf-8") as stream:
         _yaml().dump(data, stream)
+    # Every reader of this file (the Console's progress poll included) fails on unreadable YAML: keep the old file.
+    try:
+        _yaml().load(temp.read_text(encoding="utf-8"))
+    except YAMLError:
+        temp.unlink()
+        raise SystemExit(f"ERROR: {path.name} would not read back as YAML; the saved copy was kept") from None
     temp.replace(path)
 
 
@@ -665,6 +673,9 @@ def _workstream_problems(area: str, workstreams: object) -> list[str]:
         if not isinstance(decision, dict) or decision.get("decision") not in WORKSTREAM_DECISIONS:
             problems.append(f"{where}.{name} must be one of {', '.join(WORKSTREAM_DECISIONS)}")
             continue
+        if set(decision) - {"decision", "reason"}:
+            problems.append(f"{where}.{name} has only `decision` and `reason`; put the reason in double quotes")
+            continue
         selected += decision["decision"] == "selected"
         if decision["decision"] != "selected" and not _nonblank(decision.get("reason")):
             problems.append(f"{where}.{name} is {decision['decision']}; give its `reason`")
@@ -714,13 +725,29 @@ def _seo_problems(seo: object, plan: list[dict]) -> list[str]:
     return problems
 
 
+def _cut_text(value: object, where: str) -> list[str]:
+    """An unquoted comma inside ``{...}`` cuts text into a key with no value, and YAML loads that without an error."""
+    if isinstance(value, list):
+        return [problem for n, item in enumerate(value) for problem in _cut_text(item, f"{where}[{n}]")]
+    if not isinstance(value, dict):
+        return []
+    problems = []
+    for key, item in value.items():
+        if item is None and isinstance(key, str) and " " in key.strip():
+            problems.append(f"`{where}` has the text '{key[:60]}' as a key: put each name, description, rationale "
+                            "and reason in double quotes so its commas stay in the text")
+        else:
+            problems.extend(_cut_text(item, f"{where}.{key}"))
+    return problems
+
+
 def campaigns(graph: Graph, plan_path: Path, *, require_seo_coverage: bool = False) -> dict:
     """Save the playbook's campaigns as drafts in ``oma/campaigns/``: a name, a description, and the agents' roles."""
     proposal = _load(plan_path)
     plan = proposal.get("campaigns") if isinstance(proposal, dict) else None
     seo = proposal.get("seo") if isinstance(proposal, dict) else None
     comprehensive = isinstance(seo, dict) and seo.get("tier") == "comprehensive"
-    problems = _plan_problems(plan, MAX_CAMPAIGN_SLOTS if comprehensive else CAMPAIGN_SLOTS)
+    problems = _cut_text(proposal, "plan") or _plan_problems(plan, MAX_CAMPAIGN_SLOTS if comprehensive else CAMPAIGN_SLOTS)
     if not problems and (require_seo_coverage or "seo" in proposal):
         problems = _seo_problems(proposal.get("seo"), plan)
     if problems:
@@ -852,7 +879,9 @@ def provision(graph: Graph, when_ready: bool) -> dict:
     results = [_install(graph, cid) for cid in ids]
     provisioned = {r["id"]: r["lifecycle"] or "unknown" if r["state"] == "installed" and "error" in r else r["state"]
                    for r in results}
-    _dump(graph.state_path, {**_load(graph.state_path), "provisioned": provisioned})
+    # An installed campaign whose sync failed reads as its lifecycle ("paused"), so keep the reason beside it.
+    errors = {r["id"]: r["error"] for r in results if "error" in r}
+    _dump(graph.state_path, {**_load(graph.state_path), "provisioned": provisioned, "provision_errors": errors})
     _end_job(graph)
     return {"campaigns": results, "complete": all(state == "installed" for state in provisioned.values())}
 
@@ -894,22 +923,32 @@ def merge_config(home: Path, fragment: Path) -> dict:
         lock.unlink(missing_ok=True)
 
 
+def _block_reason(graph: Graph, task_id: str) -> str | None:
+    """A worker's block reason is in the card's events; ``last_failure_error`` holds only dispatch and crash errors."""
+    shown = json.loads(_run_hermes(graph, "kanban", "--board", BOARD, "show", task_id, "--json"))
+    blocks = [event for event in shown.get("events") or [] if event.get("kind") == "blocked"]
+    return (blocks[-1].get("payload") or {}).get("reason") if blocks else None
+
+
 def status(graph: Graph) -> dict:
     existing = _ours(graph)
     cards = [{"key": key, "id": t["id"], "status": t["status"], "title": t["title"],
-              "failure": t.get("last_failure_error")} for key, t in existing.items()]
+              "failure": t.get("last_failure_error"),
+              "block_reason": _block_reason(graph, t["id"]) if t["status"] == "blocked" else None}
+             for key, t in existing.items()]
     counts: dict[str, int] = {}
     for item in cards:
         counts[item["status"]] = counts.get(item["status"], 0) + 1
     state = _load(graph.state_path)
-    return {"board": BOARD, "counts": counts, "cards": cards,
+    return {"board": BOARD, "url": state.get("url"), "counts": counts, "cards": cards,
             "first_stage_created": all(key in existing for key in _first_keys(existing)),
             "stage": "confirmed" if state.get("confirmed_at") else "first",
             "requested": [name for name, flag in (("competitors", "competitors_at"), ("ads", "ads_at")) if state.get(flag)],
             "awaiting_confirmation": (_first_done(existing) and _revisions_done(existing, state)
                                       and not state.get("confirmed_at")),
             "revisions": int(state.get("revisions") or 0),
-            "campaigns": state.get("campaigns", []), "provisioned": state.get("provisioned", {})}
+            "campaigns": state.get("campaigns", []), "provisioned": state.get("provisioned", {}),
+            "provision_errors": state.get("provision_errors", {})}
 
 
 # command -> (extra arguments, handler); ``brief`` prints Markdown, the rest JSON

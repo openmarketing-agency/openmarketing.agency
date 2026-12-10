@@ -109,6 +109,19 @@ test("filters by running and paused, and resumes a paused campaign", () => {
   assert.equal(html.match(/name="state"/g)?.length, 2);
 });
 
+test("shows running campaigns first and keeps the saved order within each group", () => {
+  const html = renderLibrary({
+    saved: [
+      { ...summary, id: "paused-a", name: "Paused A" },
+      { ...summary, id: "running-b", name: "Running B", status: "Running" },
+      { ...summary, id: "draft-c", name: "Draft C", status: "Draft", installed: false },
+      { ...summary, id: "running-d", name: "Running D", status: "Running" },
+    ],
+  });
+  const order = [...html.matchAll(/href="\/campaigns\/([a-z-]+)"/g)].map(([, id]) => id);
+  assert.deepEqual(order, ["running-b", "running-d", "paused-a", "draft-c"]);
+});
+
 test("distinguishes empty boards from unavailable, missing, and ambiguous boards", () => {
   for (const [status, message] of [
     [{ state: "ready", counts: {} }, "No tasks yet"],

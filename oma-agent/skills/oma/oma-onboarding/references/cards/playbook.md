@@ -28,7 +28,7 @@ Include `execution` for SEO, broad social or community proposals, and other expl
 
 Always add this `seo` block at the same level as `campaigns`. Set `priority` to `false` and `tier` to `lean` when search is secondary or outside the strategy, and keep those decisions brief. Provide a `rationale` for every area. Use different `campaign` IDs for Content, Technical, and Authority when `priority` is `true`. A selected area points to a scoped draft ID. Merged AI work points to the Content draft and names the shared URLs and repeatable citation measurement path. For a deferred or inapplicable area, use only its rationale.
 
-Every area that names a campaign also lists `workstreams`: each required workstream from the guide marked `selected`, `deferred` or `not_applicable`, with a `reason` for the last two. Add a conditional workstream only when it applies. Select at least the first deliverable's workstream. The IDs, rationales and decisions below are placeholders for this brand's choices.
+Every area that names a campaign also lists `workstreams`: each required workstream from the guide marked `selected`, `deferred` or `not_applicable`, with a `reason` for the last two. Put every `rationale` and `reason` in double quotes: an unquoted comma inside `{...}` cuts the text into a new key. Add a conditional workstream only when it applies. Select at least the first deliverable's workstream. The IDs, rationales and decisions below are placeholders for this brand's choices.
 
 ```yaml
 seo:
@@ -37,16 +37,16 @@ seo:
   coverage:
     content:
       campaign: <content-id>
-      rationale: <Evidence and the pages this team owns, commercial pages included>
+      rationale: "<Evidence and the pages this team owns, commercial pages included>"
       workstreams:
         keyword-map: selected
         commercial-pages: selected
         new-content: selected
-        refresh-consolidation: {decision: deferred, reason: <Why, and when to revisit>}
+        refresh-consolidation: {decision: deferred, reason: "<Why, and when to revisit>"}
         internal-links: selected
     technical:
       campaign: <technical-id>
-      rationale: <Evidence and a first audit, patch, or verified fix>
+      rationale: "<Evidence and a first audit, patch, or verified fix>"
       workstreams:
         page-speed: selected
         crawl-index: selected
@@ -56,17 +56,17 @@ seo:
         monitoring: selected
     authority:
       campaign: <authority-id>
-      rationale: <Evidence and a first mentions baseline or prospect brief>
+      rationale: "<Evidence and a first mentions baseline or prospect brief>"
       workstreams:
         mentions-baseline: selected
         link-targets: selected
         link-gap: selected
-        unlinked-mentions: {decision: deferred, reason: <Why>}
+        unlinked-mentions: {decision: deferred, reason: "<Why>"}
         listings: selected
         reviews-profiles: selected
     ai-search:
       campaign: <dedicated AI search ID or the Content ID>
-      rationale: <Assets and citation work this owner will deliver>
+      rationale: "<Assets and citation work this owner will deliver>"
       workstreams:
         question-set: selected
         citation-baseline: selected
@@ -76,7 +76,7 @@ seo:
         entity-consistency: selected
         resample: selected
     local:
-      rationale: <Local demand and eligible locations, or why it does not apply>
+      rationale: "<Local demand and eligible locations, or why it does not apply>"
 ```
 
 Run `{python} {board} campaigns {home} <file> --require-seo-coverage`. It saves each campaign as a draft in `oma/campaigns/<id>/config.yaml` with its agents named `<id>__<role>`. If validation fails, revise the proposal using the reported errors before completing the card. The execution scope informs the confirmed campaign card. Account access and approval are checked separately.
