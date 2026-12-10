@@ -15,6 +15,10 @@ APPLIED = "integration_connections_applied"
 PLAN_TOOLS = "plan_tools_reviewed"
 PLAN_TOOLS_AT = "plan_tools_reviewed_at"
 EXTERNAL_PREFIX = "oma-external-"
+# The default agent's own Workspace routes. Campaigns inherit only its Composio router, never these.
+DEFAULT_PREFIX = "oma-default-"
+# MCP servers that belong to one profile and are never copied or inherited between profiles.
+PRIVATE_PREFIXES = (EXTERNAL_PREFIX, "oma-custom-", DEFAULT_PREFIX)
 MANAGED_MCP = "_oma_managed_mcp_servers"
 IDENTIFIER = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 WORKSPACE_ENDPOINT = re.compile(r"workspace_[a-f0-9]{32}")
@@ -39,6 +43,21 @@ def default_composio_router(record: Mapping) -> tuple[bool, Mapping | None]:
             return True, None
         return True, {key: binding[key] for key in ("url", "headers") if key in binding}
     return "composio_router" in record, record.get("composio_router")
+
+
+def default_tool_bindings(record: Mapping) -> dict:
+    """The default agent's own app and External MCP bindings; its Composio entry is the router."""
+    connections = record.get(CONNECTIONS, {})
+    if isinstance(connections, Mapping):
+        connections = {key: value for key, value in connections.items() if key != COMPOSIO}
+    return saved_bindings({CONNECTIONS: connections})
+
+
+def default_external_key(endpoint_id: str) -> str:
+    """The default agent's connection key for an External MCP endpoint."""
+    if WORKSPACE_ENDPOINT.fullmatch(endpoint_id):
+        return "ext-" + endpoint_id.removeprefix("workspace_")[:12]
+    return "ext-" + endpoint_id
 
 
 def matches(pattern: re.Pattern, value: object) -> bool:
@@ -177,7 +196,7 @@ def routed_servers(campaign: Mapping, servers: Mapping, *, managed: bool = True)
     bindings = saved_bindings(campaign)
     effective = {
         name: config for name, config in servers.items()
-        if not name.startswith((EXTERNAL_PREFIX, "oma-custom-"))
+        if not name.startswith(PRIVATE_PREFIXES)
         and ("composio" in sources.values() or not _composio_server(name, config))
     }
     if managed:
@@ -230,7 +249,7 @@ def role_routing(campaign: Mapping | None, defaults: Mapping, record: Mapping, n
     managed = routed_servers(routes, defaults)
     previous = set(native.get(MANAGED_MCP, []))
     unmanaged = {name: server for name, server in native.get("mcp_servers", {}).items()
-                 if name not in previous and not name.startswith((EXTERNAL_PREFIX, "oma-custom-"))}
+                 if name not in previous and not name.startswith(PRIVATE_PREFIXES)}
     if campaign is None and record.get("id") == "default":
         configured, router = default_composio_router(record)
         if configured:

@@ -17,7 +17,7 @@ import { agentDisplayName } from "@/lib/agent-name";
 import { Loading } from "@/components/ui";
 import { requireUser } from "@/lib/dal";
 import { agentRole } from "@/lib/onboarding-progress";
-import { publicationIssues, waitingForYou } from "@/lib/campaign-overview";
+import { listingAsk, publicationIssues, waitingForYou } from "@/lib/campaign-overview";
 import { needsConnectStep, unconnectedTools } from "@/lib/campaign-tools-view";
 import { campaignPath } from "@/lib/console-links";
 import { listCampaignPublications, type CampaignPublication } from "@/lib/server/agent-publications";
@@ -74,8 +74,10 @@ async function Detail({ params, searchParams }: Props) {
     readCampaignKanbanStatus(saved), readPublications(saved.id), readCampaignBlockers(saved)]);
   const agents = campaignAgentIds(records, saved);
   const waiting = waitingForYou(published.items).length;
-  // The Overview tab counts everything there that waits on the reviewer.
-  const attention = waiting + blockers.items.length + blockers.more + publicationIssues(published.items).length;
+  // The Overview tab counts everything there that waits on the reviewer: the listings' details are one card in its deck.
+  const attention = waiting + (listingAsk(published.items) ? 1 : 0) + blockers.items.length + blockers.more
+    + publicationIssues(published.items).length;
+  const running = campaignLifecycleLabel(saved) === "Running";
   const agentNames = Object.fromEntries(agents.map((id) => [id, agentDisplayName(records.agents.find((agent) => agent.id === id) ?? { id, name: id })]));
 
   return (
@@ -88,7 +90,7 @@ async function Detail({ params, searchParams }: Props) {
         agents={agents.flatMap((agent) => records.agents.find(({ id, campaignId }) => id === agent && campaignId === saved.id) ?? [])}
         missing={agents.filter((agent) => !records.agents.some(({ id, campaignId }) => id === agent && campaignId === saved.id))}
         campaign={{
-          id: saved.id, orchestrator: saved.orchestrator, running: campaignLifecycleLabel(saved) === "Running",
+          id: saved.id, orchestrator: saved.orchestrator, running,
           approves: saved.mode !== "yolo",
           // Schedules belong to the campaign's own agents; its analyst's are managed for it.
           editable: saved.agentIds.filter((agent) => agent !== `${saved.id}__analyst`),
@@ -97,6 +99,7 @@ async function Detail({ params, searchParams }: Props) {
               : saved.lifecycleState === "paused" ? "Scheduled work stays paused until the campaign resumes." : undefined,
         }} />}
       dashboard={<CampaignOverviewPanel campaignId={saved.id} publications={published.items} publicationsError={published.error}
+        running={running} approves={saved.mode !== "yolo"}
         missingTools={tools ? unconnectedTools(tools).map(({ id: tool, name }) => ({ id: tool, name })) : []}
         connectHref={started ? campaignPath(saved.id, "tools") : `/campaigns/${saved.id}/connect`}
         agents={agentNames} update={updateCampaignPublicationAction} askDraft={typeof ask === "string" ? ask : undefined}

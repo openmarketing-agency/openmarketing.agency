@@ -37,12 +37,17 @@ Pick the media that serves the brief and works with the tools at hand. These are
 - Use verified photos, screenshots, or recordings to show how the product actually looks or works. Use generated mockups for illustration, clearly distinguished from real screenshots, demos, or evidence.
 - Use only audio the brand owns or licenses. The APIs can't add a platform's music library.
 - Label AI-made media where the platform requires it, and note each file's source in the task.
-- For delivery, give each item in `content.media` its `alt_text` and either a public HTTPS `url` or, on Instagram, Facebook, Threads and Pinterest, a published campaign preview file: `"preview": {"name": "<preview>", "version": <n>, "file": "<path in the preview>"}`. Publish made or edited media as a preview first (`hermes --run-module hermes_cli.oma_workspace.previews publish ...`); reviewers see it in Approvals and nothing is public before approval. No website, pull request or person is needed to host it. Write the caption for the chosen format and platform.
+- For delivery, give each item in `content.media` its `alt_text` and either a public HTTPS `url` or, on Instagram, Facebook, Threads and Pinterest, a published campaign preview file: `"preview": {"name": "<preview>", "version": <n>, "file": "<path in the preview>"}`. Publish made or edited media as a preview first (`hermes --run-module hermes_cli.oma_workspace.previews publish ...`); reviewers see it in Approvals; nothing is public before approval, and after approval the file stays at a public link. No website, pull request or person is needed to host it. Write the caption for the chosen format and platform.
 - TikTok fetches media only from the domain verified in its app, so it takes a link the brand already hosts there. Never ask a person to host a file.
 
 ### Uploading preview media at delivery
 
-After claiming, the publisher runs `hermes --run-module hermes_cli.oma_campaigns.media upload <id> <revision>`. It sends each preview file through the workspace's Composio connection and prints, per media item, a `file` reference (`{name, mimetype, s3key}`) and a signed `url` valid for about an hour. Pass `file` unchanged where the tool takes a file (Instagram `image_file` / `video_file`, Facebook `photo` / `video`), or `url` where it takes a link (Instagram `image_url` / `video_url`, Threads `image_url` / `video_url`, Pinterest's image source). Run it again for a retry; never reuse an expired link.
+After claiming, the publisher runs `hermes --run-module hermes_cli.oma_campaigns.media upload <id> <revision>`. It works only once the publication is approved. It prints `media`: one entry per preview item, with its `asset_id`, `kind` and `url`. Pass `url` where the tool takes a link (Instagram `image_url` / `video_url`, Facebook's photo or video `url`, Threads `image_url` / `video_url`, Pinterest's image source).
+
+- When the Console has a public HTTPS address and public files are set up, OMA copies the approved file into the Console's public files and `url` is its permanent `https://<console>/static/...` link. Running the command again returns the same link.
+- Otherwise OMA uploads the file through the workspace's Composio connection. The entry then also has a `file` reference (`{name, mimetype, s3key}`), and its `url` is a signed link valid for about an hour, or null. Pass `url` when it isn't null. Otherwise pass `file` unchanged where the tool takes a file (Instagram `image_file` / `video_file`, Facebook `photo` / `video`); on Threads or Pinterest, run the command again. Run it again for a retry too; never reuse an expired link.
+
+If the command fails because Composio isn't connected, finish with `error` and `next_step: revise` so the campaign gives the media a public https `url`.
 
 ## Threads and first replies
 

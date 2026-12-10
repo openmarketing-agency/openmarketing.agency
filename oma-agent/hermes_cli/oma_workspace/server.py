@@ -45,7 +45,7 @@ from .channels import ChannelSettingsError, read_channel_settings, update_channe
 from .custom_mcp import MCPCheckError, check_tools
 from . import integration_bindings as bindings
 from . import composio_status, external_mcp, managed_mcp, model_catalog, provider_auth
-from . import previews, task_trace, wordpress_brand
+from . import default_tools, previews, task_trace, wordpress_brand
 from .dashboard import request_local_dashboard
 from .errors import WorkspaceError, reply_with
 from .kanban_projection import progress_content, progress_task, progress_text, progress_timestamp
@@ -1586,8 +1586,8 @@ def sync_agent_configuration(root, agent_id, request):
             env = {key: value for key, value in env.items() if key != MODEL_KEY}
             env[name] = supplied
         try:
-            run_campaign_command(root, [*command, "--env-stdin"] if env else command,
-                                 {"HERMES_HOME": str(root.parent)}, payload=json.dumps(env).encode() if env else None)
+            run_campaign_command(root, [*command, "--env-stdin"] if env else command, {"HERMES_HOME": str(root.parent),
+                                 **managed_mcp.sync_env(root.parent)}, payload=json.dumps(env).encode() if env else None)
         except subprocess.CalledProcessError as error:
             status, message = {
                 3: (409, "This agent changed during sync. Reload its settings and try again."),
@@ -1659,14 +1659,7 @@ def sync_campaign_configuration(root, campaign_id, request, *, deploy=False):
                 raise WorkspaceError(412, "oma-agent couldn’t provision this campaign. Check its saved agent records and board, then reopen deployment.") from None
         command = [sys.executable, "-m", "hermes_cli.oma_campaigns.sync", campaign_id, "--env-stdin"]
         payload = json.dumps(env).encode()
-        command_env = {"HERMES_HOME": str(root.parent)}
-        if managed_mcp.configured(root.parent):
-            # Sync routes an API app (Listmonk, WordPress) only once it can read the app inventory, so it needs
-            # the inventory's address and read key; the provisioning key stays with Workspace.
-            command_env.update({name: os.environ[name] for name in ("OMA_CONNECTOR_PRIVATE_DIR", "OMA_WORKSPACE_PORT",
-                                                                   external_mcp.ADMIN_KEY_ENV, "OMA_APP_MANAGER_URL",
-                                                                   "OMA_APP_MANAGER_INVENTORY_KEY_FILE")
-                                if name in os.environ})
+        command_env = {"HERMES_HOME": str(root.parent), **managed_mcp.sync_env(root.parent)}
         try:
             run_campaign_command(root, command, command_env, payload=payload)
             updated, _ = read_file(record)
@@ -2665,6 +2658,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return self.reply(200, {"status": "ok"})
         if self.path == external_mcp.ADMIN_PATH:
             return external_mcp.serve_admin(self)
+        if self.path == default_tools.PATH:
+            return default_tools.serve(self)
         if self.path in (model_catalog.PATH, model_catalog.PATH + "?refresh=1"):
             refresh = self.path.endswith("?refresh=1")
             return reply_with(self, lambda: model_catalog.catalog(self.server.root.parent, refresh=refresh))
@@ -2875,6 +2870,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         handler = {
             external_mcp.ADMIN_PATH: lambda: external_mcp.serve_admin(self),
+            default_tools.PATH: lambda: default_tools.serve(self),
             provider_auth.PATH: lambda: reply_with(self, lambda: provider_auth.update(
                 self.server.root.parent, self.read_update(1024))),
             "/workspace/analytics": self.post_analytics,

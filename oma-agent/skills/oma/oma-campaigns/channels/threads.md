@@ -12,7 +12,7 @@ The publisher uses the campaign's authorized official connector and the account 
 
 ## Formats and media
 - Text up to 500 characters, an image, a video, or a carousel. A chain is one publication with a line containing only `---` between posts; the publisher posts the opener and replies to each previous post (`reply_to_id`), and OMA checks each post against the 500-character limit.
-- Media is fetched from a public https link and must finish processing before it's published. A published campaign preview file (`preview`) works too: the publisher uploads it at delivery and passes its signed `url`.
+- Media is fetched from a public https link and must finish processing before it's published. A published campaign preview file (`preview`) works too: at delivery, pass its `url` (see social-publishing, Uploading preview media at delivery).
 
 ## Connection
 Composio has no managed sign-in for Threads, so the brand connects its own app once: a Meta app with the Threads use case, added in Composio as a custom auth config ([setup](https://docs.composio.dev/toolkits/threads)), then signed in from **Campaign → Tools**. After that, posting is as automatic as on any other connected channel.

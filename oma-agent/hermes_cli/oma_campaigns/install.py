@@ -377,6 +377,12 @@ CONSOLE_LINK_GUIDANCE = (
     "`hermes --run-module hermes_cli.oma_workspace.previews publish <campaign> <name> <folder or file>` and send the "
     "`url` it returns. A folder opens at its `index.html`; scripts work. Each publish is a new version, so publish "
     "again after a change and send the new link.\n\n"
+    "When a file must be reachable by anyone with the link, such as an image an email or a listing loads by URL, "
+    "publish it with `hermes --run-module hermes_cli.oma_workspace.public_files publish <file or folder>` and use the "
+    "`url` (or, for a folder, the matching entry in `urls`) it returns. It is public at once, so give a publication's "
+    "media as a preview instead: nobody outside OMA sees it before approval, and at delivery the publisher's "
+    "`media upload` puts it in the public files for the platform to fetch. Never publish anything private this way; "
+    "`public_files delete <id>` takes a publish offline.\n\n"
 )
 
 

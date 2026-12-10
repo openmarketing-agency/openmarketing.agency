@@ -161,6 +161,8 @@ export interface NativeAgentOptions {
   identity: NativeAgentIdentity;
   consoleIdentity: NativeAgentIdentity;
   ports: { gateway: number; workspace: number; dashboard: number; console: number; camofox?: number; appManager?: number };
+  /** The Console's canonical origin, for full links and public file URLs. */
+  consoleUrl?: string;
 }
 
 export const nativeAgentServices = ['gateway', 'kanban', 'workspace'] as const;
@@ -711,6 +713,8 @@ export function nativeAgent(options: NativeAgentOptions, dependencies: NativeAge
           if (!remaining()) throw new Error(`Timed out before starting native OMA ${service}.`);
           const settings: Record<string, string> = env(release);
           settings.OMA_EXTERNAL_MCP_ENDPOINTS_FILE = join(omaDir, 'external-mcp-endpoints.json');
+          settings.OMA_STATIC_DIR = join(omaDir, 'static');
+          if (options.consoleUrl) settings.OMA_CONSOLE_URL = options.consoleUrl;
           if (service === 'gateway') Object.assign(settings, { API_SERVER_ENABLED: 'true', API_SERVER_HOST: '127.0.0.1', API_SERVER_PORT: String(ports.gateway) });
           if (service === 'kanban') settings.HERMES_DASHBOARD_SESSION_TOKEN = `file:${dashboardKey}`;
           if (service !== 'workspace' && ports.appManager !== undefined) Object.assign(settings, {
