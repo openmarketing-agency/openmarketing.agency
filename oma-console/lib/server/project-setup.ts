@@ -1,4 +1,4 @@
-/** Saves project links and tracks their delivery to oma-agent alongside any earlier setup transcript. */
+/** Saves the project link, or a description when there is no link, and tracks its delivery to oma-agent. */
 
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -7,7 +7,11 @@ import { getDb } from "@/lib/db";
 import { AgentChatError, getAgentRunProgress } from "./agent-chat";
 import { workspaceRequest, WorkspaceRequestError } from "./agent-workspace";
 
-const projectLinks = z.object({ websiteUrl: z.string().nullable(), githubUrl: z.string().nullable() });
+const projectLinks = z.object({
+  websiteUrl: z.string().nullable(), githubUrl: z.string().nullable(),
+  /** The user's own words about the business, when they gave no link. */
+  description: z.string().nullable().optional(),
+});
 const setupSchema = z.discriminatedUnion("status", [
   projectLinks.extend({ status: z.literal("done") }),
   z.object({ status: z.literal("skipped") }),
@@ -80,10 +84,11 @@ export async function sendProjectSetup(userId: string, answers: CompletedAnswers
 async function deliverBoard(userId: string, setup: CompletedAnswers, turnId: string):
   Promise<{ ok: true } | { ok: false; error: string }> {
   const url = setup.websiteUrl ?? setup.githubUrl;
-  if (!url) return { ok: false, error: "Add your project link before starting setup." };
+  const start = url ? { url } : setup.description ? { description: setup.description } : null;
+  if (!start) return { ok: false, error: "Add your project link or describe your business before starting setup." };
   try {
     const board = z.object({ state: z.literal("ready") }).safeParse(
-      await workspaceRequest("/workspace/onboarding/start", { url }, "POST"),
+      await workspaceRequest("/workspace/onboarding/start", start, "POST"),
     );
     if (!board.success) return { ok: false, error: "Your link is saved. oma-agent returned an invalid onboarding board." };
   } catch (error) {
@@ -122,6 +127,26 @@ export async function retrySavedProjectSetup(userId: string): Promise<{ error?: 
 }
 
 export type ProjectFields = "websiteUrl" | "githubUrl";
+
+/** The agent's limit on a description given instead of a link, and the least that says anything about a business. */
+export const descriptionLimits = { min: 12, max: 2000 } as const;
+
+/** A link never has spaces; anything with them is the user describing their business in their own words. */
+export function describesProject(value: unknown): value is string {
+  return typeof value === "string" && /\s/.test(value.trim());
+}
+
+export function validateProjectDescription(value: string) {
+  const description = value.trim().replace(/[ \t]+/g, " ");
+  const length = [...description].length;
+  if (length < descriptionLimits.min) return { ok: false as const, error: "Tell us a little more: what you sell, and to whom." };
+  if (length > descriptionLimits.max) {
+    return { ok: false as const, error: `Keep it under ${descriptionLimits.max.toLocaleString("en")} characters.` };
+  }
+  return {
+    ok: true as const, setup: { status: "done", websiteUrl: null, githubUrl: null, description },
+  } satisfies { ok: true; setup: CompletedAnswers };
+}
 
 function parseHttpLink(value: string) {
   if (!value || value.length > 2048 || /\s/.test(value)) return;

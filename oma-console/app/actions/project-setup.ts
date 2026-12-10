@@ -9,7 +9,8 @@ import { requireUser } from "@/lib/dal";
 import { AgentChatError, answerAgentPrompt } from "@/lib/server/agent-chat";
 import { requireAgentSetup } from "@/lib/server/agent-setup";
 import {
-  readProjectSetup, retrySavedProjectSetup, sendProjectSetup, skipSavedProjectSetup, splitProjectLink, validateProjectLinks,
+  describesProject, readProjectSetup, retrySavedProjectSetup, sendProjectSetup, skipSavedProjectSetup, splitProjectLink,
+  validateProjectDescription, validateProjectLinks,
 } from "@/lib/server/project-setup";
 
 export type ProjectSetupFormState = { error?: string; message?: string; saved?: boolean };
@@ -20,11 +21,11 @@ function goToWorkspace(showProgress = false): never {
   redirect(showProgress ? "/onboarding/progress" : "/dashboard", "replace");
 }
 
-/** One message for the single link field, written for the way the link was entered. */
+/** One message for the single field, written for the way it was filled in. */
 function linkError(value: unknown, errors: { websiteUrl?: string; githubUrl?: string }) {
-  if (typeof value !== "string" || !value.trim()) return "Add your website or GitHub link to begin.";
+  if (typeof value !== "string" || !value.trim()) return "Add your website or GitHub link, or a few words about your business.";
   if (errors.githubUrl) return "Use a GitHub repository link, such as github.com/owner/project.";
-  return "That doesn’t look like a web address. Try something like yourbrand.com.";
+  return "That doesn’t look like a web address. Try yourbrand.com, or describe your business in a sentence.";
 }
 
 export async function submitProjectSetup(
@@ -33,9 +34,12 @@ export async function submitProjectSetup(
 ): Promise<ProjectSetupFormState> {
   const user = await requireUser();
   requireAgentSetup(user.id);
-  const link = form.get("projectUrl");
-  const result = validateProjectLinks(splitProjectLink(link));
-  if (!result.ok) return { error: linkError(link, result.errors) };
+  const value = form.get("projectUrl");
+  // No link: the business described in the user's own words starts onboarding instead.
+  const described = describesProject(value) ? validateProjectDescription(value) : undefined;
+  if (described && !described.ok) return { error: described.error };
+  const result = described ?? validateProjectLinks(splitProjectLink(value));
+  if (!result.ok) return { error: linkError(value, result.errors) };
   try {
     const delivery = await sendProjectSetup(user.id, result.setup);
     if (!delivery.ok) {

@@ -12,7 +12,10 @@ import { getDb } from "../lib/db";
 import { startAgentRun } from "../lib/server/agent-chat";
 import { readDashboardAgentActivity } from "../lib/server/agent-activity";
 import { beginOnboarding, readOnboarding, resetOnboarding, skipOnboarding } from "../lib/server/onboarding";
-import { isProjectSetupComplete, readProjectSetup, retrySavedProjectSetup, sendProjectSetup, skipSavedProjectSetup, splitProjectLink, validateProjectLinks } from "../lib/server/project-setup";
+import {
+  describesProject, isProjectSetupComplete, readProjectSetup, retrySavedProjectSetup, sendProjectSetup, skipSavedProjectSetup,
+  splitProjectLink, validateProjectDescription, validateProjectLinks,
+} from "../lib/server/project-setup";
 
 const folder = mkdtempSync(join(tmpdir(), "oma-project-setup-"));
 process.env.OMA_DATA_DIR = folder;
@@ -20,14 +23,14 @@ process.env.OMA_AGENT_URL = "http://vm:8642";
 process.env.OMA_AGENT_API_KEY = "fixture-agent-key";
 const db = getDb();
 
-const requests: { path: string | undefined; method: string | undefined; url: string; saved: boolean }[] = [];
+const requests: { path: string | undefined; method: string | undefined; url: string; description?: string; saved: boolean }[] = [];
 let responseStatus = 200;
 const server = createServer(async (request, response) => {
   const parts: Buffer[] = [];
   for await (const part of request) parts.push(part);
-  const { url } = JSON.parse(Buffer.concat(parts).toString());
+  const { url, description } = JSON.parse(Buffer.concat(parts).toString());
   requests.push({
-    path: request.url, method: request.method, url,
+    path: request.url, method: request.method, url, ...(description !== undefined && { description }),
     saved: Boolean(db.prepare("SELECT 1 FROM users WHERE json_extract(onboarding_state, '$.delivery.turnId') IS NOT NULL").get()),
   });
   response.writeHead(responseStatus, { "Content-Type": "application/json" });
@@ -136,6 +139,29 @@ test("the one-link form starts a board directly for a GitHub repository", async 
   assert.deepEqual(await sendProjectSetup("repo", result.setup), { ok: true });
   assert.equal(requests[0]?.url, "https://github.com/oma/repo");
   assert.equal(isProjectSetupComplete(readProjectSetup("repo")), true);
+});
+
+test("a business without a link starts its board from a description", async () => {
+  assert.equal(describesProject("example.com"), false, "a link has no spaces");
+  assert.equal(describesProject("  github.com/oma/repo  "), false);
+  assert.equal(describesProject("We bake sourdough in Patan"), true);
+  assert.deepEqual(validateProjectDescription("A  bakery"), { ok: false, error: "Tell us a little more: what you sell, and to whom." });
+  assert.equal(validateProjectDescription("x ".repeat(1001)).ok, false, "longer than the agent takes");
+  const result = validateProjectDescription("  We bake   sourdough in Patan and\nsell it on Instagram.  ");
+  if (!result.ok) assert.fail("A description can be the only source");
+  assert.deepEqual(result.setup, {
+    status: "done", websiteUrl: null, githubUrl: null, description: "We bake sourdough in Patan and\nsell it on Instagram.",
+  });
+  db.prepare("INSERT INTO users (id, email, hashed_password) VALUES (?, ?, ?)")
+    .run("words", "words@example.test", "fixture-hash");
+  assert.deepEqual(await sendProjectSetup("words", result.setup), { ok: true });
+  assert.deepEqual(requests.map(({ path, url, description }) => ({ path, url, description })), [{
+    path: "/workspace/onboarding/start", url: undefined, description: "We bake sourdough in Patan and\nsell it on Instagram.",
+  }], "the agent gets the description and no link");
+  const saved = readProjectSetup("words")?.setup;
+  assert.equal(saved?.status === "done" && saved.description,
+    "We bake sourdough in Patan and\nsell it on Instagram.", "saved, so a retry sends the same words");
+  assert.equal(isProjectSetupComplete(readProjectSetup("words")), true);
 });
 
 test("skipping setup creates no board", async () => {

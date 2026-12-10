@@ -87,10 +87,11 @@ async function setupRunState(userId: string): Promise<SetupRun> {
   }
 }
 
-/** The submitted link, as the screens name it. */
+/** The submitted link, as the screens name it; a description stands for the business itself. */
 export function onboardingSite(userId: string) {
   const setup = readProjectSetup(userId)?.setup;
-  return siteLabel(setup?.status === "done" ? setup.websiteUrl ?? setup.githubUrl : null);
+  const link = setup?.status === "done" ? setup.websiteUrl ?? setup.githubUrl : null;
+  return !link && setup?.status === "done" && setup.description ? "your business" : siteLabel(link);
 }
 
 /** The progress, with the workspace records it was read from for screens that show them. */
