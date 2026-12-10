@@ -214,9 +214,9 @@
   box-shadow: 0 22px 40px -22px rgba(10, 37, 48, 0.6), 0 0 0 1px rgba(10, 37, 48, 0.07);
 }
 .workspace-analytics .analytics-canvas .openui-dashboard-menu-item { min-height: 36px; padding: 0 10px; border-radius: 12px; color: var(--ds-ink); font-size: 14px; font-weight: 600; }
-.workspace-analytics .analytics-canvas .openui-dashboard-menu-item:hover { background: #fbf8f3; }
+.workspace-analytics .analytics-canvas .openui-dashboard-menu-item:hover { background: #f5f7f8; }
 .workspace-analytics .analytics-canvas .openui-dashboard-menu-item[aria-selected="true"],
-.workspace-analytics .analytics-canvas .openui-dashboard-menu-item[aria-checked="true"] { background: #f4f1eb; font-weight: 800; }
+.workspace-analytics .analytics-canvas .openui-dashboard-menu-item[aria-checked="true"] { background: #eef2f3; font-weight: 800; }
 .workspace-analytics .analytics-canvas .openui-dashboard-menu-check { color: #1f6b45; }
 
 /* Sections: a display-face title over their rows. */
@@ -360,7 +360,7 @@
 .workspace-analytics .analytics-canvas .openui-dashboard-kpi-hint { margin: 0; color: var(--ds-muted); font-size: 12.5px; line-height: 1.45; }
 .workspace-analytics .analytics-canvas :is(.openui-dashboard-compact-kpi-value, .openui-dashboard-kpi-compact-value) { font-family: var(--ds-display); font-weight: 800; font-variant-numeric: tabular-nums; }
 .workspace-analytics .analytics-canvas .openui-dashboard-kpi-compact-label { color: var(--ds-muted); font-size: 13px; }
-.workspace-analytics .analytics-canvas .openui-dashboard-kpi-meter-track { background: #eeeae3; box-shadow: inset 0 2px 4px rgba(10, 37, 48, 0.12), inset 0 -1px 0 rgba(255, 255, 255, 0.9); }
+.workspace-analytics .analytics-canvas .openui-dashboard-kpi-meter-track { background: #e8ecee; box-shadow: inset 0 2px 4px rgba(10, 37, 48, 0.12), inset 0 -1px 0 rgba(255, 255, 255, 0.9); }
 
 /* Change pills: mint for good news, peach for bad, sand when flat. */
 .workspace-analytics .analytics-canvas .openui-dashboard-delta {
@@ -371,7 +371,7 @@
   box-sizing: border-box;
   padding: 0 9px 0 7px;
   border-radius: 999px;
-  background: #f1ede6;
+  background: #eaeef0;
   box-shadow: var(--harbor-tint);
   color: var(--ds-body);
   font-size: 12.5px;
@@ -388,7 +388,7 @@
   box-sizing: border-box;
   padding: 12px 12px 6px;
   border-radius: 18px;
-  background: #f4f2ee;
+  background: #eef2f3;
   box-shadow: var(--harbor-sunk);
 }
 .workspace-analytics .analytics-canvas .recharts-cartesian-axis-tick-value { font-size: 11px; font-weight: 700; }

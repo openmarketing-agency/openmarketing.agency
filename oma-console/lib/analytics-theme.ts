@@ -7,7 +7,7 @@ import type { ThemeProviderProps } from "@openuidev/dashboard-library";
  * swatches take the light pastels instead; workspace-analytics.css maps each series to its pastel.
  */
 export const analyticsTheme: ThemeProviderProps["lightTheme"] = {
-  page: "transparent", surface: "#fff", surfaceSubtle: "#fbf8f3",
+  page: "transparent", surface: "#fff", surfaceSubtle: "#f5f7f8",
   border: "#f0ece6", borderStrong: "#d9d2c6", grid: "#e4ded4",
   ink: "#0a2530", inkSecondary: "#3e4d53", inkMuted: "#56656b",
   accent: "#2e5262", accentInk: "#fff",
@@ -24,7 +24,7 @@ export const analyticsTheme: ThemeProviderProps["lightTheme"] = {
   good: "#1f6b45", goodMark: "#8dd5aa",
   bad: "#8a2e12", badMark: "#f39a78",
   warning: "#6b5410", warningSoft: "#fff3cd", warningMark: "#f4cc5e",
-  info: "#1b5966", neutralSoft: "#f4f2ee", mapLand: "#ece7df",
+  info: "#1b5966", neutralSoft: "#eef2f3", mapLand: "#ece7df",
   radius: "24px", radiusMd: "18px", radiusSm: "12px",
   spaceSm: "12px", spaceMd: "16px", spaceLg: "20px", spaceXl: "24px", space2xl: "36px",
   // Flat fills, as on the boards. The wash under a line is its pastel at half strength.
