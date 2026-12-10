@@ -186,6 +186,8 @@ def _view(row: sqlite3.Row) -> dict:
         # What a reply answers (a post, a comment, a message or a review), whenever OMA can tell. The saved target
         # itself stays exactly as approved.
         **({"target_type": answers} if (answers := reply_targets.target_type(draft)) else {}),
+        # The campaign agent that wrote this revision; a reviewer's own edit keeps it.
+        **({"author": author} if (author := _column(row, "author")) else {}),
         **({"schedule_editable": True} if row["status"] in ("draft", "pending_approval") else {}),
     }
 
@@ -486,15 +488,15 @@ def save_publication(home: Path, campaign_id: str, agent_id: str, draft: dict, *
             _publisher(home, config)
         if row is None:
             revision = 1
-            conn.execute("INSERT INTO publications (id, revision, status, created_at, updated_at, approved_at) "
-                         "VALUES (?, 1, ?, ?, ?, ?)",
-                         (item_id, status, at, at, at if automatic else None))
+            conn.execute("INSERT INTO publications (id, revision, status, created_at, updated_at, approved_at, author) "
+                         "VALUES (?, 1, ?, ?, ?, ?, ?)",
+                         (item_id, status, at, at, at if automatic else None, agent_id))
         else:
             revision = row["revision"] + 1
             conn.execute("UPDATE publications SET revision = ?, status = ?, updated_at = ?, approved_at = ?, "
                          "approved_by = NULL, task_id = NULL, claim_token = NULL, result = NULL, "
-                         "chosen_account = NULL, delivery_attempts = 0, retry_reason = NULL WHERE id = ?",
-                         (revision, status, at, at if automatic else None, item_id))
+                         "chosen_account = NULL, delivery_attempts = 0, retry_reason = NULL, author = ? WHERE id = ?",
+                         (revision, status, at, at if automatic else None, agent_id, item_id))
         conn.execute("UPDATE publications SET scheduled_at = ?, schedule_version = 1 WHERE id = ?",
                      (scheduled_at, item_id))
         conn.execute("INSERT INTO publication_revisions VALUES (?, ?, ?)", (item_id, revision, payload))

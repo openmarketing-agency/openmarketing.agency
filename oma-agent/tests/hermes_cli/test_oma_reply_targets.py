@@ -121,6 +121,9 @@ def test_approvals_read_what_a_saved_reply_answers_and_the_reviewers_words_drop_
     assert saved["target"] == listed["target"] == {"id": "t1_kxyz789"}
     assert saved["target_type"] == listed["target_type"] == "comment"
     assert listed["rationale"] == "It answers the question first." and listed["checks"] == ["No link"]
+    # The reviewer sees which campaign agent wrote it, and a reviewer's own words keep that agent.
+    assert saved["author"] == listed["author"] == AUTHOR
     edited = publications.edit_publication(home, "demo", saved["id"], 1, "operator", "Happy to help, here is how.")
     assert edited["target_type"] == "comment" and edited["rationale"] == "It answers the question first."
     assert "checks" not in edited
+    assert edited["author"] == AUTHOR
