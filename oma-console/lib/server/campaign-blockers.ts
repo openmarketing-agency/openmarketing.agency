@@ -1,6 +1,6 @@
 /** The tasks on a campaign's board that stopped and wait for someone, each with the reason its agent gave. */
 
-import type { CampaignBlocker } from "../campaign-overview";
+import { isPlain, isRunFailure, type CampaignBlocker } from "../campaign-overview";
 import { blockedReason, type TaskBoard, type TaskDetail } from "../tasks";
 import { listWorkspaceTasks, readWorkspaceTask } from "./workspace-tasks";
 
@@ -23,10 +23,35 @@ function firstParagraph(body: string | undefined) {
   return body?.trim().split(/\n\s*\n/)[0]?.trim() ?? "";
 }
 
-/** The newest comment's plain-language summary, or its words when it has none. */
-function latestWord({ comments }: TaskDetail) {
+const squash = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** Why OMA stopped a task that has no stop summary of its own, from its last run's error. */
+function stoppedSummary(reason: string) {
+  return /exited with code 1(?:30|43)\b|interrupted/i.test(reason)
+    ? "Its run was stopped before it finished, for example by a restart, so OMA paused the task."
+    : "Its runs kept failing, so OMA paused the task.";
+}
+
+/**
+ * What a blocked task shows the reviewer. The plain words come first: the agent's summary of its question, or why
+ * OMA stopped it. Worker errors, task ids and timestamps go to the technical details, never to the card's text.
+ */
+export function blockerText(detail: TaskDetail | undefined, reason: string, failure = "") {
+  const stopped = Boolean(detail?.stopSummary?.trim()) || (!detail?.block?.options.length && isRunFailure(reason));
+  // A stopped task's question, if any, is an old one that was answered: its last error says why it stopped.
+  const error = stopped ? failure.trim() || reason : reason;
+  const comments = detail?.comments ?? [];
+  // kanban_block saves the question as a comment, with the agent's plain summary of it.
+  const asked = stopped ? undefined : comments.findLast(({ body }) => squash(body).startsWith(squash(reason).slice(0, 200)));
+  const summary = stopped ? detail?.stopSummary?.trim() || stoppedSummary(error)
+    : [asked?.userSummary, reason, detail?.userSummary].map((text) => text?.trim() ?? "").find(isPlain)
+      ?? "The agent needs an answer before it can continue.";
   const last = comments.at(-1);
-  return (last?.userSummary?.trim() || last?.body.trim() || "").slice(0, 600);
+  const newer = last && last !== asked ? last : undefined;
+  const plain = newer?.userSummary?.trim();
+  const latest = plain && isPlain(plain) && squash(plain) !== squash(summary) ? plain.slice(0, 600) : undefined;
+  const technical = newer && !latest ? (plain || newer.body.trim()).slice(0, 600) : undefined;
+  return { reason: error, summary, stopped, ...(latest && { latest }), ...(technical && { technical }) };
 }
 
 export async function readCampaignBlockers(campaign: { id: string; board: string }, load = listWorkspaceTasks,
@@ -40,9 +65,8 @@ export async function readCampaignBlockers(campaign: { id: string; board: string
       const detail = await read(found.slug, task.id).catch(() => undefined);
       const reason = (detail && blockedReason({ blockReason: detail.blockReason, failure: task.failure }))
         || detail?.userSummary?.trim() || firstParagraph(detail?.body) || blockedReason({ blockReason: "", failure: task.failure });
-      const latest = detail && latestWord(detail);
-      return { board: found.slug, id: task.id, title: task.title || "Untitled task", assignee: task.assignee, reason,
-        ...(latest && latest !== reason && { latest }), ...(detail?.block && { block: detail.block }) };
+      return { board: found.slug, id: task.id, title: task.title || "Untitled task", assignee: task.assignee,
+        ...blockerText(detail, reason, task.failure), ...(detail?.block && { block: detail.block }) };
     }));
     return { items, more: Math.max(0, blocked.length - shown) };
   } catch {

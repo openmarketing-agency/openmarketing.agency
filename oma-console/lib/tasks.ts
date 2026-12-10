@@ -21,6 +21,8 @@ export const taskDetail = z.object({
     /** When the task started waiting, in seconds; older agents leave it out. */
     at: timestamp.optional(),
   }).nullish(),
+  /** Why OMA stopped retrying the task, in plain words; only while it holds the task after failed runs. */
+  stopSummary: z.string().nullish(),
   commentsOmitted: z.number().int().nonnegative().default(0),
   comments: z.array(z.object({ id: z.number().int(), author: z.string(), body: z.string(), userSummary: z.string().nullish(), at: timestamp })),
 });

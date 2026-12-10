@@ -1,4 +1,4 @@
-/** Verifies the campaign's blocked tasks: only its own board, the agent's reason, and a capped, counted list. */
+/** Verifies the campaign's blocked tasks: only its own board, plain words first, and a capped, counted list. */
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -22,9 +22,11 @@ test("reads the reason for each blocked task on the campaign's own board", async
   };
   const result = await readCampaignBlockers(launch, async () => boards, read);
   assert.deepEqual(result, { more: 0, items: [
-    { board: "campaign-launch", id: "t1", title: "Task t1", assignee: "launch__writer", reason: "Which pricing page should I compare?" },
-    { board: "campaign-launch", id: "t3", title: "Task t3", assignee: "launch__writer", reason: "Worker exited with code 1" },
-  ] }, "a task whose detail can't be read falls back to its failure");
+    { board: "campaign-launch", id: "t1", title: "Task t1", assignee: "launch__writer", reason: "Which pricing page should I compare?",
+      summary: "Which pricing page should I compare?", stopped: false },
+    { board: "campaign-launch", id: "t3", title: "Task t3", assignee: "launch__writer", reason: "Worker exited with code 1",
+      summary: "Its runs kept failing, so OMA paused the task.", stopped: true },
+  ] }, "a task whose detail can't be read falls back to its failure, and an exit is OMA's stop, not a question");
 });
 
 test("shows eight and counts the rest, and says when the board can't be read", async () => {
@@ -66,5 +68,46 @@ test("reads a block recorded as a code from the task's own summary, and adds the
   }) as TaskDetail;
   const { items } = await readCampaignBlockers({ id: "social-community", board: "Social & Community" }, async () => [social], read);
   assert.equal(items[0].reason, "The Reddit connector can't read @precertly's comments (403), so a person must grant read access.");
+  assert.equal(items[0].summary, items[0].reason);
   assert.equal(items[0].latest, "Now 429: rate limited.");
+});
+
+const blockedAt = (id: string, failure: string) => board("campaign-launch", [task(id, "blocked", failure)], false, "Launch week");
+
+test("leads with the agent's plain words and keeps ids, codes and timestamps in the technical details", async () => {
+  const question = "Blocked on t_2b9c: need the G2 vendor login (see /tmp/oma/g2.json) before 2026-12-10T09:00Z.";
+  const read = async () => ({
+    ...detail("t1", question),
+    block: { event: 4, options: [], at: 1 },
+    comments: [
+      { id: 1, author: "launch__writer", body: question, userSummary: "The writer needs the G2 vendor login to go on.", at: 1 },
+      { id: 2, author: "launch__lead", body: "superseded duplicate", userSummary: "Superseded by t_5ef3a6a8 at 2026-12-10T09:12:00Z; recommend closing.", at: 2 },
+    ],
+  }) as TaskDetail;
+  const [item] = (await readCampaignBlockers(launch, async () => [blockedAt("t1", "")], read)).items;
+  assert.equal(item.summary, "The writer needs the G2 vendor login to go on.", "the question's plain summary, not its raw words");
+  assert.equal(item.reason, question, "the raw question stays for the technical details");
+  assert.equal(item.stopped, false);
+  assert.equal(item.latest, undefined, "a newer comment with ids and timestamps is not Latest");
+  assert.equal(item.technical, "Superseded by t_5ef3a6a8 at 2026-12-10T09:12:00Z; recommend closing.");
+});
+
+test("says in plain words why OMA stopped a task, from its stop summary or its last error", async () => {
+  const crash = "pid 32586 exited with code 130 [owner admission settled interrupted] Worker's last output: 'Session: local-df17'";
+  const stopped = async () => ({
+    ...detail("t1", "Which pricing page should I compare?"),
+    block: { event: 9, options: [], at: null },
+    stopSummary: "The run failed twice in a row, so OMA paused the task.",
+    comments: [{ id: 1, author: "launch__writer", body: "Which pricing page should I compare?", userSummary: "Which pricing page?", at: 1 }],
+  }) as TaskDetail;
+  const [item] = (await readCampaignBlockers(launch, async () => [blockedAt("t1", crash)], stopped)).items;
+  assert.deepEqual({ summary: item.summary, stopped: item.stopped, reason: item.reason },
+    { summary: "The run failed twice in a row, so OMA paused the task.", stopped: true, reason: crash },
+    "OMA's own words, and the last error rather than an old, answered question");
+
+  const older = async () => ({ ...detail("t1", ""), block: { event: 9, options: [], at: null }, comments: [] }) as TaskDetail;
+  const [interrupted] = (await readCampaignBlockers(launch, async () => [blockedAt("t1", crash)], older)).items;
+  assert.equal(interrupted.summary, "Its run was stopped before it finished, for example by a restart, so OMA paused the task.",
+    "an agent without stop summaries: read from the exit");
+  assert.equal(interrupted.stopped, true);
 });
