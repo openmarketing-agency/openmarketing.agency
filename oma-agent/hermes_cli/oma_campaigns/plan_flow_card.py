@@ -14,6 +14,7 @@ import sqlite3
 from agent.runtime_scope import bind_profile_scope
 from hermes_cli import kanban_db
 from hermes_cli.kanban_db_connect import connect_closing
+from hermes_cli.oma_campaigns.schema import retired_flow
 
 AUTHOR = "oma-plan-flow"
 CLI = "hermes --run-module hermes_cli.oma_campaigns"
@@ -43,7 +44,8 @@ def _digest(value: object) -> str:
 
 def needs_flow(campaign: dict) -> bool:
     plans = campaign.get("plans")
-    return isinstance(plans, list) and bool(plans) and not isinstance(campaign.get("flow"), dict)
+    flow = campaign.get("flow")
+    return isinstance(plans, list) and bool(plans) and (not isinstance(flow, dict) or retired_flow(flow))
 
 
 def queue_flow_card(conn: sqlite3.Connection, campaign: dict, board: str) -> str | None:

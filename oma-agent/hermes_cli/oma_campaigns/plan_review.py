@@ -17,7 +17,7 @@ from hermes_cli.oma_campaigns.connection_state import PLAN_TOOLS, PLAN_TOOLS_AT,
 from hermes_cli.oma_campaigns.install import _campaign_config_path, _campaigns_dir, _install_lock
 from hermes_cli.oma_campaigns.integrations import integration_catalog
 from hermes_cli.oma_campaigns.plan_flow_card import ask_for_flow
-from hermes_cli.oma_campaigns.schema import validate_record
+from hermes_cli.oma_campaigns.schema import retired_flow, retired_flow_field, validate_record
 from hermes_cli.oma_campaigns.source import read_mapping
 
 AUTHOR = "oma-plan-tools"
@@ -114,7 +114,7 @@ def plan_tools(home: Path, campaign_id: str) -> dict:
         "goals": config.get("goals", []),
         "plans": config.get("plans", []),
         "plans_revision": _digest(config.get("plans", [])),
-        "flow": config.get("flow"),
+        "flow": None if retired_flow(config.get("flow")) else config.get("flow"),
     }
 
 
@@ -130,6 +130,9 @@ def _revised(payload: object) -> tuple[list[str] | None, dict | None]:
     flow = payload.get("flow")
     if flow is not None and not isinstance(flow, dict):
         raise ValueError("flow must be an object; see the plan flow format in the oma-campaigns skill.")
+    if (field := retired_flow_field(flow)) is not None:
+        raise ValueError(f"invalid OMA campaign {field} (additionalProperties): a card is a title, an agent and a "
+                         "tool or glyph, with no text or hand-off; the goal is one sentence.")
     return plans, flow
 
 

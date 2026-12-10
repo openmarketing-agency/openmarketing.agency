@@ -189,3 +189,22 @@ def test_new_plans_without_a_flow_ask_for_one(campaign, capsys, monkeypatch):
         "revision": sha256(path.read_bytes()).hexdigest()})
     assert "flow" not in read_mapping(path)
     assert [task.status for task in flow_cards() if task.id != card.id] == ["ready"]
+
+
+def test_a_campaign_saved_with_a_flow_in_the_older_format_still_loads_and_asks_for_a_new_flow(campaign, capsys,
+                                                                                            monkeypatch):
+    from hermes_cli.oma_campaigns.plan_flow_card import needs_flow
+
+    _, _, path, main = campaign
+    older = {"scope": "Free listings only.", "goal": {"text": "Know whether people want Demo."},
+             "phases": [{"name": "Research", "steps": [
+                 {"title": "Evidence", "text": "Collects dated evidence.", "agent": "worker", "glyph": "baseline",
+                  "handoff": "Evidence"}]}]}
+    atomic_config_replace(path, {**read_mapping(path), "flow": older})
+    capsys.readouterr()
+    assert main(["plan-tools", "demo"]) == 0
+    assert json.loads(capsys.readouterr().out)["flow"] is None
+    assert needs_flow(read_mapping(path))
+    # Saving a new plan drops the old flow; the team lead is asked for one in the current format.
+    code, saved = save(main, capsys, monkeypatch, {"plans": ["Review evidence", "Decide"]})
+    assert code == 0 and saved["flow_cleared"] and "flow" not in read_mapping(path)
