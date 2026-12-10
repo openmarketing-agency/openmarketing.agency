@@ -3542,7 +3542,7 @@ def _landing_status_after_parents(conn: sqlite3.Connection, task_id: str) -> str
 def latest_block_event(conn: sqlite3.Connection, task_id: str) -> sqlite3.Row | None:
     """Read the newest transition that starts or ends a blocker alert."""
     return conn.execute(
-        """SELECT id, kind, payload FROM task_events
+        """SELECT id, kind, payload, created_at FROM task_events
            WHERE task_id = ? AND kind IN ('blocked', 'gave_up', 'unblocked')
            ORDER BY id DESC LIMIT 1""",
         (task_id,),

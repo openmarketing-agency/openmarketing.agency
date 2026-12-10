@@ -82,8 +82,8 @@ export type CampaignBlocker = {
   reason: string;
   /** The agent's newest word on it, from its latest comment, when that says something new. */
   latest?: string;
-  /** The open blocker an answer must match, and the answers its agent offered; absent when it couldn't be read. */
-  block?: { event: number; options: string[] };
+  /** The open blocker an answer must match, when it started and the answers its agent offered; absent when it couldn't be read. */
+  block?: { event: number; options: string[]; at?: number | null };
 };
 
 /** A publication that can't go further without the reviewer, other than a post or reply to approve. */
@@ -94,6 +94,8 @@ export type PublicationIssue = {
   detail: string;
   /** What the reviewer does about it on the publication's own page. */
   action: string;
+  /** It stopped until the reviewer acts, as a password or a failure does; a listing to check only waits its turn. */
+  stuck: boolean;
 };
 
 /** Publications held on the reviewer: a listing to approve, a password, a step in the publisher's browser or a
@@ -102,7 +104,7 @@ export function publicationIssues(publications: CampaignPublication[]): Publicat
   return publications.flatMap((item): PublicationIssue[] => {
     const listing = submissions.has(item.kind);
     const name = listing ? platformName(item.platform) : draftLabels(item).title;
-    const base = { id: item.id, platform: item.platform };
+    const base = { id: item.id, platform: item.platform, stuck: true };
     if (item.needsInput || item.skipped || item.alreadyListed) return [];
     if (item.needsPassword) {
       return [{ ...base, title: `${name} needs its password`, detail: item.needsPassword.message, action: "Add password" }];
@@ -113,7 +115,7 @@ export function publicationIssues(publications: CampaignPublication[]): Publicat
     if (listing && item.status === "pending_approval") {
       const what = item.kind === "product-launch" ? "launch" : "listing";
       return [{ ...base, title: `The ${name} ${what} is ready for approval`,
-        detail: `Check it before Publisher submits it.`, action: "Review" }];
+        detail: `Check it before Publisher submits it.`, action: "Review", stuck: false }];
     }
     if (item.status === "failed" && item.deliveryIssue) {
       return [{ ...base, title: listing ? `Couldn’t list on ${name}` : `${name} didn’t go out`,
@@ -285,4 +287,14 @@ export function justStarted(running: boolean, publications: CampaignPublication[
   if (!activity) return undefined;
   const dayAgo = now.getTime() / 1000 - 86_400;
   return activity.nextOffset === null && activity.entries.filter(isWork).every(({ at }) => at !== null && at >= dayAgo);
+}
+
+/** How long something has waited, from its start in seconds: "5 min", "3 h", "2 days". */
+export function waitedFor(since: number, now = new Date()) {
+  const minutes = Math.max(1, Math.floor((now.getTime() / 1000 - since) / 60));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return `${days} ${days === 1 ? "day" : "days"}`;
 }
