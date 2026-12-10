@@ -2873,7 +2873,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         handler = {
-            external_mcp.ADMIN_PATH: lambda: external_mcp.serve_admin(self),
+            external_mcp.ADMIN_PATH: lambda: external_mcp.serve_admin(
+                self, lambda: default_tools.reconcile_external(self.server.root, self.server.edit_lock)),
             default_tools.PATH: lambda: default_tools.serve(self),
             provider_auth.PATH: lambda: reply_with(self, lambda: provider_auth.update(
                 self.server.root.parent, self.read_update(1024))),
@@ -3236,6 +3237,8 @@ def main():
         pending = pending_campaign_pauses(server.root)
         if pending:
             Thread(target=recover_campaign_pauses, args=(server.root, pending, server.edit_lock), daemon=True).start()
+        # Endpoints registered before an upgrade, or while a sync failed, reach the default agent now.
+        Thread(target=default_tools.reconcile_external, args=(server.root, server.edit_lock), daemon=True).start()
         recovery = PublicationRecoveryWorker(server.root.parent, edit_lock=server.edit_lock)
         directories = DirectoryRecoveryWorker(server.root.parent)
         try:

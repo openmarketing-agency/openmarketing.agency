@@ -1,12 +1,14 @@
 """The default agent's own OMA-managed apps and External MCPs.
 
-Settings connects them one at a time. They are saved in the default agent record beside its Composio
-router and routed through Workspace under the default agent's scope. Campaigns inherit only the
+Settings connects installed apps one at a time. Every registered External MCP is the default agent's
+automatically: registering, authorizing or revoking one re-syncs the agent (:func:`reconcile_external`).
+All are routed through Workspace under the default agent's scope. Campaigns inherit only the
 Composio router, never these.
 """
 
 from hashlib import sha256
 from io import StringIO
+import logging
 import re
 import sqlite3
 
@@ -17,7 +19,7 @@ from hermes_cli.oma_campaigns.integrations import integration_catalog
 from hermes_yaml import roundtrip_yaml
 
 # server imports this module for its routes; its names are read at call time, so the cycle is import-safe.
-from . import external_mcp, managed_mcp, server as workspace
+from . import managed_mcp, server as workspace
 from . import integration_bindings as bindings
 from .errors import WorkspaceError, reply_with
 from .paths import read_file, replace_file
@@ -25,6 +27,7 @@ from .paths import read_file, replace_file
 PATH = "/workspace/agents/default/tools"
 AGENT = "default"
 _REVISION = re.compile(r"[a-f0-9]{64}")
+logger = logging.getLogger(__name__)
 
 
 def serve(handler) -> None:
@@ -34,13 +37,27 @@ def serve(handler) -> None:
     def update():
         if handler.headers.get_content_type() != "application/json":
             raise WorkspaceError(415, "This update requires a JSON request.")
-        admin = external_mcp.admin_allowed(root.parent, handler.headers.get_all(external_mcp.ADMIN_HEADER, []))
-        return update_default_tool(root, handler.read_update(1024), handler.server.edit_lock, external_admin=admin)
+        return update_default_tool(root, handler.read_update(1024), handler.server.edit_lock)
 
     try:
         reply_with(handler, (lambda: default_tools(root)) if handler.command == "GET" else update)
     except OSError:
         handler.reply(503, {"message": "Could not read the agent workspace."})
+
+
+def reconcile_external(root, edit_lock) -> None:
+    """Re-sync the default agent when the registered External MCPs differ from the routes it has."""
+    home = root.parent
+    try:
+        if not managed_mcp.configured(home) or not (root / "agents" / AGENT / "config.yaml").is_file():
+            return
+        with edit_lock:
+            if managed_mcp.default_external_bindings(home) == managed_mcp.applied_default_external(home):
+                return
+            workspace.sync_agent_configuration(root, AGENT, {})
+    except (WorkspaceError, ConnectionError, OSError, ValueError) as error:
+        # The registry change itself succeeded; the next registry change or Workspace start retries.
+        logger.warning("Could not sync External MCPs to the default agent: %s", error)
 
 
 def _local_apps(root, saved: dict) -> list[dict]:
@@ -61,17 +78,6 @@ def _local_apps(root, saved: dict) -> list[dict]:
     return rows
 
 
-def _external_rows(root, saved: dict) -> list[dict]:
-    rows = []
-    for ident, endpoint in sorted(workspace._external_endpoint_choices(root.parent).items()):
-        key = connection_state.default_external_key(ident)
-        if not connection_state.matches(connection_state.IDENTIFIER, key):
-            continue
-        binding = saved.get(key)
-        rows.append({"id": key, "name": endpoint.name, "connected": bool(binding and binding.get("endpoint_id") == ident)})
-    return rows
-
-
 def default_tools(root) -> dict:
     with workspace.editable_record(root, "agents", AGENT) as (_, source, _):
         record = workspace.parse_record(source, AGENT)
@@ -80,27 +86,21 @@ def default_tools(root) -> dict:
     except ValueError as error:
         raise WorkspaceError(422, str(error)) from None
     return {"revision": sha256(source).hexdigest(), "available": managed_mcp.configured(root.parent),
-            "apps": _local_apps(root, saved), "external": _external_rows(root, saved)}
+            "apps": _local_apps(root, saved)}
 
 
-def _binding_for(root, key: str, external_admin: bool) -> dict:
-    if key in connection_state.CONNECTORS:
-        try:
-            inventory = bindings.load_inventory()
-        except ConnectionError as error:
-            raise WorkspaceError(503, str(error)) from None
-        app = next((item for item in inventory["apps"] if item["app_id"] == key), None) if inventory["initialized"] else None
-        row = bindings.deployment_row(inventory["instance_id"], app) if app else None
-        if not row:
-            raise WorkspaceError(422, "Install this app before giving it to the default agent.")
-        return {"source": "oma-managed", **{field: row[field] for field in ("instance_id", "app_id", "deployment_id")}}
-    ident = next((ident for ident in workspace._external_endpoint_choices(root.parent)
-                  if connection_state.default_external_key(ident) == key), None)
-    if ident is None:
-        raise WorkspaceError(422, "Choose an installed app or a registered External MCP.")
-    if connection_state.WORKSPACE_ENDPOINT.fullmatch(ident) and not external_admin:
-        raise WorkspaceError(403, "Connect registered External MCPs from the authenticated Console.")
-    return {"source": "external-mcp", "endpoint_id": ident}
+def _binding_for(key: str) -> dict:
+    if key not in connection_state.CONNECTORS:
+        raise WorkspaceError(422, "Choose an installed app. Registered External MCPs connect automatically.")
+    try:
+        inventory = bindings.load_inventory()
+    except ConnectionError as error:
+        raise WorkspaceError(503, str(error)) from None
+    app = next((item for item in inventory["apps"] if item["app_id"] == key), None) if inventory["initialized"] else None
+    row = bindings.deployment_row(inventory["instance_id"], app) if app else None
+    if not row:
+        raise WorkspaceError(422, "Install this app before giving it to the default agent.")
+    return {"source": "oma-managed", **{field: row[field] for field in ("instance_id", "app_id", "deployment_id")}}
 
 
 def _revised(source: bytes, request: dict, key: str, binding: dict | None) -> dict:
@@ -119,7 +119,7 @@ def _revised(source: bytes, request: dict, key: str, binding: dict | None) -> di
     return proposed
 
 
-def update_default_tool(root, request, edit_lock, *, external_admin=False) -> dict:
+def update_default_tool(root, request, edit_lock) -> dict:
     if (not isinstance(request, dict) or request.keys() != {"revision", "id", "connect"}
             or not isinstance(request["revision"], str) or not _REVISION.fullmatch(request["revision"])
             or not connection_state.matches(connection_state.IDENTIFIER, request["id"])
@@ -127,7 +127,7 @@ def update_default_tool(root, request, edit_lock, *, external_admin=False) -> di
             or not isinstance(request["connect"], bool)):
         raise WorkspaceError(422, "Reload the default agent's tools and choose one to connect or disconnect.")
     key = request["id"]
-    binding = _binding_for(root, key, external_admin) if request["connect"] else None
+    binding = _binding_for(key) if request["connect"] else None
 
     def check_current():
         with workspace.editable_record(root, "agents", AGENT) as (_, source, _):
@@ -169,9 +169,6 @@ def _persist(root, request, key, binding, url, credentials) -> str:
                 replace_file(record, "config.yaml", mode, updated, lambda: read_file(record)[0] == source)
                 if prior != binding:
                     managed_mcp.invalidate_binding(home, managed_mcp.DEFAULT_SCOPE, key)
-                if any(item and connection_state.WORKSPACE_ENDPOINT.fullmatch(item.get("endpoint_id", ""))
-                       for item in (prior, binding)):
-                    managed_mcp.record_external_selection(home, managed_mcp.DEFAULT_SCOPE, key, binding)
             except (OSError, sqlite3.Error, WorkspaceError, ValueError):
                 try:
                     if read_file(record)[0] == updated:

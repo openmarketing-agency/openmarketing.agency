@@ -14,7 +14,6 @@ const revision = "a".repeat(64);
 const tools = {
   revision, available: true,
   apps: [{ id: "wordpress", name: "WordPress", connected: false, status: "running", deployments: [{ state: "running", url: "http://x" }] }],
-  external: [{ id: "ext-0123456789ab", name: "Analytics", connected: false }],
 };
 
 test("default agent tools require an owner and a same-origin JSON change before touching Workspace", async () => {
@@ -34,7 +33,7 @@ test("default agent tools forward the exact change and return the refreshed list
   };
   const listed = await defaultAgentToolsResponse(new Request(url), owner, send);
   assert.equal(listed.status, 200);
-  assert.deepEqual((await listed.json()).external, tools.external);
+  assert.equal((await listed.json()).apps[0].id, "wordpress");
   const changed = await defaultAgentToolsResponse(post({ revision, id: "wordpress", connect: true }), owner, send);
   assert.equal(changed.status, 200);
   assert.equal((await changed.json()).apps[0].connected, true);
