@@ -41,6 +41,9 @@
     "plans": {
       "$ref": "#/$defs/text_list"
     },
+    "flow": {
+      "$ref": "#/$defs/plan_flow"
+    },
     "integrations": {
       "type": "array",
       "uniqueItems": true,
@@ -371,6 +374,243 @@
         "type": "string",
         "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?![\\s\\S])"
       }
+    },
+    "plan_flow": {
+      "description": "The plan's short flow for the Console: phases of step cards ending at the goal, written by the team lead from the plans. Same format as oma-console/lib/plan-flow/spec.ts; at most 12 steps in all.",
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "phases": {
+          "minItems": 1,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24
+              },
+              "when": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24
+              },
+              "steps": {
+                "minItems": 1,
+                "maxItems": 6,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 28
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 90
+                    },
+                    "agent": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                    },
+                    "tool": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                    },
+                    "glyph": {
+                      "type": "string",
+                      "enum": [
+                        "baseline",
+                        "keywords",
+                        "listening",
+                        "mentions",
+                        "competitors",
+                        "audience",
+                        "trends",
+                        "news",
+                        "ai-answers",
+                        "crawl",
+                        "plan",
+                        "brief",
+                        "query-map",
+                        "goal",
+                        "prospects",
+                        "brand-kit",
+                        "priorities",
+                        "go-no-go",
+                        "schedule",
+                        "draft",
+                        "article",
+                        "script",
+                        "graphic",
+                        "video",
+                        "screen-recording",
+                        "demo",
+                        "clip",
+                        "podcast",
+                        "voiceover",
+                        "post",
+                        "landing-page",
+                        "case-study",
+                        "translation",
+                        "launch-kit",
+                        "slides",
+                        "review",
+                        "approve",
+                        "polish",
+                        "fact-check",
+                        "gate",
+                        "notes",
+                        "blocked",
+                        "publish",
+                        "email",
+                        "scheduled",
+                        "release",
+                        "version",
+                        "deploy",
+                        "submit-url",
+                        "live-link",
+                        "share",
+                        "reply",
+                        "community",
+                        "outreach",
+                        "link-request",
+                        "partners",
+                        "events",
+                        "live",
+                        "reviews",
+                        "support",
+                        "giveaway",
+                        "results",
+                        "growth",
+                        "funnel",
+                        "signups",
+                        "stars",
+                        "clicks",
+                        "experiment",
+                        "speed",
+                        "report",
+                        "revenue",
+                        "re-check",
+                        "fix",
+                        "bug",
+                        "refresh",
+                        "redirect",
+                        "alert",
+                        "security",
+                        "patch",
+                        "archive"
+                      ]
+                    },
+                    "handoff": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 22
+                    },
+                    "repeat": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20
+                    },
+                    "milestone": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 28
+                    },
+                    "chips": {
+                      "maxItems": 4,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20
+                      }
+                    },
+                    "from": {
+                      "maxItems": 12,
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 32
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "text",
+                    "agent"
+                  ],
+                  "additionalProperties": false,
+                  "anyOf": [
+                    {
+                      "required": [
+                        "tool"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "glyph"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "name",
+              "steps"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "goal": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "measures": {
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              }
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "notes": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        }
+      },
+      "required": [
+        "phases",
+        "goal"
+      ],
+      "additionalProperties": false
     }
   }
 }

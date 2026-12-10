@@ -45,7 +45,7 @@ from .channels import ChannelSettingsError, read_channel_settings, update_channe
 from .custom_mcp import MCPCheckError, check_tools
 from . import integration_bindings as bindings
 from . import composio_status, external_mcp, managed_mcp, model_catalog, provider_auth
-from . import default_tools, previews, task_trace, uploads, wordpress_brand
+from . import default_tools, plan_flow, previews, task_trace, uploads, wordpress_brand
 from .dashboard import request_local_dashboard
 from .errors import WorkspaceError, reply_with
 from .kanban_projection import progress_content, progress_task, progress_text, progress_timestamp
@@ -500,7 +500,7 @@ def project(collection, source, directory, record_id=None, *, home):
         return {
             **record, "configuration": campaign_configuration(source), "playbookId": string(data.get("playbook")), "version": string(data.get("version")),
             "orchestrator": string(data.get("orchestrator")), "agentIds": strings(data.get("agents")),
-            "goals": strings(data.get("goals")), "plans": _campaign_plan_steps(data),
+            "goals": strings(data.get("goals")), "plans": _campaign_plan_steps(data), **plan_flow.projection(data),
             **campaign_integrations(data),
             "board": string(data.get("kanban_board_name")) or string(data.get("kanban_board")),
             "installationState": installation, "model": model_name(data.get("model")),
@@ -801,8 +801,8 @@ def update_campaign_plan(root, campaign_id, request):
         document = yaml.load(source)
         if all(document.get(key) == value for key, value in plan.items()):
             return {"revision": current}
-        for key, value in plan.items():
-            document[key] = value
+        plan_flow.drop_if_outgrown(document, plan)
+        document.update(plan)
         output = StringIO()
         yaml.dump(document, output)
         updated = output.getvalue().encode()
