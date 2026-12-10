@@ -20,6 +20,20 @@ function cmsLink(value: string | undefined) {
   return url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url.href : "";
 }
 
+/** What a reply can answer. */
+export const replyTargets = ["post", "comment", "message", "review"] as const;
+export type ReplyTarget = (typeof replyTargets)[number];
+
+/** A handle without its "@", as the platform's own page would print it after one. */
+function handleOf(value: string | undefined) {
+  return (value ?? "").trim().replace(/^@/, "");
+}
+
+/** A time the agent read off the platform, kept only when it is one. */
+function instant(value: string | undefined) {
+  return value && Number.isFinite(Date.parse(value)) ? value : null;
+}
+
 /** Directory listings and product launches share the directory delivery path and its Approvals states. */
 export const submissionKinds = new Set(["directory-listing", "product-launch"]);
 
@@ -78,7 +92,21 @@ const publication = nativeCampaignPublication
       assetId: asset_id, kind, url: httpsLink(url), alt: alt_text ?? "", ...(preview && { preview }),
     })) },
     target: target ? { providerId: target.id, url: value.platform === "wordpress" ? cmsLink(target.url) : httpsLink(target.url),
-      text: target.text ?? "", author: target.name || target.author_name || target.author_handle || "" } : null,
+      text: target.text ?? "", author: target.name || target.author_name || target.author_handle || "",
+      authorName: target.author_name?.trim() ?? "", handle: handleOf(target.author_handle), avatar: httpsLink(target.author_avatar_url),
+      title: target.title?.trim() ?? "", community: target.community?.trim() ?? "", postedAt: instant(target.posted_at),
+      stats: target.stats ?? {},
+      // For a reply to a comment: the post that the comment is under.
+      parent: target.parent ? { providerId: target.parent.id ?? "", url: httpsLink(target.parent.url), title: target.parent.title?.trim() ?? "",
+        authorName: target.parent.author_name?.trim() ?? "", handle: handleOf(target.parent.author_handle),
+        text: target.parent.text ?? "", postedAt: instant(target.parent.posted_at), stats: target.parent.stats ?? {} } : null } : null,
+    // What a reply answers (a post, a comment, a chat message or a review), as its writer said or OMA read from its link.
+    answers: replyTargets.find((kind) => kind === (value.target_type ?? target?.type)) ?? null,
+    /** Why the writer wrote it this way, and what they made sure of, for the reviewer. */
+    rationale: value.rationale?.trim() ?? "",
+    checks: (value.checks ?? []).map((check) => check.trim()).filter(Boolean).slice(0, 6),
+    /** The campaign agent that wrote this revision, such as "demo__responder"; empty from an older oma-agent. */
+    author: value.author ?? "",
     approval: approval ? { approvedBy: approval.by ?? "", approvedAt: approval.at, source: approval.source } : null,
     result: result && "provider_id" in result ? { providerId: result.provider_id,
       url: ["wordpress", "ghost", "listmonk"].includes(value.platform) ? cmsLink(result.url) : httpsLink(result.url),

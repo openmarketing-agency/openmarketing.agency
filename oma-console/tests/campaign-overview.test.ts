@@ -174,9 +174,10 @@ test("shows what needs the reviewer: missing tools, then one deck with the listi
   assert.match(drafts, /aria-selected="true"[^>]*><img src="\/design-system\/logos\/reddit\.svg"[^>]*\/><span>r\/selfhosted<\/span>/);
   assert.match(drafts, /<strong>Reply in r\/selfhosted<\/strong><span class="cmp-pager">[^]*?<span>1 of 3<\/span>/);
   // The reply is drawn as Reddit shows it: under the thread, in its community, from the account's handle.
-  assert.match(drafts, /aria-label="Preview on Reddit"[^]*<strong>r\/selfhosted<\/strong><span>· u\/kdelta<\/span>/);
-  assert.match(drafts, /<strong>u\/presentonai<\/strong> · your reply/);
-  assert.match(drafts, /<button[^>]*class="ds-cushion cmp-act" type="button"><svg[^]*?<\/svg>Edit<\/button>/, "Edit opens the draft in place");
+  assert.match(drafts, /aria-label="Preview on Reddit"[^]*<strong>r\/selfhosted<\/strong><br\/><span class="np-rd-author">kdelta<\/span>/);
+  assert.match(drafts, /<strong>presentonai<\/strong> · your reply/);
+  assert.match(drafts, /<a[^>]*class="ds-cushion cmp-act" href="\/campaigns\/launch\/drafts\/p-reddit"><svg[^]*?<\/svg>Edit<\/a>/,
+    "Edit opens the draft's own editor");
   assert.match(drafts, /<input type="hidden" name="operation" value="approve"\/><input type="hidden" name="revision" value="3"\/>/);
   assert.equal(drafts.match(/class="cmp-dlayer"/g)?.length, 2, "two more drafts stack under the card");
   assert.match(drafts, /href="\/campaigns\/launch\?view=activity"[^>]*>See all activity</);

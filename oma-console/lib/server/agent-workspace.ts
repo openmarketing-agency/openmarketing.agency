@@ -25,6 +25,9 @@ export const publicationScheduleTimestamp = z.iso.datetime({ offset: true });
 const publicationAccount = z.object({
   id: z.string(), name: z.string().optional(), handle: z.string().optional(), avatar_url: z.string().optional(),
 });
+const targetCount = z.number().int().nonnegative().optional();
+/** Counts on the post a reply answers, as the platform showed them when the agent read it. */
+const targetStats = z.object({ score: targetCount, comments: targetCount, shares: targetCount, views: targetCount });
 export const nativeCampaignPublication = z.object({
   id: publicationId, revision: publicationRevision,
   status: z.enum(["pending_approval", "approved", "publishing", "published", "failed"]),
@@ -50,7 +53,15 @@ export const nativeCampaignPublication = z.object({
     preview: z.object({ name: z.string(), version: z.number().int().positive(), file: z.string() }).optional(),
   })).optional() }),
   target: z.object({ id: z.string(), url: z.string().optional(), name: z.string().optional(), author_name: z.string().optional(),
-    author_handle: z.string().optional(), author_avatar_url: z.string().optional(), text: z.string().optional() }).optional(),
+    author_handle: z.string().optional(), author_avatar_url: z.string().optional(), text: z.string().optional(),
+    // What the reply answers, and where: kept as plain strings, so a type a newer oma-agent adds never hides the draft.
+    type: z.string().optional(), title: z.string().optional(), community: z.string().optional(), posted_at: z.string().optional(),
+    stats: targetStats.optional(),
+    parent: z.object({ id: z.string().optional(), url: z.string().optional(), title: z.string().optional(),
+      author_name: z.string().optional(), author_handle: z.string().optional(), text: z.string().optional(),
+      posted_at: z.string().optional(), stats: targetStats.optional() }).optional() }).optional(),
+  target_type: z.string().optional(), rationale: z.string().optional(), checks: z.array(z.string()).optional(),
+  author: z.string().optional(),
   approval: z.object({ revision: publicationRevision, source: z.enum(["human", "automatic"]), by: z.string().nullable(), at: z.string() }).nullable(),
   result: z.object({ provider_id: z.string(), url: z.string().optional(), published_at: z.string() })
     .or(z.object({ error: z.string(), next_step: z.enum(["manual", "wait_for_message", "revise", "reconnect", "already_listed",

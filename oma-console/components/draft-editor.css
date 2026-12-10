@@ -1,0 +1,53 @@
+/* A draft's editor in the Harbor design: the draft in the middle, drawn the way its platform shows it, and the chat
+   with the agent that wrote it on the right. The chat card fills the window's height; its transcript scrolls inside. */
+
+.de { display: grid; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; gap: 28px; padding: 20px 28px 32px; color: var(--ds-ink); }
+.de-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.de-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ds-muted); font-size: 13px; font-weight: 700; }
+.de-crumbs a { color: inherit; text-decoration: none; }
+.de-crumbs a:hover { color: var(--ds-ink); text-decoration: underline; }
+.de-crumbs [aria-current] { color: var(--ds-ink); font-weight: 800; }
+
+.de-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; }
+.de-logo { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 13px; background: #fff;
+  box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.08), 0 6px 12px -8px rgba(10, 37, 48, 0.35); }
+.de-title { flex: 1; min-width: 220px; }
+.de-title h1 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; font-family: var(--ds-display); font-size: 26px; font-weight: 800;
+  letter-spacing: -0.02em; line-height: 1.15; }
+.de-title p { margin: 3px 0 0; color: var(--ds-muted); font-size: 13.5px; font-weight: 700; }
+.de-pill { display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border-radius: 999px;
+  background: radial-gradient(circle at 34% 28%, #ffe3d6 0%, #ffb59a 70%); color: #5a2410; font-family: Figtree, system-ui, sans-serif; font-size: 12.5px;
+  font-weight: 800; letter-spacing: 0; }
+.de-pill[data-status="approved"], .de-pill[data-status="published"] { background: linear-gradient(180deg, #d3f3df 0%, #aee6c4 100%); color: #245a40; }
+.de-pill[data-status="failed"] { background: #fdecec; color: #a3262d; }
+.de-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-left: auto; }
+.de-acts .qb { display: inline-flex; align-items: center; gap: 5px; }
+.de-account { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0; font-size: 13px; }
+.de-account label { font-weight: 800; }
+.de-account .ds-input { width: auto; height: 38px; }
+.de-main > .ds-problem { margin: 0; }
+.de-main > .flash a { margin-left: auto; color: #245a40; font-weight: 800; }
+
+.de-hint { display: inline-flex; align-items: center; align-self: center; gap: 7px; height: 30px; margin: 0; padding: 0 13px; border-radius: 999px;
+  background: var(--ds-well); color: var(--ds-muted); font-size: 12.5px; font-weight: 800; box-shadow: inset 0 1px 2px rgba(10, 37, 48, 0.08); }
+.de-stage { display: flex; flex-direction: column; align-items: stretch; width: 100%; max-width: 640px; margin: 0 auto; }
+.de-stage[data-shape="newsletter"], .de-stage[data-shape="article"], .de-stage[data-shape="video"] { max-width: 760px; }
+.de-stage > .np { box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.1), 0 30px 46px -30px rgba(10, 37, 48, 0.5); }
+.de-stage .publication-editor { padding: 18px; border-radius: 20px; background: #fff; box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.08); }
+.de-checks { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.de-count { display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 999px; background: var(--ds-well); color: var(--ds-muted);
+  font-size: 12.5px; font-weight: 800; }
+.de-count[data-over] { background: #fdecec; color: #a3262d; }
+
+.de-chat { position: sticky; top: 16px; box-sizing: border-box; height: min(820px, calc(100dvh - 32px)); min-height: 520px; border-radius: 24px; background: #fff;
+  box-shadow: inset 0 -2px 0 rgba(10, 37, 48, 0.03), 0 14px 28px -20px rgba(10, 37, 48, 0.28), 0 2px 6px -3px rgba(10, 37, 48, 0.1), 0 0 0 1px rgba(10, 37, 48, 0.05); }
+.de-chat > * { position: absolute; inset: 16px 18px; }
+
+@media (max-width: 1100px) {
+  .de { grid-template-columns: minmax(0, 1fr); padding: 16px 18px 24px; }
+  .de-chat { position: relative; top: auto; height: 600px; }
+}
+@media (max-width: 640px) {
+  .de-acts { width: 100%; margin-left: 0; }
+  .de-acts .cb.pri { margin-left: auto; }
+}

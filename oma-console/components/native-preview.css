@@ -1,4 +1,4 @@
-/* Drafts as their platform draws them. Each look follows its platform's type and spacing inside one white card. */
+/* Drafts as their platform draws them. Each look follows its platform's type, colours and spacing inside one card. */
 
 .np {
   overflow: hidden;
@@ -8,12 +8,43 @@
   color: #0f1419;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 15px;
-  line-height: normal;
+  line-height: 1.4;
   overflow-wrap: anywhere;
   text-align: left;
 }
 .np p, .np h3 { margin: 0; }
 .np-link { color: #1d9bf0; }
+
+/* Words the reviewer can click and change in the draft editor. The box keeps the platform's type, so these come
+   first and each look's own rules set the size. */
+.np-edit-area {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  outline: 2px solid #0a6e7e;
+  outline-offset: 3px;
+  background: rgba(10, 110, 126, 0.05);
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  resize: none;
+  white-space: pre-wrap;
+}
+.np-edit {
+  border-radius: 6px;
+  outline: 1.5px dashed transparent;
+  outline-offset: 3px;
+  cursor: text;
+  transition: outline-color 0.15s ease, background 0.15s ease;
+}
+.np-edit:hover { outline-color: rgba(10, 110, 126, 0.5); background: rgba(10, 110, 126, 0.04); }
+.np-edit:focus-visible { outline: 2px solid #0a6e7e; }
+.np-edit-empty { color: #8a969b; font-style: italic; font-weight: 500; }
 
 .np-mark { display: block; flex: none; width: auto; max-width: 24px; }
 .np-mark-any { color: #6b7a80; }
@@ -24,6 +55,11 @@
 .np-tile[data-tone="facebook"] { border-radius: 50%; background: #1877f2; font-size: inherit; }
 .np-tile[data-tone="slack"] { background: #4a154b; }
 .np-tile[data-tone="email"] { background: #2e5262; }
+.np-tile[data-tone="hacker-news"] { border-radius: 3px; background: #ff6600; }
+.np-tile[data-tone="threads"] { background: #000; }
+.np-tile[data-tone="bluesky"] { background: #1083fe; }
+.np-tile[data-tone="telegram"] { border-radius: 50%; background: #2aabee; }
+.np-tile[data-tone="pinterest"] { border-radius: 50%; background: #e60023; }
 
 .np-face {
   display: inline-grid;
@@ -38,7 +74,13 @@
 }
 .np-face[data-square] { border-radius: 8px; }
 .np-face img { width: 100%; height: 100%; object-fit: cover; }
-.np-face-blank { background: linear-gradient(135deg, #cfd9de, #aab8c2); }
+.np-face-other { color: #0a2530; }
+.np-face-other[data-tone="peach"] { background: linear-gradient(135deg, #ffd6c6, #f39a78); }
+.np-face-other[data-tone="sky"] { background: linear-gradient(135deg, #d8ecff, #8cc4f5); }
+.np-face-other[data-tone="mint"] { background: linear-gradient(135deg, #d3f3df, #8fd9ad); }
+.np-face-other[data-tone="lilac"] { background: linear-gradient(135deg, #ece6ff, #b9a8f2); }
+.np-face-other[data-tone="sun"] { background: linear-gradient(135deg, #fff0bf, #f4cc5e); }
+.np-face-other[data-tone="sand"] { background: linear-gradient(135deg, #f4ede4, #dcc9b2); }
 
 .np-media { display: grid; gap: 2px; overflow: hidden; border-radius: 16px; box-shadow: 0 0 0 1px #cfd9de; }
 .np-media[data-count="2"], .np-media[data-count="3"], .np-media[data-count="4"] { grid-template-columns: 1fr 1fr; }
@@ -53,122 +95,300 @@
 .np-fold-more:hover { text-decoration: underline; }
 .np-act { display: inline-flex; align-items: center; gap: 6px; }
 
-/* X: a reply hangs off the post it answers by a grey thread line. */
-.np-x-row { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 0 16px 14px; }
-.np-x-row:first-child { padding-top: 14px; }
-.np-x-row[data-parent] { padding-bottom: 6px; }
-.np-x-rail { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.np-x-rail i { flex: 1; width: 2px; min-height: 12px; background: #cfd9de; }
-.np-x-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.np-x-row[data-parent] .np-x-body { padding-bottom: 12px; }
-.np-x-who { overflow: hidden; color: #536471; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
-.np-x-who strong { color: #0f1419; font-weight: 700; }
-.np-x-replying { color: #536471; font-size: 14px; }
-.np-x-text { font-size: 15px; line-height: 21px; white-space: pre-wrap; }
-.np-x-media { margin-top: 8px; }
-.np-x-acts { display: flex; gap: 40px; padding-top: 6px; color: #536471; font-size: 13px; }
+/* X, Threads, Bluesky and Mastodon: posts joined by a grey rail, a reply hanging under the post it answers. */
+.np-mb { width: 100%; max-width: 600px; margin-inline: auto; font-family: -apple-system, "Segoe UI", system-ui, Roboto, sans-serif; }
+.np-mb-row { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 0 16px 12px; }
+.np-mb-row:first-child { padding-top: 14px; }
+.np-mb-row[data-parent] { padding-bottom: 4px; }
+.np-mb-rail { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.np-mb-rail i { flex: 1; width: 2px; min-height: 14px; border-radius: 1px; background: #cfd9de; }
+.np-mb-who { overflow: hidden; color: #536471; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.np-mb-who strong { color: #0f1419; font-weight: 700; }
+.np-mb-replying { display: block; color: #536471; font-size: 15px; }
+.np-mb-text { margin-top: 2px; font-size: 15px; line-height: 20px; white-space: pre-wrap; }
+.np-mb-media { margin-top: 12px; }
+.np-mb-acts { display: flex; justify-content: space-between; max-width: 440px; margin-top: 10px; color: #536471; font-size: 13px; }
+.np-mb-acts .np-act { gap: 4px; }
+.np-mb-end { display: inline-flex; gap: 14px; }
+.np-mb[data-app="threads"] { color: #000; }
+.np-mb[data-app="threads"] .np-mb-acts { justify-content: flex-start; gap: 18px; color: #000; }
+.np-mb[data-app="threads"] .np-link { color: #0095f6; }
+.np-mb[data-app="bluesky"] .np-link { color: #1083fe; }
+.np-mb[data-app="bluesky"] .np-mb-who strong, .np-mb[data-app="mastodon"] .np-mb-who strong { font-weight: 600; }
+.np-mb[data-app="mastodon"] .np-link { color: #6364ff; }
 
-/* Reddit: the thread on top, the reply under it on a faint band with the comment rail. */
-.np-reddit { color: #0f1a1c; }
-.np-reddit-post { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; }
-.np-reddit-meta { display: flex; align-items: center; gap: 8px; color: #576f76; font-size: 12px; }
-.np-reddit-meta strong { color: #0f1a1c; }
-.np-reddit-post h3 { font-size: 17px; font-weight: 700; line-height: 1.3; }
-.np-reddit-thread { color: #2a3c42; font-size: 14px; line-height: 21px; }
-.np-reddit-post .np-fold-text { color: #2a3c42; font-size: 14px; line-height: 21px; }
-.np-reddit-reply { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 10px; padding: 12px 16px 14px; border-top: 1px solid #edeff1; background: #fafbfb; }
-.np-reddit-rail { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.np-reddit-rail i { flex: 1; width: 2px; border-radius: 2px; background: #e5ebee; }
-.np-reddit-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.np-reddit-who { color: #576f76; font-size: 12px; }
-.np-reddit-who strong { color: #0f1a1c; }
-.np-reddit-text { font-size: 14px; line-height: 1.55; white-space: pre-wrap; }
-.np-reddit-acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.np-reddit-acts span { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px; background: #e5ebee;
-  font-size: 12px; font-weight: 700; }
+/* Reddit: the post in its subreddit, comments on a rail, a reply nested under the comment it answers. */
+.np-rd { color: #0f1a1c; font-family: "IBM Plex Sans", -apple-system, system-ui, sans-serif; font-size: 14px; }
+.np-rd .np-link { color: #0045ac; }
+.np-rd-bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid #e5ebee; font-size: 13px; }
+.np-rd-search { display: flex; flex: 1; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 999px; background: #e5ebee; color: #576f76; }
+.np-rd-create { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.np-rd-me { width: 28px; height: 28px; border-radius: 50%; background: linear-gradient(135deg, #ff4500, #ffb000); }
+.np-rd-post { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px 12px; }
+.np-rd-meta { display: flex; align-items: center; gap: 8px; color: #576f76; font-size: 12px; line-height: 1.35; }
+.np-rd-meta strong { color: #0f1a1c; font-weight: 600; }
+.np-rd-sub { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #0045ac; color: #fff; font-size: 13px; font-weight: 800; }
+.np-rd-join { display: inline-flex; align-items: center; height: 28px; margin-left: auto; padding: 0 12px; border-radius: 999px; background: #0a449b; color: #fff; font-size: 12px; font-weight: 600; }
+.np-rd-title { color: #0f1a1c; font-size: 20px; font-weight: 600; line-height: 26px; }
+.np-rd-text { font-size: 14px; line-height: 21px; white-space: pre-wrap; }
+.np-rd-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.np-rd-pill { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 999px; background: #e5ebee; color: #0f1a1c; font-size: 12px; font-weight: 600; }
+.np-rd-join-box { display: flex; align-items: center; height: 40px; margin: 0 16px 10px; padding: 0 16px; border-radius: 999px; box-shadow: inset 0 0 0 1px #c9d4d8; color: #576f76; }
+.np-rd-sort { display: flex; align-items: center; gap: 6px; padding: 0 16px 8px; color: #576f76; font-size: 12px; }
+.np-rd-sort b { color: #0f1a1c; }
+.np-rd-sort span { display: inline-flex; align-items: center; gap: 6px; height: 30px; margin-left: 12px; padding: 0 12px; border-radius: 999px; box-shadow: inset 0 0 0 1px #c9d4d8; }
+.np-rd-comments { padding: 2px 16px 14px; border-top: 1px solid #edf1f3; }
+.np-rd-comment { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 8px; padding-top: 12px; }
+.np-rd-crail { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.np-rd-crail i { flex: 1; width: 1px; background: #d7dfe2; }
+.np-rd-cbody { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.np-rd-who { color: #576f76; font-size: 12px; }
+.np-rd-who strong { color: #0f1a1c; font-weight: 600; }
+.np-rd-cacts { display: flex; align-items: center; gap: 14px; color: #576f76; font-size: 12px; font-weight: 600; }
+.np-rd-cacts span { display: inline-flex; align-items: center; gap: 4px; }
 
-/* LinkedIn and Facebook: a feed card with the author on top and the reactions underneath. */
-.np-feed { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; }
-.np-feed-head { display: flex; align-items: center; gap: 8px; padding: 0 16px; }
-.np-feed-head > div { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.np-feed-head strong { font-size: 14px; font-weight: 600; }
-.np-feed-head > div > span { display: inline-flex; align-items: center; gap: 4px; color: #666; font-size: 12px; }
-.np-feed-more { flex: none; color: #666; }
-.np-feed-context { padding: 0 16px; color: #666; font-size: 13px; }
-.np-feed-title { padding: 0 16px; font-size: 16px; font-weight: 700; }
-.np-feed-text { padding: 0 16px; }
-.np-feed-text .np-fold-text { font-size: 14px; line-height: 20px; }
-.np-feed-text .np-fold-more { color: #666; font-size: 14px; }
-.np-feed-media { border-radius: 0; box-shadow: none; }
-.np-feed-acts { display: flex; justify-content: space-around; padding: 4px 8px 6px; border-top: 1px solid #e8e8e8; color: #666; font-size: 14px; font-weight: 600; }
-.np-feed-acts .np-act { padding: 8px 10px; }
-.np-linkedin { font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; color: rgba(0, 0, 0, 0.9); }
+/* LinkedIn and Facebook: a feed card, then its comments with the composer and the sort above them. */
+.np-fd { width: 100%; max-width: 555px; margin-inline: auto; }
+.np-fd-post { display: flex; flex-direction: column; }
+.np-fd-head { display: flex; align-items: flex-start; gap: 8px; padding: 12px 16px 6px; }
+.np-fd-head > div { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.np-fd-head strong { font-size: 14px; font-weight: 600; }
+.np-fd-head > div > span { display: inline-flex; align-items: center; gap: 4px; color: rgba(0, 0, 0, 0.6); font-size: 12px; }
+.np-fd-in { font-weight: 600; }
+.np-fd-follow { display: inline-flex; flex: none; align-items: center; gap: 2px; color: #0a66c2; font-size: 14px; font-weight: 600; }
+.np-fd-more { flex: none; color: #5e5e5e; }
+.np-fd-title { padding: 0 16px 6px; font-size: 16px; font-weight: 700; }
+.np-fd-text { padding: 2px 16px 10px; font-size: 14px; line-height: 20px; white-space: pre-wrap; }
+.np-fd-media { margin: 0 0 6px; border-radius: 0; box-shadow: none; }
+.np-fd-counts { display: flex; justify-content: space-between; gap: 8px; padding: 4px 16px 8px; color: rgba(0, 0, 0, 0.6); font-size: 12px; }
+.np-fd-reacts { display: inline-flex; align-items: center; }
+.np-fd-reacts i { width: 16px; height: 16px; margin-right: -4px; border-radius: 50%; box-shadow: 0 0 0 1.5px #fff; }
+.np-fd-reacts i[data-r="like"] { background: #378fe9; }
+.np-fd-reacts i[data-r="love"] { background: #df704d; }
+.np-fd-reacts i[data-r="clap"] { background: #6dae4f; }
+.np-fd-reacts i:last-of-type { margin-right: 6px; }
+.np-fd-acts { display: flex; justify-content: space-around; gap: 4px; margin: 0 12px; padding: 2px 0; border-top: 1px solid #e8e8e8; color: rgba(0, 0, 0, 0.6); font-size: 14px; font-weight: 600; }
+.np-fd-acts .np-act { padding: 10px 8px; }
+.np-fd-comments { display: flex; flex-direction: column; gap: 10px; padding: 8px 16px 14px; }
+.np-fd-compose { display: flex; align-items: center; gap: 8px; }
+.np-fd-compose span { display: flex; flex: 1; align-items: center; height: 38px; padding: 0 14px; border-radius: 999px; box-shadow: inset 0 0 0 1px #8c8c8c; color: rgba(0, 0, 0, 0.6); font-size: 14px; }
+.np-fd-sort { display: inline-flex; align-items: center; gap: 2px; color: rgba(0, 0, 0, 0.6); font-size: 12px; font-weight: 600; }
+.np-fd-comment { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+.np-fd-cbody { min-width: 0; }
+.np-fd-bubble { padding: 8px 12px; border-radius: 0 8px 8px 8px; background: #f2f2f2; }
+.np-fd-cwho { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.np-fd-cwho strong { font-weight: 600; }
+.np-fd-cwho span { color: rgba(0, 0, 0, 0.6); font-size: 12px; }
+.np-fd-ctext { margin-top: 4px; font-size: 14px; line-height: 20px; white-space: pre-wrap; }
+.np-fd-cacts { display: inline-flex; gap: 8px; margin: 4px 0 0 4px; color: rgba(0, 0, 0, 0.6); font-size: 12px; font-weight: 600; }
+.np-fd-cacts i { color: #c4c4c4; font-style: normal; }
+.np-fd-nested { margin-left: 48px; }
+.np-linkedin { color: rgba(0, 0, 0, 0.9); font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
 .np-linkedin .np-link { color: #0a66c2; font-weight: 600; }
-.np-facebook { color: #050505; }
-.np-facebook .np-feed-head strong { font-size: 15px; }
-.np-facebook .np-feed-text .np-fold-text { font-size: 15px; line-height: 20px; }
-.np-facebook .np-link { color: #385898; }
-.np-facebook .np-feed-acts { color: #65676b; font-size: 15px; }
+.np-facebook { color: #050505; font-family: "Segoe UI Historic", "Segoe UI", Helvetica, Arial, sans-serif; }
+.np-facebook .np-link { color: #0064d1; }
+.np-facebook .np-fd-head strong { font-size: 15px; }
+.np-facebook .np-fd-head > div > span { color: #65676b; font-size: 13px; }
+.np-facebook .np-fd-text { font-size: 15px; }
+.np-facebook .np-fd-acts { border-top-color: #ced0d4; color: #65676b; }
+.np-facebook .np-fd-compose span { background: #f0f2f5; box-shadow: none; }
+.np-facebook .np-fd-bubble { border-radius: 18px; background: #f0f2f5; }
+.np-facebook .np-fd-cwho { font-size: 13px; }
+.np-facebook .np-fd-ctext { margin-top: 1px; font-size: 15px; }
+.np-facebook .np-fd-cacts { margin-left: 12px; color: #65676b; font-weight: 700; }
+.np-facebook .np-fd-cacts span { margin-right: 4px; font-weight: 400; }
+.np-facebook .np-fd-nested { margin-left: 40px; }
 
-/* Instagram: a square photo between the handle and the caption. */
-.np-instagram { color: #000; font-size: 14px; }
+/* Instagram: the photo or carousel between the handle and the caption; comments under the post. */
+.np-ig { width: 100%; max-width: 470px; margin-inline: auto; color: #000; font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; font-size: 14px; }
+.np-ig .np-link { color: #00376b; }
 .np-ig-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
-.np-ig-head strong { flex: 1; font-size: 14px; font-weight: 600; }
-.np-ig-ring { display: inline-grid; padding: 2px; border-radius: 50%; background: linear-gradient(45deg, #feda75, #fa7e1e, #d62976, #962fbf, #4f5bd5); }
+.np-ig-head strong { font-weight: 600; }
+.np-ig-more { margin-left: auto; }
+.np-ig-ring { display: inline-flex; padding: 2px; border-radius: 50%; background: conic-gradient(#feda75, #fa7e1e, #d62976, #962fbf, #4f5bd5, #feda75); }
 .np-ig-ring .np-face { box-shadow: 0 0 0 2px #fff; }
-.np-ig-photo { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: #efefef; }
-.np-ig-empty { display: grid; place-content: center; justify-items: center; gap: 8px; color: #8e8e8e; font-size: 13px; font-weight: 600; }
-.np-ig-acts { display: flex; gap: 14px; padding: 10px 12px 6px; }
+.np-ig-frame { position: relative; }
+.np-ig-photo { display: block; width: 100%; aspect-ratio: 1; background: #efefef; object-fit: cover; }
+.np-ig-theirs { aspect-ratio: 4 / 3; background: linear-gradient(135deg, #f2e7dc, #e7d8f2); }
+.np-ig-empty { display: grid; place-items: center; align-content: center; gap: 8px; color: #737373; }
+.np-ig-count { position: absolute; top: 12px; right: 12px; padding: 4px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.7); color: #fff; font-size: 12px; font-weight: 600; }
+.np-ig-step { position: absolute; top: 50%; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.88); color: #262626; cursor: pointer; transform: translateY(-50%); }
+.np-ig-step[data-side="left"] { left: 10px; }
+.np-ig-step[data-side="right"] { right: 10px; }
+.np-ig-acts { position: relative; display: flex; align-items: center; gap: 14px; padding: 10px 12px 6px; }
+.np-ig-dots { position: absolute; left: 50%; display: inline-flex; gap: 4px; transform: translateX(-50%); }
+.np-ig-dots i { width: 6px; height: 6px; border-radius: 50%; background: #c7c7c7; }
+.np-ig-dots i[data-on] { background: #0095f6; }
 .np-ig-save { margin-left: auto; }
-.np-ig-caption { padding: 0 12px 12px; }
-.np-ig-caption .np-fold-text { line-height: 18px; }
-.np-ig-caption strong { font-weight: 600; }
-.np-instagram .np-link { color: #00376b; }
-.np-ig-caption .np-fold-more { color: #737373; font-weight: 400; }
+.np-ig-likes { padding: 0 12px; font-weight: 600; }
+.np-ig-caption { padding: 2px 12px 12px; line-height: 18px; }
+.np-ig-caption > strong { font-weight: 600; }
+.np-ig-words { display: inline; white-space: pre-wrap; }
+.np-ig-caption .np-edit-area { display: block; margin-top: 6px; }
+.np-ig-all { padding: 0 12px 10px; color: #737373; }
+.np-ig-comments { display: flex; flex-direction: column; gap: 14px; padding: 10px 12px 14px; border-top: 1px solid #efefef; }
+.np-ig-comment { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px; }
+.np-ig-cline { line-height: 18px; }
+.np-ig-cline strong { font-weight: 600; }
+.np-ig-cacts { display: inline-flex; gap: 12px; margin-top: 4px; color: #737373; font-size: 12px; font-weight: 600; }
+.np-ig-cheart { margin-top: 6px; color: #737373; }
+.np-ig-nested { margin-left: 40px; }
 
-/* Discord and Slack: one message in the channel. */
-.np-chat { padding: 12px 16px 14px; }
-.np-chat-quote { margin-bottom: 8px; padding-left: 10px; border-left: 4px solid #d4d7dc; color: #5c5e66; font-size: 14px; white-space: pre-wrap; }
-.np-chat-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
-.np-chat-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* YouTube: the player, its title and description, then the comments; TikTok: a phone-sized video with its caption. */
+.np-yt { color: #0f0f0f; font-family: Roboto, Arial, sans-serif; font-size: 14px; }
+.np-yt .np-link { color: #065fd4; }
+.np-yt-player { position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 9; background: #0f0f0f; }
+.np-yt-player img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.np-yt-play { position: relative; display: grid; place-items: center; width: 64px; height: 44px; border-radius: 12px; background: rgba(15, 15, 15, 0.78); color: #fff; }
+.np-yt-bar { position: absolute; right: 12px; bottom: 10px; left: 12px; height: 3px; background: rgba(255, 255, 255, 0.3); }
+.np-yt-bar i { display: block; width: 32%; height: 100%; background: #f00; }
+.np-yt-info { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 16px; }
+.np-yt-title { font-size: 18px; font-weight: 700; line-height: 26px; }
+.np-yt-channel { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.np-yt-cname strong { font-size: 15px; font-weight: 600; }
+.np-yt-sub { display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border-radius: 999px; background: #0f0f0f; color: #fff; font-weight: 600; }
+.np-yt-pills { display: inline-flex; gap: 8px; margin-left: auto; }
+.np-yt-pills > span { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 999px; background: #f2f2f2; font-weight: 600; }
+.np-yt-pills i { width: 1px; height: 20px; background: #ccc; }
+.np-yt-desc { padding: 12px; border-radius: 12px; background: #f2f2f2; line-height: 20px; }
+.np-yt-desc strong { display: block; font-weight: 600; }
+.np-yt-words, .np-yt-ctext { white-space: pre-wrap; }
+.np-yt-chead { display: flex; align-items: center; gap: 28px; margin-top: 6px; }
+.np-yt-chead strong { font-size: 20px; font-weight: 700; }
+.np-yt-chead span { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.np-yt-add { display: flex; align-items: center; gap: 14px; }
+.np-yt-add span { flex: 1; padding-bottom: 4px; border-bottom: 1px solid #ccc; color: #606060; }
+.np-yt-comment { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; }
+.np-yt-cwho { display: flex; gap: 6px; font-size: 13px; }
+.np-yt-cwho strong { font-weight: 500; }
+.np-yt-cwho span { color: #606060; font-size: 12px; }
+.np-yt-ctext { margin-top: 2px; line-height: 20px; }
+.np-yt-cacts { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; }
+.np-yt-cacts b { margin-left: 10px; font-weight: 600; }
+.np-yt-replies { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; color: #065fd4; font-weight: 600; }
+.np-yt-nested { margin-top: 10px; }
+.np-tt { display: flex; justify-content: center; background: transparent; box-shadow: none; }
+.np-tt-phone { position: relative; width: 300px; aspect-ratio: 9 / 16; overflow: hidden; border-radius: 18px; background: linear-gradient(160deg, #1f1f1f, #000); color: #fff; }
+.np-tt-phone img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.np-tt-side { position: absolute; right: 10px; bottom: 130px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+.np-tt-caption { position: absolute; right: 64px; bottom: 16px; left: 12px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
+.np-tt-words { line-height: 18px; white-space: pre-wrap; }
+.np-tt-sound { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.np-tt .np-edit-area { background: rgba(0, 0, 0, 0.45); }
+
+/* Hacker News: the orange bar, the story, and comments indented by depth. */
+.np-hn { border-radius: 10px; background: #f6f6ef; color: #000; font-family: Verdana, Geneva, sans-serif; font-size: 13.3px; }
+.np-hn-bar { display: flex; align-items: center; gap: 6px; padding: 3px; background: #ff6600; }
+.np-hn-y { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid #fff; color: #fff; font-size: 12px; font-weight: 700; }
+.np-hn-story { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px 8px; }
+.np-hn-title > span[aria-hidden], .np-hn-sub > span[aria-hidden] { color: #9a9a9a; }
+.np-hn-site, .np-hn-sub { color: #828282; font-size: 10.7px; }
+.np-hn-text { margin-top: 6px; font-size: 13.3px; line-height: 1.4; }
+.np-hn-text p + p { margin-top: 8px; }
+.np-hn-comments { display: flex; flex-direction: column; gap: 14px; padding: 4px 12px 14px; }
+.np-hn-comment[data-depth="1"] { margin-left: 40px; }
+.np-hn-reply { display: inline-block; margin-top: 6px; font-size: 10.7px; text-decoration: underline; }
+.np-hn .np-edit-area { background: #fff; }
+
+/* Discord, Slack, Telegram and WhatsApp: the channel, the message answered, then ours. */
+.np-chat { font-family: "gg sans", "Noto Sans", system-ui, sans-serif; font-size: 15px; }
+.np-chat-top { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-bottom: 1px solid #e2e2e2; }
+.np-chat-tools { display: inline-flex; align-items: center; gap: 14px; margin-left: auto; }
+.np-chat-search { display: inline-flex; align-items: center; gap: 30px; height: 24px; padding: 0 6px; border-radius: 4px; font-size: 13px; }
+.np-chat-log { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 16px; }
+.np-chat-msg { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; }
+.np-chat-replying { grid-column: 2; display: flex; overflow: hidden; align-items: center; gap: 6px; font-size: 13px; opacity: 0.8; text-overflow: ellipsis; white-space: nowrap; }
+.np-chat-replying + .np-face { grid-row: 2; }
+.np-chat-body { min-width: 0; }
 .np-chat-who { display: flex; align-items: baseline; gap: 8px; }
-.np-chat-who span { color: #5c5e66; font-size: 12px; }
-.np-chat-text { white-space: pre-wrap; }
-.np-discord { color: #313338; font-family: "gg sans", "Noto Sans", system-ui, sans-serif; }
-.np-discord .np-chat-who strong { color: #060607; font-size: 16px; font-weight: 600; }
-.np-discord .np-chat-text { font-size: 16px; line-height: 1.375; }
-.np-discord .np-link { color: #006ce7; }
-.np-slack { color: #1d1c1d; font-family: Lato, system-ui, sans-serif; }
-.np-slack .np-chat-who strong { font-size: 15px; font-weight: 900; }
-.np-slack .np-chat-who span { color: #616061; }
-.np-slack .np-chat-text { font-size: 15px; line-height: 1.4667; }
+.np-chat-who strong { font-weight: 600; }
+.np-chat-who span { font-size: 12px; opacity: 0.7; }
+.np-chat-text { margin-top: 2px; line-height: 1.375; white-space: pre-wrap; }
+.np-discord { background: #313338; color: #dbdee1; }
+.np-discord .np-chat-top { border-color: #1f2023; color: #f2f3f5; }
+.np-discord .np-chat-search { background: #1e1f22; color: #949ba4; }
+.np-discord .np-chat-who strong { color: #f2f3f5; }
+.np-discord .np-link { color: #00a8fc; }
+.np-discord .np-edit-area { background: rgba(255, 255, 255, 0.05); }
+.np-slack { color: #1d1c1d; font-family: Lato, "Slack-Lato", system-ui, sans-serif; }
+.np-slack .np-chat-search { background: #f4f4f4; color: #616061; }
+.np-slack .np-chat-who strong { font-weight: 900; }
 .np-slack .np-link { color: #1264a3; }
+.np-telegram, .np-whatsapp { background: #e7ebe0; }
+.np-telegram .np-chat-top, .np-whatsapp .np-chat-top { background: #fff; }
+.np-telegram .np-chat-body, .np-whatsapp .np-chat-body { padding: 6px 10px 8px; border-radius: 12px; background: #fff; box-shadow: 0 1px 1px rgba(0, 0, 0, 0.12); }
+.np-telegram .np-chat-msg[data-ours] .np-chat-body { background: #effdde; }
+.np-whatsapp .np-chat-msg[data-ours] .np-chat-body { background: #d9fdd3; }
+.np-telegram .np-link { color: #168acd; }
 
-/* Email: the sender, the subject, then the message. */
-.np-email-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px 0; }
-.np-email-head > div { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.np-email-head strong { font-size: 14px; }
-.np-email-head > div > span, .np-email-when { color: #5f6368; font-size: 12px; }
-.np-email-when { flex: none; }
-.np-email-subject { padding: 12px 18px 0; font-size: 20px; font-weight: 600; line-height: 1.3; }
-.np-email-body { padding: 10px 18px 16px; }
-.np-email-body .np-fold-text { white-space: normal; }
+/* A newsletter: when and how it goes, how it shows in an inbox, then the email on desktop or phone. */
+.np-mail-wrap { display: flex; flex-direction: column; gap: 12px; }
+.np-mail-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.np-chip { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px; border-radius: 10px; background: #f4f2ee; box-shadow: inset 0 1px 2px rgba(10, 37, 48, 0.08); color: #3e4d53; font-size: 13px; font-weight: 800; white-space: nowrap; }
+.np-seg { display: inline-flex; gap: 3px; margin-left: auto; padding: 4px; border-radius: 13px; background: #f4f2ee; box-shadow: inset 0 1px 2px rgba(10, 37, 48, 0.1); }
+.np-seg button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 0; border-radius: 9px; background: transparent; color: #56656b; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.np-seg button[aria-pressed="true"] { background: #fff; color: #0a2530; box-shadow: 0 3px 8px -4px rgba(10, 37, 48, 0.45), 0 0 0 1px rgba(10, 37, 48, 0.05); }
+.np-inbox { overflow: hidden; border-radius: 16px; background: #fff; box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.1), 0 22px 40px -30px rgba(10, 37, 48, 0.55); font-family: Roboto, Arial, sans-serif; }
+.np-inbox-head { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 16px; border-bottom: 1px solid #e6e9ef; background: #f6f8fc; color: #444746; font-size: 13px; }
+.np-inbox-head strong { color: #1f1f1f; }
+.np-inbox-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 12px; height: 44px; padding: 0 16px; border-top: 1px solid #f1f3f4; color: #5f6368; font-size: 14px; }
+.np-inbox-head + .np-inbox-row { border-top: 0; }
+.np-inbox-row[data-ours] { background: #e8f0fe; box-shadow: inset 3px 0 0 #0a6e7e; color: #1f1f1f; }
+.np-inbox-from, .np-inbox-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-inbox-row[data-ours] .np-inbox-from, .np-inbox-row[data-ours] b { color: #1f1f1f; font-weight: 700; }
+.np-inbox-row i { display: block; height: 8px; border-radius: 4px; background: #eceff1; }
+.np-inbox-row i:first-child { width: 70%; }
+.np-inbox-row i:last-child { width: 55%; }
+.np-email { display: flex; justify-content: center; padding: 18px; border-radius: 16px; background: #f4f2ee; box-shadow: inset 0 1px 3px rgba(10, 37, 48, 0.1); }
+.np-email-frame { overflow: hidden; width: 600px; max-width: 100%; border-radius: 10px; background: #fff; box-shadow: 0 0 0 1px rgba(10, 37, 48, 0.08); color: #1f2a2e; }
+.np-email[data-phone] .np-email-frame { width: 375px; border-radius: 30px; box-shadow: 0 0 0 10px #0f1a1c, 0 30px 50px -30px rgba(0, 0, 0, 0.7); }
+.np-email-head { display: flex; flex-direction: column; gap: 6px; padding: 14px 20px; border-bottom: 1px solid #eeeae4; font-family: Roboto, Arial, sans-serif; }
+.np-email-subject { color: #1f1f1f; font-size: 20px; font-weight: 500; line-height: 1.3; }
+.np-email-from { display: inline-flex; align-items: center; gap: 6px; color: #5f6368; font-size: 12.5px; }
+.np-email-body { padding: 18px 28px; }
+.np-email[data-phone] .np-email-body { padding: 16px 18px; }
+.np-email-body.np-edit-area, .np-blog-body.np-edit-area { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px; line-height: 1.6; }
+.np-email-foot { padding: 18px 28px 24px; background: #faf8f5; color: #80868b; font-family: Roboto, Arial, sans-serif; font-size: 12px; line-height: 1.6; text-align: center; }
+.np-prose.doc-prose { max-width: none; color: #374151; font-family: Georgia, "Times New Roman", serif; font-size: 16px; line-height: 1.55; }
+.np-email .np-prose.doc-prose { color: #1f2a2e; font-size: 16.5px; line-height: 1.6; }
 
 /* A blog article or a directory page in a browser window. */
 .np-blog-bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: #f1f3f4; }
-.np-blog-bar i { width: 9px; height: 9px; flex: none; border-radius: 50%; background: #d5d9dc; }
+.np-blog-bar i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #d5d9dc; }
 .np-blog-bar span { flex: 1; overflow: hidden; height: 24px; margin-left: 6px; padding: 0 10px; border-radius: 999px; background: #fff; color: #5f6368;
   font-size: 12px; line-height: 24px; text-overflow: ellipsis; white-space: nowrap; }
-.np-blog-cover { display: block; width: 100%; height: 170px; object-fit: cover; }
-.np-blog-page { display: flex; flex-direction: column; gap: 8px; padding: 18px 24px 22px; }
+.np-blog-site { padding: 14px 28px; border-bottom: 1px solid #eee; font-size: 17px; }
+.np-blog-page { display: flex; flex-direction: column; gap: 12px; padding: 22px 28px 26px; }
 .np-blog-eyebrow { color: #6b7280; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-.np-blog-page h3 { font-family: Georgia, "Times New Roman", serif; font-size: 26px; font-weight: 700; line-height: 1.2; }
+.np-blog-title { color: #111; font-family: var(--ds-display, system-ui); font-size: 30px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.12; }
+.np-blog-byline { display: flex; align-items: center; gap: 10px; color: #6b7280; font-size: 13px; }
+.np-blog-byline b { display: block; color: #111; font-size: 14px; }
+.np-blog-cover { display: block; width: 100%; max-height: 300px; border-radius: 10px; object-fit: cover; }
 .np-blog-body .np-fold-text { white-space: normal; }
-.np-blog-foot { color: #6b7280; font-size: 13px; }
-.np-prose.doc-prose { max-width: none; color: #374151; font-family: Georgia, "Times New Roman", serif; font-size: 16px; line-height: 1.55; }
-.np-email .np-prose.doc-prose { color: #202124; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; }
-.np-blog-body .np-fold-more, .np-email-body .np-fold-more, .np-listing-text .np-fold-more { margin-top: 8px; color: #1d4ed8; font-weight: 700; }
+.np-blog-body .np-fold-more, .np-listing-text .np-fold-more { margin-top: 8px; color: #1d4ed8; font-weight: 700; }
 
+/* A reply to a review, a pin, and the plain card for anything else. */
+.np-review { display: flex; flex-direction: column; gap: 12px; padding: 16px; font-family: Roboto, Arial, sans-serif; }
+.np-review-card { display: flex; flex-direction: column; gap: 6px; }
+.np-review-who { display: flex; align-items: center; gap: 10px; }
+.np-review-who strong { font-weight: 500; }
+.np-review-stars { display: inline-flex; align-items: center; gap: 1px; color: #fbbc04; }
+.np-review-stars span { margin-left: 8px; color: #70757a; font-size: 12px; }
+.np-review-text { color: #202124; font-size: 14px; line-height: 20px; white-space: pre-wrap; }
+.np-review-answer { margin-left: 24px; padding: 12px 14px; border-radius: 8px; background: #f1f3f4; font-size: 13px; }
+.np-review-answer > span { color: #70757a; }
+.np-review-answer .np-review-text { margin-top: 6px; }
+.np-pin { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; max-width: 640px; margin-inline: auto; border-radius: 32px; }
+.np-pin-image { width: 100%; height: 100%; min-height: 260px; object-fit: cover; }
+.np-pin-empty { display: grid; place-items: center; background: #efefef; color: #767676; }
+.np-pin-side { display: flex; flex-direction: column; gap: 12px; padding: 24px; }
+.np-pin-title { font-size: 26px; font-weight: 600; line-height: 1.2; }
+.np-pin-text { font-size: 15px; line-height: 1.45; white-space: pre-wrap; }
+.np-pin-who { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+.np-generic-them { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 12px 16px; border-bottom: 1px solid #edf1f3; background: #f7f9fa; font-size: 14px; }
+.np-generic-them p { margin-top: 2px; color: #3e4d53; white-space: pre-wrap; }
+
+/* A directory listing. */
 .np-listing-card { display: flex; align-items: center; gap: 12px; padding: 16px 18px 6px; }
 .np-listing-logo { display: grid; flex: none; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: linear-gradient(135deg, #2e5262, #0a2530);
   color: #fff; font-family: var(--ds-display, system-ui); font-size: 22px; font-weight: 800; }
@@ -179,10 +399,6 @@
 .np-listing-text { padding: 8px 18px 16px; }
 .np-listing-text pre { margin: 0; color: #374151; font: inherit; font-size: 14px; line-height: 1.55; white-space: pre-wrap; }
 .np-listing > .np-media { margin: 0 18px 16px; }
-
-/* Feed posts keep the width their app gives them, so a photo or a long update reads at its real size. */
-.np-instagram { width: 100%; max-width: 470px; margin-inline: auto; }
-.np-linkedin, .np-facebook { width: 100%; max-width: 555px; margin-inline: auto; }
 
 /* A product launch as its board's submission form, filled in: labelled boxes, counters against the board's limits,
    chosen options and images, in the board's own accent. */
