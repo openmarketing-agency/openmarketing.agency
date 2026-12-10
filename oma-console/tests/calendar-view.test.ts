@@ -171,7 +171,7 @@ test("opens a publication beside the days, as its platform shows it, with what t
   assert.match(posted, /<dt>Went live<\/dt>/);
   assert.match(posted, /<dt>By<\/dt><dd>Writer, approved by a reviewer<\/dd>/);
   assert.match(posted, /<dt>Where<\/dt><dd><img[^>]*>Newsletter · Presenton · via Listmonk<\/dd>/, "a newsletter by its channel, then its service");
-  assert.match(posted, /<p class="cal-p-links"><a class="cb wh q-cush" href="https:\/\/example.com\/issue-07" target="_blank" rel="noreferrer">[^]*?View on Listmonk<\/a><a class="qb" href="\/campaigns\/launch\?view=results">See it in Results<\/a><\/p>/);
+  assert.match(posted, /<p class="cal-p-links"><a class="cb wh q-cush" href="https:\/\/example.com\/issue-07" target="_blank" rel="noreferrer">[^]*?View on Listmonk<\/a><a class="qb" href="\/campaigns\/launch\?view=analytics">See it in Results<\/a><\/p>/);
   assert.doesNotMatch(posted, /It went out on/, "no sentence repeats what the pill says");
   assert.doesNotMatch(posted, />Approve/, "what went out has nothing to approve");
 

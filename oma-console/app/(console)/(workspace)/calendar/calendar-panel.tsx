@@ -99,7 +99,7 @@ export function CalendarPanel({ item, opened, zone, onClose }: {
             {went && <p className="cal-p-links">
               {entry.publication.result?.url && <a className="cb wh q-cush" href={entry.publication.result.url} target="_blank" rel="noreferrer">
                 <ExternalLink size={15} aria-hidden="true" />View on {name}</a>}
-              <Link className="qb" href={campaignPath(campaignId, "results")}>See it in Results</Link>
+              <Link className="qb" href={campaignPath(campaignId, "analytics")}>See it in Results</Link>
             </p>}
             <Technical lines={[`Publication ${entry.publication.id}, revision ${entry.publication.revision}`, `Campaign ${campaignId}`,
               `Status ${status}`, entry.publication.scheduledAt ? `Release time ${entry.publication.scheduledAt}` : "",
