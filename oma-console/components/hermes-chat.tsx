@@ -1,13 +1,16 @@
-/** Displays Hermes-native history, live replies, and session-scoped notifications. */
+/** Displays Hermes-native history, live replies, and session-scoped notifications; messages can carry attached files. */
 
 "use client";
 
 import { useRouter } from "next/navigation";
 import { useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, useTransition, type CSSProperties } from "react";
-import { Maximize2, Minimize2, Pencil, Plus, RefreshCw, Send, X } from "lucide-react";
+import { FileText, Maximize2, Minimize2, Paperclip, Pencil, Plus, RefreshCw, Send, X } from "lucide-react";
 
 import { answerChatPrompt, readChatTurn, readOlderChatMessages, sendChatMessage, steerChatMessage, syncCompletedCampaignChat } from "@/app/actions/chat";
 import { maxChatMessageLength, type ActiveAgentRun, type AgentStatus, type ChatHistory, type ChatMessage } from "@/lib/agent-chat";
+import {
+  fileSize, maxAttachmentBytes, maxAttachments, splitAttachments, withAttachments, type ChatAttachment,
+} from "@/lib/chat-attachments";
 import type { CampaignChanges } from "@/lib/server/agent-workspace";
 import { AgentActivity } from "./agent-activity";
 import { CampaignChatContext } from "./campaign-chat-context";
@@ -68,6 +71,32 @@ function handOffDraft(key: string, draft: string) {
   }
 }
 
+/** A file in the composer: uploading to the agent workspace, saved there, or refused. */
+type Upload = { id: string; name: string; size: number; status: "uploading" | "ready" | "failed"; error?: string; saved?: ChatAttachment };
+
+async function uploadFile(file: File): Promise<ChatAttachment> {
+  const body = new FormData();
+  body.set("file", file);
+  const response = await fetch("/api/chat/files", { method: "POST", body });
+  const result: unknown = await response.json().catch(() => null);
+  const data = result && typeof result === "object" ? result as Record<string, unknown> : {};
+  if (!response.ok || typeof data.path !== "string") {
+    throw new Error(typeof data.error === "string" ? data.error : "Couldn’t attach this file. Try again.");
+  }
+  return { path: data.path, name: String(data.name ?? file.name), size: Number(data.size ?? file.size), type: String(data.type ?? file.type) };
+}
+
+/** A sent message: the person's words, and a chip for each file it carried. */
+function MessageBody({ text, user }: { text: string; user: boolean }) {
+  const { text: words, files } = user ? splitAttachments(text) : { text, files: [] };
+  return <>
+    {words && <ChatMessageText text={words} markdown={!user} />}
+    {files.length > 0 && <ul className="runtime-message-files" aria-label="Attached files">
+      {files.map(({ name, size }, index) => <li key={index}><FileText size={14} aria-hidden="true" /><span>{name}</span><em>{size}</em></li>)}
+    </ul>}
+  </>;
+}
+
 const subscribeToTab = (notify: () => void) => {
   window.addEventListener("storage", notify);
   return () => window.removeEventListener("storage", notify);
@@ -110,6 +139,10 @@ export function HermesChat({
   const [currentHandle, setCurrentHandle] = useState<string | null>();
   const [run, setRun] = useState<ActiveAgentRun>();
   const [error, setError] = useState("");
+  const [files, setFiles] = useState<Upload[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const attached = files.flatMap(({ status, saved }) => status === "ready" && saved ? [saved] : []);
+  const uploading = files.some(({ status }) => status === "uploading");
   const [syncStatus, setSyncStatus] = useState("");
   const campaignSnapshot = useRef<CampaignChanges | undefined>(undefined);
   const transcript = useRef<HTMLDivElement>(null);
@@ -234,6 +267,7 @@ export function HermesChat({
   }
 
   async function sendGuidance(activeHandle: string, text: string) {
+    const words = splitAttachments(text).text;
     if (steeringRequest.current) return;
     steeringRequest.current = true;
     setSteering(true);
@@ -246,9 +280,10 @@ export function HermesChat({
       }
       const id = crypto.randomUUID();
       setGuidance((messages) => [...messages, { id, handle: activeHandle, text }]);
+      setFiles((current) => current.filter(({ saved }) => !saved || !text.includes(saved.path)));
       if (recoveredSteer.current !== activeHandle) {
         // Keep any new draft the user typed while this request was in flight.
-        setMessage((draft) => draft.trim() === text ? "" : draft);
+        setMessage((draft) => draft.trim() === words ? "" : draft);
       }
     } catch {
       setGuidanceError("Couldn’t confirm that oma-agent received your guidance.");
@@ -277,6 +312,8 @@ export function HermesChat({
     setEditing(undefined);
     setPending(turn);
     setMessage("");
+    const sentFiles = retry ? [] : files;
+    if (!retry) setFiles([]);
     setSending(true);
     showChatError("");
     setError("");
@@ -289,7 +326,10 @@ export function HermesChat({
         setError(result.message);
         if ([401, 403, 404, 409, 422].includes(result.status)) {
           setPending(undefined);
-          setMessage((draft) => draft ? turn.text + "\n\n" + draft : turn.text);
+          // The files go back to the composer as files, not as the block naming them.
+          const words = splitAttachments(turn.text).text;
+          setMessage((draft) => draft ? words + "\n\n" + draft : words);
+          if (sentFiles.length) setFiles(sentFiles);
         }
         return;
       }
@@ -300,6 +340,30 @@ export function HermesChat({
       setError("The connection was interrupted. Your message is ready to retry.");
     } finally {
       setSending(false);
+    }
+  }
+
+  /** The composer's words and finished uploads, as one message. */
+  function submit() {
+    const text = withAttachments(message.trim(), attached);
+    if (text && !uploading) void send(text);
+  }
+
+  function attach(list: FileList | File[]) {
+    const room = maxAttachments - files.length;
+    const chosen = [...list];
+    if (chosen.length > room) setError(`Attach up to ${maxAttachments} files to one message.`);
+    for (const file of chosen.slice(0, Math.max(0, room))) {
+      const id = crypto.randomUUID();
+      const tooBig = file.size > maxAttachmentBytes;
+      setFiles((current) => [...current, { id, name: file.name, size: file.size, status: tooBig ? "failed" : "uploading",
+        error: tooBig ? `Larger than ${fileSize(maxAttachmentBytes)}` : undefined }]);
+      if (tooBig) continue;
+      uploadFile(file).then(
+        (saved) => setFiles((current) => current.map((item) => item.id === id ? { ...item, status: "ready", saved } : item)),
+        (failure: unknown) => setFiles((current) => current.map((item) => item.id === id
+          ? { ...item, status: "failed", error: failure instanceof Error ? failure.message : "Couldn’t attach this file." } : item)),
+      );
     }
   }
 
@@ -386,13 +450,13 @@ export function HermesChat({
           {messages.map(({ id, role, text }) => (
             <div key={id} className={"runtime-message" + (role === "user" ? " from-user" : role === "notification" ? " from-notification" : "")}>
               {panel && role === "assistant" && <CrewAvatar role="lead" size={28} title="oma-agent" className="runtime-message-face" />}
-              <strong>{role === "user" ? "You" : role === "notification" ? "Hermes notification" : "oma-agent"}</strong><ChatMessageText text={text} markdown={role !== "user"} />
+              <strong>{role === "user" ? "You" : role === "notification" ? "Hermes notification" : "oma-agent"}</strong><MessageBody text={text} user={role === "user"} />
             </div>
           ))}
           {pending && messages.findLast(({ role }) => role === "user")?.text !== pending.text &&
-            <div className="runtime-message from-user"><strong>You</strong><ChatMessageText text={pending.text} /></div>}
+            <div className="runtime-message from-user"><strong>You</strong><MessageBody text={pending.text} user /></div>}
           {guidance.filter((item) => item.handle === handle).map(({ id, text }) => (
-            <div key={id} className="runtime-message from-user"><strong>You</strong><ChatMessageText text={text} /></div>
+            <div key={id} className="runtime-message from-user"><strong>You</strong><MessageBody text={text} user /></div>
           ))}
           {live?.updates.map(({ message, phase, seq }, index) => message && !messages.some(({ text }) => text === message) &&
             <div key={phase === "writing" ? "writing" : seq ?? index} className="runtime-message">
@@ -440,26 +504,54 @@ export function HermesChat({
             <Pencil size={13} aria-hidden="true" /> Editing <strong>{editing.label}</strong>
             <button type="button" onClick={() => setEditing(undefined)} aria-label="Stop editing this asset"><X size={13} aria-hidden="true" /></button>
           </p>)}
-        <form className="runtime-form runtime-composer" onSubmit={(event) => { event.preventDefault(); void send(message.trim()); }}>
+        <form className="runtime-form runtime-composer" onSubmit={(event) => { event.preventDefault(); submit(); }}>
           <label className="sr-only" htmlFor={headingId + "-message"}>Message oma-agent</label>
-          <div className="chat-compose-box">
+          {files.length > 0 && <ul className="chat-attachments" aria-label="Attached files">
+            {files.map(({ id, name, size, status, error: problem }) => <li key={id} data-status={status}>
+              <FileText size={14} aria-hidden="true" />
+              <span className="chat-attachment-name">{name}</span>
+              <em role={status === "failed" ? "alert" : undefined}>{status === "uploading" ? "Attaching…" : status === "failed" ? problem : fileSize(size)}</em>
+              <button type="button" aria-label={`Remove ${name}`} disabled={sending}
+                onClick={() => setFiles((current) => current.filter((item) => item.id !== id))}><X size={13} aria-hidden="true" /></button>
+            </li>)}
+          </ul>}
+          <div className="chat-compose-box" onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
+            onDrop={(event) => {
+              if (!event.dataTransfer.files.length) return;
+              event.preventDefault();
+              attach(event.dataTransfer.files);
+            }}>
+            <input ref={fileInput} type="file" multiple hidden tabIndex={-1} onChange={(event) => {
+              if (event.target.files) attach(event.target.files);
+              event.target.value = "";
+            }} />
+            <button type="button" className="chat-compose-attach" aria-label="Attach files" title="Attach files"
+              disabled={navigating || sending || files.length >= maxAttachments} onClick={() => fileInput.current?.click()}>
+              <Paperclip size={17} strokeWidth={2.2} aria-hidden="true" />
+            </button>
             <textarea id={headingId + "-message"} value={message} onChange={(event) => setMessage(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
-                  void send(message.trim());
+                  submit();
                 }
               }}
+              onPaste={(event) => {
+                if (!event.clipboardData.files.length) return;
+                event.preventDefault();
+                attach(event.clipboardData.files);
+              }}
               placeholder={handle ? "Steer this turn…" : editing ? "What should change?" : panel ? "Ask the agents anything" : "Message oma-agent…"}
-              maxLength={maxChatMessageLength} rows={compact ? 2 : panel ? 3 : 1} required disabled={navigating} autoFocus={Boolean(editing)} />
-            <Cushion className="chat-compose-send" tone={canSend && message.trim() ? "navy" : "idle"} disabled={!canSend || !message.trim()}
+              maxLength={maxChatMessageLength} rows={compact ? 2 : panel ? 3 : 1} required={!attached.length} disabled={navigating} autoFocus={Boolean(editing)} />
+            <Cushion className="chat-compose-send" tone={canSend && !uploading && (message.trim() || attached.length) ? "navy" : "idle"}
+              disabled={!canSend || uploading || !(message.trim() || attached.length)}
               aria-label={steering ? "Steering…" : handle ? "Steer" : campaignId ? "Send" : "Send message"}
               title={handle ? "Steer this turn" : "Send"}>
               {steering || sending ? <span className="ds-ring" style={{ "--ring-size": "16px" } as CSSProperties} aria-hidden="true" />
                 : <Send size={17} strokeWidth={2.2} aria-hidden="true" />}
             </Cushion>
           </div>
-          <p className="chat-compose-hint"><kbd className="ds-kbd">Enter</kbd> to send · <kbd className="ds-kbd">Shift</kbd> + <kbd className="ds-kbd">Enter</kbd> for a new line</p>
+          <p className="chat-compose-hint"><kbd className="ds-kbd">Enter</kbd> to send · <kbd className="ds-kbd">Shift</kbd> + <kbd className="ds-kbd">Enter</kbd> for a new line · drop or paste files to attach them</p>
         </form>
       </>}
     </section>

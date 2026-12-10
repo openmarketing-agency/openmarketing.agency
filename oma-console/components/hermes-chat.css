@@ -239,6 +239,56 @@
 .chat-compose-send[data-tone="idle"] { box-shadow: none; background: transparent; }
 .chat-compose-hint { margin: 0; padding-left: 4px; color: var(--ds-faint); font-size: 12px; font-weight: 600; }
 .chat-compose-hint .ds-kbd { height: 20px; padding: 0 6px; font-size: 11px; }
+
+/* Attached files: a paperclip in the compose box, a chip per file above it, and the same chips in the transcript. */
+.runtime-form .chat-compose-box:has(.chat-compose-attach) { padding-left: 6px; }
+.chat-compose-attach {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--ds-muted);
+  cursor: pointer;
+}
+.chat-compose-attach:hover:not(:disabled) { background: rgba(10, 37, 48, 0.06); color: var(--ds-ink); }
+.chat-compose-attach:disabled { cursor: default; opacity: 0.45; }
+.chat-attachments, .runtime-message-files { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.chat-attachments li, .runtime-message-files li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 6px 5px 10px;
+  border-radius: 10px;
+  background: var(--ds-well);
+  box-shadow: var(--harbor-well-shadow);
+  color: var(--ds-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.runtime-message-files { margin-top: 8px; }
+.runtime-message-files li { padding-right: 10px; background: rgba(255, 255, 255, 0.55); box-shadow: none; }
+.chat-attachments li > span, .runtime-message-files li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28ch; }
+.chat-attachments em, .runtime-message-files em { color: var(--ds-muted); font-size: 12px; font-style: normal; font-weight: 600; }
+.chat-attachments li[data-status="failed"] em { color: var(--negative); }
+.chat-attachments li[data-status="uploading"] em { color: var(--ds-faint); }
+.chat-attachments button {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ds-muted);
+  cursor: pointer;
+}
+.chat-attachments button:hover:not(:disabled) { background: rgba(10, 37, 48, 0.08); color: var(--ds-ink); }
 .runtime-chat-offline {
   display: grid;
   gap: 10px;
