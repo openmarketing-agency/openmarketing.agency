@@ -11,8 +11,32 @@ import { ChevronUp, Ellipsis, Heart, ListFilter, MessageCircle, Music2, Play, Sh
 import { draftShape, personName } from "@/lib/draft-identity";
 import { Face, OtherFace, Rich, Words, count, images, useAgo, who, type DraftEdit, type Item, type Target, type TheirPost } from "./parts";
 
+/** The id in a YouTube watch, short or youtu.be link. */
+export function youTubeId(link: string | undefined) {
+  if (!link) return "";
+  try {
+    const url = new URL(link);
+    const host = url.hostname.replace(/^(www|m)\./, "");
+    const id = host === "youtu.be" ? url.pathname.slice(1).split("/")[0]
+      : host === "youtube.com" ? url.searchParams.get("v") ?? url.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1] ?? "" : "";
+    return /^[\w-]{6,20}$/.test(id ?? "") ? id! : "";
+  } catch {
+    return "";
+  }
+}
+
+/** The video itself: the live one once it's on YouTube, else the uploaded file, else its still. */
 function Player({ item, poster }: { item?: Item; poster?: string }) {
   const still = poster ?? (item ? images(item)[0]?.url : undefined);
+  const live = item?.status === "published" && item.platform === "youtube" ? youTubeId(item.result?.url) : "";
+  const file = item?.content.media.find(({ kind, url }) => kind === "video" && url)?.url;
+  if (live) return <div className="np-yt-player">
+    <iframe src={`https://www.youtube-nocookie.com/embed/${live}`} title={item?.content.title || "The video on YouTube"} loading="lazy"
+      allow="encrypted-media; picture-in-picture; fullscreen" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />
+  </div>;
+  if (file) return <div className="np-yt-player">
+    <video src={file} poster={still} controls preload="metadata" playsInline aria-label={item?.content.title || "The video"} />
+  </div>;
   return <div className="np-yt-player" aria-hidden="true">
     {/* eslint-disable-next-line @next/next/no-img-element */}
     {still && <img src={still} alt="" referrerPolicy="no-referrer" />}

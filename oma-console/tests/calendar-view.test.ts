@@ -187,3 +187,18 @@ test("opens a publication beside the days, as its platform shows it, with what t
   const gone = render(createElement(CalendarView, { ...base, layout: "month", days, opened: { key: "launch/zz", error: "This publication isn’t there any more." } }));
   assert.match(gone, /<p class="ds-problem" role="alert">This publication isn’t there any more\.<\/p>/);
 });
+
+test("a video plays: the live one once it's on YouTube, else the uploaded file", async () => {
+  const { youTubeId } = await import("../components/native/video");
+  assert.deepEqual(["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ?t=3", "https://youtube.com/shorts/dQw4w9WgXcQ",
+    "https://example.com/watch?v=dQw4w9WgXcQ", "not a link", undefined].map(youTubeId), ["dQw4w9WgXcQ", "dQw4w9WgXcQ", "dQw4w9WgXcQ", "", "", ""]);
+  const days = calendarGrid("2035-01").days;
+  const video = (status: CampaignPublication["status"], url: string) => render(createElement(CalendarView, { ...base, layout: "month", days,
+    opened: { key: "launch/v1", entry: { campaignId: "launch", campaignName: "Product Launch", publication: publication("v1", status, "Turn a deck into your brand", {
+      platform: "youtube", content: { text: "Turn a deck into your brand", title: "Presenton Cloud", media: [
+        { assetId: "a1", kind: "video", url: "https://files.example.com/v1.mp4", alt: "" }] },
+      result: url ? { providerId: "1", url, publishedAt: "2035-01-10T07:00:00+00:00" } : null }) } } }));
+  assert.match(video("published", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+    /<div class="np-yt-player"><iframe src="https:\/\/www.youtube-nocookie.com\/embed\/dQw4w9WgXcQ" title="Presenton Cloud"/);
+  assert.match(video("pending_approval", ""), /<div class="np-yt-player"><video src="https:\/\/files.example.com\/v1.mp4" controls="" preload="metadata"/);
+});

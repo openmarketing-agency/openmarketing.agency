@@ -239,6 +239,7 @@
 .np-yt .np-link { color: #065fd4; }
 .np-yt-player { position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 9; background: #0f0f0f; }
 .np-yt-player img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.np-yt-player iframe, .np-yt-player video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #0f0f0f; object-fit: contain; }
 .np-yt-play { position: relative; display: grid; place-items: center; width: 64px; height: 44px; border-radius: 12px; background: rgba(15, 15, 15, 0.78); color: #fff; }
 .np-yt-bar { position: absolute; right: 12px; bottom: 10px; left: 12px; height: 3px; background: rgba(255, 255, 255, 0.3); }
 .np-yt-bar i { display: block; width: 32%; height: 100%; background: #f00; }
