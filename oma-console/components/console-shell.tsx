@@ -11,7 +11,7 @@ import { logoutAction } from "@/app/actions/auth";
 import { PreviewModal } from "@/components/preview-modal";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { CrewAvatar, Cushion } from "@/components/design-system";
-import { chatMinimizedCookieValue } from "@/lib/chat-panel";
+import { chatMinimizedCookieValue, chatPageHref, chatPagePath, chatReturnHref } from "@/lib/chat-panel";
 import "./console-shell.css";
 
 type Destination = { href: string; label: string; icon: ReactNode };
@@ -53,6 +53,12 @@ const groups: Destination[][] = [
   [{ href: "/settings", label: "Settings", icon: icons.settings }],
 ];
 const destinations = groups.flat();
+
+/** The rail item a path belongs to; a campaign's own pages belong to Campaigns. */
+function destinationOf(pathname: string) {
+  if (pathname.startsWith("/campaigns/") || pathname.startsWith("/workspace/")) return destinations[0];
+  return destinations.find(({ href }) => pathname === href || pathname.startsWith(`${href}/`));
+}
 // Pages that carry the open chat along when the user moves to them.
 const chatless = new Set(["/apps", "/external-mcps", "/incidents"]);
 
@@ -95,12 +101,14 @@ function PathAwareConsole(props: ConsoleProps) {
   const params = useSearchParams();
   const chat = pathname === "/incidents" ? null : params.get("chat");
   const showSetup = pathname === "/dashboard" && params.get("setup") === "1";
-  return <ConsoleFrame {...props} pathname={pathname} selectedChat={pathname.startsWith("/campaigns/") ? null : chat}
+  return <ConsoleFrame {...props} pathname={pathname} search={params.toString()} selectedChat={pathname.startsWith("/campaigns/") ? null : chat}
     chatLinked={Boolean(chat) || showSetup} chatRequest={chat ?? (showSetup ? "setup" : null)} />;
 }
 
-function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, selectedChat, chatLinked, chatRequest = null }: ConsoleProps & {
+function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, search = "", selectedChat, chatLinked, chatRequest = null }: ConsoleProps & {
   pathname: string;
+  /** The page's query string, carried to the chat page so it can come back to the same view. */
+  search?: string;
   selectedChat?: string | null;
   chatLinked?: boolean;
   /** The chat a link asked for, such as `new` from "New campaign". A new request unfolds a minimized chat. */
@@ -109,8 +117,10 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
   const [navigationPath, setNavigationPath] = useState<string>();
   const [mobilePane, setMobilePane] = useState<{ pathname: string; chat: boolean }>();
   const [minimized, setMinimized] = useState(Boolean(chatMinimized));
-  // Expanded: the chat takes the page, as "Ask the agents", until the person goes back. Desktop only.
+  // Expanded in place: a campaign's chat takes its page until the person goes back. Desktop only. The workspace chat
+  // expands to its own page instead, which has an address to keep and a Back link.
   const [expanded, setExpanded] = useState(false);
+  const chatPage = pathname === chatPagePath;
   const [seenRequest, setSeenRequest] = useState(chatRequest);
   if (chatRequest !== seenRequest) {
     setSeenRequest(chatRequest);
@@ -119,17 +129,18 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
   // A campaign's own page holds its chat in the Overview, as "Ask the agents", so the shell leaves it out there.
   const campaignPage = /^\/campaigns\/[^/]+$/.test(pathname);
   const hasConversation = Boolean(conversation) && pathname !== "/tasks" && pathname !== "/incidents" && !campaignPage;
-  const chatOpen = hasConversation && (mobilePane?.pathname === pathname ? mobilePane.chat : Boolean(chatLinked));
+  const chatOpen = hasConversation && (mobilePane?.pathname === pathname ? mobilePane.chat : Boolean(chatLinked) || chatPage);
+  // The chat page is the chat, so it can't be folded away there.
+  const folded = minimized && !chatPage;
+  const back = chatPage ? chatReturnHref(new URLSearchParams(search).get("from"), selectedChat ?? null) : "";
+  const backTo = destinationOf(back.split("?")[0]);
 
   function fold(next: boolean) {
     setMinimized(next);
     if (next) setExpanded(false);
     document.cookie = chatMinimizedCookieValue(next);
   }
-  const inCampaignWorkspace = pathname.startsWith("/campaigns/") || pathname.startsWith("/workspace/");
-  const active = inCampaignWorkspace ? destinations[0] : destinations.find(({ href }) =>
-    pathname === href || pathname.startsWith(`${href}/`),
-  );
+  const active = destinationOf(pathname);
 
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 1001px)");
@@ -180,8 +191,8 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
   }
 
   return (
-    <div className="workbench" data-chat-open={chatOpen} data-chat-minimized={hasConversation && minimized}
-      data-chat-expanded={hasConversation && !minimized && expanded || undefined}>
+    <div className="workbench" data-chat-open={chatOpen} data-chat-minimized={hasConversation && folded}
+      data-chat-expanded={hasConversation && (chatPage || !minimized && expanded) || undefined}>
       <nav className="rail" aria-label="Main">{navigation()}</nav>
       <div className="workbench-stage">
         <header className="workbench-bar">
@@ -205,7 +216,7 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
             </Sheet>
             {active && <span className="workbench-location-page">{active.label}</span>}
           </div>
-          {hasConversation && (
+          {hasConversation && !chatPage && (
             <Cushion type="button" size="sm" tone={chatOpen ? "white" : "sky"} className="workbench-chat-toggle"
               aria-controls="workspace-conversation" aria-expanded={chatOpen} onClick={() => setMobilePane({ pathname, chat: !chatOpen })}>
               {chatOpen ? <PanelLeft size={17} aria-hidden="true" /> : <MessageSquare size={17} aria-hidden="true" />}
@@ -217,7 +228,7 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
           <div className="workbench-main">{children}</div>
           {hasConversation && <aside id="workspace-conversation" className="workbench-chat" aria-label="Workspace conversation">
             {/* Desktop only: fold the chat into a launcher at the bottom-right, or bring it back. The chat stays mounted. */}
-            <button type="button" className="workbench-chat-fold" aria-controls="workspace-conversation-body"
+            {!chatPage && <button type="button" className="workbench-chat-fold" aria-controls="workspace-conversation-body"
               aria-expanded={!minimized} aria-label={minimized ? "Open chat" : "Minimize chat"} title={minimized ? "Open chat" : "Minimize chat"}
               onClick={() => fold(!minimized)}>
               {minimized ? <>
@@ -227,14 +238,23 @@ function ConsoleFrame({ email, children, conversation, chatMinimized, pathname, 
                 </span>
                 <span className="workbench-chat-launcher-go" aria-hidden="true"><MessageSquare size={18} strokeWidth={2.2} /></span>
               </> : <Minus size={18} strokeWidth={2.4} aria-hidden="true" />}
-            </button>
-            {!minimized && (expanded
-              ? <Cushion type="button" size="control" className="workbench-chat-expand" onClick={() => setExpanded(false)}>
-                <Minimize2 size={16} strokeWidth={2.4} aria-hidden="true" />{pathname.startsWith("/campaigns/") ? "Back to the campaign" : `Back to ${active?.label.toLowerCase() ?? "the page"}`}
-              </Cushion>
-              : <button type="button" className="workbench-chat-expand" aria-label="Expand chat" title="Expand chat" onClick={() => setExpanded(true)}>
-                <Maximize2 size={16} strokeWidth={2.4} aria-hidden="true" />
-              </button>)}
+            </button>}
+            {chatPage
+              ? <Cushion asChild size="control" className="workbench-chat-expand"><Link href={back}>
+                <Minimize2 size={16} strokeWidth={2.4} aria-hidden="true" />
+                {back.startsWith("/campaigns/") ? "Back to the campaign" : `Back to ${backTo?.label.toLowerCase() ?? "the page"}`}
+              </Link></Cushion>
+              : !minimized && (pathname.startsWith("/campaigns/") ? (expanded
+                ? <Cushion type="button" size="control" className="workbench-chat-expand" onClick={() => setExpanded(false)}>
+                  <Minimize2 size={16} strokeWidth={2.4} aria-hidden="true" />Back to the campaign
+                </Cushion>
+                : <button type="button" className="workbench-chat-expand" aria-label="Expand chat" title="Expand chat" onClick={() => setExpanded(true)}>
+                  <Maximize2 size={16} strokeWidth={2.4} aria-hidden="true" />
+                </button>)
+                : <Link className="workbench-chat-expand" href={chatPageHref(pathname, search, selectedChat ?? null)}
+                  aria-label="Expand chat" title="Open the chat on its own page">
+                  <Maximize2 size={16} strokeWidth={2.4} aria-hidden="true" />
+                </Link>)}
             <div id="workspace-conversation-body" className="workbench-chat-body">{conversation}</div>
           </aside>}
         </main>
