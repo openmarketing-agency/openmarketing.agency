@@ -9,8 +9,9 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Ban, ChevronDown, CircleAlert, CircleCheck, ClipboardCheck, Globe } from "lucide-react";
+import { Ban, ChevronDown, CircleAlert, CircleCheck, ClipboardCheck } from "lucide-react";
 
+import { ChannelMark } from "@/components/channel-mark";
 import { objects } from "@/components/design-system";
 import { PlatformMark } from "@/components/native-preview";
 import { useNow } from "@/components/use-now";
@@ -63,11 +64,6 @@ function rowTag(row: Row, asked: Record<string, number>) {
   if (row.type === "draft" && row.linked) return statusWords[publication.status] ?? "";
   if (asked[row.key] === publication.revision) return row.type === "draft" ? "Changes asked" : "Sent";
   return "";
-}
-
-function ChannelMark({ channel, platform }: { channel: string; platform: string }) {
-  if (channel === "directories") return <Globe size={16} aria-hidden="true" />;
-  return <PlatformMark platform={channel === "web" || channel === "email" ? platform : channel} size={18} />;
 }
 
 export function ApprovalQueue({ groups, campaign, error, initial, blocked, focusTask }: {
