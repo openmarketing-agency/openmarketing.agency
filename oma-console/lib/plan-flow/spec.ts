@@ -80,8 +80,6 @@ export const planFlowSchema = z.object({
   }).strict(),
   /** Up to three short side notes, such as hand-offs to another campaign. */
   notes: z.array(line(100)).max(3).optional(),
-  /** A fingerprint of the plan text this flow was written from, to spot a flow the plan has outgrown. */
-  source: z.string().trim().max(128).optional(),
 }).strict().refine((flow) => flow.phases.reduce((sum, phase) => sum + phase.steps.length, 0) <= 12, {
   message: "Keep the flow to 12 steps or fewer", path: ["phases"],
 });

@@ -7,13 +7,15 @@ import Link from "next/link";
 import { Clock3, FileText } from "lucide-react";
 
 import { CrewAvatar, objects } from "@/components/design-system";
+import { PlanFlowView } from "@/components/plan-flow";
 import { ToolLogo } from "@/components/tool-logo";
 import { MarkdownInline } from "@/components/workspace-document";
-import { planStep, stepCount } from "@/lib/campaign-plan";
+import { flowAgents, planStep, stepCount } from "@/lib/campaign-plan";
+import { parsePlanFlow } from "@/lib/plan-flow";
 import type { SavedCampaign } from "@/lib/server/agent-workspace";
 
 export function CampaignPlan({ campaign, agentIds, original }: {
-  campaign: Pick<SavedCampaign, "id" | "description" | "goals" | "plans" | "orchestrator" | "requiredIntegrations">;
+  campaign: Pick<SavedCampaign, "id" | "description" | "goals" | "plans" | "orchestrator" | "requiredIntegrations" | "flow">;
   /** The campaign's agents, which the steps name by role. */
   agentIds: string[];
   /** The goals and steps exactly as written, shown beside the plan. */
@@ -22,6 +24,9 @@ export function CampaignPlan({ campaign, agentIds, original }: {
   const [showOriginal, setShowOriginal] = useState(false);
   const steps = campaign.plans.map((text) => planStep(text, agentIds, campaign.orchestrator));
   const tools = campaign.requiredIntegrations ?? [];
+  // The team lead's short flow, when it saved one that reads; otherwise the plan's steps as written.
+  const read = campaign.flow === undefined ? null : parsePlanFlow(campaign.flow);
+  const flow = read?.ok ? read.flow : null;
   return (
     <div className="pln" data-original={showOriginal || undefined}>
       <div className="pln-main">
@@ -38,7 +43,7 @@ export function CampaignPlan({ campaign, agentIds, original }: {
           <h2 id="pln-title">The plan</h2>
           {campaign.description && <p>{campaign.description}</p>}
         </section>
-        {campaign.goals.length > 0 && (
+        {campaign.goals.length > 0 && !flow && (
           <div className="pln-callout" data-tone="sky">
             {/* eslint-disable-next-line @next/next/no-img-element -- a small picture from the design system */}
             <img src={objects.lighthouse.src ?? undefined} alt="" aria-hidden="true" />
@@ -49,7 +54,13 @@ export function CampaignPlan({ campaign, agentIds, original }: {
             </div>
           </div>
         )}
-        {steps.length > 0 && (
+        {flow ? (
+          <section className="pln-card" aria-labelledby="pln-steps">
+            <div className="pln-head"><h2 id="pln-steps">How it runs</h2><span>Open a step to read that part of the plan.</span></div>
+            <PlanFlowView flow={flow} plans={campaign.plans} agents={flowAgents(agentIds, campaign.orchestrator)}
+              tools={Object.fromEntries(tools.map((tool) => [tool.id, { name: tool.name, slug: tool.slug }]))} />
+          </section>
+        ) : steps.length > 0 && (
           <section className="pln-card" aria-labelledby="pln-steps">
             <div className="pln-head"><h2 id="pln-steps">How it runs</h2><span>{stepCount(steps.length)}, in the order the team works</span></div>
             <ol className="pln-steps">

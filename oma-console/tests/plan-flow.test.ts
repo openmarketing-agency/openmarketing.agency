@@ -44,27 +44,27 @@ test("lays phases out as lanes of up to three cards, the rail turning down betwe
   const layout = layoutPlanFlow(flow());
   assert.equal(layout.columns, 3);
   assert.equal(layout.width, WIDE_WIDTH);
-  // Nine steps and the goal; a step with chips makes every card taller so rows line up.
+  // Nine steps and the goal; a step with chips makes its row taller, so the cards on it line up.
   assert.equal(layout.nodes.length, 10);
   assert.deepEqual(layout.nodes.slice(0, 4).map(({ x, y, w, h }) => [x, y, w, h]), [
-    [144, 16, 224, 226], [472, 16, 224, 226], [800, 16, 224, 226], [144, 314, 224, 226],
+    [144, 16, 224, 212], [472, 16, 224, 212], [800, 16, 224, 212], [144, 300, 224, 270],
   ]);
   const goal = layout.nodes[9];
-  assert.deepEqual([goal.kind, goal.x, goal.y, goal.w, goal.h], ["goal", 144, 910, 880, 128]);
-  assert.equal(layout.height, 910 + 128 + 16);
+  assert.deepEqual([goal.kind, goal.x, goal.y, goal.w, goal.h], ["goal", 144, 926, 880, 128]);
+  assert.equal(layout.height, 926 + 128 + 16);
   assert.deepEqual(layout.lanes.map(({ phase, y, h, first }) => [phase.name, y, h, first]), [
-    ["Baseline", 16, 226, 0], ["Fix", 314, 226, 3], ["Keep healthy", 612, 226, 6],
+    ["Baseline", 16, 212, 0], ["Fix", 300, 270, 3], ["Keep healthy", 642, 212, 6],
   ]);
   // The rail starts on the first card, crosses the gap below the first row, and ends straight down into the goal.
-  assert.match(layout.path, /^M 256 129 L 584 129 L 890 129 A 22 22 0 0 1 912 151 L 912 256 A 22 22 0 0 1 890 278 L 278 278 A 22 22 0 0 0 256 300 /);
-  assert.match(layout.path, / L 912 974$/);
+  assert.match(layout.path, /^M 256 122 L 584 122 L 890 122 A 22 22 0 0 1 912 144 L 912 242 A 22 22 0 0 1 890 264 L 278 264 A 22 22 0 0 0 256 286 /);
+  assert.match(layout.path, / L 912 990$/);
   // Cards are passed in order along the rail.
   assert.ok(layout.nodes.every((node, i) => i === 0 || node.at > layout.nodes[i - 1].at));
   assert.equal(layout.nodes[0].at, 0);
   assert.ok(Math.abs(layout.nodes[9].at - layout.length) < 1e-9);
   // Hand-offs sit between cards on a row, and where the rail crosses the gap between rows.
   assert.deepEqual(layout.pills.slice(0, 3).map(({ text, x, y }) => [text, x, y]), [
-    ["Index data", 420, 129], ["Findings", 748, 129], ["Approved fix", 584, 278],
+    ["Index data", 420, 122], ["Findings", 748, 122], ["Approved fix", 584, 264],
   ]);
   // The last step has no hand-off; the one before the goal drops onto the rail into it.
   assert.deepEqual(layout.pills.map((pill) => pill.after), [0, 1, 2, 3, 4, 5, 6, 7]);
@@ -75,13 +75,13 @@ test("stacks every card in one column on a narrow screen, each phase under its h
   assert.equal(layout.columns, 1);
   assert.equal(layout.width, 390);
   assert.ok(layout.nodes.every((node) => node.x === 16 && node.w === 358));
-  assert.deepEqual(layout.lanes.map(({ y }) => y), [16, 16 + 38 + 3 * (226 + 56), 16 + 2 * (38 + 3 * (226 + 56))]);
+  assert.deepEqual(layout.lanes.map(({ y }) => y), [16, 16 + 38 + 3 * (212 + 56), 16 + 38 + 3 * (212 + 56) + 38 + (270 + 56) + 2 * (212 + 56)]);
   // One straight rail down the middle.
   assert.doesNotMatch(layout.path, / A /);
   assert.match(layout.path, /^M 195 /);
   // A pill between phases sits in the gap under the card, above the next heading.
   const between = layout.pills[2];
-  assert.equal(between.y, layout.nodes[2].y + 226 + 28);
+  assert.equal(between.y, layout.nodes[2].y + 212 + 28);
   assert.ok(between.y < layout.lanes[1].y);
 });
 

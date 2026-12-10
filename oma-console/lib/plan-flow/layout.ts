@@ -36,9 +36,9 @@ export type PlanFlowLayout = {
 };
 
 export const WIDE = {
-  pad: 16, gutter: 128, cardW: 224, colGap: 104, cardH: 196, chipsH: 30, rowGap: 72, goalH: 128, radius: 22,
+  pad: 16, gutter: 128, cardW: 224, colGap: 104, cardH: 212, chipsH: 58, rowGap: 72, goalH: 128, radius: 22,
 } as const;
-export const NARROW = { pad: 16, cardH: 196, chipsH: 30, gap: 56, laneH: 30, laneGap: 8, goalH: 150, radius: 22 } as const;
+export const NARROW = { pad: 16, cardH: 212, chipsH: 58, gap: 56, laneH: 30, laneGap: 8, goalH: 150, radius: 22 } as const;
 
 /** The width the wide layout needs; narrower containers get one column. */
 export const WIDE_WIDTH = WIDE.pad * 2 + WIDE.gutter + WIDE.cardW * 3 + WIDE.colGap * 2;
@@ -46,13 +46,11 @@ export const WIDE_WIDTH = WIDE.pad * 2 + WIDE.gutter + WIDE.cardW * 3 + WIDE.col
 type Point = { x: number; y: number };
 type Rail = { points: Point[]; nodeAt: number[] };
 
-function cardHeight(flow: PlanFlow, base: number, chips: number) {
-  return flow.phases.some((phase) => phase.steps.some((step) => step.chips?.length)) ? base + chips : base;
-}
+// Cards with chips are taller; the other cards on their row match them, so the rail stays straight.
+const height = (steps: PlanFlowStep[], base: number, chips: number) => (steps.some((step) => step.chips?.length) ? base + chips : base);
 
 function wide(flow: PlanFlow) {
   const { pad, gutter, cardW, colGap, rowGap, goalH } = WIDE;
-  const cardH = cardHeight(flow, WIDE.cardH, WIDE.chipsH);
   const x0 = pad + gutter;
   const nodes: FlowNode[] = [];
   const lanes: FlowLane[] = [];
@@ -61,7 +59,9 @@ function wide(flow: PlanFlow) {
   flow.phases.forEach((phase, phaseIndex) => {
     const top = y;
     for (let row = 0; row * 3 < phase.steps.length; row++) {
-      phase.steps.slice(row * 3, row * 3 + 3).forEach((step, column) => {
+      const steps = phase.steps.slice(row * 3, row * 3 + 3);
+      const cardH = height(steps, WIDE.cardH, WIDE.chipsH);
+      steps.forEach((step, column) => {
         nodes.push({ kind: "step", step, phase: phaseIndex, index: index++, x: x0 + column * (cardW + colGap), y, w: cardW, h: cardH, at: 0 });
       });
       y += cardH + rowGap;
@@ -74,7 +74,6 @@ function wide(flow: PlanFlow) {
 
 function narrow(flow: PlanFlow, width: number) {
   const { pad, gap, laneH, laneGap, goalH } = NARROW;
-  const cardH = cardHeight(flow, NARROW.cardH, NARROW.chipsH);
   const cardW = Math.max(width, 280) - pad * 2;
   const nodes: FlowNode[] = [];
   const lanes: FlowLane[] = [];
@@ -84,6 +83,7 @@ function narrow(flow: PlanFlow, width: number) {
     lanes.push({ phase, index: phaseIndex, first: index, x: pad, y, w: cardW, h: laneH });
     y += laneH + laneGap;
     for (const step of phase.steps) {
+      const cardH = height([step], NARROW.cardH, NARROW.chipsH);
       nodes.push({ kind: "step", step, phase: phaseIndex, index: index++, x: pad, y, w: cardW, h: cardH, at: 0 });
       y += cardH + gap;
     }

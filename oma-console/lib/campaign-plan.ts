@@ -62,6 +62,20 @@ export function planStep(text: string, agentIds: string[], orchestrator?: string
 
 const numbers = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
 
+/**
+ * The campaign's agents by the role names a plan flow uses: "technical-auditor" for `technical-seo__technical-auditor`,
+ * and "orchestrator", "team-lead" or "lead" for the coordinator.
+ */
+export function flowAgents(agentIds: string[], orchestrator?: string) {
+  const agents: Record<string, { label: string; face: string }> = {};
+  for (const id of agentIds) {
+    const agent = { label: agentLabel(id, orchestrator), face: agentFaceRole(id, orchestrator) };
+    const role = id.includes("__") ? id.slice(id.indexOf("__") + 2) : id;
+    for (const name of id === orchestrator ? [role, "orchestrator", "team-lead", "lead"] : [role]) agents[name] = agent;
+  }
+  return agents;
+}
+
 /** "Seven steps", or "18 steps" past twelve. */
 export function stepCount(count: number) {
   return `${numbers[count] ?? count} step${count === 1 ? "" : "s"}`;
