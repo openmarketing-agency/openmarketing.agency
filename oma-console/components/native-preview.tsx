@@ -1,6 +1,7 @@
 /**
  * A draft drawn the way its platform shows it: a post on X, a comment in its Reddit thread, a LinkedIn or Facebook
- * update, an Instagram post, a Discord or Slack message, an email, a blog article or a directory listing.
+ * update, an Instagram post, a Discord or Slack message, an email, a blog article, a directory listing, or a product
+ * launch drawn as its board's own submission form.
  */
 
 "use client";
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { logos } from "@/components/design-system";
+import { LaunchPreview } from "@/components/launch-preview";
 import { platformName } from "@/lib/publication-labels";
 import { markdownText } from "@/lib/workspace-document";
 import { MarkdownContent } from "@/components/workspace-document";
@@ -428,6 +430,7 @@ export function previewKind({ platform, kind }: Pick<Item, "platform" | "kind">)
 /** The draft the way it will look where it goes out. */
 export function NativePreview({ item }: { item: Item }) {
   const kind = previewKind(item);
+  if (item.kind === "product-launch") return <LaunchPreview item={item} />;
   if (kind === "listing") return <ListingPreview item={item} />;
   if (kind === "pull-request") return <PullRequestPreview item={item} />;
   if (kind === "email") return <EmailPreview item={item} />;
